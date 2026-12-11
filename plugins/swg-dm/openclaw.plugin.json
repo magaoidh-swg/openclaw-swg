@@ -1,0 +1,47 @@
+{
+  "id": "swg-dm",
+  "name": "SWG Dungeon Master",
+  "version": "0.1.0",
+  "description": "Read-only status and online list for a SWGEmu server, plus one-shot Lua calls on its console. The first dungeon-master tools for the swgemu agent.",
+  "enabledByDefault": false,
+  "activation": {
+    "onStartup": true
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "serverContainer": {
+        "type": "string",
+        "description": "Docker container name of the SWGEmu core3 game server (default swgprecu)."
+      },
+      "databaseContainer": {
+        "type": "string",
+        "description": "Docker container name of the MariaDB container. swg_status only inspects it (default swgprecu-db). SQL is not implemented."
+      },
+      "socketPath": {
+        "type": "string",
+        "description": "Docker Engine unix socket the gateway process can open (default /var/run/docker.sock). No credentials; the socket is the same one the docker CLI uses."
+      },
+      "requestTimeoutMs": {
+        "type": "number",
+        "description": "Timeout for one Docker API call, in milliseconds (default 120000, the same budget swg.mjs gives the docker CLI)."
+      },
+      "luaWaitMs": {
+        "type": "number",
+        "description": "How long swg_lua waits for a result line in the server log, in milliseconds (default 15000)."
+      },
+      "pollIntervalMs": {
+        "type": "number",
+        "description": "Pause between log polls while waiting for Lua output, in milliseconds (default 500, the same pause swg.mjs uses)."
+      }
+    }
+  },
+  "contracts": {
+    "tools": [
+      "swg_status",
+      "swg_online",
+      "swg_lua"
+    ]
+  }
+}
