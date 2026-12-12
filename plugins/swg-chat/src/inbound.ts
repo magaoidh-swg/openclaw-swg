@@ -8,6 +8,7 @@ import {
 } from "openclaw/plugin-sdk/channel-outbound";
 import type { OpenClawConfig } from "openclaw/plugin-sdk/config-contracts";
 import { resolveAgentRoute } from "openclaw/plugin-sdk/routing";
+import { isHostNoticePayload } from "openclaw/plugin-sdk/reply-payload";
 import type { PluginLogger, PluginRuntimeChannel } from "openclaw/plugin-sdk/runtime-store";
 import { sendChunkedReply, type SwgClient, type SwgInboxMessage } from "./client.js";
 import { normalizeCharacterName, SWG_CHANNEL_ID, type ResolvedSwgAccount } from "./config.js";
@@ -123,6 +124,12 @@ export async function dispatchSwgMessage(params: {
     ...bindIngressLifecycleToReplyOptions(lifecycle),
     delivery: {
       deliver: async (payload: { text?: string }) => {
+        // Host notices (model fallback, status, errors) are for operators, not
+        // players: a tell is the character's answer only.
+        if (isHostNoticePayload(payload)) {
+          log.info(`host notice for ${name} not sent as a tell: ${payload.text?.slice(0, 120) ?? ""}`);
+          return { visibleReplySent: false };
+        }
         const text = payload.text?.trim();
         if (!text) return { visibleReplySent: false };
         const result = await sendChunkedReply(client, { to: name, text, signal: lifecycle.abortSignal });
