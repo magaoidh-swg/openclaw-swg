@@ -84,13 +84,14 @@ one.
    then `init.lua` is regenerated and the console runs `reloadscreenplays`. No
    restart.
    - A call that destroys database rows (`:destroyObjectFromDatabase`,
-     `:destroyBuilding`, and with a Lua API reference anything it marks so,
-     such as `giveItem`, which deletes the item if the transfer fails) is
-     refused, with its line, unless the module has the line
+     `:destroyBuilding`, and with a Lua API reference the methods it marks so
+     and marked globals named `destroy…`/`delete…`) is refused, with its line,
+     unless the module has the line
      `-- swg-dm: allow-destructive`. Add it only when the module is meant to
      delete or create persistent objects, and back up first.
    - Warnings (`MyGm.lua:12: warning: ...`) name calls to functions that are
-     not server globals and argument counts no signature accepts. The module
+     not server globals, argument counts no signature accepts, and calls such
+     as `giveItem` that delete rows only to clean up a failure. The module
      is still installed. A function another screenplay defines is a known
      false positive; anything else, fix before you call it.
 3. `swg_lua name="MyGm:skill" args=["Han","combat_brawler_novice"]`.

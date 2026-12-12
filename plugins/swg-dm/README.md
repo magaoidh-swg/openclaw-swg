@@ -280,10 +280,12 @@ The scan drops comments and strings (including long strings `[[...]]`) and
 then looks at calls. It is a token scan, not a Lua parser.
 
 - **Destructive calls are refused.** A method call `:destroyObjectFromDatabase(`
-  or `:destroyBuilding(`, and with `luaApiDir` set any global or class method
-  the reference marks `destroys_database_rows`, stops the install unless the
-  module has a line of its own reading `-- swg-dm: allow-destructive`. The
-  refusal names each call with its line:
+  or `:destroyBuilding(`, and with `luaApiDir` set any class method the
+  reference marks `destroys_database_rows` and any marked global whose name is a
+  delete (`destroy…` or `delete…`), stops the install unless the module has a
+  line of its own reading `-- swg-dm: allow-destructive`. Other marked globals,
+  such as `giveItem`, which only deletes the new item when a transfer fails, get
+  a warning instead. The refusal names each call with its line:
 
   ```text
   error: Wipe.lua: destroys database rows (line 3 :destroyObjectFromDatabase()), NOT installed. If that is intended, add the line "-- swg-dm: allow-destructive" to the script and put it again.
