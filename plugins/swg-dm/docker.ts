@@ -29,6 +29,13 @@ export interface ExecResult {
   code: number;
   stdout: string;
   stderr: string;
+  /** stdout as raw bytes, for output that must not go through a UTF-8 round trip (a database dump). */
+  stdoutBytes: Buffer;
+}
+
+export interface ExecOptions {
+  /** Written to the process's stdin, then stdin is closed. Same as `docker exec -i` with piped input. */
+  input?: string | Buffer;
 }
 
 export interface LogResult {
@@ -39,12 +46,26 @@ export interface LogResult {
 
 export interface DockerCall {
   signal?: AbortSignal;
+  /** Overrides the client's timeout for this one call (swg.mjs gives tar 900 s, a stop 330 s). */
+  timeoutMs?: number;
+}
+
+export type LifecycleAction = "start" | "stop" | "restart";
+
+export interface LifecycleResult {
+  /** false when the daemon answered 304: already started, or already stopped. */
+  changed: boolean;
 }
 
 export interface DockerClient {
   inspect(name: string, call?: DockerCall): Promise<ContainerState>;
   logs(name: string, since: string, call?: DockerCall): Promise<LogResult>;
-  exec(name: string, cmd: string[], call?: DockerCall): Promise<ExecResult>;
+  exec(name: string, cmd: string[], call?: DockerCall, opts?: ExecOptions): Promise<ExecResult>;
+  /**
+   * POST /containers/<name>/<action>. `stopSeconds` is the `t` query (grace
+   * before SIGKILL) for stop and restart. Throws on anything but 204 or 304.
+   */
+  lifecycle(name: string, action: LifecycleAction, stopSeconds?: number, call?: DockerCall): Promise<LifecycleResult>;
 }
 
 export class DockerFailure extends Error {
@@ -54,8 +75,8 @@ export class DockerFailure extends Error {
   }
 }
 
-export function dockerFrame(stream: number, text: string): Buffer {
-  const payload = Buffer.from(text);
+export function dockerFrame(stream: number, text: string | Buffer): Buffer {
+  const payload = typeof text === "string" ? Buffer.from(text) : text;
   const header = Buffer.alloc(8);
   header[0] = stream;
   header.writeUInt32BE(payload.length, 4);
@@ -68,25 +89,29 @@ export function dockerFrame(stream: number, text: string): Buffer {
  * Stream type 2 is stderr; every other valid type is stdout.
  */
 export function demuxRawStream(buf: Buffer): { stdout: string; stderr: string } {
-  if (buf.length === 0) return { stdout: "", stderr: "" };
+  const raw = demuxRawBytes(buf);
+  return { stdout: raw.stdout.toString("utf8"), stderr: raw.stderr.toString("utf8") };
+}
+
+/** `demuxRawStream` without decoding, so binary stdout survives byte for byte. */
+export function demuxRawBytes(buf: Buffer): { stdout: Buffer; stderr: Buffer } {
+  const none = Buffer.alloc(0);
+  if (buf.length === 0) return { stdout: none, stderr: none };
   const out: Buffer[] = [];
   const err: Buffer[] = [];
   let offset = 0;
   while (offset + 8 <= buf.length) {
     const type = buf[offset] ?? 0;
-    if (type > 2) return { stdout: buf.toString("utf8"), stderr: "" };
+    if (type > 2) return { stdout: buf, stderr: none };
     const size = buf.readUInt32BE(offset + 4);
-    if (size > buf.length - (offset + 8)) return { stdout: buf.toString("utf8"), stderr: "" };
+    if (size > buf.length - (offset + 8)) return { stdout: buf, stderr: none };
     const payload = buf.subarray(offset + 8, offset + 8 + size);
     offset += 8 + size;
     if (type === 2) err.push(payload);
     else out.push(payload);
   }
-  if (offset !== buf.length) return { stdout: buf.toString("utf8"), stderr: "" };
-  return {
-    stdout: Buffer.concat(out).toString("utf8"),
-    stderr: Buffer.concat(err).toString("utf8"),
-  };
+  if (offset !== buf.length) return { stdout: buf, stderr: none };
+  return { stdout: Buffer.concat(out), stderr: Buffer.concat(err) };
 }
 
 interface HttpResult {
@@ -101,7 +126,15 @@ function apiPath(suffix: string): string {
 function socketRequest(
   socketPath: string,
   timeoutMs: number,
-  opts: { method: string; path: string; body?: string; hijack?: boolean; signal?: AbortSignal },
+  opts: {
+    method: string;
+    path: string;
+    body?: string;
+    hijack?: boolean;
+    signal?: AbortSignal;
+    /** Hijacked calls only: written after the upgrade, then the write side is closed (stdin EOF). */
+    input?: string | Buffer;
+  },
 ): Promise<HttpResult> {
   return new Promise((resolve, reject) => {
     let settled = false;
@@ -178,6 +211,11 @@ function socketRequest(
       socket.on("error", (err) => finish(err));
       socket.resume();
       if (socket.readableEnded) finishBody();
+      else if (opts.input !== undefined) {
+        // Half-close: the daemon sees EOF and closes the process's stdin,
+        // while its output keeps arriving on the read side.
+        socket.end(opts.input);
+      }
     });
 
     req.on("error", (err) => finish(err));
@@ -212,14 +250,34 @@ interface ExecInspectJson {
   ExitCode?: number | null;
 }
 
+function daemonMessage(body: Buffer): string {
+  const text = body.toString("utf8").trim();
+  try {
+    const parsed = JSON.parse(text) as { message?: unknown };
+    if (typeof parsed.message === "string" && parsed.message) return parsed.message;
+  } catch {
+    // not JSON; keep the text
+  }
+  return text;
+}
+
 export function createDockerClient(opts: { socketPath: string; timeoutMs: number }): DockerClient {
   const call = (
     method: string,
     path: string,
     body: string | undefined,
     hijack: boolean,
-    signal?: AbortSignal,
-  ) => socketRequest(opts.socketPath, opts.timeoutMs, { method, path, body, hijack, signal });
+    callOpts?: DockerCall,
+    input?: string | Buffer,
+  ) =>
+    socketRequest(opts.socketPath, callOpts?.timeoutMs ?? opts.timeoutMs, {
+      method,
+      path,
+      body,
+      hijack,
+      signal: callOpts?.signal,
+      input,
+    });
 
   return {
     inspect(name, callOpts) {
@@ -229,7 +287,7 @@ export function createDockerClient(opts: { socketPath: string; timeoutMs: number
           apiPath(`/containers/${encodeURIComponent(name)}/json`),
           undefined,
           false,
-          callOpts?.signal,
+          callOpts,
         );
         // swg.mjs treats every non-zero `docker inspect` as "missing",
         // including a daemon error. A socket error still throws (above).
@@ -260,7 +318,7 @@ export function createDockerClient(opts: { socketPath: string; timeoutMs: number
           apiPath(`/containers/${encodeURIComponent(name)}/logs?${q}`),
           undefined,
           false,
-          callOpts?.signal,
+          callOpts,
         );
         // `docker logs` is called allowFail: a non-zero exit is still parsed.
         if (res.status !== 200) {
@@ -271,7 +329,8 @@ export function createDockerClient(opts: { socketPath: string; timeoutMs: number
       });
     },
 
-    exec(name, cmd, callOpts) {
+    exec(name, cmd, callOpts, execOpts) {
+      const input = execOpts?.input;
       return attempt("exec", async () => {
         const created = await call(
           "POST",
@@ -279,15 +338,20 @@ export function createDockerClient(opts: { socketPath: string; timeoutMs: number
           JSON.stringify({
             AttachStdout: true,
             AttachStderr: true,
-            AttachStdin: false,
+            AttachStdin: input !== undefined,
             Tty: false,
             Cmd: cmd,
           }),
           false,
-          callOpts?.signal,
+          callOpts,
         );
         if (created.status < 200 || created.status >= 300) {
-          return { code: created.status, stdout: "", stderr: created.body.toString("utf8") };
+          return {
+            code: created.status,
+            stdout: "",
+            stderr: created.body.toString("utf8"),
+            stdoutBytes: Buffer.alloc(0),
+          };
         }
         let createdBody: ExecCreateJson;
         try {
@@ -301,15 +365,16 @@ export function createDockerClient(opts: { socketPath: string; timeoutMs: number
           apiPath(`/exec/${encodeURIComponent(createdBody.Id)}/start`),
           JSON.stringify({ Detach: false, Tty: false }),
           true,
-          callOpts?.signal,
+          callOpts,
+          input,
         );
-        const demuxed = demuxRawStream(started.body);
+        const demuxed = demuxRawBytes(started.body);
         const inspected = await call(
           "GET",
           apiPath(`/exec/${encodeURIComponent(createdBody.Id)}/json`),
           undefined,
           false,
-          callOpts?.signal,
+          callOpts,
         );
         let code = started.status >= 300 ? started.status : 0;
         if (inspected.status >= 200 && inspected.status < 300) {
@@ -323,7 +388,28 @@ export function createDockerClient(opts: { socketPath: string; timeoutMs: number
         } else {
           code = inspected.status;
         }
-        return { code, stdout: demuxed.stdout, stderr: demuxed.stderr };
+        return {
+          code,
+          stdout: demuxed.stdout.toString("utf8"),
+          stderr: demuxed.stderr.toString("utf8"),
+          stdoutBytes: demuxed.stdout,
+        };
+      });
+    },
+
+    lifecycle(name, action, stopSeconds, callOpts) {
+      return attempt(action, async () => {
+        const q = action !== "start" && stopSeconds !== undefined ? `?t=${Math.round(stopSeconds)}` : "";
+        const res = await call(
+          "POST",
+          apiPath(`/containers/${encodeURIComponent(name)}/${action}${q}`),
+          undefined,
+          false,
+          callOpts,
+        );
+        if (res.status === 204) return { changed: true };
+        if (res.status === 304) return { changed: false };
+        throw new Error(`HTTP ${res.status}: ${daemonMessage(res.body).slice(0, 1500)}`);
       });
     },
   };

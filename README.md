@@ -12,11 +12,12 @@ its token as a SecretRef.
 
 | Plugin | What it does |
 |--------|----------------|
-| [`swg-dm`](plugins/swg-dm) | Dungeon-master tools for the SWGEmu server: `swg_status`, `swg_online`, `swg_lua` |
+| [`swg-dm`](plugins/swg-dm) | Dungeon-master tools for the SWGEmu server: `swg_status`, `swg_online`, `swg_lua`, `swg_console`, `swg_logs`, `swg_script`, `swg_sql`, `swg_save`, `swg_backup`, `swg_restart` |
 | [`swg-chat`](plugins/swg-chat) | Channel `swg`: staff talk to the agent with an in-game `/tell`, through the Core3 REST API |
 
-`swg-dm` 0.1.0 is the first seam. It talks to the Docker socket from inside the
-OpenClaw gateway and does not shell out to `workspace-swgemu/bin/swg.mjs`.
+`swg-dm` 0.2.0 covers every `workspace-swgemu/bin/swg.mjs` command. It talks to
+the Docker socket from inside the OpenClaw gateway and does not shell out to
+`swg.mjs` or the `docker` CLI.
 
 ## Dungeon-master Lua and research
 

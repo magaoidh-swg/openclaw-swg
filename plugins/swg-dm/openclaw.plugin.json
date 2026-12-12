@@ -1,8 +1,8 @@
 {
   "id": "swg-dm",
   "name": "SWG Dungeon Master",
-  "version": "0.1.0",
-  "description": "Read-only status and online list for a SWGEmu server, plus one-shot Lua calls on its console. The first dungeon-master tools for the swgemu agent.",
+  "version": "0.2.0",
+  "description": "Dungeon-master tools for the swgemu agent on a SWGEmu server, over the Docker Engine socket: status, who is online, Lua and console calls, logs, the agent's Lua scripts, SQL, save, backup, and a guarded stop/start/restart.",
   "enabledByDefault": false,
   "activation": {
     "onStartup": true
@@ -17,7 +17,7 @@
       },
       "databaseContainer": {
         "type": "string",
-        "description": "Docker container name of the MariaDB container. swg_status only inspects it (default swgprecu-db). SQL is not implemented."
+        "description": "Docker container name of the MariaDB container (default swgprecu-db). swg_sql and swg_backup run mariadb and mariadb-dump inside it with its own MARIADB_ROOT_PASSWORD; the plugin never holds the password."
       },
       "socketPath": {
         "type": "string",
@@ -26,6 +26,10 @@
       "requestTimeoutMs": {
         "type": "number",
         "description": "Timeout for one Docker API call, in milliseconds (default 120000, the same budget swg.mjs gives the docker CLI)."
+      },
+      "scriptsDir": {
+        "type": "string",
+        "description": "Directory the gateway process reads the agent's Lua modules from for swg_script put and sync (default /root/.openclaw/workspace-swgemu/scripts)."
       },
       "luaWaitMs": {
         "type": "number",
@@ -41,7 +45,14 @@
     "tools": [
       "swg_status",
       "swg_online",
-      "swg_lua"
+      "swg_lua",
+      "swg_console",
+      "swg_logs",
+      "swg_script",
+      "swg_sql",
+      "swg_save",
+      "swg_backup",
+      "swg_restart"
     ]
   }
 }
