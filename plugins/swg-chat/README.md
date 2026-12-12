@@ -54,6 +54,7 @@ Everything lives under `channels.swg` in `openclaw.json`:
       caFile: "/home/node/.openclaw/certs/core3.pem",
       allowFrom: ["Dele"],
       pollWaitSeconds: 20,
+      agentId: "swgemu",
     },
   },
 }
@@ -67,6 +68,7 @@ Everything lives under `channels.swg` in `openclaw.json`:
 | `insecureSkipVerify` | `false` | Accept any certificate. Only when `caFile` is not possible. |
 | `allowFrom` | `[]` | Character first names (case-insensitive) allowed to talk to the agent, or `"*"` for every staff member the server admits. **Empty drops every tell.** |
 | `pollWaitSeconds` | `20` | Long-poll wait. The server caps it at 25. |
+| `agentId` | none | The one agent the channel belongs to. Tells are dispatched only to it, and a send from any other agent's session is refused. Set it. |
 | `enabled` | `true` | `false` stops polling without removing the config. |
 
 `allowFrom` is a second gate. The server already refuses tells from anyone
@@ -82,6 +84,20 @@ restarts the channel.
 `openclaw secrets audit` sees `channels.swg.token`. If the reference does not
 resolve, the account refuses to start and reports the problem in its status;
 it never sends the unresolved text as a token.
+
+### One agent only
+
+The channel speaks as the agent's in-game name, so only that agent should use
+it. OpenClaw has no per-channel agent setting, and every agent with the shared
+`message` tool can normally send to any configured channel. `agentId` closes
+that:
+
+- **Outbound.** A send whose source session belongs to another agent is
+  refused (`agent:<id>:...` session keys). A send with no session at all, such
+  as an operator's `openclaw message send`, is allowed.
+- **Inbound.** If routing resolves a tell to any other agent (a binding removed
+  or changed), the tell is not dispatched: the sender is told the agent is not
+  available, and the gateway log says why.
 
 ## Route the channel to the swgemu agent
 

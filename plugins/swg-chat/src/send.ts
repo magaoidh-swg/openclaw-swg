@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import type { OpenClawConfig } from "openclaw/plugin-sdk/config-contracts";
 import { PlatformMessageNotDispatchedError } from "openclaw/plugin-sdk/error-runtime";
 import { createSwgClient, normalizeSwgTarget, sendChunkedReply, type SwgClient } from "./client.js";
-import { resolveSwgAccount, type ResolvedSwgAccount } from "./config.js";
+import { checkSendAllowed, resolveSwgAccount, type ResolvedSwgAccount } from "./config.js";
 
 export function createClientForAccount(account: ResolvedSwgAccount): SwgClient {
   if (!account.baseUrl || !account.token) {
@@ -27,9 +27,16 @@ export async function sendSwgText(params: {
   accountId?: string | null;
   to: string;
   text: string;
+  /** The session that produced the send, when OpenClaw supplies it. */
+  sessionKey?: string | null;
   signal?: AbortSignal;
   client?: SwgClient;
 }): Promise<{ to: string; messageId: string; parts: number }> {
+  const account = resolveSwgAccount(params.cfg, params.accountId);
+  const refused = checkSendAllowed(account.agentId, params.sessionKey);
+  if (refused) {
+    throw new PlatformMessageNotDispatchedError(refused, { cause: undefined, retryable: false });
+  }
   const name = normalizeSwgTarget(params.to);
   if (!name) {
     throw new PlatformMessageNotDispatchedError(`not an SWG character name: ${params.to}`, {
@@ -37,7 +44,7 @@ export async function sendSwgText(params: {
       retryable: false,
     });
   }
-  const client = params.client ?? createClientForAccount(resolveSwgAccount(params.cfg, params.accountId));
+  const client = params.client ?? createClientForAccount(account);
   const result = await sendChunkedReply(client, { to: name, text: params.text, signal: params.signal });
   if (!result.delivered) {
     // Offline characters do not get the tell later; retrying would only replay it.

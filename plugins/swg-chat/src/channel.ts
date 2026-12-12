@@ -32,8 +32,14 @@ const swgMessageAdapter = defineChannelMessageAdapter({
   id: SWG_CHANNEL_ID,
   durableFinal: { capabilities: { text: true } },
   send: {
-    text: async (ctx: { cfg: OpenClawConfig; accountId?: string | null; to: string; text: string }) => {
-      const result = await sendSwgText({ cfg: ctx.cfg, accountId: ctx.accountId, to: ctx.to, text: ctx.text });
+    text: async (ctx: { cfg: OpenClawConfig; accountId?: string | null; to: string; text: string; sessionKey?: string | null }) => {
+      const result = await sendSwgText({
+        cfg: ctx.cfg,
+        accountId: ctx.accountId,
+        to: ctx.to,
+        text: ctx.text,
+        sessionKey: ctx.sessionKey,
+      });
       return {
         messageId: result.messageId,
         receipt: createMessageReceiptFromOutboundResults({

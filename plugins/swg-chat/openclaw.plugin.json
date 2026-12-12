@@ -1,7 +1,7 @@
 {
   "id": "swg-chat",
   "name": "SWG Chat",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Channel plugin: staff on a SWGEmu server talk to the OpenClaw agent with /tell. Long-polls the Core3 REST inbox and replies as tells.",
   "enabledByDefault": false,
   "activation": {
@@ -46,6 +46,10 @@
             "minimum": 0,
             "maximum": 25,
             "description": "Long-poll wait in seconds (default 20; the server caps it at 25)."
+          },
+          "agentId": {
+            "type": "string",
+            "description": "The one agent this channel belongs to. Tells are dispatched only to it, and sends from any other agent's session are refused. Unset: no lock."
           }
         }
       },
@@ -55,7 +59,8 @@
         "caFile": { "label": "CA certificate file" },
         "insecureSkipVerify": { "label": "Skip TLS verification", "advanced": true },
         "allowFrom": { "label": "Allowed characters" },
-        "pollWaitSeconds": { "label": "Long-poll wait (s)", "advanced": true }
+        "pollWaitSeconds": { "label": "Long-poll wait (s)", "advanced": true },
+        "agentId": { "label": "Owning agent" }
       }
     }
   },
