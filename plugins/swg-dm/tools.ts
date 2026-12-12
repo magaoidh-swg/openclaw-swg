@@ -19,6 +19,7 @@ type PluginCfg = {
   databaseName?: unknown;
   dbPasswordEnv?: unknown;
   luaCheck?: unknown;
+  luaApiDir?: unknown;
 };
 
 function str(value: unknown, fallback: string): string {
@@ -75,6 +76,7 @@ export function resolveSettings(raw: unknown): SwgSettings {
     onlineFile: opt(cfg.onlineFile),
     agentScriptsDir: dir(cfg.agentScriptsDir),
     backupsDir: dir(cfg.backupsDir),
+    luaApiDir: dir(cfg.luaApiDir),
     defaultLuaModule: opt(cfg.defaultLuaModule)?.replace(/:+$/, "") || undefined,
   };
   for (const [key, value] of Object.entries(optional)) {
@@ -125,8 +127,9 @@ function scriptDescription(s: SwgSettings): string {
     `Manage your own Lua modules on the server (${s.agentScriptsDir ?? "config agentScriptsDir"}).`,
     "- list: the .lua files installed on the server",
     "- cat <name.lua>: print one installed file",
-    `- put <name.lua>: install scripts/<name.lua> from your workspace (always from there, so git and the server agree): \`${s.luaCheck} -p\` syntax check inside the server first (a syntax error installs nothing), then regenerate init.lua and \`reloadscreenplays\`. No restart`,
-    "- sync: make the server match scripts/: install every module, remove any not in scripts/, regenerate init.lua, reload. Use after a rebuild or a restore",
+    `- put <name.lua>: install scripts/<name.lua> from your workspace (always from there, so git and the server agree): pre-install check, then \`${s.luaCheck} -p\` syntax check inside the server (a syntax error installs nothing), then regenerate init.lua and \`reloadscreenplays\`. No restart`,
+    "- sync: make the server match scripts/: install every module, remove any not in scripts/, regenerate init.lua, reload. Use after a rebuild or a restore. A module the check or luac refuses is skipped and reported; the others install",
+    `Pre-install check: a call that destroys database rows (:destroyObjectFromDatabase, :destroyBuilding${s.luaApiDir ? ", and any global or method the Lua API reference marks destroys_database_rows" : ""}) is refused unless the script has the line \`-- swg-dm: allow-destructive\`; the refusal lists each call with its line.${s.luaApiDir ? " Warnings (the install still goes ahead) for a call to a name that is not a server global, Lua builtin or defined in the script, and for an argument count no signature accepts. Read them before you run the module." : ""}`,
     "- rm <name.lua>: remove one from the server and reload. Also delete scripts/<name.lua>, or the next sync reinstalls it",
     "Names: letters, digits, _ and -, ending .lua. init.lua is generated and cannot be put or removed.",
   ].join("\n");

@@ -55,6 +55,7 @@ authority; there is no password in config.
 | `databaseName` | `swgemu` | Core3's MariaDB database |
 | `dbPasswordEnv` | `MARIADB_ROOT_PASSWORD` | Variable in the database container holding the root password (the official `mariadb` image's) |
 | `luaCheck` | `luac5.3` | Lua compiler in the server container, run with `-p` before a module is installed |
+| `luaApiDir` | none (optional) | Directory of a generated Lua API reference in the server container (`globals.json`, `index.json`, `classes/`). Turns on the warnings of the [pre-install check](#pre-install-check) |
 | `socketPath` | `/var/run/docker.sock` | Engine socket visible to the gateway process |
 | `requestTimeoutMs` | `120000` | One Docker API call. Tar (900 s), the dump (300 s) and stop/restart (330 s) have their own |
 | `luaWaitMs` | `15000` | How long `swg_lua` waits for a result line |
@@ -83,6 +84,7 @@ A full example, with neutral names:
           databaseName: "swgemu",
           dbPasswordEnv: "MARIADB_ROOT_PASSWORD",
           luaCheck: "luac5.3",
+          luaApiDir: "/core3/bin/doc/lua-api",   // optional; only if the image has the reference
         },
       },
     },
@@ -255,18 +257,67 @@ installed into the server at `agentScriptsDir`.
 
 - `list`: the `.lua` files installed on the server.
 - `cat <name.lua>`: one installed file.
-- `put <name.lua>`: install `scripts/<name.lua>`. The file is checked with
-  `<luaCheck> -p` inside the server first; a syntax error installs nothing. Then
+- `put <name.lua>`: install `scripts/<name.lua>`. The [pre-install
+  check](#pre-install-check) runs first, then `<luaCheck> -p` inside the
+  server; a refusal or a syntax error installs nothing. Then
   `init.lua` is regenerated to include every other module, and the console
   runs `reloadscreenplays`. No restart.
 - `sync`: make the server match `scripts/`. Installs every module, removes any
-  that `scripts/` no longer has, regenerates `init.lua`, reloads. Modules that
-  fail the syntax check are listed as `NOT installed`.
+  that `scripts/` no longer has, regenerates `init.lua`, reloads. Modules the
+  check refuses or that fail the syntax check are skipped (the copy already on
+  the server stays), reported, and listed as `NOT installed`; the others
+  install.
 - `rm <name.lua>`: remove one from the server and reload. It warns if
   `scripts/<name.lua>` still exists, since the next `sync` would reinstall it.
 
 Names are letters, digits, `_` and `-`, ending `.lua`. `init.lua` is generated
 and cannot be put or removed.
+
+### Pre-install check
+
+`put` and `sync` scan each module before anything is written to the server.
+The scan drops comments and strings (including long strings `[[...]]`) and
+then looks at calls. It is a token scan, not a Lua parser.
+
+- **Destructive calls are refused.** A method call `:destroyObjectFromDatabase(`
+  or `:destroyBuilding(`, and with `luaApiDir` set any global or class method
+  the reference marks `destroys_database_rows`, stops the install unless the
+  module has a line of its own reading `-- swg-dm: allow-destructive`. The
+  refusal names each call with its line:
+
+  ```text
+  error: Wipe.lua: destroys database rows (line 3 :destroyObjectFromDatabase()), NOT installed. If that is intended, add the line "-- swg-dm: allow-destructive" to the script and put it again.
+  ```
+
+  The reference marks some functions that only destroy rows on a failure path
+  (`giveItem` deletes the new item when the transfer fails), so modules that
+  hand out items need the line too.
+- **Warnings, with `luaApiDir` set.** The install goes ahead; the warnings come
+  before the install line in the tool's output:
+
+  ```text
+  Ev.lua:3: warning: spawnMobile() takes 8 or 9 arguments; this call passes 2 arguments
+  Ev.lua:4: warning: helperFromElsewhere() is not a server global; fine if another screenplay defines it
+  installed Ev.lua (101 bytes, syntax OK)
+  ```
+
+  - *Not a server global:* a bare call `name(` to something the module does
+    not define (`function name`, `local function name`, `local name`,
+    `name = ...`, parameters and loop variables), that is not a Lua builtin,
+    not a wrapper constructor (`CreatureObject`, `LuaCreatureObject`, one per
+    class in `index.json`), and not in `globals.json`. Helpers that other
+    screenplays define are the expected false positive.
+  - *Argument count:* a call to a reference global whose number of top-level
+    arguments is not one of its `signatures[].count`, unless the reference
+    says `arguments_uncertain`. When the last argument is a call or `...`,
+    Lua may pass more, so only a count below every signature is reported.
+
+The reference is read from the server container with `docker exec cat`
+(`globals.json`, `index.json`, and the `classes/*.json` that mark a method
+destructive), cached in the gateway process, and read again after 10 minutes.
+If it cannot be read, the output says so and only the destructive-method scan
+runs. Upstream Core3 does not generate a reference; the magaoidh-swg Core3
+image has one at `/core3/bin/doc/lua-api`.
 
 ### swg_sql
 
@@ -351,16 +402,16 @@ GM library. None names an account, character, server or deployment.
 From a tarball:
 
 ```bash
-openclaw plugins install ./openclaw-swg-dm-0.4.0.tgz
+openclaw plugins install ./openclaw-swg-dm-0.5.0.tgz
 ```
 
-Once tag `swg-dm-v0.4.0` is published on `magaoidh-swg/openclaw-swg`:
+Once tag `swg-dm-v0.5.0` is published on `magaoidh-swg/openclaw-swg`:
 
 ```bash
-curl -LO https://github.com/magaoidh-swg/openclaw-swg/releases/download/swg-dm-v0.4.0/openclaw-swg-dm-0.4.0.tgz
-curl -LO https://github.com/magaoidh-swg/openclaw-swg/releases/download/swg-dm-v0.4.0/openclaw-swg-dm-0.4.0.tgz.sha256
-sha256sum -c openclaw-swg-dm-0.4.0.tgz.sha256
-openclaw plugins install ./openclaw-swg-dm-0.4.0.tgz
+curl -LO https://github.com/magaoidh-swg/openclaw-swg/releases/download/swg-dm-v0.5.0/openclaw-swg-dm-0.5.0.tgz
+curl -LO https://github.com/magaoidh-swg/openclaw-swg/releases/download/swg-dm-v0.5.0/openclaw-swg-dm-0.5.0.tgz.sha256
+sha256sum -c openclaw-swg-dm-0.5.0.tgz.sha256
+openclaw plugins install ./openclaw-swg-dm-0.5.0.tgz
 ```
 
 `scripts/release.sh` in this repo builds that tarball and checksum locally and
@@ -387,6 +438,14 @@ In `openclaw.json`:
 `plugins.allow` and `plugins.entries` do not hot-reload; they need a gateway
 restart. The game server is not restarted. Changing an agent's tool allow list
 after the plugin is loaded is ordinary config and hot-reloads.
+
+## Upgrading from 0.4.0
+
+0.5.0 adds the [pre-install check](#pre-install-check) to `swg_script put` and
+`sync`, and the optional `luaApiDir` key. Modules that call
+`:destroyObjectFromDatabase` or `:destroyBuilding` (or, with `luaApiDir`,
+anything the reference marks destructive, such as `giveItem`) now need the
+line `-- swg-dm: allow-destructive` before `put` or `sync` installs them.
 
 ## Upgrading from 0.3.0
 
