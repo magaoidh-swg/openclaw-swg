@@ -32,11 +32,11 @@ describe("demuxRawStream", () => {
 describe("docker socket", () => {
   it(`speaks ${DOCKER_API_VERSION} inspect, logs, and an exec hijack`, async () => {
     const engine = await fake();
-    engine.set("swgprecu", {
+    engine.set("game", {
       status: "running",
       startedAt: "2026-12-11T00:00:00.123456789Z",
       restarts: 4,
-      image: "ghcr.example/swgprecu:1",
+      image: "ghcr.example/game:1",
       logs: Buffer.concat([
         dockerFrame(1, "2026-12-11T00:00:01.000000000Z READY\n"),
         dockerFrame(2, "2026-12-11T00:00:01.100000000Z stderr-line\n"),
@@ -45,25 +45,25 @@ describe("docker socket", () => {
     });
     const client = createDockerClient({ socketPath: engine.socketPath, timeoutMs: 5_000 });
 
-    const state = await client.inspect("swgprecu");
+    const state = await client.inspect("game");
     expect(state).toEqual({
       status: "running",
       startedAt: "2026-12-11T00:00:00.123456789Z",
       restarts: 4,
-      image: "ghcr.example/swgprecu:1",
+      image: "ghcr.example/game:1",
     });
 
-    const logs = await client.logs("swgprecu", "1796947199");
+    const logs = await client.logs("game", "1796947199");
     expect(logs.code).toBe(0);
     expect(logs.stdout).toBe("2026-12-11T00:00:01.000000000Z READY\n");
     expect(logs.stderr).toBe("2026-12-11T00:00:01.100000000Z stderr-line\n");
     expect(engine.logQueries).toEqual(["1796947199"]);
 
-    const cat = await client.exec("swgprecu", ["cat", "log/who.json"]);
+    const cat = await client.exec("game", ["cat", "/core3/bin/log/who.json"]);
     expect(cat).toMatchObject({ code: 0, stdout: "{\"ok\":true}\n", stderr: "" });
     expect(cat.stdoutBytes.toString("utf8")).toBe(cat.stdout);
     expect(engine.upgrades).toBe(1);
-    expect(engine.execs).toEqual([{ name: "swgprecu", cmd: ["cat", "log/who.json"] }]);
+    expect(engine.execs).toEqual([{ name: "game", cmd: ["cat", "/core3/bin/log/who.json"] }]);
   });
 
   it("reports a missing container without throwing", async () => {
@@ -74,6 +74,6 @@ describe("docker socket", () => {
 
   it("fails with the socket error when nothing is listening", async () => {
     const client = createDockerClient({ socketPath: "/tmp/swg-dm-not-a-socket.sock", timeoutMs: 2_000 });
-    await expect(client.inspect("swgprecu")).rejects.toThrow(/docker inspect failed:.*ENOENT/);
+    await expect(client.inspect("game")).rejects.toThrow(/docker inspect failed:.*ENOENT/);
   });
 });
