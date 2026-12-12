@@ -49,10 +49,10 @@ Everything lives under `channels.swg` in `openclaw.json`:
 {
   channels: {
     swg: {
-      baseUrl: "https://swgprecu:44443",
+      baseUrl: "https://core3-server:44443",
       token: { source: "env", provider: "default", id: "SWG_CORE3_API_TOKEN" },
       caFile: "/home/node/.openclaw/certs/core3.pem",
-      allowFrom: ["Dele"],
+      allowFrom: ["Han"],
       pollWaitSeconds: 20,
       agentId: "swgemu",
     },
@@ -140,11 +140,11 @@ The REST API is HTTPS with a self-signed certificate. Every call carries
 
 ```json
 {"status":"OK","agent":"Holocron","last_id":12,
- "messages":[{"id":12,"from":"Dele","oid":281474976710657,"account":7,"admin_level":15,
+ "messages":[{"id":12,"from":"Han","oid":281474976710657,"account":7,"admin_level":15,
               "text":"spawn a krayt at my position","time":1765540000}]}
 ```
 
-`POST {baseUrl}/v1/chat/agent/reply/` with `{"to":"Dele","body":"..."}`
+`POST {baseUrl}/v1/chat/agent/reply/` with `{"to":"Han","body":"..."}`
 
 - The body (UTF-8, up to 3840 characters) goes out as tells from the agent's
   name. Short lines are packed into one tell; long ones are cut at whitespace
