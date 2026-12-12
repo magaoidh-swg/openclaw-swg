@@ -1,7 +1,7 @@
 {
   "id": "swg-dm",
   "name": "SWG Dungeon Master",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Dungeon-master tools and skills for a SWGEmu (Core3) server run in Docker, over the Docker Engine socket: status, script search, who is online, Lua and console calls, logs, an agent's own Lua scripts, SQL, save, backup, and a guarded stop/start/restart. Every deployment value is config.",
   "enabledByDefault": false,
   "activation": {
@@ -62,6 +62,10 @@
       "luaCheck": {
         "type": "string",
         "description": "Lua compiler inside the server container, run with -p to syntax-check a module before swg_script installs it (default luac5.3)."
+      },
+      "luaApiDir": {
+        "type": "string",
+        "description": "Optional. Directory of a generated Lua API reference inside the server container (globals.json, index.json, classes/*.json; the magaoidh-swg Core3 image has one at /core3/bin/doc/lua-api). swg_script put and sync then warn about calls to names that are not server globals and impossible argument counts, and refuse every call the reference marks destroys_database_rows. Read with docker exec cat and cached for 10 minutes. Without it only the destructive-method scan runs."
       },
       "socketPath": {
         "type": "string",

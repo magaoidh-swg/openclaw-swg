@@ -95,7 +95,7 @@ describe("package identity", () => {
     };
     expect(pkg.name).toBe("openclaw-swg-dm");
     expect(manifest.id).toBe("swg-dm");
-    expect(pkg.version).toBe("0.4.0");
+    expect(pkg.version).toBe("0.5.0");
     expect(manifest.version).toBe(pkg.version);
     expect(`openclaw-${manifest.id}-${manifest.version}.tgz`).toBe(`${pkg.name}-${pkg.version}.tgz`);
   });
@@ -129,6 +129,7 @@ describe("resolveSettings", () => {
         backupsDir: "  ",
         defaultLuaModule: "Dm:",
         coreDir: "/srv/core3/",
+        luaApiDir: "/srv/core3/doc/lua-api/",
       }),
     ).toEqual({
       serverContainer: "game",
@@ -140,6 +141,7 @@ describe("resolveSettings", () => {
       agentScriptsDir: "/srv/core3/scripts/custom_scripts/dm",
       defaultLuaModule: "Dm",
       coreDir: "/srv/core3",
+      luaApiDir: "/srv/core3/doc/lua-api",
       databaseName: "swgemu",
       dbPasswordEnv: "MARIADB_ROOT_PASSWORD",
       luaCheck: "luac5.3",

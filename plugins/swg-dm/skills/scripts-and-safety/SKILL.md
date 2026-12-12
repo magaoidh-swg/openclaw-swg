@@ -79,9 +79,21 @@ one.
 ## Install, call, read
 
 1. Write `scripts/MyGm.lua` in your workspace.
-2. `swg_script action=put name=MyGm.lua`. It is syntax-checked inside the server
-   first (a syntax error installs nothing), then `init.lua` is regenerated and
-   the console runs `reloadscreenplays`. No restart.
+2. `swg_script action=put name=MyGm.lua`. A pre-install check runs first,
+   then a syntax check inside the server (a syntax error installs nothing),
+   then `init.lua` is regenerated and the console runs `reloadscreenplays`. No
+   restart.
+   - A call that destroys database rows (`:destroyObjectFromDatabase`,
+     `:destroyBuilding`, and with a Lua API reference the methods it marks so
+     and marked globals named `destroy…`/`delete…`) is refused, with its line,
+     unless the module has the line
+     `-- swg-dm: allow-destructive`. Add it only when the module is meant to
+     delete or create persistent objects, and back up first.
+   - Warnings (`MyGm.lua:12: warning: ...`) name calls to functions that are
+     not server globals, argument counts no signature accepts, and calls such
+     as `giveItem` that delete rows only to clean up a failure. The module
+     is still installed. A function another screenplay defines is a known
+     false positive; anything else, fix before you call it.
 3. `swg_lua name="MyGm:skill" args=["Han","combat_brawler_novice"]`.
    With `defaultLuaModule` set to `MyGm`, `name="skill"` is enough.
 4. Read the output. `swg_lua` returns the `[MyGm]` lines when `MyGm` is the

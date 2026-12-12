@@ -7,10 +7,12 @@ import type { OpenClawPluginApi } from "openclaw/plugin-sdk/plugin-entry";
 import { createDockerClient } from "./docker.ts";
 import { logFrames, startFakeDocker, TEST_CONFIG, type ExecReply, type FakeContainer, type FakeDocker } from "./fake-docker.ts";
 import register from "./index.ts";
+import { CLASSES, GLOBALS, INDEX } from "./lint.fixture.ts";
 import {
   BACKUP_MAX_AGE_MS,
   createServer,
   dockerSince,
+  LUA_API_CACHE_MS,
   manualClock,
   Refusal,
   resolveSince,
@@ -312,6 +314,121 @@ describe("swg_script", () => {
     expect([...fs.files.keys()].sort()).toEqual([`${AGENT_DIR}/Roster.lua`, `${AGENT_DIR}/init.lua`]);
   });
 
+  const API_DIR = "/core3/bin/doc/lua-api";
+
+  /** coreFs plus a Lua API reference under API_DIR, counting the reads of globals.json. */
+  function withReference(fs: ReturnType<typeof coreFs>, opts: { missing?: boolean } = {}) {
+    let reads = 0;
+    const onExec = (cmd: string[], input: Buffer | undefined): ExecReply | undefined => {
+      if (cmd[0] === "cat" && cmd[1] === `${API_DIR}/globals.json`) {
+        reads++;
+        if (opts.missing) return { code: 1, stderr: `cat: ${cmd[1]}: No such file or directory` };
+        return { code: 0, stdout: JSON.stringify(GLOBALS) };
+      }
+      if (cmd[0] === "cat" && cmd[1] === `${API_DIR}/index.json`) return { code: 0, stdout: JSON.stringify(INDEX) };
+      if (cmd[0] === "sh" && (cmd[2] ?? "").includes("destroys_database_rows") && cmd[4] === API_DIR) {
+        return { code: 0, stdout: CLASSES.map((c) => `${JSON.stringify(c, null, 2)}\u001e`).join("") };
+      }
+      return fs.onExec(cmd, input);
+    };
+    return { onExec, reads: () => reads };
+  }
+
+  it("put: check warnings come before the install line in the tool output; the install goes ahead", async () => {
+    const scriptsDir = await withScripts({
+      "Ev.lua": "Ev = {}\nfunction Ev:run()\n  spawnMobile('a', 'b')\n  helperFromElsewhere(1)\n  CreatureObject(nil)\nend\n",
+    });
+    const fs = coreFs();
+    const ref = withReference(fs);
+    const { tools } = await boot({ server: running({ onExec: ref.onExec }), settings: { scriptsDir, luaApiDir: API_DIR } });
+    const text = await toolText(tools(), "swg_script", { action: "put", name: "Ev.lua" });
+    expect(text.split("\n").slice(0, 3)).toEqual([
+      "Ev.lua:3: warning: spawnMobile() takes 8 or 9 arguments; this call passes 2 arguments",
+      "Ev.lua:4: warning: helperFromElsewhere() is not a server global; fine if another screenplay defines it",
+      "installed Ev.lua (101 bytes, syntax OK)",
+    ]);
+    expect(fs.files.has(`${AGENT_DIR}/Ev.lua`)).toBe(true);
+  });
+
+  it("put: a destructive call is refused before any write, with its line", async () => {
+    const scriptsDir = await withScripts({ "Wipe.lua": "Wipe = {}\nfunction Wipe:run(o)\n  SceneObject(o):destroyObjectFromDatabase(true)\nend\n" });
+    const fs = coreFs();
+    const { server, engine, tools } = await boot({ server: running({ onExec: fs.onExec }), settings: { scriptsDir } });
+    const err = await server.script("put", "Wipe.lua").catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(Refusal);
+    expect((err as Refusal).code).toBe(4);
+    expect((err as Refusal).message).toBe(
+      'Wipe.lua: destroys database rows (line 3 :destroyObjectFromDatabase()), NOT installed. If that is intended, add the line "-- swg-dm: allow-destructive" to the script and put it again.',
+    );
+    expect(await toolText(tools(), "swg_script", { action: "put", name: "Wipe.lua" })).toMatch(/^error: Wipe.lua: destroys database rows/);
+    expect(engine.execs).toEqual([]);
+    expect(fs.files.size).toBe(0);
+  });
+
+  it("put: a global flagged only for failure cleanup (giveItem) warns and installs", async () => {
+    const body = "Give = {}\nfunction Give:run(inv)\n  giveItem(inv, 'object/x.iff', -1)\nend\n";
+    const scriptsDir = await withScripts({ "Give.lua": body });
+    const fs = coreFs();
+    const ref = withReference(fs);
+    const { server } = await boot({ server: running({ onExec: ref.onExec }), settings: { scriptsDir, luaApiDir: API_DIR } });
+    const out = await server.script("put", "Give.lua");
+    expect(out).toMatch(/giveItem\(\) can delete database rows/);
+    expect(out).toMatch(/installed Give\.lua/);
+    expect(fs.files.has(`${AGENT_DIR}/Give.lua`)).toBe(true);
+  });
+
+  it("put: without luaApiDir only the destructive scan runs, and nothing reads a reference", async () => {
+    const scriptsDir = await withScripts({ "Free.lua": "Free = {}\nanythingAtAll(1, 2, 3)\ngiveItem(a, b, c)\n" });
+    const fs = coreFs();
+    const { server, engine } = await boot({ server: running({ onExec: fs.onExec }), settings: { scriptsDir } });
+    expect((await server.script("put", "Free.lua")).split("\n")[0]).toBe("installed Free.lua (51 bytes, syntax OK)");
+    expect(cmds(engine).some((c) => c.join(" ").includes("globals.json"))).toBe(false);
+  });
+
+  it("put: reads the reference once per 10 minutes", async () => {
+    const scriptsDir = await withScripts({ "A.lua": "A = {}\n" });
+    const fs = coreFs();
+    const ref = withReference(fs);
+    const { server, clock } = await boot({ server: running({ onExec: ref.onExec }), settings: { scriptsDir, luaApiDir: API_DIR } });
+    await server.script("put", "A.lua");
+    await server.script("put", "A.lua");
+    expect(ref.reads()).toBe(1);
+    await clock.sleep(LUA_API_CACHE_MS);
+    await server.script("put", "A.lua");
+    expect(ref.reads()).toBe(2);
+  });
+
+  it("put: an unreadable reference is a note, not a refusal", async () => {
+    const scriptsDir = await withScripts({ "A.lua": "A = {}\nwhatever()\n" });
+    const fs = coreFs();
+    const ref = withReference(fs, { missing: true });
+    const { server } = await boot({ server: running({ onExec: ref.onExec }), settings: { scriptsDir, luaApiDir: API_DIR } });
+    const lines = (await server.script("put", "A.lua")).split("\n");
+    expect(lines[0]).toMatch(/^check: could not read the Lua API reference in \/core3\/bin\/doc\/lua-api \(docker exec game exited 1: cat: .*\); only the destructive-call scan ran$/);
+    expect(lines[1]).toBe("installed A.lua (18 bytes, syntax OK)");
+  });
+
+  it("sync: a refused module is skipped and reported, the others install with their warnings", async () => {
+    const scriptsDir = await withScripts({
+      "Good.lua": "Good = {}\nnotGlobal()\n",
+      "Wipe.lua": "Wipe = {}\nx:destroyBuilding()\n",
+    });
+    const fs = coreFs({ files: { [`${AGENT_DIR}/Wipe.lua`]: "-- the old one\n" } });
+    const ref = withReference(fs);
+    const { server } = await boot({ server: running({ onExec: ref.onExec }), settings: { scriptsDir, luaApiDir: API_DIR } });
+    expect(await server.script("sync", undefined)).toBe(
+      [
+        "Good.lua:2: warning: notGlobal() is not a server global; fine if another screenplay defines it",
+        "installed Good.lua (22 bytes, syntax OK)",
+        'Wipe.lua: destroys database rows (line 2 :destroyBuilding()), NOT installed. If that is intended, add the line "-- swg-dm: allow-destructive" to the script and put it again.',
+        "init.lua includes 2 file(s); screenplays reload requested (Lua instances pick it up on their next call)",
+        "NOT installed: Wipe.lua",
+      ].join("\n"),
+    );
+    expect(fs.files.get(`${AGENT_DIR}/Wipe.lua`)).toBe("-- the old one\n");
+    expect(ref.reads()).toBe(1);
+  });
+
   it("rm, list and cat", async () => {
     const scriptsDir = await withScripts({ "Bag.lua": "Bag = {}\n" });
     const fs = coreFs({ files: { [`${AGENT_DIR}/Bag.lua`]: "Bag = {}\n", [`${AGENT_DIR}/init.lua`]: "-- x\n" } });
@@ -532,7 +649,7 @@ describe("manifest", () => {
     register(api);
     expect(manifest.contracts.tools).toEqual(names);
     expect(Object.keys(manifest.configSchema.properties).sort()).toEqual(
-      Object.keys(resolveSettings(TEST_CONFIG)).sort(),
+      Object.keys(resolveSettings({ ...TEST_CONFIG, luaApiDir: "/core3/bin/doc/lua-api" })).sort(),
     );
   });
 

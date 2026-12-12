@@ -2,6 +2,7 @@ import { readdir, readFile, stat } from "node:fs/promises";
 import { join, posix } from "node:path";
 import type { ContainerState, DockerCall, DockerClient, ExecOptions, ExecResult } from "./docker.js";
 import { formatOnline, formatStatus, parseLogLines, parseWho, type Who } from "./format.js";
+import { buildReference, destructiveRefusal, formatWarnings, lintLua, type LuaApiReference } from "./lint.js";
 
 /**
  * Dungeon-master calls over the Docker Engine socket: status, online, lua,
@@ -73,6 +74,8 @@ export interface SwgSettings {
   dbPasswordEnv: string;
   /** Lua compiler run with -p in the server container (default luac5.3). */
   luaCheck: string;
+  /** Lua API reference directory in the server container (globals.json, index.json, classes/). Optional. */
+  luaApiDir?: string;
 }
 
 /** What each key without a default is for, quoted in the refusal when it is missing. */
@@ -106,6 +109,14 @@ const STOP_GRACE_S = 300;
 const STOP_TIMEOUT_MS = 330_000;
 const TAR_TIMEOUT_MS = 900_000;
 const DUMP_TIMEOUT_MS = 300_000;
+/** The Lua API reference is read again after this long. */
+export const LUA_API_CACHE_MS = 10 * 60_000;
+/** Separates the class files in one exec's output (ASCII record separator). */
+const RS = "\u001e";
+/** Prints every classes/*.json that marks a method destroys_database_rows, each followed by RS. */
+const DESTRUCTIVE_CLASSES_SH =
+  'cd "$1/classes" 2>/dev/null || exit 0; ' +
+  "for f in $(grep -l '\"destroys_database_rows\": *true' *.json 2>/dev/null); do cat \"$f\"; printf '\\036'; done";
 
 export function luaUsage(defaultModule?: string): string {
   return defaultModule
@@ -359,8 +370,36 @@ export function createServer(settings: SwgSettings, docker: DockerClient, clock:
     return r.stdout.split("\n").filter((f) => f.endsWith(".lua"));
   }
 
-  /** Syntax-check scripts/<name> inside the server, then install it. */
-  async function install(name: string, signal?: AbortSignal): Promise<string> {
+  // The Lua API reference, read with docker exec cat and kept for LUA_API_CACHE_MS.
+  let apiCache: { at: number; ref: LuaApiReference } | null = null;
+
+  /** The reference, or a note saying why the check runs without it. A missing reference never blocks an install. */
+  async function luaApi(signal?: AbortSignal): Promise<{ ref?: LuaApiReference; note?: string }> {
+    const dir = settings.luaApiDir;
+    if (dir === undefined) return {};
+    if (apiCache && clock.now() - apiCache.at < LUA_API_CACHE_MS) return { ref: apiCache.ref };
+    const core = need("serverContainer");
+    try {
+      const g = await run(core, ["cat", posix.join(dir, "globals.json")], { signal });
+      const idx = await run(core, ["cat", posix.join(dir, "index.json")], { signal, allowFail: true });
+      const cls = await run(core, ["sh", "-c", DESTRUCTIVE_CLASSES_SH, "sh", dir], { signal, allowFail: true });
+      const classes = cls.code === 0 ? cls.stdout.split(RS).filter((c) => c.trim()).map((c) => JSON.parse(c) as unknown) : [];
+      const ref = buildReference(JSON.parse(g.stdout), idx.code === 0 ? JSON.parse(idx.stdout) : undefined, classes);
+      apiCache = { at: clock.now(), ref };
+      return { ref };
+    } catch (e) {
+      if (signal?.aborted) throw e;
+      const why = e instanceof Error ? e.message : String(e);
+      return { note: `check: could not read the Lua API reference in ${dir} (${clip(why, 300)}); only the destructive-call scan ran` };
+    }
+  }
+
+  /**
+   * Check scripts/<name> (destructive calls are refused, the rest are
+   * warnings), syntax-check it inside the server, then install it. Returns the
+   * warnings followed by the install line.
+   */
+  async function install(name: string, ref: LuaApiReference | undefined, signal?: AbortSignal): Promise<string> {
     const core = need("serverContainer");
     const agentDir = need("agentScriptsDir");
     const src = join(need("scriptsDir"), name);
@@ -370,6 +409,9 @@ export function createServer(settings: SwgSettings, docker: DockerClient, clock:
     } catch {
       throw new Refusal(`${src} does not exist — write the module there first`);
     }
+    const lint = lintLua(code, ref);
+    const refused = destructiveRefusal(name, lint);
+    if (refused) throw new Refusal(refused, 4);
     const tmp = `/tmp/swg-dm-${process.pid}-${clock.now()}.lua`;
     await run(core, ["sh", "-c", 'cat > "$1"', "sh", tmp], { signal, input: code });
     const chk = await run(core, [settings.luaCheck, "-p", tmp], { signal, allowFail: true });
@@ -378,7 +420,10 @@ export function createServer(settings: SwgSettings, docker: DockerClient, clock:
       throw new Refusal(`${name}: syntax error, NOT installed:\n${(chk.stderr || chk.stdout).trim().replace(tmp, name)}`, 4);
     }
     await run(core, ["mv", tmp, `${agentDir}/${name}`], { signal });
-    return `installed ${name} (${code.length} bytes, syntax OK)`;
+    const allowed = lint.allowDestructive && lint.destructive.length
+      ? `; ${lint.destructive.length} destructive call(s) allowed by the script`
+      : "";
+    return [...formatWarnings(name, lint), `installed ${name} (${code.length} bytes, syntax OK${allowed})`].join("\n");
   }
 
   async function regenerateInitAndReload(signal?: AbortSignal): Promise<string[]> {
@@ -570,7 +615,9 @@ export function createServer(settings: SwgSettings, docker: DockerClient, clock:
           need("agentScriptsDir");
           need("scriptsDir");
           need("consoleCommand");
-          const out = [await install(n, signal)];
+          const api = await luaApi(signal);
+          const out = api.note ? [api.note] : [];
+          out.push(await install(n, api.ref, signal));
           out.push(...(await regenerateInitAndReload(signal)));
           return out.join("\n");
         }
@@ -582,11 +629,12 @@ export function createServer(settings: SwgSettings, docker: DockerClient, clock:
           need("scriptsDir");
           need("consoleCommand");
           const want = await sourceScripts();
-          const out: string[] = [];
+          const api = await luaApi(signal);
+          const out: string[] = api.note ? [api.note] : [];
           const failed: string[] = [];
           for (const f of want) {
             try {
-              out.push(await install(f, signal));
+              out.push(await install(f, api.ref, signal));
             } catch (e) {
               if (!(e instanceof Refusal)) throw e;
               failed.push(f);
