@@ -264,3 +264,8 @@ declare module "openclaw/plugin-sdk/channel-secret-basic-runtime" {
     [key: string]: unknown;
   };
 }
+
+declare module "openclaw/plugin-sdk/reply-payload" {
+  /** docs/plugins/sdk-channel-plugins.md: host errors, status notices and metadata-only diagnostics. */
+  export function isHostNoticePayload(payload: unknown): boolean;
+}
