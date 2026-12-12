@@ -1,8 +1,8 @@
 {
   "name": "openclaw-swg-dm",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
-  "description": "OpenClaw plugin: dungeon-master tools for a private Star Wars Galaxies server (status, who is online, run a Lua function)",
+  "description": "OpenClaw plugin: dungeon-master tools for a private Star Wars Galaxies server (status, who is online, Lua, console, logs, scripts, SQL, save, backup, guarded restart)",
   "license": "MIT",
   "author": "Patrick Magee",
   "repository": {

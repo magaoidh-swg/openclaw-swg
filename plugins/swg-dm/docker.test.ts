@@ -60,7 +60,8 @@ describe("docker socket", () => {
     expect(engine.logQueries).toEqual(["1796947199"]);
 
     const cat = await client.exec("swgprecu", ["cat", "log/who.json"]);
-    expect(cat).toEqual({ code: 0, stdout: "{\"ok\":true}\n", stderr: "" });
+    expect(cat).toMatchObject({ code: 0, stdout: "{\"ok\":true}\n", stderr: "" });
+    expect(cat.stdoutBytes.toString("utf8")).toBe(cat.stdout);
     expect(engine.upgrades).toBe(1);
     expect(engine.execs).toEqual([{ name: "swgprecu", cmd: ["cat", "log/who.json"] }]);
   });

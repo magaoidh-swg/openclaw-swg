@@ -10,6 +10,12 @@ import { dockerFrame } from "./docker.ts";
  * It listens on a unix socket. Nothing here talks to a real daemon.
  */
 
+export interface ExecReply {
+  code: number;
+  stdout?: string | Buffer;
+  stderr?: string;
+}
+
 export interface FakeContainer {
   status: string;
   startedAt: string;
@@ -19,11 +25,20 @@ export interface FakeContainer {
   logs?: Buffer;
   /** stdout of `cat log/who.json`. Omit for a non-zero cat. */
   whoJson?: string;
+  /**
+   * Answers any exec first. Return undefined to fall through to the built-ins
+   * (`cat log/who.json`, `core3-console`). `input` is the exec's stdin.
+   */
+  onExec?: (cmd: string[], input: Buffer | undefined) => ExecReply | undefined;
+  /** Called after a start, stop, or restart changes the status. */
+  onLifecycle?: (action: string) => void;
 }
 
 export interface ExecCall {
   name: string;
   cmd: string[];
+  /** stdin as text, when the exec attached it. */
+  input?: string;
 }
 
 export interface FakeDocker {
@@ -31,6 +46,8 @@ export interface FakeDocker {
   execs: ExecCall[];
   inspects: string[];
   logQueries: string[];
+  /** `<action> <name>` plus `t=<n>` when given, e.g. `stop swgprecu t=300`. */
+  lifecycle: string[];
   upgrades: number;
   set(name: string, container: FakeContainer): void;
   close(): Promise<void>;
@@ -51,10 +68,9 @@ function readBody(req: http.IncomingMessage): Promise<string> {
 
 interface StoredExec {
   name: string;
-  cmd: string[];
-  code: number;
-  stdout: string;
-  stderr: string;
+  call: ExecCall;
+  attachStdin: boolean;
+  reply?: ExecReply;
 }
 
 export async function startFakeDocker(): Promise<FakeDocker> {
@@ -65,42 +81,48 @@ export async function startFakeDocker(): Promise<FakeDocker> {
   const execs: ExecCall[] = [];
   const inspects: string[] = [];
   const logQueries: string[] = [];
+  const lifecycle: string[] = [];
   const stored = new Map<string, StoredExec>();
   let upgrades = 0;
   let seq = 0;
 
-  function runExec(name: string, cmd: string[]): StoredExec {
+  function runExec(name: string, cmd: string[], input: Buffer | undefined): ExecReply {
     const container = containers.get(name);
-    execs.push({ name, cmd });
     if (!container || container.status !== "running") {
-      return { name, cmd, code: 1, stdout: "", stderr: `container ${name} is not running` };
+      return { code: 1, stderr: `container ${name} is not running` };
     }
+    const custom = container.onExec?.(cmd, input);
+    if (custom) return custom;
     if (cmd[0] === "cat" && cmd[1] === "log/who.json") {
       if (container.whoJson === undefined) {
-        return { name, cmd, code: 1, stdout: "", stderr: "cat: log/who.json: No such file" };
+        return { code: 1, stderr: "cat: log/who.json: No such file" };
       }
-      return { name, cmd, code: 0, stdout: container.whoJson, stderr: "" };
+      return { code: 0, stdout: container.whoJson };
     }
     if (cmd[0] === "core3-console") {
-      return { name, cmd, code: 0, stdout: "", stderr: "" };
+      return { code: 0 };
     }
-    return { name, cmd, code: 127, stdout: "", stderr: `not found: ${cmd[0] ?? ""}` };
+    return { code: 127, stderr: `not found: ${cmd[0] ?? ""}` };
   }
 
-  function framesFor(job: StoredExec | undefined): Buffer {
-    if (!job) return Buffer.alloc(0);
+  function framesFor(reply: ExecReply | undefined): Buffer {
+    if (!reply) return Buffer.alloc(0);
     const parts: Buffer[] = [];
-    if (job.stdout) parts.push(dockerFrame(1, job.stdout));
-    if (job.stderr) parts.push(dockerFrame(2, job.stderr));
+    if (reply.stdout && reply.stdout.length) parts.push(dockerFrame(1, reply.stdout));
+    if (reply.stderr) parts.push(dockerFrame(2, reply.stderr));
     return parts.length ? Buffer.concat(parts) : Buffer.alloc(0);
+  }
+
+  function json(res: http.ServerResponse, status: number, body: unknown) {
+    res.writeHead(status, { "Content-Type": "application/json" });
+    res.end(JSON.stringify(body));
   }
 
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://docker");
     const parts = url.pathname.split("/").filter(Boolean);
     if (parts[0] !== "v1.41") {
-      res.writeHead(400, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ message: "unsupported api version" }));
+      json(res, 400, { message: "unsupported api version" });
       return;
     }
 
@@ -109,21 +131,17 @@ export async function startFakeDocker(): Promise<FakeDocker> {
       inspects.push(name);
       const container = containers.get(name);
       if (!container) {
-        res.writeHead(404, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ message: `No such container: ${name}` }));
+        json(res, 404, { message: `No such container: ${name}` });
         return;
       }
-      res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(
-        JSON.stringify({
-          State: {
-            Status: container.status,
-            StartedAt: container.startedAt,
-            RestartCount: container.restarts,
-          },
-          Config: { Image: container.image },
-        }),
-      );
+      json(res, 200, {
+        State: {
+          Status: container.status,
+          StartedAt: container.startedAt,
+          RestartCount: container.restarts,
+        },
+        Config: { Image: container.image },
+      });
       return;
     }
 
@@ -132,8 +150,7 @@ export async function startFakeDocker(): Promise<FakeDocker> {
       logQueries.push(url.searchParams.get("since") ?? "");
       const container = containers.get(name);
       if (!container) {
-        res.writeHead(404, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ message: `No such container: ${name}` }));
+        json(res, 404, { message: `No such container: ${name}` });
         return;
       }
       res.writeHead(200, { "Content-Type": "application/vnd.docker.raw-stream" });
@@ -141,51 +158,73 @@ export async function startFakeDocker(): Promise<FakeDocker> {
       return;
     }
 
+    const action = parts[3];
+    if (
+      parts[1] === "containers" &&
+      (action === "start" || action === "stop" || action === "restart") &&
+      req.method === "POST"
+    ) {
+      const name = decodeURIComponent(parts[2] ?? "");
+      const t = url.searchParams.get("t");
+      lifecycle.push(`${action} ${name}${t ? ` t=${t}` : ""}`);
+      const container = containers.get(name);
+      if (!container) {
+        json(res, 404, { message: `No such container: ${name}` });
+        return;
+      }
+      const running = container.status === "running";
+      if ((action === "start" && running) || (action === "stop" && !running)) {
+        res.writeHead(304);
+        res.end();
+        return;
+      }
+      container.status = action === "stop" ? "exited" : "running";
+      container.onLifecycle?.(action);
+      res.writeHead(204);
+      res.end();
+      return;
+    }
+
     if (parts[1] === "containers" && parts[3] === "exec" && req.method === "POST") {
       const name = decodeURIComponent(parts[2] ?? "");
       const raw = await readBody(req);
-      let cmd: string[] = [];
+      let body: { Cmd?: string[]; AttachStdin?: boolean };
       try {
-        cmd = (JSON.parse(raw) as { Cmd?: string[] }).Cmd ?? [];
+        body = JSON.parse(raw) as { Cmd?: string[]; AttachStdin?: boolean };
       } catch {
-        res.writeHead(400, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ message: "bad exec body" }));
+        json(res, 400, { message: "bad exec body" });
         return;
       }
       if (!containers.has(name)) {
-        res.writeHead(404, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ message: `No such container: ${name}` }));
+        json(res, 404, { message: `No such container: ${name}` });
         return;
       }
       const id = `exec-${++seq}`;
-      stored.set(id, runExec(name, cmd));
-      res.writeHead(201, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ Id: id }));
+      const call: ExecCall = { name, cmd: body.Cmd ?? [] };
+      execs.push(call);
+      stored.set(id, { name, call, attachStdin: body.AttachStdin === true });
+      json(res, 201, { Id: id });
       return;
     }
 
     if (parts[1] === "exec" && parts[3] === "json" && req.method === "GET") {
       const job = stored.get(decodeURIComponent(parts[2] ?? ""));
       if (!job) {
-        res.writeHead(404, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ message: "no such exec" }));
+        json(res, 404, { message: "no such exec" });
         return;
       }
-      res.writeHead(200, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ ExitCode: job.code }));
+      json(res, 200, { ExitCode: job.reply?.code ?? null });
       return;
     }
 
-    res.writeHead(404, { "Content-Type": "application/json" });
-    res.end(JSON.stringify({ message: `unhandled ${req.method ?? ""} ${url.pathname}` }));
+    json(res, 404, { message: `unhandled ${req.method ?? ""} ${url.pathname}` });
   });
 
-  server.on("upgrade", (req, socket) => {
+  server.on("upgrade", (req, socket, head) => {
     upgrades += 1;
     const url = new URL(req.url ?? "/", "http://docker");
     const parts = url.pathname.split("/").filter(Boolean);
     const job = stored.get(decodeURIComponent(parts[2] ?? ""));
-    const body = framesFor(job);
     socket.write(
       "HTTP/1.1 101 UPGRADED\r\n" +
         "Content-Type: application/vnd.docker.raw-stream\r\n" +
@@ -193,8 +232,27 @@ export async function startFakeDocker(): Promise<FakeDocker> {
         "Upgrade: tcp\r\n" +
         "\r\n",
     );
-    if (body.length) socket.write(body);
-    socket.end();
+    const respond = (input: Buffer | undefined) => {
+      if (job) {
+        if (input !== undefined) job.call.input = input.toString("utf8");
+        job.reply = runExec(job.name, job.call.cmd, input);
+      }
+      const body = framesFor(job?.reply);
+      if (body.length) socket.write(body);
+      socket.end();
+    };
+    if (!job?.attachStdin) {
+      respond(undefined);
+      return;
+    }
+    // Read stdin until the client half-closes, like the daemon does. Node
+    // emits `upgrade` before the request body, so the start call's JSON body
+    // (Content-Length bytes) arrives first on the socket; the daemon reads it
+    // as the body, not as stdin.
+    const bodyLength = Number(req.headers["content-length"] ?? 0) || 0;
+    const chunks: Buffer[] = head.length ? [head] : [];
+    socket.on("data", (chunk: Buffer) => chunks.push(chunk));
+    socket.on("end", () => respond(Buffer.concat(chunks).subarray(bodyLength)));
   });
 
   server.on("clientError", (_err, socket) => {
@@ -214,6 +272,7 @@ export async function startFakeDocker(): Promise<FakeDocker> {
     execs,
     inspects,
     logQueries,
+    lifecycle,
     get upgrades() {
       return upgrades;
     },

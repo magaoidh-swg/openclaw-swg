@@ -95,7 +95,7 @@ describe("package identity", () => {
     };
     expect(pkg.name).toBe("openclaw-swg-dm");
     expect(manifest.id).toBe("swg-dm");
-    expect(pkg.version).toBe("0.1.0");
+    expect(pkg.version).toBe("0.2.0");
     expect(manifest.version).toBe(pkg.version);
     expect(`openclaw-${manifest.id}-${manifest.version}.tgz`).toBe(`${pkg.name}-${pkg.version}.tgz`);
   });
@@ -110,6 +110,7 @@ describe("resolveSettings", () => {
       requestTimeoutMs: 120_000,
       luaWaitMs: 15_000,
       pollIntervalMs: 500,
+      scriptsDir: "/root/.openclaw/workspace-swgemu/scripts",
     });
     expect(
       resolveSettings({
@@ -127,6 +128,7 @@ describe("resolveSettings", () => {
       requestTimeoutMs: 120_000,
       luaWaitMs: 1000,
       pollIntervalMs: 500,
+      scriptsDir: "/root/.openclaw/workspace-swgemu/scripts",
     });
   });
 });
@@ -247,7 +249,7 @@ describe("swg_online", () => {
 
     const stopped = await boot({ server: running({ status: "exited" }) });
     expect(await toolText(stopped.tools, "swg_online")).toBe(
-      "error: swgprecu is exited; start it first (swg.mjs start)",
+      "error: swgprecu is exited; start it first (swg_restart action=start)",
     );
   });
 });
@@ -317,7 +319,7 @@ describe("swg_lua", () => {
   it("surfaces a failed exec as text, and rejects a non-string argument", async () => {
     const { tools, engine } = await boot({ server: "missing" });
     expect(await toolText(tools, "swg_lua", { name: "ping" })).toBe(
-      "error: swgprecu is missing; start it first (swg.mjs start)",
+      "error: swgprecu is missing; start it first (swg_restart action=start)",
     );
     expect(await toolText(tools, "swg_lua", { name: "ping", args: ["ok", 1] })).toBe(
       "error: argument at index 1 is not a string",
@@ -327,7 +329,7 @@ describe("swg_lua", () => {
 });
 
 describe("register", () => {
-  it("registers the three tools as direct-only", () => {
+  it("registers every tool as direct-only", () => {
     const names: string[] = [];
     const modes: Array<string | undefined> = [];
     const api: OpenClawPluginApi = {
@@ -339,8 +341,19 @@ describe("register", () => {
       },
     };
     register(api);
-    expect(names).toEqual(["swg_status", "swg_online", "swg_lua"]);
-    expect(modes).toEqual(["direct-only", "direct-only", "direct-only"]);
+    expect(names).toEqual([
+      "swg_status",
+      "swg_online",
+      "swg_lua",
+      "swg_console",
+      "swg_logs",
+      "swg_script",
+      "swg_sql",
+      "swg_save",
+      "swg_backup",
+      "swg_restart",
+    ]);
+    expect(modes).toEqual(names.map(() => "direct-only"));
     const lua = createTools(resolveSettings(undefined), createDockerClient({
       socketPath: "/var/run/docker.sock",
       timeoutMs: 1,
