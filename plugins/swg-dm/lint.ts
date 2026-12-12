@@ -10,6 +10,8 @@
  */
 
 export const ALLOW_DESTRUCTIVE = "-- swg-dm: allow-destructive";
+/** Global names that are deletes in themselves (destroyBuilding, deleteX...). */
+const EXPLICIT_DELETE = /^(destroy|delete)[A-Z]/;
 const ALLOW_LINE = /^[ \t]*--[ \t]*swg-dm:[ \t]*allow-destructive[ \t]*\r?$/m;
 
 /** Method names refused even without a reference. */
@@ -391,7 +393,13 @@ export function lintLua(source: string, ref?: LuaApiReference): LintResult {
     }
     if (defined.has(c.name) || builtins.has(c.name)) continue;
     const g = ref?.globals.get(c.name);
-    if (g?.destroys) destructive.push({ line: c.line, message: `${c.name}()` });
+    // A global named as a delete is refused; one the reference flags only because
+    // it cleans up after a failure (giveItem deletes the new item if the
+    // transfer fails) is a warning.
+    if (g?.destroys) {
+      if (EXPLICIT_DELETE.test(c.name)) destructive.push({ line: c.line, message: `${c.name}()` });
+      else warnings.push({ line: c.line, message: `${c.name}() can delete database rows (the reference says so; usually only to clean up a failed call)` });
+    }
     if (!ref) continue;
     if (!g) {
       if (ref.constructors.has(c.name)) continue;

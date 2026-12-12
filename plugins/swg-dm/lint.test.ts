@@ -153,13 +153,15 @@ describe("lintLua", () => {
     expect(r.destructive.map((d) => `${d.line} ${d.message}`)).toEqual([
       "1 :destroyObjectFromDatabase()",
       "2 destroyBuilding()",
-      "3 giveItem()",
       "4 :repairInteriorComponent()",
       "5 :destroyBuilding()",
     ]);
+    expect(r.warnings.map((w) => `${w.line} ${w.message}`)).toContain(
+      "3 giveItem() can delete database rows (the reference says so; usually only to clean up a failed call)",
+    );
     expect(r.allowDestructive).toBe(false);
     expect(destructiveRefusal("X.lua", r)).toBe(
-      `X.lua: destroys database rows (line 1 :destroyObjectFromDatabase(), line 2 destroyBuilding(), line 3 giveItem(), line 4 :repairInteriorComponent(), line 5 :destroyBuilding()), NOT installed. If that is intended, add the line "${ALLOW_DESTRUCTIVE}" to the script and put it again.`,
+      `X.lua: destroys database rows (line 1 :destroyObjectFromDatabase(), line 2 destroyBuilding(), line 4 :repairInteriorComponent(), line 5 :destroyBuilding()), NOT installed. If that is intended, add the line "${ALLOW_DESTRUCTIVE}" to the script and put it again.`,
     );
   });
 

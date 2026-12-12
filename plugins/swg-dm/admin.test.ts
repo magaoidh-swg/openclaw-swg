@@ -365,17 +365,16 @@ describe("swg_script", () => {
     expect(fs.files.size).toBe(0);
   });
 
-  it("put: a global the reference marks destructive is refused; allow-destructive installs it", async () => {
+  it("put: a global flagged only for failure cleanup (giveItem) warns and installs", async () => {
     const body = "Give = {}\nfunction Give:run(inv)\n  giveItem(inv, 'object/x.iff', -1)\nend\n";
-    const scriptsDir = await withScripts({ "Give.lua": body, "GiveOk.lua": `-- swg-dm: allow-destructive\n${body}` });
+    const scriptsDir = await withScripts({ "Give.lua": body });
     const fs = coreFs();
     const ref = withReference(fs);
     const { server } = await boot({ server: running({ onExec: ref.onExec }), settings: { scriptsDir, luaApiDir: API_DIR } });
-    await expect(server.script("put", "Give.lua")).rejects.toThrow(/Give.lua: destroys database rows \(line 3 giveItem\(\)\)/);
-    expect((await server.script("put", "GiveOk.lua")).split("\n")[0]).toBe(
-      "installed GiveOk.lua (102 bytes, syntax OK; 1 destructive call(s) allowed by the script)",
-    );
-    expect(fs.files.has(`${AGENT_DIR}/Give.lua`)).toBe(false);
+    const out = await server.script("put", "Give.lua");
+    expect(out).toMatch(/giveItem\(\) can delete database rows/);
+    expect(out).toMatch(/installed Give\.lua/);
+    expect(fs.files.has(`${AGENT_DIR}/Give.lua`)).toBe(true);
   });
 
   it("put: without luaApiDir only the destructive scan runs, and nothing reads a reference", async () => {
