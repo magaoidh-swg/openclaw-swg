@@ -1,7 +1,7 @@
 import type { ContainerState } from "./docker.js";
 
 /**
- * Text shapes copied from swg.mjs `cmdStatus` and `cmdOnline`.
+ * Text shapes for swg_status and swg_online.
  * Tools return this text; they do not return JSON.
  */
 
@@ -27,8 +27,8 @@ export function parseWho(stdout: string): Who | null {
     const value: unknown = JSON.parse(stdout);
     if (!value || typeof value !== "object") return null;
     const who = value as { clients?: unknown; countPlayers?: number; uptime_secs?: number };
-    // swg.mjs JSON.parses and then reads `.clients`. A body that parses but
-    // has no clients array cannot be listed; treat it as unreadable.
+    // A body that parses but has no clients array cannot be listed; treat it
+    // as unreadable.
     if (!Array.isArray(who.clients)) return null;
     return {
       countPlayers: who.countPlayers,
@@ -41,12 +41,11 @@ export function parseWho(stdout: string): Who | null {
 }
 
 /**
- * Same line filter as swg.mjs `logsSince`: docker's `--since` is only
+ * Log line filter: docker's `--since` is only
  * second-granular, so the caller asks a second early and this drops lines
  * from before the exact timestamp. Blank lines and a bare `>` (the console
  * prompt) are dropped. stdout is applied first, then stderr, because
- * `spawnSync` captures the two streams separately and swg.mjs concatenates
- * them in that order.
+ * that is the order `docker logs` prints the two captured streams in.
  */
 export function parseLogLines(stdout: string, stderr: string, since: string): string[] {
   const exact = /^\d{4}-\d\d-\d\dT/.test(since) ? Date.parse(since) : null;
@@ -64,25 +63,40 @@ export function parseLogLines(stdout: string, stderr: string, since: string): st
 }
 
 export function formatStatus(input: {
-  serverName: string;
-  core: ContainerState;
-  dbName: string;
-  db: ContainerState;
+  /** Undefined when config serverContainer is not set. */
+  serverName?: string;
+  core: ContainerState | null;
+  /** Undefined when config databaseContainer is not set. */
+  dbName?: string;
+  db: ContainerState | null;
   ready: boolean;
   who: Who | null;
+  /** False when config onlineFile is not set, so the player count is unknown. */
+  onlineConfigured?: boolean;
 }): string {
   const { core } = input;
-  let head = `${input.serverName}: ${core.status}`;
-  if (core.startedAt) head += ` since ${core.startedAt}`;
-  if (core.restarts) head += `, ${core.restarts} restarts`;
-  const lines = [head];
-  if (core.image) lines.push(`  image ${core.image}`);
-  lines.push(`${input.dbName}: ${input.db.status}`);
-  if (core.status === "running") {
+  const lines: string[] = [];
+  if (!input.serverName || !core) {
+    lines.push("game server: not configured (set config serverContainer)");
+  } else {
+    let head = `${input.serverName}: ${core.status}`;
+    if (core.startedAt) head += ` since ${core.startedAt}`;
+    if (core.restarts) head += `, ${core.restarts} restarts`;
+    lines.push(head);
+    if (core.image) lines.push(`  image ${core.image}`);
+  }
+  if (!input.dbName || !input.db) {
+    lines.push("database: not configured (set config databaseContainer)");
+  } else {
+    lines.push(`${input.dbName}: ${input.db.status}`);
+  }
+  if (core?.status === "running" && input.serverName) {
     lines.push(`  console: ${input.ready ? "READY" : "starting (no READY line yet)"}`);
     if (input.who) {
       const minutes = Math.round((input.who.uptime_secs || 0) / 60);
       lines.push(`  online: ${input.who.countPlayers} player(s), uptime ${minutes} min`);
+    } else if (input.onlineConfigured === false) {
+      lines.push("  online: unknown (set config onlineFile)");
     }
   }
   return lines.join("\n");

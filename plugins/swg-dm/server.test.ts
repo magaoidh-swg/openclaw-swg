@@ -2,10 +2,10 @@ import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk/plugin-entry";
 import { createDockerClient } from "./docker.ts";
-import { logFrames, startFakeDocker, type FakeContainer, type FakeDocker } from "./fake-docker.ts";
+import { logFrames, startFakeDocker, TEST_CONFIG, WHO_PATH, type FakeContainer, type FakeDocker } from "./fake-docker.ts";
 import { parseLogLines, parseWho } from "./format.ts";
 import register from "./index.ts";
-import { createServer, dockerSince, LUA_USAGE, manualClock, Refusal, type SwgSettings } from "./server.ts";
+import { createServer, dockerSince, includePrefix, luaShow, luaUsage, manualClock, Refusal, type SwgSettings } from "./server.ts";
 import { createTools, resolveSettings } from "./tools.ts";
 
 const STARTED = "2026-12-11T00:00:00.123456789Z";
@@ -27,7 +27,7 @@ function running(extra: Partial<FakeContainer> = {}): FakeContainer {
     status: "running",
     startedAt: STARTED,
     restarts: 0,
-    image: "ghcr.example/swgprecu:1",
+    image: "ghcr.example/core3:1",
     ...extra,
   };
 }
@@ -42,10 +42,10 @@ async function boot(opts: {
   closers.push(() => engine.close());
   const serverSpec = opts.server === undefined ? running() : opts.server;
   const dbSpec = opts.db === undefined ? running({ image: "mariadb:11" }) : opts.db;
-  if (serverSpec !== "missing") engine.set("swgprecu", serverSpec);
-  if (dbSpec !== "missing") engine.set("swgprecu-db", dbSpec);
+  if (serverSpec !== "missing") engine.set("game", serverSpec);
+  if (dbSpec !== "missing") engine.set("game-db", dbSpec);
   const settings: SwgSettings = {
-    ...resolveSettings(undefined),
+    ...resolveSettings(TEST_CONFIG),
     socketPath: engine.socketPath,
     requestTimeoutMs: 5_000,
     ...opts.settings,
@@ -72,8 +72,8 @@ async function toolText(
   return result.content[0]?.text ?? "";
 }
 
-const dele = {
-  firstName: "Dele",
+const han = {
+  firstName: "Han",
   accountID: 7,
   admin_level: 15,
   zone: "tatooine",
@@ -95,23 +95,27 @@ describe("package identity", () => {
     };
     expect(pkg.name).toBe("openclaw-swg-dm");
     expect(manifest.id).toBe("swg-dm");
-    expect(pkg.version).toBe("0.2.0");
+    expect(pkg.version).toBe("0.3.0");
     expect(manifest.version).toBe(pkg.version);
     expect(`openclaw-${manifest.id}-${manifest.version}.tgz`).toBe(`${pkg.name}-${pkg.version}.tgz`);
   });
 });
 
 describe("resolveSettings", () => {
-  it("defaults container names and the swg.mjs timeouts, and ignores non-positive numbers", () => {
+  it("has no deployment defaults: only Core3 and upstream-image conventions, and the timeouts", () => {
     expect(resolveSettings(undefined)).toEqual({
-      serverContainer: "swgprecu",
-      databaseContainer: "swgprecu-db",
       socketPath: "/var/run/docker.sock",
       requestTimeoutMs: 120_000,
       luaWaitMs: 15_000,
       pollIntervalMs: 500,
-      scriptsDir: "/root/.openclaw/workspace-swgemu/scripts",
+      coreDir: "/core3/bin",
+      databaseName: "swgemu",
+      dbPasswordEnv: "MARIADB_ROOT_PASSWORD",
+      luaCheck: "luac5.3",
     });
+  });
+
+  it("trims strings, drops blanks, trailing slashes and non-positive numbers, and takes a console argv", () => {
     expect(
       resolveSettings({
         serverContainer: " game ",
@@ -120,16 +124,148 @@ describe("resolveSettings", () => {
         requestTimeoutMs: 0,
         luaWaitMs: 1000,
         pollIntervalMs: -5,
+        consoleCommand: ["sh", "/opt/console.sh"],
+        agentScriptsDir: "/srv/core3/scripts/custom_scripts/dm/",
+        backupsDir: "  ",
+        defaultLuaModule: "Dm:",
+        coreDir: "/srv/core3/",
       }),
     ).toEqual({
       serverContainer: "game",
-      databaseContainer: "swgprecu-db",
       socketPath: "/tmp/docker.sock",
       requestTimeoutMs: 120_000,
       luaWaitMs: 1000,
       pollIntervalMs: 500,
-      scriptsDir: "/root/.openclaw/workspace-swgemu/scripts",
+      consoleCommand: ["sh", "/opt/console.sh"],
+      agentScriptsDir: "/srv/core3/scripts/custom_scripts/dm",
+      defaultLuaModule: "Dm",
+      coreDir: "/srv/core3",
+      databaseName: "swgemu",
+      dbPasswordEnv: "MARIADB_ROOT_PASSWORD",
+      luaCheck: "luac5.3",
     });
+    expect(resolveSettings({ consoleCommand: "send-console" }).consoleCommand).toEqual(["send-console"]);
+    expect(resolveSettings({ consoleCommand: [] }).consoleCommand).toBeUndefined();
+    expect(resolveSettings({ consoleCommand: ["ok", 1] }).consoleCommand).toBeUndefined();
+  });
+
+  it("derives the includeFile prefix from coreDir and agentScriptsDir", () => {
+    expect(includePrefix("/core3/bin", "/core3/bin/scripts/custom_scripts/agent")).toBe("../custom_scripts/agent");
+    expect(includePrefix("/srv/core3", "/srv/core3/scripts/screenplays/dm")).toBe("dm");
+  });
+});
+
+describe("unconfigured plugin", () => {
+  async function bare(settings: Partial<SwgSettings> = {}) {
+    const engine = await startFakeDocker();
+    closers.push(() => engine.close());
+    engine.set("game", running({ whoJson: JSON.stringify({ countPlayers: 0, clients: [] }) }));
+    const s: SwgSettings = { ...resolveSettings(undefined), socketPath: engine.socketPath, ...settings };
+    const docker = createDockerClient({ socketPath: engine.socketPath, timeoutMs: 5_000 });
+    return { engine, tools: createTools(s, docker, manualClock(CLOCK_START)) };
+  }
+
+  it("refuses every tool that needs a missing key, naming the key, without a socket call", async () => {
+    const { tools, engine } = await bare();
+    const refusal = (key: string) => expect.stringMatching(new RegExp(`^error: swg-dm config ${key} is not set .*plugins\\.entries\\.swg-dm\\.config\\.${key}$`));
+    expect(await toolText(tools, "swg_online")).toEqual(refusal("serverContainer"));
+    expect(await toolText(tools, "swg_lua", { name: "Mod:fn" })).toEqual(refusal("consoleCommand"));
+    expect(await toolText(tools, "swg_console", { command: "help" })).toEqual(refusal("consoleCommand"));
+    expect(await toolText(tools, "swg_logs")).toEqual(refusal("serverContainer"));
+    expect(await toolText(tools, "swg_script", { action: "list" })).toEqual(refusal("serverContainer"));
+    expect(await toolText(tools, "swg_sql", { query: "SELECT 1" })).toEqual(refusal("databaseContainer"));
+    expect(await toolText(tools, "swg_save")).toEqual(refusal("serverContainer"));
+    expect(await toolText(tools, "swg_backup")).toEqual(refusal("serverContainer"));
+    expect(await toolText(tools, "swg_restart", { action: "start" })).toEqual(refusal("serverContainer"));
+    expect(engine.inspects).toEqual([]);
+    expect(engine.execs).toEqual([]);
+  });
+
+  it("names the next missing key once the containers are set", async () => {
+    const { tools, engine } = await bare({ serverContainer: "game", databaseContainer: "game-db" });
+    expect(await toolText(tools, "swg_online")).toMatch(/^error: swg-dm config onlineFile is not set/);
+    expect(await toolText(tools, "swg_script", { action: "list" })).toMatch(/config agentScriptsDir is not set/);
+    expect(await toolText(tools, "swg_backup")).toMatch(/config backupsDir is not set/);
+    expect(await toolText(tools, "swg_save")).toMatch(/config consoleCommand is not set/);
+    const put = await bare({ serverContainer: "game", agentScriptsDir: "/core3/bin/scripts/custom_scripts/agent" });
+    expect(await toolText(put.tools, "swg_script", { action: "put", name: "X.lua" })).toMatch(/config scriptsDir is not set/);
+    expect(engine.execs).toEqual([]);
+    expect(put.engine.execs).toEqual([]);
+  });
+
+  it("refuses to stop a running server without onlineFile", async () => {
+    const { tools, engine } = await bare({ serverContainer: "game" });
+    expect(await toolText(tools, "swg_restart", { action: "stop" })).toBe(
+      "error: refused: cannot tell who is online (config onlineFile is not set); stop needs nobody online",
+    );
+    expect(engine.lifecycle).toEqual([]);
+  });
+
+  it("swg_status reports what it can", async () => {
+    const none = await bare();
+    expect(await toolText(none.tools, "swg_status")).toBe(
+      [
+        "game server: not configured (set config serverContainer)",
+        "database: not configured (set config databaseContainer)",
+      ].join("\n"),
+    );
+    expect(none.engine.inspects).toEqual([]);
+
+    const some = await bare({ serverContainer: "game" });
+    expect(await toolText(some.tools, "swg_status")).toBe(
+      [
+        `game: running since ${STARTED}`,
+        "  image ghcr.example/core3:1",
+        "database: not configured (set config databaseContainer)",
+        "  console: starting (no READY line yet)",
+        "  online: unknown (set config onlineFile)",
+      ].join("\n"),
+    );
+    expect(some.engine.execs).toEqual([]);
+  });
+});
+
+describe("defaultLuaModule", () => {
+  it("unset: requires Module:function and refuses a bare name before any socket call", async () => {
+    const { server, engine } = await boot({ settings: { defaultLuaModule: undefined } });
+    await expect(server.lua("ping", [])).rejects.toThrow(
+      /"ping" has no module and config defaultLuaModule is not set; call it as Module:ping/,
+    );
+    await expect(server.lua("", [])).rejects.toThrow(luaUsage());
+    expect(engine.inspects).toEqual([]);
+    expect(engine.execs).toEqual([]);
+  });
+
+  it("unset: runs Module:function and keeps only the generic lines", async () => {
+    const { server, engine } = await boot({
+      settings: { defaultLuaModule: undefined, luaWaitMs: 1_000, pollIntervalMs: 1_000 },
+      server: running({
+        logs: logFrames([
+          { ts: T_AFTER, text: "[Dm] noise" },
+          { ts: T_AFTER, text: "runLuaFunction Mod:fn result=1" },
+        ]),
+      }),
+    });
+    expect(await server.lua("Mod:fn", ["a"])).toBe("runLuaFunction Mod:fn result=1");
+    expect(engine.execs[0]?.cmd).toEqual(["send-console", "runLuaFunction Mod:fn:a"]);
+  });
+
+  it("set: prefixes a bare name and keeps [Module] lines; the filter escapes the name", () => {
+    expect(luaShow("Dm").test("[Dm] pong")).toBe(true);
+    expect(luaShow().test("[Dm] pong")).toBe(false);
+    expect(luaShow("A.B").test("[AxB] pong")).toBe(false);
+    expect(luaShow("A.B").test("[A.B] pong")).toBe(true);
+  });
+
+  it("shapes the swg_lua description", () => {
+    const docker = createDockerClient({ socketPath: "/var/run/docker.sock", timeoutMs: 1 });
+    const withModule = createTools(resolveSettings(TEST_CONFIG), docker).find((t) => t.name === "swg_lua");
+    const without = createTools(resolveSettings({ ...TEST_CONFIG, defaultLuaModule: undefined }), docker).find(
+      (t) => t.name === "swg_lua",
+    );
+    expect(withModule?.description).toContain("`name` becomes `Dm:<name>`");
+    expect(without?.description).toContain("`name` must be `Module:function`");
+    expect(without?.description).not.toContain("Dm");
   });
 });
 
@@ -166,7 +302,7 @@ describe("dockerSince", () => {
 
 describe("swg_status", () => {
   it("reports READY, the image, restarts, and who.json", async () => {
-    const who = { countPlayers: 1, uptime_secs: 90, clients: [dele] };
+    const who = { countPlayers: 1, uptime_secs: 90, clients: [han] };
     const { server, engine } = await boot({
       server: running({
         restarts: 2,
@@ -180,16 +316,16 @@ describe("swg_status", () => {
     });
     expect(await server.status()).toBe(
       [
-        `swgprecu: running since ${STARTED}, 2 restarts`,
-        "  image ghcr.example/swgprecu:1",
-        "swgprecu-db: running",
+        `game: running since ${STARTED}, 2 restarts`,
+        "  image ghcr.example/core3:1",
+        "game-db: running",
         "  console: READY",
         "  online: 1 player(s), uptime 2 min",
       ].join("\n"),
     );
-    expect(engine.inspects).toEqual(["swgprecu", "swgprecu-db"]);
+    expect(engine.inspects).toEqual(["game", "game-db"]);
     expect(engine.logQueries).toEqual([dockerSince(STARTED)]);
-    expect(engine.execs).toEqual([{ name: "swgprecu", cmd: ["cat", "log/who.json"] }]);
+    expect(engine.execs).toEqual([{ name: "game", cmd: ["cat", WHO_PATH] }]);
   });
 
   it("says the console is still starting when READY is only from before this boot", async () => {
@@ -209,7 +345,7 @@ describe("swg_status", () => {
       db: "missing",
     });
     expect(await server.status()).toBe(
-      [`swgprecu: exited since ${STARTED}, 3 restarts`, "  image ghcr.example/swgprecu:1", "swgprecu-db: missing"].join(
+      [`game: exited since ${STARTED}, 3 restarts`, "  image ghcr.example/core3:1", "game-db: missing"].join(
         "\n",
       ),
     );
@@ -222,12 +358,12 @@ describe("swg_online", () => {
   it("prints one structured line per player, or nobody online", async () => {
     const two = {
       countPlayers: 2,
-      clients: [dele, { ...dele, firstName: "Lyra", accountID: 8, zone: "naboo", sessionSeconds: 5 }],
+      clients: [han, { ...han, firstName: "Lyra", accountID: 8, zone: "naboo", sessionSeconds: 5 }],
     };
     const { tools } = await boot({ server: running({ whoJson: JSON.stringify(two) }) });
     expect(await toolText(tools, "swg_online")).toBe(
       [
-        "Dele  account=7 admin=15  tatooine x=1.5 y=-2  ip=10.0.0.8  session=42s",
+        "Han  account=7 admin=15  tatooine x=1.5 y=-2  ip=10.0.0.8  session=42s",
         "Lyra  account=8 admin=15  naboo x=1.5 y=-2  ip=10.0.0.8  session=5s",
       ].join("\n"),
     );
@@ -240,7 +376,7 @@ describe("swg_online", () => {
     const missing = await boot({ server: running() });
     await expect(missing.server.online()).rejects.toThrow(Refusal);
     await expect(missing.server.online()).rejects.toThrow(
-      "log/who.json not readable yet (written every 15 s once the server is up)",
+      `${WHO_PATH} not readable yet (the server writes it periodically once it is up)`,
     );
 
     const bad = await boot({ server: running({ whoJson: "not-json" }) });
@@ -249,7 +385,7 @@ describe("swg_online", () => {
 
     const stopped = await boot({ server: running({ status: "exited" }) });
     expect(await toolText(stopped.tools, "swg_online")).toBe(
-      "error: swgprecu is exited; start it first (swg_restart action=start)",
+      "error: game is exited; start it first (swg_restart action=start)",
     );
   });
 });
@@ -262,21 +398,21 @@ describe("swg_lua", () => {
         logs: logFrames([
           { ts: T_AFTER, text: "zone noise" },
           { ts: T_AFTER, text: ">" },
-          { ts: T_AFTER, text: "[SwgAgent] pong" },
-          { ts: T_AFTER, text: "runLuaFunction SwgAgent:ping result=ok" },
+          { ts: T_AFTER, text: "[Dm] pong" },
+          { ts: T_AFTER, text: "runLuaFunction Dm:ping result=ok" },
         ]),
       }),
     });
     const before = clock.now();
     expect(await server.lua("ping", undefined)).toBe(
-      ["[SwgAgent] pong", "runLuaFunction SwgAgent:ping result=ok"].join("\n"),
+      ["[Dm] pong", "runLuaFunction Dm:ping result=ok"].join("\n"),
     );
     expect(clock.now() - before).toBe(500);
-    expect(engine.execs).toEqual([{ name: "swgprecu", cmd: ["core3-console", "runLuaFunction SwgAgent:ping"] }]);
+    expect(engine.execs).toEqual([{ name: "game", cmd: ["send-console", "runLuaFunction Dm:ping"] }]);
     expect(engine.upgrades).toBe(1);
   });
 
-  it("prefixes SwgAgent unless the name already contains a colon, and joins args with colons", async () => {
+  it("prefixes Dm unless the name already contains a colon, and joins args with colons", async () => {
     const { server, engine } = await boot({
       settings: { luaWaitMs: 1_000, pollIntervalMs: 1_000 },
       server: running({
@@ -284,12 +420,12 @@ describe("swg_lua", () => {
       }),
     });
     await server.lua("Mod:fn", ["a", "b"]);
-    expect(engine.execs[0]?.cmd).toEqual(["core3-console", "runLuaFunction Mod:fn:a:b"]);
+    expect(engine.execs[0]?.cmd).toEqual(["send-console", "runLuaFunction Mod:fn:a:b"]);
   });
 
   it("rejects a colon in an argument before touching the socket", async () => {
     const { server, engine } = await boot();
-    await expect(server.lua("grantSkill", ["Dele", "bad:skill"])).rejects.toThrow(
+    await expect(server.lua("grantSkill", ["Han", "bad:skill"])).rejects.toThrow(
       "argument \"bad:skill\" contains ':' — the console uses ':' as its separator",
     );
     expect(engine.inspects).toEqual([]);
@@ -298,7 +434,7 @@ describe("swg_lua", () => {
 
   it("returns the usage text when the name is missing, without a socket call", async () => {
     const { server, engine } = await boot();
-    await expect(server.lua("", [])).rejects.toThrow(LUA_USAGE);
+    await expect(server.lua("", [])).rejects.toThrow(luaUsage("Dm"));
     expect(engine.inspects).toEqual([]);
   });
 
@@ -319,7 +455,7 @@ describe("swg_lua", () => {
   it("surfaces a failed exec as text, and rejects a non-string argument", async () => {
     const { tools, engine } = await boot({ server: "missing" });
     expect(await toolText(tools, "swg_lua", { name: "ping" })).toBe(
-      "error: swgprecu is missing; start it first (swg_restart action=start)",
+      "error: game is missing; start it first (swg_restart action=start)",
     );
     expect(await toolText(tools, "swg_lua", { name: "ping", args: ["ok", 1] })).toBe(
       "error: argument at index 1 is not a string",
@@ -354,11 +490,11 @@ describe("register", () => {
       "swg_restart",
     ]);
     expect(modes).toEqual(names.map(() => "direct-only"));
-    const lua = createTools(resolveSettings(undefined), createDockerClient({
+    const lua = createTools(resolveSettings(TEST_CONFIG), createDockerClient({
       socketPath: "/var/run/docker.sock",
       timeoutMs: 1,
     })).find((tool) => tool.name === "swg_lua");
-    expect(lua?.description).toContain("SwgAgent");
+    expect(lua?.description).toContain("Dm");
     expect(lua?.description).toContain("15 seconds");
     expect(lua?.description).toContain("':'");
   });

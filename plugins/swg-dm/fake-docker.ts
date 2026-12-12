@@ -23,11 +23,11 @@ export interface FakeContainer {
   image: string;
   /** Multiplexed log body. Empty if omitted. */
   logs?: Buffer;
-  /** stdout of `cat log/who.json`. Omit for a non-zero cat. */
+  /** stdout of `cat <WHO_PATH>`. Omit for a non-zero cat. */
   whoJson?: string;
   /**
    * Answers any exec first. Return undefined to fall through to the built-ins
-   * (`cat log/who.json`, `core3-console`). `input` is the exec's stdin.
+   * (`cat <WHO_PATH>`, `send-console`). `input` is the exec's stdin.
    */
   onExec?: (cmd: string[], input: Buffer | undefined) => ExecReply | undefined;
   /** Called after a start, stop, or restart changes the status. */
@@ -46,7 +46,7 @@ export interface FakeDocker {
   execs: ExecCall[];
   inspects: string[];
   logQueries: string[];
-  /** `<action> <name>` plus `t=<n>` when given, e.g. `stop swgprecu t=300`. */
+  /** `<action> <name>` plus `t=<n>` when given, e.g. `stop game t=300`. */
   lifecycle: string[];
   upgrades: number;
   set(name: string, container: FakeContainer): void;
@@ -93,13 +93,13 @@ export async function startFakeDocker(): Promise<FakeDocker> {
     }
     const custom = container.onExec?.(cmd, input);
     if (custom) return custom;
-    if (cmd[0] === "cat" && cmd[1] === "log/who.json") {
+    if (cmd[0] === "cat" && cmd[1] === WHO_PATH) {
       if (container.whoJson === undefined) {
-        return { code: 1, stderr: "cat: log/who.json: No such file" };
+        return { code: 1, stderr: `cat: ${WHO_PATH}: No such file` };
       }
       return { code: 0, stdout: container.whoJson };
     }
-    if (cmd[0] === "core3-console") {
+    if (cmd[0] === TEST_CONFIG.consoleCommand) {
       return { code: 0 };
     }
     return { code: 127, stderr: `not found: ${cmd[0] ?? ""}` };
@@ -286,3 +286,18 @@ export async function startFakeDocker(): Promise<FakeDocker> {
     },
   };
 }
+
+/** Plugin config every test boots with: neutral names, every key set. */
+export const TEST_CONFIG = {
+  serverContainer: "game",
+  databaseContainer: "game-db",
+  consoleCommand: "send-console",
+  onlineFile: "log/who.json",
+  agentScriptsDir: "/core3/bin/scripts/custom_scripts/agent",
+  backupsDir: "/backups",
+  scriptsDir: "/srv/agent/scripts",
+  defaultLuaModule: "Dm",
+} as const;
+
+/** Where the server reads TEST_CONFIG.onlineFile from (coreDir + onlineFile). */
+export const WHO_PATH = "/core3/bin/log/who.json";

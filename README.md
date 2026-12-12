@@ -12,7 +12,7 @@ its token as a SecretRef.
 
 | Plugin | What it does |
 |--------|----------------|
-| [`swg-dm`](plugins/swg-dm) | Dungeon-master tools for the SWGEmu server: `swg_status`, `swg_online`, `swg_lua`, `swg_console`, `swg_logs`, `swg_script`, `swg_sql`, `swg_save`, `swg_backup`, `swg_restart` |
+| [`swg-dm`](plugins/swg-dm) | Dungeon-master tools for any SWGEmu (Core3) server run in Docker, with every deployment value in config: `swg_status`, `swg_online`, `swg_lua`, `swg_console`, `swg_logs`, `swg_script`, `swg_sql`, `swg_save`, `swg_backup`, `swg_restart` |
 | [`swg-chat`](plugins/swg-chat) | Channel `swg`: staff talk to the agent with an in-game `/tell`, through the Core3 REST API |
 
 `swg-dm` covers what an operator's console and Docker helper scripts usually do. It

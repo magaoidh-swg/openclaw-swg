@@ -3,19 +3,18 @@ import http from "node:http";
 /**
  * Docker Engine API over the unix socket.
  *
- * swg.mjs shells out to the `docker` CLI, which talks to this same socket.
- * The plugin speaks API v1.41 directly so it does not need the CLI binary or
- * the workspace copy of swg.mjs. v1.41 is the Docker 20.10 API; newer daemons
+ * The `docker` CLI talks to this same socket. The plugin speaks API v1.41
+ * directly so it does not need the CLI binary. v1.41 is the Docker 20.10 API; newer daemons
  * still accept it.
  *
  * Log and exec bodies use the multiplexed raw-stream framing (8-byte header,
  * then a payload). `spawnSync('docker', ['logs', ...])` keeps stdout and
- * stderr apart and swg.mjs concatenates stdout then stderr. Callers do that
+ * stderr apart; callers concatenate stdout then stderr. They do that
  * with the two strings returned here; this module does not interleave them.
  */
 export const DOCKER_API_VERSION = "v1.41";
 
-/** Same ceiling as swg.mjs `maxBuffer` on the docker CLI. */
+/** Ceiling on one Docker response body. */
 export const MAX_DOCKER_BODY = 256 * 1024 * 1024;
 
 export interface ContainerState {
@@ -46,7 +45,7 @@ export interface LogResult {
 
 export interface DockerCall {
   signal?: AbortSignal;
-  /** Overrides the client's timeout for this one call (swg.mjs gives tar 900 s, a stop 330 s). */
+  /** Overrides the client's timeout for this one call (tar gets 900 s, a stop 330 s). */
   timeoutMs?: number;
 }
 
@@ -289,7 +288,7 @@ export function createDockerClient(opts: { socketPath: string; timeoutMs: number
           false,
           callOpts,
         );
-        // swg.mjs treats every non-zero `docker inspect` as "missing",
+        // Any non-zero `docker inspect` counts as "missing",
         // including a daemon error. A socket error still throws (above).
         if (res.status !== 200) return { status: "missing", restarts: 0 };
         let body: InspectJson;
