@@ -1,8 +1,8 @@
 {
   "name": "openclaw-swg-dm",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "type": "module",
-  "description": "OpenClaw plugin: dungeon-master tools for any SWGEmu (Core3) Star Wars Galaxies server run in Docker (status, who is online, Lua, console, logs, scripts, SQL, save, backup, guarded restart)",
+  "description": "OpenClaw plugin: dungeon-master tools and skills for any SWGEmu (Core3) Star Wars Galaxies server run in Docker (status, script search, who is online, Lua, console, logs, scripts, SQL, save, backup, guarded restart)",
   "license": "MIT",
   "author": "Patrick Magee",
   "repository": {
@@ -18,6 +18,7 @@
     "tools.ts",
     "dist/",
     "openclaw.plugin.json",
+    "skills/",
     "README.md"
   ],
   "keywords": [

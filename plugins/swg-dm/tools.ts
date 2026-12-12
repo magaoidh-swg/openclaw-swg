@@ -1,6 +1,6 @@
 import type { OpenClawToolDefinition } from "openclaw/plugin-sdk/plugin-entry";
 import type { DockerClient } from "./docker.js";
-import { createServer, KEEP_BACKUPS, type Clock, type SwgServer, type SwgSettings } from "./server.js";
+import { createServer, FIND_DEFAULT_MAX, KEEP_BACKUPS, type Clock, type SwgServer, type SwgSettings } from "./server.js";
 
 type PluginCfg = {
   serverContainer?: unknown;
@@ -187,6 +187,34 @@ export function createTools(
         parameters: NO_PARAMS,
       },
       (s, _p, signal) => s.status(signal),
+    ),
+    tool(
+      server,
+      {
+        name: "swg_find",
+        label: "Search server scripts",
+        description: [
+          `Read-only. Search the server's Lua scripts under ${settings.coreDir}/scripts (object templates, mobiles, loot, skills, planets, screenplays) and return matching lines as \`<file>:<line>: <text>\`, file relative to scripts/.`,
+          "`pattern` is a fixed string unless `regex` is true (then a POSIX extended regex, as grep -E). One line only.",
+          "`path` narrows the search to a file or folder under scripts/, e.g. `object/weapon` or `mobile/tatooine`; relative, no `..`.",
+          `Returns at most \`max\` lines (default ${FIND_DEFAULT_MAX}) and says how many more there were. Use it to check a template, mobile, skill or location name exists before using it.`,
+        ].join("\n"),
+        parameters: {
+          type: "object",
+          additionalProperties: false,
+          required: ["pattern"],
+          properties: {
+            pattern: { type: "string", description: "Text to find (fixed string), or an extended regex when regex is true. One line." },
+            regex: { type: "boolean", description: "Treat pattern as an extended regular expression (grep -E). Default false." },
+            path: {
+              type: "string",
+              description: "Optional file or folder under scripts/ to search, e.g. object/tangible/wearables or mobile. Relative; no `..`.",
+            },
+            max: { type: "integer", minimum: 1, description: `Most lines to return. Default ${FIND_DEFAULT_MAX}.` },
+          },
+        },
+      },
+      (s, p, signal) => s.find({ pattern: p.pattern, regex: p.regex, path: p.path, max: p.max }, signal),
     ),
     tool(
       server,

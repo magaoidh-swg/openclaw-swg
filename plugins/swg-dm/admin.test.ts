@@ -1,5 +1,5 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -534,5 +534,33 @@ describe("manifest", () => {
     expect(Object.keys(manifest.configSchema.properties).sort()).toEqual(
       Object.keys(resolveSettings(TEST_CONFIG)).sort(),
     );
+  });
+
+  it("ships the skills: one folder each, a SKILL.md whose name matches, a description, and only swg-dm tools", () => {
+    const manifest = JSON.parse(readFileSync(new URL("./openclaw.plugin.json", import.meta.url), "utf8")) as {
+      skills: string[];
+      contracts: { tools: string[] };
+    };
+    expect(manifest.skills).toEqual(["./skills"]);
+    const pkg = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")) as { files: string[] };
+    expect(pkg.files).toContain("skills/");
+    const root = new URL("./skills/", import.meta.url);
+    const names = readdirSync(root).sort();
+    expect(names).toEqual([
+      "companions",
+      "find-a-template",
+      "gear-a-character",
+      "grant-skills",
+      "scripts-and-safety",
+      "spawn-an-encounter",
+      "teleport-and-locations",
+    ]);
+    for (const name of names) {
+      const text = readFileSync(new URL(`./${name}/SKILL.md`, root), "utf8");
+      const front = /^---\n([\s\S]*?)\n---\n/.exec(text)?.[1] ?? "";
+      expect(front, name).toMatch(new RegExp(`^name: ${name}$`, "m"));
+      expect(front, name).toMatch(/^description: \S.{40,}$/m);
+      for (const tool of text.match(/\bswg_[a-z]+\b/g) ?? []) expect(manifest.contracts.tools, `${name}: ${tool}`).toContain(tool);
+    }
   });
 });

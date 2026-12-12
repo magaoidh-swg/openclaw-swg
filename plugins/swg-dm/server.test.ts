@@ -95,7 +95,7 @@ describe("package identity", () => {
     };
     expect(pkg.name).toBe("openclaw-swg-dm");
     expect(manifest.id).toBe("swg-dm");
-    expect(pkg.version).toBe("0.3.0");
+    expect(pkg.version).toBe("0.4.0");
     expect(manifest.version).toBe(pkg.version);
     expect(`openclaw-${manifest.id}-${manifest.version}.tgz`).toBe(`${pkg.name}-${pkg.version}.tgz`);
   });
@@ -169,6 +169,7 @@ describe("unconfigured plugin", () => {
     const { tools, engine } = await bare();
     const refusal = (key: string) => expect.stringMatching(new RegExp(`^error: swg-dm config ${key} is not set .*plugins\\.entries\\.swg-dm\\.config\\.${key}$`));
     expect(await toolText(tools, "swg_online")).toEqual(refusal("serverContainer"));
+    expect(await toolText(tools, "swg_find", { pattern: "x" })).toEqual(refusal("serverContainer"));
     expect(await toolText(tools, "swg_lua", { name: "Mod:fn" })).toEqual(refusal("consoleCommand"));
     expect(await toolText(tools, "swg_console", { command: "help" })).toEqual(refusal("consoleCommand"));
     expect(await toolText(tools, "swg_logs")).toEqual(refusal("serverContainer"));
@@ -464,6 +465,77 @@ describe("swg_lua", () => {
   });
 });
 
+describe("swg_find", () => {
+  const ROOT = "/core3/bin/scripts";
+
+  it("runs grep -rnI -F with an argv and returns file:line: text relative to scripts/", async () => {
+    const { tools, engine } = await boot({
+      server: running({
+        onExec: (cmd) =>
+          cmd[0] === "grep"
+            ? {
+                code: 0,
+                stdout:
+                  `${ROOT}/object/weapon/ranged/rifle/rifle_t21.lua:43:object_weapon_ranged_rifle_rifle_t21 = object_weapon_ranged_rifle_shared_rifle_t21:new {\n` +
+                  `${ROOT}/object/weapon/ranged/rifle/objects.lua:12:   \t  ObjectTemplates:addClientTemplate(x, "object/weapon/ranged/rifle/shared_rifle_t21.iff")   \n`,
+              }
+            : undefined,
+      }),
+    });
+    const text = await toolText(tools, "swg_find", { pattern: "rifle_t21", path: "object/weapon" });
+    expect(engine.execs.map((e) => e.cmd)).toEqual([
+      ["grep", "-rnI", "-F", "-e", "rifle_t21", "--", `${ROOT}/object/weapon`],
+    ]);
+    expect(text).toBe(
+      "object/weapon/ranged/rifle/rifle_t21.lua:43: object_weapon_ranged_rifle_rifle_t21 = object_weapon_ranged_rifle_shared_rifle_t21:new {\n" +
+        'object/weapon/ranged/rifle/objects.lua:12: ObjectTemplates:addClientTemplate(x, "object/weapon/ranged/rifle/shared_rifle_t21.iff")',
+    );
+  });
+
+  it("uses -E for regex, searches the whole tree without a path, and keeps a leading dash as a pattern", async () => {
+    const { tools, engine } = await boot({ server: running({ onExec: (cmd) => (cmd[0] === "grep" ? { code: 1 } : undefined) }) });
+    expect(await toolText(tools, "swg_find", { pattern: "-?mos_eisley", regex: true })).toBe(
+      '(no match for "-?mos_eisley" under scripts/)',
+    );
+    expect(engine.execs[0]?.cmd).toEqual(["grep", "-rnI", "-E", "-e", "-?mos_eisley", "--", ROOT]);
+  });
+
+  it("caps the lines at max (default 50) and says how many more there were", async () => {
+    const many = Array.from({ length: 60 }, (_, i) => `${ROOT}/a.lua:${i + 1}:line ${i + 1}`).join("\n");
+    const { tools } = await boot({ server: running({ onExec: (cmd) => (cmd[0] === "grep" ? { code: 0, stdout: many } : undefined) }) });
+    const def = (await toolText(tools, "swg_find", { pattern: "line" })).split("\n");
+    expect(def).toHaveLength(51);
+    expect(def[49]).toBe("a.lua:50: line 50");
+    expect(def[50]).toBe("(10 more line(s) not shown; narrow the pattern or path, or raise max)");
+    const three = (await toolText(tools, "swg_find", { pattern: "line", max: 3 })).split("\n");
+    expect(three).toEqual(["a.lua:1: line 1", "a.lua:2: line 2", "a.lua:3: line 3", "(57 more line(s) not shown; narrow the pattern or path, or raise max)"]);
+  });
+
+  it("reports a grep error, and keeps partial matches when grep also failed somewhere", async () => {
+    let reply: { code: number; stdout?: string; stderr?: string } = { code: 2, stderr: `grep: ${ROOT}/nope: No such file or directory` };
+    const { tools } = await boot({ server: running({ onExec: (cmd) => (cmd[0] === "grep" ? reply : undefined) }) });
+    expect(await toolText(tools, "swg_find", { pattern: "x", path: "nope" })).toBe(
+      `error: grep exited 2: grep: ${ROOT}/nope: No such file or directory`,
+    );
+    reply = { code: 2, stdout: `${ROOT}/a.lua:1:x\n`, stderr: "grep: b.lua: Permission denied" };
+    expect(await toolText(tools, "swg_find", { pattern: "x" })).toBe("a.lua:1: x\n(grep exited 2: grep: b.lua: Permission denied)");
+  });
+
+  it("refuses a bad pattern, path or max before any socket call", async () => {
+    const { tools, engine } = await boot();
+    expect(await toolText(tools, "swg_find", {})).toMatch(/^error: usage: find <pattern>/);
+    expect(await toolText(tools, "swg_find", { pattern: "a\nb" })).toBe("error: pattern must be one line");
+    expect(await toolText(tools, "swg_find", { pattern: "a", path: "../etc" })).toBe('error: path "../etc" must not contain ..');
+    expect(await toolText(tools, "swg_find", { pattern: "a", path: "object/../../x" })).toMatch(/must not contain \.\./);
+    expect(await toolText(tools, "swg_find", { pattern: "a", path: "/etc" })).toMatch(/must be relative .* not absolute/);
+    expect(await toolText(tools, "swg_find", { pattern: "a", path: "a\nb" })).toBe("error: path must be one line");
+    expect(await toolText(tools, "swg_find", { pattern: "a", max: 0 })).toBe("error: max must be a whole number of lines, 1 or more");
+    expect(await toolText(tools, "swg_find", { pattern: "a", regex: "yes" })).toBe("error: regex must be true or false");
+    expect(engine.execs).toEqual([]);
+    expect(engine.inspects).toEqual([]);
+  });
+});
+
 describe("register", () => {
   it("registers every tool as direct-only", () => {
     const names: string[] = [];
@@ -479,6 +551,7 @@ describe("register", () => {
     register(api);
     expect(names).toEqual([
       "swg_status",
+      "swg_find",
       "swg_online",
       "swg_lua",
       "swg_console",

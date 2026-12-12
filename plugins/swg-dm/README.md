@@ -15,6 +15,7 @@ remain are Core3 or upstream image conventions.
 | Tool | What it does | Needs config |
 |------|--------------|--------------|
 | `swg_status` | Container state, image, restarts, whether the console has printed `READY`, and how many players are online. Read-only | nothing; reports what it can |
+| `swg_find` | Search the server's Lua scripts (templates, mobiles, skills, planets) for a string or regex. Read-only | `serverContainer` |
 | `swg_online` | Who is online, one player per line. Read-only | `serverContainer`, `onlineFile` |
 | `swg_logs` | The game server's container log since a time or span, optionally filtered. Read-only | `serverContainer` |
 | `swg_lua` | One named Lua function on the server console, and the log lines it produced | `serverContainer`, `consoleCommand` |
@@ -182,6 +183,21 @@ and an unset `onlineFile` as `online: unknown (set config onlineFile)`.
 Han  account=7 admin=15  tatooine x=1.5 y=-2  ip=10.0.0.8  session=42s
 ```
 
+### swg_find
+
+Searches `<coreDir>/scripts` inside the server container with
+`grep -rnI`, run as an argument list (no shell). `pattern` is a fixed string,
+or a POSIX extended regex with `regex: true`. `path` narrows it to a file or
+folder under `scripts/` (relative, no `..`). Returns at most `max` lines
+(default 50), each `<file under scripts/>:<line>: <trimmed text>`, then how
+many more there were. A pattern or path with a newline is refused.
+
+```text
+object/weapon/ranged/rifle/rifle_t21.lua:136: ObjectTemplates:addTemplate(object_weapon_ranged_rifle_rifle_t21, "object/weapon/ranged/rifle/rifle_t21.iff")
+```
+
+No match is `(no match for "<pattern>" under scripts/<path>)`.
+
 ### swg_logs
 
 `since` is a duration (`10m`, `1h30m`, `45s`), a Unix time, or an ISO time;
@@ -311,21 +327,40 @@ The backup record is held in memory by the gateway process, so after a
 gateway restart a fresh `swg_backup` is needed. `start`, and any action on a
 server that is not running, has no guard.
 
+## Skills
+
+The plugin ships skills (`skills/<name>/SKILL.md`, declared in the manifest as
+`"skills": ["./skills"]`). An agent with the plugin loads one only when a
+request calls for it. They use only `swg-dm` tools, and each says which
+server-side Lua it relies on: Core3 itself, the `DungeonMaster` module (in the
+magaoidh-swg Core3 fork only), the fork's companions, or an optional operator
+GM library. None names an account, character, server or deployment.
+
+| Skill | Covers | Relies on |
+|---|---|---|
+| `find-a-template` | Finding object, weapon, armour, deed and creature templates with `swg_find`, and checking a name before use | Core3 scripts |
+| `grant-skills` | Skill box names, prerequisites, skill points, the Force-sensitive and Jedi trees; granting with `awardSkill` and checking with `hasSkill` | Core3 |
+| `gear-a-character` | `giveItem` into an inventory, credits, exact weapon and armour stats, equipping, certifications | Core3; stat setters from the fork |
+| `teleport-and-locations` | `switchZone` / `teleport`, coordinates, travel points and regions from the planet scripts, cells | Core3 |
+| `spawn-an-encounter` | Spawning, moving, patrol, attack, speech, timed steps and cleanup | `DungeonMaster` when loaded; Core3 `spawnMobile` otherwise |
+| `companions` | Calling, radial, voice orders, mounts, equipping and training companions; inspecting them | The fork's companion system only |
+| `scripts-and-safety` | Writing, installing and calling the agent's own Lua module; backups, restarts, and not acting on players unasked | Core3 |
+
 ## Install
 
 From a tarball:
 
 ```bash
-openclaw plugins install ./openclaw-swg-dm-0.3.0.tgz
+openclaw plugins install ./openclaw-swg-dm-0.4.0.tgz
 ```
 
-Once tag `swg-dm-v0.3.0` is published on `magaoidh-swg/openclaw-swg`:
+Once tag `swg-dm-v0.4.0` is published on `magaoidh-swg/openclaw-swg`:
 
 ```bash
-curl -LO https://github.com/magaoidh-swg/openclaw-swg/releases/download/swg-dm-v0.3.0/openclaw-swg-dm-0.3.0.tgz
-curl -LO https://github.com/magaoidh-swg/openclaw-swg/releases/download/swg-dm-v0.3.0/openclaw-swg-dm-0.3.0.tgz.sha256
-sha256sum -c openclaw-swg-dm-0.3.0.tgz.sha256
-openclaw plugins install ./openclaw-swg-dm-0.3.0.tgz
+curl -LO https://github.com/magaoidh-swg/openclaw-swg/releases/download/swg-dm-v0.4.0/openclaw-swg-dm-0.4.0.tgz
+curl -LO https://github.com/magaoidh-swg/openclaw-swg/releases/download/swg-dm-v0.4.0/openclaw-swg-dm-0.4.0.tgz.sha256
+sha256sum -c openclaw-swg-dm-0.4.0.tgz.sha256
+openclaw plugins install ./openclaw-swg-dm-0.4.0.tgz
 ```
 
 `scripts/release.sh` in this repo builds that tarball and checksum locally and
@@ -342,8 +377,8 @@ In `openclaw.json`:
 
 - Add `swg-dm` to `plugins.allow`.
 - Add `plugins.entries.swg-dm` with `enabled: true` and the config above.
-- Add the ten tool names to the tools allow list of the one agent that runs
-  your server: `swg_status`, `swg_online`, `swg_logs`, `swg_lua`,
+- Add the eleven tool names to the tools allow list of the one agent that runs
+  your server: `swg_status`, `swg_find`, `swg_online`, `swg_logs`, `swg_lua`,
   `swg_console`, `swg_script`, `swg_sql`, `swg_save`, `swg_backup`,
   `swg_restart`.
 - Deny them on any agent without an allow list, since such an agent inherits
@@ -352,6 +387,11 @@ In `openclaw.json`:
 `plugins.allow` and `plugins.entries` do not hot-reload; they need a gateway
 restart. The game server is not restarted. Changing an agent's tool allow list
 after the plugin is loaded is ordinary config and hot-reloads.
+
+## Upgrading from 0.3.0
+
+0.4.0 adds the read-only `swg_find` tool and the [skills](#skills). No config
+changes. Add `swg_find` to the agent's tool allow list.
 
 ## Upgrading from 0.2.0
 
