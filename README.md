@@ -16,6 +16,17 @@ There are no secrets in this repo. Plugins read settings from
 `swg-dm` 0.1.0 is the first seam. It talks to the Docker socket from inside the
 OpenClaw gateway and does not shell out to `workspace-swgemu/bin/swg.mjs`.
 
+## Dungeon-master Lua and research
+
+| Path | What it is |
+|------|------------|
+| [`lua/`](lua) | `Roster.lua` (skill builds, homes) and `RosterGear.lua` (best-in-slot kits), run in Core3 by the agent |
+| [`docs/builds.md`](docs/builds.md) | Pre-CU skill builds for the account's characters, checked against the live skill table |
+| [`docs/gear.md`](docs/gear.md) | Best-in-slot gear: stat caps and what Lua can set |
+
+Issues are tracked here and in the Core3 fork, on the org board
+[SWG](https://github.com/orgs/magaoidh-swg/projects/1).
+
 ## Develop
 
 Node 22.
