@@ -3,7 +3,7 @@ import type { SwgInbox, SwgInboxMessage } from "./client.ts";
 import { isCharacterAllowed } from "./config.ts";
 import { backoffDelay, runPollLoop, type PollStatus } from "./poll.ts";
 
-const msg = (id: number, from = "Dele", text = `tell ${id}`): SwgInboxMessage => ({ id, from, text, time: 1765540000 + id });
+const msg = (id: number, from = "Han", text = `tell ${id}`): SwgInboxMessage => ({ id, from, text, time: 1765540000 + id });
 
 /**
  * A fake Core3 inbox with the contract's semantics: a poll drops every message
@@ -32,7 +32,7 @@ function recordingSleep() {
 
 describe("runPollLoop", () => {
   it("admits messages in order and acknowledges them on the next poll", async () => {
-    const inbox = fakeInbox([msg(1), msg(2, "Karrde")]);
+    const inbox = fakeInbox([msg(1), msg(2, "Chewie")]);
     const controller = new AbortController();
     const admitted: number[] = [];
     const { sleep } = recordingSleep();
@@ -113,7 +113,7 @@ describe("runPollLoop", () => {
   });
 
   it("drops and acknowledges tells from characters not in allowFrom", async () => {
-    const inbox = fakeInbox([msg(1, "Stranger"), msg(2, "dele"), msg(3, "Other")]);
+    const inbox = fakeInbox([msg(1, "Stranger"), msg(2, "han"), msg(3, "Other")]);
     const controller = new AbortController();
     const admitted: string[] = [];
     const dropped: string[] = [];
@@ -127,10 +127,10 @@ describe("runPollLoop", () => {
         return res;
       },
       admit: async (m) => void admitted.push(m.from),
-      isAllowed: (name) => isCharacterAllowed(["dele"], name),
+      isAllowed: (name) => isCharacterAllowed(["han"], name),
       onDropped: (m) => dropped.push(m.from),
     });
-    expect(admitted).toEqual(["dele"]);
+    expect(admitted).toEqual(["han"]);
     expect(dropped).toEqual(["Stranger", "Other"]);
     expect(inbox.afters).toEqual([0, 3]);
   });

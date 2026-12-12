@@ -56,8 +56,8 @@ describe("fetchInbox", () => {
         agent: "Holocron",
         last_id: 13,
         messages: [
-          { id: 13, from: "Karrde", text: "second", time: 1765540001 },
-          { id: 12, from: "Dele", oid: 281474976710657, account: 7, admin_level: 15, text: "spawn a krayt", time: 1765540000 },
+          { id: 13, from: "Chewie", text: "second", time: 1765540001 },
+          { id: 12, from: "Han", oid: 281474976710657, account: 7, admin_level: 15, text: "spawn a krayt", time: 1765540000 },
           { id: "bad", from: "x", text: "dropped" },
         ],
       },
@@ -74,7 +74,7 @@ describe("fetchInbox", () => {
     expect(inbox.messages.map((m) => m.id)).toEqual([12, 13]);
     expect(inbox.messages[0]).toEqual({
       id: 12,
-      from: "Dele",
+      from: "Han",
       oid: 281474976710657,
       account: 7,
       admin_level: 15,
@@ -112,12 +112,12 @@ describe("reply", () => {
   it("posts {to, body} and reads delivered/parts", async () => {
     const core = await fakeCore3(() => ({ body: { status: "OK", delivered: true, parts: 2 } }));
     const client = createSwgClient({ baseUrl: core.baseUrl, token: "tok" });
-    const result = await client.sendReply({ to: "Dele", body: "Krayt spawned." });
+    const result = await client.sendReply({ to: "Han", body: "Krayt spawned." });
     expect(core.seen[0]).toMatchObject({
       method: "POST",
       url: "/v1/chat/agent/reply/",
       auth: "Bearer tok",
-      body: { to: "Dele", body: "Krayt spawned." },
+      body: { to: "Han", body: "Krayt spawned." },
     });
     expect(result).toEqual({ delivered: true, parts: 2, reason: undefined });
   });
@@ -125,7 +125,7 @@ describe("reply", () => {
   it("reports an offline character", async () => {
     const core = await fakeCore3(() => ({ body: { status: "OK", delivered: false, reason: "offline" } }));
     const client = createSwgClient({ baseUrl: core.baseUrl, token: "tok" });
-    const result = await sendChunkedReply(client, { to: "Dele", text: "hi" });
+    const result = await sendChunkedReply(client, { to: "Han", text: "hi" });
     expect(result).toMatchObject({ delivered: false, reason: "offline", calls: 1 });
   });
 
@@ -133,7 +133,7 @@ describe("reply", () => {
     const core = await fakeCore3(() => ({ body: { status: "OK", delivered: true, parts: 16 } }));
     const client = createSwgClient({ baseUrl: core.baseUrl, token: "tok" });
     const text = Array.from({ length: 1500 }, (_, i) => `word${i}`).join(" ");
-    const result = await sendChunkedReply(client, { to: "Dele", text });
+    const result = await sendChunkedReply(client, { to: "Han", text });
     expect(result.delivered).toBe(true);
     expect(core.seen.length).toBeGreaterThan(1);
     const bodies = core.seen.map((s) => (s.body as { body: string }).body);
@@ -143,7 +143,7 @@ describe("reply", () => {
 
   it("refuses bodies over 3840 characters", async () => {
     const client = createSwgClient({ baseUrl: "http://127.0.0.1:1", token: "tok" });
-    await expect(client.sendReply({ to: "Dele", body: "x".repeat(3841) })).rejects.toThrow(/3840/);
+    await expect(client.sendReply({ to: "Han", body: "x".repeat(3841) })).rejects.toThrow(/3840/);
   });
 });
 
@@ -155,8 +155,8 @@ describe("helpers", () => {
   });
 
   it("normalizes targets", () => {
-    expect(normalizeSwgTarget("swg:Dele")).toBe("Dele");
-    expect(normalizeSwgTarget(" Dele ")).toBe("Dele");
+    expect(normalizeSwgTarget("swg:Han")).toBe("Han");
+    expect(normalizeSwgTarget(" Han ")).toBe("Han");
     expect(normalizeSwgTarget("not a name")).toBeUndefined();
     expect(normalizeSwgTarget("")).toBeUndefined();
   });

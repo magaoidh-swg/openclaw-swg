@@ -222,7 +222,7 @@ export async function sendChunkedReply(
   return { delivered: calls > 0, parts, calls };
 }
 
-/** `swg:Dele` or `Dele` -> `Dele`; undefined when it cannot be a character name. */
+/** `swg:Han` or `Han` -> `Han`; undefined when it cannot be a character name. */
 export function normalizeSwgTarget(raw: string): string | undefined {
   const name = raw.trim().replace(/^swg:/i, "").trim();
   return /^[A-Za-z][A-Za-z0-9'_-]{0,39}$/.test(name) ? name : undefined;

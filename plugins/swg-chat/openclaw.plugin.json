@@ -22,7 +22,7 @@
           },
           "baseUrl": {
             "type": "string",
-            "description": "Core3 REST API origin, e.g. https://swgprecu:44443. Paths /v1/chat/agent/... are appended."
+            "description": "Core3 REST API origin, e.g. https://core3-server:44443. Paths /v1/chat/agent/... are appended."
           },
           "token": {
             "description": "Bearer token for the Core3 REST API. A string or a SecretRef ({ source, provider, id }).",

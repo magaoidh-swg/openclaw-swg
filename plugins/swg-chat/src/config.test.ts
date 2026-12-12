@@ -17,10 +17,10 @@ describe("resolveSwgAccount", () => {
   it("resolves a full config", () => {
     const account = resolveSwgAccount(
       cfg({
-        baseUrl: "https://swgprecu:44443/",
+        baseUrl: "https://core3-server:44443/",
         token: " tok ",
         caFile: "/certs/core3.pem",
-        allowFrom: ["Dele", " KARRDE ", 42],
+        allowFrom: ["Han", " CHEWIE ", 42],
         pollWaitSeconds: 10,
       }),
     );
@@ -28,12 +28,12 @@ describe("resolveSwgAccount", () => {
       accountId: "default",
       enabled: true,
       configured: true,
-      baseUrl: "https://swgprecu:44443",
+      baseUrl: "https://core3-server:44443",
       token: "tok",
       tokenStatus: "available",
       caFile: "/certs/core3.pem",
       insecureSkipVerify: false,
-      allowFrom: ["dele", "karrde", "42"],
+      allowFrom: ["han", "chewie", "42"],
       pollWaitSeconds: 10,
       problems: [],
     });
@@ -55,19 +55,19 @@ describe("resolveSwgAccount", () => {
   });
 
   it("never uses an unresolved token", () => {
-    const fromEnv = resolveSwgAccount(cfg({ baseUrl: "https://swgprecu:44443", token: "${SWG_TOKEN}" }));
+    const fromEnv = resolveSwgAccount(cfg({ baseUrl: "https://core3-server:44443", token: "${SWG_TOKEN}" }));
     expect(fromEnv.tokenStatus).toBe("unresolved");
     expect(fromEnv.token).toBeUndefined();
     expect(fromEnv.configured).toBe(true);
     const ref = resolveSwgAccount(
-      cfg({ baseUrl: "https://swgprecu:44443", token: { source: "env", provider: "default", id: "X" } }),
+      cfg({ baseUrl: "https://core3-server:44443", token: { source: "env", provider: "default", id: "X" } }),
     );
     expect(ref.tokenStatus).toBe("unresolved");
     expect(ref.token).toBeUndefined();
   });
 
   it("rejects a non-http baseUrl", () => {
-    const account = resolveSwgAccount(cfg({ baseUrl: "ftp://swgprecu", token: "t" }));
+    const account = resolveSwgAccount(cfg({ baseUrl: "ftp://core3-server", token: "t" }));
     expect(account.configured).toBe(false);
     expect(account.problems[0]).toMatch(/http/);
   });
@@ -99,11 +99,11 @@ describe("helpers", () => {
   });
 
   it("matches allowFrom case-insensitively, with a wildcard", () => {
-    const allow = normalizeAllowFrom(["Dele", "", null, "dele"]);
-    expect(allow).toEqual(["dele"]);
-    expect(isCharacterAllowed(allow, "DELE")).toBe(true);
-    expect(isCharacterAllowed(allow, "Karrde")).toBe(false);
-    expect(isCharacterAllowed([], "Dele")).toBe(false);
+    const allow = normalizeAllowFrom(["Han", "", null, "han"]);
+    expect(allow).toEqual(["han"]);
+    expect(isCharacterAllowed(allow, "HAN")).toBe(true);
+    expect(isCharacterAllowed(allow, "Chewie")).toBe(false);
+    expect(isCharacterAllowed([], "Han")).toBe(false);
     expect(isCharacterAllowed(["*"], "Anyone")).toBe(true);
   });
 });
@@ -116,14 +116,14 @@ describe("agent lock", () => {
   });
 
   it("finds the agent in a session key", () => {
-    expect(agentIdFromSessionKey("agent:swgemu:swg:direct:dele")).toBe("swgemu");
+    expect(agentIdFromSessionKey("agent:swgemu:swg:direct:han")).toBe("swgemu");
     expect(agentIdFromSessionKey("agent:Chillbot:main")).toBe("chillbot");
     expect(agentIdFromSessionKey("swgemu")).toBeUndefined();
     expect(agentIdFromSessionKey("")).toBeUndefined();
   });
 
   it("allows the owning agent's sessions and sends with no session", () => {
-    expect(checkSendAllowed("swgemu", "agent:swgemu:swg:direct:dele")).toBeUndefined();
+    expect(checkSendAllowed("swgemu", "agent:swgemu:swg:direct:han")).toBeUndefined();
     expect(checkSendAllowed("swgemu", "agent:swgemu:main")).toBeUndefined();
     expect(checkSendAllowed("swgemu", undefined)).toBeUndefined();
     expect(checkSendAllowed("swgemu", null)).toBeUndefined();
