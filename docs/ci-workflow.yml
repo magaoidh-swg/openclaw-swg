@@ -3,7 +3,7 @@ name: CI
 on:
   push:
     branches: [main]
-    tags: ["swg-dm-v*"]
+    tags: ["swg-dm-v*", "swg-chat-v*"]
   pull_request:
 
 permissions:

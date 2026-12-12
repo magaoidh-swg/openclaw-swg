@@ -1,0 +1,152 @@
+# swg-chat: talk to the agent with /tell
+
+An OpenClaw channel plugin, channel id `swg`. A staff member on the SWGEmu
+server sends a `/tell` to the agent's in-game name, and the message reaches an
+OpenClaw agent (normally `swgemu`) as a direct message. The agent's reply comes
+back as tells from that name.
+
+```text
+/tell Holocron spawn a krayt at my position
+Holocron tells you: Done. One krayt dragon at your feet.
+```
+
+The plugin is a client of the Core3 REST API (agent chat, swgemu-Core3 issue
+#65). It does not touch the game server any other way.
+
+## How it works
+
+- **Inbound.** When the account starts, the plugin long-polls
+  `GET /v1/chat/agent/inbox/?after=<id>&wait=<s>`. Each tell is appended to
+  OpenClaw's durable ingress queue for the `swg` channel. The poll cursor
+  (`after`) moves past a tell only after that append succeeds, and the server
+  acknowledges and drops messages up to `after` on the next poll. A failed
+  hand-off or a gateway crash therefore gets the tell delivered again rather
+  than lost, and the queue drops repeats by event id.
+- **One conversation per character.** Each character name gets its own direct
+  session (`dmScope: per-account-channel-peer`), separate from the operator's
+  main session.
+- **Polling never waits for the agent.** The queue's drain runs the agent turn,
+  so the loop keeps polling while the agent thinks. That matters: the server
+  tells staff the agent is offline if nobody has polled for 60 seconds.
+- **Outbound.** Replies, and messages the agent sends with the `message` tool to
+  `swg:<Name>`, go to `POST /v1/chat/agent/reply/`. Text only. Replies over
+  3600 characters are split across several calls on whitespace (the server
+  splits each call into at most 16 tells of 240 characters). A character who is
+  offline gets nothing; the send fails without retry.
+- **Formatting.** The agent is told that replies are in-game tells: plain text,
+  short, no Markdown, no media.
+- **Errors.** Failed polls back off from 1 s, doubling to a 60 s cap, and reset
+  after the next good poll. A 401 or 403 marks the account `blocked`; other
+  failures mark it `recovering`. `openclaw channels status` shows `connected`,
+  `lastError`, `lastConnectedAt`, `lastInboundAt` and `lastOutboundAt`.
+
+## Config
+
+Everything lives under `channels.swg` in `openclaw.json`:
+
+```json5
+{
+  channels: {
+    swg: {
+      baseUrl: "https://swgprecu:44443",
+      token: { source: "env", provider: "default", id: "SWG_CORE3_API_TOKEN" },
+      caFile: "/home/node/.openclaw/certs/core3.pem",
+      allowFrom: ["Dele"],
+      pollWaitSeconds: 20,
+    },
+  },
+}
+```
+
+| Key | Default | Meaning |
+|-----|---------|---------|
+| `baseUrl` | (required) | Core3 REST API origin. `/v1/chat/agent/...` is appended. |
+| `token` | (required) | Bearer token for the REST API. A plain string works, but use a SecretRef so the token stays out of the config file. |
+| `caFile` | none | PEM file to trust for the server's self-signed certificate. The preferred way to make TLS work. |
+| `insecureSkipVerify` | `false` | Accept any certificate. Only when `caFile` is not possible. |
+| `allowFrom` | `[]` | Character first names (case-insensitive) allowed to talk to the agent, or `"*"` for every staff member the server admits. **Empty drops every tell.** |
+| `pollWaitSeconds` | `20` | Long-poll wait. The server caps it at 25. |
+| `enabled` | `true` | `false` stops polling without removing the config. |
+
+`allowFrom` is a second gate. The server already refuses tells from anyone
+below its configured admin level, so only staff reach the queue at all.
+Tells from staff not on the list are acknowledged and dropped, with a log line.
+
+There is one account (`default`). Changing anything under `channels.swg`
+restarts the channel.
+
+### Secrets
+
+`token` supports SecretRefs. The plugin ships `secret-contract-api` so
+`openclaw secrets audit` sees `channels.swg.token`. If the reference does not
+resolve, the account refuses to start and reports the problem in its status;
+it never sends the unresolved text as a token.
+
+## Route the channel to the swgemu agent
+
+Add a binding so every `swg` conversation goes to the `swgemu` agent:
+
+```json5
+{
+  bindings: [
+    { agentId: "swgemu", match: { channel: "swg" } },
+  ],
+}
+```
+
+Without a binding the channel's turns go to the default agent.
+
+## Install
+
+```bash
+openclaw plugins install ./openclaw-swg-chat-0.1.0.tgz
+```
+
+Then set `plugins.entries.swg-chat.enabled: true` (the manifest has
+`enabledByDefault: false`), add the `channels.swg` config and the binding, and
+restart the gateway. Build the tarball with `scripts/release.sh swg-chat` from the
+repository root.
+
+## The Core3 contract
+
+The REST API is HTTPS with a self-signed certificate. Every call carries
+`Authorization: Bearer <token>`. Responses are JSON with `"status": "OK"`, or
+`"status": "ERROR"` and an `error_message`.
+
+`GET {baseUrl}/v1/chat/agent/inbox/?after=<lastId>&wait=<seconds>`
+
+- Returns at once if there are messages with id above `after`, otherwise after
+  up to `wait` seconds (capped at 25).
+- Messages up to `after` are acknowledged and dropped server-side.
+- Polling is how the server knows the agent is connected. After 60 s without a
+  poll, staff who /tell the agent are told it is offline.
+
+```json
+{"status":"OK","agent":"Holocron","last_id":12,
+ "messages":[{"id":12,"from":"Dele","oid":281474976710657,"account":7,"admin_level":15,
+              "text":"spawn a krayt at my position","time":1765540000}]}
+```
+
+`POST {baseUrl}/v1/chat/agent/reply/` with `{"to":"Dele","body":"..."}`
+
+- The body (up to 4000 characters) goes out as tells from the agent's name,
+  split over 240 characters on whitespace into at most 16 tells.
+- `{"status":"OK","delivered":true,"parts":2}`, or `"delivered":false` with
+  `"reason":"offline"` when the character is not online.
+
+If the server restarts and its message ids start again, the plugin notices
+`last_id` below its cursor and follows the new numbering.
+
+## Layout
+
+| File | What it does |
+|------|--------------|
+| `index.ts` | `defineChannelPluginEntry` |
+| `secret-contract-api.ts` | SecretRef contract for `channels.swg.token` |
+| `src/channel.ts` | The `ChannelPlugin`: config, formatting hint, targets, status, outbound |
+| `src/monitor.ts` | `startAccount`: poll loop plus durable ingress queue |
+| `src/inbound.ts` | Routes one tell and dispatches it as a direct-message turn |
+| `src/poll.ts` | The long-poll loop, cursor and back-off (no SDK imports) |
+| `src/client.ts` | HTTP client for the two endpoints (no SDK imports) |
+| `src/config.ts` | `channels.swg` resolution (no SDK imports) |
+| `src/send.ts` | Outbound `sendText` |
