@@ -266,7 +266,7 @@ export function createTools(
           additionalProperties: false,
           required: ["command"],
           properties: {
-            command: { type: "string", description: "The console line, e.g. `help` or `getplayerinfo Han`." },
+            command: { type: "string", description: "The console line, e.g. `info` or `lookupcrc 0x12345678`." },
             args: {
               type: "array",
               items: { type: "string" },

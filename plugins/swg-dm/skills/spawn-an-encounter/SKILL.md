@@ -45,15 +45,15 @@ not a tag; online players only).
 
 | Function | `args` after the name |
 |---|---|
-| `spawn` | kind (`mobile` or `object`), zone, template, x, z, y, heading, parent cell (0 outdoors), tag, event, respawn |
+| `spawn` | kind (`mobile` or `object`), zone, template, x, z, y, heading, parent cell (0 outdoors), tag, event, respawn. Outdoors, leave z empty or write `auto` to put it on the ground; inside a cell z is required |
 | `despawn` | ref, database (`1`), destructive (`1`) |
-| `move` | ref, x, z, y, parent, dry (`1`), undo (`1`) |
+| `move` | ref, x, z, y, parent, dry (`1`), undo (`1`). z as for `spawn` |
 | `follow` | ref, target ref |
 | `patrol` | ref, points `x,z,y;x,z,y;...` |
-| `attack` | ref, target ref |
+| `attack` | ref, target ref. An NPC attacker starts fighting the target |
 | `say` | ref, text |
 | `give` / `take` | ref, template or `credits=N` (give also an item tag) |
-| `kill` / `revive` | ref |
+| `kill` / `revive` | ref. `revive` is for players: an NPC answers `players_only` (spawn it again instead) |
 | `buff` / `clearBuff` | ref, `<stat>[=<amount>][@<seconds>]` |
 | `group` / `ungroup` | leader, member / member |
 | `tell` | player name, text (system message if online, mail otherwise) |

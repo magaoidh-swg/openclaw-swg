@@ -184,10 +184,10 @@ describe("swg_console", () => {
 
   it("appends args with spaces and refuses whitespace, newlines, and shutdown before any call", async () => {
     const { server, engine } = await boot({ server: running({ logs: logFrames([]) }) });
-    expect(await server.console("getplayerinfo", ["Han"])).toBe(
+    expect(await server.console("lookupcrc", ["0x12345678"])).toBe(
       "(no output within 5 s — check: swg_logs since=1m)",
     );
-    expect(consoleLines(engine)).toEqual(["getplayerinfo Han"]);
+    expect(consoleLines(engine)).toEqual(["lookupcrc 0x12345678"]);
     const calls = engine.execs.length;
     await expect(server.console("say", ["two words"])).rejects.toThrow(/contains whitespace/);
     await expect(server.console("help\nsave", [])).rejects.toThrow("console commands are one line");
