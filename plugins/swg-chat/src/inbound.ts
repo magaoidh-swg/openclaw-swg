@@ -41,6 +41,21 @@ export async function dispatchSwgMessage(params: {
     dmScope: "per-account-channel-peer",
   });
 
+  // The channel belongs to one agent. If routing ever points elsewhere (a binding
+  // removed or changed), refuse rather than hand a staff tell to another agent.
+  if (account.agentId && route.agentId?.toLowerCase() !== account.agentId) {
+    log.warn(
+      `tell id=${message.id} from=${name} routed to agent ${route.agentId}, not ${account.agentId}; not dispatched. ` +
+        `Check the binding for channel ${SWG_CHANNEL_ID}.`,
+    );
+    await sendChunkedReply(client, {
+      to: name,
+      text: "The agent is not available on this channel right now. Your tell was not passed on.",
+      signal: lifecycle.abortSignal,
+    }).catch(() => undefined);
+    return;
+  }
+
   const ingress = await channelRuntime.inbound.ingress.resolveStable({
     channelId: SWG_CHANNEL_ID,
     accountId: account.accountId,

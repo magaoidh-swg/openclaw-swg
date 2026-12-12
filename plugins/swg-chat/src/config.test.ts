@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
+  agentIdFromSessionKey,
+  checkSendAllowed,
   clampPollWaitSeconds,
   DEFAULT_POLL_WAIT_SECONDS,
   isCharacterAllowed,
@@ -103,5 +105,37 @@ describe("helpers", () => {
     expect(isCharacterAllowed(allow, "Karrde")).toBe(false);
     expect(isCharacterAllowed([], "Dele")).toBe(false);
     expect(isCharacterAllowed(["*"], "Anyone")).toBe(true);
+  });
+});
+
+describe("agent lock", () => {
+  it("reads agentId from config, lower-cased, and leaves it unset when absent", () => {
+    expect(resolveSwgAccount(cfg({ baseUrl: "https://x:1", token: "t", agentId: " SWGEmu " })).agentId).toBe("swgemu");
+    expect(resolveSwgAccount(cfg({ baseUrl: "https://x:1", token: "t" })).agentId).toBeUndefined();
+    expect(resolveSwgAccount(cfg({ baseUrl: "https://x:1", token: "t", agentId: "  " })).agentId).toBeUndefined();
+  });
+
+  it("finds the agent in a session key", () => {
+    expect(agentIdFromSessionKey("agent:swgemu:swg:direct:dele")).toBe("swgemu");
+    expect(agentIdFromSessionKey("agent:Chillbot:main")).toBe("chillbot");
+    expect(agentIdFromSessionKey("swgemu")).toBeUndefined();
+    expect(agentIdFromSessionKey("")).toBeUndefined();
+  });
+
+  it("allows the owning agent's sessions and sends with no session", () => {
+    expect(checkSendAllowed("swgemu", "agent:swgemu:swg:direct:dele")).toBeUndefined();
+    expect(checkSendAllowed("swgemu", "agent:swgemu:main")).toBeUndefined();
+    expect(checkSendAllowed("swgemu", undefined)).toBeUndefined();
+    expect(checkSendAllowed("swgemu", null)).toBeUndefined();
+    expect(checkSendAllowed("swgemu", "")).toBeUndefined();
+  });
+
+  it("refuses sends from another agent's session or an unrecognised one", () => {
+    expect(checkSendAllowed("swgemu", "agent:chillbot:discord:channel:1")).toMatch(/agent chillbot/);
+    expect(checkSendAllowed("swgemu", "cron:nightly")).toMatch(/unrecognised session/);
+  });
+
+  it("does not restrict anything when no agent is configured", () => {
+    expect(checkSendAllowed(undefined, "agent:chillbot:main")).toBeUndefined();
   });
 });

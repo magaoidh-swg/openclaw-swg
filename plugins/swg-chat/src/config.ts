@@ -16,6 +16,8 @@ export type SwgChannelConfig = {
   insecureSkipVerify?: boolean;
   allowFrom?: Array<string | number>;
   pollWaitSeconds?: number;
+  /** The one agent this channel belongs to: tells go only to it, and only it may send tells. */
+  agentId?: string;
 };
 
 export type SwgTokenStatus = "available" | "missing" | "unresolved";
@@ -34,6 +36,8 @@ export type ResolvedSwgAccount = {
   /** Lower-cased character names, or "*" for every staff member the server admits. */
   allowFrom: string[];
   pollWaitSeconds: number;
+  /** Lower-cased agent id the channel belongs to, or undefined when not locked. */
+  agentId?: string;
   /** Config problems the account cannot run with. */
   problems: string[];
 };
@@ -127,6 +131,26 @@ export function resolveSwgAccount(cfg: ConfigLike, accountId?: string | null): R
     insecureSkipVerify: section.insecureSkipVerify === true,
     allowFrom: normalizeAllowFrom(section.allowFrom),
     pollWaitSeconds: clampPollWaitSeconds(section.pollWaitSeconds),
+    agentId: typeof section.agentId === "string" && section.agentId.trim() ? section.agentId.trim().toLowerCase() : undefined,
     problems,
   };
+}
+
+/** The agent a session key belongs to: `agent:<id>:...`. Undefined for anything else. */
+export function agentIdFromSessionKey(sessionKey: string): string | undefined {
+  const match = /^agent:([^:]+):/.exec(sessionKey.trim());
+  return match ? match[1].toLowerCase() : undefined;
+}
+
+/**
+ * Whether a send may go out as tells. With `agentId` set, a send from a session
+ * must come from that agent's session; a send with no session (an operator's
+ * `openclaw message send`) is allowed. Returns the reason when refused.
+ */
+export function checkSendAllowed(agentId: string | undefined, sessionKey: string | undefined | null): string | undefined {
+  if (!agentId) return undefined;
+  if (sessionKey === undefined || sessionKey === null || sessionKey.trim() === "") return undefined;
+  const from = agentIdFromSessionKey(sessionKey);
+  if (from === agentId) return undefined;
+  return `channels.swg belongs to agent ${agentId}; refused a send from ${from ? `agent ${from}` : "an unrecognised session"}`;
 }
