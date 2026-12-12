@@ -141,9 +141,9 @@ describe("reply", () => {
     expect(bodies.join(" ")).toBe(text);
   });
 
-  it("refuses bodies over 4000 characters", async () => {
+  it("refuses bodies over 3840 characters", async () => {
     const client = createSwgClient({ baseUrl: "http://127.0.0.1:1", token: "tok" });
-    await expect(client.sendReply({ to: "Dele", body: "x".repeat(4001) })).rejects.toThrow(/4000/);
+    await expect(client.sendReply({ to: "Dele", body: "x".repeat(3841) })).rejects.toThrow(/3840/);
   });
 });
 

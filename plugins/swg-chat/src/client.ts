@@ -56,7 +56,7 @@ export type SwgClient = {
 };
 
 /** The server accepts at most this many characters per reply call. */
-export const MAX_REPLY_BODY_CHARS = 4000;
+export const MAX_REPLY_BODY_CHARS = 3840;
 
 type JsonResponse = { status: number; body: unknown };
 
@@ -195,10 +195,12 @@ export function createSwgClient(options: SwgClientOptions): SwgClient {
 
 /**
  * Split a reply into bodies the server accepts. The server turns each body into
- * at most 16 tells of 240 characters (3840), so stay under that, breaking on
- * whitespace where possible.
+ * at most 16 tells of 240 characters and refuses a body that needs more. It packs
+ * short lines together but starts a line that does not fit on a new tell, so
+ * many lines just over 120 characters can take a tell each: 1500 characters fit
+ * in 16 tells whatever the layout.
  */
-export const REPLY_CHUNK_CHARS = 3600;
+export const REPLY_CHUNK_CHARS = 1500;
 
 /**
  * Send a reply as one or more reply calls. Stops at the first undelivered part

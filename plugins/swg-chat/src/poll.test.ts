@@ -141,8 +141,8 @@ describe("runPollLoop", () => {
     const afters: number[] = [];
     const responses: SwgInbox[] = [
       { lastId: 5, messages: [msg(4), msg(5)] },
-      // Server restarted: ids start again from 1.
-      { lastId: 1, messages: [] },
+      // Server restarted: ids start again from 1, and it returns what it holds.
+      { lastId: 1, messages: [msg(1)] },
       { lastId: 2, messages: [msg(2)] },
     ];
     const { sleep } = recordingSleep();
@@ -160,7 +160,7 @@ describe("runPollLoop", () => {
       isAllowed: () => true,
     });
     expect(afters).toEqual([4, 5, 1]);
-    expect(admitted).toEqual([5]);
+    expect(admitted).toEqual([5, 1]);
   });
 
   it("pads fast empty polls so a server ignoring wait cannot spin the loop", async () => {

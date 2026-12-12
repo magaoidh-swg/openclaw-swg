@@ -30,8 +30,9 @@ The plugin is a client of the Core3 REST API (agent chat, swgemu-Core3 issue
   tells staff the agent is offline if nobody has polled for 60 seconds.
 - **Outbound.** Replies, and messages the agent sends with the `message` tool to
   `swg:<Name>`, go to `POST /v1/chat/agent/reply/`. Text only. Replies over
-  3600 characters are split across several calls on whitespace (the server
-  splits each call into at most 16 tells of 240 characters). A character who is
+  1500 characters are split across several calls on whitespace. The server
+  splits each call into at most 16 tells of 240 characters and refuses a call
+  that needs more, and 1500 characters always fit. A character who is
   offline gets nothing; the send fails without retry.
 - **Formatting.** The agent is told that replies are in-game tells: plain text,
   short, no Markdown, no media.
@@ -129,13 +130,16 @@ The REST API is HTTPS with a self-signed certificate. Every call carries
 
 `POST {baseUrl}/v1/chat/agent/reply/` with `{"to":"Dele","body":"..."}`
 
-- The body (up to 4000 characters) goes out as tells from the agent's name,
-  split over 240 characters on whitespace into at most 16 tells.
+- The body (UTF-8, up to 3840 characters) goes out as tells from the agent's
+  name. Short lines are packed into one tell; long ones are cut at whitespace
+  into tells of at most 240 characters. A body that needs more than 16 tells is
+  refused with an error and nothing is sent.
 - `{"status":"OK","delivered":true,"parts":2}`, or `"delivered":false` with
   `"reason":"offline"` when the character is not online.
 
-If the server restarts and its message ids start again, the plugin notices
-`last_id` below its cursor and follows the new numbering.
+If the server restarts, its message ids start again from 1. It ignores an
+`after` it never issued and returns what it holds; the plugin sees `last_id`
+below its cursor and starts counting from zero, so nothing is skipped.
 
 ## Layout
 

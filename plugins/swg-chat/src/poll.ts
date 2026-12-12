@@ -89,10 +89,10 @@ export async function runPollLoop(options: PollLoopOptions): Promise<{ after: nu
       options.onStatus?.({ kind: "connected", agent: inbox.agent });
     }
 
-    // The server restarted and its ids began again. Everything up to its new
-    // last id was already dropped by this poll, so carry on from there.
+    // The server restarted and its ids began again. It ignores a cursor it never
+    // issued and returns everything it holds, so start counting from zero.
     if (typeof inbox.lastId === "number" && inbox.lastId < after) {
-      after = Math.max(0, inbox.lastId);
+      after = 0;
     }
 
     let admissionFailed = false;
