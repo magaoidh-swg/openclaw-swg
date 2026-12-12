@@ -183,8 +183,52 @@ export interface LogsOptions {
   grep?: unknown;
 }
 
+export interface FindOptions {
+  pattern: unknown;
+  regex?: unknown;
+  path?: unknown;
+  max?: unknown;
+}
+
+export const FIND_DEFAULT_MAX = 50;
+const FIND_LINE_MAX = 300;
+const FIND_TIMEOUT_MS = 120_000;
+
+/**
+ * A path under <coreDir>/scripts for swg_find: relative, no `..` segment, one
+ * line. Returns the cleaned relative path ("" for the whole tree).
+ */
+export function findSubpath(path: unknown): string {
+  if (path === undefined || path === "") return "";
+  if (typeof path !== "string") throw new Refusal("path must be a string relative to the scripts directory");
+  if (/[\r\n\0]/.test(path)) throw new Refusal("path must be one line");
+  const p = path.trim().replace(/\\/g, "/");
+  if (posix.isAbsolute(p)) throw new Refusal(`path "${path}" must be relative to the scripts directory, not absolute`);
+  const parts = p.split("/").filter((seg) => seg !== "" && seg !== ".");
+  if (parts.includes("..")) throw new Refusal(`path "${path}" must not contain ..`);
+  return parts.join("/");
+}
+
+/** grep -rn output (`<abs path>:<line>:<text>`) as `<path under scripts>:<line>: <trimmed text>`. */
+export function formatFindLines(stdout: string, scriptsRoot: string): string[] {
+  const prefix = scriptsRoot.endsWith("/") ? scriptsRoot : `${scriptsRoot}/`;
+  const out: string[] = [];
+  for (const raw of stdout.split("\n")) {
+    if (!raw) continue;
+    const m = /^(.*?):(\d+):(.*)$/.exec(raw);
+    if (!m) continue;
+    const path = m[1] ?? "";
+    const file = path.startsWith(prefix) ? path.slice(prefix.length) : path;
+    let text = (m[3] ?? "").trim();
+    if (text.length > FIND_LINE_MAX) text = `${text.slice(0, FIND_LINE_MAX)}…`;
+    out.push(`${file}:${m[2]}: ${text}`);
+  }
+  return out;
+}
+
 export interface SwgServer {
   status(signal?: AbortSignal): Promise<string>;
+  find(opts: FindOptions, signal?: AbortSignal): Promise<string>;
   online(signal?: AbortSignal): Promise<string>;
   lua(name: unknown, args: unknown, signal?: AbortSignal): Promise<string>;
   console(command: unknown, args: unknown, signal?: AbortSignal): Promise<string>;
@@ -577,6 +621,36 @@ export function createServer(settings: SwgSettings, docker: DockerClient, clock:
         default:
           throw new Refusal(SCRIPT_USAGE);
       }
+    },
+
+    async find(opts, signal) {
+      const pattern = opts.pattern;
+      if (typeof pattern !== "string" || pattern === "") {
+        throw new Refusal("usage: find <pattern> [path] [max]   (pattern is a fixed string unless regex is true)");
+      }
+      if (/[\r\n]/.test(pattern)) throw new Refusal("pattern must be one line");
+      if (opts.regex !== undefined && typeof opts.regex !== "boolean") throw new Refusal("regex must be true or false");
+      const max = opts.max === undefined ? FIND_DEFAULT_MAX : opts.max;
+      if (typeof max !== "number" || !Number.isInteger(max) || max < 1) {
+        throw new Refusal("max must be a whole number of lines, 1 or more");
+      }
+      const sub = findSubpath(opts.path);
+      const core = need("serverContainer");
+      const root = posix.join(settings.coreDir, "scripts");
+      const target = sub ? posix.join(root, sub) : root;
+      // An argv, never a shell string: the pattern and path reach grep as-is.
+      const cmd = ["grep", "-rnI", opts.regex === true ? "-E" : "-F", "-e", pattern, "--", target];
+      const r = await run(core, cmd, { signal, timeoutMs: FIND_TIMEOUT_MS, allowFail: true });
+      if (r.code === 1) return `(no match for ${JSON.stringify(pattern)} under scripts/${sub})`;
+      const lines = formatFindLines(r.stdout, root);
+      // Exit 2 is an error, but grep still prints what it found elsewhere.
+      if (r.code !== 0 && !lines.length) throw new Refusal(`grep exited ${r.code}: ${clip(r.stderr || r.stdout)}`, 5);
+      const out = lines.slice(0, max);
+      if (lines.length > max) {
+        out.push(`(${lines.length - max} more line(s) not shown; narrow the pattern or path, or raise max)`);
+      }
+      if (r.code !== 0) out.push(`(grep exited ${r.code}: ${clip(r.stderr, 300)})`);
+      return out.join("\n");
     },
 
     async sql(query, signal) {
