@@ -1,6 +1,6 @@
 # openclaw-swg
 
-OpenClaw plugins for the private Star Wars Galaxies server. This repository is
+OpenClaw plugins for SWGEmu (Core3) Star Wars Galaxies servers. This repository is
 separate from [pjmagee/openclaw-plugins](https://github.com/pjmagee/openclaw-plugins)
 on purpose: Star Wars Galaxies work lives under the `magaoidh-swg` organisation.
 
@@ -15,17 +15,16 @@ its token as a SecretRef.
 | [`swg-dm`](plugins/swg-dm) | Dungeon-master tools for the SWGEmu server: `swg_status`, `swg_online`, `swg_lua`, `swg_console`, `swg_logs`, `swg_script`, `swg_sql`, `swg_save`, `swg_backup`, `swg_restart` |
 | [`swg-chat`](plugins/swg-chat) | Channel `swg`: staff talk to the agent with an in-game `/tell`, through the Core3 REST API |
 
-`swg-dm` 0.2.0 covers every `workspace-swgemu/bin/swg.mjs` command. It talks to
-the Docker socket from inside the OpenClaw gateway and does not shell out to
-`swg.mjs` or the `docker` CLI.
+`swg-dm` covers what an operator's console and Docker helper scripts usually do. It
+talks to the Docker Engine socket from inside the OpenClaw gateway and does not shell
+out to the `docker` CLI.
 
-## Dungeon-master Lua and research
+## Scope
 
-| Path | What it is |
-|------|------------|
-| [`lua/`](lua) | `Roster.lua` (skill builds, homes) and `RosterGear.lua` (best-in-slot kits), run in Core3 by the agent |
-| [`docs/builds.md`](docs/builds.md) | Pre-CU skill builds for the account's characters, checked against the live skill table |
-| [`docs/gear.md`](docs/gear.md) | Best-in-slot gear: stat caps and what Lua can set |
+The plugins are reusable by any SWGEmu (Core3) server operator. Nothing here is
+specific to one account, server or set of characters: deployment values are
+plugin config, and an operator's own Lua and character data stay in their own
+agent workspace.
 
 Issues are tracked here and in the Core3 fork, on the org board
 [SWG](https://github.com/orgs/magaoidh-swg/projects/1).
