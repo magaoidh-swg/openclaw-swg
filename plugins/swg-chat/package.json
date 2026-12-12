@@ -1,0 +1,51 @@
+{
+  "name": "openclaw-swg-chat",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "OpenClaw channel plugin: staff on a private Star Wars Galaxies server talk to the agent with /tell",
+  "license": "MIT",
+  "author": "Patrick Magee",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/magaoidh-swg/openclaw-swg.git",
+    "directory": "plugins/swg-chat"
+  },
+  "files": [
+    "index.ts",
+    "secret-contract-api.ts",
+    "src/",
+    "!src/**/*.test.ts",
+    "dist/",
+    "openclaw.plugin.json",
+    "README.md"
+  ],
+  "keywords": [
+    "openclaw",
+    "openclaw-plugin",
+    "openclaw-channel",
+    "swg",
+    "swgemu",
+    "star-wars-galaxies"
+  ],
+  "peerDependencies": {
+    "openclaw": ">=2026.12.3"
+  },
+  "peerDependenciesMeta": {
+    "openclaw": {
+      "optional": true
+    }
+  },
+  "openclaw": {
+    "extensions": [
+      "./index.ts"
+    ],
+    "channel": {
+      "id": "swg",
+      "label": "Star Wars Galaxies",
+      "selectionLabel": "Star Wars Galaxies (in-game tells)",
+      "docsLabel": "swg",
+      "blurb": "Staff talk to the agent with /tell on a SWGEmu server.",
+      "order": 200
+    }
+  }
+}

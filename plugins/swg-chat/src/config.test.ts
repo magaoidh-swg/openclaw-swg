@@ -1,0 +1,107 @@
+import { describe, expect, it } from "vitest";
+import {
+  clampPollWaitSeconds,
+  DEFAULT_POLL_WAIT_SECONDS,
+  isCharacterAllowed,
+  listSwgAccountIds,
+  normalizeAllowFrom,
+  resolveSwgAccount,
+  resolveTokenStatus,
+} from "./config.ts";
+
+const cfg = (swg: Record<string, unknown> | undefined) => ({ channels: swg ? { swg } : {} });
+
+describe("resolveSwgAccount", () => {
+  it("resolves a full config", () => {
+    const account = resolveSwgAccount(
+      cfg({
+        baseUrl: "https://swgprecu:44443/",
+        token: " tok ",
+        caFile: "/certs/core3.pem",
+        allowFrom: ["Dele", " KARRDE ", 42],
+        pollWaitSeconds: 10,
+      }),
+    );
+    expect(account).toMatchObject({
+      accountId: "default",
+      enabled: true,
+      configured: true,
+      baseUrl: "https://swgprecu:44443",
+      token: "tok",
+      tokenStatus: "available",
+      caFile: "/certs/core3.pem",
+      insecureSkipVerify: false,
+      allowFrom: ["dele", "karrde", "42"],
+      pollWaitSeconds: 10,
+      problems: [],
+    });
+  });
+
+  it("applies defaults and reports what is missing", () => {
+    const account = resolveSwgAccount(cfg({}));
+    expect(account.configured).toBe(false);
+    expect(account.tokenStatus).toBe("missing");
+    expect(account.allowFrom).toEqual([]);
+    expect(account.pollWaitSeconds).toBe(DEFAULT_POLL_WAIT_SECONDS);
+    expect(account.insecureSkipVerify).toBe(false);
+    expect(account.problems).toEqual(["baseUrl is not set", "token is not set"]);
+  });
+
+  it("only skips TLS verification when explicitly true", () => {
+    expect(resolveSwgAccount(cfg({ insecureSkipVerify: "true" })).insecureSkipVerify).toBe(false);
+    expect(resolveSwgAccount(cfg({ insecureSkipVerify: true })).insecureSkipVerify).toBe(true);
+  });
+
+  it("never uses an unresolved token", () => {
+    const fromEnv = resolveSwgAccount(cfg({ baseUrl: "https://swgprecu:44443", token: "${SWG_TOKEN}" }));
+    expect(fromEnv.tokenStatus).toBe("unresolved");
+    expect(fromEnv.token).toBeUndefined();
+    expect(fromEnv.configured).toBe(true);
+    const ref = resolveSwgAccount(
+      cfg({ baseUrl: "https://swgprecu:44443", token: { source: "env", provider: "default", id: "X" } }),
+    );
+    expect(ref.tokenStatus).toBe("unresolved");
+    expect(ref.token).toBeUndefined();
+  });
+
+  it("rejects a non-http baseUrl", () => {
+    const account = resolveSwgAccount(cfg({ baseUrl: "ftp://swgprecu", token: "t" }));
+    expect(account.configured).toBe(false);
+    expect(account.problems[0]).toMatch(/http/);
+  });
+
+  it("honours enabled: false", () => {
+    expect(resolveSwgAccount(cfg({ enabled: false })).enabled).toBe(false);
+  });
+
+  it("lists the default account only when the section exists", () => {
+    expect(listSwgAccountIds(cfg(undefined))).toEqual([]);
+    expect(listSwgAccountIds(cfg({}))).toEqual(["default"]);
+    expect(listSwgAccountIds(undefined)).toEqual([]);
+  });
+});
+
+describe("helpers", () => {
+  it("clamps the poll wait to the server cap", () => {
+    expect(clampPollWaitSeconds(60)).toBe(25);
+    expect(clampPollWaitSeconds(-3)).toBe(0);
+    expect(clampPollWaitSeconds(7.9)).toBe(7);
+    expect(clampPollWaitSeconds("20")).toBe(DEFAULT_POLL_WAIT_SECONDS);
+  });
+
+  it("classifies tokens", () => {
+    expect(resolveTokenStatus(undefined)).toBe("missing");
+    expect(resolveTokenStatus("")).toBe("missing");
+    expect(resolveTokenStatus("abc")).toBe("available");
+    expect(resolveTokenStatus("${A_B}")).toBe("unresolved");
+  });
+
+  it("matches allowFrom case-insensitively, with a wildcard", () => {
+    const allow = normalizeAllowFrom(["Dele", "", null, "dele"]);
+    expect(allow).toEqual(["dele"]);
+    expect(isCharacterAllowed(allow, "DELE")).toBe(true);
+    expect(isCharacterAllowed(allow, "Karrde")).toBe(false);
+    expect(isCharacterAllowed([], "Dele")).toBe(false);
+    expect(isCharacterAllowed(["*"], "Anyone")).toBe(true);
+  });
+});

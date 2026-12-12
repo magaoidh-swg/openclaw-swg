@@ -1,0 +1,67 @@
+{
+  "id": "swg-chat",
+  "name": "SWG Chat",
+  "version": "0.1.0",
+  "description": "Channel plugin: staff on a SWGEmu server talk to the OpenClaw agent with /tell. Long-polls the Core3 REST inbox and replies as tells.",
+  "enabledByDefault": false,
+  "activation": {
+    "onStartup": false
+  },
+  "channels": ["swg"],
+  "channelConfigs": {
+    "swg": {
+      "label": "Star Wars Galaxies",
+      "description": "In-game /tells from staff on the SWGEmu server, through the Core3 REST API.",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Set false to stop polling without removing the config (default true)."
+          },
+          "baseUrl": {
+            "type": "string",
+            "description": "Core3 REST API origin, e.g. https://swgprecu:44443. Paths /v1/chat/agent/... are appended."
+          },
+          "token": {
+            "description": "Bearer token for the Core3 REST API. A string or a SecretRef ({ source, provider, id }).",
+            "anyOf": [{ "type": "string" }, { "type": "object" }]
+          },
+          "caFile": {
+            "type": "string",
+            "description": "PEM file the gateway trusts for the server's self-signed certificate. Preferred over insecureSkipVerify."
+          },
+          "insecureSkipVerify": {
+            "type": "boolean",
+            "description": "Accept any server certificate. Default false. Use caFile instead where possible."
+          },
+          "allowFrom": {
+            "type": "array",
+            "items": { "type": ["string", "number"] },
+            "description": "Character first names allowed to talk to the agent (case-insensitive), or \"*\" for every staff member the server admits. Empty drops every tell."
+          },
+          "pollWaitSeconds": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 25,
+            "description": "Long-poll wait in seconds (default 20; the server caps it at 25)."
+          }
+        }
+      },
+      "uiHints": {
+        "baseUrl": { "label": "Core3 REST URL" },
+        "token": { "label": "API token", "sensitive": true },
+        "caFile": { "label": "CA certificate file" },
+        "insecureSkipVerify": { "label": "Skip TLS verification", "advanced": true },
+        "allowFrom": { "label": "Allowed characters" },
+        "pollWaitSeconds": { "label": "Long-poll wait (s)", "advanced": true }
+      }
+    }
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  }
+}
