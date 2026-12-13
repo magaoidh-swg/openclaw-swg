@@ -669,6 +669,7 @@ describe("manifest", () => {
       "gear-a-character",
       "grant-skills",
       "scripts-and-safety",
+      "server-events",
       "spawn-an-encounter",
       "teleport-and-locations",
     ]);
