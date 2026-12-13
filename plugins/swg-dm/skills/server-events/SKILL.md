@@ -21,6 +21,10 @@ lookalike from spawns: it has the client's own dialogue, music and animations.
   stays with the faction recruiters.
 - **Cities:** 1 Coronet, 2 Bela Vistal (Corellia); 3 Theed, 4 Moenia (Naboo);
   5 Bestine, 6 Anchorhead (Tatooine). The planet must be enabled.
+- **A player must be within 150 m** of the landing spot, or the shuttle is removed
+  at once and nothing happens: start it at the city the player is in. Anchorhead
+  and Moenia always get the Rebel landing (Leia), Bestine always the Imperial one
+  (Vader); the other cities follow the planet's controlling faction.
 - **Only one at a time.** A request while one is running, or for a disabled
   planet, is retried 20 minutes later.
 
