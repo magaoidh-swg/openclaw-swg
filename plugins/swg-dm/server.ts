@@ -3,6 +3,7 @@ import { join, posix } from "node:path";
 import type { ContainerState, DockerCall, DockerClient, ExecOptions, ExecResult } from "./docker.js";
 import { formatOnline, formatStatus, parseLogLines, parseWho, type Who } from "./format.js";
 import { buildReference, destructiveRefusal, formatWarnings, lintLua, type LuaApiReference } from "./lint.js";
+import { createGm, type EvalParams } from "./gm.js";
 
 /**
  * Dungeon-master calls over the Docker Engine socket: status, online, lua,
@@ -74,6 +75,14 @@ export interface SwgSettings {
   dbPasswordEnv: string;
   /** Lua compiler run with -p in the server container (default luac5.3). */
   luaCheck: string;
+  /** The fork's documentation in the server container, read by swg_read docs/... (default /core3/docs). */
+  docsDir: string;
+  /** Scratch directory in the server container for swg_eval snippets and results (default /tmp/gm-eval). */
+  evalDir: string;
+  /** Characters the game master changes only with the owner's OK (first names). Default none. */
+  protectedCharacters: string[];
+  /** Lua interpreter in the server container, used to test config-gm.lua (default lua5.3). */
+  luaInterpreter: string;
   /** Lua API reference directory in the server container (globals.json, index.json, classes/). Optional. */
   luaApiDir?: string;
 }
@@ -249,6 +258,14 @@ export interface SwgServer {
   save(signal?: AbortSignal): Promise<string>;
   backup(label: unknown, signal?: AbortSignal): Promise<string>;
   restart(action: unknown, signal?: AbortSignal): Promise<string>;
+  /** Game master (gm.ts): read files, eval Lua, undo, journal, overrides, tells, guarded SQL. */
+  read(path: unknown, fromLine: unknown, maxLines: unknown, signal?: AbortSignal): Promise<string>;
+  eval(params: EvalParams, signal?: AbortSignal): Promise<string>;
+  undo(id: unknown, signal?: AbortSignal): Promise<string>;
+  history(limit: unknown, signal?: AbortSignal): Promise<string>;
+  override(action: unknown, path: unknown, content: unknown, confirmed: unknown, signal?: AbortSignal): Promise<string>;
+  tell(name: unknown, text: unknown, signal?: AbortSignal): Promise<string>;
+  guardedSql(query: unknown, write: unknown, confirmed: unknown, signal?: AbortSignal): Promise<string>;
   /** The newest backup this server object took, complete or not. */
   lastBackup(): BackupRecord | null;
 }
@@ -479,7 +496,32 @@ export function createServer(settings: SwgSettings, docker: DockerClient, clock:
     return false;
   }
 
-  return {
+  // Game master operations (gm.ts), built on this server's own primitives.
+  let gmInstance: ReturnType<typeof createGm> | undefined;
+  const gm = () =>
+    (gmInstance ??= createGm({
+      coreDir: settings.coreDir,
+      docsDir: settings.docsDir,
+      evalDir: settings.evalDir,
+      agentScriptsDir: () => need("agentScriptsDir"),
+      protectedCharacters: settings.protectedCharacters,
+      luaCheck: settings.luaCheck,
+      luaInterpreter: settings.luaInterpreter,
+      now: () => clock.now(),
+      iso: () => clock.iso(),
+      random: () => Math.random(),
+      exec: (cmd, opts = {}) => run(need("serverContainer"), cmd, opts),
+      consoleLine: (line, done, signal) => consoleCmd(line, settings.luaWaitMs, done, signal),
+      backup: async (label, signal) => {
+        const text = await api.backup(label, signal);
+        const b = api.lastBackup();
+        if (!b || b.world === "failed" || b.dump === "failed") throw new Refusal(`backup incomplete, nothing done:\n${text}`, 4);
+        return text;
+      },
+      sql: (query, signal) => api.sql(query, signal),
+    }));
+
+  const api: SwgServer = {
     async status(signal) {
       // Reports what it can: an unset container is shown as not configured.
       const CORE = settings.serverContainer;
@@ -877,5 +919,15 @@ export function createServer(settings: SwgSettings, docker: DockerClient, clock:
     lastBackup() {
       return lastBackup;
     },
+
+    read: (path, fromLine, maxLines, signal) => gm().read(path, fromLine, maxLines, signal),
+    eval: (params, signal) => gm().eval(params, signal),
+    undo: (id, signal) => gm().undo(id, signal),
+    history: (limit, signal) => gm().history(limit, signal),
+    override: (action, path, content, confirmed, signal) => gm().override(action, path, content, confirmed, signal),
+    tell: (name, text, signal) => gm().tell(name, text, signal),
+    guardedSql: (query, write, confirmed, signal) => gm().sql(query, write, confirmed, signal),
   };
+
+  return api;
 }

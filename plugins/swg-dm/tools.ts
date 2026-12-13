@@ -20,6 +20,10 @@ type PluginCfg = {
   dbPasswordEnv?: unknown;
   luaCheck?: unknown;
   luaApiDir?: unknown;
+  docsDir?: unknown;
+  evalDir?: unknown;
+  protectedCharacters?: unknown;
+  luaInterpreter?: unknown;
 };
 
 function str(value: unknown, fallback: string): string {
@@ -67,6 +71,12 @@ export function resolveSettings(raw: unknown): SwgSettings {
     databaseName: str(cfg.databaseName, "swgemu"),
     dbPasswordEnv: str(cfg.dbPasswordEnv, "MARIADB_ROOT_PASSWORD"),
     luaCheck: str(cfg.luaCheck, "luac5.3"),
+    docsDir: dir(cfg.docsDir) ?? "/core3/docs",
+    evalDir: dir(cfg.evalDir) ?? "/tmp/gm-eval",
+    protectedCharacters: Array.isArray(cfg.protectedCharacters)
+      ? (cfg.protectedCharacters as unknown[]).filter((v): v is string => typeof v === "string" && v.trim() !== "").map((v) => v.trim())
+      : [],
+    luaInterpreter: str(cfg.luaInterpreter, "lua5.3"),
   };
   const optional: Partial<SwgSettings> = {
     serverContainer: opt(cfg.serverContainer),
@@ -325,18 +335,151 @@ export function createTools(
       {
         name: "swg_sql",
         label: "SQL query",
-        description:
-          `Run one SQL query against the MariaDB database ${settings.databaseName} as root (accounts, galaxy, characters) and return the table output. Runs inside the database container with its own root password; the plugin never sees it. Writes take effect immediately; account changes such as admin_level apply at next login.`,
+        description: [
+          `Run one SQL query against the MariaDB database ${settings.databaseName} (accounts, galaxy, characters) and return the table output. Runs inside the database container with its own root password; the plugin never sees it.`,
+          "Read-only by default: one SELECT, SHOW, DESCRIBE, EXPLAIN or WITH statement. A write needs write=true and confirmed_by_owner=true (ask the owner first and say what it changes); a full backup is taken before it runs, and it is journalled. Account changes such as admin_level apply at next login.",
+        ].join("\n"),
         parameters: {
           type: "object",
           additionalProperties: false,
           required: ["query"],
           properties: {
-            query: { type: "string", description: "The query. A trailing ';' is added if missing." },
+            query: { type: "string", description: "One query. A trailing ';' is added if missing." },
+            write: { type: "boolean", description: "This query writes. Default false." },
+            confirmed_by_owner: { type: "boolean", description: "The owner said yes to this write." },
           },
         },
       },
-      (s, p, signal) => s.sql(p.query, signal),
+      (s, p, signal) => s.guardedSql(p.query, p.write, p.confirmed_by_owner, signal),
+    ),
+    tool(
+      server,
+      {
+        name: "swg_read",
+        label: "Read a server file",
+        description: [
+          `Read-only. Read a whole file, with line numbers, or list a folder, from the game server: scripts/... (every Lua script: screenplays, mobiles, objects, loot, managers, custom_scripts, your own modules in custom_scripts/agent), doc/... (the Lua API reference: doc/lua-api/index.md, globals, classes), conf/... (config.lua and friends), docs/... (what this server adds: docs/README.md, docs/systems/*).`,
+          "Files that hold secrets (config-local.lua, rest/, keys) are refused.",
+          `Returns up to ${400} lines from from_line; read on with a larger from_line. Use swg_find to locate, swg_read to understand.`,
+        ].join("\n"),
+        parameters: {
+          type: "object",
+          additionalProperties: false,
+          required: ["path"],
+          properties: {
+            path: { type: "string", description: "e.g. scripts/screenplays/gcw/city_control_landing.lua, doc/lua-api/index.md, docs/systems/server-rates.md" },
+            from_line: { type: "integer", minimum: 1, description: "First line. Default 1." },
+            max_lines: { type: "integer", minimum: 1, maximum: 400, description: "Default 400." },
+          },
+        },
+      },
+      (s, p, signal) => s.read(p.path, p.from_line, p.max_lines, signal),
+    ),
+    tool(
+      server,
+      {
+        name: "swg_eval",
+        label: "Run Lua",
+        description: [
+          "Run a Lua snippet on the live server now and get its return values back as JSON (pointers come back as object descriptions), plus anything it print()s. No module, no reload, real types.",
+          "Runs in the DungeonMaster sandbox: spawn and item budgets, an instruction budget, checked object wrappers, no os, io or debug. Helpers inside the snippet: inspect(target, depth) — a character, NPC or item as a table (target: a pointer, an object id, or a player name); find(target) — a pointer; datatable(path, first, count) — a client datatable, e.g. datatables/skill/skills.iff; str('@skl_n:combat_marksman') — a client string.",
+          "Modes:",
+          "- read: any state-changing method or global is refused. Use it for every lookup.",
+          "- change (default): changes the world. `undo` is required: a snippet that reverses it (swg_undo runs it). Journalled.",
+          "- dangerous / destructive: os and io, and database deletes. Need confirmed_by_owner=true; a full backup is taken first. Journalled.",
+          `Protected characters${settings.protectedCharacters.length ? ` (${settings.protectedCharacters.join(", ")})` : " (none configured)"} can only be read unless allow_protected and confirmed_by_owner are set.`,
+          "Examples: `return inspect('Dele', 1)` (read); `local p = find('Dele'); CreatureObject(p):addCashCredits(1000, true); return 'ok'` with undo `CreatureObject(find('Dele')):subtractCashCredits(1000)` (change).",
+        ].join("\n"),
+        parameters: {
+          type: "object",
+          additionalProperties: false,
+          required: ["code"],
+          properties: {
+            code: { type: "string", description: "Lua source. `return` the values you want back." },
+            mode: { type: "string", enum: ["read", "change", "dangerous", "destructive"], description: "Default change." },
+            undo: { type: "string", description: "Lua that reverses this change. Required for mode=change." },
+            confirmed_by_owner: { type: "boolean", description: "The owner said yes (dangerous, destructive, allow_protected)." },
+            allow_protected: { type: "boolean", description: "Allow changes to protected characters (needs confirmed_by_owner)." },
+            instruction_budget: { type: "integer", minimum: 1, description: "Lua instructions before the snippet is stopped. Default 100000." },
+            spawn_budget: { type: "integer", minimum: 1, description: "Raise the spawn budget for this snippet." },
+            item_budget: { type: "integer", minimum: 1, description: "Raise the item budget for this snippet." },
+          },
+        },
+      },
+      (s, p, signal) => s.eval(p, signal),
+    ),
+    tool(
+      server,
+      {
+        name: "swg_undo",
+        label: "Undo a change",
+        description:
+          "Run the undo snippet of the newest journalled swg_eval change that has not been undone yet (or of the change with `id`), and journal it. Say what it reverses before you run it.",
+        parameters: {
+          type: "object",
+          additionalProperties: false,
+          properties: { id: { type: "string", description: "The eval id from the journal. Default: the newest change." } },
+        },
+      },
+      (s, p, signal) => s.undo(p.id, signal),
+    ),
+    tool(
+      server,
+      {
+        name: "swg_journal",
+        label: "Change journal",
+        description: "Read-only. The newest entries of the game master's journal: every change, undo, override, SQL write and tell, with its code. Use it to answer 'what did you change?'.",
+        parameters: {
+          type: "object",
+          additionalProperties: false,
+          properties: { limit: { type: "integer", minimum: 1, maximum: 200, description: "Default 20." } },
+        },
+      },
+      (s, p, signal) => s.history(p.limit, signal),
+    ),
+    tool(
+      server,
+      {
+        name: "swg_override",
+        label: "Lasting server overrides",
+        description: [
+          "Lasting changes to how the server plays, kept on your volume so they survive image rebuilds. They apply at the next restart (swg_restart, with nobody online and a fresh backup).",
+          "- managers/<file>.lua: Lua globals of a manager config, loaded after the stock file and the server profile, e.g. managers/loot_manager.lua with `yellowChance = 1`. Wired managers: player_manager, loot_manager, resource_manager, mission/mission_manager, player_creation_manager, planet/planet_manager, jedi/frs_manager. Read the stock file first with swg_read scripts/managers/<file>.",
+          "- config/config-gm.lua: Core3 config lines appended to config-local.lua at start, e.g. `Core3.Rates = Core3.Rates or {}` then `Core3.Rates.LootCredits = 20`. It must run on an empty Core3 table (create every table you index); it is tested before install. Keys: docs/systems/server-rates.md.",
+          "Actions: list, cat, put (content = the whole file), rm. put and rm need confirmed_by_owner=true and are journalled. For a change that applies now, use swg_eval.",
+        ].join("\n"),
+        parameters: {
+          type: "object",
+          additionalProperties: false,
+          required: ["action"],
+          properties: {
+            action: { type: "string", enum: ["list", "cat", "put", "rm"] },
+            path: { type: "string", description: "managers/<file>.lua or config/config-gm.lua" },
+            content: { type: "string", description: "The whole file, for put." },
+            confirmed_by_owner: { type: "boolean", description: "The owner said yes (put, rm)." },
+          },
+        },
+      },
+      (s, p, signal) => s.override(p.action, p.path, p.content, p.confirmed_by_owner, signal),
+    ),
+    tool(
+      server,
+      {
+        name: "swg_tell",
+        label: "Message a player",
+        description:
+          "Send a player a message on your own initiative: a system message if they are online, mail if not. For greetings, announcing an event, or a follow-up. Journalled. Keep it short and in character; do not spam.",
+        parameters: {
+          type: "object",
+          additionalProperties: false,
+          required: ["name", "text"],
+          properties: {
+            name: { type: "string", description: "The character's first name." },
+            text: { type: "string", description: "The message." },
+          },
+        },
+      },
+      (s, p, signal) => s.tell(p.name, p.text, signal),
     ),
     tool(
       server,

@@ -95,7 +95,7 @@ describe("package identity", () => {
     };
     expect(pkg.name).toBe("openclaw-swg-dm");
     expect(manifest.id).toBe("swg-dm");
-    expect(pkg.version).toBe("0.5.2");
+    expect(pkg.version).toBe("0.6.0");
     expect(manifest.version).toBe(pkg.version);
     expect(`openclaw-${manifest.id}-${manifest.version}.tgz`).toBe(`${pkg.name}-${pkg.version}.tgz`);
   });
@@ -112,6 +112,10 @@ describe("resolveSettings", () => {
       databaseName: "swgemu",
       dbPasswordEnv: "MARIADB_ROOT_PASSWORD",
       luaCheck: "luac5.3",
+      docsDir: "/core3/docs",
+      evalDir: "/tmp/gm-eval",
+      protectedCharacters: [],
+      luaInterpreter: "lua5.3",
     });
   });
 
@@ -145,6 +149,10 @@ describe("resolveSettings", () => {
       databaseName: "swgemu",
       dbPasswordEnv: "MARIADB_ROOT_PASSWORD",
       luaCheck: "luac5.3",
+      docsDir: "/core3/docs",
+      evalDir: "/tmp/gm-eval",
+      protectedCharacters: [],
+      luaInterpreter: "lua5.3",
     });
     expect(resolveSettings({ consoleCommand: "send-console" }).consoleCommand).toEqual(["send-console"]);
     expect(resolveSettings({ consoleCommand: [] }).consoleCommand).toBeUndefined();
@@ -560,6 +568,12 @@ describe("register", () => {
       "swg_logs",
       "swg_script",
       "swg_sql",
+      "swg_read",
+      "swg_eval",
+      "swg_undo",
+      "swg_journal",
+      "swg_override",
+      "swg_tell",
       "swg_save",
       "swg_backup",
       "swg_restart",

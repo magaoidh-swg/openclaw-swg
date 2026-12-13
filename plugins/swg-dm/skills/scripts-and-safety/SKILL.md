@@ -1,13 +1,15 @@
 ---
 name: scripts-and-safety
-description: Use before writing, installing or calling your own Lua on a SWGEmu (Core3) server, and before anything destructive, wide or that touches players - backups, restarts, and acting on characters. Covers swg_script, swg_lua, swg_logs, swg_backup and swg_restart.
+description: Use before writing, installing or calling your own Lua on a SWGEmu (Core3) server, and before anything destructive, wide or that touches players - backups, restarts, and acting on characters. Covers swg_script, swg_lua, swg_logs, swg_sql, swg_backup and swg_restart.
 ---
 
 # Your own Lua, and staying safe
 
-Most game-master work is a few lines of Lua run inside the server. You write
-it as a module in your workspace, install it with `swg_script`, call it with
-`swg_lua`, and read what it printed with `swg_lua`'s output or `swg_logs`.
+For a one-off lookup or change, use `swg_eval` (see game-master): it returns
+real results and is journalled with an undo. Write a module only for something
+you will call again, or that registers events or observers. You write it in your
+workspace, install it with `swg_script`, call it with `swg_lua`, and read what it
+printed with `swg_lua`'s output or `swg_logs`.
 
 ## Rules first
 
@@ -113,7 +115,10 @@ Other `swg_script` actions: `list` (installed modules), `cat <name.lua>`,
 
 - `swg_find` searches the server's scripts (templates, mobiles, skills,
   planets); see find-a-template.
-- `swg_sql` queries the Core3 MariaDB database as root. Accounts and the
+- `swg_read` reads any script, the Lua API reference (`doc/lua-api/index.md`)
+  and this server's docs (`docs/`).
+- `swg_sql` queries the Core3 MariaDB database. It is read-only unless you pass
+  `write` and `confirmed_by_owner`. Accounts and the
   character list live there; skills, items and positions do not (they are in
   the object database, read them from Lua). Useful reads:
 
@@ -122,8 +127,8 @@ Other `swg_script` actions: `list` (installed modules), `cat <name.lua>`,
   SELECT account_id, username, admin_level FROM accounts WHERE account_id = 7;
   ```
 
-  Writes take effect at once. `admin_level` changes apply at next login. Back up
-  before any write.
+  A write needs the owner's yes; it takes a backup first and is journalled.
+  Writes take effect at once; `admin_level` changes apply at next login.
 - `swg_console help` lists the console commands.
 
 ## Diagnosing a player's problem

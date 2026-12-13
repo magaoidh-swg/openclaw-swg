@@ -21,7 +21,13 @@ remain are Core3 or upstream image conventions.
 | `swg_lua` | One named Lua function on the server console, and the log lines it produced | `serverContainer`, `consoleCommand` |
 | `swg_console` | One raw console line, and the log lines from the next 5 seconds | `serverContainer`, `consoleCommand` |
 | `swg_script` | The agent's own Lua modules: `list`, `cat`, `put`, `sync`, `rm` | `serverContainer`, `agentScriptsDir`; `put` and `sync` also `scriptsDir`; `put`, `sync` and `rm` also `consoleCommand` |
-| `swg_sql` | One query against the Core3 MariaDB database, as root | `databaseContainer` |
+| `swg_sql` | One query against the Core3 MariaDB database. Read-only unless `write` and `confirmed_by_owner`; a write takes a backup first and is journalled | `databaseContainer`; a write also what `swg_backup` needs |
+| `swg_read` | Read a server file with line numbers, or list a folder: `scripts/`, `doc/` (the Lua API reference), `conf/`, `docs/`. Secret files are refused. Read-only | `serverContainer` |
+| `swg_eval` | Run a Lua snippet on the live server and get its return values as JSON. Modes `read`, `change` (needs an undo snippet), `dangerous` and `destructive` (need `confirmed_by_owner`, take a backup). Fork only | `serverContainer`, `consoleCommand`, `agentScriptsDir` |
+| `swg_undo` | Run the undo snippet of the newest journalled change, or of one by id | as `swg_eval` |
+| `swg_journal` | The newest entries of the change journal. Read-only | `serverContainer`, `agentScriptsDir` |
+| `swg_override` | Lasting manager and config overrides on the agent volume (`managers/*.lua`, `config/config-gm.lua`): `list`, `cat`, `put`, `rm`. Checked before install; applied at the next restart | `serverContainer`, `agentScriptsDir` |
+| `swg_tell` | A system message to an online player, mail to an offline one. Fork only | as `swg_eval` |
 | `swg_save` | Console `save`, waiting for the backup-finished line | `serverContainer`, `consoleCommand` |
 | `swg_backup` | Save, then tar the object databases and dump MariaDB into `<backupsDir>/<time>-<label>/` | `serverContainer`, `databaseContainer`, `consoleCommand`, `backupsDir` |
 | `swg_restart` | The game server container, with a guard on stopping it | `serverContainer`; stopping a running server also `onlineFile` |
@@ -56,6 +62,10 @@ authority; there is no password in config.
 | `dbPasswordEnv` | `MARIADB_ROOT_PASSWORD` | Variable in the database container holding the root password (the official `mariadb` image's) |
 | `luaCheck` | `luac5.3` | Lua compiler in the server container, run with `-p` before a module is installed |
 | `luaApiDir` | none (optional) | Directory of a generated Lua API reference in the server container (`globals.json`, `index.json`, `classes/`). Turns on the warnings of the [pre-install check](#pre-install-check) |
+| `docsDir` | `/core3/docs` | The server's documentation in the server container, read by `swg_read docs/...` |
+| `evalDir` | `/tmp/gm-eval` | Scratch directory in the server container for `swg_eval` snippets and results |
+| `protectedCharacters` | none | Character first names `swg_eval` may only read unless `allow_protected` and `confirmed_by_owner` are set |
+| `luaInterpreter` | `lua5.3` | Lua in the server container; `swg_override` runs `config/config-gm.lua` on an empty `Core3` table before installing it |
 | `socketPath` | `/var/run/docker.sock` | Engine socket visible to the gateway process |
 | `requestTimeoutMs` | `120000` | One Docker API call. Tar (900 s), the dump (300 s) and stop/restart (330 s) have their own |
 | `luaWaitMs` | `15000` | How long `swg_lua` waits for a result line |
@@ -323,11 +333,52 @@ image has one at `/core3/bin/doc/lua-api`.
 
 ### swg_sql
 
+Read-only by default: one `SELECT`, `SHOW`, `DESCRIBE`, `EXPLAIN` or `WITH`
+statement, with no second statement. Anything else is refused unless the call
+sets `write: true` and `confirmed_by_owner: true`; then a full `swg_backup` runs
+first (refused if incomplete) and the query is journalled.
+
 Runs `mariadb -u root -p"$<dbPasswordEnv>" --table <databaseName>` inside the
 database container, with the query on stdin (a trailing `;` is added). The
 password is the container's own environment variable; the plugin never holds
 it. Returns the table output, `(ok, no rows)`, or MariaDB's error followed by
 `(mariadb exited N)`.
+
+### Game master: swg_read, swg_eval, swg_undo, swg_journal, swg_override, swg_tell
+
+The agent reads the game instead of being given a tool per action, and changes it
+with Lua that comes back with real results.
+
+- `swg_read` runs `cat` or `ls` in the server container on a path under `scripts/`,
+  `doc/` or `conf/` (in `coreDir`) or `docs/` (`docsDir`). `..`, absolute paths,
+  `config-local.lua`, `rest/`, keys and `.env` are refused. At most 400 numbered
+  lines a call.
+- `swg_eval` writes the snippet to `<evalDir>/<id>.lua` and sends
+  `runLuaFunction DungeonMaster:eval:<id>:<options>` on the console. The fork's
+  `DungeonMaster:eval` runs it in the DungeonMaster sandbox (budgets, checked
+  wrappers, no `os`, `io` or `debug`, an instruction limit) and writes
+  `<id>.json`: `{ok, mode, results, output}`. Pointers come back as object
+  descriptions. Helpers in the snippet: `inspect`, `find`, `datatable`, `str`.
+  - `read` refuses every state-changing method and global.
+  - `change` needs an `undo` snippet.
+  - `dangerous` (adds `os`, `io`) and `destructive` (database deletes) need
+    `confirmed_by_owner` and take a full backup first.
+  - `protectedCharacters` can only be read unless `allow_protected` and
+    `confirmed_by_owner` are set.
+- Every non-read eval, undo, override, SQL write and tell is appended to
+  `<agentScriptsDir>/journal/journal.jsonl`. `swg_journal` reads it; `swg_undo`
+  runs the undo snippet of the newest change that has not been undone.
+- `swg_override` keeps lasting files on the agent volume:
+  `managers/<file>.lua` (loaded by the fork after the stock manager config and the
+  server profile) and `config/config-gm.lua` (appended to `config-local.lua` by the
+  magaoidh-swg image). Each is syntax-checked with `luaCheck`; the config file is
+  also run on an empty `Core3` table with `luaInterpreter`, since one bad line
+  drops the whole of `config-local.lua`. They apply at the next restart.
+- `swg_tell` calls `DungeonMaster:_tell` through `swg_eval`.
+
+The server also reports events to the agent (logins, logouts, badges, deaths,
+help tickets, city landings, and a turn every two hours) as AgentChat messages
+from `Server`. That is the fork's `gm_events` screenplay, not this plugin.
 
 ### swg_save
 
@@ -399,22 +450,23 @@ GM library. None names an account, character, server or deployment.
 | `companions` | Calling, radial, voice orders, mounts, equipping and training companions; inspecting them | The fork's companion system only |
 | `scripts-and-safety` | Writing, installing and calling the agent's own Lua module; backups, restarts, and not acting on players unasked | Core3 |
 | `server-events` | The GCW city landing (Darth Vader or Leia Organa): cities, starting one, the schedule | Core3; `ServerProfile:cityLanding` in the fork |
+| `game-master` | Reading the game with `swg_read` and `swg_eval` read mode; changing it with undo, overrides and the journal; tiers and confirmations; server events | The fork: `DungeonMaster:eval`, `gm_events` |
 
 ## Install
 
 From a tarball:
 
 ```bash
-openclaw plugins install ./openclaw-swg-dm-0.5.2.tgz
+openclaw plugins install ./openclaw-swg-dm-0.6.0.tgz
 ```
 
-Once tag `swg-dm-v0.5.2` is published on `magaoidh-swg/openclaw-swg`:
+Once tag `swg-dm-v0.6.0` is published on `magaoidh-swg/openclaw-swg`:
 
 ```bash
-curl -LO https://github.com/magaoidh-swg/openclaw-swg/releases/download/swg-dm-v0.5.2/openclaw-swg-dm-0.5.2.tgz
-curl -LO https://github.com/magaoidh-swg/openclaw-swg/releases/download/swg-dm-v0.5.2/openclaw-swg-dm-0.5.2.tgz.sha256
-sha256sum -c openclaw-swg-dm-0.5.2.tgz.sha256
-openclaw plugins install ./openclaw-swg-dm-0.5.2.tgz
+curl -LO https://github.com/magaoidh-swg/openclaw-swg/releases/download/swg-dm-v0.6.0/openclaw-swg-dm-0.6.0.tgz
+curl -LO https://github.com/magaoidh-swg/openclaw-swg/releases/download/swg-dm-v0.6.0/openclaw-swg-dm-0.6.0.tgz.sha256
+sha256sum -c openclaw-swg-dm-0.6.0.tgz.sha256
+openclaw plugins install ./openclaw-swg-dm-0.6.0.tgz
 ```
 
 `scripts/release.sh` in this repo builds that tarball and checksum locally and
@@ -431,16 +483,29 @@ In `openclaw.json`:
 
 - Add `swg-dm` to `plugins.allow`.
 - Add `plugins.entries.swg-dm` with `enabled: true` and the config above.
-- Add the eleven tool names to the tools allow list of the one agent that runs
+- Add the seventeen tool names to the tools allow list of the one agent that runs
   your server: `swg_status`, `swg_find`, `swg_online`, `swg_logs`, `swg_lua`,
-  `swg_console`, `swg_script`, `swg_sql`, `swg_save`, `swg_backup`,
-  `swg_restart`.
+  `swg_console`, `swg_script`, `swg_sql`, `swg_read`, `swg_eval`, `swg_undo`,
+  `swg_journal`, `swg_override`, `swg_tell`, `swg_save`, `swg_backup`, `swg_restart`.
 - Deny them on any agent without an allow list, since such an agent inherits
   plugin tools.
 
 `plugins.allow` and `plugins.entries` do not hot-reload; they need a gateway
 restart. The game server is not restarted. Changing an agent's tool allow list
 after the plugin is loaded is ordinary config and hot-reloads.
+
+## Upgrading from 0.5.2
+
+0.6.0 adds the game-master tools `swg_read`, `swg_eval`, `swg_undo`, `swg_journal`,
+`swg_override` and `swg_tell`, and the `game-master` skill. Add them to the agent's
+tool allow list. `swg_eval` and `swg_tell` need the magaoidh-swg Core3 fork
+(`DungeonMaster:eval`); `swg_override` managers need the fork's
+`custom_scripts/agent/managers` hook, and `config/config-gm.lua` needs the image's
+entrypoint to append it to `config-local.lua`.
+
+**`swg_sql` is now read-only by default.** A write needs `write: true` and
+`confirmed_by_owner: true`, and takes a backup first (so it also needs the
+`swg_backup` config). Optionally set `protectedCharacters`.
 
 ## Upgrading from 0.5.1
 
