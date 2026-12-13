@@ -126,6 +126,22 @@ Other `swg_script` actions: `list` (installed modules), `cat <name.lua>`,
   before any write.
 - `swg_console help` lists the console commands.
 
+## Diagnosing a player's problem
+
+- Read `swg_logs` for the minutes around the problem before you name a cause.
+  Quote the lines you rely on.
+- A character's object being loaded proves nothing: the server keeps every
+  character it has loaded in memory, online or not. Being in a zone, having a
+  client, or being link dead are the facts that matter.
+- Install a probe with `swg_script put` before you call it with `swg_lua`. A
+  result of `Failed to runLuaFunction ...: not defined`, `Exception in
+  runLuaFunction` or a Lua error means the probe did not run: say so, and do
+  not report what it would have found.
+- Say what the evidence shows and what it does not. "I could not find a cause"
+  is a valid answer.
+- A restart is not a diagnosis. Propose one only with evidence that a restart
+  fixes the problem, and still under the rules below.
+
 ## Backups and restarts
 
 - `swg_backup` saves the world, tars the object databases and dumps MariaDB into
