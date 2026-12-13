@@ -95,7 +95,7 @@ describe("package identity", () => {
     };
     expect(pkg.name).toBe("openclaw-swg-dm");
     expect(manifest.id).toBe("swg-dm");
-    expect(pkg.version).toBe("0.5.1");
+    expect(pkg.version).toBe("0.5.2");
     expect(manifest.version).toBe(pkg.version);
     expect(`openclaw-${manifest.id}-${manifest.version}.tgz`).toBe(`${pkg.name}-${pkg.version}.tgz`);
   });

@@ -398,22 +398,23 @@ GM library. None names an account, character, server or deployment.
 | `spawn-an-encounter` | Spawning, moving, patrol, attack, speech, timed steps and cleanup | `DungeonMaster` when loaded; Core3 `spawnMobile` otherwise |
 | `companions` | Calling, radial, voice orders, mounts, equipping and training companions; inspecting them | The fork's companion system only |
 | `scripts-and-safety` | Writing, installing and calling the agent's own Lua module; backups, restarts, and not acting on players unasked | Core3 |
+| `server-events` | The GCW city landing (Darth Vader or Leia Organa): cities, starting one, the schedule | Core3; `ServerProfile:cityLanding` in the fork |
 
 ## Install
 
 From a tarball:
 
 ```bash
-openclaw plugins install ./openclaw-swg-dm-0.5.1.tgz
+openclaw plugins install ./openclaw-swg-dm-0.5.2.tgz
 ```
 
-Once tag `swg-dm-v0.5.1` is published on `magaoidh-swg/openclaw-swg`:
+Once tag `swg-dm-v0.5.2` is published on `magaoidh-swg/openclaw-swg`:
 
 ```bash
-curl -LO https://github.com/magaoidh-swg/openclaw-swg/releases/download/swg-dm-v0.5.1/openclaw-swg-dm-0.5.1.tgz
-curl -LO https://github.com/magaoidh-swg/openclaw-swg/releases/download/swg-dm-v0.5.1/openclaw-swg-dm-0.5.1.tgz.sha256
-sha256sum -c openclaw-swg-dm-0.5.1.tgz.sha256
-openclaw plugins install ./openclaw-swg-dm-0.5.1.tgz
+curl -LO https://github.com/magaoidh-swg/openclaw-swg/releases/download/swg-dm-v0.5.2/openclaw-swg-dm-0.5.2.tgz
+curl -LO https://github.com/magaoidh-swg/openclaw-swg/releases/download/swg-dm-v0.5.2/openclaw-swg-dm-0.5.2.tgz.sha256
+sha256sum -c openclaw-swg-dm-0.5.2.tgz.sha256
+openclaw plugins install ./openclaw-swg-dm-0.5.2.tgz
 ```
 
 `scripts/release.sh` in this repo builds that tarball and checksum locally and
@@ -440,6 +441,11 @@ In `openclaw.json`:
 `plugins.allow` and `plugins.entries` do not hot-reload; they need a gateway
 restart. The game server is not restarted. Changing an agent's tool allow list
 after the plugin is loaded is ordinary config and hot-reloads.
+
+## Upgrading from 0.5.1
+
+0.5.2 adds the `server-events` skill: the GCW city landing (Darth Vader or Leia
+Organa) and how to start one. Nothing to change in config.
 
 ## Upgrading from 0.5.0
 
