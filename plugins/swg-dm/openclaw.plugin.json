@@ -1,7 +1,7 @@
 {
   "id": "swg-dm",
   "name": "SWG Dungeon Master",
-  "version": "0.5.0",
+  "version": "0.5.1",
   "description": "Dungeon-master tools and skills for a SWGEmu (Core3) server run in Docker, over the Docker Engine socket: status, script search, who is online, Lua and console calls, logs, an agent's own Lua scripts, SQL, save, backup, and a guarded stop/start/restart. Every deployment value is config.",
   "enabledByDefault": false,
   "activation": {
