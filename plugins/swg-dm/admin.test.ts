@@ -666,6 +666,7 @@ describe("manifest", () => {
     expect(names).toEqual([
       "companions",
       "find-a-template",
+      "game-master",
       "gear-a-character",
       "grant-skills",
       "scripts-and-safety",
