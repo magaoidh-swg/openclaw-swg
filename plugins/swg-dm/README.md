@@ -404,16 +404,16 @@ GM library. None names an account, character, server or deployment.
 From a tarball:
 
 ```bash
-openclaw plugins install ./openclaw-swg-dm-0.5.0.tgz
+openclaw plugins install ./openclaw-swg-dm-0.5.1.tgz
 ```
 
-Once tag `swg-dm-v0.5.0` is published on `magaoidh-swg/openclaw-swg`:
+Once tag `swg-dm-v0.5.1` is published on `magaoidh-swg/openclaw-swg`:
 
 ```bash
-curl -LO https://github.com/magaoidh-swg/openclaw-swg/releases/download/swg-dm-v0.5.0/openclaw-swg-dm-0.5.0.tgz
-curl -LO https://github.com/magaoidh-swg/openclaw-swg/releases/download/swg-dm-v0.5.0/openclaw-swg-dm-0.5.0.tgz.sha256
-sha256sum -c openclaw-swg-dm-0.5.0.tgz.sha256
-openclaw plugins install ./openclaw-swg-dm-0.5.0.tgz
+curl -LO https://github.com/magaoidh-swg/openclaw-swg/releases/download/swg-dm-v0.5.1/openclaw-swg-dm-0.5.1.tgz
+curl -LO https://github.com/magaoidh-swg/openclaw-swg/releases/download/swg-dm-v0.5.1/openclaw-swg-dm-0.5.1.tgz.sha256
+sha256sum -c openclaw-swg-dm-0.5.1.tgz.sha256
+openclaw plugins install ./openclaw-swg-dm-0.5.1.tgz
 ```
 
 `scripts/release.sh` in this repo builds that tarball and checksum locally and
@@ -440,6 +440,12 @@ In `openclaw.json`:
 `plugins.allow` and `plugins.entries` do not hot-reload; they need a gateway
 restart. The game server is not restarted. Changing an agent's tool allow list
 after the plugin is loaded is ordinary config and hot-reloads.
+
+## Upgrading from 0.5.0
+
+0.5.1 changes the `scripts-and-safety` skill only: rules for diagnosing a
+player's problem (read the logs first, a failed probe is no result, a restart
+is not a diagnosis). Nothing to change in config.
 
 ## Upgrading from 0.4.0
 
