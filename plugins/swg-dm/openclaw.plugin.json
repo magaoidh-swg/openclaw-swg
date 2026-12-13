@@ -1,7 +1,7 @@
 {
   "id": "swg-dm",
   "name": "SWG Dungeon Master",
-  "version": "0.5.2",
+  "version": "0.6.0",
   "description": "Dungeon-master tools and skills for a SWGEmu (Core3) server run in Docker, over the Docker Engine socket: status, script search, who is online, Lua and console calls, logs, an agent's own Lua scripts, SQL, save, backup, and a guarded stop/start/restart. Every deployment value is config.",
   "enabledByDefault": false,
   "activation": {
@@ -67,6 +67,23 @@
         "type": "string",
         "description": "Optional. Directory of a generated Lua API reference inside the server container (globals.json, index.json, classes/*.json; the magaoidh-swg Core3 image has one at /core3/bin/doc/lua-api). swg_script put and sync then warn about calls to names that are not server globals and impossible argument counts, and refuse every call the reference marks destroys_database_rows. Read with docker exec cat and cached for 10 minutes. Without it only the destructive-method scan runs."
       },
+      "docsDir": {
+        "type": "string",
+        "description": "Directory of the server's documentation inside the server container, read by swg_read docs/... Default /core3/docs (the magaoidh-swg Core3 image copies the fork's docs/ there)."
+      },
+      "evalDir": {
+        "type": "string",
+        "description": "Scratch directory inside the server container for swg_eval snippets and their JSON results. Default /tmp/gm-eval."
+      },
+      "protectedCharacters": {
+        "type": "array",
+        "items": { "type": "string" },
+        "description": "Character first names the game master may only read: swg_eval refuses any state-changing method on them unless allow_protected and confirmed_by_owner are set. Default none."
+      },
+      "luaInterpreter": {
+        "type": "string",
+        "description": "Lua interpreter inside the server container, used by swg_override to test config-gm.lua on an empty Core3 table. Default lua5.3."
+      },
       "socketPath": {
         "type": "string",
         "description": "Docker Engine unix socket the gateway process can open (default /var/run/docker.sock). No credentials; the socket is the same one the docker CLI uses."
@@ -95,6 +112,12 @@
       "swg_logs",
       "swg_script",
       "swg_sql",
+      "swg_read",
+      "swg_eval",
+      "swg_undo",
+      "swg_journal",
+      "swg_override",
+      "swg_tell",
       "swg_save",
       "swg_backup",
       "swg_restart"
