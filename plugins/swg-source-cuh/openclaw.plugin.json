@@ -1,0 +1,18 @@
+{
+  "id": "swg-source-cuh",
+  "name": "SWG Source CU Hybrid",
+  "version": "0.0.0",
+  "description": "Scaffold for the CU hybrid era (original professions in a CU-like state on the NGE client; SWG Source fork, Oracle): dungeon-master tools cuh_* and the in-game channel swg-source-cuh. Nothing registered yet.",
+  "enabledByDefault": false,
+  "activation": {
+    "onStartup": false
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  },
+  "contracts": {
+    "tools": []
+  }
+}

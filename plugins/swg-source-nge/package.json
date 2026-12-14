@@ -1,0 +1,32 @@
+{
+  "name": "openclaw-swg-source-nge",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "description": "OpenClaw plugin for a SWG Source NGE Star Wars Galaxies server (SWG Source swg-main, Java scripts, Oracle). Scaffold: not released yet.",
+  "license": "MIT",
+  "author": "Patrick Magee",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/magaoidh-swg/openclaw-swg.git",
+    "directory": "plugins/swg-source-nge"
+  },
+  "files": [
+    "index.ts",
+    "dist/",
+    "openclaw.plugin.json",
+    "README.md"
+  ],
+  "keywords": [
+    "openclaw",
+    "openclaw-plugin",
+    "swg",
+    "swg-source",
+    "star-wars-galaxies"
+  ],
+  "openclaw": {
+    "extensions": [
+      "./index.ts"
+    ]
+  }
+}
