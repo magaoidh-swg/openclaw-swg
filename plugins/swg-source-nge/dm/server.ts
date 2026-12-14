@@ -21,6 +21,7 @@ import {
   type BridgeReply,
   type CatalogKind,
 } from "./bridge.js";
+import { SCRIPT_DATA_DIR, SCRIPT_SRC_DIR } from "./eval.js";
 import { createGm, type Gm } from "./gm.js";
 import { createTailer } from "./tail.js";
 import {
@@ -99,6 +100,8 @@ export interface NgeSettings {
   dataPumpDirectory: string;
   /** Schema nge_backup exports. */
   backupSchema: string;
+  /** nge_eval sources (and their classes) kept in the cluster container; older ones are deleted. */
+  evalKeep: number;
 }
 
 export const REQUIRED_KEYS = {
@@ -142,7 +145,7 @@ export const EVENTS_DEFAULT = 50;
 export const CATALOG_DEFAULT = 30;
 /** Result events remembered by id while waiting (results for other ids arrive in between). */
 const SEEN_RESULTS_MAX = 200;
-const ASYNC_METHODS: readonly BridgeMethod[] = ["grant", "act", "spawn", "destroy", "qatool"];
+const ASYNC_METHODS: readonly BridgeMethod[] = ["grant", "act", "spawn", "destroy", "qatool", "eval"];
 
 export interface NgeBackup extends BackupRecordBase {
   /** expdp exited 0 and reported the job successfully completed. */
@@ -289,11 +292,17 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
     while (seen.size > SEEN_RESULTS_MAX) seen.delete(seen.keys().next().value as string);
   }
 
+  function newId(): string {
+    seq += 1;
+    return `${requestId(clock.now(), Math.random())}${seq.toString(36)}`;
+  }
+
+  /** `params.id`, when it is a valid request id, is used as the id (nge_eval names its class after it). */
   async function bridge(method: BridgeMethod, params: Record<string, string | number | undefined>, signal?: AbortSignal): Promise<BridgeReply> {
     await requireRunning(signal);
-    seq += 1;
-    const id = `${requestId(clock.now(), Math.random())}${seq.toString(36)}`;
-    const line = bridgeLine(method, encodeQuery({ id, ...params }));
+    const { id: wanted, ...rest } = params;
+    const id = typeof wanted === "string" && REQUEST_ID.test(wanted) ? wanted : newId();
+    const line = bridgeLine(method, encodeQuery({ id, ...rest }));
     // Start following the events file before the request goes out, so its
     // result cannot be written before the tailer's starting point.
     if (ASYNC_METHODS.includes(method) && !eventsTail.primed) {
@@ -343,9 +352,19 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
     (gmInstance ??= createGm({
       settings,
       iso: () => new Date(clock.now()).toISOString(),
+      newId,
       bridge,
       waitResult: (id, timeoutMs, signal) => waitForResult(id, timeoutMs, signal),
       findResult,
+      exec: async (cmd, opts, signal) => {
+        const r = await run(need("serverContainer"), cmd, { signal, ...opts });
+        return { code: r.code, stdout: r.stdout, stderr: r.stderr };
+      },
+      backup: async (label, signal) => {
+        const text = await api.backup(label, signal);
+        return { ok: lastBackup?.ok === true, text };
+      },
+      scriptDirs: { src: inMain(SCRIPT_SRC_DIR), data: inMain(SCRIPT_DATA_DIR) },
     }));
 
   // ── backup and restart ─────────────────────────────────────────────────────
@@ -363,7 +382,7 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
     return false;
   }
 
-  return {
+  const api: NgeServer = {
     async status(signal) {
       const lines: string[] = [];
       const serverName = settings.serverContainer;
@@ -697,28 +716,42 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
       const limit = max === undefined ? CATALOG_DEFAULT : max;
       if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > 200) throw new Refusal("max must be from 1 to 200");
       const name = need("serverContainer");
-      const out: string[] = [];
-      let total = 0;
-      for (const k of kinds) {
-        const table = CATALOG_KINDS[k];
-        const r = await run(name, ["grep", "-n", "-i", "-F", "-e", query.trim(), "--", inMain(table.path)], { signal, allowFail: true });
-        if (r.code === 2) {
-          out.push(`[${k}] cannot read ${table.path}: ${clip(r.stderr, 200)}`);
-          continue;
+      const search = async (text: string): Promise<{ out: string[]; hits: number }> => {
+        const out: string[] = [];
+        let total = 0;
+        let hits = 0;
+        for (const k of kinds) {
+          const table = CATALOG_KINDS[k];
+          const r = await run(name, ["grep", "-n", "-i", "-F", "-e", text, "--", inMain(table.path)], { signal, allowFail: true });
+          if (r.code === 2) {
+            out.push(`[${k}] cannot read ${table.path}: ${clip(r.stderr, 200)}`);
+            continue;
+          }
+          const rows = formatCatalogRows(r.stdout);
+          if (!rows.length) continue;
+          hits += rows.length;
+          const room = Math.max(0, limit - total);
+          out.push(`[${k}] ${rows.length} match(es); use as ${table.use}`);
+          for (const row of rows.slice(0, room)) out.push(`  ${row.name}${row.text ? `  | ${row.text}` : ""}`);
+          if (rows.length > room) out.push(`  (${rows.length - room} more not shown; narrow the query or raise max)`);
+          total += Math.min(rows.length, room);
         }
-        const rows = formatCatalogRows(r.stdout);
-        if (!rows.length) continue;
-        const room = Math.max(0, limit - total);
-        out.push(`[${k}] ${rows.length} match(es); use as ${table.use}`);
-        for (const row of rows.slice(0, room)) out.push(`  ${row.name}${row.text ? `  | ${row.text}` : ""}`);
-        if (rows.length > room) out.push(`  (${rows.length - room} more not shown; narrow the query or raise max)`);
-        total += Math.min(rows.length, room);
+        return { out, hits };
+      };
+      const q = query.trim();
+      const first = await search(q);
+      // Datatable names have no spaces ("womp rat" is womprat): try once more without them.
+      const squeezed = q.replace(/\s+/g, "");
+      if (!first.hits && squeezed !== q) {
+        const again = await search(squeezed);
+        if (again.hits) return [`(no match for ${JSON.stringify(q)}; showing matches for ${JSON.stringify(squeezed)})`, ...again.out].join("\n");
       }
-      return out.length ? out.join("\n") : `(no ${kinds.join("/")} matches ${JSON.stringify(query.trim())})`;
+      return first.out.length ? first.out.join("\n") : `(no ${kinds.join("/")} matches ${JSON.stringify(q)}${squeezed !== q ? ` or ${JSON.stringify(squeezed)}` : ""})`;
     },
 
     get gm() {
       return gm();
     },
   };
+  return api;
 }

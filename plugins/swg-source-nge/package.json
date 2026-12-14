@@ -1,6 +1,6 @@
 {
   "name": "openclaw-swg-source-nge",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "type": "module",
   "description": "OpenClaw plugin for a SWG Source NGE Star Wars Galaxies server (swg-main, Java scripts, Oracle): dungeon-master tools nge_* (read-only tools, game-master verbs over the agent bridge, backup, guarded restart) and the in-game /tell channel.",
   "license": "MIT",

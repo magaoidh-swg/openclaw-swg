@@ -1,6 +1,7 @@
 import type { OpenClawToolDefinition } from "openclaw/plugin-sdk/plugin-entry";
 import type { DockerClient } from "../../../packages/docker-engine/docker.js";
 import { CATALOG_KINDS, GRANT_ITEM_MAX, GRANT_KINDS, PLAYER_ACTIONS, SPAWN_MAX, TELL_MAX } from "./bridge.js";
+import { EVAL_CODE_MAX, EVAL_KEEP_DEFAULT, EVAL_MODES } from "./eval.js";
 import { CONSOLE_ALLOWED } from "./parse.js";
 import {
   BACKUP_MAX_AGE_MS,
@@ -40,6 +41,7 @@ type PluginCfg = {
   expdpPath?: unknown;
   dataPumpDirectory?: unknown;
   backupSchema?: unknown;
+  evalKeep?: unknown;
 };
 
 /** Character first names from config: strings, trimmed, letters ' and - only. */
@@ -101,6 +103,7 @@ export function resolveSettings(raw: unknown): NgeSettings {
     expdpPath: str(cfg.expdpPath, "/opt/oracle/product/26ai/dbhomeFree/bin/expdp"),
     dataPumpDirectory: str(cfg.dataPumpDirectory, "SWG_BACKUPS"),
     backupSchema: str(cfg.backupSchema, "SWG"),
+    evalKeep: Math.floor(num(cfg.evalKeep, EVAL_KEEP_DEFAULT)),
   };
   const serverContainer = opt(cfg.serverContainer);
   const databaseContainer = opt(cfg.databaseContainer);
@@ -351,7 +354,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): OpenClawToolDefiniti
         name: "nge_player",
         label: "Act on a player",
         description: [
-          "heal (wounds and damage), revive (from incapacitation or death), warp (to scene x y z; y is height, default 0), clearbuffs.",
+          "heal (wounds and damage), revive (from incapacitation or death), warp (to scene x y z; y is height, default 0), clearbuffs, revoke_skills (every skill whose name starts with one of `prefixes`, e.g. legacy pre-NGE profession trees that hand the NGE client commands it does not know; check the skills first with nge_eval mode=read).",
           `${protectedNote} Journalled, not undoable. ${BRIDGE_NOTE}`,
         ].join("\n"),
         parameters: {
@@ -365,6 +368,10 @@ function gmTools(server: NgeServer, settings: NgeSettings): OpenClawToolDefiniti
             x: { type: "number", description: "warp: world x." },
             y: { type: "number", description: "warp: height (default 0)." },
             z: { type: "number", description: "warp: world z." },
+            prefixes: {
+              type: "string",
+              description: "revoke_skills: skill name prefixes, comma separated, each 6-60 of a-z 0-9 _ (e.g. combat_marksman,outdoors_scout). Not undoable.",
+            },
             confirmed_by_owner: CONFIRM,
           },
         },
@@ -400,15 +407,15 @@ function gmTools(server: NgeServer, settings: NgeSettings): OpenClawToolDefiniti
       server,
       {
         name: "nge_undo",
-        label: "Undo a grant or spawn",
+        label: "Undo a grant, spawn or eval",
         description: [
-          "Destroy the objects a journalled grant or spawn made: the newest one not yet undone, or the one with id.",
+          "Reverse a journalled change: the newest one not yet undone, or the one with id. A grant or spawn: destroy the objects it made. An nge_eval: run its undo body (compiled and run like the eval, same player and args). Say what it reverses before you run it, and read the state after.",
           "Credits, skills, xp, buffs, player actions, tells and QA tool commands are not undoable. The journal is in memory: it starts empty when the gateway restarts.",
         ].join("\n"),
         parameters: {
           type: "object",
           additionalProperties: false,
-          properties: { id: { type: "string", description: "The request id from nge_grant / nge_spawn / nge_journal." } },
+          properties: { id: { type: "string", description: "The request id from nge_grant / nge_spawn / nge_eval / nge_journal." } },
         },
       },
       (s, p, signal) => s.gm.undo(p.id, signal),
@@ -486,6 +493,39 @@ function gmTools(server: NgeServer, settings: NgeSettings): OpenClawToolDefiniti
         },
       },
       (s, p, signal) => s.gm.qatool(p, signal),
+    ),
+    tool(
+      server,
+      {
+        name: "nge_eval",
+        label: "Run Java on the server",
+        description: [
+          "The escape hatch: fix any player problem the other tools cannot by writing a small piece of Java game code that is compiled and run on the live server.",
+          "`code` is the BODY of `public static String run(obj_id self, dictionary args) throws Exception` in a fresh class `script.magaoidh.eval.e_<id> extends script.base_script` with `import script.*; import script.library.*; import java.util.*;`. It must `return` a String: that text comes back to you. Every base_class function (getSkillListingForPlayer, hasObjVar, getObjVar…, getLocation, getName, isIdValid, …) is callable unqualified, and every script.library class by name (utils, skill, buff, money, static_item, pclib, …). Find the API with nge_find / nge_read under dsrc/sku.0/sys.server/compiled/game/script (base_class.java, library/*.java).",
+          "- With `player`: runs on that character's game server with `self` = the player (online only). Without: runs in console context on a random game server with `self` = null; anything that calls getSelf() (messageTo, LOG, sendSystemMessage to self, …) throws EmptyStackException there. Find objects with getPlayerIdFromFirstName(\"name\") (lower case) or getObjIdWithNull(oid).",
+          "- `args` (optional): string values, read with args.getString(\"key\"); the same args go to the undo.",
+          "- A compile error comes back verbatim with body line numbers and nothing runs: fix and call again. An exception comes back as its type, message and first stack frames. No inner or anonymous classes (each class loads separately); use plain loops.",
+          `Modes (as precu_eval): read (default is change) = you promise it only reads; calls that change the game (set*/add*/remove*/grant*/revoke*/create*/destroy*/modify*/messageTo/…) are refused, so reads of protected characters are fine. change = needs \`undo\`, another body that reverses it (nge_undo runs it the same way, same player and args). dangerous = process, file, network, threads, reflection or the script loader; destructive = destroyObject/delete*. Both need confirmed_by_owner=true and take a Data Pump backup first.`,
+          `Guards: protected characters (${settings.protectedCharacters.join(", ") || "config protectedCharacters"}) as \`player\` or named in the code need allow_protected=true and confirmed_by_owner=true for anything but read. Code and undo at most ${EVAL_CODE_MAX / 1000} KB each. Journalled (nge_journal), with the code and undo. The last ${settings.evalKeep} eval sources stay in dsrc/…/script/magaoidh/eval/ for reference.`,
+          `Prefer the typed tools (nge_grant, nge_player, nge_spawn) when they fit. Waits up to ${waitS} s for a player eval's result.`,
+        ].join("\n"),
+        parameters: {
+          type: "object",
+          additionalProperties: false,
+          required: ["code"],
+          properties: {
+            code: { type: "string", description: "Java method body; must return a String. self = the player (or null without player); args = dictionary." },
+            player: { type: "string", description: "Run on this character's game server with self = the player (first name, online). Omit for console context (self = null)." },
+            mode: { type: "string", enum: [...EVAL_MODES], description: "read, change (default), dangerous, destructive." },
+            undo: { type: "string", description: "mode=change (required) and above: a Java method body that reverses the change, run by nge_undo. If it cannot be reversed: return \"cannot undo: <why>\";" },
+            args: { type: "object", additionalProperties: { type: "string" }, description: "Optional key → string values for args.getString(key). Keys: lower case, not id/class/player/verb." },
+            summary: { type: "string", description: "One line for the journal (default: the first line of code)." },
+            confirmed_by_owner: { type: "boolean", description: "true only when the owner asked for exactly this in this conversation. Needed for dangerous, destructive, and protected characters." },
+            allow_protected: { type: "boolean", description: "Change a protected character (needs confirmed_by_owner)." },
+          },
+        },
+      },
+      (s, p, signal) => s.gm.eval(p, signal),
     ),
     tool(
       server,

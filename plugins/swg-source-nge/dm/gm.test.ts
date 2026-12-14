@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createDockerClient } from "../../../packages/docker-engine/docker.ts";
 import { logFrames, startFakeDocker, type ExecReply, type FakeContainer } from "../../../packages/docker-engine/fake-docker.ts";
 import { createServer, type NgeSettings } from "./server.ts";
+import { BODY_FIRST_LINE, evalSource, JAVAC_SH, PRUNE_SH, WRITE_SH } from "./eval.ts";
 import { createTailer } from "./tail.ts";
 import { resolveSettings } from "./tools.ts";
 
@@ -40,13 +41,27 @@ class FakeFile {
   }
 }
 
-function boot(opts: { script?: Script; settings?: Partial<NgeSettings>; chatLog?: string; dirExists?: boolean; expdpCode?: number } = {}) {
+function boot(
+  opts: {
+    script?: Script;
+    settings?: Partial<NgeSettings>;
+    chatLog?: string;
+    dirExists?: boolean;
+    expdpCode?: number;
+    /** What javac answers for the eval file (default: compiles). */
+    javac?: (file: string, source: string) => ExecReply;
+  } = {},
+) {
   return (async () => {
     const engine = await startFakeDocker();
     closers.push(() => engine.close());
     const calls: BridgeCall[] = [];
     const events = new FakeFile();
     const expdp: string[][] = [];
+    /** Files written into the container (path → content), javac and prune calls. */
+    const files = new Map<string, string>();
+    const javac: string[][] = [];
+    const prunes: string[][] = [];
     let now = NOW;
     let readyLogged = false;
     const script: Script =
@@ -68,7 +83,19 @@ function boot(opts: { script?: Script; settings?: Partial<NgeSettings>; chatLog?
       onLifecycle(action) {
         if (action !== "stop") readyLogged = true;
       },
-      onExec(cmd): ExecReply | undefined {
+      onExec(cmd, input): ExecReply | undefined {
+        if (cmd[0] === "sh" && cmd[2] === WRITE_SH) {
+          files.set(cmd[4] ?? "", input?.toString("utf8") ?? "");
+          return { code: 0 };
+        }
+        if (cmd[0] === "sh" && cmd[2] === JAVAC_SH) {
+          javac.push(cmd);
+          return opts.javac?.(cmd[6] ?? "", files.get(cmd[6] ?? "") ?? "") ?? { code: 0 };
+        }
+        if (cmd[0] === "sh" && cmd[2] === PRUNE_SH) {
+          prunes.push(cmd);
+          return { code: 0 };
+        }
         if (cmd[0] === "sh" && cmd[2]?.includes("ServerConsole")) {
           const line = cmd[5] ?? "";
           const m = /^game any runScript magaoidh\.agent (\w+) (.*)$/.exec(line);
@@ -96,6 +123,7 @@ function boot(opts: { script?: Script; settings?: Partial<NgeSettings>; chatLog?
         }
         if (cmd[0] === "grep" && cmd.at(-1)?.endsWith(".tab")) {
           if (!cmd.at(-1)?.endsWith("master_item.tab")) return { code: 1 };
+          if (!"weapon_rifle_dlt20_x dlt-20".includes((cmd[5] ?? "").toLowerCase())) return { code: 1 };
           return { code: 0, stdout: "1:name\tstring_name\n2:s\ts\n812:weapon_rifle_dlt20_x\tDLT-20\tweapon\n" };
         }
         if (cmd[0] === "grep" && cmd.at(-1)?.endsWith("swgchat.log")) return { code: 0, stdout: opts.chatLog ?? "2026-12-14 06:55:34,824 INFO Registrar listening @127.0.0.1:5000\n" };
@@ -146,7 +174,7 @@ function boot(opts: { script?: Script; settings?: Partial<NgeSettings>; chatLog?
       },
     };
     const server = createServer(settings, docker, clock);
-    return { engine, server, calls, events, expdp, docker, advance: (ms: number) => (now += ms) };
+    return { engine, server, calls, events, expdp, files, javac, prunes, docker, advance: (ms: number) => (now += ms) };
   })();
 }
 
@@ -392,5 +420,171 @@ describe("restart guards", () => {
     expect(await server.restart("start")).toBe("nge: Cluster swg is ready for players");
     expect(engine.lifecycle).toEqual(["stop nge t=300", "start nge"]);
     await expect(server.restart("reboot")).rejects.toThrow(/usage/);
+  });
+});
+
+// ---------------------------------------------------------------- nge_eval
+
+const SRC = "/swg-main/dsrc/sku.0/sys.server/compiled/game";
+const DATA = "/swg-main/data/sku.0/sys.server/compiled/game";
+
+/** The bridge's eval method as the dsrc side answers it: sync without a player, a result event with one. */
+function evalScript(run: (c: BridgeCall) => { ok: boolean; text: string }): Script {
+  return (c) => {
+    if (c.method !== "eval") return { reply: `OK ${c.params.id} accepted`, result: { ok: true, player: c.params.player, detail: `${c.method} done` } };
+    const r = run(c);
+    if (!c.params.player) {
+      const line = r.text.replace(/\\/g, "\\\\").replace(/\n/g, "\\n");
+      return { reply: `${r.ok ? "OK" : "ERROR"} ${c.params.id} ${line}`, result: { ok: r.ok, detail: r.text } };
+    }
+    return { reply: `OK ${c.params.id} accepted`, result: { ok: r.ok, player: c.params.player, detail: r.text } };
+  };
+}
+
+describe("nge_eval", () => {
+  it("wraps the body in a fresh class, compiles it, runs it in console context and unescapes the reply", async () => {
+    const { server, calls, files, javac, prunes, engine } = await boot({ script: evalScript(() => ({ ok: true, text: "a\\b\nsecond" })) });
+    const text = await server.gm.eval({ mode: "read", code: 'return "x";' });
+    expect(calls).toHaveLength(1);
+    const call = calls[0] as BridgeCall;
+    const id = call.params.id ?? "";
+    const cls = `e_${id}`;
+    expect(call).toMatchObject({ method: "eval", params: { class: cls } });
+    expect(call.params.player).toBeUndefined();
+    const file = `${SRC}/script/magaoidh/eval/${cls}.java`;
+    expect(files.get(file)).toBe(evalSource(cls, 'return "x";', `nge_eval ${id} mode=read console context`));
+    expect(files.get(file)).toContain(`public class ${cls} extends script.base_script`);
+    // the code went in on stdin, never in the shell string
+    const write = engine.execs.find((e) => e.cmd[2] === WRITE_SH);
+    expect(write?.cmd.join(" ")).not.toContain("return");
+    expect(javac[0]?.slice(3)).toEqual(["sh", DATA, SRC, file]);
+    expect(prunes[0]?.slice(4)).toEqual([`${SRC}/script/magaoidh/eval`, `${DATA}/script/magaoidh/eval`, "50"]);
+    expect(text).toContain(`eval (read, console context) ${id} ok:\na\\b\nsecond`);
+    expect(text).toContain("journalled (no undo)");
+    expect(await server.gm.history(5)).toMatch(new RegExp(`${id} eval ok mode=read return "x"; \\(not undoable\\)`));
+  });
+
+  it("passes compiler errors back with body line numbers; nothing runs", async () => {
+    const { server, calls } = await boot({
+      javac: (file) => ({
+        code: 1,
+        stdout: `${file}:${BODY_FIRST_LINE + 1}: error: cannot find symbol\n        fooBar(self);\n        ^\n  symbol:   method fooBar(obj_id)\n1 error\n`,
+      }),
+    });
+    const text = await server.gm.eval({ mode: "read", code: 'String s = "";\nfooBar(self);\nreturn s;' });
+    expect(calls).toHaveLength(0);
+    expect(text).toContain("did not compile; nothing ran");
+    expect(text).toContain("body line 2: error: cannot find symbol");
+    expect(text).toContain("symbol:   method fooBar(obj_id)");
+    expect(text).not.toContain("/swg-main/");
+    expect(await server.gm.history(5)).toMatch(/eval FAILED mode=read .*\(did not compile\)/);
+  });
+
+  it("with a player: runs on the player's server, waits for the result, maps stack frames", async () => {
+    const { server, calls } = await boot({
+      script: evalScript((c) => ({ ok: false, text: `exception: java.lang.NullPointerException\n  at script.magaoidh.eval.${c.params.class}.run(${c.params.class}.java:${BODY_FIRST_LINE})` })),
+    });
+    const text = await server.gm.eval({ mode: "read", player: "Kira", code: "return getName(self);", args: { what: "name" } });
+    expect(calls[0]?.params).toMatchObject({ player: "kira", what: "name" });
+    expect(text).toContain("eval (read, on kira)");
+    expect(text).toContain("FAILED:");
+    expect(text).toContain("NullPointerException");
+    expect(text).toContain("(body line 1)");
+  });
+
+  it("player offline: the bridge's ERROR means nothing ran, journalled as failed", async () => {
+    const { server } = await boot({ script: (c) => ({ reply: `ERROR ${c.params.id} player offline` }) });
+    const text = await server.gm.eval({ player: "kira", code: "return \"\";", undo: "return \"\";" });
+    expect(text).toMatch(/refused eval \(nothing ran\): player offline/);
+    expect(text).toContain("(failed, nothing to undo)");
+    expect(await server.gm.undo(undefined)).toMatch(/nothing to undo/);
+  });
+
+  it("change journals the undo body; nge_undo runs it with the same player and args", async () => {
+    const { server, calls, files } = await boot({ script: evalScript((c) => ({ ok: true, text: `ran ${c.params.class}` })) });
+    const text = await server.gm.eval({
+      player: "kira",
+      code: 'setObjVar(self, "x", args.getString("v"));\nreturn "set";',
+      undo: 'removeObjVar(self, "x");\nreturn "removed";',
+      args: { v: "7" },
+      summary: "set x on kira",
+    });
+    const id = calls[0]?.params.id ?? "";
+    expect(text).toContain(`journalled; undo with nge_undo id=${id}`);
+    expect(await server.gm.history(5)).toMatch(new RegExp(`${id} eval ok player=kira mode=change set x on kira \\(undoable\\)`));
+    const undo = await server.gm.undo(undefined);
+    expect(calls).toHaveLength(2);
+    expect(calls[1]?.params).toMatchObject({ player: "kira", v: "7" });
+    const undoFile = [...files.entries()].find(([k]) => k.includes(calls[1]?.params.class ?? "?"));
+    expect(undoFile?.[1]).toContain('removeObjVar(self, "x");');
+    expect(undoFile?.[1]).toContain(`undoes ${id}`);
+    expect(undo).toContain(`undo of ${id}, eval ${calls[1]?.params.id} ok:`);
+    expect(await server.gm.history(5)).toContain(`undoes ${id}`);
+    expect(await server.gm.undo(undefined)).toMatch(/nothing to undo/);
+  });
+
+  it("guards: modes, undo, protected characters, the read and danger checks, size, args", async () => {
+    const { server, calls, files } = await boot();
+    const refuse = (p: Record<string, unknown>, re: RegExp) => expect(server.gm.eval(p)).rejects.toThrow(re);
+    await refuse({}, /code is required/);
+    await refuse({ code: 'return "";' }, /mode=change needs `undo`/);
+    await refuse({ code: 'return "";', mode: "read", undo: "return \"\";" }, /mode=read takes no undo/);
+    await refuse({ code: 'return "";', mode: "dangerous" }, /needs confirmed_by_owner/);
+    await refuse({ code: 'return "";', mode: "wild" }, /mode must be one of/);
+    await refuse({ code: 'return "";', undo: 'return "";', player: "tobin" }, /protected character/);
+    await refuse({ code: 'return "";', undo: 'return "";', player: "tobin", allow_protected: true }, /allow_protected needs confirmed_by_owner/);
+    await refuse({ code: 'obj_id t = getPlayerIdFromFirstName("tobin"); return "";', undo: 'return "";' }, /names protected character\(s\) Tobin/);
+    await refuse({ code: 'setObjVar(self, "a", 1); return "";', mode: "read" }, /mode=read refuses setObjVar\(/);
+    await refuse({ code: 'skill.grantSkill(self, "x"); return "";', mode: "read" }, /mode=read refuses grantSkill\(/);
+    await refuse({ code: 'Runtime.getRuntime().exec("ls"); return "";', undo: 'return "";' }, /uses Runtime .* needs mode=dangerous/);
+    await refuse({ code: 'destroyObject(getObjIdWithNull(5)); return "";', undo: 'return "";' }, /destroyObject\(: deleting objects needs mode=destructive/);
+    await refuse({ code: "int x = 1;", mode: "read" }, /must return a String/);
+    await refuse({ code: `return "${"y".repeat(20_001)}";`, mode: "read" }, /longer than 20000 bytes/);
+    await refuse({ code: 'return "";', mode: "read", args: { id: "x" } }, /args key "id"/);
+    expect(calls).toHaveLength(0);
+    expect(files.size).toBe(0);
+  });
+
+  it("reads of protected characters are allowed; calls in strings and comments are not writes", async () => {
+    const { server, calls } = await boot({ script: evalScript(() => ({ ok: true, text: "fine" })) });
+    await server.gm.eval({ mode: "read", player: "tobin", code: '// setObjVar(self) would write\nreturn "setObjVar(self, x)";' });
+    expect(calls[0]?.params.player).toBe("tobin");
+    const changed = await server.gm.eval({
+      player: "tobin",
+      code: 'return "";',
+      undo: 'return "";',
+      allow_protected: true,
+      confirmed_by_owner: true,
+    });
+    expect(changed).toContain("ok:");
+  });
+
+  it("dangerous takes a backup first, and refuses when the backup fails", async () => {
+    const good = await boot({ script: evalScript(() => ({ ok: true, text: "ok" })) });
+    const text = await good.server.gm.eval({ mode: "dangerous", confirmed_by_owner: true, code: 'Thread.sleep(1); return "";' });
+    expect(good.expdp).toHaveLength(1);
+    expect(text).toMatch(/^backup first: backup \/opt\/oracle\/backups\/swgnge-.*-pre-eval-dangerous\.dmp/);
+    const bad = await boot({ expdpCode: 1 });
+    await expect(bad.server.gm.eval({ mode: "destructive", confirmed_by_owner: true, code: 'return "";' })).rejects.toThrow(/backup before a destructive eval did not complete/);
+    expect(bad.files.size).toBe(0);
+  });
+});
+
+describe("0.3.0 extras", () => {
+  it("nge_player revoke_skills sends the prefixes; short prefixes are refused", async () => {
+    const { server, calls } = await boot();
+    await expect(server.gm.player({ player: "kira", action: "revoke_skills" })).rejects.toThrow(/needs prefixes/);
+    await expect(server.gm.player({ player: "kira", action: "revoke_skills", prefixes: "combat" })).resolves.toBeTypeOf("string");
+    await expect(server.gm.player({ player: "kira", action: "revoke_skills", prefixes: "comb" })).rejects.toThrow(/bad prefix "comb"/);
+    const text = await server.gm.player({ player: "kira", action: "revoke_skills", prefixes: "Combat_Marksman, outdoors_scout" });
+    expect(calls.at(-1)).toMatchObject({ method: "act", params: { action: "revoke_skills", prefixes: "combat_marksman,outdoors_scout" } });
+    expect(text).toContain("revoke_skills kira prefixes combat_marksman,outdoors_scout");
+  });
+
+  it("nge_catalog retries without spaces", async () => {
+    const { server } = await boot();
+    const text = await server.catalog("dlt 20", "item", undefined);
+    expect(text).toBe('(no match for "dlt 20"; showing matches for "dlt20")\n[item] 1 match(es); use as nge_grant kind=static_item name=<name>\n  weapon_rifle_dlt20_x  | DLT-20 | weapon');
+    expect(await server.catalog("womp rat", "item", undefined)).toBe('(no item matches "womp rat" or "womprat")');
   });
 });
