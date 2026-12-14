@@ -82,10 +82,11 @@ describe("working notices", () => {
     noteTellSent("Vex", t.now()); // the agent's nge_tell, any case
     t.advance(10_000);
     expect(sent).toEqual([]);
-    // its progress tell keeps "still working" quiet until 45 s of silence
-    t.advance(40_000);
+    // its progress tell (at 2 s) keeps "still working" quiet until 45 s of silence; the check
+    // after the ack runs at 6 + 45 = 51 s, when 49 s have passed
+    t.advance(30_000); // 42 s
     expect(sent).toEqual([]);
-    t.advance(10_000);
+    t.advance(10_000); // 52 s
     expect(sent).toEqual(["Still working"]);
     stop();
   });
