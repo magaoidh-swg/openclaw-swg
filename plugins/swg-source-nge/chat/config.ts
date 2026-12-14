@@ -17,12 +17,21 @@ export const DEFAULT_POLL_MS = 2_000;
 export const MIN_POLL_MS = 500;
 /** On start, tells written this long before are still delivered (the queue drops repeats). */
 export const STARTUP_REPLAY_BYTES = 64 * 1024;
+/** Working notices (dm/activity.ts): defaults. 0 turns one off. */
+export const DEFAULT_ACK_AFTER_MS = 6_000;
+export const DEFAULT_ACK_TEXT = "On it, give me a moment...";
+export const DEFAULT_STILL_WORKING_MS = 45_000;
+export const DEFAULT_STILL_WORKING_TEXT = "Still working on it...";
 
 export type NgeChannelConfig = {
   enabled?: boolean;
   allowFrom?: Array<string | number>;
   pollIntervalMs?: number;
   agentId?: string;
+  ackAfterMs?: number;
+  ackText?: string;
+  stillWorkingMs?: number;
+  stillWorkingText?: string;
 };
 
 export type ResolvedNgeAccount = {
@@ -35,6 +44,10 @@ export type ResolvedNgeAccount = {
   allowFrom: string[];
   pollIntervalMs: number;
   agentId?: string;
+  ackAfterMs: number;
+  ackText: string;
+  stillWorkingMs: number;
+  stillWorkingText: string;
   problems: string[];
 };
 
@@ -86,6 +99,8 @@ export function resolveNgeAccount(cfg: ConfigLike, accountId?: string | null): R
   const problems: string[] = [];
   if (!settings.serverContainer) problems.push(`plugins.entries.${NGE_CHANNEL_ID}.config.serverContainer is not set`);
   const poll = typeof section.pollIntervalMs === "number" && Number.isFinite(section.pollIntervalMs) ? section.pollIntervalMs : DEFAULT_POLL_MS;
+  const ms = (v: unknown, d: number) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : d);
+  const txt = (v: unknown, d: string) => (typeof v === "string" && v.trim() ? v.trim().slice(0, 200) : d);
   return {
     accountId: accountId?.trim() || DEFAULT_ACCOUNT_ID,
     enabled: section.enabled !== false,
@@ -94,6 +109,10 @@ export function resolveNgeAccount(cfg: ConfigLike, accountId?: string | null): R
     allowFrom: normalizeAllowFrom(section.allowFrom),
     pollIntervalMs: Math.max(MIN_POLL_MS, poll),
     agentId: typeof section.agentId === "string" && section.agentId.trim() ? section.agentId.trim().toLowerCase() : undefined,
+    ackAfterMs: ms(section.ackAfterMs, DEFAULT_ACK_AFTER_MS),
+    ackText: txt(section.ackText, DEFAULT_ACK_TEXT),
+    stillWorkingMs: ms(section.stillWorkingMs, DEFAULT_STILL_WORKING_MS),
+    stillWorkingText: txt(section.stillWorkingText, DEFAULT_STILL_WORKING_TEXT),
     problems,
   };
 }
