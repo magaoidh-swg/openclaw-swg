@@ -106,7 +106,7 @@ export function normalizeNgeTarget(raw: string): string | undefined {
 
 /** Stable across re-reads of the same inbox line. */
 export function tellEventId(tell: InboxTell): string {
-  const h = createHash("sha256").update(`${tell.ts}\u0000${tell.from}\u0000${tell.text}`).digest("hex").slice(0, 16);
+  const h = createHash("sha256").update(`${tell.ts}\u0000${normalizeCharacterName(tell.from)}\u0000${tell.text}`).digest("hex").slice(0, 16);
   return `${tell.ts || "-"}:${normalizeCharacterName(tell.from)}:${h}`;
 }
 
