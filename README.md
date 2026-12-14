@@ -1,49 +1,73 @@
 # openclaw-swg
 
-OpenClaw plugins for Star Wars Galaxies servers, one plugin per game era. Each era's
-plugin carries everything one agent needs for that galaxy: the dungeon-master tools
-and skills, and the channel the agent uses to talk with staff in game. This
-repository is separate from [pjmagee/openclaw-plugins](https://github.com/pjmagee/openclaw-plugins)
-on purpose: Star Wars Galaxies work lives under the `magaoidh-swg` organisation.
+An AI dungeon master for Star Wars Galaxies servers, built as OpenClaw
+plugins. Staff send a `/tell` to the agent from inside the game, and it reads the server,
+changes the live world, and answers in tells:
 
-There are no secrets in this repo. Plugins read settings from
-`plugins.entries.<id>.config`; a channel reads `channels.<id>`, with its token as a
-SecretRef.
+```text
+/tell Holocron spawn three womp rats behind me, level 5, for the new player tutorial
+Holocron tells you: Done. Three womp rats (level 5) 10 m behind you. Say "undo" when you are finished and I will remove them.
+```
 
-## Eras
+It spawns creatures and NPCs, grants items, credits and skills, runs events and scenes,
+fixes stuck or broken characters, and looks things up in the server's own scripts and
+database. Every change is journalled, most can be undone, and anything risky needs the
+server owner's confirmation and takes a backup first.
 
-| Plugin | Era | Server | Tools | Channel | State |
-|--------|-----|--------|-------|---------|-------|
-| [`swg-emu-precu`](plugins/swg-emu-precu) | SWGEmu Pre-CU | Core3 (Lua, MariaDB) | `precu_*`: status, find, online, lua, console, logs, script, sql, save, backup, restart, and the game-master tools read, eval, undo, journal, override, tell | `swg-emu-precu`: `/tell` through the Core3 REST API | Released (was `swg-dm` + `swg-chat`) |
-| [`swg-source-nge`](plugins/swg-source-nge) | Pure NGE | SWG Source `swg-main` (Java scripts, Oracle) | `nge_*` | `swg-source-nge` | 0.3.0: read-only tools, game master over the agent bridge (grant, player, spawn, undo, journal, tell, events, qatool, catalog, `nge_eval` Java escape hatch), Data Pump backup, guarded restart; the /tell channel. Needs the magaoidh dsrc/src bridge on the server |
-| [`swg-source-cuh`](plugins/swg-source-cuh) | CU hybrid (original professions, CU-like, on the NGE client) | The `swgcu-*` fork of SWG Source | `cuh_*` | `swg-source-cuh` | Scaffold |
+## What it can do
 
-Each agent allows only its own era's tool prefix and binds only its own era's
-channel, so one gateway can host all three galaxies. `tests/eras.test.ts` holds the
-naming rules: plugin id = folder = channel id, package `openclaw-<id>`, every tool
-starts with the era's prefix.
+Each era's server works differently, so each has its own plugin and its own page of
+examples:
 
-Shared code lives in `packages/` and is bundled into each plugin's `dist/index.js`
-at build time; it is never published on its own:
+| Server | Plugin | `/tell` examples |
+|--------|--------|------------------|
+| **SWGEmu Pre-CU** (Core3: C++ engine, Lua scripts, MariaDB) | [`swg-emu-precu`](plugins/swg-emu-precu) | [EXAMPLES.md](plugins/swg-emu-precu/EXAMPLES.md) |
+| **SWG Source NGE** (`swg-main`: C++ engine, Java scripts, Oracle) | [`swg-source-nge`](plugins/swg-source-nge) | [EXAMPLES.md](plugins/swg-source-nge/EXAMPLES.md) |
+| **CU hybrid** (original professions, CU-like, on the NGE client) | [`swg-source-cuh`](plugins/swg-source-cuh) | Not yet: scaffold |
 
-| Package | What |
-|---------|------|
-| [`docker-engine`](packages/docker-engine) | Docker Engine socket client (inspect, exec, logs, lifecycle) and a fake engine for tests |
-| [`server-driver`](packages/server-driver) | `ServerDriver`, what every era's dungeon master asks of its server (status, online, logs, find, read, sql, save, backup, restart) |
+How the two working servers differ for the agent:
 
-The plugins talk to the Docker Engine socket from inside the OpenClaw gateway and do
-not shell out to the `docker` CLI.
+| | Pre-CU (Core3) | NGE (SWG Source) |
+|---|---|---|
+| How a `/tell` reaches the agent | Core3 REST API (agent chat), long-polled | ChatServer writes tells to an inbox file the plugin follows |
+| How the agent changes the game | Lua snippets run on the live server (`precu_eval`), with an undo snippet for each change; the DungeonMaster screenplay for scenes | Typed verbs over a Java agent bridge (`nge_grant`, `nge_player`, `nge_spawn`, `nge_qatool`); when none fits, Java compiled and run on the live server (`nge_eval`), with an undo body |
+| Lasting rule changes (loot, XP, config) | `precu_override`, applied at the next restart | Not yet |
+| Lookups | Lua scripts, Lua API reference, MariaDB | Java scripts, datatables, Oracle |
+| Offline players | Messages arrive as mail | Tells need the player online |
 
-## Scope
+## How it fits together
 
-The plugins are reusable by any operator of that era's server. Nothing here is
-specific to one account, server or set of characters: deployment values are
-plugin config, and an operator's own scripts and character data stay in their own
-agent workspace.
+```text
+ player in game                 OpenClaw gateway                       game server (Docker)
+ /tell Holocron ...  ──chat──►  channel  ──►  agent  ──tools──►  Docker socket ──► console, scripts, database
+                     ◄─tells──  channel  ◄──  agent
+```
 
-Issues are tracked here. The per-era breakdown is on the org board
-[SWG NGE Customised](https://github.com/orgs/magaoidh-swg/projects/3); Pre-CU work
-also on [SWGEmu PreCU Customised](https://github.com/orgs/magaoidh-swg/projects/1).
+- **Channel:** carries `/tell`s between the game and the agent. Only characters on the
+  channel's `allowFrom` list reach it; each character gets their own conversation.
+- **Tools:** each era's tools carry its prefix (`precu_*`, `nge_*`, `cuh_*`). They talk to
+  the Docker Engine socket from inside the gateway; they never shell out to the `docker` CLI.
+- **Skills:** how-to guides shipped with the plugin (spawning an encounter, gearing a
+  character, granting skills, server events), so the agent reads the game before it changes it.
+
+Each agent allows only its own era's tools and binds only its own era's channel, so one
+gateway can host several galaxies.
+
+## Safety
+
+- **Protected characters:** the server owner's characters can be read but not changed
+  without the owner's confirmation.
+- **Journal and undo:** every change is recorded with what it did; object grants, spawns and
+  scripted changes can be undone.
+- **Limits:** large grants (many objects, large credit amounts) need confirmation.
+- **Backups:** destructive or dangerous changes take a backup first. A restart is refused
+  while anyone is online or without a fresh backup.
+- **No secrets in this repo:** plugins read settings from `plugins.entries.<id>.config`;
+  a channel reads `channels.<id>`, with any token as a SecretRef.
+
+The plugins are reusable by any operator of that era's server. Nothing here is specific to
+one account, server or set of characters: deployment values are plugin config, and an
+operator's own scripts and character data stay in their own agent workspace.
 
 ## Develop
 
@@ -56,16 +80,19 @@ npm test
 npm run build
 ```
 
-`scripts/release.sh [id]` typechecks, tests, builds, and writes
-`openclaw-<id>-<version>.tgz` plus its `.sha256` for one plugin (default
-`swg-emu-precu`). It refuses a scaffold (`"private": true` in its package.json).
-It prints the `gh release create` command and does not run it.
+`scripts/release.sh [id]` typechecks, tests, builds, and writes `openclaw-<id>-<version>.tgz`
+plus its `.sha256` for one plugin (default `swg-emu-precu`). It refuses a scaffold
+(`"private": true` in its package.json). It prints the `gh release create` command and does
+not run it.
 
-CI (`.github/workflows/ci.yml`) runs the same check on every push and pull
-request. A tag `<id>-v*` (`swg-emu-precu-v*`, ...) packs that version and attaches the tarball and
-checksum to a GitHub release.
+`docs/ci-workflow.yml` is the intended GitHub Actions workflow (check on push and pull
+request; on a tag `<id>-v*`, pack that plugin and attach the tarball and checksum to a
+release). It becomes active once moved to `.github/workflows/ci.yml`.
 
-## Layout
+`tests/eras.test.ts` holds the naming rules: plugin id = folder = channel id, package
+`openclaw-<id>`, every tool starts with the era's prefix.
+
+### Layout
 
 ```text
 plugins/<id>/            # one per era: swg-emu-precu, swg-source-nge, swg-source-cuh
@@ -75,24 +102,29 @@ plugins/<id>/            # one per era: swg-emu-precu, swg-source-nge, swg-sourc
   dm/                    # the era's dungeon-master tools (driver + tool definitions)
   chat/                  # the era's channel
   skills/                # agent skills shipped with the plugin
-  dist/index.js          # bundled at pack time, packages/ included (not committed)
-  README.md
-packages/<name>/         # shared code, bundled into each plugin
+  EXAMPLES.md            # what staff can ask it in game
+  README.md              # tools, config, install
+packages/<name>/         # shared code, bundled into each plugin's dist/index.js
 tests/                   # repo-level rules (eras.test.ts)
 types/                   # plugin-sdk type shim so CI can typecheck
                          # without installing the full openclaw package
 ```
 
-Tarball installs need `dist/index.js`. OpenClaw loads TypeScript entries
-directly only for source checkouts and link-installs.
+| Package | What |
+|---------|------|
+| [`docker-engine`](packages/docker-engine) | Docker Engine socket client (inspect, exec, logs, lifecycle) and a fake engine for tests |
+| [`server-driver`](packages/server-driver) | `ServerDriver`, what every era's dungeon master asks of its server (status, online, logs, find, read, sql, save, backup, restart) |
+
+Shared packages are bundled at build time and never published on their own. Tarball installs
+need `dist/index.js`; OpenClaw loads TypeScript entries directly only for source checkouts and
+link-installs.
+
+## Issues
+
+Issues are tracked in this repository and on the org boards
+[SWG NGE Customised](https://github.com/orgs/magaoidh-swg/projects/3) and
+[SWGEmu PreCU Customised](https://github.com/orgs/magaoidh-swg/projects/1).
 
 ## License
 
 [MIT](LICENSE)
-
-## Continuous integration
-
-`docs/ci-workflow.yml` is the intended GitHub Actions workflow (check on push and pull
-request, release on a `<id>-v*` tag). It is not active yet: move it to
-`.github/workflows/ci.yml` once it can be pushed with a token that has the `workflow`
-scope. Until then releases are made with `scripts/release.sh`.

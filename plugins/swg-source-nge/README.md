@@ -2,7 +2,7 @@
 
 OpenClaw plugin for the **pure NGE** era: a SWG Source server (`swg-main`: C++ server,
 Java game scripts, Oracle world database) run in Docker, played with the NGE client.
-One plugin per era, like [`swg-emu-precu`](../swg-emu-precu).
+One plugin per era, like [`swg-emu-precu`](../swg-emu-precu). What staff can ask it in game: [EXAMPLES.md](EXAMPLES.md).
 
 ## Tools (0.3.0)
 
@@ -173,7 +173,7 @@ token.
 
 ## Config
 
-`plugins.entries.swg-source-nge.config`, for the Tower stack (`pjmagee/unraid` `stacks/swgnge`):
+`plugins.entries.swg-source-nge.config`, for example:
 
 ```json
 {

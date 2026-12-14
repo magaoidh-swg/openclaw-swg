@@ -1,6 +1,6 @@
 // Transpile each plugin's entry files to dist/.
 //
-// OpenClaw (verified on 2026.7.1 in the sibling openclaw-plugins repo) loads
+// OpenClaw (verified on 2026.7.1) loads
 // TypeScript entries directly only for source checkouts and link-installs;
 // `openclaw plugins install <tarball>` requires compiled runtime output next
 // to the TS entry (./dist/index.js is the first candidate it probes). So
