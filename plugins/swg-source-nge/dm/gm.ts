@@ -6,6 +6,7 @@
 // requests, apply the plugin's guards and keep the journal; the driver
 // (server.ts) carries the calls.
 
+import { noteTellSent } from "./activity.js";
 import {
   formatEvent,
   formatJournalEntry,
@@ -249,6 +250,7 @@ export function createGm(d: GmDeps) {
       accepted("tell", reply);
       ids.push(reply.id);
     }
+    noteTellSent(name);
     return { to: name, parts, ids };
   }
 

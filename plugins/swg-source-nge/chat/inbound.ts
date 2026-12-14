@@ -10,6 +10,7 @@ import type { PluginLogger, PluginRuntimeChannel } from "openclaw/plugin-sdk/run
 import type { InboxTell } from "../dm/bridge.js";
 import { NGE_CHANNEL_ID, normalizeCharacterName, tellEventId, type ResolvedNgeAccount } from "./config.js";
 import { sendTells, type NgeTransport } from "./transport.js";
+import { startWorkingNotices } from "../dm/activity.js";
 
 export async function dispatchNgeTell(params: {
   cfg: OpenClawConfig;
@@ -87,29 +88,43 @@ export async function dispatchNgeTell(params: {
   });
 
   log.info(`tell from=${name} dispatched`);
-  await channelRuntime.inbound.dispatch({
-    cfg,
-    channel: NGE_CHANNEL_ID,
-    accountId: account.accountId,
-    route: { agentId: route.agentId, dmScope: route.dmScope, sessionKey: route.sessionKey },
-    ctxPayload,
-    ...bindIngressLifecycleToReplyOptions(lifecycle),
-    delivery: {
-      deliver: async (payload: { text?: string }) => {
-        // Host notices are for operators, not players.
-        if (isHostNoticePayload(payload)) {
-          log.info(`host notice for ${name} not sent as a tell: ${payload.text?.slice(0, 120) ?? ""}`);
-          return { visibleReplySent: false };
-        }
-        const text = payload.text?.trim();
-        if (!text) return { visibleReplySent: false };
-        const parts = await sendTells(transport, name, text, lifecycle.abortSignal);
-        params.onOutbound?.();
-        return { visibleReplySent: parts > 0, content: text };
-      },
-      onError: (error: unknown) => {
-        log.warn(`reply to ${name} failed: ${error instanceof Error ? error.message : String(error)}`);
-      },
-    },
+  // Tell the player we are working when the agent is slow to answer (see dm/activity.ts).
+  const stopNotices = startWorkingNotices({
+    name,
+    ackAfterMs: account.ackAfterMs,
+    ackText: account.ackText,
+    stillWorkingMs: account.stillWorkingMs,
+    stillWorkingText: account.stillWorkingText,
+    send: (text) => sendTells(transport, name, text, lifecycle.abortSignal),
+    onError: (e) => log.warn(`working notice to ${name} failed: ${e instanceof Error ? e.message : String(e)}`),
   });
+  try {
+    await channelRuntime.inbound.dispatch({
+      cfg,
+      channel: NGE_CHANNEL_ID,
+      accountId: account.accountId,
+      route: { agentId: route.agentId, dmScope: route.dmScope, sessionKey: route.sessionKey },
+      ctxPayload,
+      ...bindIngressLifecycleToReplyOptions(lifecycle),
+      delivery: {
+        deliver: async (payload: { text?: string }) => {
+          // Host notices are for operators, not players.
+          if (isHostNoticePayload(payload)) {
+            log.info(`host notice for ${name} not sent as a tell: ${payload.text?.slice(0, 120) ?? ""}`);
+            return { visibleReplySent: false };
+          }
+          const text = payload.text?.trim();
+          if (!text) return { visibleReplySent: false };
+          const parts = await sendTells(transport, name, text, lifecycle.abortSignal);
+          params.onOutbound?.();
+          return { visibleReplySent: parts > 0, content: text };
+        },
+        onError: (error: unknown) => {
+          log.warn(`reply to ${name} failed: ${error instanceof Error ? error.message : String(error)}`);
+        },
+      },
+    });
+  } finally {
+    stopNotices();
+  }
 }

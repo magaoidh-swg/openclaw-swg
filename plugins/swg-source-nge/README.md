@@ -171,6 +171,22 @@ The ChatServer does not check admin levels, so `allowFrom` is the only gate. The
 uses the plugin's own config (`serverContainer`, `inboxFile`, `agentChatName`); it needs no
 token.
 
+### Working notices
+
+The agent's reply only goes out when its run ends, which can take a minute or more (many
+lookups, an eval). So that the player is not left in silence, the channel sends short notices
+while it works:
+
+| Setting (`channels.swg-source-nge`) | Default | What |
+|---|---|---|
+| `ackAfterMs` | `6000` | After this long with nothing sent to the player yet, send `ackText` once. `0` = off |
+| `ackText` | `On it, give me a moment...` | |
+| `stillWorkingMs` | `45000` | Then, whenever this long passes with no tell to the player, send `stillWorkingText` (at most 5 per request). `0` = off |
+| `stillWorkingText` | `Still working on it...` | |
+
+Any tell to that character counts, including the agent's own `nge_tell` progress lines, so an
+agent that keeps the player informed never triggers the automatic ones.
+
 ## Config
 
 `plugins.entries.swg-source-nge.config`, for example:

@@ -1,7 +1,7 @@
 {
   "id": "swg-source-nge",
   "name": "SWG Source NGE",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Everything one agent needs for a SWG Source NGE server (swg-main, Java scripts, Oracle) run in Docker. Dungeon-master tools nge_* over the Docker Engine socket: status, who is online, logs, read-only console and SQL, script search; through the agent bridge (script.magaoidh.agent) grants, player actions, spawns with a journal and undo, tells, events, the QA tool for staff, a catalog search, and nge_eval (Java compiled and run on the live server, with modes, guards and an undo body); Data Pump backup and a guarded stop/start/restart. Plus the channel swg-source-nge: staff talk to the agent with an in-game /tell. Every deployment value is config.",
   "enabledByDefault": false,
   "activation": {
@@ -40,6 +40,24 @@
           "agentId": {
             "type": "string",
             "description": "The one agent this channel belongs to. Tells are dispatched only to it, and sends from any other agent's session are refused. Unset: no lock."
+          },
+          "ackAfterMs": {
+            "type": "number",
+            "minimum": 0,
+            "description": "While the agent works on a tell, send ackText to the player after this many ms if nothing has been sent to them yet (default 6000; 0 = off)."
+          },
+          "ackText": {
+            "type": "string",
+            "description": "The first working notice (default \"On it, give me a moment...\")."
+          },
+          "stillWorkingMs": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Then send stillWorkingText whenever this many ms pass with no tell to the player, at most 5 times per request (default 45000; 0 = off). The agent's own nge_tell progress lines count as tells."
+          },
+          "stillWorkingText": {
+            "type": "string",
+            "description": "The repeated working notice (default \"Still working on it...\")."
           }
         }
       },
