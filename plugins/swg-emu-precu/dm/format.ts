@@ -1,5 +1,7 @@
 import type { ContainerState } from "../../../packages/docker-engine/docker.js";
 
+export { parseLogLines } from "../../../packages/server-driver/logs.js";
+
 /**
  * Text shapes for precu_status and precu_online.
  * Tools return this text; they do not return JSON.
@@ -38,28 +40,6 @@ export function parseWho(stdout: string): Who | null {
   } catch {
     return null;
   }
-}
-
-/**
- * Log line filter: docker's `--since` is only
- * second-granular, so the caller asks a second early and this drops lines
- * from before the exact timestamp. Blank lines and a bare `>` (the console
- * prompt) are dropped. stdout is applied first, then stderr, because
- * that is the order `docker logs` prints the two captured streams in.
- */
-export function parseLogLines(stdout: string, stderr: string, since: string): string[] {
-  const exact = /^\d{4}-\d\d-\d\dT/.test(since) ? Date.parse(since) : null;
-  const out: string[] = [];
-  for (const raw of (stdout + stderr).split("\n")) {
-    const sp = raw.indexOf(" ");
-    if (sp < 0) continue;
-    const ts = Date.parse(raw.slice(0, sp));
-    const line = raw.slice(sp + 1);
-    if (exact && !(ts >= exact)) continue;
-    if (line.trim() === "" || line.trim() === ">") continue;
-    out.push(line);
-  }
-  return out;
 }
 
 export function formatStatus(input: {
