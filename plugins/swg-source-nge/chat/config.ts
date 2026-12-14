@@ -1,0 +1,125 @@
+// Account resolution for channels.swg-source-nge. Pure: no OpenClaw runtime
+// imports, so the tests can load it without the gateway.
+//
+// The channel has no server address or token of its own: it reaches the cluster
+// container the way the nge_* tools do, so it reads the plugin's config
+// (plugins.entries.swg-source-nge.config: serverContainer, inboxFile,
+// agentChatName, ...) next to its own section.
+
+import { createHash } from "node:crypto";
+import type { InboxTell } from "../dm/bridge.js";
+import type { NgeSettings } from "../dm/server.js";
+import { resolveSettings } from "../dm/tools.js";
+
+export const NGE_CHANNEL_ID = "swg-source-nge" as const;
+export const DEFAULT_ACCOUNT_ID = "default";
+export const DEFAULT_POLL_MS = 2_000;
+export const MIN_POLL_MS = 500;
+/** On start, tells written this long before are still delivered (the queue drops repeats). */
+export const STARTUP_REPLAY_BYTES = 64 * 1024;
+
+export type NgeChannelConfig = {
+  enabled?: boolean;
+  allowFrom?: Array<string | number>;
+  pollIntervalMs?: number;
+  agentId?: string;
+};
+
+export type ResolvedNgeAccount = {
+  accountId: string;
+  enabled: boolean;
+  /** The plugin config names a server container, so the inbox can be read. */
+  configured: boolean;
+  settings: NgeSettings;
+  /** Lower-cased character names, or "*". */
+  allowFrom: string[];
+  pollIntervalMs: number;
+  agentId?: string;
+  problems: string[];
+};
+
+type ConfigLike = { channels?: Record<string, unknown> | null; [key: string]: unknown } | null | undefined;
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+export function readNgeSection(cfg: ConfigLike): NgeChannelConfig | undefined {
+  const section = cfg?.channels?.[NGE_CHANNEL_ID];
+  return isRecord(section) ? (section as NgeChannelConfig) : undefined;
+}
+
+/** plugins.entries.swg-source-nge.config, the dm tools' settings. */
+export function readPluginConfig(cfg: ConfigLike): unknown {
+  const plugins = cfg?.plugins;
+  if (!isRecord(plugins) || !isRecord(plugins.entries)) return undefined;
+  const entry = plugins.entries[NGE_CHANNEL_ID];
+  return isRecord(entry) ? entry.config : undefined;
+}
+
+export function normalizeCharacterName(name: string): string {
+  return name.trim().toLowerCase();
+}
+
+export function normalizeAllowFrom(entries: unknown): string[] {
+  if (!Array.isArray(entries)) return [];
+  const list = entries
+    .map((e) => (typeof e === "string" || typeof e === "number" ? String(e) : ""))
+    .map(normalizeCharacterName)
+    .filter(Boolean);
+  return [...new Set(list)];
+}
+
+export function isCharacterAllowed(allowFrom: readonly string[], name: string): boolean {
+  if (allowFrom.includes("*")) return true;
+  const n = normalizeCharacterName(name);
+  return n !== "" && allowFrom.includes(n);
+}
+
+export function listNgeAccountIds(cfg: ConfigLike): string[] {
+  return readNgeSection(cfg) ? [DEFAULT_ACCOUNT_ID] : [];
+}
+
+export function resolveNgeAccount(cfg: ConfigLike, accountId?: string | null): ResolvedNgeAccount {
+  const section = readNgeSection(cfg) ?? {};
+  const settings = resolveSettings(readPluginConfig(cfg));
+  const problems: string[] = [];
+  if (!settings.serverContainer) problems.push(`plugins.entries.${NGE_CHANNEL_ID}.config.serverContainer is not set`);
+  const poll = typeof section.pollIntervalMs === "number" && Number.isFinite(section.pollIntervalMs) ? section.pollIntervalMs : DEFAULT_POLL_MS;
+  return {
+    accountId: accountId?.trim() || DEFAULT_ACCOUNT_ID,
+    enabled: section.enabled !== false,
+    configured: settings.serverContainer !== undefined,
+    settings,
+    allowFrom: normalizeAllowFrom(section.allowFrom),
+    pollIntervalMs: Math.max(MIN_POLL_MS, poll),
+    agentId: typeof section.agentId === "string" && section.agentId.trim() ? section.agentId.trim().toLowerCase() : undefined,
+    problems,
+  };
+}
+
+/** `swg-source-nge:Kira` or `Kira` -> `Kira`; undefined when it cannot be a character name. */
+export function normalizeNgeTarget(raw: string): string | undefined {
+  const name = raw.trim().replace(/^swg-source-nge:/i, "").trim();
+  return /^[A-Za-z][A-Za-z'-]{0,39}$/.test(name) ? name : undefined;
+}
+
+/** Stable across re-reads of the same inbox line. */
+export function tellEventId(tell: InboxTell): string {
+  const h = createHash("sha256").update(`${tell.ts}\u0000${normalizeCharacterName(tell.from)}\u0000${tell.text}`).digest("hex").slice(0, 16);
+  return `${tell.ts || "-"}:${normalizeCharacterName(tell.from)}:${h}`;
+}
+
+export function agentIdFromSessionKey(sessionKey: string): string | undefined {
+  const match = /^agent:([^:]+):/.exec(sessionKey.trim());
+  return match ? match[1]?.toLowerCase() : undefined;
+}
+
+/** Same lock as swg-emu-precu: with agentId set, only that agent's sessions (or no session) may send. */
+export function checkSendAllowed(agentId: string | undefined, sessionKey: string | undefined | null): string | undefined {
+  if (!agentId) return undefined;
+  if (sessionKey === undefined || sessionKey === null || sessionKey.trim() === "") return undefined;
+  const from = agentIdFromSessionKey(sessionKey);
+  if (from === agentId) return undefined;
+  return `channels.${NGE_CHANNEL_ID} belongs to agent ${agentId}; refused a send from ${from ? `agent ${from}` : "an unrecognised session"}`;
+}

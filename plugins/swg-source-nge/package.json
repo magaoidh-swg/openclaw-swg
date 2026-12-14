@@ -1,8 +1,8 @@
 {
   "name": "openclaw-swg-source-nge",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
-  "description": "OpenClaw plugin for a SWG Source NGE Star Wars Galaxies server (swg-main, Java scripts, Oracle): read-only dungeon-master tools nge_*.",
+  "description": "OpenClaw plugin for a SWG Source NGE Star Wars Galaxies server (swg-main, Java scripts, Oracle): dungeon-master tools nge_* (read-only tools, game-master verbs over the agent bridge, backup, guarded restart) and the in-game /tell channel.",
   "license": "MIT",
   "author": "Patrick Magee",
   "repository": {
@@ -14,6 +14,8 @@
     "index.ts",
     "dm/",
     "!dm/**/*.test.ts",
+    "chat/",
+    "!chat/**/*.test.ts",
     "dist/",
     "openclaw.plugin.json",
     "README.md"
@@ -21,6 +23,7 @@
   "keywords": [
     "openclaw",
     "openclaw-plugin",
+    "openclaw-channel",
     "swg",
     "swg-source",
     "star-wars-galaxies"
@@ -28,6 +31,22 @@
   "openclaw": {
     "extensions": [
       "./index.ts"
-    ]
+    ],
+    "channel": {
+      "id": "swg-source-nge",
+      "label": "Star Wars Galaxies (SWG Source NGE)",
+      "selectionLabel": "Star Wars Galaxies NGE (in-game tells)",
+      "docsLabel": "swg-source-nge",
+      "blurb": "Staff talk to the agent with /tell on a SWG Source NGE server.",
+      "order": 201
+    }
+  },
+  "peerDependencies": {
+    "openclaw": ">=2026.12.3"
+  },
+  "peerDependenciesMeta": {
+    "openclaw": {
+      "optional": true
+    }
   }
 }

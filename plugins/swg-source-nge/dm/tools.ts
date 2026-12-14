@@ -1,7 +1,18 @@
 import type { OpenClawToolDefinition } from "openclaw/plugin-sdk/plugin-entry";
 import type { DockerClient } from "../../../packages/docker-engine/docker.js";
+import { CATALOG_KINDS, GRANT_ITEM_MAX, GRANT_KINDS, PLAYER_ACTIONS, SPAWN_MAX, TELL_MAX } from "./bridge.js";
 import { CONSOLE_ALLOWED } from "./parse.js";
-import { createServer, FIND_DEFAULT_MAX, READ_MAX_LINES, type Clock, type NgeServer, type NgeSettings } from "./server.js";
+import {
+  BACKUP_MAX_AGE_MS,
+  CATALOG_DEFAULT,
+  createServer,
+  EVENTS_DEFAULT,
+  FIND_DEFAULT_MAX,
+  READ_MAX_LINES,
+  type Clock,
+  type NgeServer,
+  type NgeSettings,
+} from "./server.js";
 
 type PluginCfg = {
   serverContainer?: unknown;
@@ -17,7 +28,25 @@ type PluginCfg = {
   chatDb?: unknown;
   readRoots?: unknown;
   findDefaultPath?: unknown;
+  eventsFile?: unknown;
+  inboxFile?: unknown;
+  agentChatName?: unknown;
+  protectedCharacters?: unknown;
+  staffCharacters?: unknown;
+  bulkCount?: unknown;
+  creditsCap?: unknown;
+  resultWaitMs?: unknown;
+  pollIntervalMs?: unknown;
+  expdpPath?: unknown;
+  dataPumpDirectory?: unknown;
+  backupSchema?: unknown;
 };
+
+/** Character first names from config: strings, trimmed, letters ' and - only. */
+function names(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.filter((v): v is string => typeof v === "string" && /^[A-Za-z][A-Za-z'-]*$/.test(v.trim())).map((v) => v.trim());
+}
 
 function str(value: unknown, fallback: string): string {
   return typeof value === "string" && value.trim() ? value.trim() : fallback;
@@ -60,6 +89,18 @@ export function resolveSettings(raw: unknown): NgeSettings {
     chatDb: str(cfg.chatDb, "chat/var/stationapi/stationchat.db"),
     readRoots: roots.length ? roots : [...DEFAULT_READ_ROOTS],
     findDefaultPath: str(cfg.findDefaultPath, "dsrc/sku.0/sys.server/compiled/game").replace(/^\/+|\/+$/g, ""),
+    eventsFile: str(cfg.eventsFile, "exe/linux/logs/agent-events.jsonl"),
+    inboxFile: str(cfg.inboxFile, "exe/linux/logs/agent-inbox.jsonl"),
+    agentChatName: str(cfg.agentChatName, "Holocron"),
+    protectedCharacters: names(cfg.protectedCharacters),
+    staffCharacters: names(cfg.staffCharacters),
+    bulkCount: num(cfg.bulkCount, 10),
+    creditsCap: num(cfg.creditsCap, 1_000_000),
+    resultWaitMs: num(cfg.resultWaitMs, 15_000),
+    pollIntervalMs: num(cfg.pollIntervalMs, 500),
+    expdpPath: str(cfg.expdpPath, "/opt/oracle/product/26ai/dbhomeFree/bin/expdp"),
+    dataPumpDirectory: str(cfg.dataPumpDirectory, "SWG_BACKUPS"),
+    backupSchema: str(cfg.backupSchema, "SWG"),
   };
   const serverContainer = opt(cfg.serverContainer);
   const databaseContainer = opt(cfg.databaseContainer);
@@ -227,6 +268,261 @@ export function createTools(settings: NgeSettings, docker: DockerClient, clock?:
         },
       },
       (s, p, signal) => s.read(p.path, p.from_line, p.max_lines, signal),
+    ),
+    ...gmTools(server, settings),
+  ];
+}
+
+const CONFIRM = {
+  type: "boolean",
+  description: "true only when the owner asked for exactly this in this conversation. Needed for protected characters and bulk grants.",
+} as const;
+
+const PLAYER = { type: "string", description: "The character's first name (as in game; case does not matter)." } as const;
+
+const BRIDGE_NOTE =
+  "Goes through the agent bridge (script.magaoidh.agent, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.";
+
+function gmTools(server: NgeServer, settings: NgeSettings): OpenClawToolDefinition[] {
+  const protectedNote = settings.protectedCharacters.length
+    ? `Protected characters (${settings.protectedCharacters.join(", ")}) are refused unless confirmed_by_owner=true.`
+    : "Characters in config protectedCharacters are refused unless confirmed_by_owner=true.";
+  const waitS = Math.round(settings.resultWaitMs / 1000);
+  return [
+    tool(
+      server,
+      {
+        name: "nge_catalog",
+        label: "Catalog search",
+        description: [
+          "Read-only. Search the game's datatables for names to use with nge_grant and nge_spawn (case-insensitive text match on the whole row).",
+          ...Object.entries(CATALOG_KINDS).map(([k, v]) => `- ${k}: ${v.path.split("/").slice(-1)[0]} → ${v.use}`),
+          "Object templates (kind=template) are paths like object/tangible/…/x.iff; search them with nge_find.",
+        ].join("\n"),
+        parameters: {
+          type: "object",
+          additionalProperties: false,
+          required: ["query"],
+          properties: {
+            query: { type: "string", description: "Text to find, e.g. rifle, krayt, medic, stimpack." },
+            kind: { type: "string", enum: Object.keys(CATALOG_KINDS), description: "Which table. Omit for all four." },
+            max: { type: "integer", minimum: 1, maximum: 200, description: `Most rows to return. Default ${CATALOG_DEFAULT}.` },
+          },
+        },
+      },
+      (s, p, signal) => s.catalog(p.query, p.kind, p.max, signal),
+    ),
+    tool(
+      server,
+      {
+        name: "nge_grant",
+        label: "Grant to a player",
+        description: [
+          "Give a character something, like the blue frog or QA tool would. Kinds:",
+          "- static_item: name from master_item.tab (nge_catalog kind=item); count = how many (default 1).",
+          "- template: name = an object template path (object/tangible/…/x.iff); count = how many.",
+          "- credits: count = the amount (to the bank). name not used.",
+          "- skill: name = skill name (nge_catalog kind=skill).",
+          "- xp: name = the xp type; count = the amount.",
+          "- buff: name = buff name (nge_catalog kind=buff).",
+          "- frog: a blue frog (character builder terminal) in the inventory. name not used.",
+          `Guards: more than ${settings.bulkCount} objects, or more than ${settings.creditsCap} credits, needs confirmed_by_owner=true; at most ${GRANT_ITEM_MAX} objects per call. ${protectedNote}`,
+          "Journalled. Objects (static_item, template, frog) can be removed with nge_undo; credits, skills, xp and buffs are NOT undoable.",
+          `${BRIDGE_NOTE} Waits up to ${waitS} s.`,
+        ].join("\n"),
+        parameters: {
+          type: "object",
+          additionalProperties: false,
+          required: ["player", "kind"],
+          properties: {
+            player: PLAYER,
+            kind: { type: "string", enum: [...GRANT_KINDS] },
+            name: { type: "string", description: "What to grant (see kinds)." },
+            count: { type: "integer", minimum: 1, description: "How many objects, or the amount for credits and xp." },
+            confirmed_by_owner: CONFIRM,
+          },
+        },
+      },
+      (s, p, signal) => s.gm.grant(p, signal),
+    ),
+    tool(
+      server,
+      {
+        name: "nge_player",
+        label: "Act on a player",
+        description: [
+          "heal (wounds and damage), revive (from incapacitation or death), warp (to scene x y z; y is height, default 0), clearbuffs.",
+          `${protectedNote} Journalled, not undoable. ${BRIDGE_NOTE}`,
+        ].join("\n"),
+        parameters: {
+          type: "object",
+          additionalProperties: false,
+          required: ["player", "action"],
+          properties: {
+            player: PLAYER,
+            action: { type: "string", enum: [...PLAYER_ACTIONS] },
+            scene: { type: "string", description: "warp: the planet scene, e.g. tatooine, naboo, corellia." },
+            x: { type: "number", description: "warp: world x." },
+            y: { type: "number", description: "warp: height (default 0)." },
+            z: { type: "number", description: "warp: world z." },
+            confirmed_by_owner: CONFIRM,
+          },
+        },
+      },
+      (s, p, signal) => s.gm.player(p, signal),
+    ),
+    tool(
+      server,
+      {
+        name: "nge_spawn",
+        label: "Spawn creatures",
+        description: [
+          `Spawn 1-${SPAWN_MAX} creatures (creatures.tab names: nge_catalog kind=creature) around a character, within radius metres (default 15), optionally at a level.`,
+          `${protectedNote} Journalled; nge_undo despawns them. ${BRIDGE_NOTE}`,
+        ].join("\n"),
+        parameters: {
+          type: "object",
+          additionalProperties: false,
+          required: ["player", "mobile"],
+          properties: {
+            player: PLAYER,
+            mobile: { type: "string", description: "Creature name from creatures.tab." },
+            count: { type: "integer", minimum: 1, maximum: SPAWN_MAX, description: "Default 1." },
+            radius: { type: "integer", minimum: 1, maximum: 200, description: "Metres. Default 15." },
+            level: { type: "integer", minimum: 1, maximum: 90 },
+            confirmed_by_owner: CONFIRM,
+          },
+        },
+      },
+      (s, p, signal) => s.gm.spawn(p, signal),
+    ),
+    tool(
+      server,
+      {
+        name: "nge_undo",
+        label: "Undo a grant or spawn",
+        description: [
+          "Destroy the objects a journalled grant or spawn made: the newest one not yet undone, or the one with id.",
+          "Credits, skills, xp, buffs, player actions, tells and QA tool commands are not undoable. The journal is in memory: it starts empty when the gateway restarts.",
+        ].join("\n"),
+        parameters: {
+          type: "object",
+          additionalProperties: false,
+          properties: { id: { type: "string", description: "The request id from nge_grant / nge_spawn / nge_journal." } },
+        },
+      },
+      (s, p, signal) => s.gm.undo(p.id, signal),
+    ),
+    tool(
+      server,
+      {
+        name: "nge_journal",
+        label: "Game-master journal",
+        description: "Read-only. The game-master changes made in this gateway session, oldest first: request id, tool, ok/FAILED/pending, what, object ids, and whether it can be undone.",
+        parameters: {
+          type: "object",
+          additionalProperties: false,
+          properties: { limit: { type: "integer", minimum: 1, maximum: 200, description: "Newest N entries. Default 20." } },
+        },
+      },
+      (s, p, signal) => s.gm.history(p.limit, signal),
+    ),
+    tool(
+      server,
+      {
+        name: "nge_tell",
+        label: "Send a tell",
+        description: `Send an in-game /tell to a character, from ${settings.agentChatName}. Plain text; longer than ${TELL_MAX} characters is split into several tells. Journalled.`,
+        parameters: {
+          type: "object",
+          additionalProperties: false,
+          required: ["to", "text"],
+          properties: {
+            to: { type: "string", description: "The character's first name." },
+            text: { type: "string" },
+          },
+        },
+      },
+      (s, p, signal) => s.gm.tell(p.to, p.text, signal),
+    ),
+    tool(
+      server,
+      {
+        name: "nge_events",
+        label: "Bridge events",
+        description: `Read-only. Recent events the bridge wrote to ${settings.eventsFile}: result (outcome of a grant/act/spawn/destroy/qatool, with object ids), login, logout.`,
+        parameters: {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            since: { type: "string", description: "A duration (10m, 1h30m) or an ISO time." },
+            types: { type: "array", items: { type: "string" }, description: "Keep only these types, e.g. [\"login\", \"logout\"]." },
+            tail: { type: "integer", minimum: 1, maximum: 500, description: `Last N events. Default ${EVENTS_DEFAULT}.` },
+          },
+        },
+      },
+      (s, p, signal) => s.events({ since: p.since, types: p.types, tail: p.tail }, signal),
+    ),
+    tool(
+      server,
+      {
+        name: "nge_qatool",
+        label: "QA tool as staff",
+        description: [
+          "Run a /qatool subcommand as a staff character, as if they typed it (e.g. `heal`, `frog`, `spawnitem <name>`). The QA tool's own permission checks apply, and subcommands that open a window open it on that character's screen.",
+          settings.staffCharacters.length
+            ? `Only as: ${settings.staffCharacters.join(", ")} (config staffCharacters).`
+            : "Off: config staffCharacters is empty.",
+          `Journalled, not undoable. ${BRIDGE_NOTE}`,
+        ].join("\n"),
+        parameters: {
+          type: "object",
+          additionalProperties: false,
+          required: ["player", "command"],
+          properties: {
+            player: { type: "string", description: "A character in config staffCharacters." },
+            command: { type: "string", description: "The subcommand and its arguments, without /qatool." },
+          },
+        },
+      },
+      (s, p, signal) => s.gm.qatool(p, signal),
+    ),
+    tool(
+      server,
+      {
+        name: "nge_backup",
+        label: "Database backup",
+        description: [
+          `Back up the world: Oracle Data Pump (expdp) of schema ${settings.backupSchema} inside the database container, into the Oracle directory object ${settings.dataPumpDirectory} (a volume the operator set up), as swgnge-<time>-<label>.dmp plus a .log. Consistent at one point in time (flashback_time); the cluster keeps running.`,
+          "Refused when the directory object is missing. The cluster saves to Oracle on its own schedule, so the dump has the world as of the last save (nge_status shows when).",
+          `Take one before anything wide or destructive, and before nge_restart (which needs one under ${BACKUP_MAX_AGE_MS / 60_000} min old).`,
+        ].join("\n"),
+        parameters: {
+          type: "object",
+          additionalProperties: false,
+          properties: { label: { type: "string", description: "Short tag for the file name (letters, digits, _ -). Default manual." } },
+        },
+      },
+      (s, p, signal) => s.backup(p.label, signal),
+    ),
+    tool(
+      server,
+      {
+        name: "nge_restart",
+        label: "Stop, start, restart",
+        description: [
+          "Stop, start, or restart the cluster container. Stop is graceful: Docker sends SIGTERM and allows 300 s; the entrypoint saves the world and shuts down.",
+          `start and restart wait up to 10 minutes for "${settings.readyLine}".`,
+          `Stopping or restarting a RUNNING cluster is refused unless nobody is online (nge_online) AND nge_backup completed less than ${BACKUP_MAX_AGE_MS / 60_000} minutes ago in this gateway session. Restarts kick everyone; run nge_online first and say who is on.`,
+        ].join("\n"),
+        parameters: {
+          type: "object",
+          additionalProperties: false,
+          required: ["action"],
+          properties: { action: { type: "string", enum: ["stop", "start", "restart"] } },
+        },
+      },
+      (s, p, signal) => s.restart(p.action, signal),
     ),
   ];
 }

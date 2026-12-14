@@ -1,0 +1,355 @@
+/**
+ * The agent bridge protocol (swg-ops docs/nge-agent-bridge-protocol.md, v1):
+ * pure helpers, no Docker, so the tests can drive every branch with strings.
+ *
+ * Command path: the console line `game any runScript magaoidh.agent <method> <query>`
+ * reaches script.magaoidh.agent on a random game server, which answers one line,
+ * `OK <id> <text>` or `ERROR <id> <reason>`. Async verbs answer OK on acceptance
+ * and write a `result` event with the same id to agent-events.jsonl.
+ */
+import { Refusal } from "./parse.js";
+
+export const BRIDGE_SCRIPT = "magaoidh.agent";
+export const BRIDGE_METHODS = ["ping", "whois", "grant", "act", "spawn", "destroy", "tell", "qatool"] as const;
+export type BridgeMethod = (typeof BRIDGE_METHODS)[number];
+
+/** §1: the query string is one line of at most 2000 bytes. */
+export const QUERY_MAX_BYTES = 2000;
+/** §1: `[A-Za-z0-9_-]{1,40}`. */
+export const REQUEST_ID = /^[A-Za-z0-9_-]{1,40}$/;
+
+/** A request id: `a` + base-36 time + random, well inside the contract's 40 characters. */
+export function requestId(now: number, random: number): string {
+  return `a${now.toString(36)}${Math.floor(random * 36 ** 5).toString(36).padStart(5, "0")}`;
+}
+
+/**
+ * `id=…&k=v…` with every key and value percent-encoded (encodeURIComponent: a
+ * space is %20, a newline %0A), so the query is always one line and Java's
+ * URLDecoder gets back exactly what was sent. Undefined values are left out.
+ */
+export function encodeQuery(params: Record<string, string | number | undefined>): string {
+  const parts: string[] = [];
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined) continue;
+    parts.push(`${encodeURIComponent(key)}=${encodeURIComponent(String(value))}`);
+  }
+  return parts.join("&");
+}
+
+/** The console line for one bridge call. Refuses a query over the contract's size. */
+export function bridgeLine(method: BridgeMethod, query: string): string {
+  if (Buffer.byteLength(query, "utf8") > QUERY_MAX_BYTES) {
+    throw new Refusal(`the request is longer than the bridge's ${QUERY_MAX_BYTES}-byte limit; shorten the text or names`);
+  }
+  return `game any runScript ${BRIDGE_SCRIPT} ${method} ${query}`;
+}
+
+export interface BridgeReply {
+  ok: boolean;
+  id: string;
+  /** The text after the id: the answer for OK, the reason for ERROR. */
+  text: string;
+}
+
+const REPLY = /^(OK|ERROR) ([A-Za-z0-9_-]{1,40})(?: (.*))?$/;
+
+/**
+ * The bridge's one-line reply out of the console's output. Refuses when there
+ * is no `OK`/`ERROR` line, and when the line answers a different request id
+ * (another caller's reply, or a stale one): acting on it would report the
+ * wrong outcome.
+ */
+export function parseBridgeReply(stdout: string, expectedId: string): BridgeReply {
+  for (const raw of stdout.split("\n")) {
+    const m = REPLY.exec(raw.trim());
+    if (!m) continue;
+    const id = m[2] ?? "";
+    if (id !== expectedId) {
+      throw new Refusal(`the bridge answered request ${id}, not ${expectedId}; nothing is assumed about ${expectedId} (check nge_events)`, 5);
+    }
+    return { ok: m[1] === "OK", id, text: (m[3] ?? "").trim() };
+  }
+  const shown = stdout.trim().slice(0, 300);
+  throw new Refusal(
+    `no bridge reply (OK/ERROR line) from script.${BRIDGE_SCRIPT}${shown ? `; the console said: ${shown}` : " (empty console reply)"}. Is the magaoidh dsrc bridge deployed on this server?`,
+    5,
+  );
+}
+
+// ---------------------------------------------------------------- events
+
+export interface AgentEvent {
+  ts: string;
+  type: string;
+  id?: string;
+  ok?: boolean;
+  player?: string;
+  oid?: string;
+  scene?: string;
+  detail?: string;
+  objects?: string[];
+  /** The line as written, for display. */
+  raw: string;
+}
+
+function isRecord(v: unknown): v is Record<string, unknown> {
+  return typeof v === "object" && v !== null && !Array.isArray(v);
+}
+
+/** One line of agent-events.jsonl; undefined for a torn or foreign line. */
+export function parseEventLine(line: string): AgentEvent | undefined {
+  const raw = line.trim();
+  if (!raw.startsWith("{")) return undefined;
+  let v: unknown;
+  try {
+    v = JSON.parse(raw);
+  } catch {
+    return undefined;
+  }
+  if (!isRecord(v) || typeof v.type !== "string") return undefined;
+  const ev: AgentEvent = { ts: typeof v.ts === "string" ? v.ts : "", type: v.type, raw };
+  if (typeof v.id === "string") ev.id = v.id;
+  if (typeof v.ok === "boolean") ev.ok = v.ok;
+  if (typeof v.player === "string") ev.player = v.player;
+  if (typeof v.oid === "string" || typeof v.oid === "number") ev.oid = String(v.oid);
+  if (typeof v.scene === "string") ev.scene = v.scene;
+  if (typeof v.detail === "string") ev.detail = v.detail;
+  if (Array.isArray(v.objects)) {
+    ev.objects = v.objects.filter((o) => typeof o === "string" || typeof o === "number").map(String).filter((o) => /^-?\d+$/.test(o));
+  }
+  return ev;
+}
+
+export function parseEvents(text: string): AgentEvent[] {
+  const out: AgentEvent[] = [];
+  for (const line of text.split("\n")) {
+    const ev = parseEventLine(line);
+    if (ev) out.push(ev);
+  }
+  return out;
+}
+
+export function formatEvent(ev: AgentEvent): string {
+  const parts = [ev.ts || "?", ev.type];
+  if (ev.id) parts.push(ev.id);
+  if (ev.ok !== undefined) parts.push(ev.ok ? "ok" : "FAILED");
+  if (ev.player) parts.push(`player=${ev.player}`);
+  if (ev.oid) parts.push(`oid=${ev.oid}`);
+  if (ev.scene) parts.push(`scene=${ev.scene}`);
+  if (ev.detail) parts.push(ev.detail);
+  if (ev.objects?.length) parts.push(`objects=${ev.objects.join(",")}`);
+  return parts.join(" ");
+}
+
+// ---------------------------------------------------------------- tail
+
+/**
+ * The tail exec: prints `SIZE <bytes> <inode>`, then up to `max` bytes of the
+ * file from byte `offset`. `MISSING` when there is no file. Arguments are
+ * positional, never parsed by the shell.
+ */
+export const TAIL_SH =
+  'f="$1"; o="$2"; m="$3"; ' +
+  'if [ ! -f "$f" ]; then echo MISSING; exit 0; fi; ' +
+  's=$(wc -c < "$f" | tr -d " "); i=$(stat -c %i "$f" 2>/dev/null || echo 0); ' +
+  'echo "SIZE $s $i"; ' +
+  'if [ "$o" -lt "$s" ]; then n=$((s - o)); if [ "$n" -gt "$m" ]; then n=$m; fi; tail -c +$((o + 1)) "$f" | head -c "$n"; fi';
+
+export type TailHeader = { missing: true } | { missing: false; size: number; inode: string; body: string };
+
+export function parseTailOutput(stdout: string): TailHeader {
+  const nl = stdout.indexOf("\n");
+  const head = (nl < 0 ? stdout : stdout.slice(0, nl)).trim();
+  if (head === "MISSING") return { missing: true };
+  const m = /^SIZE (\d+) (\S+)$/.exec(head);
+  if (!m) throw new Refusal(`unexpected tail output: ${head.slice(0, 120)}`, 5);
+  return { missing: false, size: Number(m[1]), inode: m[2] ?? "0", body: nl < 0 ? "" : stdout.slice(nl + 1) };
+}
+
+/** The complete lines of a chunk, and how many bytes they take (a torn last line waits for the next read). */
+export function completeLines(body: string): { lines: string[]; bytes: number } {
+  const end = body.lastIndexOf("\n");
+  if (end < 0) return { lines: [], bytes: 0 };
+  const whole = body.slice(0, end + 1);
+  return { lines: whole.split("\n").filter((l) => l.trim()), bytes: Buffer.byteLength(whole, "utf8") };
+}
+
+// ---------------------------------------------------------------- inbox (tells to the agent)
+
+export interface InboxTell {
+  ts: string;
+  from: string;
+  to: string;
+  text: string;
+}
+
+/** One line of agent-inbox.jsonl (§4): `{"ts","type":"tell","from","to","text"}`. */
+export function parseInboxLine(line: string): InboxTell | undefined {
+  const raw = line.trim();
+  if (!raw.startsWith("{")) return undefined;
+  let v: unknown;
+  try {
+    v = JSON.parse(raw);
+  } catch {
+    return undefined;
+  }
+  if (!isRecord(v) || v.type !== "tell") return undefined;
+  if (typeof v.from !== "string" || !v.from.trim() || typeof v.text !== "string") return undefined;
+  return {
+    ts: typeof v.ts === "string" ? v.ts : "",
+    from: v.from.trim(),
+    to: typeof v.to === "string" ? v.to : "",
+    text: v.text,
+  };
+}
+
+// ---------------------------------------------------------------- arguments
+
+/** A character first name as the bridge takes it (Java lower-cases and looks it up). */
+export const PLAYER_NAME = /^[A-Za-z][A-Za-z'-]{0,39}$/;
+
+export function playerArg(value: unknown, what = "player"): string {
+  if (typeof value !== "string" || !PLAYER_NAME.test(value.trim())) {
+    throw new Refusal(`${what} must be a character's first name (letters, ' and -)`);
+  }
+  return value.trim().toLowerCase();
+}
+
+export function isNamed(list: readonly string[], name: string): boolean {
+  const n = name.trim().toLowerCase();
+  return list.some((x) => x.trim().toLowerCase() === n);
+}
+
+export const GRANT_KINDS = ["static_item", "template", "credits", "skill", "xp", "buff", "frog"] as const;
+export type GrantKind = (typeof GRANT_KINDS)[number];
+/** Kinds that make objects in the inventory; nge_undo destroys them. Credits, skills, xp and buffs are not undoable. */
+export const UNDOABLE_GRANTS: readonly GrantKind[] = ["static_item", "template", "frog"];
+/** Kinds whose `count` is a number of objects. For credits and xp it is the amount. */
+export const ITEM_GRANTS: readonly GrantKind[] = ["static_item", "template"];
+
+/** A datatable name, skill, buff, xp type or object template path. */
+export const ITEM_NAME = /^[A-Za-z0-9_./:-]{1,200}$/;
+export const SCENE = /^[a-z0-9_]{1,40}$/;
+
+export const PLAYER_ACTIONS = ["heal", "revive", "warp", "clearbuffs"] as const;
+
+/** §2: spawn count 1–20. */
+export const SPAWN_MAX = 20;
+/** Most objects one grant may make, whatever the confirmation (Java caps too). */
+export const GRANT_ITEM_MAX = 100;
+/** §2: a tell is at most 512 characters. */
+export const TELL_MAX = 512;
+
+/** Split text into tells of at most `limit` characters, on whitespace where possible. */
+export function splitTell(text: string, limit = TELL_MAX): string[] {
+  const parts: string[] = [];
+  let rest = text.trim();
+  while (rest.length > limit) {
+    let cut = rest.lastIndexOf(" ", limit);
+    const nl = rest.lastIndexOf("\n", limit);
+    if (nl > cut) cut = nl;
+    if (cut < limit / 2) cut = limit;
+    parts.push(rest.slice(0, cut).trimEnd());
+    rest = rest.slice(cut).trimStart();
+  }
+  if (rest) parts.push(rest);
+  return parts;
+}
+
+// ---------------------------------------------------------------- journal
+
+export interface JournalEntry {
+  /** ISO time the call was made. */
+  t: string;
+  /** The bridge request id. */
+  id: string;
+  tool: "grant" | "spawn" | "player" | "qatool" | "tell" | "undo";
+  player?: string;
+  detail: string;
+  /** true/false from the result event; undefined while no result has arrived. */
+  ok?: boolean;
+  /** Object ids the result reported (grant, spawn). */
+  objects?: string[];
+  /** Whether nge_undo can reverse it (by destroying `objects`). */
+  undoable: boolean;
+  /** For an undo: the id it reverses. */
+  undoes?: string;
+}
+
+/** The newest undoable entry that has not been undone (or the one with `id`). */
+export function undoTarget(entries: readonly JournalEntry[], id?: string): JournalEntry | undefined {
+  const undone = new Set(entries.filter((e) => e.tool === "undo" && e.ok !== false && e.undoes).map((e) => e.undoes));
+  const candidates = entries.filter((e) => e.undoable && e.ok !== false && !undone.has(e.id));
+  if (id) return candidates.find((e) => e.id === id);
+  return candidates[candidates.length - 1];
+}
+
+export function formatJournalEntry(e: JournalEntry): string {
+  const state = e.ok === undefined ? "pending" : e.ok ? "ok" : "FAILED";
+  const parts = [e.t, e.id, e.tool, state];
+  if (e.player) parts.push(`player=${e.player}`);
+  parts.push(e.detail);
+  if (e.objects?.length) parts.push(`objects=${e.objects.join(",")}`);
+  if (e.undoes) parts.push(`undoes ${e.undoes}`);
+  else parts.push(e.undoable ? "(undoable)" : "(not undoable)");
+  return parts.join(" ");
+}
+
+// ---------------------------------------------------------------- catalog
+
+export const CATALOG_KINDS = {
+  item: {
+    path: "dsrc/sku.0/sys.server/compiled/game/datatables/item/master_item/master_item.tab",
+    use: "nge_grant kind=static_item name=<name>",
+  },
+  creature: {
+    path: "dsrc/sku.0/sys.server/compiled/game/datatables/mob/creatures.tab",
+    use: "nge_spawn mobile=<name>",
+  },
+  skill: {
+    path: "dsrc/sku.0/sys.shared/compiled/game/datatables/skill/skills.tab",
+    use: "nge_grant kind=skill name=<name>",
+  },
+  buff: {
+    path: "dsrc/sku.0/sys.shared/compiled/game/datatables/buff/buff.tab",
+    use: "nge_grant kind=buff name=<name>",
+  },
+} as const;
+export type CatalogKind = keyof typeof CATALOG_KINDS;
+
+/**
+ * grep -n output of one .tab file as `<name>  <next columns…>`. Lines 1 and 2
+ * are the column names and types, not rows.
+ */
+export function formatCatalogRows(stdout: string, columns = 4): Array<{ name: string; text: string }> {
+  const rows: Array<{ name: string; text: string }> = [];
+  for (const raw of stdout.split("\n")) {
+    const m = /^(\d+):(.*)$/.exec(raw);
+    if (!m || Number(m[1]) <= 2) continue;
+    const cells = (m[2] ?? "").split("\t").map((c) => c.trim());
+    const name = cells[0] ?? "";
+    if (!name) continue;
+    const rest = cells.slice(1, columns).filter(Boolean).join(" | ");
+    rows.push({ name, text: rest.length > 160 ? `${rest.slice(0, 160)}…` : rest });
+  }
+  return rows;
+}
+
+// ---------------------------------------------------------------- backup
+
+/** Oracle identifier for a directory object or schema. */
+export const ORACLE_NAME = /^[A-Za-z][A-Za-z0-9_$#]{0,127}$/;
+
+export function backupLabel(label: unknown): string {
+  if (label === undefined || label === null || label === "") return "manual";
+  if (typeof label !== "string" || !/^[A-Za-z0-9_-]{1,40}$/.test(label.trim())) {
+    throw new Refusal("label: up to 40 letters, digits, _ or -");
+  }
+  return label.trim();
+}
+
+/** `YYYYMMDD-HHMMSS` in UTC. */
+export function backupStamp(now: number): string {
+  return new Date(now).toISOString().replace(/[-:]/g, "").replace("T", "-").slice(0, 15);
+}

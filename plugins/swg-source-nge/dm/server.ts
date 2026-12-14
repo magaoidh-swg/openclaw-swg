@@ -3,6 +3,27 @@ import type { ContainerState, DockerCall, DockerClient, ExecOptions, ExecResult 
 import type { BackupRecordBase, FindOptions, LogsOptions, ServerDriver } from "../../../packages/server-driver/driver.js";
 import { dockerSince, parseLogLines, resolveSince } from "../../../packages/server-driver/logs.js";
 import {
+  backupLabel,
+  backupStamp,
+  bridgeLine,
+  CATALOG_KINDS,
+  encodeQuery,
+  formatCatalogRows,
+  formatEvent,
+  ORACLE_NAME,
+  parseBridgeReply,
+  parseEventLine,
+  parseEvents,
+  REQUEST_ID,
+  requestId,
+  type AgentEvent,
+  type BridgeMethod,
+  type BridgeReply,
+  type CatalogKind,
+} from "./bridge.js";
+import { createGm, type Gm } from "./gm.js";
+import { createTailer } from "./tail.js";
+import {
   CHAT_NOISE,
   cleanSqlOutput,
   consoleLine,
@@ -22,9 +43,10 @@ import {
 export { Refusal };
 
 /**
- * The SWG Source (swg-main) driver over the Docker Engine socket, read-only
- * part (openclaw-swg #28): status, online, logs, console (read-only commands),
- * sql (read-only), find, read.
+ * The SWG Source (swg-main) driver over the Docker Engine socket: status,
+ * online, logs, console (read-only commands), sql (read-only), find, read
+ * (openclaw-swg #28); the agent bridge with its game-master verbs, events and
+ * tells (#29, #34, #31); Data Pump backup and a guarded restart.
  *
  * Nothing here names a deployment: container names and the database connect
  * string come from NgeSettings. Paths inside the server image default to the
@@ -54,6 +76,29 @@ export interface NgeSettings {
   readRoots: string[];
   /** Where nge_find searches when no path is given, relative to swgMainDir. */
   findDefaultPath: string;
+  /** The bridge's event log and the tells-to-the-agent inbox, relative to swgMainDir unless absolute. */
+  eventsFile: string;
+  inboxFile: string;
+  /** The name tells to the agent are addressed to, and replies come from ([ChatServer] agentChatName). */
+  agentChatName: string;
+  /** Characters the game master changes only with confirmed_by_owner. */
+  protectedCharacters: string[];
+  /** Characters nge_qatool may run /qatool as. Empty: nge_qatool is off. */
+  staffCharacters: string[];
+  /** Item grants above this count need confirmed_by_owner. */
+  bulkCount: number;
+  /** Credit grants above this need confirmed_by_owner. */
+  creditsCap: number;
+  /** How long an async verb waits for its result event. */
+  resultWaitMs: number;
+  /** Pause between reads of the events file while waiting. */
+  pollIntervalMs: number;
+  /** expdp inside the database container. */
+  expdpPath: string;
+  /** Oracle directory object Data Pump writes into (created by the operator). */
+  dataPumpDirectory: string;
+  /** Schema nge_backup exports. */
+  backupSchema: string;
 }
 
 export const REQUIRED_KEYS = {
@@ -78,19 +123,55 @@ const CHAT_TAIL = 20_000;
 
 export interface Clock {
   now(): number;
+  /** Defaults to a real timer. Tests pass one that moves now() instead. */
+  sleep?(ms: number): Promise<void>;
 }
 
 export const realClock: Clock = { now: () => Date.now() };
+
+/** nge_restart refuses to stop a running server without a backup this recent. */
+export const BACKUP_MAX_AGE_MS = 15 * 60_000;
+const READY_WAIT_MS = 600_000;
+const READY_POLL_MS = 3_000;
+const STOP_GRACE_S = 300;
+const STOP_TIMEOUT_MS = 330_000;
+const EXPDP_TIMEOUT_MS = 900_000;
+/** Lines nge_events reads from the end of the events file before filtering. */
+const EVENTS_TAIL = 5_000;
+export const EVENTS_DEFAULT = 50;
+export const CATALOG_DEFAULT = 30;
+/** Result events remembered by id while waiting (results for other ids arrive in between). */
+const SEEN_RESULTS_MAX = 200;
+const ASYNC_METHODS: readonly BridgeMethod[] = ["grant", "act", "spawn", "destroy", "qatool"];
+
+export interface NgeBackup extends BackupRecordBase {
+  /** expdp exited 0 and reported the job successfully completed. */
+  ok: boolean;
+}
 
 export interface NgeLogsOptions extends LogsOptions {
   /** server (docker logs, default) or chat (stationchat's log). */
   source?: unknown;
 }
 
-/** The NGE driver: the shared ServerDriver calls plus the read-only console. */
-export interface NgeServer extends ServerDriver<BackupRecordBase> {
+export interface NgeEventsOptions {
+  since?: unknown;
+  types?: unknown;
+  tail?: unknown;
+}
+
+/** The NGE driver: the shared ServerDriver calls, the read-only console, and the agent bridge. */
+export interface NgeServer extends ServerDriver<NgeBackup> {
   logs(opts: NgeLogsOptions, signal?: AbortSignal): Promise<string>;
   console(command: unknown, signal?: AbortSignal): Promise<string>;
+  /** One bridge call (§1): the parsed reply, after checking its id. */
+  bridge(method: BridgeMethod, params: Record<string, string | number | undefined>, signal?: AbortSignal): Promise<BridgeReply>;
+  /** Wait for the `result` event with this id (default resultWaitMs). */
+  waitForResult(id: string, timeoutMs?: number, signal?: AbortSignal): Promise<AgentEvent | undefined>;
+  events(opts: NgeEventsOptions, signal?: AbortSignal): Promise<string>;
+  catalog(query: unknown, kind: unknown, max: unknown, signal?: AbortSignal): Promise<string>;
+  /** The game-master verbs and the journal (gm.ts). */
+  gm: Gm;
 }
 
 function clip(text: string, max = 1500): string {
@@ -191,6 +272,95 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
 
   function refuse(what: string, why: string): never {
     throw new Refusal(`${what} is not available yet: ${why}`, 4);
+  }
+
+  const sleep = (ms: number) => (clock.sleep ? clock.sleep(ms) : new Promise<void>((r) => setTimeout(r, ms)));
+
+  // ── the agent bridge ───────────────────────────────────────────────────────
+
+  const eventsPath = () => inMain(settings.eventsFile);
+  const eventsTail = createTailer(eventsPath(), (cmd, signal) => run(need("serverContainer"), cmd, { signal, allowFail: true }));
+  const seen = new Map<string, AgentEvent>();
+  let seq = 0;
+
+  function remember(ev: AgentEvent): void {
+    if (ev.type !== "result" || !ev.id) return;
+    seen.set(ev.id, ev);
+    while (seen.size > SEEN_RESULTS_MAX) seen.delete(seen.keys().next().value as string);
+  }
+
+  async function bridge(method: BridgeMethod, params: Record<string, string | number | undefined>, signal?: AbortSignal): Promise<BridgeReply> {
+    await requireRunning(signal);
+    seq += 1;
+    const id = `${requestId(clock.now(), Math.random())}${seq.toString(36)}`;
+    const line = bridgeLine(method, encodeQuery({ id, ...params }));
+    // Start following the events file before the request goes out, so its
+    // result cannot be written before the tailer's starting point.
+    if (ASYNC_METHODS.includes(method) && !eventsTail.primed) {
+      try {
+        await eventsTail.prime("end", signal);
+      } catch {
+        // waitForResult reports the missing result; the call itself still goes out.
+      }
+    }
+    return parseBridgeReply(await consoleRaw(line, signal), id);
+  }
+
+  async function waitForResult(id: string, timeoutMs = settings.resultWaitMs, signal?: AbortSignal): Promise<AgentEvent | undefined> {
+    const deadline = clock.now() + timeoutMs;
+    for (;;) {
+      const hit = seen.get(id);
+      if (hit) return hit;
+      if (signal?.aborted) throw new Refusal("aborted");
+      try {
+        for (const line of await eventsTail.read(signal)) {
+          const ev = parseEventLine(line);
+          if (ev) remember(ev);
+        }
+      } catch {
+        // An unreadable events file is the same as no result yet.
+      }
+      const found = seen.get(id);
+      if (found) return found;
+      if (clock.now() >= deadline) return undefined;
+      await sleep(settings.pollIntervalMs);
+    }
+  }
+
+  /** The result for `id` anywhere in the events file (a result that came after the wait). */
+  async function findResult(id: string, signal?: AbortSignal): Promise<AgentEvent | undefined> {
+    const hit = seen.get(id);
+    if (hit) return hit;
+    if (!REQUEST_ID.test(id)) return undefined;
+    const r = await run(need("serverContainer"), ["grep", "-F", "-e", id, "--", eventsPath()], { signal, allowFail: true });
+    if (r.code !== 0) return undefined;
+    for (const ev of parseEvents(r.stdout)) remember(ev);
+    return seen.get(id);
+  }
+
+  let gmInstance: Gm | undefined;
+  const gm = () =>
+    (gmInstance ??= createGm({
+      settings,
+      iso: () => new Date(clock.now()).toISOString(),
+      bridge,
+      waitResult: (id, timeoutMs, signal) => waitForResult(id, timeoutMs, signal),
+      findResult,
+    }));
+
+  // ── backup and restart ─────────────────────────────────────────────────────
+
+  let lastBackup: NgeBackup | null = null;
+
+  async function waitReady(container: string, sinceIso: string, signal?: AbortSignal): Promise<boolean> {
+    const deadline = clock.now() + READY_WAIT_MS;
+    while (clock.now() < deadline) {
+      if (signal?.aborted) throw new Refusal("aborted");
+      await sleep(READY_POLL_MS);
+      const lines = await logLinesSince(container, sinceIso, signal);
+      if (lastReadiness(lines, settings.readyLine).state === "ready") return true;
+    }
+    return false;
   }
 
   return {
@@ -372,16 +542,183 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
       );
     },
 
-    async backup() {
-      refuse("nge_backup", "Oracle Data Pump needs a backups volume on the database container first (openclaw-swg #28, second part).");
+    async backup(label, signal) {
+      const tag = backupLabel(label);
+      const db = need("databaseContainer");
+      const connect = need("dbConnect");
+      const dir = settings.dataPumpDirectory.toUpperCase();
+      const schema = settings.backupSchema.toUpperCase();
+      if (!ORACLE_NAME.test(dir)) throw new Refusal(`config dataPumpDirectory "${settings.dataPumpDirectory}" is not an Oracle name`);
+      if (!ORACLE_NAME.test(schema)) throw new Refusal(`config backupSchema "${settings.backupSchema}" is not an Oracle name`);
+      const state = await docker.inspect(db, call(signal));
+      if (state.status !== "running") throw new Refusal(`${db} is ${state.status}`, 3);
+      // The directory object is the operator's: it maps to a volume so dumps
+      // outlive the container. all_directories lists only those this user may use.
+      const check = await sqlRaw(`select 'DIR=' || directory_path as p from all_directories where directory_name = '${dir}'`, signal);
+      if (check.code !== 0) throw new Refusal(`cannot check the Oracle directory ${dir}: ${clip(check.out, 400)}`, 5);
+      // Anchored: the column header must never read as a path.
+      const found = /^DIR=(\S.*)$/m.exec(check.out);
+      if (!found) {
+        throw new Refusal(
+          `refused: the Oracle directory object ${dir} does not exist or the backup user cannot use it. The operator creates it on a volume, e.g. as SYSDBA: create directory ${dir} as '/opt/oracle/backups'; grant read, write on directory ${dir} to <user>; (config dataPumpDirectory names it)`,
+          4,
+        );
+      }
+      const dirPath = (found[1] ?? "").trim();
+      const at = clock.now();
+      const base = `swgnge-${backupStamp(at)}-${tag}`;
+      const r = await run(
+        db,
+        [
+          settings.expdpPath,
+          connect,
+          `schemas=${schema}`,
+          `directory=${dir}`,
+          `dumpfile=${base}.dmp`,
+          `logfile=${base}.log`,
+          // One consistent point in time while the cluster keeps writing.
+          "flashback_time=systimestamp",
+        ],
+        { signal, timeoutMs: EXPDP_TIMEOUT_MS, allowFail: true },
+      );
+      const out = `${r.stdout}\n${r.stderr}`;
+      const ok = r.code === 0 && /successfully completed/i.test(out);
+      const file = `${dirPath.replace(/\/+$/, "")}/${base}.dmp`;
+      lastBackup = { at, dir: file, ok };
+      const tail = out.split("\n").map((l) => l.trimEnd()).filter((l) => l.trim()).slice(-8);
+      return [
+        `backup ${file} (directory ${dir}, schema ${schema}, log ${base}.log)`,
+        ...tail.map((l) => `  ${l}`),
+        ok
+          ? "backup complete. Old dumps are not pruned; the operator manages the volume."
+          : `backup FAILED (expdp exited ${r.code}): nge_restart will not accept it`,
+      ].join("\n");
     },
 
-    async restart() {
-      refuse("nge_restart", "it needs nge_backup for its fresh-backup guard (openclaw-swg #28, second part).");
+    async restart(action, signal) {
+      if (action !== "stop" && action !== "start" && action !== "restart") {
+        throw new Refusal("usage: stop | start | restart");
+      }
+      const name = need("serverContainer");
+      const state = await docker.inspect(name, call(signal));
+      if (state.status === "missing") throw new Refusal(`${name} is missing`, 3);
+      if (action !== "start" && state.status === "running") {
+        // A stop kicks everyone, and is where an unsaved or corrupt world is lost.
+        let who: OnlineReplay;
+        try {
+          who = await online(signal);
+        } catch (e) {
+          throw new Refusal(
+            `refused: cannot tell who is online (${e instanceof Error ? e.message : String(e)}); ${action} needs nobody online`,
+            3,
+          );
+        }
+        if (who.online.length) {
+          throw new Refusal(
+            `refused: ${who.online.length} player(s) online (${who.online.map((a) => a.name).join(", ")}); ${action} needs nobody online`,
+            3,
+          );
+        }
+        const b = lastBackup;
+        const fresh = b && b.ok && clock.now() - b.at < BACKUP_MAX_AGE_MS;
+        if (!fresh) {
+          const why = !b
+            ? "no backup taken by nge_backup since the gateway started"
+            : !b.ok
+              ? `the last backup (${b.dir}) failed`
+              : `the last backup (${b.dir}) is ${Math.round((clock.now() - b.at) / 60_000)} min old`;
+          throw new Refusal(`refused: ${why}; run nge_backup first (it must complete and be under ${BACKUP_MAX_AGE_MS / 60_000} min old)`, 3);
+        }
+      }
+      const since = new Date(clock.now()).toISOString();
+      if (action === "stop") {
+        const r = await docker.lifecycle(name, "stop", STOP_GRACE_S, call(signal, STOP_TIMEOUT_MS));
+        return r.changed ? `${name} stopped (graceful: SIGTERM, the entrypoint saves, up to ${STOP_GRACE_S} s)` : `${name} was already stopped`;
+      }
+      if (action === "start") {
+        const r = await docker.lifecycle(name, "start", undefined, call(signal));
+        if (!r.changed) return `${name} is already running`;
+      } else {
+        await docker.lifecycle(name, "restart", STOP_GRACE_S, call(signal, STOP_TIMEOUT_MS));
+      }
+      const ok = await waitReady(name, since, signal);
+      return ok
+        ? `${name}: ${settings.readyLine}`
+        : `${name} did not log "${settings.readyLine}" within ${READY_WAIT_MS / 60_000} min; check nge_logs since=15m`;
     },
 
     lastBackup() {
-      return null;
+      return lastBackup;
+    },
+
+    bridge,
+    waitForResult,
+
+    async events(opts, signal) {
+      const name = need("serverContainer");
+      const tail = opts.tail === undefined ? EVENTS_DEFAULT : opts.tail;
+      if (typeof tail !== "number" || !Number.isInteger(tail) || tail < 1 || tail > 500) {
+        throw new Refusal("tail must be a whole number from 1 to 500");
+      }
+      let types: string[] = [];
+      if (opts.types !== undefined) {
+        const raw = Array.isArray(opts.types) ? opts.types : typeof opts.types === "string" ? opts.types.split(",") : null;
+        if (!raw || raw.some((t) => typeof t !== "string")) throw new Refusal("types: a list of event types, e.g. [\"result\", \"login\"]");
+        types = (raw as string[]).map((t) => t.trim()).filter(Boolean);
+      }
+      let sinceMs: number | undefined;
+      if (opts.since !== undefined && opts.since !== "") {
+        if (typeof opts.since !== "string") throw new Refusal("since must be a duration (10m, 1h30m) or an ISO time");
+        const iso = resolveSince(opts.since, clock.now());
+        if (!iso) throw new Refusal(`since "${opts.since}" is not a duration (10m, 1h30m, 45s) or a time`);
+        sinceMs = Date.parse(iso);
+      }
+      const r = await run(name, ["tail", "-n", String(EVENTS_TAIL), "--", eventsPath()], { signal, allowFail: true });
+      if (r.code !== 0) {
+        if (/No such file/i.test(r.stderr)) return `no events yet: ${settings.eventsFile} does not exist (the bridge writes it on its first event)`;
+        throw new Refusal(`cannot read ${settings.eventsFile}: ${clip(r.stderr || r.stdout, 300)}`, 5);
+      }
+      let evs = parseEvents(r.stdout);
+      for (const ev of evs) remember(ev);
+      if (types.length) evs = evs.filter((e) => types.includes(e.type));
+      if (sinceMs !== undefined) evs = evs.filter((e) => Date.parse(e.ts) >= (sinceMs as number));
+      const shown = evs.slice(-tail);
+      return shown.length ? shown.map(formatEvent).join("\n") : "(no matching events)";
+    },
+
+    async catalog(query, kind, max, signal) {
+      if (typeof query !== "string" || !query.trim() || query.length > 100 || /[\r\n]/.test(query)) {
+        throw new Refusal("query: text to look for (one line, up to 100 characters), e.g. rifle, krayt, medic, stim");
+      }
+      let kinds: CatalogKind[];
+      if (kind === undefined || kind === "" || kind === "all") kinds = Object.keys(CATALOG_KINDS) as CatalogKind[];
+      else if (typeof kind === "string" && kind in CATALOG_KINDS) kinds = [kind as CatalogKind];
+      else throw new Refusal(`kind must be one of ${Object.keys(CATALOG_KINDS).join(", ")} (or omit it for all)`);
+      const limit = max === undefined ? CATALOG_DEFAULT : max;
+      if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 1 || limit > 200) throw new Refusal("max must be from 1 to 200");
+      const name = need("serverContainer");
+      const out: string[] = [];
+      let total = 0;
+      for (const k of kinds) {
+        const table = CATALOG_KINDS[k];
+        const r = await run(name, ["grep", "-n", "-i", "-F", "-e", query.trim(), "--", inMain(table.path)], { signal, allowFail: true });
+        if (r.code === 2) {
+          out.push(`[${k}] cannot read ${table.path}: ${clip(r.stderr, 200)}`);
+          continue;
+        }
+        const rows = formatCatalogRows(r.stdout);
+        if (!rows.length) continue;
+        const room = Math.max(0, limit - total);
+        out.push(`[${k}] ${rows.length} match(es); use as ${table.use}`);
+        for (const row of rows.slice(0, room)) out.push(`  ${row.name}${row.text ? `  | ${row.text}` : ""}`);
+        if (rows.length > room) out.push(`  (${rows.length - room} more not shown; narrow the query or raise max)`);
+        total += Math.min(rows.length, room);
+      }
+      return out.length ? out.join("\n") : `(no ${kinds.join("/")} matches ${JSON.stringify(query.trim())})`;
+    },
+
+    get gm() {
+      return gm();
     },
   };
 }
