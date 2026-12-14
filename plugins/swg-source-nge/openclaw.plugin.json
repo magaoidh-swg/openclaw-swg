@@ -1,0 +1,18 @@
+{
+  "id": "swg-source-nge",
+  "name": "SWG Source NGE",
+  "version": "0.0.0",
+  "description": "Scaffold for the pure NGE era (SWG Source, swg-main, Oracle): dungeon-master tools nge_* and the in-game channel swg-source-nge. Nothing registered yet.",
+  "enabledByDefault": false,
+  "activation": {
+    "onStartup": false
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {}
+  },
+  "contracts": {
+    "tools": []
+  }
+}

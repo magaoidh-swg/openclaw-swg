@@ -1,0 +1,58 @@
+{
+  "name": "openclaw-swg-emu-precu",
+  "version": "0.7.0",
+  "type": "module",
+  "description": "OpenClaw plugin for a SWGEmu (Core3) Pre-CU Star Wars Galaxies server run in Docker: dungeon-master tools and skills (status, script search, who is online, Lua, console, logs, scripts, SQL, save, backup, guarded restart, game master) and the in-game /tell channel",
+  "license": "MIT",
+  "author": "Patrick Magee",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/magaoidh-swg/openclaw-swg.git",
+    "directory": "plugins/swg-emu-precu"
+  },
+  "files": [
+    "index.ts",
+    "secret-contract-api.ts",
+    "dm/",
+    "!dm/**/*.test.ts",
+    "!dm/lint.fixture.ts",
+    "!dm/test-config.ts",
+    "chat/",
+    "!chat/**/*.test.ts",
+    "dist/",
+    "openclaw.plugin.json",
+    "skills/",
+    "README.md",
+    "CHAT.md"
+  ],
+  "keywords": [
+    "openclaw",
+    "openclaw-plugin",
+    "openclaw-channel",
+    "swg",
+    "swgemu",
+    "star-wars-galaxies",
+    "pre-cu"
+  ],
+  "openclaw": {
+    "extensions": [
+      "./index.ts"
+    ],
+    "channel": {
+      "id": "swg-emu-precu",
+      "label": "Star Wars Galaxies (SWGEmu Pre-CU)",
+      "selectionLabel": "Star Wars Galaxies Pre-CU (in-game tells)",
+      "docsLabel": "swg-emu-precu",
+      "blurb": "Staff talk to the agent with /tell on a SWGEmu Pre-CU server.",
+      "order": 200
+    }
+  },
+  "peerDependencies": {
+    "openclaw": ">=2026.12.3"
+  },
+  "peerDependenciesMeta": {
+    "openclaw": {
+      "optional": true
+    }
+  }
+}

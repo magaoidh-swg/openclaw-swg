@@ -2,15 +2,18 @@
 
 2026-12-14. How openclaw-swg grows from one SWGEmu server to three galaxies —
 Pre-CU (Core3), vanilla NGE (swgnge / SWG Source), and the CU hybrid (swgcu) —
-as three vendored plugins over two engine drivers.
+as three vendored plugins, one per era (`swg-emu-precu`, `swg-source-nge`,
+`swg-source-cuh`), over two engine drivers. Each era plugin carries both the
+dungeon-master tools and the channel its agent uses to talk in game.
 
 ## Where we are
 
-The two existing plugins only speak **Core3**: `swg-dm` drives the server
+Until 0.7.0 two plugins spoke only **Core3**: `swg-dm` drove the server
 through the Docker Engine socket (console FIFO + `runLuaFunction`, Lua
 screenplay install + `reloadscreenplays`, `who.json`, MariaDB SQL, BerkeleyDB
-backups, the fork's `DungeonMaster:eval` sandbox); `swg-chat` is a channel over
-the fork's REST API (`Core3.AgentChat`, in-game `/tell` relay).
+backups, the fork's `DungeonMaster:eval` sandbox); `swg-chat` was a channel over
+the fork's REST API (`Core3.AgentChat`, in-game `/tell` relay). Phase 1 merged
+them into `swg-emu-precu`.
 
 The new `swgnge` stack (SWG Source / swg-main, 64-bit, Oracle Free 23) has no
 Lua, no REST, no console FIFO: a ~80-process cluster whose world lives in
@@ -20,18 +23,19 @@ to extend.
 
 ## The three plugins
 
-| Plugin | Server | Tools | Driver |
-|---|---|---|---|
-| `swg-dm` (exists) | SWGEmu Pre-CU (Core3) | `swg_*` | Core3Driver |
-| `nge-dm` | vanilla NGE (`swgnge`) | `nge_*` | SwgMainDriver, stock profile + bridge |
-| `cu-dm` | CU hybrid (`swgcu`, NGE client) | `cu_*` | SwgMainDriver, fork-extended profile |
+| Plugin | Era | Tools | Channel | Driver |
+|---|---|---|---|---|
+| `swg-emu-precu` (was `swg-dm` + `swg-chat`) | SWGEmu Pre-CU (Core3) | `precu_*` | `swg-emu-precu` | Core3 (`dm/server.ts`) |
+| `swg-source-nge` | pure NGE (`swgnge`) | `nge_*` | `swg-source-nge` | SwgMainDriver, stock profile + bridge |
+| `swg-source-cuh` | CU hybrid (`swgcu`, NGE client) | `cuh_*` | `swg-source-cuh` | SwgMainDriver, fork-extended profile |
 
 Tool names are prefixed per plugin so one agent can hold all three galaxies
 without collisions. Each plugin keeps the house rules: every deployment value
 in config, no account/character-specific behaviour, tools registered
 direct-only. Shared code becomes internal packages bundled at pack time
-(tarballs stay self-contained): `packages/docker-engine` (the socket client now
-in `docker.ts`) and `packages/engine-swgmain`.
+(tarballs stay self-contained): `packages/docker-engine` (the Docker socket
+client), `packages/server-driver` (the `ServerDriver` interface) and, with phase 2,
+`packages/engine-swgmain`.
 
 ## Capability map — Core3 → swg-main
 
@@ -67,7 +71,7 @@ build) plus two tables:
   tickets, and player `/tell`s to a designated name; the plugin tails it and
   forwards to the agent, as `gm_events` does on Core3.
 
-Trust model identical to `swg-dm`: the Docker socket is the only ambient
+Trust model identical to `swg-emu-precu`: the Docker socket is the only ambient
 authority, nothing new listens on the network, every write journalled on the
 plugin side, destructive command types demand `confirmed_by_owner`. A typed
 command set is deliberately narrower than Core3's Lua eval — that is the honest
@@ -80,23 +84,26 @@ it is an exploration item, not the plan of record.
 
 ## Phases
 
-1. **Extract the drivers** — split `swg-dm` into `packages/docker-engine` + a
-   `ServerDriver` interface; `Core3Driver` reimplements current behaviour
-   bit-for-bit; release with zero functional change.
-2. **SwgMainDriver, read-only first** — `nge-dm` with the direct rows
+1. **Per-era plugins and shared packages** (#27) — `swg-dm` + `swg-chat` become
+   `swg-emu-precu` (tools renamed `precu_*`, channel `swg-emu-precu`) over
+   `packages/docker-engine` and the `ServerDriver` interface, which the Core3
+   server implements unchanged; `swg-source-nge` and `swg-source-cuh` start as
+   scaffolds.
+2. **SwgMainDriver, read-only first** — `swg-source-nge` with the direct rows
    (status/logs/sql/find/read/backup/restart) against the live `swgnge` stack;
    burn down the investigate list with real answers.
 3. **The bridge** — `AGENT_COMMANDS`/`AGENT_EVENTS` dsrc script + plugin half:
    `nge_do`, `nge_tell`, `nge_events`, journal + undo where a command has an
    inverse; port the skills that translate; NGE god-command vocabulary becomes
    its own skill. Needs one swgnge image rebuild.
-4. **cu-dm** — same driver, fork-extended profile pointed at the swgcu
+4. **swg-source-cuh** — same driver, fork-extended profile pointed at the swgcu
    containers; port the bridge script into swgcu-dsrc; fork-only command types
    for the hybrid's custom systems; skills rewritten for CU-hybrid rules
    (sources: swg-ops).
-5. **Chat, properly (optional)** — bridge tell-relay (phase 3 already carries
+5. **Each era's channel** (#31) — bridge tell-relay (phase 3 already carries
    tells), a stationapi bot (we mirror the source), or a Core3-contract REST
-   shim on the CU fork so `swg-chat` is reused with a different base URL.
+   shim on the CU fork so the `swg-emu-precu` channel code is reused with a
+   different base URL.
 
 ## Packaging
 
@@ -105,14 +112,14 @@ each plugin keeps its own `openclaw.plugin.json` (generated by `plugins build`
 from `defineToolPlugin` metadata, synced with `package.json`
 `openclaw.extensions`), then `plugins validate` + `plugins pack` produce the
 installable `.tgz` + SHA-256 — matching the existing `scripts/release.sh` flow.
-Tags become a family: `swg-dm-v*` (unchanged), `nge-dm-v*`, `cu-dm-v*`; CI
+Tags become a family: `swg-emu-precu-v*`, `swg-source-nge-v*`, `swg-source-cuh-v*`; CI
 packs per tag. One `openclaw.json` hosts three `plugins.entries`; each agent's
 tool allow-list picks its galaxy by prefix.
 
-Example `nge-dm` config against the Tower stack:
+Example `swg-source-nge` config against the NGE stack:
 
 ```json5
-"nge-dm": {
+"swg-source-nge": {
   enabled: true,
   config: {
     serverContainer: "swgnge",

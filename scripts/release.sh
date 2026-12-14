@@ -3,15 +3,19 @@
 # `gh release create` command. This script does not run that command,
 # does not push, and does not create a GitHub release.
 #
-#   scripts/release.sh            # swg-dm (the default)
-#   scripts/release.sh swg-chat
+#   scripts/release.sh                 # swg-emu-precu (the default)
+#   scripts/release.sh swg-source-nge  # once it is more than a scaffold
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-id="${1:-swg-dm}"
+id="${1:-swg-emu-precu}"
 dir="plugins/$id"
 if [ ! -f "$dir/package.json" ] || [ ! -f "$dir/openclaw.plugin.json" ]; then
   echo "unknown plugin: $id (no $dir/package.json or openclaw.plugin.json)" >&2
+  exit 1
+fi
+if [ "$(node -p "Boolean(require('./${dir}/package.json').private)")" = "true" ]; then
+  echo "$id is a scaffold (package.json private): nothing to release yet" >&2
   exit 1
 fi
 

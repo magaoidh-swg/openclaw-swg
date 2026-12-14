@@ -1,11 +1,11 @@
 /**
  * Minimal type shim for the channel parts of the OpenClaw plugin SDK, so CI can
- * typecheck swg-chat without the `openclaw` package (which ships JS only).
+ * typecheck the channel plugins without the `openclaw` package (which ships JS only).
  *
  * Every declaration here mirrors a call made by a bundled channel in OpenClaw
  * 2026.12.3: `extensions/a2a` (small direct-message channel) and `extensions/x`
  * (polling channel with a durable ingress queue). Shapes are deliberately loose
- * where the plugin only passes values through; they describe what swg-chat
+ * where the plugin only passes values through; they describe what the swg-emu-precu channel
  * uses, not the full SDK surface.
  */
 
@@ -159,6 +159,7 @@ declare module "openclaw/plugin-sdk/channel-core" {
     setRuntime?: (runtime: PluginRuntime) => void;
     registerCliMetadata?: (api: unknown) => void;
     registerFull?: (api: unknown) => void;
+    configSchema?: unknown;
   }): unknown;
 }
 
