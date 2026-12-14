@@ -1,8 +1,10 @@
-// swg-source-nge: everything one agent needs for a SWG Source NGE galaxy (SWG Source swg-main, Java scripts, Oracle).
-// Scaffold: no tools or channel yet. Tools nge_* and the channel swg-source-nge arrive
-// with #28 (read-only tools), #29 (agent bridge) and #31 (channel), built on packages/docker-engine and packages/server-driver.
+// swg-source-nge: everything one agent needs for a SWG Source NGE galaxy (swg-main, Java scripts, Oracle).
+//   - the dungeon-master tools nge_* (dm/), over the Docker Engine socket. Read-only so
+//     far (#28): status, online, logs, console, sql, find, read
+//   - the channel `swg-source-nge` arrives with the agent bridge (#29) and #31
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk/plugin-entry";
+import { registerDm } from "./dm/register.js";
 
 export default function register(api: OpenClawPluginApi) {
-  api.logger?.info?.("[swg-source-nge] scaffold: no tools registered yet");
+  registerDm(api);
 }

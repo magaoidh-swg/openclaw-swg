@@ -1,18 +1,80 @@
 {
   "id": "swg-source-nge",
   "name": "SWG Source NGE",
-  "version": "0.0.0",
-  "description": "Scaffold for the pure NGE era (SWG Source, swg-main, Oracle): dungeon-master tools nge_* and the in-game channel swg-source-nge. Nothing registered yet.",
+  "version": "0.1.0",
+  "description": "Dungeon-master tools nge_* for a SWG Source NGE server (swg-main, Java scripts, Oracle) run in Docker, over the Docker Engine socket. Read-only so far: status, who is online, logs, read-only console, read-only SQL, search and read the scripts and configs. Every deployment value is config.",
   "enabledByDefault": false,
   "activation": {
-    "onStartup": false
+    "onStartup": true
   },
   "configSchema": {
     "type": "object",
     "additionalProperties": false,
-    "properties": {}
+    "properties": {
+      "serverContainer": {
+        "type": "string",
+        "description": "Docker container name of the SWG Source cluster (LoginServer, TaskManager and the servers it starts, stationchat). No default; every tool but nge_sql needs it."
+      },
+      "databaseContainer": {
+        "type": "string",
+        "description": "Docker container name of the Oracle database. No default; nge_sql and the last-save line of nge_status need it."
+      },
+      "dbConnect": {
+        "type": "string",
+        "description": "sqlplus connect string used inside the database container, e.g. swg/swg@localhost/FREEPDB1 (upstream swg-main's Docker setup). No default."
+      },
+      "socketPath": {
+        "type": "string",
+        "description": "Docker Engine socket (default /var/run/docker.sock)."
+      },
+      "requestTimeoutMs": {
+        "type": "number",
+        "description": "Default timeout for one Docker call, in ms (default 120000)."
+      },
+      "swgMainDir": {
+        "type": "string",
+        "description": "The swg-main checkout inside the server container (default /swg-main, upstream's Docker image)."
+      },
+      "consoleAddress": {
+        "type": "string",
+        "description": "CentralServer console address as seen inside the server container (default 127.0.0.1)."
+      },
+      "consolePort": {
+        "type": "number",
+        "description": "CentralServer console port, [CentralServer] consoleServicePort (default 61000)."
+      },
+      "readyLine": {
+        "type": "string",
+        "description": "The line CentralServer logs when every server is up (default \"Cluster swg is ready for players\"; the cluster name is the middle word). The same line with \"is not ready\" counts as starting."
+      },
+      "chatLog": {
+        "type": "string",
+        "description": "stationchat's log, relative to swgMainDir unless absolute (default chat/var/log/swgchat.log)."
+      },
+      "chatDb": {
+        "type": "string",
+        "description": "stationchat's SQLite database, relative to swgMainDir unless absolute (default chat/var/stationapi/stationchat.db)."
+      },
+      "readRoots": {
+        "type": "array",
+        "items": { "type": "string" },
+        "description": "Top-level folders of swgMainDir that nge_find and nge_read may open (default [\"dsrc\", \"exe\", \"serverdata\"])."
+      },
+      "findDefaultPath": {
+        "type": "string",
+        "description": "Where nge_find searches when no path is given, relative to swgMainDir (default dsrc/sku.0/sys.server/compiled/game)."
+      }
+    }
   },
   "contracts": {
-    "tools": []
+    "tools": [
+      "nge_status",
+      "nge_online",
+      "nge_logs",
+      "nge_console",
+      "nge_sql",
+      "nge_find",
+      "nge_read"
+    ]
   }
 }
