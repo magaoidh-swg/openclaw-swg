@@ -3,7 +3,7 @@
 One plugin per game era; this is the SWGEmu (Core3) Pre-CU one. It carries the
 dungeon-master tools `precu_*` and skills described here, and the channel
 `swg-emu-precu` that lets staff talk to the agent with an in-game `/tell`
-(see [CHAT.md](CHAT.md)). Until 0.7.0 these were two plugins, `swg-dm` and
+(see [CHAT.md](CHAT.md); what staff can ask it: [EXAMPLES.md](EXAMPLES.md)). Until 0.7.0 these were two plugins, `swg-dm` and
 `swg-chat`; see [Upgrading from swg-dm and swg-chat](#upgrading-from-swg-dm-060-and-swg-chat-012).
 
 Gives an OpenClaw agent game-master hands on a SWGEmu (Core3) Star Wars

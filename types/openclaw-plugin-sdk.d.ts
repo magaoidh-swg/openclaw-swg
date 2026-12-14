@@ -3,8 +3,7 @@
  * CI without installing the full `openclaw` package.
  *
  * This mirrors the subset of `openclaw/plugin-sdk/plugin-entry` the per-era
- * plugins use, copied from the sibling openclaw-plugins shim (OpenClaw
- * 2026.7.1, plus catalogMode as that repo documents it for 2026.11.x). The
+ * plugins use (OpenClaw 2026.7.1, plus catalogMode from 2026.11.x). The
  * import is type-only, so at runtime OpenClaw supplies the real `api` object
  * and this file is never involved.
  */
