@@ -17,6 +17,7 @@ import {
   PLAYER_ACTIONS,
   playerArg,
   SCENE,
+  SKILL_PREFIX,
   SPAWN_MAX,
   splitTell,
   undoTarget,
@@ -27,10 +28,31 @@ import {
   type GrantKind,
   type JournalEntry,
 } from "./bridge.js";
+import {
+  checkEvalCode,
+  compileErrors,
+  EVAL_CODE_MAX,
+  EVAL_PACKAGE_DIR,
+  evalArgs,
+  evalClassName,
+  evalSource,
+  JAVAC_SH,
+  mapLines,
+  namedProtected,
+  parseEvalMode,
+  PRUNE_SH,
+  unescapeReply,
+  WRITE_SH,
+  type EvalMode,
+} from "./eval.js";
 import { Refusal } from "./parse.js";
 
 /** Entries kept in memory; the oldest go first. */
 export const JOURNAL_MAX = 500;
+/** javac in the cluster container; a cold JVM plus the script classpath takes a while. */
+export const COMPILE_TIMEOUT_MS = 180_000;
+/** Most characters of an eval's result shown to the agent. */
+export const EVAL_RESULT_MAX = 6000;
 
 export interface GmSettings {
   protectedCharacters: readonly string[];
@@ -41,13 +63,29 @@ export interface GmSettings {
   /** Credit grants above this amount need confirmed_by_owner. */
   creditsCap: number;
   resultWaitMs: number;
+  /** nge_eval sources (and classes) kept in the container. */
+  evalKeep: number;
+}
+
+export interface ExecOutcome {
+  code: number;
+  stdout: string;
+  stderr: string;
 }
 
 export interface GmDeps {
   settings: GmSettings;
   iso: () => string;
-  /** One bridge call: the request id and the parsed one-line reply (OK or ERROR). */
+  /** A fresh request id (the bridge's id rule). */
+  newId: () => string;
+  /** One bridge call: the request id and the parsed one-line reply (OK or ERROR). `params.id` sets the id. */
   bridge: (method: BridgeMethod, params: Record<string, string | number | undefined>, signal?: AbortSignal) => Promise<BridgeReply>;
+  /** An exec in the cluster container (argv, never a shell string with agent text); throws on a non-zero exit unless allowFail. */
+  exec: (cmd: string[], opts: { input?: string; allowFail?: boolean; timeoutMs?: number }, signal?: AbortSignal) => Promise<ExecOutcome>;
+  /** A Data Pump backup: whether it completed, and its summary. */
+  backup: (label: string, signal?: AbortSignal) => Promise<{ ok: boolean; text: string }>;
+  /** Absolute script folders in the cluster container: sources (dsrc) and compiled classes (data). */
+  scriptDirs: { src: string; data: string };
   /** Wait for the `result` event with this id; undefined when none arrives in time. */
   waitResult: (id: string, timeoutMs: number, signal?: AbortSignal) => Promise<AgentEvent | undefined>;
   /** Look the `result` event with this id up in the whole events file (late results). */
@@ -130,6 +168,76 @@ export function createGm(d: GmDeps) {
     return lines.join("\n");
   }
 
+  interface EvalRun {
+    id: string;
+    cls: string;
+    compiled: boolean;
+    /** undefined: accepted, but no result within the wait. */
+    ok?: boolean;
+    text: string;
+  }
+
+  /**
+   * Write e_<id>.java into the container's dsrc (stdin, never a shell string),
+   * compile it into the data dir, run it through the bridge's eval method, and
+   * prune old evals. With a player it runs on the player's server (self = the
+   * player) and the outcome comes as a result event; without, it runs in
+   * console context (self = null) and the reply carries the outcome.
+   */
+  async function runEval(
+    code: string,
+    o: { mode: EvalMode | "undo"; player?: string; args: Record<string, string>; undoes?: string },
+    signal?: AbortSignal,
+  ): Promise<EvalRun> {
+    const id = d.newId();
+    const cls = evalClassName(id);
+    const file = `${d.scriptDirs.src}/${EVAL_PACKAGE_DIR}/${cls}.java`;
+    const note = `nge_eval ${id} mode=${o.mode}${o.player ? ` player=${o.player}` : " console context"}${o.undoes ? ` undoes ${o.undoes}` : ""}`;
+    const prune = () =>
+      d.exec(["sh", "-c", PRUNE_SH, "sh", `${d.scriptDirs.src}/${EVAL_PACKAGE_DIR}`, `${d.scriptDirs.data}/${EVAL_PACKAGE_DIR}`, String(s.evalKeep)], { allowFail: true }).catch(
+        () => undefined,
+      );
+    await d.exec(["sh", "-c", WRITE_SH, "sh", file], { input: evalSource(cls, code, note) }, signal);
+    const c = await d.exec(["sh", "-c", JAVAC_SH, "sh", d.scriptDirs.data, d.scriptDirs.src, file], { allowFail: true, timeoutMs: COMPILE_TIMEOUT_MS }, signal);
+    if (c.code !== 0) {
+      await prune();
+      const out = compileErrors(`${c.stdout}\n${c.stderr}`, cls);
+      return { id, cls, compiled: false, ok: false, text: out || `javac exited ${c.code} with no output` };
+    }
+    try {
+      const reply = await d.bridge("eval", { id, class: cls, player: o.player, ...o.args }, signal);
+      if (!o.player) return { id, cls, compiled: true, ok: reply.ok, text: mapLines(unescapeReply(reply.text), cls) };
+      if (!reply.ok) return { id, cls, compiled: true, ok: false, text: `the bridge refused eval (nothing ran): ${reply.text || "no reason given"}` };
+      const ev = await d.waitResult(id, s.resultWaitMs, signal);
+      if (!ev) {
+        return {
+          id,
+          cls,
+          compiled: true,
+          text: `no result within ${Math.round(s.resultWaitMs / 1000)} s; it may still arrive (nge_events types=result, nge_journal)`,
+        };
+      }
+      return { id, cls, compiled: true, ok: ev.ok !== false, text: mapLines(ev.detail ?? "", cls) };
+    } finally {
+      await prune();
+    }
+  }
+
+  function clipResult(text: string): string {
+    return text.length > EVAL_RESULT_MAX ? `${text.slice(0, EVAL_RESULT_MAX)}\n… (cut at ${EVAL_RESULT_MAX} characters)` : text;
+  }
+
+  function evalHead(r: EvalRun, what: string): string {
+    if (!r.compiled) return `${what} ${r.id} did not compile; nothing ran. Fix the body and call again (lines are body lines):`;
+    const state = r.ok === undefined ? "accepted, outcome unknown" : r.ok ? "ok" : "FAILED";
+    return `${what} ${r.id} ${state}:`;
+  }
+
+  function firstLine(code: string): string {
+    const line = code.split("\n").map((l) => l.trim()).find((l) => l && !l.startsWith("//")) ?? "";
+    return line.length > 100 ? `${line.slice(0, 100)}…` : line;
+  }
+
   /** Send text as tells from agentChatName, split at the 512-character limit. Not journalled. */
   async function sendTell(to: unknown, text: unknown, signal?: AbortSignal): Promise<{ to: string; parts: string[]; ids: string[] }> {
     const name = playerArg(to, "to");
@@ -198,6 +306,15 @@ export function createGm(d: GmDeps) {
         params.z = coord(p.z, "z");
         detail += ` to ${params.scene} ${params.x} ${params.y} ${params.z}`;
       }
+      if (action === "revoke_skills") {
+        const raw = Array.isArray(p.prefixes) ? p.prefixes : typeof p.prefixes === "string" ? p.prefixes.split(",") : null;
+        const prefixes = (raw ?? []).map((x) => (typeof x === "string" ? x.trim().toLowerCase() : "")).filter(Boolean);
+        if (!prefixes.length) throw new Refusal("revoke_skills needs prefixes: skill name prefixes, comma separated, e.g. combat_marksman,outdoors_scout");
+        const bad = prefixes.find((x) => !SKILL_PREFIX.test(x));
+        if (bad !== undefined) throw new Refusal(`bad prefix "${bad}": 6 to 60 of a-z, 0-9, _ (every skill starting with it is revoked)`);
+        params.prefixes = prefixes.join(",");
+        detail += ` prefixes ${params.prefixes}`;
+      }
       guardProtected(player, p.confirmed_by_owner, `${action} on ${player}`);
       return asyncVerb("act", params, { tool: "player", player, detail, undoable: false }, signal);
     },
@@ -221,12 +338,33 @@ export function createGm(d: GmDeps) {
       if (wanted) {
         const entry = journal.find((e) => e.id === wanted);
         if (!entry) return `nothing to undo: ${wanted} is not in this session's journal (it lives in memory and starts empty when the gateway restarts)`;
+        if (!entry.undoable && entry.tool === "eval") {
+          return `${wanted} (eval mode=${entry.mode ?? "?"}) has no undo body${entry.ok === false ? " (and it failed)" : ""}. Reverse it with another nge_eval if needed.`;
+        }
         if (!entry.undoable) {
           return `${wanted} (${entry.tool} ${entry.detail}) is not undoable: credits, skills, xp, buffs, player actions, tells and QA tool commands have no inverse. Reverse it by hand if needed.`;
         }
       }
       const target = undoTarget(journal, wanted);
-      if (!target) return "nothing to undo: no journalled grant or spawn that has not been undone";
+      if (!target) return "nothing to undo: no journalled grant, spawn or eval with an undo that has not been undone";
+      if (target.tool === "eval") {
+        if (target.ok === undefined) applyResult(target, await d.findResult(target.id, signal));
+        if (target.ok === false) return `${target.id} failed on the server; nothing to undo`;
+        if (target.ok === undefined) return `cannot undo ${target.id} yet: its result has not arrived (nge_events types=result). Try again shortly.`;
+        const r = await runEval(target.undoCode ?? "", { mode: "undo", player: target.player, args: target.args ?? {}, undoes: target.id }, signal);
+        record({
+          t: d.iso(),
+          id: r.id,
+          tool: "undo",
+          player: target.player,
+          detail: `eval undo of ${target.id} (${target.detail})${r.compiled ? "" : ": did not compile"}`,
+          ok: r.ok,
+          undoable: false,
+          undoes: target.id,
+          code: target.undoCode,
+        });
+        return `${evalHead(r, `undo of ${target.id}, eval`)}\n${clipResult(r.text)}`;
+      }
       if (!target.objects?.length) {
         applyResult(target, await d.findResult(target.id, signal));
       }
@@ -269,6 +407,69 @@ export function createGm(d: GmDeps) {
       if (/[\r\n]/.test(command)) throw new Refusal("command must be one line");
       if (command.length > 500) throw new Refusal("command is longer than 500 characters");
       return asyncVerb("qatool", { player, command }, { tool: "qatool", player, detail: `/qatool ${command}`, undoable: false }, signal);
+    },
+
+    /**
+     * nge_eval: compile and run a Java method body on the live server. Modes and
+     * guards as precu_eval: change needs an undo body; dangerous and destructive
+     * need confirmed_by_owner and take a backup first; a protected character
+     * needs allow_protected and confirmed_by_owner. Every eval is journalled.
+     */
+    async eval(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
+      const code = typeof p.code === "string" ? p.code : "";
+      if (!code.trim()) throw new Refusal('code is required: the body of a Java method run(obj_id self, dictionary args) that returns a String, e.g. return "hello";');
+      if (Buffer.byteLength(code, "utf8") > EVAL_CODE_MAX) throw new Refusal(`code is longer than ${EVAL_CODE_MAX} bytes`);
+      const mode = parseEvalMode(p.mode);
+      const undo = typeof p.undo === "string" && p.undo.trim() ? p.undo : undefined;
+      if (undo && Buffer.byteLength(undo, "utf8") > EVAL_CODE_MAX) throw new Refusal(`undo is longer than ${EVAL_CODE_MAX} bytes`);
+      if (mode === "read" && undo) throw new Refusal("mode=read takes no undo: a read changes nothing. For a change use mode=change.");
+      if (mode === "change" && !undo) {
+        throw new Refusal(
+          'mode=change needs `undo`: another method body that reverses this change (nge_undo runs it the same way). For a lookup use mode=read; for a change that cannot be reversed use undo `return "cannot undo: <why>";`.',
+        );
+      }
+      const confirmed = p.confirmed_by_owner === true;
+      if ((mode === "dangerous" || mode === "destructive") && !confirmed) {
+        throw new Refusal(`mode=${mode} needs confirmed_by_owner=true: ask the owner first and say exactly what it will do.`);
+      }
+      const allowProtected = p.allow_protected === true;
+      if (allowProtected && !confirmed) throw new Refusal("allow_protected needs confirmed_by_owner=true: protected characters are changed only when the owner asks.");
+      const player = p.player === undefined || p.player === null || p.player === "" ? undefined : playerArg(p.player);
+      if (mode !== "read" && player && isNamed(s.protectedCharacters, player) && !allowProtected) {
+        throw new Refusal(`${player} is a protected character: a change to them needs allow_protected=true and confirmed_by_owner=true (ask the owner first).`);
+      }
+      const named = namedProtected(`${code}\n${undo ?? ""}`, s.protectedCharacters);
+      if (mode !== "read" && named.length && !allowProtected) {
+        throw new Refusal(`the code names protected character(s) ${named.join(", ")}: needs allow_protected=true and confirmed_by_owner=true (ask the owner first).`);
+      }
+      checkEvalCode(code, mode, "code");
+      if (undo) checkEvalCode(undo, mode, "undo");
+      const args = evalArgs(p.args);
+      const summary = typeof p.summary === "string" && p.summary.trim() ? p.summary.trim().slice(0, 200) : firstLine(code);
+      let backupNote = "";
+      if (mode === "dangerous" || mode === "destructive") {
+        const b = await d.backup(`pre-eval-${mode}`, signal);
+        if (!b.ok) throw new Refusal(`refused: the backup before a ${mode} eval did not complete, so nothing ran:\n${b.text}`, 4);
+        backupNote = `backup first: ${b.text.split("\n")[0]}\n`;
+      }
+      const r = await runEval(code, { mode, player, args }, signal);
+      const undoable = mode !== "read" && !!undo && r.compiled && r.ok !== false;
+      record({
+        t: d.iso(),
+        id: r.id,
+        tool: "eval",
+        ...(player ? { player } : {}),
+        detail: r.compiled ? summary : `${summary} (did not compile)`,
+        ...(r.ok === undefined ? {} : { ok: r.ok }),
+        undoable,
+        mode,
+        code,
+        ...(undo ? { undoCode: undo } : {}),
+        ...(Object.keys(args).length ? { args } : {}),
+      });
+      const where = player ? `on ${player}` : "console context";
+      const tail = undoable ? `journalled; undo with nge_undo id=${r.id}` : `journalled${undo ? " (failed, nothing to undo)" : " (no undo)"}`;
+      return `${backupNote}${evalHead(r, `eval (${mode}, ${where})`)}\n${clipResult(r.text)}\n${tail}`;
     },
   };
 }

@@ -15,7 +15,7 @@ SecretRef.
 | Plugin | Era | Server | Tools | Channel | State |
 |--------|-----|--------|-------|---------|-------|
 | [`swg-emu-precu`](plugins/swg-emu-precu) | SWGEmu Pre-CU | Core3 (Lua, MariaDB) | `precu_*`: status, find, online, lua, console, logs, script, sql, save, backup, restart, and the game-master tools read, eval, undo, journal, override, tell | `swg-emu-precu`: `/tell` through the Core3 REST API | Released (was `swg-dm` + `swg-chat`) |
-| [`swg-source-nge`](plugins/swg-source-nge) | Pure NGE | SWG Source `swg-main` (Java scripts, Oracle) | `nge_*` | `swg-source-nge` | 0.2.0: read-only tools, game master over the agent bridge (grant, player, spawn, undo, journal, tell, events, qatool, catalog), Data Pump backup, guarded restart; the /tell channel. Needs the magaoidh dsrc/src bridge on the server |
+| [`swg-source-nge`](plugins/swg-source-nge) | Pure NGE | SWG Source `swg-main` (Java scripts, Oracle) | `nge_*` | `swg-source-nge` | 0.3.0: read-only tools, game master over the agent bridge (grant, player, spawn, undo, journal, tell, events, qatool, catalog, `nge_eval` Java escape hatch), Data Pump backup, guarded restart; the /tell channel. Needs the magaoidh dsrc/src bridge on the server |
 | [`swg-source-cuh`](plugins/swg-source-cuh) | CU hybrid (original professions, CU-like, on the NGE client) | The `swgcu-*` fork of SWG Source | `cuh_*` | `swg-source-cuh` | Scaffold |
 
 Each agent allows only its own era's tool prefix and binds only its own era's

@@ -10,7 +10,7 @@
 import { Refusal } from "./parse.js";
 
 export const BRIDGE_SCRIPT = "magaoidh.agent";
-export const BRIDGE_METHODS = ["ping", "whois", "grant", "act", "spawn", "destroy", "tell", "qatool"] as const;
+export const BRIDGE_METHODS = ["ping", "whois", "grant", "act", "spawn", "destroy", "tell", "qatool", "eval"] as const;
 export type BridgeMethod = (typeof BRIDGE_METHODS)[number];
 
 /** §1: the query string is one line of at most 2000 bytes. */
@@ -232,7 +232,9 @@ export const ITEM_GRANTS: readonly GrantKind[] = ["static_item", "template"];
 export const ITEM_NAME = /^[A-Za-z0-9_./:-]{1,200}$/;
 export const SCENE = /^[a-z0-9_]{1,40}$/;
 
-export const PLAYER_ACTIONS = ["heal", "revive", "warp", "clearbuffs"] as const;
+export const PLAYER_ACTIONS = ["heal", "revive", "warp", "clearbuffs", "revoke_skills"] as const;
+/** revoke_skills: each prefix is 6-60 of a-z, 0-9, _ (the bridge's rule, so a short prefix cannot sweep everything). */
+export const SKILL_PREFIX = /^[a-z0-9_]{6,60}$/;
 
 /** §2: spawn count 1–20. */
 export const SPAWN_MAX = 20;
@@ -264,17 +266,22 @@ export interface JournalEntry {
   t: string;
   /** The bridge request id. */
   id: string;
-  tool: "grant" | "spawn" | "player" | "qatool" | "tell" | "undo";
+  tool: "grant" | "spawn" | "player" | "qatool" | "tell" | "undo" | "eval";
   player?: string;
   detail: string;
   /** true/false from the result event; undefined while no result has arrived. */
   ok?: boolean;
   /** Object ids the result reported (grant, spawn). */
   objects?: string[];
-  /** Whether nge_undo can reverse it (by destroying `objects`). */
+  /** Whether nge_undo can reverse it (by destroying `objects`, or for an eval by running `undoCode`). */
   undoable: boolean;
   /** For an undo: the id it reverses. */
   undoes?: string;
+  /** nge_eval: the mode, the code, its undo body and the args both run with. */
+  mode?: string;
+  code?: string;
+  undoCode?: string;
+  args?: Record<string, string>;
 }
 
 /** The newest undoable entry that has not been undone (or the one with `id`). */
@@ -289,6 +296,7 @@ export function formatJournalEntry(e: JournalEntry): string {
   const state = e.ok === undefined ? "pending" : e.ok ? "ok" : "FAILED";
   const parts = [e.t, e.id, e.tool, state];
   if (e.player) parts.push(`player=${e.player}`);
+  if (e.mode) parts.push(`mode=${e.mode}`);
   parts.push(e.detail);
   if (e.objects?.length) parts.push(`objects=${e.objects.join(",")}`);
   if (e.undoes) parts.push(`undoes ${e.undoes}`);
