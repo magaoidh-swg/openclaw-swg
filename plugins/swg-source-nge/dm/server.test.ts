@@ -145,11 +145,9 @@ describe("nge driver", () => {
     await expect(server.read("chat/var/stationapi/stationchat.db", 1, 10)).rejects.toThrow(/must be under/);
   });
 
-  it("save, backup and restart refuse until their part lands", async () => {
+  it("save refuses: the NGE console has no save", async () => {
     const { server } = await boot();
     await expect(server.save()).rejects.toThrow(/not available yet/);
-    await expect(server.backup("x")).rejects.toThrow(/not available yet/);
-    await expect(server.restart("stop")).rejects.toThrow(/not available yet/);
   });
 });
 

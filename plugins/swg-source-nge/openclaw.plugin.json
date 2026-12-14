@@ -1,11 +1,61 @@
 {
   "id": "swg-source-nge",
   "name": "SWG Source NGE",
-  "version": "0.1.0",
-  "description": "Dungeon-master tools nge_* for a SWG Source NGE server (swg-main, Java scripts, Oracle) run in Docker, over the Docker Engine socket. Read-only so far: status, who is online, logs, read-only console, read-only SQL, search and read the scripts and configs. Every deployment value is config.",
+  "version": "0.2.0",
+  "description": "Everything one agent needs for a SWG Source NGE server (swg-main, Java scripts, Oracle) run in Docker. Dungeon-master tools nge_* over the Docker Engine socket: status, who is online, logs, read-only console and SQL, script search; through the agent bridge (script.magaoidh.agent) grants, player actions, spawns with a journal and undo, tells, events, the QA tool for staff, a catalog search; Data Pump backup and a guarded stop/start/restart. Plus the channel swg-source-nge: staff talk to the agent with an in-game /tell. Every deployment value is config.",
   "enabledByDefault": false,
   "activation": {
     "onStartup": true
+  },
+  "channels": [
+    "swg-source-nge"
+  ],
+  "channelConfigs": {
+    "swg-source-nge": {
+      "label": "Star Wars Galaxies (SWG Source NGE)",
+      "description": "In-game /tells to the agent's name on the SWG Source NGE server: read from the ChatServer's agent inbox file, answered through the agent bridge. Uses the plugin's own config (serverContainer, inboxFile, agentChatName).",
+      "schema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Set false to stop reading tells without removing the config (default true)."
+          },
+          "allowFrom": {
+            "type": "array",
+            "items": {
+              "type": [
+                "string",
+                "number"
+              ]
+            },
+            "description": "Character first names allowed to talk to the agent (case-insensitive), or \"*\" for anyone. The NGE ChatServer does not check admin levels, so list staff here. Empty drops every tell."
+          },
+          "pollIntervalMs": {
+            "type": "number",
+            "minimum": 500,
+            "description": "How often the inbox file is read, in ms (default 2000)."
+          },
+          "agentId": {
+            "type": "string",
+            "description": "The one agent this channel belongs to. Tells are dispatched only to it, and sends from any other agent's session are refused. Unset: no lock."
+          }
+        }
+      },
+      "uiHints": {
+        "allowFrom": {
+          "label": "Allowed characters"
+        },
+        "pollIntervalMs": {
+          "label": "Inbox poll (ms)",
+          "advanced": true
+        },
+        "agentId": {
+          "label": "Owning agent"
+        }
+      }
+    }
   },
   "configSchema": {
     "type": "object",
@@ -57,12 +107,68 @@
       },
       "readRoots": {
         "type": "array",
-        "items": { "type": "string" },
+        "items": {
+          "type": "string"
+        },
         "description": "Top-level folders of swgMainDir that nge_find and nge_read may open (default [\"dsrc\", \"exe\", \"serverdata\"])."
       },
       "findDefaultPath": {
         "type": "string",
         "description": "Where nge_find searches when no path is given, relative to swgMainDir (default dsrc/sku.0/sys.server/compiled/game)."
+      },
+      "eventsFile": {
+        "type": "string",
+        "description": "The bridge's event log (JSON lines: result, login, logout), relative to swgMainDir unless absolute (default exe/linux/logs/agent-events.jsonl)."
+      },
+      "inboxFile": {
+        "type": "string",
+        "description": "The ChatServer's file of tells addressed to agentChatName (JSON lines), relative to swgMainDir unless absolute (default exe/linux/logs/agent-inbox.jsonl). Read by the channel swg-source-nge."
+      },
+      "agentChatName": {
+        "type": "string",
+        "description": "The agent's in-game name: [ChatServer] agentChatName on the server, the sender of nge_tell and of the channel's replies (default Holocron)."
+      },
+      "protectedCharacters": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Character first names nge_grant, nge_player and nge_spawn refuse unless confirmed_by_owner is set. Default none."
+      },
+      "staffCharacters": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "description": "Character first names nge_qatool may run /qatool as. Default none (nge_qatool is off)."
+      },
+      "bulkCount": {
+        "type": "number",
+        "description": "nge_grant of more objects than this needs confirmed_by_owner (default 10)."
+      },
+      "creditsCap": {
+        "type": "number",
+        "description": "nge_grant of more credits than this needs confirmed_by_owner (default 1000000)."
+      },
+      "resultWaitMs": {
+        "type": "number",
+        "description": "How long nge_grant, nge_player, nge_spawn, nge_undo and nge_qatool wait for their result event, in ms (default 15000)."
+      },
+      "pollIntervalMs": {
+        "type": "number",
+        "description": "Pause between reads of the events file while waiting for a result, in ms (default 500)."
+      },
+      "expdpPath": {
+        "type": "string",
+        "description": "Oracle Data Pump export inside the database container (default /opt/oracle/product/26ai/dbhomeFree/bin/expdp)."
+      },
+      "dataPumpDirectory": {
+        "type": "string",
+        "description": "Oracle directory object nge_backup writes into (default SWG_BACKUPS). The operator creates it on a volume and grants the dbConnect user read, write on it; nge_backup refuses while it is missing."
+      },
+      "backupSchema": {
+        "type": "string",
+        "description": "Schema nge_backup exports (default SWG)."
       }
     }
   },
@@ -74,7 +180,18 @@
       "nge_console",
       "nge_sql",
       "nge_find",
-      "nge_read"
+      "nge_read",
+      "nge_catalog",
+      "nge_grant",
+      "nge_player",
+      "nge_spawn",
+      "nge_undo",
+      "nge_journal",
+      "nge_tell",
+      "nge_events",
+      "nge_qatool",
+      "nge_backup",
+      "nge_restart"
     ]
   }
 }
