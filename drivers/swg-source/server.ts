@@ -506,7 +506,8 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
       const target = posix.join(settings.swgMainDir, sub);
       // An argv, never a shell string: the pattern and path reach grep as-is.
       // Compiled Java (.class) and binary IFFs are skipped; sources and .tab are text.
-      const cmd = ["grep", "-rnI", "--exclude=*.class", opts.regex === true ? "-E" : "-F", "-e", pattern, "--", target];
+      // -H: name the file even when the path is one file, or the lines cannot be told from line numbers.
+      const cmd = ["grep", "-rnIH", "--exclude=*.class", opts.regex === true ? "-E" : "-F", "-e", pattern, "--", target];
       const r = await run(name, cmd, { signal, timeoutMs: FIND_TIMEOUT_MS, allowFail: true });
       if (r.code === 1) return `(no match for ${JSON.stringify(pattern)} under ${sub})`;
       const lines = formatGrepLines(r.stdout, settings.swgMainDir);
