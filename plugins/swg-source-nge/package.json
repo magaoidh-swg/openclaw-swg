@@ -1,18 +1,17 @@
 {
   "name": "openclaw-swg-source-nge",
-  "version": "0.3.1",
+  "version": "0.4.0",
   "type": "module",
-  "description": "OpenClaw plugin for a SWG Source NGE Star Wars Galaxies server (swg-main, Java scripts, Oracle): dungeon-master tools nge_* (read-only tools, game-master verbs over the agent bridge, backup, guarded restart) and the in-game /tell channel.",
+  "description": "OpenClaw channel plugin for a SWG Source NGE Star Wars Galaxies server: the in-game /tell channel. The nge_* tools come from the swg-mcp MCP server.",
   "license": "MIT",
   "author": "Patrick Magee",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/magaoidh-swg/openclaw-swg.git",
+    "url": "git+https://github.com/magaoidh-swg/swg-mcp.git",
     "directory": "plugins/swg-source-nge"
   },
   "files": [
     "index.ts",
-    "register.ts",
     "chat/",
     "!chat/**/*.test.ts",
     "dist/",

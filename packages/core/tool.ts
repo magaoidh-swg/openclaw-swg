@@ -26,3 +26,20 @@ export const ERROR_PREFIX = "error: ";
 export function textResult(text: string): ToolResult {
   return { content: [{ type: "text", text }] };
 }
+
+/** Reference text a client can list and read (MCP resources): guides, the system prompt example. */
+export type ResourceDefinition = {
+  /** e.g. swg://skills/<name> */
+  uri: string;
+  name: string;
+  description: string;
+  mimeType: string;
+  text: string;
+};
+
+/** A ready-made prompt a client can fetch (MCP prompts). */
+export type PromptDefinition = {
+  name: string;
+  description: string;
+  text: string;
+};

@@ -1,8 +1,8 @@
 {
   "id": "swg-source-nge",
   "name": "SWG Source NGE",
-  "version": "0.3.1",
-  "description": "Everything one agent needs for a SWG Source NGE server (swg-main, Java scripts, Oracle) run in Docker. Dungeon-master tools nge_* over the Docker Engine socket: status, who is online, logs, read-only console and SQL, script search; through the agent bridge (script.magaoidh.agent) grants, player actions, spawns with a journal and undo, tells, events, the QA tool for staff, a catalog search, and nge_eval (Java compiled and run on the live server, with modes, guards and an undo body); Data Pump backup and a guarded stop/start/restart. Plus the channel swg-source-nge: staff talk to the agent with an in-game /tell. Every deployment value is config.",
+  "version": "0.4.0",
+  "description": "The in-game /tell channel for a SWG Source NGE server (swg-main, Java scripts, Oracle) run in Docker: staff send /tell to the agent and it answers in tells, through the GM bridge (script.gm.gm_bridge) and the chat server inbox. Since 0.4.0 it registers no tools; the nge_* tools come from the swg-mcp MCP server.",
   "enabledByDefault": false,
   "activation": {
     "onStartup": true
@@ -196,28 +196,6 @@
     }
   },
   "contracts": {
-    "tools": [
-      "nge_status",
-      "nge_online",
-      "nge_logs",
-      "nge_console",
-      "nge_sql",
-      "nge_find",
-      "nge_read",
-      "nge_catalog",
-      "nge_grant",
-      "nge_inspect",
-      "nge_quest",
-      "nge_player",
-      "nge_spawn",
-      "nge_undo",
-      "nge_journal",
-      "nge_tell",
-      "nge_events",
-      "nge_qatool",
-      "nge_eval",
-      "nge_backup",
-      "nge_restart"
-    ]
+    "tools": []
   }
 }

@@ -1,11 +1,15 @@
 // The bridge verbs, journal, backup and restart against a fake Docker engine
 // that answers the console line the way script.gm.gm_bridge will
 // (docs/design/gm-bridge-protocol.md) and keeps gm-bridge-events.jsonl.
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createDockerClient } from "../../packages/docker-engine/docker.ts";
 import { logFrames, startFakeDocker, type ExecReply, type FakeContainer } from "../../packages/docker-engine/fake-docker.ts";
 import { createServer, type NgeSettings } from "./server.ts";
 import { BODY_FIRST_LINE, evalSource, JAVAC_SH, PRUNE_SH, WRITE_SH } from "./eval.ts";
+import { loadJournal } from "./gm.ts";
 import { createTailer } from "./tail.ts";
 import { resolveSettings } from "./tools.ts";
 
@@ -273,6 +277,29 @@ describe("inspect and quests", () => {
     await expect(server.gm.quest({ player: "kira", action: "list", state: "all" })).rejects.toThrow(/active or completed/);
     await expect(server.gm.quest({ player: "kira", action: "list", match: "a b" })).rejects.toThrow(/match/);
     expect(calls).toHaveLength(sent);
+  });
+});
+
+describe("journal on disk", () => {
+  it("survives a restart, with results and undo state", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-mcp-journal-")), "state", "journal.jsonl");
+    const first = await boot({ settings: { journalFile: file } });
+    await first.server.gm.grant({ player: "kira", kind: "frog" });
+    const id = first.calls[0]?.params.id ?? "";
+    expect(loadJournal(file)).toMatchObject([{ id, tool: "grant", ok: true, objects: ["9001", "9002"], undoable: true }]);
+    const second = await boot({ settings: { journalFile: file } });
+    expect(second.server.gm.journalEntries()).toHaveLength(1);
+    expect(await second.server.gm.undo(id)).toContain("destroy 9001,9002");
+    expect(loadJournal(file).map((e) => e.tool)).toEqual(["grant", "undo"]);
+    expect(await second.server.gm.history(undefined)).toContain(id);
+  });
+
+  it("a missing or torn file is an empty or shorter journal, never an error", () => {
+    expect(loadJournal(undefined)).toEqual([]);
+    expect(loadJournal("/nonexistent/journal.jsonl")).toEqual([]);
+    const file = join(mkdtempSync(join(tmpdir(), "swg-mcp-journal-")), "j.jsonl");
+    writeFileSync(file, JSON.stringify({ t: "2026-12-15T00:00:00Z", id: "a1", tool: "grant", detail: "x", undoable: false }) + '\n{"t":"torn');
+    expect(loadJournal(file).map((e) => e.id)).toEqual(["a1"]);
   });
 });
 

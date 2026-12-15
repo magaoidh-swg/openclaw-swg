@@ -102,6 +102,8 @@ export interface NgeSettings {
   backupSchema: string;
   /** nge_eval sources (and their classes) kept in the cluster container; older ones are deleted. */
   evalKeep: number;
+  /** Where the journal is kept between restarts. Unset: in memory only. */
+  journalFile?: string;
 }
 
 export const REQUIRED_KEYS = {

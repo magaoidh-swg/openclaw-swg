@@ -3,6 +3,8 @@
  * client: the rules that span tools. Each tool's own description says the rest.
  * No persona and no owner preferences here: those belong to the host.
  */
+import { GUIDES } from "./guides.generated.js";
+
 export function instructions(o: { protectedCharacters: readonly string[] }): string {
   const guarded = o.protectedCharacters.length ? o.protectedCharacters.join(", ") : "the characters the server's configuration protects";
   return [
@@ -25,6 +27,9 @@ export function instructions(o: { protectedCharacters: readonly string[] }): str
     `- Protected characters (${guarded}) may be read, but any change needs the owner's explicit confirmation in this conversation.`,
     "- Bulk grants, large credit grants, dangerous and destructive evals, and restarts need the same confirmation. A restart also needs nobody online and a fresh backup.",
     "- Changes are journalled (nge_journal); nge_undo reverses the ones that can be reversed. Completed quests, credits, skills and experience cannot be undone.",
+    "",
+    "Guides",
+    `- nge_guide returns how-to guides for multi-step work: ${GUIDES.map((g) => g.name).join(", ")}. Read the one that fits before you start.`,
     "",
     "When something goes wrong",
     "- A tool result starting with `error:` means nothing was changed unless it says otherwise. Read it; do not retry the same call unchanged.",

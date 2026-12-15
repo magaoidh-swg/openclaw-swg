@@ -1,11 +1,8 @@
 import { afterEach, describe, expect, it } from "vitest";
-import type { OpenClawPluginApi, OpenClawToolDefinition } from "openclaw/plugin-sdk/plugin-entry";
 import { createDockerClient } from "../../packages/docker-engine/docker.ts";
 import { logFrames, startFakeDocker, type ExecReply, type FakeContainer } from "../../packages/docker-engine/fake-docker.ts";
-import manifest from "../../plugins/swg-source-nge/openclaw.plugin.json" with { type: "json" };
-import { registerDm } from "../../plugins/swg-source-nge/register.ts";
 import { createServer, type NgeSettings } from "./server.ts";
-import { resolveSettings } from "./tools.ts";
+import { createTools, resolveSettings } from "./tools.ts";
 
 const STARTED = "2026-12-14T06:55:33.000000000Z";
 const CONFIG = { serverContainer: "nge", databaseContainer: "nge-db", dbConnect: "u/p@localhost/FREEPDB1" };
@@ -151,11 +148,12 @@ describe("nge driver", () => {
   });
 });
 
-describe("registration", () => {
-  it("registers exactly the manifest's tools", () => {
-    const tools: OpenClawToolDefinition[] = [];
-    const api = { pluginConfig: CONFIG, registerTool: (t: OpenClawToolDefinition) => tools.push(t) } as unknown as OpenClawPluginApi;
-    registerDm(api);
-    expect(tools.map((t) => t.name)).toEqual(manifest.contracts.tools);
+describe("tools", () => {
+  it("serves the documented tool list, in order", () => {
+    const names = createTools(resolveSettings(CONFIG), createDockerClient({ socketPath: "/nonexistent.sock", timeoutMs: 1000 })).map((t) => t.name);
+    expect(names).toEqual([
+      "nge_status", "nge_online", "nge_logs", "nge_console", "nge_sql", "nge_find", "nge_read", "nge_catalog", "nge_grant", "nge_inspect", "nge_quest",
+      "nge_player", "nge_spawn", "nge_undo", "nge_journal", "nge_tell", "nge_events", "nge_qatool", "nge_eval", "nge_backup", "nge_restart", "nge_guide",
+    ]);
   });
 });

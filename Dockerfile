@@ -12,7 +12,9 @@ FROM node:22-alpine
 WORKDIR /app
 COPY --from=build /src/dist/ ./
 ENV SWG_MCP_DRIVER=swg-source \
-    SWG_MCP_PORT=8080
+    SWG_MCP_PORT=8080 \
+    SWG_MCP_STATE_DIR=/state
+VOLUME /state
 EXPOSE 8080
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s CMD wget -q -O /dev/null "http://127.0.0.1:${SWG_MCP_PORT}/healthz" || exit 1
 # Root, because the drivers reach the game through the Docker socket.

@@ -3,9 +3,17 @@
 > **This repository is becoming an MCP server** that any agent can connect to (OpenClaw, Codex,
 > Claude, a custom client), with one driver per game engine. It was `openclaw-swg`. The decision is
 > in [docs/adr/0001](docs/adr/0001-mcp-server-and-gm-bridge.md) and the design in
-> [docs/design/architecture.md](docs/design/architecture.md). The MCP server for SWG Source already
-> runs: [docs/mcp-server.md](docs/mcp-server.md). The OpenClaw plugins below still work and remain
-> the way in-game tells reach an agent.
+> [docs/design/architecture.md](docs/design/architecture.md).
+>
+> | | |
+> |---|---|
+> | Run the server, connect a client | [docs/mcp-server.md](docs/mcp-server.md) (image: `ghcr.io/magaoidh-swg/swg-mcp`) |
+> | Every tool, with use case and examples | [docs/tools/swg-source.md](docs/tools/swg-source.md) |
+> | Skills (how-to guides for agents) | [skills/](skills/README.md), also served by the server's `nge_guide` tool |
+> | System prompt examples per kind of server | [prompts/](prompts/README.md) |
+>
+> SWG Source (NGE) is served over MCP today. Core3 (Pre-CU) still runs as the OpenClaw plugin
+> below. The OpenClaw plugins remain the way in-game tells reach an agent.
 
 An AI dungeon master for Star Wars Galaxies servers, built as OpenClaw
 plugins. Staff send a `/tell` to the agent from inside the game, and it reads the server,
@@ -92,7 +100,7 @@ plus its `.sha256` for one plugin (default `swg-emu-precu`). It refuses a scaffo
 (`"private": true` in its package.json). It prints the `gh release create` command and does
 not run it.
 
-`docs/ci-workflow.yml` is the intended GitHub Actions workflow (check on push and pull
+`.github/workflows/ci.yml` is the GitHub Actions workflow (check on push and pull
 request; on a tag `<id>-v*`, pack that plugin and attach the tarball and checksum to a
 release). It becomes active once moved to `.github/workflows/ci.yml`.
 

@@ -4,7 +4,22 @@ OpenClaw plugin for the **pure NGE** era: a SWG Source server (`swg-main`: C++ s
 Java game scripts, Oracle world database) run in Docker, played with the NGE client.
 One plugin per era, like [`swg-emu-precu`](../swg-emu-precu). What staff can ask it in game: [EXAMPLES.md](EXAMPLES.md).
 
-## Tools (0.3.0)
+## Since 0.4.0: the channel only
+
+This plugin is the in-game `/tell` channel. It registers **no tools**. The `nge_*` tools come from
+the [swg-mcp server](../../docs/mcp-server.md), which any MCP client can use; in OpenClaw add it
+under `mcp.servers` and allow `<server name>__*` for the agent. Every tool is documented in
+[docs/tools/swg-source.md](../../docs/tools/swg-source.md).
+
+Upgrading from 0.3.x: install 0.4.0, add the MCP server, replace the agent's `nge_*` allow-list
+entries with `<server name>__*`, and load the renamed GM bridge scripts (`gm.gm_bridge`) on the
+game server. The plugin config is unchanged: the channel still needs the container names and
+`agentChatName`.
+
+The rest of this page describes the tools as they were in the plugin and how the bridge works;
+the tool reference above is the current one.
+
+## Tools (as of 0.3.x, now served by swg-mcp)
 
 ### Read-only
 

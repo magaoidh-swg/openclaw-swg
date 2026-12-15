@@ -6,6 +6,8 @@
 // requests, apply the plugin's guards and keep the journal; the driver
 // (server.ts) carries the calls.
 
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import { noteTellSent } from "./activity.js";
 import {
   formatEvent,
@@ -71,6 +73,8 @@ export interface GmSettings {
   resultWaitMs: number;
   /** nge_eval sources (and classes) kept in the container. */
   evalKeep: number;
+  /** Where the journal is kept between restarts (JSON lines). Unset: in memory only. */
+  journalFile?: string;
 }
 
 export interface ExecOutcome {
@@ -123,8 +127,21 @@ function coord(v: unknown, what: string, fallback?: number): number {
 }
 
 export function createGm(d: GmDeps) {
-  const journal: JournalEntry[] = [];
   const s = d.settings;
+  const journal: JournalEntry[] = loadJournal(s.journalFile);
+  const kept = s.journalFile ? "it is kept on disk" : "it lives in memory and starts empty when the server restarts";
+
+  /** Write the journal whole (at most JOURNAL_MAX entries); a failure is logged, never thrown at the agent. */
+  function save(): void {
+    if (!s.journalFile) return;
+    try {
+      mkdirSync(dirname(s.journalFile), { recursive: true });
+      writeFileSync(`${s.journalFile}.tmp`, journal.map((e) => JSON.stringify(e)).join("\n") + (journal.length ? "\n" : ""));
+      renameSync(`${s.journalFile}.tmp`, s.journalFile);
+    } catch (e) {
+      console.error(`[swg-mcp] cannot write the journal ${s.journalFile}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
 
   function record(entry: JournalEntry): JournalEntry {
     journal.push(entry);
@@ -269,7 +286,7 @@ export function createGm(d: GmDeps) {
     return { to: name, parts, ids };
   }
 
-  return {
+  const api = {
     journalEntries: (): readonly JournalEntry[] => journal,
 
     async grant(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
@@ -383,7 +400,7 @@ export function createGm(d: GmDeps) {
       const wanted = typeof id === "string" && id.trim() ? id.trim() : undefined;
       if (wanted) {
         const entry = journal.find((e) => e.id === wanted);
-        if (!entry) return `nothing to undo: ${wanted} is not in this session's journal (it lives in memory and starts empty when the gateway restarts)`;
+        if (!entry) return `nothing to undo: ${wanted} is not in the journal (${kept})`;
         if (!entry.undoable && entry.tool === "eval") {
           return `${wanted} (eval mode=${entry.mode ?? "?"}) has no undo body${entry.ok === false ? " (and it failed)" : ""}. Reverse it with another nge_eval if needed.`;
         }
@@ -425,7 +442,7 @@ export function createGm(d: GmDeps) {
     async history(limit: unknown, signal?: AbortSignal): Promise<string> {
       const n = Math.min(Math.max(1, Math.floor(num(limit) ?? 20)), 200);
       const recent = journal.slice(-n);
-      if (!recent.length) return "the journal is empty (it lives in memory and starts empty when the gateway restarts)";
+      if (!recent.length) return `the journal is empty (${kept})`;
       for (const e of recent) {
         if (e.ok === undefined && e.tool !== "tell") applyResult(e, await d.findResult(e.id, signal));
       }
@@ -518,6 +535,40 @@ export function createGm(d: GmDeps) {
       return `${backupNote}${evalHead(r, `eval (${mode}, ${where})`)}\n${clipResult(r.text)}\n${tail}`;
     },
   };
+  if (!s.journalFile) return api;
+  // Entries change after they are recorded (a result arrives, an undo marks them): save after every call.
+  const calls = api as unknown as Record<string, (...a: unknown[]) => unknown>;
+  for (const key of Object.keys(calls)) {
+    const fn = calls[key];
+    if (typeof fn !== "function" || key === "journalEntries") continue;
+    calls[key] = (...a: unknown[]) => {
+      const r = fn(...a);
+      return r instanceof Promise ? r.finally(save) : r;
+    };
+  }
+  return api;
+}
+
+/** The journal file's entries; a missing or unreadable file is an empty journal, a torn line is skipped. */
+export function loadJournal(file: string | undefined): JournalEntry[] {
+  if (!file) return [];
+  let text: string;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch {
+    return [];
+  }
+  const out: JournalEntry[] = [];
+  for (const line of text.split("\n")) {
+    if (!line.trim()) continue;
+    try {
+      const e = JSON.parse(line) as JournalEntry;
+      if (e && typeof e.id === "string" && typeof e.t === "string" && typeof e.tool === "string") out.push(e);
+    } catch {
+      // torn line
+    }
+  }
+  return out.slice(-JOURNAL_MAX);
 }
 
 export type Gm = ReturnType<typeof createGm>;

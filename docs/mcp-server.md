@@ -14,15 +14,18 @@ the CU hybrid later). Design: [design/architecture.md](design/architecture.md).
 ## Run
 
 ```
-docker build -t swg-mcp .
 docker run -d --name swg-mcp \
   -v /var/run/docker.sock:/var/run/docker.sock \
   -e SWG_MCP_TOKEN_FILE=/run/secrets/token -v /path/to/token:/run/secrets/token:ro \
   -e SWG_MCP_SERVER_CONTAINER=<cluster container> \
   -e SWG_MCP_DATABASE_CONTAINER=<oracle container> \
   -e SWG_MCP_DB_CONNECT='<user>/<password>@localhost/FREEPDB1' \
-  -p 8080:8080 swg-mcp
+  -v swg-mcp-state:/state \
+  -p 8080:8080 ghcr.io/magaoidh-swg/swg-mcp:latest
 ```
+
+Images: `:<version>` and `:latest` for a release, `:edge` for the main branch. Or build it:
+`docker build -t swg-mcp .`
 
 From a checkout, without a container: `npm ci && npm run build`, then
 `node dist/swg-source-mcp.mjs` (HTTP) or `node dist/swg-source-mcp.mjs --stdio`.
@@ -33,6 +36,7 @@ From a checkout, without a container: `npm ci && npm run build`, then
 | `SWG_MCP_PORT`, `SWG_MCP_HOST` | `8080`, `0.0.0.0` | Where HTTP listens |
 | `SWG_MCP_TOKEN` or `SWG_MCP_TOKEN_FILE` | none, required for HTTP | Bearer token, at least 24 characters |
 | `SWG_MCP_SERVER_CONTAINER`, `SWG_MCP_DATABASE_CONTAINER`, `SWG_MCP_DB_CONNECT` | none | The deployment; tools that need one refuse until it is set |
+| `SWG_MCP_STATE_DIR` | `/state` in the image | Where the journal is kept, so undo survives a restart. Mount a volume there |
 | `SWG_MCP_CONFIG` | none | A JSON file with any other setting: `protectedCharacters`, `staffCharacters`, `agentChatName`, `creditsCap`, `bulkCount`, `resultWaitMs`, `readRoots`, `evalKeep` (the keys of `resolveSettings` in `drivers/swg-source/tools.ts`) |
 
 Endpoints: `POST /mcp` (Streamable HTTP, stateless, `Authorization: Bearer <token>`) and
@@ -52,12 +56,20 @@ Any MCP client that speaks Streamable HTTP with a header:
 - **A client that only launches local commands**: run `node dist/swg-source-mcp.mjs --stdio` on a
   machine that can reach the Docker socket.
 
-The server sends its instructions when a client connects (the rules that span tools); clients put
-them in the agent's system prompt. Tool descriptions carry the rest.
+## What an agent gets
+
+| | How it arrives | Where it is written |
+|---|---|---|
+| Rules that hold for every agent on this server | Server instructions, sent on connect; clients put them in the system prompt | `drivers/swg-source/instructions.ts` |
+| What each tool does, when to use it, examples | The tool's description | `drivers/swg-source/tools.ts`, `tool-docs.ts`; printed in [tools/swg-source.md](tools/swg-source.md) |
+| How-to guides for multi-step work | The `nge_guide` tool (any client), MCP resources `swg://skills/<name>` | [`skills/swg-source/`](../skills/README.md) |
+| A starting system prompt | MCP prompt `system_prompt`, resource `swg://prompts/system` | [`prompts/swg-source.md`](../prompts/README.md) |
+
+The skills are standard agent skill folders, so a host with skill support can also install them
+as they are. An agent on a client with none still reaches them through `nge_guide`.
 
 ## What is not here yet
 
-- The journal is in memory: it starts empty when the server restarts.
 - No `tells_wait` tool: in-game tells still reach an agent only through the OpenClaw channel plugin.
 - Crash handling as an incident (pause risky tools, tell the owner) is designed, not built.
-- A published image; build it from the Dockerfile for now.
+- The Core3 driver: Pre-CU servers still use the OpenClaw plugin `swg-emu-precu`.
