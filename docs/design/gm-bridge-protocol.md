@@ -1,0 +1,94 @@
+# GM bridge protocol (SWG Source)
+
+Version **2** (2026-12-15). The contract between the game-side endpoint `gm.gm_bridge` (Java, in
+the server's `dsrc` scripts) and any caller. Version 1 was the same wire format under the name
+`magaoidh.agent`, without `inspect`, `quest` or the eval switch.
+
+## 1. Request
+
+One line to the cluster's console (`ServerConsole`, talking to CentralServer):
+
+```
+game any runScript gm.gm_bridge <method> <query>
+```
+
+- `<query>` is a URL-encoded query string (`id=g7&player=name&count=2`), one line, at most 2,000
+  bytes. Every request carries `id`, the caller's request id (`[A-Za-z0-9_-]{1,40}`).
+- The handler receives the text after the *first occurrence of the method name* in the line and
+  throws when nothing follows it. Always send a query, and never add a method whose name occurs in
+  `game any runScript gm.gm_bridge`.
+- It runs on **any** game server, with no `self`. Console handlers must not call a script helper
+  that uses `getSelf()` (`messageTo`, `LOG`); they find the player by first name and hand the work
+  to `gm.gm_bridge_player` on the player's authoritative server with `remoteMessageTo`.
+
+## 2. Reply and events
+
+- **Reply**, synchronous, one line: `OK <id> <text>` or `ERROR <id> <reason>`. For a player verb,
+  `OK <id> accepted` means handed over; the outcome is an event with the same `id`.
+- **Events**: JSON lines appended to `logs/gm-bridge-events.jsonl` under the server's `exe/linux`
+  directory, each under 4 KB.
+
+```json
+{"ts":"2026-12-15T12:00:00Z","type":"result","id":"g7","ok":true,"player":"name","detail":"granted static_item x","objects":["123"]}
+{"ts":"...","type":"login","player":"name","oid":"123","scene":"tatooine"}
+{"ts":"...","type":"logout","player":"name","oid":"123"}
+```
+
+`detail` is at most 3,000 characters. `gm.gm_bridge_player` is attached to every player at login
+and writes the `login` and `logout` events.
+
+## 3. Methods
+
+| Method | Params | Result |
+|---|---|---|
+| `ping` | | `OK <id> pong` |
+| `whois` | `player` | `oid=<n> online=<0/1>` |
+| `inspect` | `player` | event: `level= profession= faction= scene= x= y= z= indoors= cash= bank= skills= quests_active= quests_completed=` |
+| `quest` | `player`, `action`; see below | event |
+| `grant` | `player`, `kind` (`static_item`, `template`, `credits`, `skill`, `xp`, `buff`, `frog`), `name`, `count` | event with `objects` |
+| `act` | `player`, `action` (`heal`, `revive`, `warp` with `scene`,`x`,`y`,`z`, `clearbuffs`, `revoke_skills` with `prefixes`) | event |
+| `spawn` | `player`, `mobile`, `count` (1–20), `radius` (0–100), `level` (1–90) | event with `objects` |
+| `destroy` | `oids` (comma list); players, buildings and structures are refused | event |
+| `tell` | `from`, `to`, `text` (split at 512 characters) | `OK <id> sent` |
+| `qatool` | `player` (in god mode, QA tool attached), `command` | event |
+| `eval` | `class` (`e_[A-Za-z0-9_]{1,40}`), optional `player` | reply (console context) or event (player) |
+
+Player verbs answer `ERROR <id> no such player` or `ERROR <id> player offline` when they cannot be
+delivered.
+
+### `quest` (ground quests)
+
+| `action` | Params | Behaviour |
+|---|---|---|
+| `list` | `state` = `active` (default) or `completed`; `match` = substring | Names without the `quest/` prefix |
+| `status` | `name` | `active=` and `complete=` |
+| `grant` | `name` | Activates the quest without the acceptance window; the engine's result code is reported when it refuses |
+| `complete` | `name` | Only an **active** quest; the quest's rewards and follow-on scripts run as in play |
+| `clear` | `name` | Removes the quest, active or completed |
+
+A name is resolved with `questGetQuestId`, a lookup by checksum in a table loaded at start-up that
+returns 0 for an unknown name; an unknown name is refused before any other quest call. Space quests
+are a different system and are not covered.
+
+### `eval`
+
+Runs `public static String run(obj_id self, dictionary args)` of a freshly compiled class
+`script.gm.eval.<class>`. Refused unless the server sets `[GameServer] gmBridgeEval=true`. It can
+stop a game server: see the rules below, which exist so that it is not needed.
+
+## 4. Tells to the bridge
+
+The chat server, when `[ChatServer] agentChatName` is set, appends a tell addressed to that name to
+`logs/agent-inbox.jsonl` (`{"ts","type":"tell","from","to","text"}`) and reports it delivered. Both
+names are from version 1 and become `gmBridgeChatName` and `logs/gm-bridge-inbox.jsonl` at the next
+server build.
+
+## 5. Rules for adding a verb
+
+1. Reuse the library call the game's own GM command or QA tool makes. No new game logic here.
+2. Validate every argument with a lookup that is safe on bad input **before** the first native
+   call. Many native functions stop the process on bad input; a Java `try` does not help.
+3. Never pass a caller-supplied path to a loader (`dataTableOpen`, an unchecked object template).
+4. A player verb runs on the player's authoritative server and ends in exactly one `result` event.
+5. Add a read alongside every change, so a caller can check state without `eval`.
+6. Keep the diff small: these scripts live in a fork of an upstream project.
