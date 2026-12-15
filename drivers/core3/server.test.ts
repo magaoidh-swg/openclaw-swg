@@ -1,11 +1,11 @@
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk/plugin-entry";
-import { createDockerClient } from "../../../packages/docker-engine/docker.ts";
-import { logFrames, startFakeDocker, type FakeContainer, type FakeDocker } from "../../../packages/docker-engine/fake-docker.ts";
+import { createDockerClient } from "../../packages/docker-engine/docker.ts";
+import { logFrames, startFakeDocker, type FakeContainer, type FakeDocker } from "../../packages/docker-engine/fake-docker.ts";
 import { CORE3_FAKE_DOCKER, TEST_CONFIG, WHO_PATH } from "./test-config.ts";
 import { parseLogLines, parseWho } from "./format.ts";
-import { registerDm as register } from "./register.ts";
+import { registerDm as register } from "../../plugins/swg-emu-precu/register.ts";
 import { createServer, dockerSince, includePrefix, luaShow, luaUsage, manualClock, Refusal, type SwgSettings } from "./server.ts";
 import { createTools, resolveSettings } from "./tools.ts";
 
@@ -86,11 +86,11 @@ const han = {
 
 describe("package identity", () => {
   it("packs to the tarball name deploy.sh builds from the plugin id", () => {
-    const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as {
+    const pkg = JSON.parse(readFileSync(new URL("../../plugins/swg-emu-precu/package.json", import.meta.url), "utf8")) as {
       name: string;
       version: string;
     };
-    const manifest = JSON.parse(readFileSync(new URL("../openclaw.plugin.json", import.meta.url), "utf8")) as {
+    const manifest = JSON.parse(readFileSync(new URL("../../plugins/swg-emu-precu/openclaw.plugin.json", import.meta.url), "utf8")) as {
       id: string;
       version: string;
     };
@@ -178,7 +178,7 @@ describe("unconfigured plugin", () => {
 
   it("refuses every tool that needs a missing key, naming the key, without a socket call", async () => {
     const { tools, engine } = await bare();
-    const refusal = (key: string) => expect.stringMatching(new RegExp(`^error: swg-emu-precu config ${key} is not set .*plugins\\.entries\\.swg-emu-precu\\.config\\.${key}$`));
+    const refusal = (key: string) => expect.stringMatching(new RegExp(`^error: ${key} is not set .*set it in the server's configuration$`));
     expect(await toolText(tools, "precu_online")).toEqual(refusal("serverContainer"));
     expect(await toolText(tools, "precu_find", { pattern: "x" })).toEqual(refusal("serverContainer"));
     expect(await toolText(tools, "precu_lua", { name: "Mod:fn" })).toEqual(refusal("consoleCommand"));
@@ -195,19 +195,19 @@ describe("unconfigured plugin", () => {
 
   it("names the next missing key once the containers are set", async () => {
     const { tools, engine } = await bare({ serverContainer: "game", databaseContainer: "game-db" });
-    expect(await toolText(tools, "precu_online")).toMatch(/^error: swg-emu-precu config onlineFile is not set/);
-    expect(await toolText(tools, "precu_script", { action: "list" })).toMatch(/config agentScriptsDir is not set/);
-    expect(await toolText(tools, "precu_backup")).toMatch(/config backupsDir is not set/);
-    expect(await toolText(tools, "precu_save")).toMatch(/config consoleCommand is not set/);
+    expect(await toolText(tools, "precu_online")).toMatch(/^error: onlineFile is not set/);
+    expect(await toolText(tools, "precu_script", { action: "list" })).toMatch(/agentScriptsDir is not set/);
+    expect(await toolText(tools, "precu_backup")).toMatch(/backupsDir is not set/);
+    expect(await toolText(tools, "precu_save")).toMatch(/consoleCommand is not set/);
     const put = await bare({ serverContainer: "game", agentScriptsDir: "/core3/bin/scripts/custom_scripts/agent" });
-    expect(await toolText(put.tools, "precu_script", { action: "put", name: "X.lua" })).toMatch(/config scriptsDir is not set/);
+    expect(await toolText(put.tools, "precu_script", { action: "put", name: "X.lua" })).toMatch(/scriptsDir is not set/);
     expect(engine.execs).toEqual([]);
     expect(put.engine.execs).toEqual([]);
   });
 
   it("refuses to stop a running server without onlineFile", async () => {
     const { tools, engine } = await bare({ serverContainer: "game" });
-    expect(await toolText(tools, "precu_restart", { action: "stop" })).toBe(
+    expect(await toolText(tools, "precu_restart", { action: "stop", confirmed_by_owner: true })).toBe(
       "error: refused: cannot tell who is online (config onlineFile is not set); stop needs nobody online",
     );
     expect(engine.lifecycle).toEqual([]);

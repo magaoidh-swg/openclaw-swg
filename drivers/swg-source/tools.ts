@@ -1,4 +1,7 @@
+import { requireOwnerForStop } from "../../packages/core/guards.js";
 import { ERROR_PREFIX, textResult, type ToolDefinition } from "../../packages/core/tool.js";
+
+export { requireOwnerForStop };
 import type { DockerClient } from "../../packages/docker-engine/docker.js";
 import { CATALOG_KINDS, GRANT_ITEM_MAX, GRANT_KINDS, PLAYER_ACTIONS, QUEST_ACTIONS, SPAWN_MAX, TELL_MAX } from "./bridge.js";
 import { EVAL_CODE_MAX, EVAL_KEEP_DEFAULT, EVAL_MODES } from "./eval.js";
@@ -280,13 +283,6 @@ export function createTools(settings: NgeSettings, docker: DockerClient, clock?:
     ...gmTools(server, settings),
     withDocs(guideTool()),
   ];
-}
-
-/** Stopping the galaxy is the owner's call: nobody online and a fresh backup are conditions, not permission. */
-export function requireOwnerForStop(action: unknown, confirmed: unknown): void {
-  if ((action === "stop" || action === "restart") && confirmed !== true) {
-    throw new Refusal(`${action} stops the whole galaxy: it needs confirmed_by_owner=true, set only when the owner asked for it in this conversation`);
-  }
 }
 
 const CONFIRM = {

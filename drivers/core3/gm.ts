@@ -6,7 +6,7 @@
 // <evalDir>/<id>.lua in a sandbox and writes <evalDir>/<id>.json.
 
 import { posix } from "node:path";
-import type { ExecResult } from "../../../packages/docker-engine/docker.js";
+import type { ExecResult } from "../../packages/docker-engine/docker.js";
 
 export class GmRefusal extends Error {
   constructor(message: string) {

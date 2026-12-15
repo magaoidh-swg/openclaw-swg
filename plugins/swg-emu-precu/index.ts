@@ -8,7 +8,7 @@ import type { OpenClawPluginApi } from "openclaw/plugin-sdk/plugin-entry";
 import { defineChannelPluginEntry } from "openclaw/plugin-sdk/channel-core";
 import { swgChannelPlugin } from "./chat/channel.js";
 import { setSwgChatRuntime } from "./chat/runtime.js";
-import { registerDm } from "./dm/register.js";
+import { registerDm } from "./register.js";
 import manifest from "./openclaw.plugin.json" with { type: "json" };
 
 export default defineChannelPluginEntry({

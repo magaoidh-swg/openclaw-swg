@@ -14,7 +14,7 @@ import {
   type GmDeps,
   type JournalEntry,
 } from "./gm.js";
-import type { ExecResult } from "../../../packages/docker-engine/docker.js";
+import type { ExecResult } from "../../packages/docker-engine/docker.js";
 
 describe("resolveReadPath", () => {
   it("maps the four roots and refuses everything else", () => {

@@ -2,7 +2,7 @@
  * What every era's dungeon master can ask of its game server, whatever the engine.
  *
  * - swg-emu-precu: Core3 (SWGEmu), Lua and MariaDB. `createServer` in
- *   plugins/swg-emu-precu/dm/server.ts implements this and adds Core3-only calls
+ *   drivers/core3/server.ts implements this and adds Core3-only calls
  *   (Lua, console, the agent's scripts, eval, overrides).
  * - swg-source-nge, swg-source-cuh: SWG Source (swg-main), Java scripts and Oracle.
  *   One SwgMainDriver will serve both, with a profile per era.
