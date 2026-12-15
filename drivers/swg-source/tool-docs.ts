@@ -159,7 +159,7 @@ export const TOOL_DOCS: Record<string, ToolDoc> = {
   },
   nge_restart: {
     when: "Only when the owner asks, with nobody online and a fresh backup. It stops the whole galaxy; it is never the fix for one character.",
-    examples: [{ ask: "Restart the server now that everyone has logged off.", args: { action: "restart" } }],
+    examples: [{ ask: "Restart the server now that everyone has logged off.", args: { action: "restart", confirmed_by_owner: true } }],
   },
 };
 

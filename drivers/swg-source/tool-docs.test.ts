@@ -2,7 +2,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { createDockerClient } from "../../packages/docker-engine/docker.ts";
 import { TOOL_DOCS, renderToolDocs } from "./tool-docs.ts";
-import { createTools, resolveSettings } from "./tools.ts";
+import { createTools, requireOwnerForStop, resolveSettings } from "./tools.ts";
 
 const tools = createTools(resolveSettings({}), createDockerClient({ socketPath: "/nonexistent.sock", timeoutMs: 1000 }));
 const PAGE = "docs/tools/swg-source.md";
@@ -63,5 +63,19 @@ describe("tool documentation", () => {
       writeFileSync(PAGE, page);
     }
     expect(existsSync(PAGE) ? readFileSync(PAGE, "utf8").replace(/\r\n/g, "\n") : "").toBe(page);
+  });
+});
+
+describe("nge_restart", () => {
+  it("stop and restart need the owner's confirmation; start does not", async () => {
+    expect(() => requireOwnerForStop("restart", undefined)).toThrow(/confirmed_by_owner=true/);
+    expect(() => requireOwnerForStop("stop", false)).toThrow(/confirmed_by_owner=true/);
+    expect(() => requireOwnerForStop("stop", "true")).toThrow(/confirmed_by_owner=true/);
+    expect(() => requireOwnerForStop("restart", true)).not.toThrow();
+    expect(() => requireOwnerForStop("start", undefined)).not.toThrow();
+    // through the tool: refused before anything reaches Docker
+    const restart = tools.find((t) => t.name === "nge_restart");
+    const result = await restart?.execute("t", { action: "restart" });
+    expect(result?.content[0]?.text).toMatch(/^error: restart stops the whole galaxy/);
   });
 });

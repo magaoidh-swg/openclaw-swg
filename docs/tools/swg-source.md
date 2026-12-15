@@ -440,15 +440,17 @@ Examples:
 ```text
 Stop, start, or restart the cluster container. Stop is graceful: Docker sends SIGTERM and allows 300 s; the entrypoint saves the world and shuts down.
 start and restart wait up to 10 minutes for "Cluster swg is ready for players".
-Stopping or restarting a RUNNING cluster is refused unless nobody is online (nge_online) AND nge_backup completed less than 15 minutes ago in this gateway session. Restarts kick everyone; run nge_online first and say who is on.
+Stopping or restarting a RUNNING cluster is refused unless nobody is online (nge_online) AND nge_backup completed less than 15 minutes ago since this server started. Restarts kick everyone; run nge_online first and say who is on.
+stop and restart also need confirmed_by_owner=true: set it only when the owner asked for a stop or restart in this conversation. A backup existing and nobody being online are not permission. start needs no confirmation.
 Use when: Only when the owner asks, with nobody online and a fresh backup. It stops the whole galaxy; it is never the fix for one character.
 Examples:
-- "Restart the server now that everyone has logged off." → {"action":"restart"}
+- "Restart the server now that everyone has logged off." → {"action":"restart","confirmed_by_owner":true}
 ```
 
 | Parameter | Type | Required | |
 |---|---|---|---|
 | `action` | `stop` / `start` / `restart` | yes |  |
+| `confirmed_by_owner` | boolean |  | stop and restart: true only when the owner asked for exactly this in this conversation. |
 
 ## nge_guide
 
