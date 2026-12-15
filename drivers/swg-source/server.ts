@@ -115,7 +115,7 @@ export const REQUIRED_KEYS = {
 export type RequiredKey = keyof typeof REQUIRED_KEYS;
 
 export function missingConfig(key: RequiredKey): Refusal {
-  return new Refusal(`swg-source-nge config ${key} is not set (${REQUIRED_KEYS[key]}); set plugins.entries.swg-source-nge.config.${key}`);
+  return new Refusal(`${key} is not set (${REQUIRED_KEYS[key]}); set it in the server's configuration`);
 }
 
 export const FIND_DEFAULT_MAX = 50;
@@ -511,6 +511,8 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
       if (r.code === 1) return `(no match for ${JSON.stringify(pattern)} under ${sub})`;
       const lines = formatGrepLines(r.stdout, settings.swgMainDir);
       if (r.code !== 0 && !lines.length) throw new Refusal(`grep exited ${r.code}: ${clip(r.stderr || r.stdout)}`, 5);
+      // grep found something this could not read: say so, never answer with nothing
+      if (!lines.length) throw new Refusal(`grep matched under ${sub} but its output could not be read: ${clip(r.stdout)}`, 5);
       const out = lines.slice(0, max);
       if (lines.length > max) out.push(`(${lines.length - max} more line(s) not shown; narrow the pattern or path, or raise max)`);
       if (r.code !== 0) out.push(`(grep exited ${r.code}: ${clip(r.stderr, 300)})`);
@@ -644,7 +646,7 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
         const fresh = b && b.ok && clock.now() - b.at < BACKUP_MAX_AGE_MS;
         if (!fresh) {
           const why = !b
-            ? "no backup taken by nge_backup since the gateway started"
+            ? "no backup taken by nge_backup since this server started"
             : !b.ok
               ? `the last backup (${b.dir}) failed`
               : `the last backup (${b.dir}) is ${Math.round((clock.now() - b.at) / 60_000)} min old`;
