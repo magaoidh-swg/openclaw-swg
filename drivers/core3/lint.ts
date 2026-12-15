@@ -12,7 +12,7 @@
 export const ALLOW_DESTRUCTIVE = "-- precu: allow-destructive";
 /** Global names that are deletes in themselves (destroyBuilding, deleteX...). */
 const EXPLICIT_DELETE = /^(destroy|delete)[A-Z]/;
-/** `swg-dm:` is the marker in scripts written before the per-era split; still accepted. */
+/** Both markers are accepted: `precu:` and `swg-dm:`. */
 const ALLOW_LINE = /^[ \t]*--[ \t]*(?:precu|swg-dm):[ \t]*allow-destructive[ \t]*\r?$/m;
 
 /** Method names refused even without a reference. */

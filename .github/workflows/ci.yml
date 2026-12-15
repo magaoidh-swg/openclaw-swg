@@ -3,7 +3,7 @@ name: CI
 on:
   push:
     branches: [main]
-    tags: ["v*", "swg-emu-precu-v*", "swg-source-nge-v*", "swg-source-cuh-v*"]
+    tags: ["v*", "swg-emu-precu-v*", "swg-source-nge-v*"]
   pull_request:
 
 permissions:

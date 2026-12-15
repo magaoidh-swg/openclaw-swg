@@ -1,0 +1,80 @@
+# Changelog
+
+Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions are tags
+`<plugin id>-v<version>`.
+
+## Server 0.6.0
+
+- **Core3 driver.** The Pre-CU tools are served over MCP (`SWG_MCP_DRIVER=core3`, 18 tools), with
+  use cases and examples, Core3 instructions, a `precu_guide` tool serving the nine Core3 skills,
+  and the Core3 system prompt. Not yet run against a Core3 server.
+- **Seven more SWG Source tools**: `nge_faction`, `nge_badge`, `nge_collection`, `nge_objvar`,
+  `nge_inventory`, `nge_lots`, `nge_broadcast`; `nge_player` gained kill, freeze, unfreeze,
+  invulnerable and vulnerable. They need the bridge verbs of the same name on the game server.
+- `precu_restart`: stop and restart need `confirmed_by_owner`.
+- Shared guides, tool documentation checks and the stop guard moved into `packages/core`.
+- The empty `swg-source-cuh` plugin was removed: a CU hybrid uses the `swg-source` driver.
+- Documentation restructured: current state everywhere, the past only in `docs/history/`.
+
+Plugin `swg-source-nge` 0.5.0: the channel's `access` setting (`all`, `admins`, `godmode`).
+
+## Server 0.5.4
+
+The quests guide explains the three ways a follow-on quest starts (a task, an NPC conversation, a
+prerequisite) and how to find a conversation link in the scripts.
+
+## Server 0.5.3
+
+`nge_find` on a single file returned nothing (grep printed no file name). Fixed.
+
+## Server 0.5.2
+
+`nge_restart`: stop and restart need `confirmed_by_owner`. During validation an agent asked to call
+the tool "to see it refuse" restarted a live galaxy: a backup had just completed and nobody was
+online, which were the tool's only two conditions. The owner rule had been in the documentation and
+not in the code.
+
+## Server 0.5.1
+
+- `nge_find` dropped every match from a file with CRLF line endings, which is most of the game's
+  scripts and tables, and answered with empty text. Fixed; an unreadable result is now an error.
+- Two examples named an item and a creature that do not exist.
+
+## Server 0.5.0
+
+- Every tool has a use case and examples in its description, checked against its schema.
+- Skills in `skills/`, served by `nge_guide` and as MCP resources; system prompt examples in
+  `prompts/`, served as an MCP prompt.
+- The journal is kept on disk.
+- CI publishes the image to GHCR.
+
+Plugin `swg-source-nge` 0.4.0: the tells channel only; the tools moved to the MCP server.
+
+## Server 0.4.0
+
+The first MCP server: a host-neutral core, the SWG Source tool layer moved out of the OpenClaw
+plugin into `drivers/swg-source`, `nge_inspect` and `nge_quest`, and the bridge renamed
+`gm.gm_bridge`. Code that calls a datatable function next to a file that is not a datatable is
+refused: that call, made by an agent exploring quest data with `nge_eval`, had stopped a planet's
+game server. The decision is [ADR 0001](adr/0001-mcp-server-and-gm-bridge.md). The repository was
+renamed from `openclaw-swg` to `swg-mcp`.
+
+## Live checks
+
+On a SWG Source NGE server, through an OpenClaw agent and in-game tells:
+
+- every tool called with its documented examples (server 0.5.0 to 0.5.3);
+- `nge_inspect`, `nge_quest` (list, complete, grant), `nge_grant`, `nge_spawn`, `nge_undo` and
+  `nge_player` on an online character, with no game server stopping (server 0.5.3);
+- completing a quest did not start its follow-on, because the follow-on hangs on the quest's last
+  task; the bridge now completes the tasks first, and that was confirmed in game.
+
+The tools added in server 0.6.0 have not been run in game.
+
+## Before the MCP server
+
+OpenClaw plugins only. `swg-source-nge` 0.1.0 (read-only tools), 0.2.0 (the bridge: grant, player,
+spawn, undo, journal, tell, events, backup, restart, and the tells channel), 0.3.0 (`nge_eval`,
+`revoke_skills`), 0.3.1 (working notices while a tell is handled). `swg-emu-precu` 0.7.0 merged the
+earlier `swg-dm` and `swg-chat` plugins; its version notes are in
+[upgrade-notes-swg-emu-precu.md](upgrade-notes-swg-emu-precu.md).

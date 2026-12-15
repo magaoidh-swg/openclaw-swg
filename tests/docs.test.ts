@@ -1,0 +1,56 @@
+// The documentation outside docs/history/ describes the repository as it is now.
+// Two rules are checked here: every relative link resolves, and no page outside
+// docs/history/ tells the story of how the repository got here.
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { dirname, join, normalize } from "node:path";
+import { describe, expect, it } from "vitest";
+
+const SKIP = new Set(["node_modules", ".git", "dist"]);
+
+function markdownFiles(dir: string, out: string[] = []): string[] {
+  for (const name of readdirSync(dir)) {
+    if (SKIP.has(name)) continue;
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) markdownFiles(path, out);
+    else if (name.endsWith(".md")) out.push(path.replace(/\\/g, "/"));
+  }
+  return out;
+}
+
+const files = markdownFiles(".");
+const isHistory = (f: string) => f.startsWith("docs/history/");
+
+describe("documentation", () => {
+  it("every relative link points at a file that exists", () => {
+    const broken: string[] = [];
+    for (const file of files) {
+      const text = readFileSync(file, "utf8");
+      for (const m of text.matchAll(/\]\(([^)\s]+)\)/g)) {
+        const target = (m[1] ?? "").split("#")[0] ?? "";
+        if (!target || /^[a-z]+:/i.test(target)) continue;
+        if (!existsSync(normalize(join(dirname(file), target)))) broken.push(`${file} -> ${m[1]}`);
+      }
+    }
+    expect(broken).toEqual([]);
+  });
+
+  it("the past is kept only in docs/history/", () => {
+    // Phrases that narrate a change of course. Version notes and decisions belong in docs/history/.
+    const narration = /\b(formerly|used to be|was renamed|renamed from|upgrading from|is becoming|has become|pivot(ed)?|no longer (a|an|the)\b|superseded by|openclaw-swg\b(?!-))/i;
+    const found: string[] = [];
+    for (const file of files.filter((f) => !isHistory(f))) {
+      readFileSync(file, "utf8")
+        .split("\n")
+        .forEach((line, i) => {
+          if (narration.test(line)) found.push(`${file}:${i + 1}: ${line.trim().slice(0, 100)}`);
+        });
+    }
+    expect(found).toEqual([]);
+  });
+
+  it("docs/history/ has an index that names every file in it", () => {
+    const index = readFileSync("docs/history/README.md", "utf8");
+    const listed = markdownFiles("docs/history").filter((f) => f !== "docs/history/README.md");
+    for (const f of listed) expect(index, f).toContain(f.replace("docs/history/", ""));
+  });
+});
