@@ -249,7 +249,9 @@ const FIND_LINE_MAX = 300;
 export function formatGrepLines(stdout: string, root: string): string[] {
   const prefix = root.endsWith("/") ? root : `${root}/`;
   const out: string[] = [];
-  for (const raw of stdout.split("\n")) {
+  // Most of the game's sources have CRLF line endings: drop the \r, or `.` stops before it and the line is lost.
+  for (const line of stdout.split("\n")) {
+    const raw = line.replace(/\r$/, "");
     if (!raw) continue;
     const m = /^(.*?):(\d+):(.*)$/.exec(raw);
     if (!m) continue;

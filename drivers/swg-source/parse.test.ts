@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  formatGrepLines as grepLines,
   CHAT_NOISE,
   cleanSqlOutput,
   consoleLine,
@@ -155,5 +156,12 @@ describe("rootedPath", () => {
 describe("formatGrepLines", () => {
   it("makes paths relative to the checkout", () => {
     expect(formatGrepLines("/swg-main/exe/linux/a.cfg:12:  xpMultiplier=10\n", "/swg-main")).toEqual(["exe/linux/a.cfg:12: xpMultiplier=10"]);
+  });
+});
+
+describe("CRLF sources", () => {
+  it("grep lines from files with Windows line endings are kept", () => {
+    const out = grepLines("/swg-main/dsrc/a.java:12:    requestCompleteQuest(questNum, player);\r\n/swg-main/dsrc/b.tab:3:legacy_head_start\tx\r\n", "/swg-main");
+    expect(out).toEqual(["dsrc/a.java:12: requestCompleteQuest(questNum, player);", "dsrc/b.tab:3: legacy_head_start\tx"]);
   });
 });

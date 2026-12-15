@@ -195,7 +195,7 @@ Journalled. Objects (static_item, template, frog) can be removed with nge_undo; 
 Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it. Waits up to 15 s.
 Use when: To give an online character an item, credits, a skill, experience, a buff, or the character-builder terminal. Look the name up with nge_catalog first.
 Examples:
-- "Give kira a DLT-20 rifle." → {"player":"kira","kind":"static_item","name":"weapon_rifle_dlt20_x"}
+- "Give kira a DLT-20 rifle." → {"player":"kira","kind":"static_item","name":"weapon_rifle_02_01"}
 - "Give kira 50,000 credits." → {"player":"kira","kind":"credits","count":50000}
 - "Give kira the blue frog." → {"player":"kira","kind":"frog"}
 ```
@@ -289,7 +289,7 @@ Spawn 1-20 creatures (creatures.tab names: nge_catalog kind=creature) around a c
 Characters in config protectedCharacters are refused unless confirmed_by_owner=true. Journalled; nge_undo despawns them. Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
 Use when: To put creatures or NPCs next to an online character, for an event or a test. They are journalled, so nge_undo removes them.
 Examples:
-- "Spawn three womp rats near kira, level 5." → {"player":"kira","mobile":"womp_rat","count":3,"radius":10,"level":5}
+- "Spawn three womp rats near kira, level 5." → {"player":"kira","mobile":"lesser_desert_womprat","count":3,"radius":10,"level":5}
 ```
 
 | Parameter | Type | Required | |
@@ -307,7 +307,7 @@ Examples:
 
 ```text
 Reverse a journalled change: the newest one not yet undone, or the one with id. A grant or spawn: destroy the objects it made. An nge_eval: run its undo body (compiled and run like the eval, same player and args). Say what it reverses before you run it, and read the state after.
-Credits, skills, xp, buffs, player actions, tells and QA tool commands are not undoable. The journal is in memory: it starts empty when the gateway restarts.
+Credits, skills, xp, buffs, player actions, tells and QA tool commands are not undoable. The journal is kept on disk when the server has a state directory; otherwise it starts empty when the server restarts.
 Use when: When asked to take back what you just did, or to clean up after an event: removes granted items and spawned creatures, or runs an eval's undo.
 Examples:
 - "Undo that." → {}
@@ -323,7 +323,7 @@ Examples:
 **Game-master journal**
 
 ```text
-Read-only. The game-master changes made in this gateway session, oldest first: request id, tool, ok/FAILED/pending, what, object ids, and whether it can be undone.
+Read-only. The game-master changes made through this server, oldest first: request id, tool, ok/FAILED/pending, what, object ids, and whether it can be undone.
 Use when: To see what has been changed through this server, by whom it was asked and whether it can be undone. Use it before nge_undo with an id, and when reporting what you did.
 Examples:
 - "What have you changed today?" → {"limit":30}

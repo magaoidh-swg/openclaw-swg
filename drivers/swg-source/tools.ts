@@ -461,7 +461,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
         label: "Undo a grant, spawn or eval",
         description: [
           "Reverse a journalled change: the newest one not yet undone, or the one with id. A grant or spawn: destroy the objects it made. An nge_eval: run its undo body (compiled and run like the eval, same player and args). Say what it reverses before you run it, and read the state after.",
-          "Credits, skills, xp, buffs, player actions, tells and QA tool commands are not undoable. The journal is in memory: it starts empty when the gateway restarts.",
+          "Credits, skills, xp, buffs, player actions, tells and QA tool commands are not undoable. The journal is kept on disk when the server has a state directory; otherwise it starts empty when the server restarts.",
         ].join("\n"),
         parameters: {
           type: "object",
@@ -476,7 +476,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
       {
         name: "nge_journal",
         label: "Game-master journal",
-        description: "Read-only. The game-master changes made in this gateway session, oldest first: request id, tool, ok/FAILED/pending, what, object ids, and whether it can be undone.",
+        description: "Read-only. The game-master changes made through this server, oldest first: request id, tool, ok/FAILED/pending, what, object ids, and whether it can be undone.",
         parameters: {
           type: "object",
           additionalProperties: false,

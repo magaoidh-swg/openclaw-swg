@@ -341,7 +341,8 @@ export type CatalogKind = keyof typeof CATALOG_KINDS;
  */
 export function formatCatalogRows(stdout: string, columns = 4): Array<{ name: string; text: string }> {
   const rows: Array<{ name: string; text: string }> = [];
-  for (const raw of stdout.split("\n")) {
+  for (const line of stdout.split("\n")) {
+    const raw = line.replace(/\r$/, ""); // CRLF tables
     const m = /^(\d+):(.*)$/.exec(raw);
     if (!m || Number(m[1]) <= 2) continue;
     const cells = (m[2] ?? "").split("\t").map((c) => c.trim());

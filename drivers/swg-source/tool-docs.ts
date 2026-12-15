@@ -71,7 +71,7 @@ export const TOOL_DOCS: Record<string, ToolDoc> = {
   nge_grant: {
     when: "To give an online character an item, credits, a skill, experience, a buff, or the character-builder terminal. Look the name up with nge_catalog first.",
     examples: [
-      { ask: "Give kira a DLT-20 rifle.", args: { player: "kira", kind: "static_item", name: "weapon_rifle_dlt20_x" } },
+      { ask: "Give kira a DLT-20 rifle.", args: { player: "kira", kind: "static_item", name: "weapon_rifle_02_01" } },
       { ask: "Give kira 50,000 credits.", args: { player: "kira", kind: "credits", count: 50000 } },
       { ask: "Give kira the blue frog.", args: { player: "kira", kind: "frog" } },
     ],
@@ -99,7 +99,7 @@ export const TOOL_DOCS: Record<string, ToolDoc> = {
   },
   nge_spawn: {
     when: "To put creatures or NPCs next to an online character, for an event or a test. They are journalled, so nge_undo removes them.",
-    examples: [{ ask: "Spawn three womp rats near kira, level 5.", args: { player: "kira", mobile: "womp_rat", count: 3, radius: 10, level: 5 } }],
+    examples: [{ ask: "Spawn three womp rats near kira, level 5.", args: { player: "kira", mobile: "lesser_desert_womprat", count: 3, radius: 10, level: 5 } }],
   },
   nge_undo: {
     when: "When asked to take back what you just did, or to clean up after an event: removes granted items and spawned creatures, or runs an eval's undo.",
