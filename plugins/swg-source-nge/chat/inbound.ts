@@ -7,10 +7,10 @@ import type { OpenClawConfig } from "openclaw/plugin-sdk/config-contracts";
 import { isHostNoticePayload } from "openclaw/plugin-sdk/reply-payload";
 import { resolveAgentRoute } from "openclaw/plugin-sdk/routing";
 import type { PluginLogger, PluginRuntimeChannel } from "openclaw/plugin-sdk/runtime-store";
-import type { InboxTell } from "../dm/bridge.js";
+import type { InboxTell } from "../../../drivers/swg-source/bridge.js";
 import { NGE_CHANNEL_ID, normalizeCharacterName, tellEventId, type ResolvedNgeAccount } from "./config.js";
 import { sendTells, type NgeTransport } from "./transport.js";
-import { startWorkingNotices } from "../dm/activity.js";
+import { startWorkingNotices } from "../../../drivers/swg-source/activity.js";
 
 export async function dispatchNgeTell(params: {
   cfg: OpenClawConfig;

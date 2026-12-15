@@ -7,9 +7,9 @@
 // agentChatName, ...) next to its own section.
 
 import { createHash } from "node:crypto";
-import type { InboxTell } from "../dm/bridge.js";
-import type { NgeSettings } from "../dm/server.js";
-import { resolveSettings } from "../dm/tools.js";
+import type { InboxTell } from "../../../drivers/swg-source/bridge.js";
+import type { NgeSettings } from "../../../drivers/swg-source/server.js";
+import { resolveSettings } from "../../../drivers/swg-source/tools.js";
 
 export const NGE_CHANNEL_ID = "swg-source-nge" as const;
 export const DEFAULT_ACCOUNT_ID = "default";

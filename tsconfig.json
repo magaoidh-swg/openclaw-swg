@@ -12,5 +12,5 @@
     "allowImportingTsExtensions": true,
     "resolveJsonModule": true
   },
-  "include": ["types/**/*.d.ts", "packages/**/*.ts", "plugins/**/*.ts", "tests/**/*.ts"]
+  "include": ["types/**/*.d.ts", "packages/**/*.ts", "plugins/**/*.ts", "drivers/**/*.ts", "tests/**/*.ts"]
 }

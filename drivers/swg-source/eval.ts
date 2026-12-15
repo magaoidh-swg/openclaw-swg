@@ -1,9 +1,9 @@
 /**
  * nge_eval: the escape hatch. The agent writes the body of a Java method; the
- * plugin wraps it in a fresh class script.magaoidh.eval.e_<id>, compiles it in
+ * plugin wraps it in a fresh class script.gm.eval.e_<id>, compiles it in
  * the cluster container with javac against the compiled scripts, and the
- * bridge's `eval` method runs it (swgsource-dsrc script/magaoidh/agent.java,
- * library/magaoidh_agent.runEval). Pure helpers here: the template, the guards
+ * bridge's `eval` method runs it (swgsource-dsrc script/gm/gm_bridge.java,
+ * library/gm_bridge_lib.runEval). Pure helpers here: the template, the guards
  * and the static checks, line mapping of compiler and runtime errors. gm.ts
  * runs it; server.ts carries the docker calls.
  */
@@ -18,7 +18,7 @@ export const EVAL_CODE_MAX = 20_000;
 export const EVAL_KEEP_DEFAULT = 50;
 /** Most characters of compiler output returned to the agent. */
 export const COMPILE_OUTPUT_MAX = 4000;
-/** The bridge's class name rule (magaoidh_agent.EVAL_CLASS_PATTERN). */
+/** The bridge's class name rule (gm_bridge.java). */
 export const EVAL_CLASS = /^e_[A-Za-z0-9_]{1,40}$/;
 /** Query keys the bridge itself uses; `args` may not set them. */
 export const RESERVED_ARGS = ["id", "class", "player", "verb"] as const;
@@ -28,7 +28,7 @@ export const ARG_VALUE_MAX = 500;
 /** Where the compiled scripts and their sources live, relative to swgMainDir. */
 export const SCRIPT_DATA_DIR = "data/sku.0/sys.server/compiled/game";
 export const SCRIPT_SRC_DIR = "dsrc/sku.0/sys.server/compiled/game";
-export const EVAL_PACKAGE_DIR = "script/magaoidh/eval";
+export const EVAL_PACKAGE_DIR = "script/gm/eval";
 
 export function parseEvalMode(mode: unknown): EvalMode {
   if (mode === undefined || mode === null || mode === "") return "change";
@@ -44,7 +44,7 @@ export function evalClassName(id: string): string {
 
 const HEADER = (cls: string, note: string) =>
   [
-    "package script.magaoidh.eval;",
+    "package script.gm.eval;",
     "",
     "import script.*;",
     "import script.library.*;",
@@ -121,8 +121,28 @@ const DANGEROUS =
 /** Deleting objects: needs mode=destructive (checked on `code`; an undo may destroy what its change made). */
 const DESTRUCTIVE = /\b(destroy\w*|delete\w*|permanentlyDestroy\w*)\s*\(/;
 
+/** A string literal naming a file that is not a datatable. */
+const NOT_A_DATATABLE = /"((?!datatables\/)[^"\n]*\.iff)"/;
+
+/**
+ * The engine's datatable loader stops the whole game server process (a C++
+ * FATAL no Java try can catch) when the file is not a datatable. So code that
+ * calls dataTable*() may not name any other .iff file. Read such files from
+ * disk instead.
+ */
+export function checkDataTablePaths(code: string, what: "code" | "undo" = "code"): void {
+  if (!/\bdataTable\w*\s*\(/.test(stripJava(code))) return;
+  const bad = NOT_A_DATATABLE.exec(code);
+  if (bad) {
+    throw new Refusal(
+      `${what} calls dataTable*() and names "${bad[1]}", which is not under datatables/: opening a file that is not a datatable stops the game server. Read it from disk with nge_read / nge_find instead (the .tab source under dsrc/)`,
+    );
+  }
+}
+
 /** Refuses code the mode does not allow; says which token and which mode would. */
 export function checkEvalCode(code: string, mode: EvalMode, what: "code" | "undo" = "code"): void {
+  checkDataTablePaths(code, what);
   const bare = stripJava(code);
   const danger = DANGEROUS.exec(bare);
   if (danger && mode !== "dangerous" && mode !== "destructive") {
@@ -184,7 +204,7 @@ export function compileErrors(out: string, cls: string): string {
   return text.length > COMPILE_OUTPUT_MAX ? `${text.slice(0, COMPILE_OUTPUT_MAX)}\n… (cut)` : text;
 }
 
-/** The sync reply's one line back to text: \n, \r and \\ (magaoidh_agent.oneLine). */
+/** The sync reply's one line back to text: \n, \r and \\ (gm_bridge.oneLine). */
 export function unescapeReply(text: string): string {
   return text.replace(/\\(\\|n|r)/g, (_m, c: string) => (c === "n" ? "\n" : c === "r" ? "\r" : "\\"));
 }

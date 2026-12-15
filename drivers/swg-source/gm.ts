@@ -1,7 +1,7 @@
 // Game-master verbs over the agent bridge (openclaw-swg #29, #34): grant, act on
 // a player, spawn, undo, journal, tells, the QA tool passthrough.
 //
-// The server side is script.magaoidh.agent in the magaoidh dsrc fork
+// The server side is script.gm.gm_bridge in the dsrc scripts
 // (swg-ops docs/nge-agent-bridge-protocol.md). These functions only shape
 // requests, apply the plugin's guards and keep the journal; the driver
 // (server.ts) carries the calls.
@@ -16,6 +16,11 @@ import {
   ITEM_GRANTS,
   ITEM_NAME,
   PLAYER_ACTIONS,
+  QUEST_ACTIONS,
+  QUEST_MATCH,
+  QUEST_NAME,
+  QUEST_READS,
+  type QuestAction,
   playerArg,
   SCENE,
   SKILL_PREFIX,
@@ -169,6 +174,16 @@ export function createGm(d: GmDeps) {
     return lines.join("\n");
   }
 
+  /** Send a verb that only reads, wait for its result and return the text. Not journalled. */
+  async function readVerb(method: BridgeMethod, params: Record<string, string | number | undefined>, signal?: AbortSignal): Promise<string> {
+    const reply = await d.bridge(method, params, signal);
+    accepted(method, reply);
+    const ev = await d.waitResult(reply.id, s.resultWaitMs, signal);
+    if (!ev) return `${method} ${reply.id} accepted, but no result within ${Math.round(s.resultWaitMs / 1000)} s; look for it with nge_events types=result`;
+    if (ev.ok === false) throw new Refusal(ev.detail || `${method} failed`, 4);
+    return ev.detail ?? "";
+  }
+
   interface EvalRun {
     id: string;
     cls: string;
@@ -319,6 +334,35 @@ export function createGm(d: GmDeps) {
       }
       guardProtected(player, p.confirmed_by_owner, `${action} on ${player}`);
       return asyncVerb("act", params, { tool: "player", player, detail, undoable: false }, signal);
+    },
+
+    async inspect(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
+      return readVerb("inspect", { player: playerArg(p.player) }, signal);
+    },
+
+    async quest(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
+      const player = playerArg(p.player);
+      if (typeof p.action !== "string" || !(QUEST_ACTIONS as readonly string[]).includes(p.action)) {
+        throw new Refusal(`action must be one of ${QUEST_ACTIONS.join(", ")}`);
+      }
+      const action = p.action as QuestAction;
+      if (action === "list") {
+        const state = p.state === undefined || p.state === null || p.state === "" ? "active" : p.state;
+        if (state !== "active" && state !== "completed") throw new Refusal("state must be active or completed");
+        let match: string | undefined;
+        if (p.match !== undefined && p.match !== null && p.match !== "") {
+          if (typeof p.match !== "string" || !QUEST_MATCH.test(p.match.trim().toLowerCase())) throw new Refusal("match: part of a quest name (a-z, 0-9, _ and /)");
+          match = p.match.trim().toLowerCase();
+        }
+        return readVerb("quest", { player, action, state, match }, signal);
+      }
+      if (typeof p.name !== "string" || !QUEST_NAME.test(p.name.trim().toLowerCase())) {
+        throw new Refusal(`action=${action} needs name: a ground quest name such as legacy_head_start (a-z, 0-9, _ and /); find names with nge_find under datatables/questlist/quest`);
+      }
+      const name = p.name.trim().toLowerCase().replace(/^quest\//, "");
+      if ((QUEST_READS as readonly string[]).includes(action)) return readVerb("quest", { player, action, name }, signal);
+      guardProtected(player, p.confirmed_by_owner, `quest ${action} on ${player}`);
+      return asyncVerb("quest", { player, action, name }, { tool: "quest", player, detail: `quest ${action} ${name} for ${player}`, undoable: false }, signal);
     },
 
     async spawn(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {

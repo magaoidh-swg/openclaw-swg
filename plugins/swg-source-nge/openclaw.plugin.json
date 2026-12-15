@@ -136,7 +136,7 @@
       },
       "eventsFile": {
         "type": "string",
-        "description": "The bridge's event log (JSON lines: result, login, logout), relative to swgMainDir unless absolute (default exe/linux/logs/agent-events.jsonl)."
+        "description": "The bridge's event log (JSON lines: result, login, logout), relative to swgMainDir unless absolute (default exe/linux/logs/gm-bridge-events.jsonl)."
       },
       "inboxFile": {
         "type": "string",
@@ -191,7 +191,7 @@
       "evalKeep": {
         "type": "number",
         "minimum": 1,
-        "description": "nge_eval sources (dsrc/…/script/magaoidh/eval/e_*.java) and their compiled classes kept in the cluster container; older ones are deleted after each eval (default 50)."
+        "description": "nge_eval sources (dsrc/…/script/gm/eval/e_*.java) and their compiled classes kept in the cluster container; older ones are deleted after each eval (default 50)."
       }
     }
   },
@@ -206,6 +206,8 @@
       "nge_read",
       "nge_catalog",
       "nge_grant",
+      "nge_inspect",
+      "nge_quest",
       "nge_player",
       "nge_spawn",
       "nge_undo",

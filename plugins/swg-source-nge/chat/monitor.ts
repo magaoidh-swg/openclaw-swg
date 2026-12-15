@@ -6,7 +6,7 @@ import type { ChannelGatewayContext } from "openclaw/plugin-sdk/channel-contract
 import { createChannelIngressError, createChannelIngressMonitor } from "openclaw/plugin-sdk/channel-outbound";
 import { createRuntimeConfigReader } from "openclaw/plugin-sdk/runtime-config-snapshot";
 import type { PluginRuntimeChannel } from "openclaw/plugin-sdk/runtime-store";
-import { parseInboxLine, type InboxTell } from "../dm/bridge.js";
+import { parseInboxLine, type InboxTell } from "../../../drivers/swg-source/bridge.js";
 import {
   isCharacterAllowed,
   NGE_CHANNEL_ID,

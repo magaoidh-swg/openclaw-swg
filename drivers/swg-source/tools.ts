@@ -1,6 +1,6 @@
-import type { OpenClawToolDefinition } from "openclaw/plugin-sdk/plugin-entry";
-import type { DockerClient } from "../../../packages/docker-engine/docker.js";
-import { CATALOG_KINDS, GRANT_ITEM_MAX, GRANT_KINDS, PLAYER_ACTIONS, SPAWN_MAX, TELL_MAX } from "./bridge.js";
+import { ERROR_PREFIX, textResult, type ToolDefinition } from "../../packages/core/tool.js";
+import type { DockerClient } from "../../packages/docker-engine/docker.js";
+import { CATALOG_KINDS, GRANT_ITEM_MAX, GRANT_KINDS, PLAYER_ACTIONS, QUEST_ACTIONS, SPAWN_MAX, TELL_MAX } from "./bridge.js";
 import { EVAL_CODE_MAX, EVAL_KEEP_DEFAULT, EVAL_MODES } from "./eval.js";
 import { CONSOLE_ALLOWED } from "./parse.js";
 import {
@@ -91,7 +91,7 @@ export function resolveSettings(raw: unknown): NgeSettings {
     chatDb: str(cfg.chatDb, "chat/var/stationapi/stationchat.db"),
     readRoots: roots.length ? roots : [...DEFAULT_READ_ROOTS],
     findDefaultPath: str(cfg.findDefaultPath, "dsrc/sku.0/sys.server/compiled/game").replace(/^\/+|\/+$/g, ""),
-    eventsFile: str(cfg.eventsFile, "exe/linux/logs/agent-events.jsonl"),
+    eventsFile: str(cfg.eventsFile, "exe/linux/logs/gm-bridge-events.jsonl"),
     inboxFile: str(cfg.inboxFile, "exe/linux/logs/agent-inbox.jsonl"),
     agentChatName: str(cfg.agentChatName, "Holocron"),
     protectedCharacters: names(cfg.protectedCharacters),
@@ -114,29 +114,24 @@ export function resolveSettings(raw: unknown): NgeSettings {
   return settings;
 }
 
-function textResult(text: string) {
-  return { content: [{ type: "text" as const, text }] };
-}
-
 const NO_PARAMS = { type: "object", additionalProperties: false, properties: {} };
 
 type Run = (server: NgeServer, params: Record<string, unknown>, signal?: AbortSignal) => Promise<string>;
 
-function tool(server: NgeServer, def: Omit<OpenClawToolDefinition, "execute" | "catalogMode">, runIt: Run): OpenClawToolDefinition {
+function tool(server: NgeServer, def: Omit<ToolDefinition, "execute">, runIt: Run): ToolDefinition {
   return {
     ...def,
-    catalogMode: "direct-only",
     async execute(_id, params, signal) {
       try {
         return textResult(await runIt(server, params, signal));
       } catch (e) {
-        return textResult(`error: ${e instanceof Error ? e.message : String(e)}`);
+        return textResult(`${ERROR_PREFIX}${e instanceof Error ? e.message : String(e)}`);
       }
     },
   };
 }
 
-export function createTools(settings: NgeSettings, docker: DockerClient, clock?: Clock): OpenClawToolDefinition[] {
+export function createTools(settings: NgeSettings, docker: DockerClient, clock?: Clock): ToolDefinition[] {
   const server = createServer(settings, docker, clock);
   const roots = settings.readRoots.map((r) => `${r}/`).join(", ");
   return [
@@ -284,9 +279,9 @@ const CONFIRM = {
 const PLAYER = { type: "string", description: "The character's first name (as in game; case does not matter)." } as const;
 
 const BRIDGE_NOTE =
-  "Goes through the agent bridge (script.magaoidh.agent, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.";
+  "Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.";
 
-function gmTools(server: NgeServer, settings: NgeSettings): OpenClawToolDefinition[] {
+function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
   const protectedNote = settings.protectedCharacters.length
     ? `Protected characters (${settings.protectedCharacters.join(", ")}) are refused unless confirmed_by_owner=true.`
     : "Characters in config protectedCharacters are refused unless confirmed_by_owner=true.";
@@ -351,10 +346,55 @@ function gmTools(server: NgeServer, settings: NgeSettings): OpenClawToolDefiniti
     tool(
       server,
       {
+        name: "nge_inspect",
+        label: "Inspect a player",
+        description: [
+          "Read an online character's live state: level, profession template, faction, scene and position, cash and bank credits, and how many skills, active quests and completed quests they have.",
+          "Call this first when asked to help a character: it says whether they are online and where. Read-only, not journalled; any character, protected or not.",
+        ].join("\n"),
+        parameters: { type: "object", additionalProperties: false, required: ["player"], properties: { player: PLAYER } },
+      },
+      (s, p, signal) => s.gm.inspect(p, signal),
+    ),
+    tool(
+      server,
+      {
+        name: "nge_quest",
+        label: "Ground quests",
+        description: [
+          "Read and change an online character's ground quests (the quest journal).",
+          "- list: quest names, state=active (default) or completed, optionally only those containing `match` (e.g. legacy).",
+          "- status: whether `name` is active and whether it is complete.",
+          "- grant: start `name` without the acceptance window. The game may refuse (already complete, prerequisites): the refusal carries its result code.",
+          "- complete: finish `name`, which must be active. The quest's own rewards are given and its scripts may start the next quest, as in play.",
+          "- clear: remove `name` from the journal, active or completed, so it can be taken again.",
+          "Names are the files under dsrc/sku.0/sys.shared/compiled/game/datatables/questlist/quest/ without .tab (find them with nge_find). To move a character along a chain: list their active quests, complete one, then list again to see what the game started next; repeat. Do not guess the next quest's name and do not skip ahead by granting later quests unless asked. Where a chain branches (faction, light or dark), read the quest's .tab with nge_read and ask if the choice is not already given.",
+          `grant, complete and clear: ${protectedNote} Journalled, not undoable (a completed quest's rewards stay). ${BRIDGE_NOTE}`,
+          "Space quests are a different system and are not covered.",
+        ].join("\n"),
+        parameters: {
+          type: "object",
+          additionalProperties: false,
+          required: ["player", "action"],
+          properties: {
+            player: PLAYER,
+            action: { type: "string", enum: [...QUEST_ACTIONS] },
+            name: { type: "string", description: "status, grant, complete, clear: the quest name, e.g. legacy_head_start." },
+            state: { type: "string", enum: ["active", "completed"], description: "list: which quests (default active)." },
+            match: { type: "string", description: "list: only quest names containing this, e.g. legacy." },
+            confirmed_by_owner: CONFIRM,
+          },
+        },
+      },
+      (s, p, signal) => s.gm.quest(p, signal),
+    ),
+    tool(
+      server,
+      {
         name: "nge_player",
         label: "Act on a player",
         description: [
-          "heal (wounds and damage), revive (from incapacitation or death), warp (to scene x y z; y is height, default 0), clearbuffs, revoke_skills (every skill whose name starts with one of `prefixes`, e.g. legacy pre-NGE profession trees that hand the NGE client commands it does not know; check the skills first with nge_eval mode=read).",
+          "heal (wounds and damage), revive (from incapacitation or death), warp (to scene x y z; y is height, default 0), clearbuffs, revoke_skills (every skill whose name starts with one of `prefixes`, e.g. legacy pre-NGE profession trees that hand the NGE client commands it does not know; check the character first with nge_inspect).",
           `${protectedNote} Journalled, not undoable. ${BRIDGE_NOTE}`,
         ].join("\n"),
         parameters: {
@@ -501,12 +541,13 @@ function gmTools(server: NgeServer, settings: NgeSettings): OpenClawToolDefiniti
         label: "Run Java on the server",
         description: [
           "The escape hatch: fix any player problem the other tools cannot by writing a small piece of Java game code that is compiled and run on the live server.",
-          "`code` is the BODY of `public static String run(obj_id self, dictionary args) throws Exception` in a fresh class `script.magaoidh.eval.e_<id> extends script.base_script` with `import script.*; import script.library.*; import java.util.*;`. It must `return` a String: that text comes back to you. Every base_class function (getSkillListingForPlayer, hasObjVar, getObjVar…, getLocation, getName, isIdValid, …) is callable unqualified, and every script.library class by name (utils, skill, buff, money, static_item, pclib, …). Find the API with nge_find / nge_read under dsrc/sku.0/sys.server/compiled/game/script (base_class.java, library/*.java).",
+          "`code` is the BODY of `public static String run(obj_id self, dictionary args) throws Exception` in a fresh class `script.gm.eval.e_<id> extends script.base_script` with `import script.*; import script.library.*; import java.util.*;`. It must `return` a String: that text comes back to you. Every base_class function (getSkillListingForPlayer, hasObjVar, getObjVar…, getLocation, getName, isIdValid, …) is callable unqualified, and every script.library class by name (utils, skill, buff, money, static_item, pclib, …). Find the API with nge_find / nge_read under dsrc/sku.0/sys.server/compiled/game/script (base_class.java, library/*.java).",
           "- With `player`: runs on that character's game server with `self` = the player (online only). Without: runs in console context on a random game server with `self` = null; anything that calls getSelf() (messageTo, LOG, sendSystemMessage to self, …) throws EmptyStackException there. Find objects with getPlayerIdFromFirstName(\"name\") (lower case) or getObjIdWithNull(oid).",
           "- `args` (optional): string values, read with args.getString(\"key\"); the same args go to the undo.",
           "- A compile error comes back verbatim with body line numbers and nothing runs: fix and call again. An exception comes back as its type, message and first stack frames. No inner or anonymous classes (each class loads separately); use plain loops.",
           `Modes (as precu_eval): read (default is change) = you promise it only reads; calls that change the game (set*/add*/remove*/grant*/revoke*/create*/destroy*/modify*/messageTo/…) are refused, so reads of protected characters are fine. change = needs \`undo\`, another body that reverses it (nge_undo runs it the same way, same player and args). dangerous = process, file, network, threads, reflection or the script loader; destructive = destroyObject/delete*. Both need confirmed_by_owner=true and take a Data Pump backup first.`,
-          `Guards: protected characters (${settings.protectedCharacters.join(", ") || "config protectedCharacters"}) as \`player\` or named in the code need allow_protected=true and confirmed_by_owner=true for anything but read. Code and undo at most ${EVAL_CODE_MAX / 1000} KB each. Journalled (nge_journal), with the code and undo. The last ${settings.evalKeep} eval sources stay in dsrc/…/script/magaoidh/eval/ for reference.`,
+          `Guards: protected characters (${settings.protectedCharacters.join(", ") || "config protectedCharacters"}) as \`player\` or named in the code need allow_protected=true and confirmed_by_owner=true for anything but read. Code and undo at most ${EVAL_CODE_MAX / 1000} KB each. Journalled (nge_journal), with the code and undo. The last ${settings.evalKeep} eval sources stay in dsrc/…/script/gm/eval/ for reference.`,
+          "Never use it to explore game data: read quest, item and other tables from their .tab sources with nge_find / nge_read. A dataTable*() call on a file that is not a datatable stops the whole game server, and code that names such a file is refused. The server must allow eval ([GameServer] gmBridgeEval=true); otherwise the bridge answers that eval is off.",
           `Prefer the typed tools (nge_grant, nge_player, nge_spawn) when they fit. Waits up to ${waitS} s for a player eval's result.`,
         ].join("\n"),
         parameters: {

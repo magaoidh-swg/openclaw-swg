@@ -2,8 +2,8 @@
 // Inbound tells are tailed from inboxFile; replies go out as the bridge's
 // `tell` verb, from agentChatName.
 import { createDockerClient, type DockerClient } from "../../../packages/docker-engine/docker.js";
-import { createServer, type NgeServer, type NgeSettings } from "../dm/server.js";
-import { createTailer, type Tailer } from "../dm/tail.js";
+import { createServer, type NgeServer, type NgeSettings } from "../../../drivers/swg-source/server.js";
+import { createTailer, type Tailer } from "../../../drivers/swg-source/tail.js";
 import { posix } from "node:path";
 
 export interface NgeTransport {

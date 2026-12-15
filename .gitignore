@@ -2,3 +2,4 @@ node_modules/
 *.tgz
 *.sha256
 plugins/*/dist/
+/dist/

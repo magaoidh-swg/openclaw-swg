@@ -1,4 +1,4 @@
-// Follow an append-only JSON-lines file inside a container (agent-events.jsonl,
+// Follow an append-only JSON-lines file inside a container (gm-bridge-events.jsonl,
 // agent-inbox.jsonl) by byte offset, kept in memory. One exec per read: `wc -c`
 // and `stat` for size and inode, then the new bytes with `tail -c +N | head -c`.
 //

@@ -31,7 +31,7 @@ describe("bridge requests", () => {
   });
 
   it("builds the console line and refuses an oversized query", () => {
-    expect(bridgeLine("ping", "id=a1")).toBe("game any runScript magaoidh.agent ping id=a1");
+    expect(bridgeLine("ping", "id=a1")).toBe("game any runScript gm.gm_bridge ping id=a1");
     expect(() => bridgeLine("tell", `id=a1&text=${"x".repeat(QUERY_MAX_BYTES)}`)).toThrow(/2000-byte/);
   });
 });
@@ -49,7 +49,7 @@ describe("parseBridgeReply", () => {
 
   it("refuses output with no reply line", () => {
     expect(() => parseBridgeReply("", "a1")).toThrow(/no bridge reply/);
-    expect(() => parseBridgeReply("unknown script magaoidh.agent", "a1")).toThrow(Refusal);
+    expect(() => parseBridgeReply("unknown script gm.gm_bridge", "a1")).toThrow(Refusal);
   });
 });
 

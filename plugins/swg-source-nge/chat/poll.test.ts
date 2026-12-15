@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { InboxTell } from "../dm/bridge.ts";
+import type { InboxTell } from "../../../drivers/swg-source/bridge.ts";
 import { inboxRound, runInboxLoop, type InboxLoopOptions } from "./poll.ts";
 
 const line = (from: string, text: string, to = "Holocron") => JSON.stringify({ ts: "2026-12-14T21:00:00Z", type: "tell", from, to, text });
