@@ -68,6 +68,14 @@ Any MCP client that speaks Streamable HTTP with a header:
 The skills are standard agent skill folders, so a host with skill support can also install them
 as they are. An agent on a client with none still reaches them through `nge_guide`.
 
+## Checked against a live server
+
+On 2026-12-15, on a SWG Source NGE server, through an OpenClaw agent and in-game tells: every tool
+called with its documented examples; `nge_inspect`, `nge_quest` (list, complete, grant),
+`nge_grant`, `nge_spawn`, `nge_undo` and `nge_player` on an online character, each with the
+result the game reported and no game server stopping. That test found that completing a quest did
+not start its follow-on; the bridge now completes the quest's tasks first (see the protocol).
+
 ## What is not here yet
 
 - No `tells_wait` tool: in-game tells still reach an agent only through the OpenClaw channel plugin.
