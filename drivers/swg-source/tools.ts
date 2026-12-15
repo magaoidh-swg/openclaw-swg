@@ -4,7 +4,7 @@ import { CATALOG_KINDS, GRANT_ITEM_MAX, GRANT_KINDS, PLAYER_ACTIONS, QUEST_ACTIO
 import { EVAL_CODE_MAX, EVAL_KEEP_DEFAULT, EVAL_MODES } from "./eval.js";
 import { guideTool } from "./guides.js";
 import { docLines } from "./tool-docs.js";
-import { CONSOLE_ALLOWED } from "./parse.js";
+import { CONSOLE_ALLOWED, Refusal } from "./parse.js";
 import {
   BACKUP_MAX_AGE_MS,
   CATALOG_DEFAULT,
@@ -280,6 +280,13 @@ export function createTools(settings: NgeSettings, docker: DockerClient, clock?:
     ...gmTools(server, settings),
     withDocs(guideTool()),
   ];
+}
+
+/** Stopping the galaxy is the owner's call: nobody online and a fresh backup are conditions, not permission. */
+export function requireOwnerForStop(action: unknown, confirmed: unknown): void {
+  if ((action === "stop" || action === "restart") && confirmed !== true) {
+    throw new Refusal(`${action} stops the whole galaxy: it needs confirmed_by_owner=true, set only when the owner asked for it in this conversation`);
+  }
 }
 
 const CONFIRM = {
@@ -605,16 +612,23 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
         description: [
           "Stop, start, or restart the cluster container. Stop is graceful: Docker sends SIGTERM and allows 300 s; the entrypoint saves the world and shuts down.",
           `start and restart wait up to 10 minutes for "${settings.readyLine}".`,
-          `Stopping or restarting a RUNNING cluster is refused unless nobody is online (nge_online) AND nge_backup completed less than ${BACKUP_MAX_AGE_MS / 60_000} minutes ago in this gateway session. Restarts kick everyone; run nge_online first and say who is on.`,
+          `Stopping or restarting a RUNNING cluster is refused unless nobody is online (nge_online) AND nge_backup completed less than ${BACKUP_MAX_AGE_MS / 60_000} minutes ago since this server started. Restarts kick everyone; run nge_online first and say who is on.`,
+          "stop and restart also need confirmed_by_owner=true: set it only when the owner asked for a stop or restart in this conversation. A backup existing and nobody being online are not permission. start needs no confirmation.",
         ].join("\n"),
         parameters: {
           type: "object",
           additionalProperties: false,
           required: ["action"],
-          properties: { action: { type: "string", enum: ["stop", "start", "restart"] } },
+          properties: {
+            action: { type: "string", enum: ["stop", "start", "restart"] },
+            confirmed_by_owner: { type: "boolean", description: "stop and restart: true only when the owner asked for exactly this in this conversation." },
+          },
         },
       },
-      (s, p, signal) => s.restart(p.action, signal),
+      (s, p, signal) => {
+        requireOwnerForStop(p.action, p.confirmed_by_owner);
+        return s.restart(p.action, signal);
+      },
     ),
   ];
 }
