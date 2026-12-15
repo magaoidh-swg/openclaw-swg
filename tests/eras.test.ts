@@ -7,7 +7,6 @@ import { describe, expect, it } from "vitest";
 const ERAS = {
   "swg-emu-precu": { prefix: "precu_", era: "SWGEmu Pre-CU (Core3)" },
   "swg-source-nge": { prefix: "nge_", era: "SWG Source pure NGE" },
-  "swg-source-cuh": { prefix: "cuh_", era: "SWG Source CU hybrid" },
 } as const;
 
 const root = new URL("../plugins/", import.meta.url);

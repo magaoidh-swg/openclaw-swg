@@ -1,8 +1,7 @@
 # GM bridge protocol (SWG Source)
 
-Version **2** (2026-12-15). The contract between the game-side endpoint `gm.gm_bridge` (Java, in
-the server's `dsrc` scripts) and any caller. Version 1 was the same wire format under the name
-`magaoidh.agent`, without `inspect`, `quest` or the eval switch.
+Version **2**. The contract between the game-side endpoint `gm.gm_bridge` (Java, in the server's
+`dsrc` scripts) and any caller.
 
 ## 1. Request
 
@@ -86,9 +85,7 @@ stop a game server: see the rules below, which exist so that it is not needed.
 ## 4. Tells to the bridge
 
 The chat server, when `[ChatServer] agentChatName` is set, appends a tell addressed to that name to
-`logs/agent-inbox.jsonl` (`{"ts","type":"tell","from","to","text"}`) and reports it delivered. Both
-names are from version 1 and become `gmBridgeChatName` and `logs/gm-bridge-inbox.jsonl` at the next
-server build.
+`logs/agent-inbox.jsonl` (`{"ts","type":"tell","from","to","text"}`) and reports it delivered.
 
 ## 5. Rules for adding a verb
 

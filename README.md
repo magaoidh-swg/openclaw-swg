@@ -1,88 +1,99 @@
 # swg-mcp
 
-> **This repository is becoming an MCP server** that any agent can connect to (OpenClaw, Codex,
-> Claude, a custom client), with one driver per game engine. It was `openclaw-swg`. The decision is
-> in [docs/adr/0001](docs/adr/0001-mcp-server-and-gm-bridge.md) and the design in
-> [docs/design/architecture.md](docs/design/architecture.md).
->
-> | | |
-> |---|---|
-> | Run the server, connect a client | [docs/mcp-server.md](docs/mcp-server.md) (image: `ghcr.io/magaoidh-swg/swg-mcp`) |
-> | Every tool, with use case and examples | [docs/tools/swg-source.md](docs/tools/swg-source.md) |
-> | Skills (how-to guides for agents) | [skills/](skills/README.md), also served by the server's `nge_guide` tool |
-> | System prompt examples per kind of server | [prompts/](prompts/README.md) |
->
-> SWG Source (NGE) is served over MCP today. Core3 (Pre-CU) still runs as the OpenClaw plugin
-> below. The OpenClaw plugins remain the way in-game tells reach an agent.
-
-An AI dungeon master for Star Wars Galaxies servers, built as OpenClaw
-plugins. Staff send a `/tell` to the agent from inside the game, and it reads the server,
-changes the live world, and answers in tells:
+An MCP server that lets an AI agent act as game master on a Star Wars Galaxies server. Any MCP
+client can connect: OpenClaw, Claude, Codex, or your own.
 
 ```text
-/tell Holocron spawn three womp rats behind me, level 5, for the new player tutorial
-Holocron tells you: Done. Three womp rats (level 5) 10 m behind you. Say "undo" when you are finished and I will remove them.
+/tell Holocron spawn three womp rats near me, level 5
+Holocron tells you: Three lesser desert womp rats (level 5) are within 10 m of you. Say "undo" and I will remove them.
 ```
 
-It spawns creatures and NPCs, grants items, credits and skills, runs events and scenes,
-fixes stuck or broken characters, and looks things up in the server's own scripts and
-database. Every change is journalled, most can be undone, and anything risky needs the
-server owner's confirmation and takes a backup first.
+The agent reads the server, changes the live game, and reports what the game said. Every change
+is journalled, most can be undone, and anything risky needs the server owner's confirmation.
 
-## What it can do
+## Supported servers
 
-Each era's server works differently, so each has its own plugin and its own page of
-examples:
+One driver per game engine. The engines differ too much to share game-master tools, so each driver
+has its own.
 
-| Server | Plugin | `/tell` examples |
-|--------|--------|------------------|
-| **SWGEmu Pre-CU** (Core3: C++ engine, Lua scripts, MariaDB) | [`swg-emu-precu`](plugins/swg-emu-precu) | [EXAMPLES.md](plugins/swg-emu-precu/EXAMPLES.md) |
-| **SWG Source NGE** (`swg-main`: C++ engine, Java scripts, Oracle) | [`swg-source-nge`](plugins/swg-source-nge) | [EXAMPLES.md](plugins/swg-source-nge/EXAMPLES.md) |
-| **CU hybrid** (original professions, CU-like, on the NGE client) | [`swg-source-cuh`](plugins/swg-source-cuh) | Not yet: scaffold |
+| Server | Driver | Tools | How the agent changes the game |
+|---|---|---|---|
+| **SWG Source** (NGE; C++ engine, Java scripts, Oracle) | `swg-source` | 29 `nge_*` tools: [reference](docs/tools/swg-source.md) | Typed tools (grant, quest, faction, spawn, …) over a small game-master endpoint in the game's scripts |
+| **Core3** (SWGEmu Pre-CU; C++ engine, Lua scripts, MariaDB) | `core3` | 18 `precu_*` tools: [reference](docs/tools/core3.md) | Lua run on the live server, each change with its undo |
 
-How the two working servers differ for the agent:
+A CU-hybrid server built on the SWG Source engine uses the `swg-source` driver with its own
+configuration.
 
-| | Pre-CU (Core3) | NGE (SWG Source) |
+## Run it
+
+```bash
+docker run -d --name swg-mcp \
+  -v /var/run/docker.sock:/var/run/docker.sock \
+  -v swg-mcp-state:/state \
+  -e SWG_MCP_DRIVER=swg-source \
+  -e SWG_MCP_TOKEN=<a long random token> \
+  -e SWG_MCP_SERVER_CONTAINER=<game server container> \
+  -e SWG_MCP_DATABASE_CONTAINER=<database container> \
+  -e SWG_MCP_DB_CONNECT='<user>/<password>@localhost/FREEPDB1' \
+  -p 8080:8080 ghcr.io/magaoidh-swg/swg-mcp:latest
+```
+
+Then point a client at `http://<host>:8080/mcp` with `Authorization: Bearer <token>`. One instance
+serves one game server. Settings, the Core3 variant and client examples:
+[docs/mcp-server.md](docs/mcp-server.md).
+
+The server reaches the game through the Docker socket of the host that runs it (console, script
+compiler, database client, logs). That is host-level access: give the token only to an agent you
+would give a shell on that host.
+
+## What an agent gets
+
+| | From | Written in |
 |---|---|---|
-| How a `/tell` reaches the agent | Core3 REST API (agent chat), long-polled | ChatServer writes tells to an inbox file the plugin follows |
-| How the agent changes the game | Lua snippets run on the live server (`precu_eval`), with an undo snippet for each change; the DungeonMaster screenplay for scenes | Typed verbs over a Java agent bridge (`nge_grant`, `nge_player`, `nge_spawn`, `nge_qatool`); when none fits, Java compiled and run on the live server (`nge_eval`), with an undo body |
-| Lasting rule changes (loot, XP, config) | `precu_override`, applied at the next restart | Not yet |
-| Lookups | Lua scripts, Lua API reference, MariaDB | Java scripts, datatables, Oracle |
-| Offline players | Messages arrive as mail | Tells need the player online |
-
-## How it fits together
-
-```text
- player in game                 OpenClaw gateway                       game server (Docker)
- /tell Holocron ...  ──chat──►  channel  ──►  agent  ──tools──►  Docker socket ──► console, scripts, database
-                     ◄─tells──  channel  ◄──  agent
-```
-
-- **Channel:** carries `/tell`s between the game and the agent. Only characters on the
-  channel's `allowFrom` list reach it; each character gets their own conversation.
-- **Tools:** each era's tools carry its prefix (`precu_*`, `nge_*`, `cuh_*`). They talk to
-  the Docker Engine socket from inside the gateway; they never shell out to the `docker` CLI.
-- **Skills:** how-to guides shipped with the plugin (spawning an encounter, gearing a
-  character, granting skills, server events), so the agent reads the game before it changes it.
-
-Each agent allows only its own era's tools and binds only its own era's channel, so one
-gateway can host several galaxies.
+| The rules that hold on this server | Server instructions, sent on connect | `drivers/<driver>/instructions.ts` |
+| What each tool does, when to use it, worked examples | Each tool's description | `drivers/<driver>/tools.ts`, `tool-docs.ts`; printed in [docs/tools/](docs/tools/) |
+| How-to guides for multi-step work | The guide tool (`nge_guide`, `precu_guide`) and MCP resources `swg://skills/<name>` | [skills/](skills/README.md) |
+| A starting system prompt for this kind of server | MCP prompt `system_prompt`, resource `swg://prompts/system` | [prompts/](prompts/README.md) |
 
 ## Safety
 
-- **Protected characters:** the server owner's characters can be read but not changed
-  without the owner's confirmation.
-- **Journal and undo:** every change is recorded with what it did; object grants, spawns and
+- **Protected characters** can be read, but changing them needs the owner's confirmation.
+- **Journal and undo.** Every change is recorded on disk. Granted objects, spawned creatures and
   scripted changes can be undone.
-- **Limits:** large grants (many objects, large credit amounts) need confirmation.
-- **Backups:** destructive or dangerous changes take a backup first. A restart is refused
-  while anyone is online or without a fresh backup.
-- **No secrets in this repo:** plugins read settings from `plugins.entries.<id>.config`;
-  a channel reads `channels.<id>`, with any token as a SecretRef.
+- **Owner confirmation** for large grants, wide broadcasts, dangerous code, and stopping or
+  restarting the server. A restart also needs nobody online and a fresh backup.
+- **Validated before the game sees it.** Tools check names and values first; a typed tool cannot
+  stop the game server. Running agent-written code in the game (`nge_eval`, `precu_eval`) can, so
+  it is a last resort, and on SWG Source the server must switch it on.
+- **No secrets in this repository.** Every deployment value is configuration.
 
-The plugins are reusable by any operator of that era's server. Nothing here is specific to
-one account, server or set of characters: deployment values are plugin config, and an
-operator's own scripts and character data stay in their own agent workspace.
+## In-game tells (OpenClaw)
+
+MCP is pull-only: a server cannot wake an agent when a player sends a tell. For OpenClaw, the
+plugins in `plugins/` add that as a channel, so players talk to the agent with `/tell`:
+
+| Plugin | Server | |
+|---|---|---|
+| [`swg-source-nge`](plugins/swg-source-nge) | SWG Source | The tells channel. Tools come from the MCP server |
+| [`swg-emu-precu`](plugins/swg-emu-precu) | Core3 | The tells channel, and the Core3 tools registered directly in OpenClaw |
+
+## Layout
+
+```text
+packages/core/           MCP server, tool type, guides, tool documentation checks, guards
+packages/server-driver/  what every driver can be asked: status, logs, find, read, sql, backup, restart
+packages/docker-engine/  Docker Engine socket client, and a fake engine for tests
+drivers/swg-source/      SWG Source: bridge client, tools, instructions, entry point
+drivers/core3/           Core3: Lua, console, MariaDB, tools, instructions, entry point
+plugins/                 OpenClaw adapters: in-game tells channels
+skills/                  how-to guides for agents, baked into each driver
+prompts/                 system prompt examples, one per kind of server
+docs/                    how to run it, tool reference, architecture, bridge protocol
+docs/history/            decisions, earlier plans and release notes: the only place the past is kept
+```
+
+The game-side endpoint for SWG Source lives with the game's scripts
+([protocol](docs/design/gm-bridge-protocol.md)), not in this repository.
 
 ## Develop
 
@@ -91,54 +102,16 @@ Node 22.
 ```bash
 npm ci
 npm run typecheck
-npm test
-npm run build
+npm test          # the Docker tests need a Unix socket: run on Linux, macOS or WSL
+npm run gen       # after editing skills/ or prompts/
+npm run build     # dist/<driver>-mcp.mjs and each plugin's dist/
 ```
 
-`scripts/release.sh [id]` typechecks, tests, builds, and writes `openclaw-<id>-<version>.tgz`
-plus its `.sha256` for one plugin (default `swg-emu-precu`). It refuses a scaffold
-(`"private": true` in its package.json). It prints the `gh release create` command and does
-not run it.
+Tests keep the documentation honest: every tool must have a use case and examples that fit its
+schema, and the pages in `docs/tools/` are generated from the tools (`UPDATE_DOCS=1 npm test`).
 
-`.github/workflows/ci.yml` is the GitHub Actions workflow (check on push and pull
-request; on a tag `<id>-v*`, pack that plugin and attach the tarball and checksum to a
-release). It becomes active once moved to `.github/workflows/ci.yml`.
-
-`tests/eras.test.ts` holds the naming rules: plugin id = folder = channel id, package
-`openclaw-<id>`, every tool starts with the era's prefix.
-
-### Layout
-
-```text
-plugins/<id>/            # one per era: swg-emu-precu, swg-source-nge, swg-source-cuh
-  openclaw.plugin.json   # manifest: id, name, version, configSchema, channel, tools
-  package.json           # openclaw.extensions -> index.ts
-  index.ts               # entry: registers the channel and the tools
-  dm/                    # the era's dungeon-master tools (driver + tool definitions)
-  chat/                  # the era's channel
-  skills/                # agent skills shipped with the plugin
-  EXAMPLES.md            # what staff can ask it in game
-  README.md              # tools, config, install
-packages/<name>/         # shared code, bundled into each plugin's dist/index.js
-tests/                   # repo-level rules (eras.test.ts)
-types/                   # plugin-sdk type shim so CI can typecheck
-                         # without installing the full openclaw package
-```
-
-| Package | What |
-|---------|------|
-| [`docker-engine`](packages/docker-engine) | Docker Engine socket client (inspect, exec, logs, lifecycle) and a fake engine for tests |
-| [`server-driver`](packages/server-driver) | `ServerDriver`, what every era's dungeon master asks of its server (status, online, logs, find, read, sql, save, backup, restart) |
-
-Shared packages are bundled at build time and never published on their own. Tarball installs
-need `dist/index.js`; OpenClaw loads TypeScript entries directly only for source checkouts and
-link-installs.
-
-## Issues
-
-Issues are tracked in this repository and on the org boards
-[SWG NGE Customised](https://github.com/orgs/magaoidh-swg/projects/3) and
-[SWGEmu PreCU Customised](https://github.com/orgs/magaoidh-swg/projects/1).
+Releases: a tag `v<version>` publishes the image `ghcr.io/magaoidh-swg/swg-mcp:<version>`; a tag
+`<plugin id>-v<version>` publishes that plugin's tarball.
 
 ## License
 

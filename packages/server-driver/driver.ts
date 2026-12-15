@@ -1,11 +1,12 @@
 /**
- * What every era's dungeon master can ask of its game server, whatever the engine.
+ * What every driver can be asked of its game server, whatever the engine.
  *
- * - swg-emu-precu: Core3 (SWGEmu), Lua and MariaDB. `createServer` in
- *   drivers/core3/server.ts implements this and adds Core3-only calls
- *   (Lua, console, the agent's scripts, eval, overrides).
- * - swg-source-nge, swg-source-cuh: SWG Source (swg-main), Java scripts and Oracle.
- *   One SwgMainDriver will serve both, with a profile per era.
+ * - drivers/core3: Core3 (SWGEmu), Lua and MariaDB. Its server.ts implements
+ *   this and adds Core3-only calls (Lua, console, the agent's scripts, eval,
+ *   overrides).
+ * - drivers/swg-source: SWG Source (swg-main), Java scripts and Oracle, for an
+ *   NGE server or a CU hybrid on the same engine. Its server.ts implements this
+ *   and adds the GM bridge.
  *
  * Every method returns the text the agent reads, and throws a refusal the tool
  * layer turns into an `error: ...` line. Arguments are `unknown` because they come

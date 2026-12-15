@@ -1,4 +1,4 @@
-// Game-master verbs over the agent bridge (openclaw-swg #29, #34): grant, act on
+// Game-master verbs over the GM bridge: grant, act on
 // a player, spawn, undo, journal, tells, the QA tool passthrough.
 //
 // The server side is script.gm.gm_bridge in the dsrc scripts

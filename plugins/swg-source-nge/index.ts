@@ -1,9 +1,9 @@
 // swg-source-nge: the in-game /tell channel for a SWG Source NGE galaxy.
 // Staff talk to the agent with /tell <agentChatName>; replies go back as tells.
-// Since 0.4.0 this plugin registers no tools: the agent's tools come from the
-// swg-mcp server (docs/mcp-server.md), which any MCP client can use. The plugin
-// config still names the deployment, because the channel reads the tells inbox
-// and sends tells through the same GM bridge.
+// It registers no tools: the agent's tools come from the swg-mcp server
+// (docs/mcp-server.md), which any MCP client can use. The plugin config names
+// the deployment, because the channel reads the tells inbox and sends tells
+// through the GM bridge.
 import { defineChannelPluginEntry } from "openclaw/plugin-sdk/channel-core";
 import { ngeChannelPlugin } from "./chat/channel.js";
 import { setNgeChatRuntime } from "./chat/runtime.js";

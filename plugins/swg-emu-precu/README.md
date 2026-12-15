@@ -3,8 +3,9 @@
 One plugin per game era; this is the SWGEmu (Core3) Pre-CU one. It carries the
 dungeon-master tools `precu_*` and skills described here, and the channel
 `swg-emu-precu` that lets staff talk to the agent with an in-game `/tell`
-(see [CHAT.md](CHAT.md); what staff can ask it: [EXAMPLES.md](EXAMPLES.md)). Until 0.7.0 these were two plugins, `swg-dm` and
-`swg-chat`; see [Upgrading from swg-dm and swg-chat](#upgrading-from-swg-dm-060-and-swg-chat-012).
+(see [CHAT.md](CHAT.md); what staff can ask it: [EXAMPLES.md](EXAMPLES.md)). The same tools are served to any MCP client by this repository's server
+(`SWG_MCP_DRIVER=core3`, [docs/mcp-server.md](../../docs/mcp-server.md)); every tool is documented in
+[docs/tools/core3.md](../../docs/tools/core3.md).
 
 Gives an OpenClaw agent game-master hands on a SWGEmu (Core3) Star Wars
 Galaxies server that runs in Docker. The plugin talks to the Docker Engine
@@ -466,11 +467,11 @@ From a tarball:
 openclaw plugins install ./openclaw-swg-emu-precu-0.7.0.tgz
 ```
 
-Once tag `swg-emu-precu-v0.7.0` is published on `magaoidh-swg/openclaw-swg`:
+Once tag `swg-emu-precu-v0.7.0` is published on `magaoidh-swg/swg-mcp`:
 
 ```bash
-curl -LO https://github.com/magaoidh-swg/openclaw-swg/releases/download/swg-emu-precu-v0.7.0/openclaw-swg-emu-precu-0.7.0.tgz
-curl -LO https://github.com/magaoidh-swg/openclaw-swg/releases/download/swg-emu-precu-v0.7.0/openclaw-swg-emu-precu-0.7.0.tgz.sha256
+curl -LO https://github.com/magaoidh-swg/swg-mcp/releases/download/swg-emu-precu-v0.7.0/openclaw-swg-emu-precu-0.7.0.tgz
+curl -LO https://github.com/magaoidh-swg/swg-mcp/releases/download/swg-emu-precu-v0.7.0/openclaw-swg-emu-precu-0.7.0.tgz.sha256
 sha256sum -c openclaw-swg-emu-precu-0.7.0.tgz.sha256
 openclaw plugins install ./openclaw-swg-emu-precu-0.7.0.tgz
 ```
@@ -501,76 +502,6 @@ In `openclaw.json`:
 `plugins.allow` and `plugins.entries` do not hot-reload; they need a gateway
 restart. The game server is not restarted. Changing an agent's tool allow list
 after the plugin is loaded is ordinary config and hot-reloads.
-
-## Upgrading from swg-dm 0.6.0 and swg-chat 0.1.2
-
-0.7.0 merges the two plugins into one per game era. Nothing changes in what the
-tools do; names do:
-
-| Before | Now |
-|--------|-----|
-| plugins `swg-dm`, `swg-chat` | one plugin `swg-emu-precu` (tarball `openclaw-swg-emu-precu-<version>.tgz`) |
-| tools `swg_status` ... `swg_restart` | `precu_status` ... `precu_restart` (the same seventeen) |
-| `plugins.entries.swg-dm.config` | `plugins.entries.swg-emu-precu.config` (same keys) |
-| `channels.swg`, target `swg:<Name>` | `channels.swg-emu-precu`, target `swg-emu-precu:<Name>` |
-| binding `match: { channel: "swg" }` | `match: { channel: "swg-emu-precu" }` |
-| script marker `-- swg-dm: allow-destructive` | `-- precu: allow-destructive` (the old marker is still accepted) |
-
-In `openclaw.json`: uninstall `swg-dm` and `swg-chat`, install this tarball, replace
-both ids in `plugins.allow` with `swg-emu-precu`, move `plugins.entries.swg-dm` to
-`plugins.entries.swg-emu-precu` and `channels.swg` to `channels.swg-emu-precu`, fix the
-binding, and rename `swg_*` to `precu_*` in the agent's tool allow-list and in any
-workspace notes that name the tools. Restart the gateway.
-
-## Upgrading from 0.5.2
-
-0.6.0 adds the game-master tools `precu_read`, `precu_eval`, `precu_undo`, `precu_journal`,
-`precu_override` and `precu_tell`, and the `game-master` skill. Add them to the agent's
-tool allow list. `precu_eval` and `precu_tell` need the magaoidh-swg Core3 fork
-(`DungeonMaster:eval`); `precu_override` managers need the fork's
-`custom_scripts/agent/managers` hook, and `config/config-gm.lua` needs the image's
-entrypoint to append it to `config-local.lua`.
-
-**`precu_sql` is now read-only by default.** A write needs `write: true` and
-`confirmed_by_owner: true`, and takes a backup first (so it also needs the
-`precu_backup` config). Optionally set `protectedCharacters`.
-
-## Upgrading from 0.5.1
-
-0.5.2 adds the `server-events` skill: the GCW city landing (Darth Vader or Leia
-Organa) and how to start one. Nothing to change in config.
-
-## Upgrading from 0.5.0
-
-0.5.1 changes the `scripts-and-safety` skill only: rules for diagnosing a
-player's problem (read the logs first, a failed probe is no result, a restart
-is not a diagnosis). Nothing to change in config.
-
-## Upgrading from 0.4.0
-
-0.5.0 adds the [pre-install check](#pre-install-check) to `precu_script put` and
-`sync`, and the optional `luaApiDir` key. Modules that call
-`:destroyObjectFromDatabase` or `:destroyBuilding` (or, with `luaApiDir`,
-anything the reference marks destructive, such as `giveItem`) now need the
-line `-- precu: allow-destructive` before `put` or `sync` installs them.
-
-## Upgrading from 0.3.0
-
-0.4.0 adds the read-only `precu_find` tool and the [skills](#skills). No config
-changes. Add `precu_find` to the agent's tool allow list.
-
-## Upgrading from 0.2.0
-
-0.2.0 had defaults for one deployment. 0.3.0 has none, so set these keys to
-keep the old behaviour: `serverContainer`, `databaseContainer`, `scriptsDir`,
-`consoleCommand`, `onlineFile` (0.2.0 read `log/who.json`),
-`agentScriptsDir`, `backupsDir`, and `defaultLuaModule` if `precu_lua` was
-called with bare names. Other changes:
-
-- The generated `init.lua` header says `Generated by swg-emu-precu`.
-- The online file is read by absolute path (`<coreDir>/<onlineFile>`), not
-  relative to the container's working directory.
-- `precu_restart` reports a stop as `stopped (graceful stop, up to 300 s)`.
 
 ## How the socket calls map onto the docker CLI
 
