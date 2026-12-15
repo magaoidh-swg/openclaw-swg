@@ -7,6 +7,7 @@
 // agentChatName, ...) next to its own section.
 
 import { createHash } from "node:crypto";
+import { DEFAULT_DENIED_TEXT, parseAccessMode, type AccessMode } from "./access.js";
 import type { InboxTell } from "../../../drivers/swg-source/bridge.js";
 import type { NgeSettings } from "../../../drivers/swg-source/server.js";
 import { resolveSettings } from "../../../drivers/swg-source/tools.js";
@@ -26,6 +27,8 @@ export const DEFAULT_STILL_WORKING_TEXT = "Still working on it...";
 export type NgeChannelConfig = {
   enabled?: boolean;
   allowFrom?: Array<string | number>;
+  access?: string;
+  accessDeniedText?: string;
   pollIntervalMs?: number;
   agentId?: string;
   ackAfterMs?: number;
@@ -42,6 +45,9 @@ export type ResolvedNgeAccount = {
   settings: NgeSettings;
   /** Lower-cased character names, or "*". */
   allowFrom: string[];
+  /** Who may talk to the agent, on top of allowFrom: all, admins (account in the admin table) or godmode (god mode on now). */
+  access: AccessMode;
+  accessDeniedText: string;
   pollIntervalMs: number;
   agentId?: string;
   ackAfterMs: number;
@@ -107,6 +113,8 @@ export function resolveNgeAccount(cfg: ConfigLike, accountId?: string | null): R
     configured: settings.serverContainer !== undefined,
     settings,
     allowFrom: normalizeAllowFrom(section.allowFrom),
+    access: parseAccessMode(section.access),
+    accessDeniedText: txt(section.accessDeniedText, DEFAULT_DENIED_TEXT),
     pollIntervalMs: Math.max(MIN_POLL_MS, poll),
     agentId: typeof section.agentId === "string" && section.agentId.trim() ? section.agentId.trim().toLowerCase() : undefined,
     ackAfterMs: ms(section.ackAfterMs, DEFAULT_ACK_AFTER_MS),

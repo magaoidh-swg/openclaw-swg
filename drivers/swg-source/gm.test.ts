@@ -280,6 +280,78 @@ describe("inspect and quests", () => {
   });
 });
 
+describe("faction, badges, collections, object variables, lots, broadcast", () => {
+  it("reads are not journalled and work on protected characters", async () => {
+    const { server, calls } = await boot({ script: (c) => ({ reply: `OK ${c.params.id} accepted`, result: { ok: true, detail: `${c.method} read` } }) });
+    expect(await server.gm.faction({ player: "tobin", action: "get" })).toBe("faction read");
+    expect(await server.gm.badge({ player: "tobin", action: "has", name: "exp_tat_bens_hut" })).toBe("badge read");
+    expect(await server.gm.collection({ player: "tobin", action: "status", name: "col_enzyme_colors" })).toBe("collection read");
+    expect(await server.gm.objvar({ player: "tobin", action: "list" })).toBe("objvar read");
+    expect(await server.gm.inventory({ player: "tobin" })).toBe("inventory read");
+    expect(await server.gm.lots({ player: "tobin" })).toBe("lots read");
+    expect(calls.map((c) => c.method)).toEqual(["faction", "badge", "collection", "objvar", "inventory", "lots"]);
+    expect(server.gm.journalEntries()).toHaveLength(0);
+  });
+
+  it("changes are journalled, guarded and sent with exactly the validated arguments", async () => {
+    const { server, calls } = await boot();
+    await expect(server.gm.faction({ player: "tobin", action: "set", faction: "Rebel" })).rejects.toThrow(/protected character/);
+    await server.gm.faction({ player: "kira", action: "set", faction: "Rebel", status: "declared" });
+    await server.gm.faction({ player: "kira", action: "standing", faction: "Imperial", value: -200 });
+    await server.gm.badge({ player: "kira", action: "grant", name: "exp_tat_bens_hut" });
+    await server.gm.collection({ player: "kira", action: "add", name: "col_red_enzyme" });
+    await server.gm.objvar({ player: "kira", action: "set", name: "event.intro_seen", type: "int", value: 1 });
+    await server.gm.lots({ player: "kira", delta: -2 });
+    expect(calls.map((c) => c.params)).toMatchObject([
+      { player: "kira", action: "set", faction: "Rebel", status: "declared" },
+      { player: "kira", action: "standing", faction: "Imperial", value: "-200" },
+      { player: "kira", action: "grant", name: "exp_tat_bens_hut" },
+      { player: "kira", action: "add", name: "col_red_enzyme", count: "1" },
+      { player: "kira", action: "set", name: "event.intro_seen", type: "int", value: "1" },
+      { player: "kira", delta: "-2" },
+    ]);
+    expect(server.gm.journalEntries().map((e) => [e.tool, e.undoable])).toEqual([
+      ["faction", false], ["faction", false], ["badge", false], ["collection", false], ["objvar", false], ["lots", false],
+    ]);
+  });
+
+  it("bad arguments never reach the bridge", async () => {
+    const { server, calls } = await boot();
+    await expect(server.gm.faction({ player: "kira", action: "set", faction: "Hutt" })).rejects.toThrow(/faction must be one of Rebel, Imperial, neutral/);
+    await expect(server.gm.faction({ player: "kira", action: "standing", faction: "neutral", value: 1 })).rejects.toThrow(/faction must be one of Rebel, Imperial$/);
+    await expect(server.gm.faction({ player: "kira", action: "standing", faction: "Rebel", value: 9000 })).rejects.toThrow(/-5000 to 5000/);
+    await expect(server.gm.badge({ player: "kira", action: "grant", name: "../x" })).rejects.toThrow(/slot name/);
+    await expect(server.gm.collection({ player: "kira", action: "add", name: "col_x", count: 5000 })).rejects.toThrow(/1 to 1000/);
+    await expect(server.gm.objvar({ player: "kira", action: "set", name: "a b", type: "int", value: "1" })).rejects.toThrow(/object variable name/);
+    await expect(server.gm.objvar({ player: "kira", action: "set", name: "a.b", type: "int", value: "one" })).rejects.toThrow(/whole number/);
+    await expect(server.gm.objvar({ player: "kira", action: "set", name: "a.b", type: "bool", value: "1" })).rejects.toThrow(/type must be one of/);
+    await expect(server.gm.lots({ player: "kira", delta: 500 })).rejects.toThrow(/-50 to 50/);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("a wide broadcast needs the owner; an area broadcast needs a player", async () => {
+    const { server, calls } = await boot();
+    await expect(server.gm.broadcast({ scope: "galaxy", text: "hello" })).rejects.toThrow(/galaxy broadcast reaches every player.*confirmed_by_owner/);
+    await expect(server.gm.broadcast({ scope: "planet", player: "kira", text: "hello" })).rejects.toThrow(/confirmed_by_owner/);
+    await expect(server.gm.broadcast({ scope: "area", text: "hello" })).rejects.toThrow(/first name/);
+    await expect(server.gm.broadcast({ scope: "area", player: "kira", text: "two\nlines" })).rejects.toThrow(/one line/);
+    expect(calls).toHaveLength(0);
+    await server.gm.broadcast({ scope: "area", player: "kira", text: "The event starts now." });
+    await server.gm.broadcast({ scope: "galaxy", text: "Restart in 10 minutes.", confirmed_by_owner: true });
+    expect(calls.map((c) => c.params)).toMatchObject([
+      { player: "kira", scope: "area", range: "64", text: "The event starts now." },
+      { scope: "galaxy", text: "Restart in 10 minutes." },
+    ]);
+    expect(calls[1]?.params.player).toBeUndefined();
+  });
+
+  it("new player actions pass through", async () => {
+    const { server, calls } = await boot();
+    for (const action of ["kill", "freeze", "unfreeze", "invulnerable", "vulnerable"]) await server.gm.player({ player: "kira", action });
+    expect(calls.map((c) => c.params.action)).toEqual(["kill", "freeze", "unfreeze", "invulnerable", "vulnerable"]);
+  });
+});
+
 describe("journal on disk", () => {
   it("survives a restart, with results and undo state", async () => {
     const file = join(mkdtempSync(join(tmpdir(), "swg-mcp-journal-")), "state", "journal.jsonl");

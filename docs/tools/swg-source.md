@@ -16,6 +16,13 @@ exactly what an agent reads: each tool's description, with its use case and exam
 | [`nge_grant`](#nge_grant) | To give an online character an item, credits, a skill, experience, a buff, or the character-builder terminal. Look the name up with nge_catalog first. |
 | [`nge_inspect`](#nge_inspect) | First, whenever asked to help a character: it tells you they are online, where they are, their level, profession, faction and credits. Read-only. |
 | [`nge_quest`](#nge_quest) | For anything about a character's ground quests: what they have, whether one is done, starting, finishing or resetting one. Do not use nge_eval for quests. |
+| [`nge_faction`](#nge_faction) | For a character's faction or faction standing: reading it, switching side, going declared or on leave, fixing standing. Not for GCW rank. |
+| [`nge_badge`](#nge_badge) | To check, award or take away a badge. Look the slot name up first; do not guess it from the badge's title. |
+| [`nge_collection`](#nge_collection) | For collections: how far a character is, or advancing a slot that bugged. Badges have their own tool (nge_badge). |
+| [`nge_objvar`](#nge_objvar) | For a character's script flags and counters, when a script-driven state is stuck (an event flag, a cooldown) and you have read the script that uses the variable. Not a general way to change the game: prefer the typed tool when one exists. |
+| [`nge_inventory`](#nge_inventory) | To see what a character carries: to check a grant arrived, to find an object's id, or to answer "did I lose my item". Read-only. |
+| [`nge_lots`](#nge_lots) | When a character cannot place a structure because the account is out of lots, or lots are stuck after a structure was removed. |
+| [`nge_broadcast`](#nge_broadcast) | To announce something to many players: an event starting nearby, a planned restart. For one player use nge_tell. |
 | [`nge_player`](#nge_player) | To fix a character's body or place: heal, revive after death, move them, remove buffs, or strip skill trees that do not belong on this server. |
 | [`nge_spawn`](#nge_spawn) | To put creatures or NPCs next to an online character, for an event or a test. They are journalled, so nge_undo removes them. |
 | [`nge_undo`](#nge_undo) | When asked to take back what you just did, or to clean up after an event: removes granted items and spawned creatures, or runs an eval's undo. |
@@ -255,24 +262,181 @@ Examples:
 | `match` | string |  | list: only quest names containing this, e.g. legacy. |
 | `confirmed_by_owner` | boolean |  | true only when the owner asked for exactly this in this conversation. Needed for protected characters and bulk grants. |
 
+## nge_faction
+
+**Faction**
+
+```text
+Read or change an online character's faction, as the game's own /setFaction and /setFactionStanding do.
+- get: faction, and Rebel and Imperial standing.
+- set: faction = Rebel, Imperial or neutral; status = covert (default), declared (attackable by the other side) or onleave.
+- standing: set the Rebel or Imperial standing to `value` (-5000 to 5000).
+set and standing: Characters in config protectedCharacters are refused unless confirmed_by_owner=true. Journalled, not undoable (read the old value with get first and say it). Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
+Use when: For a character's faction or faction standing: reading it, switching side, going declared or on leave, fixing standing. Not for GCW rank.
+Examples:
+- "Which side is kira on?" → {"player":"kira","action":"get"}
+- "Make kira a declared Rebel." → {"player":"kira","action":"set","faction":"Rebel","status":"declared"}
+- "Set kira's Rebel standing to 2000." → {"player":"kira","action":"standing","faction":"Rebel","value":2000}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `player` | string | yes | The character's first name (as in game; case does not matter). |
+| `action` | `get` / `set` / `standing` | yes |  |
+| `faction` | `Rebel` / `Imperial` / `neutral` |  | set: Rebel, Imperial or neutral. standing: Rebel or Imperial. |
+| `status` | `covert` / `declared` / `onleave` |  | set: covert (default), declared or onleave. |
+| `value` | integer |  | standing: the standing to set. |
+| `confirmed_by_owner` | boolean |  | true only when the owner asked for exactly this in this conversation. Needed for protected characters and bulk grants. |
+
+## nge_badge
+
+**Badges**
+
+```text
+Check, grant or revoke a badge on an online character. Badges are collection slots: `name` is the slot name from the collection tables (find it with nge_find under dsrc/sku.0/sys.shared/compiled/game/datatables/collection), not the title a player sees.
+An unknown name is refused before anything changes.
+grant and revoke: Characters in config protectedCharacters are refused unless confirmed_by_owner=true. Journalled; reverse a grant with revoke and the other way round. Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
+Use when: To check, award or take away a badge. Look the slot name up first; do not guess it from the badge's title.
+Examples:
+- "Does kira have the Ben Kenobi's hut badge?" → {"player":"kira","action":"has","name":"exp_tat_bens_hut"}
+- "Award kira that badge." → {"player":"kira","action":"grant","name":"exp_tat_bens_hut"}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `player` | string | yes | The character's first name (as in game; case does not matter). |
+| `action` | `has` / `grant` / `revoke` | yes |  |
+| `name` | string | yes | The badge's collection slot name, e.g. exp_tat_bens_hut. |
+| `confirmed_by_owner` | boolean |  | true only when the owner asked for exactly this in this conversation. Needed for protected characters and bulk grants. |
+
+## nge_collection
+
+**Collections**
+
+```text
+Read or advance an online character's collections.
+- status: every slot of the collection `name`, with done or its current value.
+- slot: one slot's value and whether it is complete.
+- add: add `count` (default 1) to the slot `name`; a counter slot completes when it reaches its maximum.
+Collection and slot names come from the collection tables (nge_find under dsrc/sku.0/sys.shared/compiled/game/datatables/collection). An unknown name is refused.
+add: Characters in config protectedCharacters are refused unless confirmed_by_owner=true. Journalled, not undoable. Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
+Use when: For collections: how far a character is, or advancing a slot that bugged. Badges have their own tool (nge_badge).
+Examples:
+- "How far is kira in that collection?" → {"player":"kira","action":"status","name":"col_enzyme_colors"}
+- "The red enzyme did not count for kira, add it." → {"player":"kira","action":"add","name":"col_red_enzyme","count":1}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `player` | string | yes | The character's first name (as in game; case does not matter). |
+| `action` | `status` / `slot` / `add` | yes |  |
+| `name` | string | yes | status: the collection name. slot, add: the slot name. |
+| `count` | integer |  | add: how much to add. Default 1. |
+| `confirmed_by_owner` | boolean |  | true only when the owner asked for exactly this in this conversation. Needed for protected characters and bulk grants. |
+
+## nge_objvar
+
+**Object variables**
+
+```text
+Read or change the object variables on an online character: the game's own per-character flags and counters, which many scripts read (event flags, quest helpers, cooldowns).
+- get: one variable. list: all of them, or those under the prefix `name`.
+- set: `type` int, float or string, and `value`. remove: delete it.
+Changing a variable a script depends on changes how the game treats the character: read the script that uses it (nge_find for the name) before you set or remove one, and read the old value first so you can put it back.
+set and remove: Characters in config protectedCharacters are refused unless confirmed_by_owner=true. Journalled, not undoable. Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
+Use when: For a character's script flags and counters, when a script-driven state is stuck (an event flag, a cooldown) and you have read the script that uses the variable. Not a general way to change the game: prefer the typed tool when one exists.
+Examples:
+- "Which event flags does kira have?" → {"player":"kira","action":"list","name":"event"}
+- "Mark kira as having seen the event intro." → {"player":"kira","action":"set","name":"event.intro_seen","type":"int","value":"1"}
+- "Clear that flag again." → {"player":"kira","action":"remove","name":"event.intro_seen"}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `player` | string | yes | The character's first name (as in game; case does not matter). |
+| `action` | `get` / `list` / `set` / `remove` | yes |  |
+| `name` | string |  | The variable name (a dotted path such as event.intro_seen). list: an optional prefix. |
+| `type` | `int` / `float` / `string` |  | set: the value's type. |
+| `value` | string |  | set: the value, as text. |
+| `confirmed_by_owner` | boolean |  | true only when the owner asked for exactly this in this conversation. Needed for protected characters and bulk grants. |
+
+## nge_inventory
+
+**Inventory**
+
+```text
+Read-only. List what an online character carries in their inventory: each object's id and its static item name or object template (the first 60). Use it to check a grant arrived, to find an object id, or before removing something. Not journalled.
+Use when: To see what a character carries: to check a grant arrived, to find an object's id, or to answer "did I lose my item". Read-only.
+Examples:
+- "What is in kira's inventory?" → {"player":"kira"}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `player` | string | yes | The character's first name (as in game; case does not matter). |
+
+## nge_lots
+
+**Housing lots**
+
+```text
+Read how many housing lots an online character's account has used, or adjust that number by `delta` (-50 to 50), as the game's /adjustLotCount does. A negative delta frees lots so more structures can be placed.
+With delta: Characters in config protectedCharacters are refused unless confirmed_by_owner=true. Journalled; reverse it with the opposite delta. Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
+Use when: When a character cannot place a structure because the account is out of lots, or lots are stuck after a structure was removed.
+Examples:
+- "How many lots has kira used?" → {"player":"kira"}
+- "Free two of kira's lots." → {"player":"kira","delta":-2}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `player` | string | yes | The character's first name (as in game; case does not matter). |
+| `delta` | integer |  | Change the lots used by this much. Omit to read. |
+| `confirmed_by_owner` | boolean |  | true only when the owner asked for exactly this in this conversation. Needed for protected characters and bulk grants. |
+
+## nge_broadcast
+
+**Broadcast**
+
+```text
+Send a system message (one line, up to 400 characters) to many players at once.
+- area: players within `range` metres (default 64, at most 256) of `player`.
+- planet: everyone on `player`'s planet. galaxy: everyone online.
+planet and galaxy need confirmed_by_owner=true: quote the exact text to the owner first. For one player use nge_tell.
+Journalled, cannot be taken back. Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
+Use when: To announce something to many players: an event starting nearby, a planned restart. For one player use nge_tell.
+Examples:
+- "Tell everyone near kira the event is starting." → {"scope":"area","player":"kira","range":100,"text":"The event starts now at the starport."}
+- "Announce the restart to the whole galaxy (the owner approved the text)." → {"scope":"galaxy","text":"The server restarts in 10 minutes. Please find a safe place to log out.","confirmed_by_owner":true}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `scope` | `area` / `planet` / `galaxy` | yes |  |
+| `text` | string | yes | The message, one line. |
+| `player` | string |  | area, planet: the online character the broadcast is centred on. |
+| `range` | integer |  | area: metres. Default 64. |
+| `confirmed_by_owner` | boolean |  | planet, galaxy: true only when the owner approved this exact text in this conversation. |
+
 ## nge_player
 
 **Act on a player**
 
 ```text
-heal (wounds and damage), revive (from incapacitation or death), warp (to scene x y z; y is height, default 0), clearbuffs, revoke_skills (every skill whose name starts with one of `prefixes`, e.g. legacy pre-NGE profession trees that hand the NGE client commands it does not know; check the character first with nge_inspect).
+heal (wounds and damage), revive (from incapacitation or death), warp (to scene x y z; y is height, default 0), clearbuffs, kill, freeze and unfreeze (frozen characters cannot move), invulnerable and vulnerable (take no damage, and back), revoke_skills (every skill whose name starts with one of `prefixes`, e.g. legacy pre-NGE profession trees that hand the NGE client commands it does not know; check the character first with nge_inspect).
 Characters in config protectedCharacters are refused unless confirmed_by_owner=true. Journalled, not undoable. Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
 Use when: To fix a character's body or place: heal, revive after death, move them, remove buffs, or strip skill trees that do not belong on this server.
 Examples:
 - "kira is dead and stuck, bring her back." → {"player":"kira","action":"revive"}
 - "Move kira to Mos Eisley." → {"player":"kira","action":"warp","scene":"tatooine","x":3528,"z":-4804}
 - "Remove the old brawler skills from kira." → {"player":"kira","action":"revoke_skills","prefixes":"combat_brawler"}
+- "Make kira invulnerable for the event." → {"player":"kira","action":"invulnerable"}
 ```
 
 | Parameter | Type | Required | |
 |---|---|---|---|
 | `player` | string | yes | The character's first name (as in game; case does not matter). |
-| `action` | `heal` / `revive` / `warp` / `clearbuffs` / `revoke_skills` | yes |  |
+| `action` | `heal` / `revive` / `warp` / `clearbuffs` / `revoke_skills` / `kill` / `freeze` / `unfreeze` / `invulnerable` / `vulnerable` | yes |  |
 | `scene` | string |  | warp: the planet scene, e.g. tatooine, naboo, corellia. |
 | `x` | number |  | warp: world x. |
 | `y` | number |  | warp: height (default 0). |

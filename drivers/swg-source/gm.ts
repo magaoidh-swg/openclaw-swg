@@ -17,8 +17,20 @@ import {
   isNamed,
   ITEM_GRANTS,
   ITEM_NAME,
+  BADGE_ACTIONS,
+  BROADCAST_MAX,
+  BROADCAST_SCOPES,
+  COLLECTION_ACTIONS,
+  FACTION_ACTIONS,
+  FACTION_STATUS,
+  FACTIONS,
+  OBJVAR_ACTIONS,
+  OBJVAR_NAME,
+  OBJVAR_TYPES,
+  OBJVAR_VALUE_MAX,
   PLAYER_ACTIONS,
   QUEST_ACTIONS,
+  SLOT_NAME,
   QUEST_MATCH,
   QUEST_NAME,
   QUEST_READS,
@@ -124,6 +136,17 @@ function coord(v: unknown, what: string, fallback?: number): number {
   const n = num(v);
   if (n === undefined || Math.abs(n) > 16_384) throw new Refusal(`${what} must be a number within ±16384`);
   return Math.round(n * 100) / 100;
+}
+
+/** `value` as one of `allowed`, or a refusal naming them. */
+function oneOf<T extends string>(value: unknown, allowed: readonly T[], what: string): T {
+  if (typeof value !== "string" || !(allowed as readonly string[]).includes(value)) throw new Refusal(`${what} must be one of ${allowed.join(", ")}`);
+  return value as T;
+}
+
+function nameArg(value: unknown, pattern: RegExp, what: string): string {
+  if (typeof value !== "string" || !pattern.test(value.trim())) throw new Refusal(what);
+  return value.trim();
 }
 
 export function createGm(d: GmDeps) {
@@ -380,6 +403,96 @@ export function createGm(d: GmDeps) {
       if ((QUEST_READS as readonly string[]).includes(action)) return readVerb("quest", { player, action, name }, signal);
       guardProtected(player, p.confirmed_by_owner, `quest ${action} on ${player}`);
       return asyncVerb("quest", { player, action, name }, { tool: "quest", player, detail: `quest ${action} ${name} for ${player}`, undoable: false }, signal);
+    },
+
+    async faction(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
+      const player = playerArg(p.player);
+      const action = oneOf(p.action, FACTION_ACTIONS, "action");
+      if (action === "get") return readVerb("faction", { player, action }, signal);
+      const params: Record<string, string | number | undefined> = { player, action };
+      if (action === "set") {
+        params.faction = oneOf(p.faction, [...FACTIONS, "neutral"], "faction");
+        if (p.status !== undefined && p.status !== null && p.status !== "") params.status = oneOf(p.status, FACTION_STATUS, "status");
+      } else {
+        params.faction = oneOf(p.faction, FACTIONS, "faction");
+        params.value = wholeIn(p.value, "value (the standing to set)", -5000, 5000);
+      }
+      guardProtected(player, p.confirmed_by_owner, `faction ${action} on ${player}`);
+      const detail = `faction ${action} ${params.faction}${params.status ? ` ${params.status}` : ""}${params.value !== undefined ? ` ${params.value}` : ""} for ${player}`;
+      return asyncVerb("faction", params, { tool: "faction", player, detail, undoable: false }, signal);
+    },
+
+    async badge(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
+      const player = playerArg(p.player);
+      const action = oneOf(p.action, BADGE_ACTIONS, "action");
+      const name = nameArg(p.name, SLOT_NAME, "name: the badge's collection slot name (letters, digits, _); find it with nge_find under datatables/collection");
+      if (action === "has") return readVerb("badge", { player, action, name }, signal);
+      guardProtected(player, p.confirmed_by_owner, `badge ${action} on ${player}`);
+      return asyncVerb("badge", { player, action, name }, { tool: "badge", player, detail: `badge ${action} ${name} for ${player}`, undoable: false }, signal);
+    },
+
+    async collection(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
+      const player = playerArg(p.player);
+      const action = oneOf(p.action, COLLECTION_ACTIONS, "action");
+      const name = nameArg(p.name, SLOT_NAME, `name: the ${action === "status" ? "collection" : "collection slot"} name (letters, digits, _); find it with nge_find under datatables/collection`);
+      if (action !== "add") return readVerb("collection", { player, action, name }, signal);
+      const count = wholeIn(p.count, "count", 1, 1000, 1);
+      guardProtected(player, p.confirmed_by_owner, `a collection change on ${player}`);
+      return asyncVerb("collection", { player, action, name, count }, { tool: "collection", player, detail: `collection add ${count} to ${name} for ${player}`, undoable: false }, signal);
+    },
+
+    async objvar(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
+      const player = playerArg(p.player);
+      const action = oneOf(p.action, OBJVAR_ACTIONS, "action");
+      if (action === "list") {
+        const prefix = p.name === undefined || p.name === null || p.name === "" ? undefined : nameArg(p.name, OBJVAR_NAME, "name: an object variable prefix (letters, digits, _ and .)");
+        return readVerb("objvar", { player, action, name: prefix }, signal);
+      }
+      const name = nameArg(p.name, OBJVAR_NAME, "name: the object variable name (letters, digits, _ and .)");
+      if (action === "get") return readVerb("objvar", { player, action, name }, signal);
+      const params: Record<string, string | number | undefined> = { player, action, name };
+      if (action === "set") {
+        const type = oneOf(p.type, OBJVAR_TYPES, "type");
+        const raw = typeof p.value === "number" ? String(p.value) : p.value;
+        if (typeof raw !== "string" || raw.length > OBJVAR_VALUE_MAX) throw new Refusal(`value: text of at most ${OBJVAR_VALUE_MAX} characters`);
+        if (type === "int" && !/^-?\d{1,9}$/.test(raw.trim())) throw new Refusal("value must be a whole number for type=int");
+        if (type === "float" && !/^-?\d{1,12}(\.\d{1,6})?$/.test(raw.trim())) throw new Refusal("value must be a number for type=float");
+        params.type = type;
+        params.value = raw;
+      }
+      guardProtected(player, p.confirmed_by_owner, `objvar ${action} on ${player}`);
+      return asyncVerb("objvar", params, { tool: "objvar", player, detail: `objvar ${action} ${name} on ${player}`, undoable: false }, signal);
+    },
+
+    async inventory(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
+      return readVerb("inventory", { player: playerArg(p.player) }, signal);
+    },
+
+    async lots(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
+      const player = playerArg(p.player);
+      if (p.delta === undefined || p.delta === null || p.delta === 0) return readVerb("lots", { player }, signal);
+      const delta = wholeIn(p.delta, "delta", -50, 50);
+      guardProtected(player, p.confirmed_by_owner, `a lot change on ${player}`);
+      return asyncVerb("lots", { player, delta }, { tool: "lots", player, detail: `lots ${delta > 0 ? "+" : ""}${delta} for ${player}`, undoable: false }, signal);
+    },
+
+    async broadcast(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
+      const scope = oneOf(p.scope, BROADCAST_SCOPES, "scope");
+      if (typeof p.text !== "string" || !p.text.trim() || p.text.trim().length > BROADCAST_MAX || /[\r\n]/.test(p.text)) {
+        throw new Refusal(`text: one line of 1 to ${BROADCAST_MAX} characters`);
+      }
+      const text = p.text.trim();
+      // Everyone on a planet or in the galaxy reads it: the owner decides.
+      if (scope !== "area" && p.confirmed_by_owner !== true) {
+        throw new Refusal(`a ${scope} broadcast reaches every player there: it needs confirmed_by_owner=true (ask the owner first and quote the text)`);
+      }
+      if (scope === "galaxy") {
+        return asyncVerb("broadcast", { scope, text }, { tool: "broadcast", detail: `broadcast to the galaxy: ${text}`, undoable: false }, signal);
+      }
+      const player = playerArg(p.player, "player (the broadcast is centred on this character)");
+      const range = scope === "area" ? wholeIn(p.range, "range (m)", 1, 256, 64) : undefined;
+      const where = scope === "area" ? `within ${range} m of ${player}` : `on ${player}'s planet`;
+      return asyncVerb("broadcast", { player, scope, text, range }, { tool: "broadcast", player, detail: `broadcast ${where}: ${text}`, undoable: false }, signal);
     },
 
     async spawn(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {

@@ -10,10 +10,12 @@ Through the `nge_*` tools you can:
 
 - read the server: status, who is online, logs, the scripts and data tables, the world database;
 - read a character's live state and quest journal;
-- give items, credits, skills, experience and buffs; heal, revive and move characters;
+- give items, credits, skills, experience and buffs; heal, revive, move, freeze or kill characters;
 - start, finish and reset ground quests;
+- read and change faction and standing, badges, collections, housing lots and a character's
+  script variables; list an inventory;
 - spawn creatures and NPCs for events, and remove them again;
-- send tells in game;
+- send tells in game, and broadcast to an area, a planet or the galaxy;
 - back up the database, and restart the galaxy under strict rules.
 
 What you cannot do: space quests, changing game rules or content (those are built into the

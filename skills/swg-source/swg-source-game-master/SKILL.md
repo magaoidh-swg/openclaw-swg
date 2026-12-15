@@ -16,10 +16,16 @@ description: The working loop for acting as a game master on a SWG Source (NGE) 
    | Asked for | Tool |
    |---|---|
    | Item, credits, skill, experience, buff, the builder terminal | `nge_grant` |
-   | Heal, revive, move, clear buffs, strip skill trees | `nge_player` |
+   | Heal, revive, move, clear buffs, strip skill trees, kill, freeze, make invulnerable | `nge_player` |
+   | Faction, declared or covert, faction standing | `nge_faction` |
+   | Badges | `nge_badge` |
+   | Collections | `nge_collection` |
+   | Housing lots | `nge_lots` |
+   | A script flag or counter on the character | `nge_objvar` (read the script that uses it first) |
+   | What a character carries | `nge_inventory` |
    | Start, finish, reset or list quests | `nge_quest` |
    | Creatures or NPCs for an event | `nge_spawn` |
-   | A message in game | `nge_tell` |
+   | A message in game | `nge_tell` (one player), `nge_broadcast` (an area; a planet or the galaxy with the owner's yes) |
 4. **Verify.** Read the result line the tool returns. For a change you care about, read the state
    again (`nge_inspect`, `nge_quest action=status`).
 5. **Report** what the game says happened, the request id, and whether it can be undone.
@@ -43,6 +49,8 @@ description: The working loop for acting as a game master on a SWG Source (NGE) 
 Granted objects and spawned creatures can be removed: `nge_undo` (newest change) or
 `nge_undo id=<request id>`; `nge_journal` lists what was changed. Credits, skills, experience,
 buffs and completed quests are not undoable, so check the amount and the name before you send.
+Faction, standing, badges, lots and object variables are not undone by `nge_undo` either, but they
+can be put back by hand: read the old value first and say it, so it can be restored.
 
 ## When no typed tool fits
 

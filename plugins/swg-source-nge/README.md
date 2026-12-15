@@ -194,6 +194,8 @@ while it works:
 
 | Setting (`channels.swg-source-nge`) | Default | What |
 |---|---|---|
+| `access` | `all` | Who may talk to the agent, on top of `allowFrom`: `all`, `admins` (the account is in the server's admin table) or `godmode` (god mode is on now). The channel asks the game through the GM bridge and remembers the answer for a minute; what it cannot confirm is refused |
+| `accessDeniedText` | `I only answer staff on this server.` | Sent to a refused sender, at most once every five minutes |
 | `ackAfterMs` | `6000` | After this long with nothing sent to the player yet, send `ackText` once. `0` = off |
 | `ackText` | `On it, give me a moment...` | |
 | `stillWorkingMs` | `45000` | Then, whenever this long passes with no tell to the player, send `stillWorkingText` (at most 5 per request). `0` = off |
