@@ -63,7 +63,7 @@ delivered.
 | `list` | `state` = `active` (default) or `completed`; `match` = substring | Names without the `quest/` prefix |
 | `status` | `name` | `active=` and `complete=` |
 | `grant` | `name` | Activates the quest without the acceptance window; the engine's result code is reported when it refuses |
-| `complete` | `name` | Only an **active** quest; the quest's rewards and follow-on scripts run as in play |
+| `complete` | `name` | Only an **active** quest. Completes each active task first (a completed task can activate the next), then the quest itself if it is still open. The follow-on quest and the signals hang on the tasks, so this is what lets the game start the next quest; completing the quest alone skips them |
 | `clear` | `name` | Removes the quest, active or completed |
 
 A name is resolved with `questGetQuestId`, a lookup by checksum in a table loaded at start-up that
