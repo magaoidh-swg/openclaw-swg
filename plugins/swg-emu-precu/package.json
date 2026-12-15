@@ -7,16 +7,13 @@
   "author": "Patrick Magee",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/magaoidh-swg/openclaw-swg.git",
+    "url": "git+https://github.com/magaoidh-swg/swg-mcp.git",
     "directory": "plugins/swg-emu-precu"
   },
   "files": [
     "index.ts",
+    "register.ts",
     "secret-contract-api.ts",
-    "dm/",
-    "!dm/**/*.test.ts",
-    "!dm/lint.fixture.ts",
-    "!dm/test-config.ts",
     "chat/",
     "!chat/**/*.test.ts",
     "dist/",

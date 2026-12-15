@@ -1,5 +1,7 @@
-import type { OpenClawToolDefinition } from "openclaw/plugin-sdk/plugin-entry";
-import type { DockerClient } from "../../../packages/docker-engine/docker.js";
+import { OWNER_STOP_NOTE, OWNER_STOP_PARAM, requireOwnerForStop } from "../../packages/core/guards.js";
+import type { ToolDefinition } from "../../packages/core/tool.js";
+import { docLines } from "./tool-docs.js";
+import type { DockerClient } from "../../packages/docker-engine/docker.js";
 import { createServer, FIND_DEFAULT_MAX, KEEP_BACKUPS, type Clock, type SwgServer, type SwgSettings } from "./server.js";
 
 type PluginCfg = {
@@ -157,8 +159,9 @@ function restartDescription(s: SwgSettings): string {
   return [
     "Stop, start, or restart the SWGEmu game server container. Stop is graceful: Docker sends the stop signal and allows 300 s before killing; the server image's stop handling is expected to save the world.",
     "start and restart wait up to 10 minutes for the READY line.",
-    `Stopping or restarting a RUNNING server is refused unless nobody is online (${s.onlineFile ?? "config onlineFile"}) AND precu_backup completed less than 15 minutes ago in this gateway session. Restarts kick everyone; run precu_online first and say who is on.`,
+    `Stopping or restarting a RUNNING server is refused unless nobody is online (${s.onlineFile ?? "config onlineFile"}) AND precu_backup completed less than 15 minutes ago since this server started. Restarts kick everyone; run precu_online first and say who is on.`,
     "start, and any action on a server that is not running, has no guard.",
+    OWNER_STOP_NOTE,
   ].join("\n");
 }
 
@@ -166,12 +169,11 @@ type Run = (server: SwgServer, params: Record<string, unknown>, signal?: AbortSi
 
 function tool(
   server: SwgServer,
-  def: Omit<OpenClawToolDefinition, "execute" | "catalogMode">,
+  def: Omit<ToolDefinition, "execute">,
   runIt: Run,
-): OpenClawToolDefinition {
-  return {
+): ToolDefinition {
+  return withDocs({
     ...def,
-    catalogMode: "direct-only",
     async execute(_id, params, signal) {
       try {
         return textResult(await runIt(server, params, signal));
@@ -179,14 +181,19 @@ function tool(
         return textResult(`error: ${message(e)}`);
       }
     },
-  };
+  });
+}
+
+/** Append the tool's use case and examples (tool-docs.ts) to its description. */
+export function withDocs(def: ToolDefinition): ToolDefinition {
+  return { ...def, description: [def.description, ...docLines(def.name)].join("\n") };
 }
 
 export function createTools(
   settings: SwgSettings,
   docker: DockerClient,
   clock?: Clock,
-): OpenClawToolDefinition[] {
+): ToolDefinition[] {
   const server = createServer(settings, docker, clock);
 
   return [
@@ -523,10 +530,14 @@ export function createTools(
           required: ["action"],
           properties: {
             action: { type: "string", enum: ["stop", "start", "restart"] },
+            confirmed_by_owner: OWNER_STOP_PARAM,
           },
         },
       },
-      (s, p, signal) => s.restart(p.action, signal),
+      (s, p, signal) => {
+        requireOwnerForStop(p.action, p.confirmed_by_owner);
+        return s.restart(p.action, signal);
+      },
     ),
   ];
 }

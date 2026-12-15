@@ -4,20 +4,9 @@
  * them), printed in docs/tools/swg-source.md, and checked against the tool's
  * own schema by tool-docs.test.ts: an example that no longer fits fails CI.
  */
-export interface ToolExample {
-  /** What someone asked for, in their words. */
-  ask: string;
-  /** The arguments to call the tool with. */
-  args: Record<string, unknown>;
-}
+import { docLines as lines, type ToolDocs } from "../../packages/core/tool-docs.js";
 
-export interface ToolDoc {
-  /** When to reach for this tool, and when not to. */
-  when: string;
-  examples: readonly ToolExample[];
-}
-
-export const TOOL_DOCS: Record<string, ToolDoc> = {
+export const TOOL_DOCS: ToolDocs = {
   nge_status: {
     when: "First call of a session, before a restart, and whenever something seems wrong with the server. Not for one character (nge_inspect).",
     examples: [{ ask: "Is the server up? When did it last save?", args: {} }],
@@ -165,44 +154,5 @@ export const TOOL_DOCS: Record<string, ToolDoc> = {
 
 /** The lines appended to a tool's description. */
 export function docLines(name: string): string[] {
-  const doc = TOOL_DOCS[name];
-  if (!doc) return [];
-  return [`Use when: ${doc.when}`, "Examples:", ...doc.examples.map((e) => `- "${e.ask}" → ${JSON.stringify(e.args)}`)];
-}
-
-interface Described {
-  name: string;
-  label?: string;
-  description: string;
-  parameters: Record<string, unknown>;
-}
-
-/** The reference page (docs/tools/swg-source.md), from the tools as the server serves them. */
-export function renderToolDocs(tools: readonly Described[]): string {
-  const out: string[] = [
-    "# Tools: SWG Source driver",
-    "",
-    "Generated from the tool definitions (`UPDATE_DOCS=1 npx vitest run drivers/swg-source/tool-docs.test.ts`). This is",
-    "exactly what an agent reads: each tool's description, with its use case and examples, and its parameters.",
-    "",
-    "| Tool | Use when |",
-    "|---|---|",
-    ...tools.map((t) => `| [\`${t.name}\`](#${t.name}) | ${TOOL_DOCS[t.name]?.when ?? ""} |`),
-    "",
-  ];
-  for (const t of tools) {
-    const schema = t.parameters as { required?: string[]; properties?: Record<string, { type?: string; enum?: unknown[]; description?: string }> };
-    out.push(`## ${t.name}`, "", `**${t.label ?? t.name}**`, "", "```text", t.description, "```", "");
-    const props = Object.entries(schema.properties ?? {});
-    if (!props.length) out.push("No parameters.", "");
-    else {
-      out.push("| Parameter | Type | Required | |", "|---|---|---|---|");
-      for (const [key, p] of props) {
-        const type = p.enum ? p.enum.map((v) => `\`${String(v)}\``).join(" / ") : (p.type ?? "");
-        out.push(`| \`${key}\` | ${type} | ${schema.required?.includes(key) ? "yes" : ""} | ${(p.description ?? "").replace(/\|/g, "\\|").replace(/\n/g, " ")} |`);
-      }
-      out.push("");
-    }
-  }
-  return out.join("\n");
+  return lines(TOOL_DOCS, name);
 }

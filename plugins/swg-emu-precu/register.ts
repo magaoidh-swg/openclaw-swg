@@ -1,7 +1,7 @@
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk/plugin-entry";
-import { createDockerClient } from "../../../packages/docker-engine/docker.js";
-import { REQUIRED_KEYS } from "./server.js";
-import { createTools, resolveSettings } from "./tools.js";
+import { createDockerClient } from "../../packages/docker-engine/docker.js";
+import { REQUIRED_KEYS } from "../../drivers/core3/server.js";
+import { createTools, resolveSettings } from "../../drivers/core3/tools.js";
 
 /** The precu_* tools. Called from the plugin entry (index.ts) and directly by the tests. */
 export function registerDm(api: OpenClawPluginApi) {
@@ -15,5 +15,6 @@ export function registerDm(api: OpenClawPluginApi) {
     socketPath: settings.socketPath,
     timeoutMs: settings.requestTimeoutMs,
   });
-  for (const tool of createTools(settings, docker)) api.registerTool(tool);
+  // direct-only: keep each tool visible instead of cataloguing it behind Tool Search
+  for (const tool of createTools(settings, docker)) api.registerTool({ ...tool, catalogMode: "direct-only" });
 }

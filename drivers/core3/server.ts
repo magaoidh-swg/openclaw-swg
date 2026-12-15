@@ -1,11 +1,11 @@
 import { readdir, readFile, stat } from "node:fs/promises";
 import { join, posix } from "node:path";
-import type { ContainerState, DockerCall, DockerClient, ExecOptions, ExecResult } from "../../../packages/docker-engine/docker.js";
+import type { ContainerState, DockerCall, DockerClient, ExecOptions, ExecResult } from "../../packages/docker-engine/docker.js";
 import { formatOnline, formatStatus, parseWho, type Who } from "./format.js";
-import { dockerSince, parseLogLines, resolveSince } from "../../../packages/server-driver/logs.js";
+import { dockerSince, parseLogLines, resolveSince } from "../../packages/server-driver/logs.js";
 import { buildReference, destructiveRefusal, formatWarnings, lintLua, type LuaApiReference } from "./lint.js";
 import { createGm, type EvalParams } from "./gm.js";
-import type { BackupRecordBase, FindOptions, LogsOptions, ServerDriver } from "../../../packages/server-driver/driver.js";
+import type { BackupRecordBase, FindOptions, LogsOptions, ServerDriver } from "../../packages/server-driver/driver.js";
 
 export type { FindOptions, LogsOptions };
 export { dockerSince, resolveSince };
@@ -106,7 +106,7 @@ export const REQUIRED_KEYS = {
 export type RequiredKey = keyof typeof REQUIRED_KEYS;
 
 export function missingConfig(key: RequiredKey): Refusal {
-  return new Refusal(`swg-emu-precu config ${key} is not set (${REQUIRED_KEYS[key]}); set plugins.entries.swg-emu-precu.config.${key}`);
+  return new Refusal(`${key} is not set (${REQUIRED_KEYS[key]}); set it in the server's configuration`);
 }
 
 export const KEEP_BACKUPS = 10;
@@ -834,7 +834,7 @@ export function createServer(settings: SwgSettings, docker: DockerClient, clock:
         const fresh = b && b.world !== "failed" && b.dump !== "failed" && clock.now() - b.at < BACKUP_MAX_AGE_MS;
         if (!fresh) {
           const why = !b
-            ? "no backup taken by precu_backup since the gateway started"
+            ? "no backup taken by precu_backup since this server started"
             : b.world === "failed" || b.dump === "failed"
               ? `the last backup (${b.dir}) is incomplete`
               : `the last backup (${b.dir}) is ${Math.round((clock.now() - b.at) / 60_000)} min old`;

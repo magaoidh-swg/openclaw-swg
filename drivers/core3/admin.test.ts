@@ -4,10 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { OpenClawPluginApi } from "openclaw/plugin-sdk/plugin-entry";
-import { createDockerClient } from "../../../packages/docker-engine/docker.ts";
-import { logFrames, startFakeDocker, type ExecReply, type FakeContainer, type FakeDocker } from "../../../packages/docker-engine/fake-docker.ts";
+import { createDockerClient } from "../../packages/docker-engine/docker.ts";
+import { logFrames, startFakeDocker, type ExecReply, type FakeContainer, type FakeDocker } from "../../packages/docker-engine/fake-docker.ts";
 import { CORE3_FAKE_DOCKER, TEST_CONFIG } from "./test-config.ts";
-import { registerDm as register } from "./register.ts";
+import { registerDm as register } from "../../plugins/swg-emu-precu/register.ts";
 import { CLASSES, GLOBALS, INDEX } from "./lint.fixture.ts";
 import {
   BACKUP_MAX_AGE_MS,
@@ -585,7 +585,7 @@ describe("precu_restart", () => {
   it("refuses with no backup, an incomplete one, or one 15 minutes old", async () => {
     const none = await bootRestart();
     await expect(none.server.restart("stop")).rejects.toThrow(
-      "refused: no backup taken by precu_backup since the gateway started; run precu_backup first (it must be complete and under 15 min old)",
+      "refused: no backup taken by precu_backup since this server started; run precu_backup first (it must be complete and under 15 min old)",
     );
 
     const fs = coreFs({ tar: { code: 2, stderr: "boom" } });
@@ -641,7 +641,7 @@ describe("precu_restart", () => {
 
 describe("manifest", () => {
   it("lists exactly the registered tools", () => {
-    const manifest = JSON.parse(readFileSync(new URL("../openclaw.plugin.json", import.meta.url), "utf8")) as {
+    const manifest = JSON.parse(readFileSync(new URL("../../plugins/swg-emu-precu/openclaw.plugin.json", import.meta.url), "utf8")) as {
       contracts: { tools: string[] };
       configSchema: { properties: Record<string, unknown> };
     };
@@ -655,14 +655,14 @@ describe("manifest", () => {
   });
 
   it("ships the skills: one folder each, a SKILL.md whose name matches, a description, and only swg-emu-precu tools", () => {
-    const manifest = JSON.parse(readFileSync(new URL("../openclaw.plugin.json", import.meta.url), "utf8")) as {
+    const manifest = JSON.parse(readFileSync(new URL("../../plugins/swg-emu-precu/openclaw.plugin.json", import.meta.url), "utf8")) as {
       skills: string[];
       contracts: { tools: string[] };
     };
     expect(manifest.skills).toEqual(["./skills"]);
-    const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { files: string[] };
+    const pkg = JSON.parse(readFileSync(new URL("../../plugins/swg-emu-precu/package.json", import.meta.url), "utf8")) as { files: string[] };
     expect(pkg.files).toContain("skills/");
-    const root = new URL("../skills/", import.meta.url);
+    const root = new URL("../../plugins/swg-emu-precu/skills/", import.meta.url);
     const names = readdirSync(root).sort();
     expect(names).toEqual([
       "companions",
