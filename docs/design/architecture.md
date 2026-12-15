@@ -1,7 +1,10 @@
 # Architecture
 
 Decision record: [ADR 0001](../adr/0001-mcp-server-and-gm-bridge.md). This document is the design
-in full. Status on 2026-12-15: step 1 of the order of work is in review; the rest is planned.
+in full. Status on 2026-12-15: step 1 is merged; of step 2, the MCP server and the SWG Source driver
+exist and are tested (see [mcp-server.md](../mcp-server.md)) but are not deployed. The layout in §6
+is partly reached: `packages/core` and `drivers/swg-source` exist; `plugins/` has not yet become
+`adapters/openclaw/`, and the Core3 tools are still inside their plugin.
 
 ## 1. Layers
 
@@ -153,8 +156,9 @@ eval package.
 
 ## 9. Open points
 
-- How well OpenClaw works as an MCP client, including per-agent tool allow-lists. If it falls
-  short, its adapter imports the core as a package; nothing else changes.
+- (Settled.) OpenClaw works as an MCP client: remote Streamable HTTP servers with headers, a tool
+  filter per server and per-agent allow-lists by `<server>__*`. Its adapter keeps only the tells
+  channel.
 - Whether to drop the `nge_` / `precu_` tool prefixes at cut-over (one instance serves one server,
   so they are redundant).
 - There is no SWG Source test server yet: new verbs are first tried on a live server with no other

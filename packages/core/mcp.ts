@@ -1,0 +1,114 @@
+/**
+ * Serve a driver's tools over MCP: stdio for a local client, Streamable HTTP
+ * with a bearer token for everything else. One instance serves one game server.
+ *
+ * HTTP is stateless (no sessions, no server-to-client stream): each POST gets
+ * its own protocol server over the same tool list, so the tools' own state
+ * (the journal) lives as long as the process.
+ */
+import { createHash, timingSafeEqual } from "node:crypto";
+import { createServer as createHttpServer, type IncomingMessage, type Server as HttpServer, type ServerResponse } from "node:http";
+import { Server } from "@modelcontextprotocol/sdk/server/index.js";
+import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
+import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
+import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
+import { ERROR_PREFIX, type ToolDefinition } from "./tool.js";
+
+export interface McpOptions {
+  name: string;
+  version: string;
+  /** Rules that span tools; clients put this in the agent's system prompt. */
+  instructions: string;
+  tools: readonly ToolDefinition[];
+}
+
+export interface HttpOptions {
+  port: number;
+  /** Default 0.0.0.0 (a container); bind 127.0.0.1 for a local server. */
+  host?: string;
+  /** Bearer token every request must carry. */
+  token: string;
+}
+
+/** Shortest token the HTTP server accepts: these tools change a live game server. */
+export const TOKEN_MIN = 24;
+export const MCP_PATH = "/mcp";
+export const HEALTH_PATH = "/healthz";
+
+export function createMcpServer(o: McpOptions): Server {
+  const names = new Set<string>();
+  for (const t of o.tools) {
+    if (names.has(t.name)) throw new Error(`duplicate tool name ${t.name}`);
+    names.add(t.name);
+  }
+  const server = new Server({ name: o.name, version: o.version }, { capabilities: { tools: {} }, instructions: o.instructions });
+  server.setRequestHandler(ListToolsRequestSchema, async () => ({
+    tools: o.tools.map((t) => ({
+      name: t.name,
+      ...(t.label ? { title: t.label } : {}),
+      description: t.description,
+      inputSchema: t.parameters as { type: "object" },
+    })),
+  }));
+  server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
+    const tool = o.tools.find((t) => t.name === request.params.name);
+    if (!tool) {
+      return { content: [{ type: "text" as const, text: `${ERROR_PREFIX}unknown tool ${request.params.name}` }], isError: true };
+    }
+    let content;
+    try {
+      content = (await tool.execute(String(extra.requestId), request.params.arguments ?? {}, extra.signal)).content;
+    } catch (e) {
+      content = [{ type: "text" as const, text: `${ERROR_PREFIX}${e instanceof Error ? e.message : String(e)}` }];
+    }
+    return { content, isError: content[0]?.text.startsWith(ERROR_PREFIX) === true };
+  });
+  return server;
+}
+
+export async function serveStdio(o: McpOptions): Promise<void> {
+  await createMcpServer(o).connect(new StdioServerTransport());
+}
+
+function sameToken(header: string | undefined, token: string): boolean {
+  const digest = (s: string) => createHash("sha256").update(s).digest();
+  return timingSafeEqual(digest(header ?? ""), digest(`Bearer ${token}`));
+}
+
+function plain(res: ServerResponse, status: number, text: string, headers: Record<string, string> = {}): void {
+  res.writeHead(status, { "content-type": "text/plain; charset=utf-8", ...headers }).end(text);
+}
+
+/** Resolves once listening. `GET /healthz` needs no token and says nothing about the game. */
+export function serveHttp(o: McpOptions, http: HttpOptions): Promise<HttpServer> {
+  if (http.token.length < TOKEN_MIN) throw new Error(`the bearer token must be at least ${TOKEN_MIN} characters`);
+  void createMcpServer(o).close(); // fail at start, not on the first request, when the tool list is bad
+  const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
+    const path = (req.url ?? "").split("?")[0];
+    if (path === HEALTH_PATH) return plain(res, 200, "ok\n");
+    if (path !== MCP_PATH) return plain(res, 404, "not found\n");
+    if (!sameToken(req.headers.authorization, http.token)) {
+      return plain(res, 401, "unauthorized\n", { "www-authenticate": "Bearer" });
+    }
+    if (req.method !== "POST") return plain(res, 405, "method not allowed\n", { allow: "POST" });
+    const server = createMcpServer(o);
+    const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
+    res.on("close", () => {
+      void transport.close();
+      void server.close();
+    });
+    await server.connect(transport);
+    await transport.handleRequest(req, res);
+  };
+  const httpServer = createHttpServer((req, res) => {
+    handle(req, res).catch((e) => {
+      console.error(`[mcp] request failed: ${e instanceof Error ? e.message : String(e)}`);
+      if (!res.headersSent) plain(res, 500, "internal error\n");
+      else res.end();
+    });
+  });
+  return new Promise((resolve, reject) => {
+    httpServer.once("error", reject);
+    httpServer.listen(http.port, http.host ?? "0.0.0.0", () => resolve(httpServer));
+  });
+}

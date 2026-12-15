@@ -1,16 +1,16 @@
 /**
- * The agent bridge protocol (swg-ops docs/nge-agent-bridge-protocol.md, v1):
+ * The GM bridge protocol (docs/design/gm-bridge-protocol.md, version 2):
  * pure helpers, no Docker, so the tests can drive every branch with strings.
  *
- * Command path: the console line `game any runScript magaoidh.agent <method> <query>`
- * reaches script.magaoidh.agent on a random game server, which answers one line,
+ * Command path: the console line `game any runScript gm.gm_bridge <method> <query>`
+ * reaches script.gm.gm_bridge on a random game server, which answers one line,
  * `OK <id> <text>` or `ERROR <id> <reason>`. Async verbs answer OK on acceptance
- * and write a `result` event with the same id to agent-events.jsonl.
+ * and write a `result` event with the same id to gm-bridge-events.jsonl.
  */
 import { Refusal } from "./parse.js";
 
-export const BRIDGE_SCRIPT = "magaoidh.agent";
-export const BRIDGE_METHODS = ["ping", "whois", "grant", "act", "spawn", "destroy", "tell", "qatool", "eval"] as const;
+export const BRIDGE_SCRIPT = "gm.gm_bridge";
+export const BRIDGE_METHODS = ["ping", "whois", "inspect", "quest", "grant", "act", "spawn", "destroy", "tell", "qatool", "eval"] as const;
 export type BridgeMethod = (typeof BRIDGE_METHODS)[number];
 
 /** §1: the query string is one line of at most 2000 bytes. */
@@ -72,7 +72,7 @@ export function parseBridgeReply(stdout: string, expectedId: string): BridgeRepl
   }
   const shown = stdout.trim().slice(0, 300);
   throw new Refusal(
-    `no bridge reply (OK/ERROR line) from script.${BRIDGE_SCRIPT}${shown ? `; the console said: ${shown}` : " (empty console reply)"}. Is the magaoidh dsrc bridge deployed on this server?`,
+    `no bridge reply (OK/ERROR line) from script.${BRIDGE_SCRIPT}${shown ? `; the console said: ${shown}` : " (empty console reply)"}. Is the GM bridge (dsrc script gm/gm_bridge.java) deployed on this server?`,
     5,
   );
 }
@@ -97,7 +97,7 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === "object" && v !== null && !Array.isArray(v);
 }
 
-/** One line of agent-events.jsonl; undefined for a torn or foreign line. */
+/** One line of gm-bridge-events.jsonl; undefined for a torn or foreign line. */
 export function parseEventLine(line: string): AgentEvent | undefined {
   const raw = line.trim();
   if (!raw.startsWith("{")) return undefined;
@@ -236,6 +236,15 @@ export const PLAYER_ACTIONS = ["heal", "revive", "warp", "clearbuffs", "revoke_s
 /** revoke_skills: each prefix is 6-60 of a-z, 0-9, _ (the bridge's rule, so a short prefix cannot sweep everything). */
 export const SKILL_PREFIX = /^[a-z0-9_]{6,60}$/;
 
+export const QUEST_ACTIONS = ["list", "status", "grant", "complete", "clear"] as const;
+export type QuestAction = (typeof QUEST_ACTIONS)[number];
+/** Quest actions that only read; the others change the player and are journalled. */
+export const QUEST_READS: readonly QuestAction[] = ["list", "status"];
+/** A ground quest name as the quest tables have it, with or without the quest/ prefix. */
+export const QUEST_NAME = /^[a-z0-9_/]{1,120}$/;
+/** list: a substring of the quest name. */
+export const QUEST_MATCH = /^[a-z0-9_/]{1,60}$/;
+
 /** §2: spawn count 1–20. */
 export const SPAWN_MAX = 20;
 /** Most objects one grant may make, whatever the confirmation (Java caps too). */
@@ -266,7 +275,7 @@ export interface JournalEntry {
   t: string;
   /** The bridge request id. */
   id: string;
-  tool: "grant" | "spawn" | "player" | "qatool" | "tell" | "undo" | "eval";
+  tool: "grant" | "spawn" | "player" | "quest" | "qatool" | "tell" | "undo" | "eval";
   player?: string;
   detail: string;
   /** true/false from the result event; undefined while no result has arrived. */

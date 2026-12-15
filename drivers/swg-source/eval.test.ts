@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   BODY_FIRST_LINE,
+  checkDataTablePaths,
   checkEvalCode,
   compileErrors,
   evalArgs,
@@ -16,7 +17,7 @@ describe("eval template", () => {
   it("puts the body at BODY_FIRST_LINE inside run(obj_id self, dictionary args)", () => {
     const src = evalSource("e_abc1", 'String s = "hi";\r\nreturn s;\n\n');
     const lines = src.split("\n");
-    expect(lines[0]).toBe("package script.magaoidh.eval;");
+    expect(lines[0]).toBe("package script.gm.eval;");
     expect(lines).toContain("public class e_abc1 extends script.base_script");
     expect(lines).toContain("    public e_abc1()");
     expect(lines[BODY_FIRST_LINE - 2]).toBe("    {");
@@ -36,6 +37,22 @@ describe("eval template", () => {
 describe("eval checks", () => {
   it("strips strings, chars, comments and text blocks", () => {
     expect(stripJava('a("setObjVar(") // destroyObject(\n/* grant( */ b(\'(\') """\nkill(\n"""')).toBe('a("")  \n  b(\'\') ""');
+  });
+
+  it("refuses a datatable call next to a file that is not a datatable, in every mode", () => {
+    // the eval that stopped a game server: a string table opened as a datatable, through an array
+    const crashed = [
+      'String[] paths = new String[] { "misc/quest_crc_string_table.iff", "datatables/quest/groundquests.iff" };',
+      "for (int i = 0; i < paths.length; i++) dataTableOpen(paths[i]);",
+      'return "";',
+    ].join("\n");
+    for (const mode of ["read", "change", "dangerous", "destructive"] as const) {
+      expect(() => checkEvalCode(crashed, mode)).toThrow(/misc\/quest_crc_string_table\.iff.*stops the game server/);
+    }
+    expect(() => checkEvalCode('return "" + dataTableGetNumRows("datatables/player/quests.iff");', "read")).not.toThrow();
+    // a template path is fine where no datatable is opened
+    expect(() => checkEvalCode('return getTemplateName(self) + "object/tangible/x.iff";', "read")).not.toThrow();
+    expect(() => checkDataTablePaths('dataTableOpen("abstract/x.iff"); return "";', "undo")).toThrow(/^undo calls dataTable/);
   });
 
   it("read mode refuses writes, other modes refuse danger and destruction", () => {
@@ -67,7 +84,7 @@ describe("eval output", () => {
   it("maps file lines to body lines in javac output and stack traces", () => {
     const n = BODY_FIRST_LINE + 2;
     expect(mapLines(`/x/y/e_q1.java:${n}: error: ';' expected`, "e_q1")).toBe("body line 3: error: ';' expected");
-    expect(mapLines(`at script.magaoidh.eval.e_q1.run(e_q1.java:${BODY_FIRST_LINE})`, "e_q1")).toBe("at script.magaoidh.eval.e_q1.run(body line 1)");
+    expect(mapLines(`at script.gm.eval.e_q1.run(e_q1.java:${BODY_FIRST_LINE})`, "e_q1")).toBe("at script.gm.eval.e_q1.run(body line 1)");
     expect(mapLines("e_q1.java:3: error: x", "e_q1")).toBe("template line 3: error: x");
     expect(compileErrors("Note: Some input files use unchecked operations.\r\n/a/e_q1.java:20: error: x\n\n", "e_q1")).toBe(`body line ${20 - BODY_FIRST_LINE + 1}: error: x`);
     expect(compileErrors("z".repeat(5000), "e_q1")).toMatch(/… \(cut\)$/);

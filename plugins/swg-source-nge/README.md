@@ -23,12 +23,12 @@ One plugin per era, like [`swg-emu-precu`](../swg-emu-precu). What staff can ask
 
 ### Game master (agent bridge)
 
-These go through the agent bridge, `script.magaoidh.agent` in the magaoidh dsrc fork
+These go through the agent bridge, `script.gm.gm_bridge` in the magaoidh dsrc fork
 (contract: swg-ops `docs/nge-agent-bridge-protocol.md`). The plugin sends
-`game any runScript magaoidh.agent <method> <query>` to CentralServer's console (the line is
+`game any runScript gm.gm_bridge <method> <query>` to CentralServer's console (the line is
 one exec argument, never shell text; the query is percent-encoded, with a request id). The
 script answers one line, `OK <id> …` or `ERROR <id> …`; a reply for another id is refused.
-Async verbs then write a `result` event with the same id to `agent-events.jsonl`, which the
+Async verbs then write a `result` event with the same id to `gm-bridge-events.jsonl`, which the
 plugin follows by byte offset (missing file and rotation tolerated) and waits on for up to
 `resultWaitMs`.
 
@@ -49,7 +49,7 @@ The escape hatch, the NGE counterpart of `precu_eval`. When no typed tool fits a
 problem, the agent writes the **body** of a Java method. The plugin wraps it in a fresh class:
 
 ```java
-package script.magaoidh.eval;
+package script.gm.eval;
 
 import script.*;
 import script.library.*;
@@ -70,7 +70,7 @@ public class e_<id> extends script.base_script
 ```
 
 The plugin writes it into the cluster container as
-`dsrc/sku.0/sys.server/compiled/game/script/magaoidh/eval/e_<id>.java`. The source goes over
+`dsrc/sku.0/sys.server/compiled/game/script/gm/eval/e_<id>.java`. The source goes over
 `docker exec` stdin, never in a shell string. javac compiles it into the data dir:
 
 ```
@@ -211,7 +211,7 @@ agent that keeps the player informed never triggers the automatic ones.
 | `readyLine` | `Cluster swg is ready for players` | Readiness line |
 | `chatLog`, `chatDb` | `chat/var/log/swgchat.log`, `chat/var/stationapi/stationchat.db` | stationchat's log and database |
 | `readRoots`, `findDefaultPath` | `dsrc`, `exe`, `serverdata`; `dsrc/sku.0/sys.server/compiled/game` | Where `nge_find` / `nge_read` look |
-| `eventsFile` | `exe/linux/logs/agent-events.jsonl` | The bridge's event log |
+| `eventsFile` | `exe/linux/logs/gm-bridge-events.jsonl` | The bridge's event log |
 | `inboxFile` | `exe/linux/logs/agent-inbox.jsonl` | Tells to the agent (the channel) |
 | `agentChatName` | `Holocron` | The agent's in-game name, sender of its tells |
 | `protectedCharacters` | none | Refused by grant/player/spawn without `confirmed_by_owner` |
@@ -230,9 +230,9 @@ needs the Docker socket, as `swg-emu-precu` does.
 ## Server side
 
 The game-master tools and the channel need the magaoidh forks deployed: `swgsource-dsrc`
-(`script.magaoidh.agent`, `script.magaoidh.agent_player`, the `chatSendInstantMessage(from, …)`
+(`script.gm.gm_bridge`, `script.gm.gm_bridge_player`, the `chatSendInstantMessage(from, …)`
 overload, the reserved name; `nge_eval` needs the bridge's `eval` method, swgsource-dsrc#4) and `swgsource-src` (the guarded ChatServer inbox hook). Until
-then they answer `no bridge reply … Is the magaoidh dsrc bridge deployed?`, and the read-only
+then they answer `no bridge reply … Is the GM bridge (dsrc script gm/gm_bridge.java) deployed on this server?`, and the read-only
 tools work as before.
 
 ## Next

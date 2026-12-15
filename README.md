@@ -1,4 +1,11 @@
-# openclaw-swg
+# swg-mcp
+
+> **This repository is becoming an MCP server** that any agent can connect to (OpenClaw, Codex,
+> Claude, a custom client), with one driver per game engine. It was `openclaw-swg`. The decision is
+> in [docs/adr/0001](docs/adr/0001-mcp-server-and-gm-bridge.md) and the design in
+> [docs/design/architecture.md](docs/design/architecture.md). The MCP server for SWG Source already
+> runs: [docs/mcp-server.md](docs/mcp-server.md). The OpenClaw plugins below still work and remain
+> the way in-game tells reach an agent.
 
 An AI dungeon master for Star Wars Galaxies servers, built as OpenClaw
 plugins. Staff send a `/tell` to the agent from inside the game, and it reads the server,

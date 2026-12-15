@@ -4,7 +4,7 @@
 import { buildChannelOutboundSessionRoute, createChatChannelPlugin, type ChannelPlugin } from "openclaw/plugin-sdk/channel-core";
 import { createMessageReceiptFromOutboundResults, defineChannelMessageAdapter } from "openclaw/plugin-sdk/channel-outbound";
 import type { OpenClawConfig } from "openclaw/plugin-sdk/config-contracts";
-import { TELL_MAX } from "../dm/bridge.js";
+import { TELL_MAX } from "../../../drivers/swg-source/bridge.js";
 import { DEFAULT_ACCOUNT_ID, listNgeAccountIds, NGE_CHANNEL_ID, normalizeNgeTarget, resolveNgeAccount, type ResolvedNgeAccount } from "./config.js";
 import { sendNgeText } from "./send.js";
 

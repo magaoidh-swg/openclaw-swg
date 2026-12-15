@@ -1,7 +1,7 @@
 import { posix } from "node:path";
-import type { ContainerState, DockerCall, DockerClient, ExecOptions, ExecResult } from "../../../packages/docker-engine/docker.js";
-import type { BackupRecordBase, FindOptions, LogsOptions, ServerDriver } from "../../../packages/server-driver/driver.js";
-import { dockerSince, parseLogLines, resolveSince } from "../../../packages/server-driver/logs.js";
+import type { ContainerState, DockerCall, DockerClient, ExecOptions, ExecResult } from "../../packages/docker-engine/docker.js";
+import type { BackupRecordBase, FindOptions, LogsOptions, ServerDriver } from "../../packages/server-driver/driver.js";
+import { dockerSince, parseLogLines, resolveSince } from "../../packages/server-driver/logs.js";
 import {
   backupLabel,
   backupStamp,
@@ -145,7 +145,7 @@ export const EVENTS_DEFAULT = 50;
 export const CATALOG_DEFAULT = 30;
 /** Result events remembered by id while waiting (results for other ids arrive in between). */
 const SEEN_RESULTS_MAX = 200;
-const ASYNC_METHODS: readonly BridgeMethod[] = ["grant", "act", "spawn", "destroy", "qatool", "eval"];
+const ASYNC_METHODS: readonly BridgeMethod[] = ["inspect", "quest", "grant", "act", "spawn", "destroy", "qatool", "eval"];
 
 export interface NgeBackup extends BackupRecordBase {
   /** expdp exited 0 and reported the job successfully completed. */

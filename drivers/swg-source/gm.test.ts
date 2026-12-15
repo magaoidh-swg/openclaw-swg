@@ -1,9 +1,9 @@
 // The bridge verbs, journal, backup and restart against a fake Docker engine
-// that answers the console line the way script.magaoidh.agent will
-// (swg-ops docs/nge-agent-bridge-protocol.md) and keeps agent-events.jsonl.
+// that answers the console line the way script.gm.gm_bridge will
+// (docs/design/gm-bridge-protocol.md) and keeps gm-bridge-events.jsonl.
 import { afterEach, describe, expect, it } from "vitest";
-import { createDockerClient } from "../../../packages/docker-engine/docker.ts";
-import { logFrames, startFakeDocker, type ExecReply, type FakeContainer } from "../../../packages/docker-engine/fake-docker.ts";
+import { createDockerClient } from "../../packages/docker-engine/docker.ts";
+import { logFrames, startFakeDocker, type ExecReply, type FakeContainer } from "../../packages/docker-engine/fake-docker.ts";
 import { createServer, type NgeSettings } from "./server.ts";
 import { BODY_FIRST_LINE, evalSource, JAVAC_SH, PRUNE_SH, WRITE_SH } from "./eval.ts";
 import { createTailer } from "./tail.ts";
@@ -11,7 +11,7 @@ import { resolveSettings } from "./tools.ts";
 
 const STARTED = "2026-12-14T06:55:33.000000000Z";
 const NOW = Date.parse("2026-12-14T21:00:00Z");
-const EVENTS = "/swg-main/exe/linux/logs/agent-events.jsonl";
+const EVENTS = "/swg-main/exe/linux/logs/gm-bridge-events.jsonl";
 
 const closers: Array<() => Promise<void>> = [];
 afterEach(async () => {
@@ -98,7 +98,7 @@ function boot(
         }
         if (cmd[0] === "sh" && cmd[2]?.includes("ServerConsole")) {
           const line = cmd[5] ?? "";
-          const m = /^game any runScript magaoidh\.agent (\w+) (.*)$/.exec(line);
+          const m = /^game any runScript gm\.gm_bridge (\w+) (.*)$/.exec(line);
           if (!m) return { code: 0, stdout: "" };
           const params = Object.fromEntries(new URLSearchParams((m[2] ?? "").replace(/\+/g, "%2B")));
           const call = { method: m[1] ?? "", params };
@@ -190,7 +190,7 @@ describe("bridge calls", () => {
     expect(text).toContain(`nge_undo id=${id}`);
     // The console line travels as one argument, never through the shell.
     const exec = engine.execs.find((e) => e.cmd[2]?.includes("ServerConsole"));
-    expect(exec?.cmd[5]).toMatch(/^game any runScript magaoidh\.agent grant id=/);
+    expect(exec?.cmd[5]).toMatch(/^game any runScript gm\.gm_bridge grant id=/);
     expect(exec?.cmd[2]).not.toContain("runScript");
     expect(await server.gm.history(10)).toMatch(new RegExp(`${id} grant ok player=kira .* objects=9001,9002 \\(undoable\\)`));
   });
@@ -215,7 +215,7 @@ describe("bridge calls", () => {
 
   it("no reply line: says the bridge is not deployed", async () => {
     const { server } = await boot({ script: () => ({}) });
-    await expect(server.bridge("ping", {})).rejects.toThrow(/no bridge reply .* Is the magaoidh dsrc bridge deployed/);
+    await expect(server.bridge("ping", {})).rejects.toThrow(/no bridge reply .* Is the GM bridge \(dsrc script gm\/gm_bridge.java\) deployed/);
   });
 
   it("a late result: the wait gives up, undo finds the objects in the events file later", async () => {
@@ -233,6 +233,46 @@ describe("bridge calls", () => {
     expect(calls.at(-1)).toMatchObject({ method: "destroy", params: { oids: "77,78,79" } });
     expect(undo).toContain("destroy 77,78,79");
     expect(await server.gm.undo(undefined)).toMatch(/nothing to undo/);
+  });
+});
+
+describe("inspect and quests", () => {
+  it("inspect returns the result's text and journals nothing", async () => {
+    const { server, calls } = await boot({ script: (c) => ({ reply: `OK ${c.params.id} accepted`, result: { ok: true, player: "kira", detail: "level=12 profession=smuggler_1a faction=Rebel" } }) });
+    expect(await server.gm.inspect({ player: "Kira" })).toBe("level=12 profession=smuggler_1a faction=Rebel");
+    expect(calls[0]).toMatchObject({ method: "inspect", params: { player: "kira" } });
+    expect(server.gm.journalEntries()).toHaveLength(0);
+  });
+
+  it("quest list and status only read, protected characters included", async () => {
+    const { server, calls } = await boot({ script: (c) => ({ reply: `OK ${c.params.id} accepted`, result: { ok: true, detail: `${c.params.action} ok` } }) });
+    expect(await server.gm.quest({ player: "tobin", action: "list", match: "Legacy" })).toBe("list ok");
+    expect(calls[0]?.params).toMatchObject({ player: "tobin", action: "list", state: "active", match: "legacy" });
+    await server.gm.quest({ player: "tobin", action: "status", name: "quest/legacy_head_start" });
+    expect(calls[1]?.params).toMatchObject({ action: "status", name: "legacy_head_start" });
+    expect(server.gm.journalEntries()).toHaveLength(0);
+  });
+
+  it("grant, complete and clear are journalled, not undoable, and guarded", async () => {
+    const { server, calls } = await boot();
+    await expect(server.gm.quest({ player: "tobin", action: "complete", name: "legacy_head_start" })).rejects.toThrow(/protected character/);
+    expect(calls).toHaveLength(0);
+    const text = await server.gm.quest({ player: "kira", action: "complete", name: "legacy_head_start" });
+    expect(calls[0]).toMatchObject({ method: "quest", params: { player: "kira", action: "complete", name: "legacy_head_start" } });
+    expect(text).toContain("journalled (not undoable)");
+    expect(server.gm.journalEntries()[0]).toMatchObject({ tool: "quest", player: "kira", undoable: false, ok: true });
+  });
+
+  it("a failed read is a refusal with the game's reason; bad arguments never reach the bridge", async () => {
+    const { server, calls } = await boot({ script: (c) => ({ reply: `OK ${c.params.id} accepted`, result: { ok: false, detail: "unknown quest 'nope'" } }) });
+    await expect(server.gm.quest({ player: "kira", action: "status", name: "nope" })).rejects.toThrow(/unknown quest 'nope'/);
+    const sent = calls.length;
+    await expect(server.gm.quest({ player: "kira", action: "skip" })).rejects.toThrow(/action must be one of/);
+    await expect(server.gm.quest({ player: "kira", action: "complete" })).rejects.toThrow(/needs name/);
+    await expect(server.gm.quest({ player: "kira", action: "complete", name: "../x.iff" })).rejects.toThrow(/needs name/);
+    await expect(server.gm.quest({ player: "kira", action: "list", state: "all" })).rejects.toThrow(/active or completed/);
+    await expect(server.gm.quest({ player: "kira", action: "list", match: "a b" })).rejects.toThrow(/match/);
+    expect(calls).toHaveLength(sent);
   });
 });
 
@@ -451,14 +491,14 @@ describe("nge_eval", () => {
     const cls = `e_${id}`;
     expect(call).toMatchObject({ method: "eval", params: { class: cls } });
     expect(call.params.player).toBeUndefined();
-    const file = `${SRC}/script/magaoidh/eval/${cls}.java`;
+    const file = `${SRC}/script/gm/eval/${cls}.java`;
     expect(files.get(file)).toBe(evalSource(cls, 'return "x";', `nge_eval ${id} mode=read console context`));
     expect(files.get(file)).toContain(`public class ${cls} extends script.base_script`);
     // the code went in on stdin, never in the shell string
     const write = engine.execs.find((e) => e.cmd[2] === WRITE_SH);
     expect(write?.cmd.join(" ")).not.toContain("return");
     expect(javac[0]?.slice(3)).toEqual(["sh", DATA, SRC, file]);
-    expect(prunes[0]?.slice(4)).toEqual([`${SRC}/script/magaoidh/eval`, `${DATA}/script/magaoidh/eval`, "50"]);
+    expect(prunes[0]?.slice(4)).toEqual([`${SRC}/script/gm/eval`, `${DATA}/script/gm/eval`, "50"]);
     expect(text).toContain(`eval (read, console context) ${id} ok:\na\\b\nsecond`);
     expect(text).toContain("journalled (no undo)");
     expect(await server.gm.history(5)).toMatch(new RegExp(`${id} eval ok mode=read return "x"; \\(not undoable\\)`));
@@ -482,7 +522,7 @@ describe("nge_eval", () => {
 
   it("with a player: runs on the player's server, waits for the result, maps stack frames", async () => {
     const { server, calls } = await boot({
-      script: evalScript((c) => ({ ok: false, text: `exception: java.lang.NullPointerException\n  at script.magaoidh.eval.${c.params.class}.run(${c.params.class}.java:${BODY_FIRST_LINE})` })),
+      script: evalScript((c) => ({ ok: false, text: `exception: java.lang.NullPointerException\n  at script.gm.eval.${c.params.class}.run(${c.params.class}.java:${BODY_FIRST_LINE})` })),
     });
     const text = await server.gm.eval({ mode: "read", player: "Kira", code: "return getName(self);", args: { what: "name" } });
     expect(calls[0]?.params).toMatchObject({ player: "kira", what: "name" });

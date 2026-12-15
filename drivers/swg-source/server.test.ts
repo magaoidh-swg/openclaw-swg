@@ -1,9 +1,9 @@
 import { afterEach, describe, expect, it } from "vitest";
 import type { OpenClawPluginApi, OpenClawToolDefinition } from "openclaw/plugin-sdk/plugin-entry";
-import { createDockerClient } from "../../../packages/docker-engine/docker.ts";
-import { logFrames, startFakeDocker, type ExecReply, type FakeContainer } from "../../../packages/docker-engine/fake-docker.ts";
-import manifest from "../openclaw.plugin.json" with { type: "json" };
-import { registerDm } from "./register.ts";
+import { createDockerClient } from "../../packages/docker-engine/docker.ts";
+import { logFrames, startFakeDocker, type ExecReply, type FakeContainer } from "../../packages/docker-engine/fake-docker.ts";
+import manifest from "../../plugins/swg-source-nge/openclaw.plugin.json" with { type: "json" };
+import { registerDm } from "../../plugins/swg-source-nge/register.ts";
 import { createServer, type NgeSettings } from "./server.ts";
 import { resolveSettings } from "./tools.ts";
 

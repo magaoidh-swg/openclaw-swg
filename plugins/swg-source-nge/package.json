@@ -12,8 +12,7 @@
   },
   "files": [
     "index.ts",
-    "dm/",
-    "!dm/**/*.test.ts",
+    "register.ts",
     "chat/",
     "!chat/**/*.test.ts",
     "dist/",

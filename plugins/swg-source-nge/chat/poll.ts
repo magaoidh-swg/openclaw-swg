@@ -5,7 +5,7 @@
 // append-only and the tailer's byte offset is the cursor. A line whose admission
 // fails is retried on the next round (kept in `pending`), so a failed hand-off
 // does not lose the tell; the ingress queue drops repeats by event id.
-import { parseInboxLine, type InboxTell } from "../dm/bridge.js";
+import { parseInboxLine, type InboxTell } from "../../../drivers/swg-source/bridge.js";
 
 export type InboxLoopOptions = {
   read(signal: AbortSignal): Promise<string[]>;
