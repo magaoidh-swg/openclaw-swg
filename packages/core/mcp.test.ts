@@ -24,7 +24,14 @@ const crash: ToolDefinition = {
   },
 };
 
-const OPTIONS: McpOptions = { name: "test", version: "0.0.0", instructions: "Read before you write.", tools: [echo, refuse, crash] };
+const OPTIONS: McpOptions = {
+  name: "test",
+  version: "0.0.0",
+  instructions: "Read before you write.",
+  tools: [echo, refuse, crash],
+  resources: [{ uri: "swg://skills/demo", name: "demo", description: "A guide.", mimeType: "text/markdown", text: "# Demo" }],
+  prompts: [{ name: "system_prompt", description: "A prompt.", text: "You are a game master." }],
+};
 
 const closers: Array<() => Promise<unknown> | unknown> = [];
 afterEach(async () => {
@@ -56,6 +63,18 @@ describe("MCP over HTTP", () => {
     const result = await client.callTool({ name: "echo", arguments: { text: "hello" } });
     expect(text(result)).toBe("hello");
     expect(result.isError).toBe(false);
+  });
+
+  it("serves resources and prompts", async () => {
+    const client = await connect(await start());
+    const { resources } = await client.listResources();
+    expect(resources).toEqual([{ uri: "swg://skills/demo", name: "demo", description: "A guide.", mimeType: "text/markdown" }]);
+    const read = await client.readResource({ uri: "swg://skills/demo" });
+    expect(read.contents[0]).toMatchObject({ uri: "swg://skills/demo", text: "# Demo" });
+    await expect(client.readResource({ uri: "swg://skills/none" })).rejects.toThrow(/unknown resource/);
+    expect((await client.listPrompts()).prompts).toEqual([{ name: "system_prompt", description: "A prompt." }]);
+    const prompt = await client.getPrompt({ name: "system_prompt" });
+    expect(prompt.messages[0]).toEqual({ role: "user", content: { type: "text", text: "You are a game master." } });
   });
 
   it("marks a refusal, a throw and an unknown tool as errors without failing the call", async () => {

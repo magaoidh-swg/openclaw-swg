@@ -1,10 +1,12 @@
 {
-  "name": "openclaw-swg",
+  "name": "swg-mcp",
+  "version": "0.5.0",
   "private": true,
-  "description": "CI/dev tooling for the OpenClaw plugins in this repo — the plugins themselves are packed from plugins/<id>",
+  "description": "MCP server for Star Wars Galaxies game servers (one driver per engine), its skills and system prompts, and the OpenClaw channel plugins",
   "scripts": {
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
+    "gen": "node scripts/gen.mjs",
     "build": "node scripts/build.mjs"
   },
   "devDependencies": {

@@ -1,0 +1,474 @@
+# Tools: SWG Source driver
+
+Generated from the tool definitions (`UPDATE_DOCS=1 npx vitest run drivers/swg-source/tool-docs.test.ts`). This is
+exactly what an agent reads: each tool's description, with its use case and examples, and its parameters.
+
+| Tool | Use when |
+|---|---|
+| [`nge_status`](#nge_status) | First call of a session, before a restart, and whenever something seems wrong with the server. Not for one character (nge_inspect). |
+| [`nge_online`](#nge_online) | To see who is in the world before acting on someone, and before a restart (it must be empty). Not for a character's details (nge_inspect). |
+| [`nge_logs`](#nge_logs) | To find out why something failed: a game server that stopped, a login that did not work, what a player said in a tell. Not for results of your own calls (nge_events). |
+| [`nge_console`](#nge_console) | To ask CentralServer about the cluster itself: is it running, which scenes have a server. Read-only; it cannot change anything. |
+| [`nge_sql`](#nge_sql) | For what is stored in the world database: accounts, characters, object positions, last login. Works for offline characters. Not for live state such as active quests or current buffs (nge_inspect, nge_quest). |
+| [`nge_find`](#nge_find) | To explore what the game contains: quest tables, item and creature names, script functions, config keys. This is how you look things up; never run code in the game to explore. |
+| [`nge_read`](#nge_read) | To read a file nge_find pointed at: a quest table, a script, a config file. |
+| [`nge_catalog`](#nge_catalog) | To turn what a player asked for ("a good rifle", "a krayt") into the exact name nge_grant or nge_spawn needs. Always look the name up; do not guess it. |
+| [`nge_grant`](#nge_grant) | To give an online character an item, credits, a skill, experience, a buff, or the character-builder terminal. Look the name up with nge_catalog first. |
+| [`nge_inspect`](#nge_inspect) | First, whenever asked to help a character: it tells you they are online, where they are, their level, profession, faction and credits. Read-only. |
+| [`nge_quest`](#nge_quest) | For anything about a character's ground quests: what they have, whether one is done, starting, finishing or resetting one. Do not use nge_eval for quests. |
+| [`nge_player`](#nge_player) | To fix a character's body or place: heal, revive after death, move them, remove buffs, or strip skill trees that do not belong on this server. |
+| [`nge_spawn`](#nge_spawn) | To put creatures or NPCs next to an online character, for an event or a test. They are journalled, so nge_undo removes them. |
+| [`nge_undo`](#nge_undo) | When asked to take back what you just did, or to clean up after an event: removes granted items and spawned creatures, or runs an eval's undo. |
+| [`nge_journal`](#nge_journal) | To see what has been changed through this server, by whom it was asked and whether it can be undone. Use it before nge_undo with an id, and when reporting what you did. |
+| [`nge_tell`](#nge_tell) | To say something to a character in game as the game master. In a host that already delivers your replies as tells, use this only to message someone else. |
+| [`nge_events`](#nge_events) | To see logins and logouts, or to find the result of a call that answered "no result within N s". |
+| [`nge_qatool`](#nge_qatool) | Only when a staff character with god mode on asks for a QA tool function on their look-at target that no typed tool covers. |
+| [`nge_eval`](#nge_eval) | Last resort, when no typed tool can do the job. Never to look things up, never in a loop. Say what you are about to run first. The server must have eval switched on. |
+| [`nge_backup`](#nge_backup) | Before anything risky (the tools that require one take it themselves), before a restart, and when the owner asks for one. |
+| [`nge_restart`](#nge_restart) | Only when the owner asks, with nobody online and a fresh backup. It stops the whole galaxy; it is never the fix for one character. |
+| [`nge_guide`](#nge_guide) | Before multi-step work you have not done in this conversation: a quest chain, looking something up, a server that misbehaves, a restart. Call it with no topic to see what guides exist. |
+
+## nge_status
+
+**Server status**
+
+```text
+Read-only. Report the SWG Source (NGE) cluster and Oracle containers: status, image, restarts; whether the cluster is ready for players (its last readiness line); CentralServer's run state with the planet and game server counts; who is online; and when the world was last saved to Oracle.
+Each part says `unknown (...)` with the reason when it cannot be read. Changes nothing.
+Use when: First call of a session, before a restart, and whenever something seems wrong with the server. Not for one character (nge_inspect).
+Examples:
+- "Is the server up? When did it last save?" → {}
+```
+
+No parameters.
+
+## nge_online
+
+**Who is online**
+
+```text
+Read-only. Characters in the world now, with the time each entered (chat-log time).
+The NGE server keeps no online flag in Oracle, so this replays stationchat's log: a character is online from its LOGINAVATAR line until the LOGOUTAVATAR line for its avatar id; a stationchat restart means everyone left. Names are as stationchat has them (first name, lower case).
+Use when: To see who is in the world before acting on someone, and before a restart (it must be empty). Not for a character's details (nge_inspect).
+Examples:
+- "Who is on right now?" → {}
+```
+
+No parameters.
+
+## nge_logs
+
+**Server logs**
+
+```text
+Read-only. Recent log lines.
+- source=server (default): the cluster container's log (startup, readiness, connections, crashes reported by TaskManager). Sparse: the per-server log files are off.
+- source=chat: stationchat's log (logins/logouts, tells, mail, rooms), without the ~2,000 harmless ROOM_ALREADYEXISTS lines it writes at startup. `since` does not apply to it; use tail and grep.
+Use when: To find out why something failed: a game server that stopped, a login that did not work, what a player said in a tell. Not for results of your own calls (nge_events).
+Examples:
+- "Did a game server crash in the last hour?" → {"since":"1h","grep":"FATAL|SIGSEGV|not ready"}
+- "When did kira last log in?" → {"source":"chat","grep":"kira","tail":20}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `source` | `server` / `chat` |  | Which log. Default server. |
+| `since` | string |  | source=server only. How far back: a duration (10m, 1h30m, 45s) or an ISO time. Default 10m. |
+| `tail` | integer |  | Keep only the last N lines. Default 200. |
+| `grep` | string |  | Case-insensitive regular expression; keep only matching lines. |
+
+## nge_console
+
+**Console (read-only)**
+
+```text
+Send one read-only command to CentralServer's console and return its reply.
+Allowed: runState, dbconnected, getPlanetServersCount, hasPlanetServer <scene>, game enumerate, game any info.
+- `game enumerate`: one `pid, ospid, address, scene` row per game server (the `database` row is the database process).
+- `game any info`: objects, AI, buildings and number of players on ONE random game server, not the whole galaxy.
+Anything else is refused: the rest of the console stops servers, runs scripts or changes the galaxy, and arrives later as typed tools with guards.
+Use when: To ask CentralServer about the cluster itself: is it running, which scenes have a server. Read-only; it cannot change anything.
+Examples:
+- "Is Dathomir's server started?" → {"command":"hasPlanetServer dathomir"}
+- "Which game servers are running?" → {"command":"game enumerate"}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `command` | string | yes | e.g. `runState`, `game enumerate`, `hasPlanetServer tatooine`. |
+
+## nge_sql
+
+**Oracle query (read-only)**
+
+```text
+Run one read-only query against the world database (Oracle) and return sqlplus's table.
+One SELECT or WITH statement; newlines are joined into one line and a trailing ';' is dropped. The transaction is READ ONLY, so a write fails in the database as well as being refused here.
+Useful tables: players (character_object, last_login_time), swg_characters, objects (object_id, scene_id, x, y, z, object_name), accounts, clock (last_save_timestamp). Names and columns are upper case in the data dictionary: `select column_name from user_tab_columns where table_name = 'PLAYERS'`. Dates print as DD-MON-YY; use to_char(col, 'YYYY-MM-DD HH24:MI') for the time.
+Use when: For what is stored in the world database: accounts, characters, object positions, last login. Works for offline characters. Not for live state such as active quests or current buffs (nge_inspect, nge_quest).
+Examples:
+- "Which characters exist and when did they last play?" → {"query":"select character_full_name, to_char(last_login_time, 'YYYY-MM-DD HH24:MI') from players order by last_login_time desc"}
+- "What columns does the PLAYERS table have?" → {"query":"select column_name from user_tab_columns where table_name = 'PLAYERS'"}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `query` | string | yes | One SELECT or WITH query. |
+
+## nge_find
+
+**Search scripts and data**
+
+```text
+Read-only. grep the server's sources inside the cluster container (paths are relative to the swg-main checkout; allowed: dsrc/, exe/, serverdata/).
+Without a path it searches dsrc/sku.0/sys.server/compiled/game: the Java game scripts (script/), datatables (.tab), object templates and buildouts. exe/linux holds the server configs. Compiled .class files and binary IFFs are skipped.
+Returns `<path>:<line>: <text>`; open a hit with nge_read.
+Use when: To explore what the game contains: quest tables, item and creature names, script functions, config keys. This is how you look things up; never run code in the game to explore.
+Examples:
+- "Which quests belong to the Legacy line?" → {"pattern":"legacy","path":"dsrc/sku.0/sys.shared/compiled/game/datatables/questlist/quest","max":80}
+- "Which script function gives a player credits?" → {"pattern":"public static .* (deposit|transferBankCredits)","regex":true,"path":"dsrc/sku.0/sys.server/compiled/game/script/base_class.java"}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `pattern` | string | yes | Text to find (fixed string), or an extended regex when regex is true. One line. |
+| `regex` | boolean |  | Treat pattern as an extended regular expression (grep -E). Default false. |
+| `path` | string |  | Optional folder or file, e.g. dsrc/sku.0/sys.server/compiled/game/script/library or exe/linux. Relative; no `..`. |
+| `max` | integer |  | Most lines to return. Default 50. |
+
+## nge_read
+
+**Read a file**
+
+```text
+Read-only. Print part of one text file in the swg-main checkout with line numbers (allowed: dsrc/, exe/, serverdata/). Say where to continue when there is more.
+Use when: To read a file nge_find pointed at: a quest table, a script, a config file.
+Examples:
+- "What does the quest legacy_head_start reward and require?" → {"path":"dsrc/sku.0/sys.shared/compiled/game/datatables/questlist/quest/legacy_head_start.tab"}
+- "Show the server's custom rules." → {"path":"exe/linux/localOptions.cfg","from_line":1,"max_lines":120}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `path` | string | yes | e.g. dsrc/sku.0/sys.server/compiled/game/script/test/qatool.java or exe/linux/localOptions.cfg |
+| `from_line` | integer |  | First line. Default 1. |
+| `max_lines` | integer |  | Default 400. |
+
+## nge_catalog
+
+**Catalog search**
+
+```text
+Read-only. Search the game's datatables for names to use with nge_grant and nge_spawn (case-insensitive text match on the whole row).
+- item: master_item.tab → nge_grant kind=static_item name=<name>
+- creature: creatures.tab → nge_spawn mobile=<name>
+- skill: skills.tab → nge_grant kind=skill name=<name>
+- buff: buff.tab → nge_grant kind=buff name=<name>
+Object templates (kind=template) are paths like object/tangible/…/x.iff; search them with nge_find.
+Use when: To turn what a player asked for ("a good rifle", "a krayt") into the exact name nge_grant or nge_spawn needs. Always look the name up; do not guess it.
+Examples:
+- "What rifles can I hand out?" → {"query":"rifle","kind":"item"}
+- "What is the creature name for a krayt dragon?" → {"query":"krayt","kind":"creature","max":20}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `query` | string | yes | Text to find, e.g. rifle, krayt, medic, stimpack. |
+| `kind` | `item` / `creature` / `skill` / `buff` |  | Which table. Omit for all four. |
+| `max` | integer |  | Most rows to return. Default 30. |
+
+## nge_grant
+
+**Grant to a player**
+
+```text
+Give a character something, like the blue frog or QA tool would. Kinds:
+- static_item: name from master_item.tab (nge_catalog kind=item); count = how many (default 1).
+- template: name = an object template path (object/tangible/…/x.iff); count = how many.
+- credits: count = the amount (to the bank). name not used.
+- skill: name = skill name (nge_catalog kind=skill).
+- xp: name = the xp type; count = the amount.
+- buff: name = buff name (nge_catalog kind=buff).
+- frog: a blue frog (character builder terminal) in the inventory. name not used.
+Guards: more than 10 objects, or more than 1000000 credits, needs confirmed_by_owner=true; at most 100 objects per call. Characters in config protectedCharacters are refused unless confirmed_by_owner=true.
+Journalled. Objects (static_item, template, frog) can be removed with nge_undo; credits, skills, xp and buffs are NOT undoable.
+Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it. Waits up to 15 s.
+Use when: To give an online character an item, credits, a skill, experience, a buff, or the character-builder terminal. Look the name up with nge_catalog first.
+Examples:
+- "Give kira a DLT-20 rifle." → {"player":"kira","kind":"static_item","name":"weapon_rifle_dlt20_x"}
+- "Give kira 50,000 credits." → {"player":"kira","kind":"credits","count":50000}
+- "Give kira the blue frog." → {"player":"kira","kind":"frog"}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `player` | string | yes | The character's first name (as in game; case does not matter). |
+| `kind` | `static_item` / `template` / `credits` / `skill` / `xp` / `buff` / `frog` | yes |  |
+| `name` | string |  | What to grant (see kinds). |
+| `count` | integer |  | How many objects, or the amount for credits and xp. |
+| `confirmed_by_owner` | boolean |  | true only when the owner asked for exactly this in this conversation. Needed for protected characters and bulk grants. |
+
+## nge_inspect
+
+**Inspect a player**
+
+```text
+Read an online character's live state: level, profession template, faction, scene and position, cash and bank credits, and how many skills, active quests and completed quests they have.
+Call this first when asked to help a character: it says whether they are online and where. Read-only, not journalled; any character, protected or not.
+Use when: First, whenever asked to help a character: it tells you they are online, where they are, their level, profession, faction and credits. Read-only.
+Examples:
+- "What level is kira and where is she?" → {"player":"kira"}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `player` | string | yes | The character's first name (as in game; case does not matter). |
+
+## nge_quest
+
+**Ground quests**
+
+```text
+Read and change an online character's ground quests (the quest journal).
+- list: quest names, state=active (default) or completed, optionally only those containing `match` (e.g. legacy).
+- status: whether `name` is active and whether it is complete.
+- grant: start `name` without the acceptance window. The game may refuse (already complete, prerequisites): the refusal carries its result code.
+- complete: finish `name`, which must be active. The quest's own rewards are given and its scripts may start the next quest, as in play.
+- clear: remove `name` from the journal, active or completed, so it can be taken again.
+Names are the files under dsrc/sku.0/sys.shared/compiled/game/datatables/questlist/quest/ without .tab (find them with nge_find). To move a character along a chain: list their active quests, complete one, then list again to see what the game started next; repeat. Do not guess the next quest's name and do not skip ahead by granting later quests unless asked. Where a chain branches (faction, light or dark), read the quest's .tab with nge_read and ask if the choice is not already given.
+grant, complete and clear: Characters in config protectedCharacters are refused unless confirmed_by_owner=true. Journalled, not undoable (a completed quest's rewards stay). Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
+Space quests are a different system and are not covered.
+Use when: For anything about a character's ground quests: what they have, whether one is done, starting, finishing or resetting one. Do not use nge_eval for quests.
+Examples:
+- "Which Legacy quests does kira have open?" → {"player":"kira","action":"list","match":"legacy"}
+- "Has kira finished legacy_head_start?" → {"player":"kira","action":"status","name":"legacy_head_start"}
+- "Finish kira's current Legacy quest; it is bugged." → {"player":"kira","action":"complete","name":"legacy_head_start"}
+- "Let kira take that quest again." → {"player":"kira","action":"clear","name":"legacy_head_start"}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `player` | string | yes | The character's first name (as in game; case does not matter). |
+| `action` | `list` / `status` / `grant` / `complete` / `clear` | yes |  |
+| `name` | string |  | status, grant, complete, clear: the quest name, e.g. legacy_head_start. |
+| `state` | `active` / `completed` |  | list: which quests (default active). |
+| `match` | string |  | list: only quest names containing this, e.g. legacy. |
+| `confirmed_by_owner` | boolean |  | true only when the owner asked for exactly this in this conversation. Needed for protected characters and bulk grants. |
+
+## nge_player
+
+**Act on a player**
+
+```text
+heal (wounds and damage), revive (from incapacitation or death), warp (to scene x y z; y is height, default 0), clearbuffs, revoke_skills (every skill whose name starts with one of `prefixes`, e.g. legacy pre-NGE profession trees that hand the NGE client commands it does not know; check the character first with nge_inspect).
+Characters in config protectedCharacters are refused unless confirmed_by_owner=true. Journalled, not undoable. Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
+Use when: To fix a character's body or place: heal, revive after death, move them, remove buffs, or strip skill trees that do not belong on this server.
+Examples:
+- "kira is dead and stuck, bring her back." → {"player":"kira","action":"revive"}
+- "Move kira to Mos Eisley." → {"player":"kira","action":"warp","scene":"tatooine","x":3528,"z":-4804}
+- "Remove the old brawler skills from kira." → {"player":"kira","action":"revoke_skills","prefixes":"combat_brawler"}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `player` | string | yes | The character's first name (as in game; case does not matter). |
+| `action` | `heal` / `revive` / `warp` / `clearbuffs` / `revoke_skills` | yes |  |
+| `scene` | string |  | warp: the planet scene, e.g. tatooine, naboo, corellia. |
+| `x` | number |  | warp: world x. |
+| `y` | number |  | warp: height (default 0). |
+| `z` | number |  | warp: world z. |
+| `prefixes` | string |  | revoke_skills: skill name prefixes, comma separated, each 6-60 of a-z 0-9 _ (e.g. combat_marksman,outdoors_scout). Not undoable. |
+| `confirmed_by_owner` | boolean |  | true only when the owner asked for exactly this in this conversation. Needed for protected characters and bulk grants. |
+
+## nge_spawn
+
+**Spawn creatures**
+
+```text
+Spawn 1-20 creatures (creatures.tab names: nge_catalog kind=creature) around a character, within radius metres (default 15), optionally at a level.
+Characters in config protectedCharacters are refused unless confirmed_by_owner=true. Journalled; nge_undo despawns them. Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
+Use when: To put creatures or NPCs next to an online character, for an event or a test. They are journalled, so nge_undo removes them.
+Examples:
+- "Spawn three womp rats near kira, level 5." → {"player":"kira","mobile":"womp_rat","count":3,"radius":10,"level":5}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `player` | string | yes | The character's first name (as in game; case does not matter). |
+| `mobile` | string | yes | Creature name from creatures.tab. |
+| `count` | integer |  | Default 1. |
+| `radius` | integer |  | Metres. Default 15. |
+| `level` | integer |  |  |
+| `confirmed_by_owner` | boolean |  | true only when the owner asked for exactly this in this conversation. Needed for protected characters and bulk grants. |
+
+## nge_undo
+
+**Undo a grant, spawn or eval**
+
+```text
+Reverse a journalled change: the newest one not yet undone, or the one with id. A grant or spawn: destroy the objects it made. An nge_eval: run its undo body (compiled and run like the eval, same player and args). Say what it reverses before you run it, and read the state after.
+Credits, skills, xp, buffs, player actions, tells and QA tool commands are not undoable. The journal is in memory: it starts empty when the gateway restarts.
+Use when: When asked to take back what you just did, or to clean up after an event: removes granted items and spawned creatures, or runs an eval's undo.
+Examples:
+- "Undo that." → {}
+- "Remove the rats from earlier." → {"id":"amxooz8diy28rum"}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `id` | string |  | The request id from nge_grant / nge_spawn / nge_eval / nge_journal. |
+
+## nge_journal
+
+**Game-master journal**
+
+```text
+Read-only. The game-master changes made in this gateway session, oldest first: request id, tool, ok/FAILED/pending, what, object ids, and whether it can be undone.
+Use when: To see what has been changed through this server, by whom it was asked and whether it can be undone. Use it before nge_undo with an id, and when reporting what you did.
+Examples:
+- "What have you changed today?" → {"limit":30}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `limit` | integer |  | Newest N entries. Default 20. |
+
+## nge_tell
+
+**Send a tell**
+
+```text
+Send an in-game /tell to a character, from Holocron. Plain text; longer than 512 characters is split into several tells. Journalled.
+Use when: To say something to a character in game as the game master. In a host that already delivers your replies as tells, use this only to message someone else.
+Examples:
+- "Tell kira the event starts in five minutes." → {"to":"kira","text":"The event starts in five minutes at the Mos Eisley starport."}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `to` | string | yes | The character's first name. |
+| `text` | string | yes |  |
+
+## nge_events
+
+**Bridge events**
+
+```text
+Read-only. Recent events the bridge wrote to exe/linux/logs/gm-bridge-events.jsonl: result (outcome of a grant/act/spawn/destroy/qatool, with object ids), login, logout.
+Use when: To see logins and logouts, or to find the result of a call that answered "no result within N s".
+Examples:
+- "Who logged in during the last hour?" → {"since":"1h","types":["login","logout"]}
+- "Did my last grant arrive?" → {"types":["result"],"tail":5}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `since` | string |  | A duration (10m, 1h30m) or an ISO time. |
+| `types` | array |  | Keep only these types, e.g. ["login", "logout"]. |
+| `tail` | integer |  | Last N events. Default 50. |
+
+## nge_qatool
+
+**QA tool as staff**
+
+```text
+Run a /qatool subcommand as a staff character, as if they typed it (e.g. `heal`, `frog`, `spawnitem <name>`). The QA tool's own permission checks apply, and subcommands that open a window open it on that character's screen.
+Off: config staffCharacters is empty.
+Journalled, not undoable. Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
+Use when: Only when a staff character with god mode on asks for a QA tool function on their look-at target that no typed tool covers.
+Examples:
+- "Run the QA tool's help for me." → {"player":"dele","command":"help"}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `player` | string | yes | A character in config staffCharacters. |
+| `command` | string | yes | The subcommand and its arguments, without /qatool. |
+
+## nge_eval
+
+**Run Java on the server**
+
+```text
+The escape hatch: fix any player problem the other tools cannot by writing a small piece of Java game code that is compiled and run on the live server.
+`code` is the BODY of `public static String run(obj_id self, dictionary args) throws Exception` in a fresh class `script.gm.eval.e_<id> extends script.base_script` with `import script.*; import script.library.*; import java.util.*;`. It must `return` a String: that text comes back to you. Every base_class function (getSkillListingForPlayer, hasObjVar, getObjVar…, getLocation, getName, isIdValid, …) is callable unqualified, and every script.library class by name (utils, skill, buff, money, static_item, pclib, …). Find the API with nge_find / nge_read under dsrc/sku.0/sys.server/compiled/game/script (base_class.java, library/*.java).
+- With `player`: runs on that character's game server with `self` = the player (online only). Without: runs in console context on a random game server with `self` = null; anything that calls getSelf() (messageTo, LOG, sendSystemMessage to self, …) throws EmptyStackException there. Find objects with getPlayerIdFromFirstName("name") (lower case) or getObjIdWithNull(oid).
+- `args` (optional): string values, read with args.getString("key"); the same args go to the undo.
+- A compile error comes back verbatim with body line numbers and nothing runs: fix and call again. An exception comes back as its type, message and first stack frames. No inner or anonymous classes (each class loads separately); use plain loops.
+Modes (as precu_eval): read (default is change) = you promise it only reads; calls that change the game (set*/add*/remove*/grant*/revoke*/create*/destroy*/modify*/messageTo/…) are refused, so reads of protected characters are fine. change = needs `undo`, another body that reverses it (nge_undo runs it the same way, same player and args). dangerous = process, file, network, threads, reflection or the script loader; destructive = destroyObject/delete*. Both need confirmed_by_owner=true and take a Data Pump backup first.
+Guards: protected characters (config protectedCharacters) as `player` or named in the code need allow_protected=true and confirmed_by_owner=true for anything but read. Code and undo at most 20 KB each. Journalled (nge_journal), with the code and undo. The last 50 eval sources stay in dsrc/…/script/gm/eval/ for reference.
+Never use it to explore game data: read quest, item and other tables from their .tab sources with nge_find / nge_read. A dataTable*() call on a file that is not a datatable stops the whole game server, and code that names such a file is refused. The server must allow eval ([GameServer] gmBridgeEval=true); otherwise the bridge answers that eval is off.
+Prefer the typed tools (nge_grant, nge_player, nge_spawn) when they fit. Waits up to 15 s for a player eval's result.
+Use when: Last resort, when no typed tool can do the job. Never to look things up, never in a loop. Say what you are about to run first. The server must have eval switched on.
+Examples:
+- "Which skills does kira hold? (no typed tool lists them)" → {"player":"kira","mode":"read","code":"String[] skills = getSkillListingForPlayer(self);\nreturn skills == null ? \"none\" : String.join(\", \", skills);","summary":"list kira's skills"}
+- "Mark kira as having seen the event intro." → {"player":"kira","mode":"change","code":"setObjVar(self, \"event.intro_seen\", 1);\nreturn \"set\";","undo":"removeObjVar(self, \"event.intro_seen\");\nreturn \"removed\";","summary":"set event.intro_seen on kira"}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `code` | string | yes | Java method body; must return a String. self = the player (or null without player); args = dictionary. |
+| `player` | string |  | Run on this character's game server with self = the player (first name, online). Omit for console context (self = null). |
+| `mode` | `read` / `change` / `dangerous` / `destructive` |  | read, change (default), dangerous, destructive. |
+| `undo` | string |  | mode=change (required) and above: a Java method body that reverses the change, run by nge_undo. If it cannot be reversed: return "cannot undo: <why>"; |
+| `args` | object |  | Optional key → string values for args.getString(key). Keys: lower case, not id/class/player/verb. |
+| `summary` | string |  | One line for the journal (default: the first line of code). |
+| `confirmed_by_owner` | boolean |  | true only when the owner asked for exactly this in this conversation. Needed for dangerous, destructive, and protected characters. |
+| `allow_protected` | boolean |  | Change a protected character (needs confirmed_by_owner). |
+
+## nge_backup
+
+**Database backup**
+
+```text
+Back up the world: Oracle Data Pump (expdp) of schema SWG inside the database container, into the Oracle directory object SWG_BACKUPS (a volume the operator set up), as swgnge-<time>-<label>.dmp plus a .log. Consistent at one point in time (flashback_time); the cluster keeps running.
+Refused when the directory object is missing. The cluster saves to Oracle on its own schedule, so the dump has the world as of the last save (nge_status shows when).
+Take one before anything wide or destructive, and before nge_restart (which needs one under 15 min old).
+Use when: Before anything risky (the tools that require one take it themselves), before a restart, and when the owner asks for one.
+Examples:
+- "Take a backup before the event." → {"label":"pre-event"}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `label` | string |  | Short tag for the file name (letters, digits, _ -). Default manual. |
+
+## nge_restart
+
+**Stop, start, restart**
+
+```text
+Stop, start, or restart the cluster container. Stop is graceful: Docker sends SIGTERM and allows 300 s; the entrypoint saves the world and shuts down.
+start and restart wait up to 10 minutes for "Cluster swg is ready for players".
+Stopping or restarting a RUNNING cluster is refused unless nobody is online (nge_online) AND nge_backup completed less than 15 minutes ago in this gateway session. Restarts kick everyone; run nge_online first and say who is on.
+Use when: Only when the owner asks, with nobody online and a fresh backup. It stops the whole galaxy; it is never the fix for one character.
+Examples:
+- "Restart the server now that everyone has logged off." → {"action":"restart"}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `action` | `stop` / `start` / `restart` | yes |  |
+
+## nge_guide
+
+**How-to guides**
+
+```text
+Read-only. Return a how-to guide for multi-step work on this server. The tools describe themselves; a guide covers what no single tool can: the order of work across tools, how the game's data is laid out, what to do when things go wrong.
+Without `topic`: the list of guides. With `topic`: that guide in full.
+Guides:
+- swg-source-explore: Where things live in a SWG Source (NGE) server's files and how to look them up safely with nge_find, nge_read, nge_catalog and nge_sql - items, creatures, skills, buffs, quests, script functions, configs, stored character data. Use whenever you need a name, an id, a table or a function, and before considering nge_eval.
+- swg-source-game-master: The working loop for acting as a game master on a SWG Source (NGE) server through the swg-mcp tools - look first, pick the typed tool, verify, report - plus the guards, confirmation rules and undo. Use at the start of any request to help, fix, equip, move or change a character.
+- swg-source-incident: What to do on a SWG Source (NGE) server when a game server stops, the GM bridge stops answering, a tool reports no result, or a character is stuck after a crash. Use when a tool fails in a way that suggests the server itself is in trouble, or a player reports being stuck, frozen or disconnected.
+- swg-source-operations: Running a SWG Source (NGE) server through the swg-mcp tools - reading status, taking Oracle backups, and the rules for stopping, starting and restarting the galaxy. Use when asked about server health, backups, saves, or a restart.
+- swg-source-quests: Ground quests on a SWG Source (NGE) server - how a quest chain is stored in the quest tables, how to read the next quest and its branches from disk, and how to move a character along a chain with nge_quest without skipping rewards. Use when asked to complete, skip, fix, reset or explain quests or a quest line such as Legacy.
+Use when: Before multi-step work you have not done in this conversation: a quest chain, looking something up, a server that misbehaves, a restart. Call it with no topic to see what guides exist.
+Examples:
+- "What guides are there?" → {}
+- "How do I move a character along a quest line?" → {"topic":"swg-source-quests"}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `topic` | `swg-source-explore` / `swg-source-game-master` / `swg-source-incident` / `swg-source-operations` / `swg-source-quests` |  | The guide to read. Omit to list them. |

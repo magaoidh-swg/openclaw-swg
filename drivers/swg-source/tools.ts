@@ -2,6 +2,8 @@ import { ERROR_PREFIX, textResult, type ToolDefinition } from "../../packages/co
 import type { DockerClient } from "../../packages/docker-engine/docker.js";
 import { CATALOG_KINDS, GRANT_ITEM_MAX, GRANT_KINDS, PLAYER_ACTIONS, QUEST_ACTIONS, SPAWN_MAX, TELL_MAX } from "./bridge.js";
 import { EVAL_CODE_MAX, EVAL_KEEP_DEFAULT, EVAL_MODES } from "./eval.js";
+import { guideTool } from "./guides.js";
+import { docLines } from "./tool-docs.js";
 import { CONSOLE_ALLOWED } from "./parse.js";
 import {
   BACKUP_MAX_AGE_MS,
@@ -42,6 +44,7 @@ type PluginCfg = {
   dataPumpDirectory?: unknown;
   backupSchema?: unknown;
   evalKeep?: unknown;
+  journalFile?: unknown;
 };
 
 /** Character first names from config: strings, trimmed, letters ' and - only. */
@@ -111,6 +114,8 @@ export function resolveSettings(raw: unknown): NgeSettings {
   if (serverContainer) settings.serverContainer = serverContainer;
   if (databaseContainer) settings.databaseContainer = databaseContainer;
   if (dbConnect) settings.dbConnect = dbConnect;
+  const journalFile = opt(cfg.journalFile);
+  if (journalFile) settings.journalFile = journalFile;
   return settings;
 }
 
@@ -118,8 +123,13 @@ const NO_PARAMS = { type: "object", additionalProperties: false, properties: {} 
 
 type Run = (server: NgeServer, params: Record<string, unknown>, signal?: AbortSignal) => Promise<string>;
 
+/** Append the tool's use case and examples (tool-docs.ts) to its description. */
+function withDocs(def: ToolDefinition): ToolDefinition {
+  return { ...def, description: [def.description, ...docLines(def.name)].join("\n") };
+}
+
 function tool(server: NgeServer, def: Omit<ToolDefinition, "execute">, runIt: Run): ToolDefinition {
-  return {
+  return withDocs({
     ...def,
     async execute(_id, params, signal) {
       try {
@@ -128,7 +138,7 @@ function tool(server: NgeServer, def: Omit<ToolDefinition, "execute">, runIt: Ru
         return textResult(`${ERROR_PREFIX}${e instanceof Error ? e.message : String(e)}`);
       }
     },
-  };
+  });
 }
 
 export function createTools(settings: NgeSettings, docker: DockerClient, clock?: Clock): ToolDefinition[] {
@@ -268,6 +278,7 @@ export function createTools(settings: NgeSettings, docker: DockerClient, clock?:
       (s, p, signal) => s.read(p.path, p.from_line, p.max_lines, signal),
     ),
     ...gmTools(server, settings),
+    withDocs(guideTool()),
   ];
 }
 

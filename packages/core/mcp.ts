@@ -11,8 +11,15 @@ import { createServer as createHttpServer, type IncomingMessage, type Server as 
 import { Server } from "@modelcontextprotocol/sdk/server/index.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
-import { CallToolRequestSchema, ListToolsRequestSchema } from "@modelcontextprotocol/sdk/types.js";
-import { ERROR_PREFIX, type ToolDefinition } from "./tool.js";
+import {
+  CallToolRequestSchema,
+  GetPromptRequestSchema,
+  ListPromptsRequestSchema,
+  ListResourcesRequestSchema,
+  ListToolsRequestSchema,
+  ReadResourceRequestSchema,
+} from "@modelcontextprotocol/sdk/types.js";
+import { ERROR_PREFIX, type PromptDefinition, type ResourceDefinition, type ToolDefinition } from "./tool.js";
 
 export interface McpOptions {
   name: string;
@@ -20,6 +27,9 @@ export interface McpOptions {
   /** Rules that span tools; clients put this in the agent's system prompt. */
   instructions: string;
   tools: readonly ToolDefinition[];
+  /** Reference text: guides, the system prompt example. */
+  resources?: readonly ResourceDefinition[];
+  prompts?: readonly PromptDefinition[];
 }
 
 export interface HttpOptions {
@@ -41,7 +51,12 @@ export function createMcpServer(o: McpOptions): Server {
     if (names.has(t.name)) throw new Error(`duplicate tool name ${t.name}`);
     names.add(t.name);
   }
-  const server = new Server({ name: o.name, version: o.version }, { capabilities: { tools: {} }, instructions: o.instructions });
+  const resources = o.resources ?? [];
+  const prompts = o.prompts ?? [];
+  const server = new Server(
+    { name: o.name, version: o.version },
+    { capabilities: { tools: {}, ...(resources.length ? { resources: {} } : {}), ...(prompts.length ? { prompts: {} } : {}) }, instructions: o.instructions },
+  );
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
     tools: o.tools.map((t) => ({
       name: t.name,
@@ -63,6 +78,24 @@ export function createMcpServer(o: McpOptions): Server {
     }
     return { content, isError: content[0]?.text.startsWith(ERROR_PREFIX) === true };
   });
+  if (resources.length) {
+    server.setRequestHandler(ListResourcesRequestSchema, async () => ({
+      resources: resources.map(({ uri, name, description, mimeType }) => ({ uri, name, description, mimeType })),
+    }));
+    server.setRequestHandler(ReadResourceRequestSchema, async (request) => {
+      const r = resources.find((x) => x.uri === request.params.uri);
+      if (!r) throw new Error(`unknown resource ${request.params.uri}`);
+      return { contents: [{ uri: r.uri, mimeType: r.mimeType, text: r.text }] };
+    });
+  }
+  if (prompts.length) {
+    server.setRequestHandler(ListPromptsRequestSchema, async () => ({ prompts: prompts.map(({ name, description }) => ({ name, description })) }));
+    server.setRequestHandler(GetPromptRequestSchema, async (request) => {
+      const p = prompts.find((x) => x.name === request.params.name);
+      if (!p) throw new Error(`unknown prompt ${request.params.name}`);
+      return { description: p.description, messages: [{ role: "user" as const, content: { type: "text" as const, text: p.text } }] };
+    });
+  }
   return server;
 }
 
