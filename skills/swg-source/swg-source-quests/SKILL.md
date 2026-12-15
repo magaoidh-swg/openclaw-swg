@@ -24,9 +24,17 @@ Two tables per quest, both under
 Line 1 is the column names, line 2 the column types, data starts on line 3. The quest's name for
 `nge_quest` is the file name without `.tab`.
 
-A chain is not one list. Each quest names what follows it (`GRANT_QUEST_ON_COMPLETE` on its last
-task) or what it needs (`PREREQUISITE_QUESTS`), and some steps are started by an NPC conversation
-and name nothing.
+A chain is not one list. The next quest is started in one of three ways:
+
+1. **By a task**: `GRANT_QUEST_ON_COMPLETE` on one of the quest's tasks. The game starts it when
+   that task completes, and `nge_quest action=complete` completes the tasks, so it starts by itself.
+2. **By an NPC conversation**: nothing in the quest's tables names it. A conversation script grants
+   it when the player talks to the NPC. Find it with
+   `nge_find pattern=<finished quest name> path=dsrc/sku.0/sys.server/compiled/game/script/conversation`
+   and read the hits: a condition that checks the finished quest, and an action with
+   `grantQuest(... "<next quest>")`. One NPC often offers several (a faction or profession choice).
+3. **By a prerequisite**: another quest's `PREREQUISITE_QUESTS` names the finished one; an NPC or a
+   location offers it once the prerequisite is met.
 
 ## Moving a character along a chain
 
@@ -34,9 +42,11 @@ and name nothing.
 2. `nge_quest action=complete name=<active quest>`. The game gives that quest's rewards and its
    own scripts may start the next quest.
 3. List again. Take what the game started; do not guess a name.
-4. Nothing new is active: read the finished quest's `questtask` table for
-   `GRANT_QUEST_ON_COMPLETE`, or find the quest whose `PREREQUISITE_QUESTS` names it
-   (`nge_find pattern=<name> path=…/questlist/quest`). Then `action=grant` it.
+4. Nothing new is active: the game expects the player to talk to an NPC. Search the conversation
+   scripts for the finished quest's name (way 2 above), or find the quest whose
+   `PREREQUISITE_QUESTS` names it (`nge_find pattern=<name> path=…/questlist/quest`). Say which NPC
+   it is and what they offer. `action=grant` the next quest only when asked to skip the
+   conversation, and when the NPC offers a choice, ask which unless it was already given.
 5. Repeat, one quest at a time, reporting each. Stop at the number asked for.
 
 Rules that keep a character's journal sane:
