@@ -1,7 +1,7 @@
 {
   "id": "swg-source-nge",
   "name": "SWG Source NGE",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "The in-game /tell channel for a SWG Source NGE server (swg-main, Java scripts, Oracle) run in Docker: staff send /tell to the agent and it answers in tells, through the GM bridge (script.gm.gm_bridge) and the chat server inbox. Since 0.4.0 it registers no tools; the nge_* tools come from the swg-mcp MCP server.",
   "enabledByDefault": false,
   "activation": {
@@ -31,6 +31,19 @@
               ]
             },
             "description": "Character first names allowed to talk to the agent (case-insensitive), or \"*\" for anyone. The NGE ChatServer does not check admin levels, so list staff here. Empty drops every tell."
+          },
+          "access": {
+            "type": "string",
+            "enum": [
+              "all",
+              "admins",
+              "godmode"
+            ],
+            "description": "Who may talk to the agent, on top of allowFrom. all (default): anyone allowFrom lets through. admins: only characters whose account is in the server's admin table. godmode: only characters with god mode switched on right now. Refused senders get accessDeniedText once every five minutes. Needs the GM bridge's inspect verb to report god= and admin=."
+          },
+          "accessDeniedText": {
+            "type": "string",
+            "description": "The tell a refused sender gets (default: I only answer staff on this server.)."
           },
           "pollIntervalMs": {
             "type": "number",

@@ -16,10 +16,11 @@ import {
   tellEventId,
   type ResolvedNgeAccount,
 } from "./config.js";
+import { createAccessChecker } from "./access.js";
 import { dispatchNgeTell } from "./inbound.js";
 import { abortableSleep, runInboxLoop } from "./poll.js";
 import { getNgeChatRuntime } from "./runtime.js";
-import { createTransport } from "./transport.js";
+import { createTransport, sendTells } from "./transport.js";
 
 type IngressPayload = { version: number; rawEvent: string };
 
@@ -45,6 +46,8 @@ export async function startNgeAccount(ctx: ChannelGatewayContext<ResolvedNgeAcco
   const channelRuntime = (ctx.channelRuntime ?? core.channel) as PluginRuntimeChannel;
   const transport = createTransport(account.settings);
   const currentAccount = () => resolveNgeAccount(readConfig(), accountId);
+  // access = admins | godmode: ask the game who the sender is (the chat server does not know)
+  const access = createAccessChecker({ inspect: (name) => transport.server.gm.inspect({ player: name }) });
 
   const publish = (patch: Record<string, unknown>) => {
     ctx.setStatus({ ...ctx.getStatus(), accountId, running: true, configured: true, enabled: account.enabled, ...patch });
@@ -77,6 +80,15 @@ export async function startNgeAccount(ctx: ChannelGatewayContext<ResolvedNgeAcco
       const current = resolveNgeAccount(cfg, accountId);
       if (!isCharacterAllowed(current.allowFrom, tell.from)) {
         log.info(`tell from=${tell.from} dropped: not in channels.${NGE_CHANNEL_ID}.allowFrom`);
+        return;
+      }
+      if (!(await access.allowed(current.access, tell.from))) {
+        log.info(`tell from=${tell.from} refused: channels.${NGE_CHANNEL_ID}.access is ${current.access}`);
+        if (access.shouldNotify(tell.from)) {
+          await sendTells(transport, tell.from, current.accessDeniedText, lifecycle.abortSignal).catch((error: unknown) =>
+            log.warn(`could not tell ${tell.from} they were refused: ${describeError(error)}`),
+          );
+        }
         return;
       }
       publish({ lastInboundAt: Date.now() });

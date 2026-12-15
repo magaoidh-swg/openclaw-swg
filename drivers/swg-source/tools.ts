@@ -3,7 +3,24 @@ import { ERROR_PREFIX, textResult, type ToolDefinition } from "../../packages/co
 
 export { requireOwnerForStop };
 import type { DockerClient } from "../../packages/docker-engine/docker.js";
-import { CATALOG_KINDS, GRANT_ITEM_MAX, GRANT_KINDS, PLAYER_ACTIONS, QUEST_ACTIONS, SPAWN_MAX, TELL_MAX } from "./bridge.js";
+import {
+  BADGE_ACTIONS,
+  BROADCAST_MAX,
+  BROADCAST_SCOPES,
+  CATALOG_KINDS,
+  COLLECTION_ACTIONS,
+  FACTION_ACTIONS,
+  FACTION_STATUS,
+  FACTIONS,
+  GRANT_ITEM_MAX,
+  GRANT_KINDS,
+  OBJVAR_ACTIONS,
+  OBJVAR_TYPES,
+  PLAYER_ACTIONS,
+  QUEST_ACTIONS,
+  SPAWN_MAX,
+  TELL_MAX,
+} from "./bridge.js";
 import { EVAL_CODE_MAX, EVAL_KEEP_DEFAULT, EVAL_MODES } from "./eval.js";
 import { guideTool } from "./guides.js";
 import { docLines } from "./tool-docs.js";
@@ -405,10 +422,178 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
     tool(
       server,
       {
+        name: "nge_faction",
+        label: "Faction",
+        description: [
+          "Read or change an online character's faction, as the game's own /setFaction and /setFactionStanding do.",
+          "- get: faction, and Rebel and Imperial standing.",
+          "- set: faction = Rebel, Imperial or neutral; status = covert (default), declared (attackable by the other side) or onleave.",
+          "- standing: set the Rebel or Imperial standing to `value` (-5000 to 5000).",
+          `set and standing: ${protectedNote} Journalled, not undoable (read the old value with get first and say it). ${BRIDGE_NOTE}`,
+        ].join("\n"),
+        parameters: {
+          type: "object",
+          additionalProperties: false,
+          required: ["player", "action"],
+          properties: {
+            player: PLAYER,
+            action: { type: "string", enum: [...FACTION_ACTIONS] },
+            faction: { type: "string", enum: [...FACTIONS, "neutral"], description: "set: Rebel, Imperial or neutral. standing: Rebel or Imperial." },
+            status: { type: "string", enum: [...FACTION_STATUS], description: "set: covert (default), declared or onleave." },
+            value: { type: "integer", minimum: -5000, maximum: 5000, description: "standing: the standing to set." },
+            confirmed_by_owner: CONFIRM,
+          },
+        },
+      },
+      (s, p, signal) => s.gm.faction(p, signal),
+    ),
+    tool(
+      server,
+      {
+        name: "nge_badge",
+        label: "Badges",
+        description: [
+          "Check, grant or revoke a badge on an online character. Badges are collection slots: `name` is the slot name from the collection tables (find it with nge_find under dsrc/sku.0/sys.shared/compiled/game/datatables/collection), not the title a player sees.",
+          "An unknown name is refused before anything changes.",
+          `grant and revoke: ${protectedNote} Journalled; reverse a grant with revoke and the other way round. ${BRIDGE_NOTE}`,
+        ].join("\n"),
+        parameters: {
+          type: "object",
+          additionalProperties: false,
+          required: ["player", "action", "name"],
+          properties: {
+            player: PLAYER,
+            action: { type: "string", enum: [...BADGE_ACTIONS] },
+            name: { type: "string", description: "The badge's collection slot name, e.g. exp_tat_bens_hut." },
+            confirmed_by_owner: CONFIRM,
+          },
+        },
+      },
+      (s, p, signal) => s.gm.badge(p, signal),
+    ),
+    tool(
+      server,
+      {
+        name: "nge_collection",
+        label: "Collections",
+        description: [
+          "Read or advance an online character's collections.",
+          "- status: every slot of the collection `name`, with done or its current value.",
+          "- slot: one slot's value and whether it is complete.",
+          "- add: add `count` (default 1) to the slot `name`; a counter slot completes when it reaches its maximum.",
+          "Collection and slot names come from the collection tables (nge_find under dsrc/sku.0/sys.shared/compiled/game/datatables/collection). An unknown name is refused.",
+          `add: ${protectedNote} Journalled, not undoable. ${BRIDGE_NOTE}`,
+        ].join("\n"),
+        parameters: {
+          type: "object",
+          additionalProperties: false,
+          required: ["player", "action", "name"],
+          properties: {
+            player: PLAYER,
+            action: { type: "string", enum: [...COLLECTION_ACTIONS] },
+            name: { type: "string", description: "status: the collection name. slot, add: the slot name." },
+            count: { type: "integer", minimum: 1, maximum: 1000, description: "add: how much to add. Default 1." },
+            confirmed_by_owner: CONFIRM,
+          },
+        },
+      },
+      (s, p, signal) => s.gm.collection(p, signal),
+    ),
+    tool(
+      server,
+      {
+        name: "nge_objvar",
+        label: "Object variables",
+        description: [
+          "Read or change the object variables on an online character: the game's own per-character flags and counters, which many scripts read (event flags, quest helpers, cooldowns).",
+          "- get: one variable. list: all of them, or those under the prefix `name`.",
+          "- set: `type` int, float or string, and `value`. remove: delete it.",
+          "Changing a variable a script depends on changes how the game treats the character: read the script that uses it (nge_find for the name) before you set or remove one, and read the old value first so you can put it back.",
+          `set and remove: ${protectedNote} Journalled, not undoable. ${BRIDGE_NOTE}`,
+        ].join("\n"),
+        parameters: {
+          type: "object",
+          additionalProperties: false,
+          required: ["player", "action"],
+          properties: {
+            player: PLAYER,
+            action: { type: "string", enum: [...OBJVAR_ACTIONS] },
+            name: { type: "string", description: "The variable name (a dotted path such as event.intro_seen). list: an optional prefix." },
+            type: { type: "string", enum: [...OBJVAR_TYPES], description: "set: the value's type." },
+            value: { type: "string", description: "set: the value, as text." },
+            confirmed_by_owner: CONFIRM,
+          },
+        },
+      },
+      (s, p, signal) => s.gm.objvar(p, signal),
+    ),
+    tool(
+      server,
+      {
+        name: "nge_inventory",
+        label: "Inventory",
+        description:
+          "Read-only. List what an online character carries in their inventory: each object's id and its static item name or object template (the first 60). Use it to check a grant arrived, to find an object id, or before removing something. Not journalled.",
+        parameters: { type: "object", additionalProperties: false, required: ["player"], properties: { player: PLAYER } },
+      },
+      (s, p, signal) => s.gm.inventory(p, signal),
+    ),
+    tool(
+      server,
+      {
+        name: "nge_lots",
+        label: "Housing lots",
+        description: [
+          "Read how many housing lots an online character's account has used, or adjust that number by `delta` (-50 to 50), as the game's /adjustLotCount does. A negative delta frees lots so more structures can be placed.",
+          `With delta: ${protectedNote} Journalled; reverse it with the opposite delta. ${BRIDGE_NOTE}`,
+        ].join("\n"),
+        parameters: {
+          type: "object",
+          additionalProperties: false,
+          required: ["player"],
+          properties: {
+            player: PLAYER,
+            delta: { type: "integer", minimum: -50, maximum: 50, description: "Change the lots used by this much. Omit to read." },
+            confirmed_by_owner: CONFIRM,
+          },
+        },
+      },
+      (s, p, signal) => s.gm.lots(p, signal),
+    ),
+    tool(
+      server,
+      {
+        name: "nge_broadcast",
+        label: "Broadcast",
+        description: [
+          `Send a system message (one line, up to ${BROADCAST_MAX} characters) to many players at once.`,
+          "- area: players within `range` metres (default 64, at most 256) of `player`.",
+          "- planet: everyone on `player`'s planet. galaxy: everyone online.",
+          "planet and galaxy need confirmed_by_owner=true: quote the exact text to the owner first. For one player use nge_tell.",
+          `Journalled, cannot be taken back. ${BRIDGE_NOTE}`,
+        ].join("\n"),
+        parameters: {
+          type: "object",
+          additionalProperties: false,
+          required: ["scope", "text"],
+          properties: {
+            scope: { type: "string", enum: [...BROADCAST_SCOPES] },
+            text: { type: "string", description: "The message, one line." },
+            player: { type: "string", description: "area, planet: the online character the broadcast is centred on." },
+            range: { type: "integer", minimum: 1, maximum: 256, description: "area: metres. Default 64." },
+            confirmed_by_owner: { type: "boolean", description: "planet, galaxy: true only when the owner approved this exact text in this conversation." },
+          },
+        },
+      },
+      (s, p, signal) => s.gm.broadcast(p, signal),
+    ),
+    tool(
+      server,
+      {
         name: "nge_player",
         label: "Act on a player",
         description: [
-          "heal (wounds and damage), revive (from incapacitation or death), warp (to scene x y z; y is height, default 0), clearbuffs, revoke_skills (every skill whose name starts with one of `prefixes`, e.g. legacy pre-NGE profession trees that hand the NGE client commands it does not know; check the character first with nge_inspect).",
+          "heal (wounds and damage), revive (from incapacitation or death), warp (to scene x y z; y is height, default 0), clearbuffs, kill, freeze and unfreeze (frozen characters cannot move), invulnerable and vulnerable (take no damage, and back), revoke_skills (every skill whose name starts with one of `prefixes`, e.g. legacy pre-NGE profession trees that hand the NGE client commands it does not know; check the character first with nge_inspect).",
           `${protectedNote} Journalled, not undoable. ${BRIDGE_NOTE}`,
         ].join("\n"),
         parameters: {

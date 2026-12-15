@@ -78,12 +78,61 @@ export const TOOL_DOCS: ToolDocs = {
       { ask: "Let kira take that quest again.", args: { player: "kira", action: "clear", name: "legacy_head_start" } },
     ],
   },
+  nge_faction: {
+    when: "For a character's faction or faction standing: reading it, switching side, going declared or on leave, fixing standing. Not for GCW rank.",
+    examples: [
+      { ask: "Which side is kira on?", args: { player: "kira", action: "get" } },
+      { ask: "Make kira a declared Rebel.", args: { player: "kira", action: "set", faction: "Rebel", status: "declared" } },
+      { ask: "Set kira's Rebel standing to 2000.", args: { player: "kira", action: "standing", faction: "Rebel", value: 2000 } },
+    ],
+  },
+  nge_badge: {
+    when: "To check, award or take away a badge. Look the slot name up first; do not guess it from the badge's title.",
+    examples: [
+      { ask: "Does kira have the Ben Kenobi's hut badge?", args: { player: "kira", action: "has", name: "exp_tat_bens_hut" } },
+      { ask: "Award kira that badge.", args: { player: "kira", action: "grant", name: "exp_tat_bens_hut" } },
+    ],
+  },
+  nge_collection: {
+    when: "For collections: how far a character is, or advancing a slot that bugged. Badges have their own tool (nge_badge).",
+    examples: [
+      { ask: "How far is kira in that collection?", args: { player: "kira", action: "status", name: "col_enzyme_colors" } },
+      { ask: "The red enzyme did not count for kira, add it.", args: { player: "kira", action: "add", name: "col_red_enzyme", count: 1 } },
+    ],
+  },
+  nge_objvar: {
+    when: "For a character's script flags and counters, when a script-driven state is stuck (an event flag, a cooldown) and you have read the script that uses the variable. Not a general way to change the game: prefer the typed tool when one exists.",
+    examples: [
+      { ask: "Which event flags does kira have?", args: { player: "kira", action: "list", name: "event" } },
+      { ask: "Mark kira as having seen the event intro.", args: { player: "kira", action: "set", name: "event.intro_seen", type: "int", value: "1" } },
+      { ask: "Clear that flag again.", args: { player: "kira", action: "remove", name: "event.intro_seen" } },
+    ],
+  },
+  nge_inventory: {
+    when: "To see what a character carries: to check a grant arrived, to find an object's id, or to answer \"did I lose my item\". Read-only.",
+    examples: [{ ask: "What is in kira's inventory?", args: { player: "kira" } }],
+  },
+  nge_lots: {
+    when: "When a character cannot place a structure because the account is out of lots, or lots are stuck after a structure was removed.",
+    examples: [
+      { ask: "How many lots has kira used?", args: { player: "kira" } },
+      { ask: "Free two of kira's lots.", args: { player: "kira", delta: -2 } },
+    ],
+  },
+  nge_broadcast: {
+    when: "To announce something to many players: an event starting nearby, a planned restart. For one player use nge_tell.",
+    examples: [
+      { ask: "Tell everyone near kira the event is starting.", args: { scope: "area", player: "kira", range: 100, text: "The event starts now at the starport." } },
+      { ask: "Announce the restart to the whole galaxy (the owner approved the text).", args: { scope: "galaxy", text: "The server restarts in 10 minutes. Please find a safe place to log out.", confirmed_by_owner: true } },
+    ],
+  },
   nge_player: {
     when: "To fix a character's body or place: heal, revive after death, move them, remove buffs, or strip skill trees that do not belong on this server.",
     examples: [
       { ask: "kira is dead and stuck, bring her back.", args: { player: "kira", action: "revive" } },
       { ask: "Move kira to Mos Eisley.", args: { player: "kira", action: "warp", scene: "tatooine", x: 3528, z: -4804 } },
       { ask: "Remove the old brawler skills from kira.", args: { player: "kira", action: "revoke_skills", prefixes: "combat_brawler" } },
+      { ask: "Make kira invulnerable for the event.", args: { player: "kira", action: "invulnerable" } },
     ],
   },
   nge_spawn: {

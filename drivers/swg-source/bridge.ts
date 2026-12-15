@@ -10,7 +10,7 @@
 import { Refusal } from "./parse.js";
 
 export const BRIDGE_SCRIPT = "gm.gm_bridge";
-export const BRIDGE_METHODS = ["ping", "whois", "inspect", "quest", "grant", "act", "spawn", "destroy", "tell", "qatool", "eval"] as const;
+export const BRIDGE_METHODS = ["ping", "whois", "inspect", "quest", "faction", "badge", "collection", "objvar", "inventory", "lots", "broadcast", "grant", "act", "spawn", "destroy", "tell", "qatool", "eval"] as const;
 export type BridgeMethod = (typeof BRIDGE_METHODS)[number];
 
 /** §1: the query string is one line of at most 2000 bytes. */
@@ -232,7 +232,7 @@ export const ITEM_GRANTS: readonly GrantKind[] = ["static_item", "template"];
 export const ITEM_NAME = /^[A-Za-z0-9_./:-]{1,200}$/;
 export const SCENE = /^[a-z0-9_]{1,40}$/;
 
-export const PLAYER_ACTIONS = ["heal", "revive", "warp", "clearbuffs", "revoke_skills"] as const;
+export const PLAYER_ACTIONS = ["heal", "revive", "warp", "clearbuffs", "revoke_skills", "kill", "freeze", "unfreeze", "invulnerable", "vulnerable"] as const;
 /** revoke_skills: each prefix is 6-60 of a-z, 0-9, _ (the bridge's rule, so a short prefix cannot sweep everything). */
 export const SKILL_PREFIX = /^[a-z0-9_]{6,60}$/;
 
@@ -244,6 +244,21 @@ export const QUEST_READS: readonly QuestAction[] = ["list", "status"];
 export const QUEST_NAME = /^[a-z0-9_/]{1,120}$/;
 /** list: a substring of the quest name. */
 export const QUEST_MATCH = /^[a-z0-9_/]{1,60}$/;
+
+export const FACTION_ACTIONS = ["get", "set", "standing"] as const;
+export const FACTIONS = ["Rebel", "Imperial"] as const;
+export const FACTION_STATUS = ["covert", "declared", "onleave"] as const;
+export const BADGE_ACTIONS = ["has", "grant", "revoke"] as const;
+export const COLLECTION_ACTIONS = ["status", "slot", "add"] as const;
+export const OBJVAR_ACTIONS = ["get", "list", "set", "remove"] as const;
+export const OBJVAR_TYPES = ["int", "float", "string"] as const;
+export const BROADCAST_SCOPES = ["area", "planet", "galaxy"] as const;
+/** A badge, collection or collection slot name as the collection tables have it. */
+export const SLOT_NAME = /^[A-Za-z0-9_]{1,100}$/;
+/** An object variable name: dotted path. */
+export const OBJVAR_NAME = /^[A-Za-z0-9_.]{1,100}$/;
+export const OBJVAR_VALUE_MAX = 500;
+export const BROADCAST_MAX = 400;
 
 /** §2: spawn count 1–20. */
 export const SPAWN_MAX = 20;
@@ -275,7 +290,7 @@ export interface JournalEntry {
   t: string;
   /** The bridge request id. */
   id: string;
-  tool: "grant" | "spawn" | "player" | "quest" | "qatool" | "tell" | "undo" | "eval";
+  tool: "grant" | "spawn" | "player" | "quest" | "faction" | "badge" | "collection" | "objvar" | "lots" | "broadcast" | "qatool" | "tell" | "undo" | "eval";
   player?: string;
   detail: string;
   /** true/false from the result event; undefined while no result has arrived. */

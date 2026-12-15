@@ -43,10 +43,17 @@ and writes the `login` and `logout` events.
 |---|---|---|
 | `ping` | | `OK <id> pong` |
 | `whois` | `player` | `oid=<n> online=<0/1>` |
-| `inspect` | `player` | event: `level= profession= faction= scene= x= y= z= indoors= cash= bank= skills= quests_active= quests_completed=` |
+| `inspect` | `player` | event: `level= profession= faction= scene= x= y= z= indoors= cash= bank= skills= quests_active= quests_completed= god= admin=` (`admin`: the account is in the server's admin table) |
 | `quest` | `player`, `action`; see below | event |
 | `grant` | `player`, `kind` (`static_item`, `template`, `credits`, `skill`, `xp`, `buff`, `frog`), `name`, `count` | event with `objects` |
-| `act` | `player`, `action` (`heal`, `revive`, `warp` with `scene`,`x`,`y`,`z`, `clearbuffs`, `revoke_skills` with `prefixes`) | event |
+| `act` | `player`, `action` (`heal`, `revive`, `warp` with `scene`,`x`,`y`,`z`, `clearbuffs`, `revoke_skills` with `prefixes`, `kill`, `freeze`, `unfreeze`, `invulnerable`, `vulnerable`) | event |
+| `faction` | `player`, `action` = `get`; `set` with `faction` (Rebel, Imperial, neutral) and `status` (covert, declared, onleave); `standing` with `faction` and `value` (-5000 to 5000) | event |
+| `badge` | `player`, `action` (`has`, `grant`, `revoke`), `name` (collection slot) | event |
+| `collection` | `player`, `action` = `status` (`name` = collection), `slot` or `add` (`name` = slot, `count` 1–1000) | event |
+| `objvar` | `player`, `action` (`get`, `list` with optional prefix `name`, `set` with `type` int/float/string and `value`, `remove`), `name` | event |
+| `inventory` | `player` | event: object ids with static item name or template, first 60 |
+| `lots` | `player`, optional `delta` (-50 to 50) | event: lots used |
+| `broadcast` | `scope` = `galaxy` (no player), or `planet` / `area` with `player` and `range` (1–256 m); `text` (1–400 characters) | event |
 | `spawn` | `player`, `mobile`, `count` (1–20), `radius` (0–100), `level` (1–90) | event with `objects` |
 | `destroy` | `oids` (comma list); players, buildings and structures are refused | event |
 | `tell` | `from`, `to`, `text` (split at 512 characters) | `OK <id> sent` |
