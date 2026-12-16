@@ -14,7 +14,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { api, CONTENT_KINDS, REWARD_KINDS, WORLD_KINDS, type ArcPhase, type ArcReward, type Content, type ContentHistory, type ContentKind, type ContentState, type WorldSpec } from "@/lib/api";
+import { outcomeId } from "@/lib/arcs";
+import { api, CONTENT_KINDS, REWARD_KINDS, WORLD_KINDS, type ArcOutcome, type ArcPhase, type ArcReward, type Content, type ContentHistory, type ContentKind, type ContentState, type WorldSpec } from "@/lib/api";
 import { ago, kindLabel, when } from "@/lib/format";
 import { isRecord, tidy, type FieldSpec } from "@/lib/schema";
 import { useLoad } from "@/lib/live";
@@ -142,6 +143,8 @@ function PhasesEditor({ data, onChange }: { data: string; onChange: (data: strin
         }
         if (!merged.rewards?.length) delete merged.rewards;
         if (!merged.world?.length) delete merged.world;
+        if (!merged.onTime) delete merged.onTime;
+        if (!merged.onCount) delete merged.onCount;
         return merged;
       }),
     );
@@ -337,6 +340,76 @@ function PhasesEditor({ data, onChange }: { data: string; onChange: (data: strin
           Add a phase
         </Button>
       </div>
+      <OutcomesEditor rest={rest} phases={phases} onChange={(nextRest, nextPhases) => onChange(JSON.stringify({ ...nextRest, phases: nextPhases }))} />
+    </div>
+  );
+}
+
+/** The ways an arc can end, and which one its last phase gives on its count and on time. */
+function OutcomesEditor({ rest, phases, onChange }: { rest: Record<string, unknown>; phases: ArcPhase[]; onChange: (rest: Record<string, unknown>, phases: ArcPhase[]) => void }) {
+  const outcomes: ArcOutcome[] = Array.isArray(rest.outcomes) ? (rest.outcomes as ArcOutcome[]) : [];
+  const last = phases.length - 1;
+  const lastPhase = phases[last];
+  const write = (next: ArcOutcome[], patch?: Partial<ArcPhase>) => {
+    const { outcomes: _old, ...others } = rest;
+    const ids = next.map((o) => o.id);
+    // what the last phase gives must stay one of them
+    const lp: ArcPhase = { ...(lastPhase ?? { title: "", text: "" }), ...patch };
+    if (lp.onTime && !ids.includes(lp.onTime)) delete lp.onTime;
+    if (lp.onCount && !ids.includes(lp.onCount)) delete lp.onCount;
+    if (!lp.onTime) delete lp.onTime;
+    if (!lp.onCount) delete lp.onCount;
+    onChange(next.length ? { ...others, outcomes: next } : others, phases.map((p, n) => (n === last ? lp : p)));
+  };
+  const label = (i: number, text: string) =>
+    write(outcomes.map((o, n) => (n !== i ? o : { label: text, id: !o.id || o.id === outcomeId(o.label) ? outcomeId(text) : o.id })));
+  const pick = (key: "onTime" | "onCount", value: string) => write(outcomes, { [key]: value === "none" ? undefined : value });
+  return (
+    <div className="flex flex-col gap-2 rounded-lg border p-3 text-sm">
+      <Label>How it can end</Label>
+      <p className="text-xs text-muted-foreground">
+        Optional: 2 to 6 outcomes, such as &quot;Anchorhead held&quot; and &quot;Anchorhead fell&quot;. Then the last phase ends with one of them, and an arc that follows this one can start only on the outcome it names. Whoever advances the last phase chooses it; on its count or when its days run out, the rule below chooses.
+      </p>
+      {outcomes.map((o, i) => (
+        <div key={i} className="flex flex-wrap items-center gap-2">
+          <Input aria-label={`Outcome ${i + 1}`} className="w-64" placeholder="Anchorhead held" maxLength={60} value={o.label} onChange={(e) => label(i, e.target.value)} />
+          <span className="font-mono text-xs text-muted-foreground">{o.id || "…"}</span>
+          <Button type="button" variant="ghost" size="sm" onClick={() => write(outcomes.filter((_, n) => n !== i))}>
+            Remove
+          </Button>
+        </div>
+      ))}
+      <div>
+        <Button type="button" variant="outline" size="sm" disabled={outcomes.length >= 6} onClick={() => write([...outcomes, { id: "", label: "" }])}>
+          Add an outcome
+        </Button>
+      </div>
+      {outcomes.length && lastPhase ? (
+        <div className="flex flex-wrap items-center gap-2">
+          {(["onCount", "onTime"] as const).map((key) =>
+            (key === "onCount" ? lastPhase.count !== undefined : lastPhase.days !== undefined) ? (
+              <span key={key} className="inline-flex items-center gap-2">
+                <span className="text-muted-foreground">{key === "onCount" ? `When phase ${last + 1}'s count is reached, it ends with` : `When phase ${last + 1}'s days run out, it ends with`}</span>
+                <Select value={lastPhase[key] ?? "none"} onValueChange={(v) => pick(key, v)}>
+                  <SelectTrigger className="w-48" aria-label={key === "onCount" ? "The outcome on its count" : "The outcome when its days run out"}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="none">no outcome</SelectItem>
+                    {outcomes
+                      .filter((o) => o.id)
+                      .map((o) => (
+                        <SelectItem key={o.id} value={o.id}>
+                          {o.label || o.id}
+                        </SelectItem>
+                      ))}
+                  </SelectContent>
+                </Select>
+              </span>
+            ) : null,
+          )}
+        </div>
+      ) : null}
     </div>
   );
 }

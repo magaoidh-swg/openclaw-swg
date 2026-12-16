@@ -116,7 +116,7 @@ import { phaseRefs, rewardRefs, worldRefs } from "../../packages/core/names.js";
 import { hasMap, MAP_EVAL_BODY, MAP_PAGE, MAP_STALE_MS, parseMapPage, placeLine, searchMaps, type MapPlace, type PlanetMap } from "../../packages/core/places.js";
 import { BESIDE_RINGS, COMPASS_STEPS, decidePlace, direction, draftProblem, judgePlace, parsePlaceReply, PLACE_BATCH, PLACE_EVAL_BODY, placeSentence, pointsArg, unchecked, type PlaceDecision, type PlaceVerdict } from "../../packages/core/placecheck.js";
 import { everyQuest, planRefs, type Plan } from "../../packages/core/plan.js";
-import { advanceArc, audienceOf, checkPhases, phasePlaces, phasesOf, standing, tickArcs } from "../../packages/core/arc.js";
+import { advanceArc, audienceOf, checkPhases, outcomeLabel, outcomesOf, phasePlaces, phasesOf, standing, tickArcs } from "../../packages/core/arc.js";
 import { pausedKey, pauseValue } from "../../packages/core/autonomy.js";
 import { MODES } from "./roles.js";
 import {
@@ -1942,6 +1942,10 @@ export function createGm(d: GmDeps) {
           `FOR: ${audienceOf(arc) ?? "everyone on the server"}`,
           "PREMISE",
           arc.text,
+          ...(outcomesOf(arc).length
+            ? [`OUTCOMES (the last phase ends with one; advance it with outcome=<id>): ${outcomesOf(arc).map((o) => `${o.id} (${o.label})`).join(", ")}${phases.at(-1)?.onCount ? `. On its count: ${phases.at(-1)?.onCount}` : ""}${phases.at(-1)?.onTime ? `. When its days run out: ${phases.at(-1)?.onTime}` : ""}`]
+            : []),
+          ...(run?.outcome ? [`ENDED WITH: ${outcomeLabel(outcomesOf(arc), run.outcome)} (${run.outcome})`] : []),
           "PHASES",
           ...phases.map(
             (ph, i) =>
@@ -1993,7 +1997,7 @@ export function createGm(d: GmDeps) {
       if (action === "cancel") {
         needsPerson(`cancelling the arc "${arc.title}" ends it for the whole server`);
         const why = typeof p.text === "string" && p.text.trim() ? p.text.trim().slice(0, ARC_NOTE_MAX) : "no reason given";
-        await store.updateArcRun(id, { state: "cancelled", ended: nowIso }, nowIso);
+        await store.updateArcRun(id, { state: "cancelled", ended: nowIso, endCause: "cancelled" }, nowIso);
         await store.addArcLog(id, "cancelled", `the arc was cancelled: ${why}`, nowIso);
         if (arc.state !== "ended") await store.setContentState(id, "ended", "agent", nowIso);
         void api.syncWorld();
@@ -2044,7 +2048,15 @@ export function createGm(d: GmDeps) {
       }
       // advance
       if (typeof p.text !== "string" || !p.text.trim() || p.text.trim().length > ARC_NOTE_MAX) throw new Refusal(`text: why the phase is over (the outcome), 1 to ${ARC_NOTE_MAX} characters`);
-      const moved = await advanceArc(store, arc, run, phases, p.text.trim(), nowIso, { news });
+      // The last phase of an arc that names outcomes ends with one of them: it is what the arcs that follow read.
+      const outcomes = outcomesOf(arc);
+      const last = run.phase === phases.length - 1;
+      const given = typeof p.outcome === "string" && p.outcome.trim() ? p.outcome.trim() : undefined;
+      if (given !== undefined && !outcomes.length) throw new Refusal(`arc ${id} names no outcomes: advance it with text only`);
+      if (given !== undefined && !last) throw new Refusal(`outcome is for the last phase: phase ${run.phase + 1} of ${phases.length} is not, so advance it with text only`);
+      if (last && outcomes.length && given === undefined) throw new Refusal(`this is the last phase of arc ${id}, which names its outcomes: give outcome, one of ${outcomes.map((o) => `${o.id} (${o.label})`).join(", ")}`);
+      if (given !== undefined && !outcomes.some((o) => o.id === given)) throw new Refusal(`${given} is not an outcome of arc ${id}: one of ${outcomes.map((o) => `${o.id} (${o.label})`).join(", ")}`);
+      const moved = await advanceArc(store, arc, run, phases, p.text.trim(), nowIso, { news, ...(given ? { outcome: given } : {}) });
       void api.payPending();
       void api.syncWorld();
       void api.syncNews();

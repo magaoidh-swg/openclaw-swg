@@ -514,18 +514,39 @@ stateDiagram-v2
     }
     Running --> Suspended: suspend
     Suspended --> Running: resume (the time it stood still does not count)
-    Running --> Ended: after the last phase
+    Running --> Ended: after the last phase, with an outcome when the arc names them
     Running --> Cancelled: cancel (an agent's cancel waits for a person)
     Suspended --> Cancelled
     Ended --> [*]
     Cancelled --> [*]
 ```
 
+**Outcomes.** An arc may name 2 to 6 ways it can end (`data.outcomes`: an id such as `held` and
+the words "Anchorhead held"). Its last phase then ends with one of them, and arcs that follow it
+will be able to start only on the outcome they name (issue #191). Inside one arc the phases stay
+in a line: a quest cannot branch, and a branch is a second arc.
+
+| How the last phase ends | Its outcome | The run's `end_cause` |
+|---|---|---|
+| Its count is reached | The phase's `onCount` | `last_phase` |
+| Its days run out | The phase's `onTime` | `last_phase` |
+| Someone advances it | The `outcome` they give (`arc action=advance outcome=held`): required when the arc names outcomes, refused when it is not one of them or the phase is not the last | `last_phase` |
+| It is cancelled | None | `cancelled` |
+| Its content leaves the canon | None | `out_of_canon` |
+| The arc names no outcomes | None | `last_phase` |
+
+The outcome is checked when the arc is saved (`checkOutcomes` in `packages/core/arc.ts`: the ids
+plain and unique, `onTime` and `onCount` on the last phase only and among them), kept on the run
+(`arc_run.outcome` and `end_cause`, migration 19), written in the arc's log, said in the last
+phase's headline ("The Raids ended: Anchorhead held") and shown on the arc's page. A person
+corrects it there (`POST /api/arcs/<id>/outcome`; no tool does) until an arc that follows it has
+started; the log keeps who did.
+
 | Question | Answer |
 |---|---|
 | Who is the clock? | The game master service. Every minute it ends each phase whose days are over. No agent has to be connected |
-| Where is the run kept? | In the game master's database (`arc_run`, `arc_log`, `participation`, `payout`). Nothing in the game |
-| What survives a restart of the service? | Everything. After a long stop, the phase whose time passed ends at the first tick, and the next one starts then with its full length |
+| Where is the run kept? | In the game master's database (`arc_run`, `arc_log`, `participation`, `payout`). Nothing in the game. How it ended and its outcome are columns of `arc_run`; a run that ended before migration 19 has neither, and is shown as ended with no outcome |
+| What survives a restart of the service? | Everything, the outcome included. After a long stop, the phase whose time passed ends at the first tick, and the next one starts then with its full length; a last phase that ends so gives its `onTime` outcome |
 | What survives a restart of the game? | Everything: the game holds none of it |
 | How does an in-game agent know? | `situation` ("IN FORCE") and `canon` ("ARCS") give the current phase's text on every read; `arc` reads the whole arc |
 | What does a phase do in the game? | Nothing by itself. Agents stage scenes and quests that fit it, per player |

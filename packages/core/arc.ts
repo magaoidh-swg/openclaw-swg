@@ -40,7 +40,78 @@ export interface ArcPhase {
   rewards?: ArcReward[];
   /** What this phase puts into the world while it runs: characters, objects, a push on a war score. */
   world?: WorldSpec[];
+  /** The last phase of an arc that names outcomes: the outcome it gives when its days run out. */
+  onTime?: string;
+  /** The last phase of an arc that names outcomes: the outcome it gives when its count is reached. */
+  onCount?: string;
 }
+
+/** One way an arc can end: an id followers name, and the words the news and the pages say. */
+export interface ArcOutcome {
+  id: string;
+  label: string;
+}
+
+export const ARC_OUTCOMES_MIN = 2;
+export const ARC_OUTCOMES_MAX = 6;
+export const ARC_OUTCOME_LABEL_MAX = 60;
+/** An outcome's id: what a following arc names and an agent gives to `advance`. */
+export const ARC_OUTCOME_ID = /^[a-z0-9-]{1,40}$/;
+
+/** How a run ended: its last phase, its date or its event (#191), a cancel, or its content leaving the canon. */
+export const ARC_END_CAUSES = ["last_phase", "expired", "event", "cancelled", "out_of_canon"] as const;
+export type ArcEndCause = (typeof ARC_END_CAUSES)[number];
+
+/**
+ * The outcomes an arc's structured fields name, checked against its phases: 2 to 6, ids unique and
+ * plain, and the last phase's `onTime` and `onCount` among them (`onCount` only with a count). An
+ * arc may name none. Throws ArcProblem naming what is wrong.
+ */
+export function checkOutcomes(data: unknown, phases: readonly ArcPhase[]): ArcOutcome[] {
+  const raw = typeof data === "object" && data !== null && !Array.isArray(data) ? (data as { outcomes?: unknown }).outcomes : undefined;
+  let outcomes: ArcOutcome[] = [];
+  if (raw !== undefined && raw !== null && !(Array.isArray(raw) && raw.length === 0)) {
+    if (!Array.isArray(raw) || raw.length < ARC_OUTCOMES_MIN || raw.length > ARC_OUTCOMES_MAX) throw new ArcProblem(`data.outcomes: ${ARC_OUTCOMES_MIN} to ${ARC_OUTCOMES_MAX} ways the arc can end, each {id, label}, or none`);
+    outcomes = raw.map((o, i) => {
+      const what = `outcome ${i + 1}`;
+      if (typeof o !== "object" || o === null || Array.isArray(o)) throw new ArcProblem(`${what}: an object with id and label`);
+      const { id, label } = o as Record<string, unknown>;
+      if (typeof id !== "string" || !ARC_OUTCOME_ID.test(id.trim())) throw new ArcProblem(`${what} id: lower-case letters, digits and - only, such as "held"`);
+      if (typeof label !== "string" || !label.trim() || label.trim().length > ARC_OUTCOME_LABEL_MAX || /[\r\n]/.test(label)) throw new ArcProblem(`${what} label: what the news says, one line of 1 to ${ARC_OUTCOME_LABEL_MAX} characters, such as "Anchorhead held"`);
+      return { id: id.trim(), label: label.trim() };
+    });
+    const ids = outcomes.map((o) => o.id);
+    const twice = ids.find((id, i) => ids.indexOf(id) !== i);
+    if (twice) throw new ArcProblem(`outcome ${twice} is named twice: each outcome needs its own id`);
+  }
+  const ids = outcomes.map((o) => o.id);
+  phases.forEach((ph, i) => {
+    const last = i === phases.length - 1;
+    for (const key of ["onTime", "onCount"] as const) {
+      const v = ph[key];
+      if (v === undefined) continue;
+      if (!last) throw new ArcProblem(`phase ${i + 1} ${key}: only the last phase gives an outcome`);
+      if (!ids.length) throw new ArcProblem(`phase ${i + 1} ${key}: the arc names no outcomes (data.outcomes)`);
+      if (!ids.includes(v)) throw new ArcProblem(`phase ${i + 1} ${key}: ${v} is not one of the arc's outcomes (${ids.join(", ")})`);
+    }
+    if (ph.onCount !== undefined && ph.count === undefined) throw new ArcProblem(`phase ${i + 1} onCount: the phase counts nothing, so it cannot end on its count`);
+    if (ph.onTime !== undefined && ph.days === undefined) throw new ArcProblem(`phase ${i + 1} onTime: the phase has no days, so it cannot end on time`);
+  });
+  return outcomes;
+}
+
+/** The outcomes of a stored arc; none when its fields name none, or cannot be read. */
+export function outcomesOf(arc: Content): ArcOutcome[] {
+  try {
+    const data: unknown = JSON.parse(arc.data);
+    return checkOutcomes(data, checkPhases(data));
+  } catch {
+    return [];
+  }
+}
+
+/** An outcome's words, by its id; the id itself when the arc no longer names it. */
+export const outcomeLabel = (outcomes: readonly ArcOutcome[], id: string | undefined): string | undefined => (id === undefined ? undefined : (outcomes.find((o) => o.id === id)?.label ?? id));
 
 function checkRewards(value: unknown, n: number): ArcReward[] {
   if (!Array.isArray(value) || value.length > ARC_REWARDS_MAX) throw new ArcProblem(`phase ${n} rewards: a list of up to ${ARC_REWARDS_MAX} rewards, each {kind, name, count}`);
@@ -97,6 +168,12 @@ export function checkPhases(data: unknown): ArcPhase[] {
     if (p.rewards !== undefined && p.rewards !== null) {
       const rewards = checkRewards(p.rewards, n);
       if (rewards.length) phase.rewards = rewards;
+    }
+    for (const key of ["onTime", "onCount"] as const) {
+      const v = p[key];
+      if (v === undefined || v === null || v === "") continue;
+      if (typeof v !== "string" || !ARC_OUTCOME_ID.test(v.trim())) throw new ArcProblem(`phase ${n} ${key}: the id of one of the arc's outcomes`);
+      phase[key] = v.trim();
     }
     if (p.world !== undefined && p.world !== null) {
       let world: WorldSpec[];
@@ -204,14 +281,25 @@ export interface ArcMove {
 export interface AdvanceOptions {
   /** count: its count was reached; time: its days were over. Neither: `why` is the outcome someone gave. */
   cause?: "count" | "time";
+  /**
+   * The outcome the arc ends with, when this is its last phase and it names outcomes: the one
+   * someone gave to `advance`. Unset with a cause: the last phase's `onCount` or `onTime`.
+   */
+  outcome?: string;
   news?: NewsOptions;
+}
+
+/** The outcome the last phase gives by rule when it ends on its count or its days; undefined when it names none. */
+export function outcomeByRule(phases: readonly ArcPhase[], cause: "count" | "time" | undefined): string | undefined {
+  const last = phases[phases.length - 1];
+  return cause === "count" ? last?.onCount : cause === "time" ? last?.onTime : undefined;
 }
 
 /**
  * The headline for a phase that ended: the outcome that was given (or the count, or the time), who
  * took part, and what comes next. Never throws: the news is not worth an arc that cannot move on.
  */
-async function phaseNews(store: Store, arc: Content, run: ArcRun, phases: readonly ArcPhase[], why: string, now: string, o: AdvanceOptions): Promise<void> {
+async function phaseNews(store: Store, arc: Content, run: ArcRun, phases: readonly ArcPhase[], why: string, now: string, o: AdvanceOptions, outcome?: string): Promise<void> {
   try {
     const phase = phases[run.phase];
     if (!phase) return;
@@ -224,6 +312,7 @@ async function phaseNews(store: Store, arc: Content, run: ArcRun, phases: readon
       phase: phase.title,
       why: o.cause === "count" && phase.count !== undefined ? { by: "count", count: phase.count, counts: phase.counts ?? "counted" } : o.cause === "time" ? { by: "time" } : { by: "outcome", text: why },
       next: phases[run.phase + 1]?.title,
+      ...(outcome ? { outcome } : {}),
       who: await newsPeople(players, o.news),
     };
     await postNews(store, headlineFrom(fact, o.news?.names !== false), arcPlanet(phases), now);
@@ -237,14 +326,17 @@ async function phaseNews(store: Store, arc: Content, run: ArcRun, phases: readon
  * content is marked ended with it. `why` goes into the arc's log, and the end of the phase is news.
  */
 export async function advanceArc(store: Store, arc: Content, run: ArcRun, phases: readonly ArcPhase[], why: string, now: string, o: AdvanceOptions = {}): Promise<ArcMove> {
-  await queuePayouts(store, arc, run, phases, now);
-  await phaseNews(store, arc, run, phases, why, now, o);
   const next = run.phase + 1;
+  const outcomes = next >= phases.length ? outcomesOf(arc) : [];
+  const outcome = outcomes.length ? (o.outcome ?? outcomeByRule(phases, o.cause)) : undefined;
+  const label = outcomeLabel(outcomes, outcome);
+  await queuePayouts(store, arc, run, phases, now);
+  await phaseNews(store, arc, run, phases, why, now, o, label);
   if (next >= phases.length) {
-    await store.updateArcRun(run.arc, { state: "ended", ended: now }, now);
-    await store.addArcLog(run.arc, "ended", `the arc ended after phase ${run.phase + 1} "${phases[run.phase]?.title ?? ""}" (${why})`, now);
+    await store.updateArcRun(run.arc, { state: "ended", ended: now, endCause: "last_phase", ...(outcome ? { outcome } : {}) }, now);
+    await store.addArcLog(run.arc, "ended", `the arc ended after phase ${run.phase + 1} "${phases[run.phase]?.title ?? ""}" (${why})${label ? `, with the outcome ${label} (${outcome})` : ""}`, now);
     if (arc.state !== "ended") await store.setContentState(arc.id, "ended", "clock", now);
-    return { arc: arc.id, title: arc.title, what: "ended", text: `"${arc.title}" ended (${why})` };
+    return { arc: arc.id, title: arc.title, what: "ended", text: `"${arc.title}" ended (${why})${label ? `: ${label}` : ""}` };
   }
   await store.updateArcRun(run.arc, { phase: next, phaseStarted: now, count: 0 }, now);
   const text = `phase ${next + 1} of ${phases.length} "${phases[next]?.title ?? ""}" began (${why})`;
@@ -282,7 +374,7 @@ export async function tickArcs(store: Store, nowMs: number, news?: NewsOptions):
   for (const first of await store.listArcRuns(["running"])) {
     const arc = await store.getContent(first.arc);
     if (!arc || arc.kind !== "arc" || arc.state === "ended" || arc.state === "archived" || arc.state === "draft") {
-      await store.updateArcRun(first.arc, { state: "ended", ended: now }, now);
+      await store.updateArcRun(first.arc, { state: "ended", ended: now, endCause: "out_of_canon" }, now);
       await store.addArcLog(first.arc, "ended", "the arc was taken out of the canon, so its run ended", now);
       moves.push({ arc: first.arc, title: arc?.title ?? first.arc, what: "ended", text: `"${arc?.title ?? first.arc}" ended: it is no longer in the canon` });
       continue;
@@ -300,4 +392,45 @@ export async function tickArcs(store: Store, nowMs: number, news?: NewsOptions):
     }
   }
   return moves;
+}
+
+/** A person's correction of an outcome cannot be made, and why. */
+export class OutcomeProblem extends Error {}
+
+/**
+ * The arcs that follow this one: their schedule names it (`data.schedule.follows`, issue #191) and
+ * they have started. An outcome is a record once one has: the year has moved on from it.
+ */
+export async function followersStarted(store: Store, arc: string): Promise<string[]> {
+  const out: string[] = [];
+  for (const other of await store.listContent({ kind: "arc" })) {
+    if (other.id === arc) continue;
+    let follows: unknown;
+    try {
+      follows = (JSON.parse(other.data) as { schedule?: { follows?: unknown } }).schedule?.follows;
+    } catch {
+      continue;
+    }
+    const named = Array.isArray(follows) && follows.some((f) => typeof f === "object" && f !== null && [(f as { arc?: unknown }).arc].flat().includes(arc));
+    if (named && (await store.getArcRun(other.id))) out.push(other.id);
+  }
+  return out;
+}
+
+/**
+ * A person corrects the outcome an arc ended with: only for an arc that names outcomes and ended
+ * after its last phase, and only until an arc that follows it has started. Logged, with who.
+ */
+export async function correctOutcome(store: Store, arc: Content, outcome: string, by: string, now: string): Promise<ArcRun> {
+  const outcomes = outcomesOf(arc);
+  if (!outcomes.length) throw new OutcomeProblem(`"${arc.title}" names no outcomes`);
+  const run = await store.getArcRun(arc.id);
+  if (!run || run.state !== "ended" || run.endCause !== "last_phase") throw new OutcomeProblem(`"${arc.title}" has not ended after its last phase, so it has no outcome to correct`);
+  if (!outcomes.some((o) => o.id === outcome)) throw new OutcomeProblem(`${outcome} is not one of the outcomes of "${arc.title}" (${outcomes.map((o) => o.id).join(", ")})`);
+  const started = await followersStarted(store, arc.id);
+  if (started.length) throw new OutcomeProblem(`an arc that follows "${arc.title}" has started (${started.join(", ")}): its outcome is a record now`);
+  if (run.outcome === outcome) return run;
+  await store.updateArcRun(arc.id, { outcome }, now);
+  await store.addArcLog(arc.id, "outcome", `the outcome was corrected by ${by}: ${outcomeLabel(outcomes, run.outcome) ?? "none"} became ${outcomeLabel(outcomes, outcome)}`, now);
+  return (await store.getArcRun(arc.id)) as ArcRun;
 }

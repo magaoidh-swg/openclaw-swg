@@ -136,6 +136,8 @@ describe("a headline made by rule", () => {
     expect(headlineFrom({ ...ended, next: undefined, who: [] }, true).text).toBe("Dravis was caught at the cantina. The Smuggler War is over.");
     expect(headlineFrom({ ...ended, why: { by: "count", count: 30, counts: "raider camps cleared" }, phase: "The raids", who: [] }, true).text).toBe("The raids: all 30 raider camps cleared. Next in The Smuggler War: Aftermath.");
     expect(headlineFrom({ ...ended, why: { by: "time" }, phase: "Rumours", who: [] }, true).text).toBe("Rumours is over. Next in The Smuggler War: Aftermath.");
+    // the last phase of an arc that names outcomes: the news says which
+    expect(headlineFrom({ ...ended, next: undefined, outcome: "Anchorhead held.", why: { by: "count", count: 30, counts: "raiders defeated" }, phase: "The raids", who: [] }, true).text).toBe("The raids: all 30 raiders defeated. The Smuggler War ended: Anchorhead held.");
   });
 
   it("stays within 200 characters: who took part goes first, then the outcome is cut", () => {

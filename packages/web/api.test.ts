@@ -10,6 +10,8 @@ import { createApprovals, needsApproval, type Approvals } from "../core/approval
 import { createWeb, ModeProblem, type WebMode } from "./api.ts";
 import { createAgents, tokenHash } from "../core/agents.ts";
 import { createZones, parseOff, ZONES_OFF_KEY } from "../core/zones.ts";
+import { advanceArc, phasesOf } from "../core/arc.ts";
+import { checkContent } from "../core/content.ts";
 
 const TOKEN = "t".repeat(32);
 const PASSWORD = "correct horse battery";
@@ -244,7 +246,7 @@ describe("the operator's actions", () => {
     closers.push(() => store.close());
     const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
     const run = (name: string, args: unknown) => fetch(`${base}/api/tools/${name}`, { method: "POST", body: JSON.stringify({ args }) });
-    return { base, run };
+    return { base, run, store };
   }
 
   it("lists the tools with their roles, and says which the operator cannot run", async () => {
@@ -326,6 +328,26 @@ describe("the operator's actions", () => {
     expect(calls).toEqual([]);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     expect(((await (await fetch(`${off.base}/api/tools`)).json()) as any).actions).toBe(false);
+  });
+
+  it("shows an arc's outcomes and the one it ended with, and lets a person correct it while actions are on", async () => {
+    const { base, store } = await startWith(true);
+    const input = checkContent({ kind: "arc", title: "The Raids", summary: "S", text: "X", data: { outcomes: [{ id: "held", label: "Anchorhead held" }, { id: "fell", label: "Anchorhead fell" }], phases: [{ title: "The gate", text: "x" }] } }, "the-raids-0000");
+    await store.saveContent({ ...input, author: "human" }, "operator", "2026-12-16T12:00:00.000Z");
+    await store.startArcRun("the-raids-0000", "2026-12-16T12:00:00.000Z");
+    const arc = (await store.getContent("the-raids-0000"))!;
+    await advanceArc(store, arc, (await store.getArcRun(arc.id))!, phasesOf(arc), "the gate broke", "2026-12-16T12:10:00.000Z", { outcome: "fell" });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const get = async (): Promise<any> => (await fetch(`${base}/api/arcs/the-raids-0000`)).json();
+    expect(await get()).toMatchObject({ outcomes: [{ id: "held" }, { id: "fell" }], outcomeFixed: false, run: { state: "ended", endCause: "last_phase", outcome: "fell" } });
+    const correct = (outcome: unknown, at = base) => fetch(`${at}/api/arcs/the-raids-0000/outcome`, { method: "POST", body: JSON.stringify({ outcome }) });
+    expect((await correct("won")).status).toBe(400);
+    expect(((await (await correct(5)).json()) as { error: string }).error).toContain("outcome: the id");
+    expect(await (await correct("held")).json()).toMatchObject({ outcome: "held" });
+    expect((await get()).log.at(-1)).toMatchObject({ kind: "outcome", text: "the outcome was corrected by operator: Anchorhead fell became Anchorhead held" });
+    expect((await fetch(`${base}/api/arcs/no-such-0000/outcome`, { method: "POST", body: "{}" })).status).toBe(404);
+    const off = await startWith(false);
+    expect((await correct("held", off.base)).status).toBe(403);
   });
 
   it("shows the change journal newest first, with what has been undone", async () => {

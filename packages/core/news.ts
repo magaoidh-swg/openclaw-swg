@@ -154,6 +154,8 @@ export type NewsFact =
       why: { by: "outcome"; text: string } | { by: "count"; count: number; counts: string } | { by: "time" };
       /** The title of the phase that begins; none when the arc is over. */
       next?: string;
+      /** When the arc is over and names outcomes: the words of the one it ended with. */
+      outcome?: string;
       /** Who is in the ledger for the phase. */
       who: readonly NewsPerson[];
     }
@@ -211,7 +213,7 @@ export function headlineFrom(fact: NewsFact, names: boolean): MadeHeadline {
   }
   if (fact.what === "phase_ended") {
     const lead = fact.why.by === "outcome" ? sentence(fact.why.text) : fact.why.by === "count" ? `${bare(fact.phase)}: all ${fact.why.count} ${bare(fact.why.counts)}.` : `${bare(fact.phase)} is over.`;
-    const tail = fact.next ? `Next in ${bare(fact.title)}: ${bare(fact.next)}.` : `${bare(fact.title)} is over.`;
+    const tail = fact.next ? `Next in ${bare(fact.title)}: ${bare(fact.next)}.` : fact.outcome ? `${bare(fact.title)} ended: ${bare(fact.outcome)}.` : `${bare(fact.title)} is over.`;
     const who = whoText(fact.who, names);
     return { text: fit([lead, tail], who ? { at: 1, text: sentence(`${who} took part`) } : undefined), sourceKind: "arc", sourceId: fact.arc, key: `${fact.arc}:${fact.index}:end` };
   }

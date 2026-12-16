@@ -235,6 +235,10 @@ export interface ArcRun {
   updated: string;
   suspendedAt?: string;
   ended?: string;
+  /** How it ended (migration 19): last_phase, expired, event, cancelled, out_of_canon. Unset for a run that ended before it. */
+  endCause?: string;
+  /** The id of the outcome it ended with, when the arc names outcomes (migration 19). */
+  outcome?: string;
 }
 
 /** wanted: to be put in the game; applied: it is there; failed: the game refused it; removed: taken out again. */
@@ -584,7 +588,7 @@ export interface Store {
   getArcRun(arc: string): Promise<ArcRun | undefined>;
   /** Newest first; all states unless some are named. */
   listArcRuns(states?: readonly ArcState[]): Promise<ArcRun[]>;
-  updateArcRun(arc: string, change: Partial<Pick<ArcRun, "state" | "phase" | "phaseStarted" | "count" | "ended">> & { suspendedAt?: string | null }, now: string): Promise<void>;
+  updateArcRun(arc: string, change: Partial<Pick<ArcRun, "state" | "phase" | "phaseStarted" | "count" | "ended" | "endCause" | "outcome">> & { suspendedAt?: string | null }, now: string): Promise<void>;
   addArcLog(arc: string, kind: string, text: string, now: string): Promise<void>;
   /** The newest `last` entries, oldest first. */
   arcLog(arc: string, last: number): Promise<ArcLogEntry[]>;
@@ -1140,10 +1144,17 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
       `create unique index agent_defined on agent (defined) where defined is not null`,
     ],
   },
+  // 19: how an arc's run ended (`end_cause`) and the outcome it ended with (issue #191). It adds
+  // columns to the table of 6. Runs that ended before it have neither.
+  {
+    id: 19,
+    sqlite: [`alter table arc_run add column outcome text`, `alter table arc_run add column end_cause text`],
+    postgres: [`alter table arc_run add column outcome text`, `alter table arc_run add column end_cause text`],
+  },
   // 21: the turns of this application's runner (packages/core/turns.ts): each an answer of a name to
   // one player, with its state, its token's hash while it runs, and what it used. A name gains
   // whether this application answers it and its limits (table of 16); a tool call, the turn it was
-  // made in (table of 1, with the column of 13 beside it). 19 and 20 are held by issue #191.
+  // made in (table of 1, with the column of 13 beside it). 20 is held by issue #191.
   {
     id: 21,
     sqlite: [
@@ -1380,6 +1391,8 @@ interface ArcRunRow {
   updated: string;
   suspended_at: string | null;
   ended: string | null;
+  end_cause?: string | null;
+  outcome?: string | null;
 }
 
 function toArcRun(r: ArcRunRow): ArcRun {
@@ -1393,6 +1406,8 @@ function toArcRun(r: ArcRunRow): ArcRun {
     updated: r.updated,
     ...(r.suspended_at ? { suspendedAt: r.suspended_at } : {}),
     ...(r.ended ? { ended: r.ended } : {}),
+    ...(r.end_cause ? { endCause: r.end_cause } : {}),
+    ...(r.outcome ? { outcome: r.outcome } : {}),
   };
 }
 
@@ -1759,7 +1774,7 @@ function build(db: Db, kind: string, where: string): Store {
     async updateArcRun(arc, change, now) {
       const set: string[] = ["updated = ?"];
       const args: unknown[] = [now];
-      const column = { state: "state", phase: "phase", phaseStarted: "phase_started", count: "count", ended: "ended", suspendedAt: "suspended_at" } as const;
+      const column = { state: "state", phase: "phase", phaseStarted: "phase_started", count: "count", ended: "ended", suspendedAt: "suspended_at", endCause: "end_cause", outcome: "outcome" } as const;
       for (const key of Object.keys(column) as Array<keyof typeof column>) {
         if (change[key] === undefined) continue;
         set.push(`${column[key]} = ?`);

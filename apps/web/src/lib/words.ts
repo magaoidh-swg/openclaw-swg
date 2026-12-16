@@ -158,6 +158,11 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       },
       { word: "Plan", means: "The fix a ticket proposes, as the exact tool calls in order. You approve or refuse it as a whole, on the Approvals page or on the ticket's page. A plan that holds something the support mode may never do, such as credits, is refused when it is written and never reaches you." },
       { word: "Role", means: "The same thing as a mode, as the log names it: developer, qa, support, gamemaster, author, narrator. An agent holds one token, the token carries one role, and the agent is never told about tools outside it." },
+      {
+        word: "Outcome (of an arc)",
+        means:
+          "One of the ways an arc can end, named when it is written: 2 to 6, each with an id and the words the news says. Its last phase ends with one: the one it gives on its count or when its days run out, or the one chosen by whoever ends it. An arc that follows can start only on the outcome it names. You correct it on the arc's page until such an arc has started. Example: \"The Raids\" can end \"Anchorhead held\" or \"Anchorhead fell\"; its last phase gives \"held\" when 40 raiders are defeated and \"fell\" if its 14 days run out first.",
+      },
       { word: "Approval policy", means: "What of a mode's calls waits for a person: nothing (the developer and QA only), what is held and what is not on its list (acts alone inside its list), the risky and held ones, or every change. Chosen for each mode on the Modes page, and used from the next call on." },
       {
         word: "Held",

@@ -9,7 +9,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { api, rewardText, type ArcReward, type ArcView } from "@/lib/api";
+import { byRuleWords, endedWords } from "@/lib/arcs";
 import { ago, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
 import { cn } from "@/lib/utils";
@@ -107,6 +109,18 @@ export function ArcPage() {
   const [busy, setBusy] = useState(false);
   const [text, setText] = useState("");
   const [n, setN] = useState("1");
+  const [outcome, setOutcome] = useState("");
+  const correct = async (to: string) => {
+    setBusy(true);
+    try {
+      await api.correctOutcome(id, to);
+      toast.success("The outcome is corrected, and the arc's log says by whom");
+      detail.reload();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    }
+    setBusy(false);
+  };
   const run = async (args: Record<string, unknown>, done: string) => {
     setBusy(true);
     const r = await act("arc", { ...args, arc: id }, done);
@@ -137,7 +151,12 @@ export function ArcPage() {
           >
             <p className="text-sm">{a.arc.summary}</p>
             <p className="text-sm text-muted-foreground">For: {a.audience ?? "everyone on the server"}</p>
-            {a.run ? <p className="text-sm font-medium">{a.standing}</p> : null}
+            {a.run ? <p className="text-sm font-medium">{endedWords(a.run, a.outcomes) ?? a.standing}</p> : null}
+            {a.outcomes.length ? (
+              <p className="text-sm text-muted-foreground">
+                How it can end: {a.outcomes.map((o) => o.label).join(", ")}.{byRuleWords(a.phases.at(-1), a.outcomes) ? ` By rule, ${byRuleWords(a.phases.at(-1), a.outcomes)}.` : ""} Arcs that follow it can start on one of them.
+              </p>
+            ) : null}
 
             <Section title="Phases">
               <div className="flex flex-col gap-2">
@@ -208,14 +227,41 @@ export function ArcPage() {
                   </CardContent>
                 </Card>
               ) : !live ? (
-                <div className="flex flex-wrap items-center gap-3">
-                  <p className="text-sm text-muted-foreground">
-                    The arc is {a.run.state}
-                    {a.run.ended ? ` (${when(a.run.ended)})` : ""}. An arc runs once. To tell this story again, start from a copy.
-                  </p>
-                  <Button size="sm" variant="outline" onClick={again}>
-                    Write it again as a new draft
-                  </Button>
+                <div className="flex flex-col gap-3">
+                  <div className="flex flex-wrap items-center gap-3">
+                    <p className="text-sm text-muted-foreground">
+                      The arc is {a.run.state}
+                      {a.run.ended ? ` (${when(a.run.ended)})` : ""}. An arc runs once. To tell this story again, start from a copy.
+                    </p>
+                    <Button size="sm" variant="outline" onClick={again}>
+                      Write it again as a new draft
+                    </Button>
+                  </div>
+                  {a.outcomes.length && a.run.endCause === "last_phase" ? (
+                    a.outcomeFixed ? (
+                      <p className="text-sm text-muted-foreground">An arc that follows this one has started, so its outcome is a record now and cannot be corrected.</p>
+                    ) : (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm">Correct the outcome:</span>
+                        <Select value={outcome || a.run.outcome || ""} onValueChange={setOutcome}>
+                          <SelectTrigger className="w-56" aria-label="The outcome it ended with">
+                            <SelectValue placeholder="Choose an outcome" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            {a.outcomes.map((o) => (
+                              <SelectItem key={o.id} value={o.id}>
+                                {o.label}
+                              </SelectItem>
+                            ))}
+                          </SelectContent>
+                        </Select>
+                        <Button size="sm" variant="outline" disabled={busy || !outcome || outcome === a.run.outcome} onClick={() => void correct(outcome)}>
+                          Correct it
+                        </Button>
+                        <span className="text-xs text-muted-foreground">Until an arc that follows it has started. The log keeps who changed it.</span>
+                      </div>
+                    )
+                  ) : null}
                 </div>
               ) : (
                 <Card>
@@ -227,7 +273,30 @@ export function ArcPage() {
                       </Button>
                       {a.run.state === "running" ? (
                         <>
-                          <Button size="sm" disabled={busy || !text.trim()} onClick={() => run({ action: "advance", text: text.trim() }, a.run && a.run.phase + 1 >= a.phases.length ? "The arc has ended" : "The next phase has begun")}>
+                          {a.run.phase + 1 >= a.phases.length && a.outcomes.length ? (
+                            <Select value={outcome} onValueChange={setOutcome}>
+                              <SelectTrigger className="w-52" aria-label="The outcome it ends with">
+                                <SelectValue placeholder="It ends with…" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {a.outcomes.map((o) => (
+                                  <SelectItem key={o.id} value={o.id}>
+                                    {o.label}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          ) : null}
+                          <Button
+                            size="sm"
+                            disabled={busy || !text.trim() || (a.run.phase + 1 >= a.phases.length && a.outcomes.length > 0 && !outcome)}
+                            onClick={() =>
+                              run(
+                                { action: "advance", text: text.trim(), ...(a.run && a.run.phase + 1 >= a.phases.length && outcome ? { outcome } : {}) },
+                                a.run && a.run.phase + 1 >= a.phases.length ? "The arc has ended" : "The next phase has begun",
+                              )
+                            }
+                          >
                             {a.run.phase + 1 >= a.phases.length ? "End the arc" : "Advance to the next phase"}
                           </Button>
                           {phase?.count ? (
