@@ -6,6 +6,8 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+## Server 0.36.0, plugin `swg-source-nge` 0.13.0
+
 ### The bridge says what it is, and five of its new verbs are used
 
 The game's side of the GM bridge now carries a version, and the service asks for it (issue #174).
