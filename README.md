@@ -6,7 +6,7 @@ It sits beside a game server as an add-on. AI agents connect to it over MCP and 
 through its tools; the people who run the server watch what the AI does, and write the world it
 works from, in a web application.
 
-**[Project site](https://magaoidh-swg.github.io/swg-gamemaster/)** · [How it works](docs/design/game-master.md) · [Run the stack](docs/stack.md) · [Tools](docs/tools/swg-source.md)
+**[Project site](https://magaoidh-swg.github.io/swg-gamemaster/)** · [What it looks like](https://magaoidh-swg.github.io/swg-gamemaster/#seen) · [How it works](docs/design/game-master.md) · [Run the stack](docs/stack.md) · [Tools](docs/tools/swg-source.md)
 
 ```text
 /tell Holocron a bounty hunter is after me, make it a story
@@ -148,7 +148,7 @@ A working first version, run on one private server.
 | A complete, playable story from one description: written by the Studio, checked against the game, approved by a person, started for a character and run by the server with no model | Built as a first version; see the changelog for how far it has been played |
 | Towns that change with an arc: characters, patrols, objects and war score pushes that a phase places and takes out again; the stop switch; an agent woken when a player with an open story returns | Built as a first version; placed, lost, put back and removed in game with a test character, and put back after a restart of the whole game |
 | Settings: API keys for Anthropic, OpenAI, xAI, a compatible server or a local Ollama, and a model with an effort for each job | Built as a first version; tried in a browser against a local model |
-| Places picked from the planets' own maps (banks, cantinas, starports, trainers, points of interest), read from the running game | Built as a first version; see the changelog for how far it has been tried |
+| Places picked from the planets' own maps (banks, cantinas, starports, trainers, points of interest), read from the running game | Built as a first version; read from a live game (four zones in 11 seconds) and used in a browser |
 | A placed character that answers players by itself, with a model of your choice and no agent awake | Built as a first version; talked to in game with a test character |
 
 ## In-game tells (OpenClaw)
