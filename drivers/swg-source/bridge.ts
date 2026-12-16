@@ -10,7 +10,7 @@
 import { Refusal } from "./parse.js";
 
 export const BRIDGE_SCRIPT = "gm.gm_bridge";
-export const BRIDGE_METHODS = ["ping", "whois", "inspect", "quest", "faction", "badge", "collection", "objvar", "inventory", "lots", "broadcast", "grant", "act", "spawn", "destroy", "tell", "qatool", "eval", "scene", "actor", "narrate", "chronicle", "situation"] as const;
+export const BRIDGE_METHODS = ["ping", "whois", "inspect", "quest", "faction", "badge", "collection", "objvar", "inventory", "lots", "broadcast", "grant", "act", "spawn", "destroy", "tell", "qatool", "eval", "scene", "actor", "narrate", "chronicle", "situation", "prop"] as const;
 export type BridgeMethod = (typeof BRIDGE_METHODS)[number];
 
 /** §1: the query string is one line of at most 2000 bytes. */
@@ -293,6 +293,16 @@ export const SCENE_EVENT_KINDS = "heard (a player spoke nearby; text is what the
 
 export const STORY_ACTIONS = ["open", "note", "read", "list", "brief", "close", "archive"] as const;
 export const CHRONICLE_ACTIONS = ["create", "status", "advance", "abandon"] as const;
+/**
+ * A find task rides on a hunt for a creature that does not exist: the game never completes it by
+ * itself, and the journal shows it as "0/1". A prop placed with nge_prop completes it.
+ */
+export const RELIC_FIND = "relic_destroy_tusken_raider";
+export const FIND_TARGET = "gm_find";
+/** What a prop is when no template is given: a small crate, which a player opens. */
+export const PROP_TEMPLATE = "object/tangible/container/loot/loot_crate.iff";
+export const PROP_TEMPLATE_PATTERN = /^object\/[a-z0-9_/]{1,150}\.iff$/;
+export const PROP_MINUTES_MAX = 720;
 /** What a chronicle can pay when it completes: the grant kinds that are safe to promise in a quest's text. */
 export const CHRONICLE_REWARD_KINDS = ["static_item", "credits", "xp", "buff"] as const;
 export const CHRONICLE_REWARDS_MAX = 5;
@@ -339,7 +349,7 @@ export interface JournalEntry {
   t: string;
   /** The bridge request id. */
   id: string;
-  tool: "grant" | "spawn" | "player" | "quest" | "faction" | "badge" | "collection" | "objvar" | "lots" | "broadcast" | "qatool" | "tell" | "undo" | "eval" | "scene" | "narrate" | "chronicle";
+  tool: "grant" | "spawn" | "player" | "quest" | "faction" | "badge" | "collection" | "objvar" | "lots" | "broadcast" | "qatool" | "tell" | "undo" | "eval" | "scene" | "narrate" | "chronicle" | "prop";
   player?: string;
   detail: string;
   /** true/false from the result event; undefined while no result has arrived. */

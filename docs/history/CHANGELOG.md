@@ -3,6 +3,19 @@
 Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions are tags
 `<plugin id>-v<version>`.
 
+## Server 0.20.0, plugin `swg-source-nge` 0.8.0
+
+Things to find. Needs the GM bridge at swgsource-dsrc 6679f36 (the `prop` verb).
+
+- **`nge_prop`** places an object for one character to find: next to them, or at a place on
+  their planet. Opening or using it shows your text, is reported as a `prop` event and logged in
+  the story. It removes itself once found or when its time runs out. 41 tools; the `director`
+  role holds it.
+- **Find tasks.** A chronicle task with `find: true` and no relic is an objective the game
+  cannot complete by itself; a prop placed for it completes it when the player opens it, and
+  not before.
+- **Plugin 0.8.0.** The agent is told when something it placed was found.
+
 ## Server 0.19.0
 
 - **`nge_situation full=true`**: who the character is beyond their class. Expertise chosen,

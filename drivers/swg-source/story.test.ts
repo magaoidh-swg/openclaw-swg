@@ -36,7 +36,7 @@ async function boot(storyFile?: string, online: string[] = ["kira"]) {
         const params = Object.fromEntries(new URLSearchParams((m[2] ?? "").replace(/\+/g, "%2B")));
         calls.push({ method: m[1] ?? "", params });
         if (m[1] === "whois") return { code: 0, stdout: `OK ${params.id} oid=1 online=${online.includes(params.player ?? "") ? 1 : 0}\n` };
-        const objects = m[1] === "scene" ? ["501"] : params.action === "start" ? ["700"] : undefined;
+        const objects = m[1] === "scene" ? ["501"] : m[1] === "prop" ? ["900"] : params.action === "start" ? ["700"] : undefined;
         file = Buffer.concat([file, Buffer.from(`${JSON.stringify({ ts: new Date(NOW).toISOString(), type: "result", id: params.id, ok: true, detail: "done", objects })}\n`)]);
         return { code: 0, stdout: `OK ${params.id} accepted\n` };
       }
@@ -340,5 +340,50 @@ describe("nge_situation full", () => {
     await server.gm.situation({ player: "kira", full: true });
     await server.gm.situation({ player: "kira", full: "yes" });
     expect(calls.filter((c) => c.method === "situation").map((c) => c.params.full)).toEqual([undefined, "1", undefined]);
+  });
+});
+
+describe("nge_prop and find tasks", () => {
+  it("a find task rides on a hunt the game cannot complete, and needs a waypoint", async () => {
+    const { server, calls } = await boot();
+    const base = { player: "kira", action: "create", title: "What the Well Hides", text: "Something is buried at the old well." };
+    await expect(server.gm.chronicle({ ...base, tasks: [{ find: true, title: "Find the cache", text: "Search." }] })).rejects.toThrow(/a find task needs planet, x, z and place/);
+    await expect(server.gm.chronicle({ ...base, tasks: [{ find: true, relic: "relic_goto_global_generic", title: "x", text: "y", planet: "tatooine", x: 1, z: 2, place: "p" }] })).rejects.toThrow(/a find task takes no relic/);
+    await expect(server.gm.chronicle({ ...base, tasks: [{ title: "x", text: "y" }] })).rejects.toThrow(/relic: a relic name .* or find=true/);
+    await server.gm.chronicle({ ...base, tasks: [{ find: true, title: "Find the cache", text: "Search around the well.", planet: "tatooine", x: 3900, z: -4600, place: "The cache" }] });
+    const task = calls.find((c) => c.method === "chronicle" && c.params.action === "task")?.params;
+    expect(task).toMatchObject({ relic: "relic_destroy_tusken_raider", count: "1", target: "gm_find", planet: "tatooine", x: "3900", z: "-4600", place: "The cache" });
+  });
+
+  it("places a prop next to the character or at a place, tied to a quest task, and logs the find in the story", async () => {
+    const { server, calls } = await boot();
+    const story = /story (\S+) opened/.exec(await server.gm.story({ action: "open", player: "kira", title: "The Well", brief: BRIEF }))?.[1] ?? "";
+    const near = await server.gm.prop({ player: "Kira", name: "A dusty crate", text: "Inside: a datapad." });
+    expect(near).toContain('prop "A dusty crate" for kira next to them, 60 min');
+    expect(near).toContain("undo with nge_undo");
+    const placed = await server.gm.prop({ player: "kira", name: "A buried cache", text: "Stims, still sealed.", x: 3900, z: -4600, chronicle: "700", task: 2, minutes: 180, story });
+    expect(placed).toContain("at 3900 -4600, completing task 2 of chronicle 700, 180 min");
+    const sent = calls.filter((c) => c.method === "prop").map((c) => c.params);
+    expect(sent[0]).toMatchObject({ player: "kira", template: "object/tangible/container/loot/loot_crate.iff", name: "A dusty crate", minutes: "60" });
+    expect(sent[0]?.x).toBeUndefined();
+    expect(sent[1]).toMatchObject({ x: "3900", z: "-4600", chronicle: "700", task: "2", minutes: "180" });
+    expect(server.gm.journalEntries().filter((e) => e.tool === "prop").map((e) => e.undoable)).toEqual([true, true]);
+
+    const found = { ts: "2026-12-16T12:10:00Z", type: "prop", player: "kira", oid: "900", kind: "found", raw: "{}" };
+    await server.gm.gameEvents([found]);
+    const log = await server.gm.story({ action: "read", story });
+    expect(log).toContain('[prop] placed prop "A buried cache" for kira at 3900 -4600');
+    expect(log).toContain('[prop] kira found "A buried cache"');
+  });
+
+  it("refuses half a place, a task without its quest, and a bad template", async () => {
+    const { server } = await boot();
+    const prop = (extra: Record<string, unknown>) => server.gm.prop({ player: "kira", name: "A crate", ...extra });
+    await expect(prop({ x: 10 })).rejects.toThrow(/both x and z/);
+    await expect(prop({ task: 2 })).rejects.toThrow(/task needs chronicle/);
+    await expect(prop({ chronicle: "700" })).rejects.toThrow(/task \(the number of the find task/);
+    await expect(prop({ template: "../etc/passwd" })).rejects.toThrow(/template: a server object template/);
+    await expect(prop({ minutes: 100000 })).rejects.toThrow(/minutes must be a whole number from 1 to 720/);
+    await expect(server.gm.prop({ player: "kira" })).rejects.toThrow(/name/);
   });
 });

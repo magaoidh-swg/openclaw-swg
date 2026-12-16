@@ -23,9 +23,24 @@ export function isSceneMessage(text: string): boolean {
   return text.startsWith(SCENE_MESSAGE_PREFIX) || text.startsWith(QUEST_MESSAGE_PREFIX);
 }
 
-/** A quest the game master wrote has ended: worth one message, so the story can go on. */
+/** A quest the game master wrote has ended, or something it placed was found: worth one message, so the story can go on. */
 function questMessage(line: string, agentName: string): string | undefined {
   const ev = parseEventLine(line);
+  if (ev && ev.type === "prop" && ev.kind === "found" && ev.player) {
+    let name = "";
+    try {
+      name = String((JSON.parse(ev.raw) as { name?: unknown }).name ?? "");
+    } catch {
+      // the kind and the player are enough
+    }
+    return JSON.stringify({
+      ts: ev.ts,
+      type: "tell",
+      from: ev.player.trim().toLowerCase(),
+      to: agentName,
+      text: `${QUEST_MESSAGE_PREFIX}found: ${name.replace(/\s+/g, " ").slice(0, 40)}) This is not a tell. The game reports that ${ev.player} found what you placed for them and was shown its text. Read the story (nge_story) and decide whether anything should happen now. What you write as your answer is not shown to the player.`,
+    });
+  }
   if (!ev || ev.type !== "chronicle" || !ev.player || (ev.kind !== "complete" && ev.kind !== "abandoned")) return undefined;
   let title = "";
   try {

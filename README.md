@@ -35,7 +35,7 @@ the game's database. Quests the AI writes are ordinary quests the game runs and 
 
 | Server | Driver | What is supported |
 |---|---|---|
-| **SWG Source** (NGE; C++ engine, Java scripts, Oracle) | `swg-source` | Everything: 40 `nge_*` tools ([reference](docs/tools/swg-source.md)), storytelling, the web application and the studio |
+| **SWG Source** (NGE; C++ engine, Java scripts, Oracle) | `swg-source` | Everything: 41 `nge_*` tools ([reference](docs/tools/swg-source.md)), storytelling, the web application and the studio |
 | **Core3** (SWGEmu Pre-CU; C++ engine, Lua scripts, MariaDB) | `core3` | Game-master support: 18 `precu_*` tools ([reference](docs/tools/core3.md)) that read the server and run Lua on it, each change with its undo |
 
 Core3 is an emulator of an earlier version of the game, and several systems the storytelling side
@@ -49,7 +49,7 @@ Nothing here invents a quest system or an NPC system. The game master drives wha
 
 | Game system | Used for |
 |---|---|
-| Chronicles (player-made quests) | Quests the AI writes: journal entries, tasks, waypoints, kill and craft counters, saved by the game |
+| Chronicles (player-made quests) | Quests the AI writes: journal entries, tasks, waypoints, kill and craft counters, saved by the game. The game master adds what Chronicles lacks: events as a quest moves on, rewards, chains, and things to find |
 | Creature AI and combat | NPCs of a scene fight by the game's own rules, at the game's own strength classes (normal, elite, boss) |
 | Spatial chat, emotes, comm calls, mail, pop-ups | How NPCs speak and how a story is narrated |
 | Script triggers (speech heard, players near, damage, death, gifts) | How the AI learns what a player said and did |
@@ -86,7 +86,7 @@ access: give the main token only to an agent you would give a shell on that host
 | Look things up | `nge_catalog`, `nge_find`, `nge_read`, `nge_guide` |
 | Help a character | `nge_inspect`, `nge_inventory`, `nge_grant`, `nge_player`, `nge_quest`, `nge_faction`, `nge_badge`, `nge_collection`, `nge_lots`, `nge_objvar`, `nge_tell`, `nge_broadcast`, `nge_spawn` |
 | Know the world | `nge_canon` (what the owner wrote and approved), `nge_situation` (place, war standing, the character, who is near) |
-| Tell a story | `nge_chronicle` (a quest in the journal), `nge_scene`, `nge_actor`, `nge_scene_events` (NPCs it directs), `nge_narrate`, `nge_story` (the plan and the log, kept between sessions), `nge_arc` (a story for the whole server, in phases) |
+| Tell a story | `nge_chronicle` (a quest in the journal, with rewards and the quest that follows), `nge_prop` (something to find), `nge_scene`, `nge_actor`, `nge_scene_events` (NPCs it directs), `nge_narrate`, `nge_story` (the plan and the log, kept between sessions), `nge_arc` (a story for the whole server, in phases) |
 | Write the world | `nge_draft` (a draft for the canon; a person approves it) |
 | Keep it safe | `nge_journal`, `nge_undo`, `nge_activity` (every call an agent made), `nge_backup`, `nge_restart` |
 | Last resort | `nge_eval`, `nge_qatool` |
@@ -142,9 +142,9 @@ A working first version, run on one private server.
 | Scenes, the situation report, journal quests | Built; played in game |
 | Story memory, activity log, event intake, roles | Built; tested |
 | The canon, the web application, the studio | Built as a first version; not yet used by people other than its author |
+| An agent running a whole story by itself from a plain request; quest events, rewards, chains and things to find; a scene that wakes the agent | Built; played in game with a test character |
 | Acting from the web application; arcs with phases and a clock | Built as a first version; tested, not yet run over days with players |
-| An agent running a whole story by itself from a plain request | Not yet done |
-| Towns that change with an arc, rewards for taking part, quest chains | Designed, not built: [docs/proposals/](docs/README.md#proposals) |
+| Towns that change with an arc, a ledger of who took part, objectives open at the same time | Designed, not built: [docs/proposals/](docs/README.md#proposals) |
 
 ## In-game tells (OpenClaw)
 

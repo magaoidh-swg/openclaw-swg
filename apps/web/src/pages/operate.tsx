@@ -223,7 +223,7 @@ export function CharacterActions({ player }: { player: string }) {
 
 // ---------------------------------------------------------------- changes
 
-const CHANGE_KIND: Record<string, string> = { scene: "scene", chronicle: "chronicle", spawn: "spawn", grant: "grant", eval: "code", undo: "undo", narrate: "narration", tell: "tell" };
+const CHANGE_KIND: Record<string, string> = { scene: "scene", chronicle: "chronicle", prop: "something to find", spawn: "spawn", grant: "grant", eval: "code", undo: "undo", narrate: "narration", tell: "tell" };
 
 export function ChangesPage() {
   const tools = useTools();
@@ -297,7 +297,7 @@ export function ChangesPage() {
                           <span className="text-sm text-muted-foreground">undone</span>
                         ) : c.undoable && c.ok !== false && tools?.actions ? (
                           <Button size="sm" variant="outline" disabled={busy !== undefined} onClick={() => undo(c)}>
-                            {busy === c.id ? "…" : c.tool === "scene" ? "End scene" : "Undo"}
+                            {busy === c.id ? "…" : c.tool === "scene" ? "End scene" : c.tool === "prop" ? "Remove" : "Undo"}
                           </Button>
                         ) : null}
                       </TableCell>
