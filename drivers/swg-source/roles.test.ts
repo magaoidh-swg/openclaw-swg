@@ -10,7 +10,7 @@ import { createTools, resolveSettings } from "./tools.ts";
 
 const settings = resolveSettings({ serverContainer: "nge" });
 const base: McpOptions = {
-  name: "swg-mcp (swg-source)",
+  name: "swg-gamemaster (swg-source)",
   version: "0.0.0",
   instructions: instructions(settings),
   tools: createTools(settings, createDockerClient({ socketPath: "/nonexistent.sock", timeoutMs: 1000 })),

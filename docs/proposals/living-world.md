@@ -4,7 +4,7 @@
 `nge_actor`, `nge_scene_events`, `nge_narrate`), the situation report (section 5.0:
 `nge_situation`), AI-written chronicles (section 5.2: `nge_chronicle`) and the first part of the
 store (section 4: `nge_story`, the brief and log of a story); see the
-[tool reference](../tools/swg-source.md) and [how it fits together](../design/dungeon-master.md).
+[tool reference](../tools/swg-source.md) and [how it fits together](../design/game-master.md).
 Roles (section 5.6) are built as scoped tokens; see [the server page](../mcp-server.md).
 Not built: arcs and phases, town changes and the ledger. It
 records what the game already offers, what that makes possible, and a design to build on it. It
@@ -393,7 +393,7 @@ All in the SWG Source scripts, in the style of the existing bridge verbs:
 
 Core3 has no Chronicles, collections or GCW region scores. It does have Lua screenplays with
 observers for the same kinds of events (speech, damage, death, proximity), free-text NPC speech,
-and this fork's dungeon-master Lua module for spawning and sweeping. The arc store, the tiers and
+and this fork's game-master Lua module for spawning and sweeping. The arc store, the tiers and
 the tools above are engine-neutral; the Core3 driver would implement scenes, actors and narration
 in Lua, and leave out chronicles and GCW changes. This document does not go further into Core3.
 

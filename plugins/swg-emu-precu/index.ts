@@ -1,5 +1,5 @@
 // swg-emu-precu: everything one agent needs for a SWGEmu (Core3) Pre-CU galaxy.
-//   - the dungeon-master tools precu_* (dm/), over the Docker Engine socket
+//   - the game-master tools precu_* (dm/), over the Docker Engine socket
 //   - the channel `swg-emu-precu` (chat/): staff talk to the agent with /tell,
 //     through the Core3 REST API
 // OpenClaw calls registerFull in full and tool-discovery modes, so the tools

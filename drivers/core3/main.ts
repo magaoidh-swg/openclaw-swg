@@ -20,10 +20,10 @@ import { REQUIRED_KEYS } from "./server.js";
 import { createTools, resolveSettings, withDocs } from "./tools.js";
 
 /** The repository's version (package.json); tests/version.test.ts holds them together. */
-export const VERSION = "0.10.0";
+export const VERSION = "0.11.0";
 
 function fail(message: string): never {
-  console.error(`[swg-mcp] ${message}`);
+  console.error(`[swg-gamemaster] ${message}`);
   process.exit(2);
 }
 
@@ -59,7 +59,7 @@ async function main(): Promise<void> {
   const unset = Object.keys(REQUIRED_KEYS).filter((key) => settings[key as keyof typeof REQUIRED_KEYS] === undefined);
   const docker = createDockerClient({ socketPath: settings.socketPath, timeoutMs: settings.requestTimeoutMs });
   const options: McpOptions = {
-    name: "swg-mcp (core3)",
+    name: "swg-gamemaster (core3)",
     version: VERSION,
     instructions: instructions(settings),
     tools: [...createTools(settings, docker), withDocs(guideTool("precu_guide", GUIDES))],
@@ -68,7 +68,7 @@ async function main(): Promise<void> {
   };
   // stdout belongs to the protocol in stdio mode: log to stderr only
   console.error(
-    `[swg-mcp] core3 ${VERSION}: ${options.tools.length} tools, server=${settings.serverContainer ?? "-"} database=${settings.databaseContainer ?? "-"}` +
+    `[swg-gamemaster] core3 ${VERSION}: ${options.tools.length} tools, server=${settings.serverContainer ?? "-"} database=${settings.databaseContainer ?? "-"}` +
       (unset.length ? `; not set: ${unset.join(", ")} (tools that need them refuse)` : ""),
   );
   if (process.argv.includes("--stdio")) {
@@ -78,7 +78,7 @@ async function main(): Promise<void> {
   const port = Number(env.SWG_MCP_PORT ?? 8080);
   if (!Number.isInteger(port) || port < 1 || port > 65535) fail("SWG_MCP_PORT must be a port number");
   const http = await serveHttp(options, { port, host: env.SWG_MCP_HOST, token: readToken(env) });
-  console.error(`[swg-mcp] listening on ${env.SWG_MCP_HOST ?? "0.0.0.0"}:${port}/mcp`);
+  console.error(`[swg-gamemaster] listening on ${env.SWG_MCP_HOST ?? "0.0.0.0"}:${port}/mcp`);
   for (const sig of ["SIGTERM", "SIGINT"] as const) process.on(sig, () => http.close(() => process.exit(0)));
 }
 

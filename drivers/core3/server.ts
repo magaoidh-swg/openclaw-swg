@@ -11,7 +11,7 @@ export type { FindOptions, LogsOptions };
 export { dockerSince, resolveSince };
 
 /**
- * Dungeon-master calls over the Docker Engine socket: status, online, lua,
+ * Game-master calls over the Docker Engine socket: status, online, lua,
  * console, logs, script, sql, save, backup, stop/start/restart.
  *
  * Nothing here names a deployment. Container names, paths inside the server

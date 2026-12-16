@@ -354,7 +354,7 @@ describe("faction, badges, collections, object variables, lots, broadcast", () =
 
 describe("journal on disk", () => {
   it("survives a restart, with results and undo state", async () => {
-    const file = join(mkdtempSync(join(tmpdir(), "swg-mcp-journal-")), "state", "journal.jsonl");
+    const file = join(mkdtempSync(join(tmpdir(), "swg-gamemaster-journal-")), "state", "journal.jsonl");
     const first = await boot({ settings: { journalFile: file } });
     await first.server.gm.grant({ player: "kira", kind: "frog" });
     const id = first.calls[0]?.params.id ?? "";
@@ -369,7 +369,7 @@ describe("journal on disk", () => {
   it("a missing or torn file is an empty or shorter journal, never an error", () => {
     expect(loadJournal(undefined)).toEqual([]);
     expect(loadJournal("/nonexistent/journal.jsonl")).toEqual([]);
-    const file = join(mkdtempSync(join(tmpdir(), "swg-mcp-journal-")), "j.jsonl");
+    const file = join(mkdtempSync(join(tmpdir(), "swg-gamemaster-journal-")), "j.jsonl");
     writeFileSync(file, JSON.stringify({ t: "2026-12-15T00:00:00Z", id: "a1", tool: "grant", detail: "x", undoable: false }) + '\n{"t":"torn');
     expect(loadJournal(file).map((e) => e.id)).toEqual(["a1"]);
   });

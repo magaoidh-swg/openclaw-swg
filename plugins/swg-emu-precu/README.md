@@ -1,7 +1,7 @@
-# swg-emu-precu — SWGEmu Pre-CU: dungeon-master tools and the /tell channel
+# swg-emu-precu — SWGEmu Pre-CU: game-master tools and the /tell channel
 
 One plugin per game era; this is the SWGEmu (Core3) Pre-CU one. It carries the
-dungeon-master tools `precu_*` and skills described here, and the channel
+game-master tools `precu_*` and skills described here, and the channel
 `swg-emu-precu` that lets staff talk to the agent with an in-game `/tell`
 (see [CHAT.md](CHAT.md); what staff can ask it: [EXAMPLES.md](EXAMPLES.md)). The same tools are served to any MCP client by this repository's server
 (`SWG_MCP_DRIVER=core3`, [docs/mcp-server.md](../../docs/mcp-server.md)); every tool is documented in
@@ -467,11 +467,11 @@ From a tarball:
 openclaw plugins install ./openclaw-swg-emu-precu-0.7.0.tgz
 ```
 
-Once tag `swg-emu-precu-v0.7.0` is published on `magaoidh-swg/swg-mcp`:
+Once tag `swg-emu-precu-v0.7.0` is published on `magaoidh-swg/swg-gamemaster`:
 
 ```bash
-curl -LO https://github.com/magaoidh-swg/swg-mcp/releases/download/swg-emu-precu-v0.7.0/openclaw-swg-emu-precu-0.7.0.tgz
-curl -LO https://github.com/magaoidh-swg/swg-mcp/releases/download/swg-emu-precu-v0.7.0/openclaw-swg-emu-precu-0.7.0.tgz.sha256
+curl -LO https://github.com/magaoidh-swg/swg-gamemaster/releases/download/swg-emu-precu-v0.7.0/openclaw-swg-emu-precu-0.7.0.tgz
+curl -LO https://github.com/magaoidh-swg/swg-gamemaster/releases/download/swg-emu-precu-v0.7.0/openclaw-swg-emu-precu-0.7.0.tgz.sha256
 sha256sum -c openclaw-swg-emu-precu-0.7.0.tgz.sha256
 openclaw plugins install ./openclaw-swg-emu-precu-0.7.0.tgz
 ```

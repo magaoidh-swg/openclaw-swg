@@ -1,6 +1,6 @@
 # The MCP server: one image, the driver chosen with SWG_MCP_DRIVER.
-#   docker build -t swg-mcp .
-#   docker run -e SWG_MCP_TOKEN=... -e SWG_MCP_SERVER_CONTAINER=... -v /var/run/docker.sock:/var/run/docker.sock swg-mcp
+#   docker build -t swg-gamemaster .
+#   docker run -e SWG_MCP_TOKEN=... -e SWG_MCP_SERVER_CONTAINER=... -v /var/run/docker.sock:/var/run/docker.sock swg-gamemaster
 FROM node:22-alpine AS build
 WORKDIR /src
 COPY package.json package-lock.json ./

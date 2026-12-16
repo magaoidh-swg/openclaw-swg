@@ -48,6 +48,20 @@ describe("documentation", () => {
     expect(found).toEqual([]);
   });
 
+  it("says game master, and names the repository as it is", () => {
+    // DungeonMaster (one word) is the name of the Core3 fork's Lua module, an identifier in another repository.
+    const old = /dungeon[ -]master|swg-mcp/i;
+    const found: string[] = [];
+    for (const file of files.filter((f) => !isHistory(f))) {
+      readFileSync(file, "utf8")
+        .split("\n")
+        .forEach((line, i) => {
+          if (old.test(line)) found.push(`${file}:${i + 1}: ${line.trim().slice(0, 100)}`);
+        });
+    }
+    expect(found).toEqual([]);
+  });
+
   it("docs/history/ has an index that names every file in it", () => {
     const index = readFileSync("docs/history/README.md", "utf8");
     const listed = markdownFiles("docs/history").filter((f) => f !== "docs/history/README.md");

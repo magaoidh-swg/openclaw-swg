@@ -50,10 +50,10 @@ export const TOOL_DOCS: ToolDocs = {
     ],
   },
   precu_lua: {
-    when: "To call one named Lua function that already exists on the server, such as the dungeon-master module's spawn and sweep. For anything that needs your own code use precu_eval.",
+    when: "To call one named Lua function that already exists on the server, such as the game-master module's spawn and sweep. For anything that needs your own code use precu_eval.",
     examples: [
       { ask: "Clean up everything spawned for the pit event.", args: { name: "DungeonMaster:sweep", args: ["pit"] } },
-      { ask: "What has the dungeon master spawned?", args: { name: "DungeonMaster:list" } },
+      { ask: "What has the game master spawned?", args: { name: "DungeonMaster:list" } },
     ],
   },
   precu_eval: {
@@ -85,7 +85,7 @@ export const TOOL_DOCS: ToolDocs = {
     when: "To manage the agent's own Lua modules on the server: list them, read one, install or remove one. Not for a one-off change (precu_eval) and not for the game's own scripts (precu_override).",
     examples: [
       { ask: "Which agent scripts are installed?", args: { action: "list" } },
-      { ask: "Show the dungeon-master module.", args: { action: "cat", name: "DungeonMaster.lua" } },
+      { ask: "Show the game-master module.", args: { action: "cat", name: "DungeonMaster.lua" } },
     ],
   },
   precu_override: {

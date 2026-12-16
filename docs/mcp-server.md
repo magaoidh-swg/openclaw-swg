@@ -21,21 +21,21 @@ One instance serves one game server. The image holds both drivers; `SWG_MCP_DRIV
 ## Run: SWG Source
 
 ```bash
-docker run -d --name swg-mcp \
+docker run -d --name swg-gamemaster \
   -v /var/run/docker.sock:/var/run/docker.sock \
-  -v swg-mcp-state:/state \
+  -v swg-gamemaster-state:/state \
   -e SWG_MCP_DRIVER=swg-source \
   -e SWG_MCP_TOKEN_FILE=/run/secrets/token -v /path/to/token:/run/secrets/token:ro \
   -e SWG_MCP_SERVER_CONTAINER=<cluster container> \
   -e SWG_MCP_DATABASE_CONTAINER=<oracle container> \
   -e SWG_MCP_DB_CONNECT='<user>/<password>@localhost/FREEPDB1' \
-  -p 8080:8080 ghcr.io/magaoidh-swg/swg-mcp:latest
+  -p 8080:8080 ghcr.io/magaoidh-swg/swg-gamemaster:latest
 ```
 
 ## Run: Core3
 
 ```bash
-docker run -d --name swg-mcp \
+docker run -d --name swg-gamemaster \
   -v /var/run/docker.sock:/var/run/docker.sock \
   -v /path/to/mcp.json:/config/mcp.json:ro \
   -v /path/to/agent-lua:/scripts \
@@ -44,7 +44,7 @@ docker run -d --name swg-mcp \
   -e SWG_MCP_SERVER_CONTAINER=<core3 container> \
   -e SWG_MCP_DATABASE_CONTAINER=<mariadb container> \
   -e SWG_MCP_CONFIG=/config/mcp.json \
-  -p 8080:8080 ghcr.io/magaoidh-swg/swg-mcp:latest
+  -p 8080:8080 ghcr.io/magaoidh-swg/swg-gamemaster:latest
 ```
 
 Core3 has no defaults for the values that name a deployment; a tool that needs one refuses until

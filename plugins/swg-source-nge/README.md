@@ -4,7 +4,7 @@ OpenClaw channel plugin for a SWG Source (NGE) server run in Docker: players tal
 game with `/tell`, and it answers in tells. What they can ask: [EXAMPLES.md](EXAMPLES.md).
 
 It registers **no tools**. The agent's `nge_*` tools come from the
-[swg-mcp server](../../docs/mcp-server.md): add it under `mcp.servers` in `openclaw.json` and allow
+[swg-gamemaster server](../../docs/mcp-server.md): add it under `mcp.servers` in `openclaw.json` and allow
 `<server name>__*` for the agent. Every tool is documented in
 [docs/tools/swg-source.md](../../docs/tools/swg-source.md).
 
@@ -98,6 +98,6 @@ openclaw plugins install ./openclaw-swg-source-nge-<version>.tgz
 ```
 
 Releases are tagged `swg-source-nge-v<version>` on
-[magaoidh-swg/swg-mcp](https://github.com/magaoidh-swg/swg-mcp/releases), each with a tarball and
+[magaoidh-swg/swg-gamemaster](https://github.com/magaoidh-swg/swg-gamemaster/releases), each with a tarball and
 its `.sha256`. Add `swg-source-nge` to `plugins.allow`, set the config above, and restart the
 gateway.
