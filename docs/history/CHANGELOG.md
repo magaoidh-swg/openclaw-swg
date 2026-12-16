@@ -7,7 +7,7 @@ Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions ar
 
 - **Core3 driver.** The Pre-CU tools are served over MCP (`SWG_MCP_DRIVER=core3`, 18 tools), with
   use cases and examples, Core3 instructions, a `precu_guide` tool serving the nine Core3 skills,
-  and the Core3 system prompt. Not yet run against a Core3 server.
+  and the Core3 system prompt.
 - **Seven more SWG Source tools**: `nge_faction`, `nge_badge`, `nge_collection`, `nge_objvar`,
   `nge_inventory`, `nge_lots`, `nge_broadcast`; `nge_player` gained kill, freeze, unfreeze,
   invulnerable and vulnerable. They need the bridge verbs of the same name on the game server.
@@ -69,7 +69,14 @@ On a SWG Source NGE server, through an OpenClaw agent and in-game tells:
 - completing a quest did not start its follow-on, because the follow-on hangs on the quest's last
   task; the bridge now completes the tasks first, and that was confirmed in game.
 
-The tools added in server 0.6.0 have not been run in game.
+- `nge_faction`, `nge_inventory`, `nge_lots`, `nge_collection`, `nge_badge` (has, grant, revoke),
+  `nge_objvar` (set, get, remove), `nge_player` invulnerable and vulnerable, and an area
+  `nge_broadcast`, each on an online character through in-game tells, with the game image built
+  from the scripts and nothing hot-loaded (server 0.6.0).
+
+Not run in game: `nge_faction` set and standing, `nge_collection` add, `nge_lots` with a delta,
+kill and freeze, planet and galaxy broadcasts. The Core3 driver has not been run against a Core3
+server.
 
 ## Before the MCP server
 
