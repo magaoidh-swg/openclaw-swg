@@ -590,7 +590,7 @@ Examples:
 | `title` | string | yes | Up to 80 characters. |
 | `summary` | string | yes | One or two sentences, up to 300 characters. |
 | `text` | string | yes | The content, up to 8000 characters. |
-| `data` | object |  | Structured fields for the kind. |
+| `data` | object |  | Structured fields for the kind. An arc: phases. |
 | `starts` | string |  | Events and arcs: when it begins, e.g. 2026-12-19T18:00:00Z. |
 | `ends` | string |  | Events and arcs: when it ends. |
 

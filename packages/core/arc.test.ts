@@ -32,6 +32,8 @@ describe("an arc's phases", () => {
     expect(bad([{ title: "A", text: "x", days: 0 }])).toThrow(/phase 1 days/);
     expect(bad([{ title: "A", text: "x", count: 5 }])).toThrow(/phase 1 counts/);
     expect(bad([{ title: "A", text: "x", count: 1.5, counts: "things" }])).toThrow(/phase 1 count/);
+    // a number sent as text is taken as the number
+    expect(checkPhases({ phases: [{ title: "A", text: "x", days: "2", count: "40", counts: "crates" }] })).toEqual([{ title: "A", text: "x", days: 2, count: 40, counts: "crates" }]);
     // other kinds are not asked for phases
     expect(checkContent({ kind: "theme", title: "T", summary: "S", text: "X" }, "a-theme-0000").data).toBe("{}");
   });

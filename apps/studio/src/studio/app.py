@@ -117,6 +117,22 @@ def conversation_routes(api: APIRouter) -> None:
         return Deleted(deleted=await _database(request).delete_conversation(conversation_id))
 
 
+PROBLEM_MAX = 300
+
+
+def explain(error: Exception) -> str:
+    """What went wrong, for a person: short, and with what to do about the failures a model causes."""
+    detail = str(error)
+    if "error parsing tool call" in detail:
+        return (
+            "the model wrote a tool call that could not be read. Smaller local models do this with long,"
+            " structured content such as an arc. Ask again, ask for it in smaller pieces, or use a larger model."
+        )
+    if len(detail) > PROBLEM_MAX:
+        detail = f"{detail[:PROBLEM_MAX]}…"
+    return f"{type(error).__name__}: {detail}"
+
+
 async def stream_turn(  # noqa: PLR0913, PLR0917 - one turn needs each of these
     controller: RunController,
     runner: ChatRunner,
@@ -151,7 +167,7 @@ async def stream_turn(  # noqa: PLR0913, PLR0917 - one turn needs each of these
                         {"type": "tool-result", "id": event.call_id, "result": result, "isError": event.is_error}
                     )
     except Exception as error:  # noqa: BLE001 - the person sees what went wrong, and the turn is still stored
-        problem = f"{type(error).__name__}: {error}"
+        problem = explain(error)
         text.append(f"\n\n(The authoring agent stopped: {problem})")
         controller.add_error(problem)
     finally:
@@ -217,7 +233,7 @@ def create_app(
 
     app = FastAPI(
         title="swg-gamemaster studio",
-        version="0.17.0",
+        version="0.17.1",
         lifespan=lifespan,
         docs_url="/studio/docs",
         openapi_url="/studio/openapi.json",

@@ -784,7 +784,29 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
             title: { type: "string", description: `Up to ${CONTENT_TITLE_MAX} characters.` },
             summary: { type: "string", description: `One or two sentences, up to ${CONTENT_SUMMARY_MAX} characters.` },
             text: { type: "string", description: `The content, up to ${CONTENT_TEXT_MAX} characters.` },
-            data: { type: "object", description: "Structured fields for the kind.", additionalProperties: true },
+            data: {
+              type: "object",
+              description: "Structured fields for the kind. An arc: phases.",
+              additionalProperties: true,
+              properties: {
+                phases: {
+                  type: "array",
+                  description: "An arc's phases, in order.",
+                  items: {
+                    type: "object",
+                    required: ["title", "text"],
+                    additionalProperties: false,
+                    properties: {
+                      title: { type: "string", description: "The phase's name, up to 80 characters." },
+                      text: { type: "string", description: "What is true while this phase runs and what the game master should stage, up to 1500 characters." },
+                      days: { type: "number", description: "The phase ends after this many days." },
+                      count: { type: "integer", description: "The phase ends when this many have been counted. Needs counts." },
+                      counts: { type: "string", description: "What is counted, in a few words: raiders defeated by anyone." },
+                    },
+                  },
+                },
+              },
+            },
             starts: { type: "string", description: "Events and arcs: when it begins, e.g. 2026-12-19T18:00:00Z." },
             ends: { type: "string", description: "Events and arcs: when it ends." },
           },

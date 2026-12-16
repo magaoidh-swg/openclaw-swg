@@ -3,6 +3,15 @@
 Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions are tags
 `<plugin id>-v<version>`.
 
+## Server 0.17.1
+
+Found by asking a local model for an arc on a live server.
+
+- The studio explains a model's failure for a person. A tool call the model server cannot read
+  (smaller local models write these for long structured content) now says so and what to try.
+- `nge_draft` describes an arc's phases in its schema, so a model sees their shape.
+- A phase's `days` and `count` sent as text ("3") are taken as numbers.
+
 ## Server 0.17.0
 
 Arcs: a story for the whole server, in phases, with the service as the clock.
