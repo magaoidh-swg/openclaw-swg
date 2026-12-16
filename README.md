@@ -72,6 +72,7 @@ docker compose up -d
 - Agents connect to `http://<host>:8080/mcp` with `Authorization: Bearer <token>`.
 
 Details, the pages, the models and their API keys, sign-in and backup: [docs/stack.md](docs/stack.md).
+Trying it on your own test server, step by step or with a prompt for your coding agent: [docs/getting-started.md](docs/getting-started.md).
 The game master service alone, without the web application (either driver):
 [docs/mcp-server.md](docs/mcp-server.md).
 
