@@ -16,13 +16,10 @@ from typing import Any, Protocol, cast
 
 from pydantic import BaseModel, JsonValue
 from strands import Agent
-from strands.models import Model
-from strands.models.anthropic import AnthropicModel
-from strands.models.ollama import OllamaModel
-from strands.models.openai import OpenAIModel
 from strands.tools.mcp import MCPClient
 
 from studio.config import Settings
+from studio.models import ModelChoice, build_model, from_environment
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,9 +70,9 @@ class RunnerInfo(BaseModel):
 class ChatRunner(Protocol):
     """Runs one turn of the conversation and yields what happens."""
 
-    def info(self) -> RunnerInfo: ...
+    def info(self, choice: ModelChoice) -> RunnerInfo: ...
 
-    def run(self, history: Sequence[Turn], prompt: str) -> AsyncIterator[ChatEvent]: ...
+    def run(self, history: Sequence[Turn], prompt: str, choice: ModelChoice) -> AsyncIterator[ChatEvent]: ...
 
 
 def system_prompt(server_name: str) -> str:
@@ -137,37 +134,15 @@ def system_prompt(server_name: str) -> str:
     )
 
 
+# How often the same call may be refused for the same reason before the turn is stopped.
+REPEATS_MAX = 3
+
 # A turn that ends on a tool call says nothing to the person: the agent is asked once more for its closing message.
 CLOSING = (
     "You have not told the person anything since your last tool call. Write your closing message now, as the"
     " rules for finishing say: what you saved (title and id), what happens in it step by step, what you chose,"
     " and what could not be done as told. If nothing was saved, say plainly what stopped you. Call no tool."
 )
-
-
-def build_model(settings: Settings) -> Model:
-    """The model the settings name. Raises ``ValueError`` when the provider's key or address is missing."""
-    key = settings.model_api_key.get_secret_value() if settings.model_api_key else None
-    match settings.model_provider:
-        case "anthropic":
-            if not key:
-                raise ValueError("STUDIO_MODEL_API_KEY is needed for the anthropic provider")
-            return AnthropicModel(
-                client_args={"api_key": key}, model_id=settings.model_id, max_tokens=settings.model_max_tokens
-            )
-        case "openai":
-            if not key and not settings.model_base_url:
-                raise ValueError("STUDIO_MODEL_API_KEY or STUDIO_MODEL_BASE_URL is needed for the openai provider")
-            client_args: dict[str, Any] = {"api_key": key or "not-needed"}
-            if settings.model_base_url:
-                client_args["base_url"] = settings.model_base_url
-            return OpenAIModel(
-                client_args=client_args, model_id=settings.model_id, params={"max_tokens": settings.model_max_tokens}
-            )
-        case "ollama":
-            if not settings.model_base_url:
-                raise ValueError("STUDIO_MODEL_BASE_URL (the Ollama address) is needed for the ollama provider")
-            return OllamaModel(host=settings.model_base_url, model_id=settings.model_id)
 
 
 def _text_of(content: object) -> str:
@@ -192,14 +167,12 @@ class StrandsRunner:
         self._settings = settings
         self._client: MCPClient | None = None
         self._tools: list[Any] = []
-        self._model: Model | None = None
         self._problem: str | None = None
 
     def connect(self) -> None:
-        """Connect to the game master's MCP endpoint and build the model. Safe to call again after a failure."""
+        """Connect to the game master's MCP endpoint. Safe to call again after a failure."""
         self.close()
         try:
-            self._model = build_model(self._settings)
             client = MCPClient(
                 url=f"{self._settings.core_url.rstrip('/')}/mcp",
                 headers={"Authorization": f"Bearer {self._settings.mcp_token.get_secret_value()}"},
@@ -220,22 +193,33 @@ class StrandsRunner:
         self._client = None
         self._tools = []
 
-    def info(self) -> RunnerInfo:
+    def info(self, choice: ModelChoice) -> RunnerInfo:
+        problem = self._problem
+        if problem is None:
+            try:
+                build_model(choice)
+            except ValueError as error:
+                problem = str(error)
         return RunnerInfo(
-            provider=self._settings.model_provider,
-            model=self._settings.model_id,
+            provider=choice.provider,
+            model=choice.model,
             tools=sorted(str(getattr(tool, "tool_name", tool)) for tool in self._tools),
-            ready=self._client is not None and self._model is not None,
-            problem=self._problem,
+            ready=self._client is not None and problem is None,
+            problem=problem,
         )
 
-    async def run(self, history: Sequence[Turn], prompt: str) -> AsyncIterator[ChatEvent]:
-        if self._client is None or self._model is None:
+    def default_choice(self) -> ModelChoice:
+        return from_environment(self._settings, "chat")
+
+    async def run(  # noqa: PLR0912 - one loop reads every kind of event the agent sends
+        self, history: Sequence[Turn], prompt: str, choice: ModelChoice
+    ) -> AsyncIterator[ChatEvent]:
+        if self._client is None:
             self.connect()
-        if self._client is None or self._model is None:
+        if self._client is None:
             raise RuntimeError(f"the authoring agent is not available: {self._problem}")
         agent = Agent(
-            model=self._model,
+            model=build_model(choice),
             tools=self._tools,
             system_prompt=system_prompt(self._settings.server_name),
             messages=cast(
@@ -246,6 +230,10 @@ class StrandsRunner:
         started: set[str] = set()
         # Whether the person has been told anything since the last tool call: a turn must end on words to them.
         closed = False
+        # The same call refused for the same reason, again and again, is a model that cannot fix it: stop.
+        names: dict[str, str] = {}
+        last_refusal = ""
+        repeats = 0
         for ask in (prompt, CLOSING):
             if ask is CLOSING and closed:
                 break
@@ -266,6 +254,7 @@ class StrandsRunner:
                         call_id = str(call.get("toolUseId", ""))
                         if call_id and call_id not in started:
                             started.add(call_id)
+                            names[call_id] = str(call.get("name", ""))
                             closed = False
                             args = call.get("input")
                             yield ToolStarted(
@@ -276,6 +265,17 @@ class StrandsRunner:
                     result = block.get("toolResult")
                     if isinstance(result, dict):
                         done = cast("dict[str, Any]", result)
-                        yield ToolFinished(
-                            str(done.get("toolUseId", "")), _text_of(done.get("content")), done.get("status") == "error"
-                        )
+                        answer = _text_of(done.get("content"))
+                        failed = done.get("status") == "error" or answer.startswith("error:")
+                        yield ToolFinished(str(done.get("toolUseId", "")), answer, failed)
+                        refusal = f"{names.get(str(done.get('toolUseId', '')), '')}: {answer}" if failed else ""
+                        repeats = repeats + 1 if refusal and refusal == last_refusal else (1 if refusal else 0)
+                        last_refusal = refusal
+                        if repeats >= REPEATS_MAX:
+                            yield TextDelta(
+                                f"\n\nI am stopping here. The same step was refused {REPEATS_MAX} times in a row"
+                                f" for the same reason, and I could not fix it:\n\n{answer[:600]}\n\n"
+                                "Nothing more was saved."
+                                " A stronger model for this job (Settings) usually gets past this."
+                            )
+                            return

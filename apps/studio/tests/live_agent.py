@@ -13,9 +13,10 @@ from studio.config import load_settings
 async def main(prompt: str) -> None:
     runner = StrandsRunner(load_settings())
     runner.connect()
-    print("info:", runner.info().model_dump_json())
+    choice = runner.default_choice()
+    print("info:", runner.info(choice).model_dump_json())
     try:
-        async for event in runner.run([], prompt):
+        async for event in runner.run([], prompt, choice):
             match event:
                 case TextDelta():
                     print(event.text, end="", flush=True)

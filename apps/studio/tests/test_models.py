@@ -1,0 +1,128 @@
+"""Which model does which job: the choice, the key at rest, and what reaches the provider."""
+
+from typing import Any, cast
+
+import pytest
+from pydantic import SecretStr
+
+from studio.config import Settings
+from studio.models import (
+    JOBS,
+    PROVIDERS,
+    JobId,
+    JobSaved,
+    ModelChoice,
+    ProviderId,
+    ProviderSaved,
+    Vault,
+    build_model,
+    choose,
+    from_environment,
+    hint,
+    list_models,
+)
+
+SETTINGS = Settings(
+    database_url="postgresql://unused",
+    mcp_token=SecretStr("t" * 32),
+    model_provider="ollama",
+    model_id="qwen3:14b",
+    model_base_url="http://ollama:11434",
+)
+
+
+def test_a_key_is_sealed_at_rest_and_only_its_end_is_shown() -> None:
+    vault = Vault(SecretStr("a secret the service holds"))
+    sealed = vault.seal("sk-ant-api03-abcdefghijklmnop")
+    assert "abcdefgh" not in sealed
+    opened = vault.open(sealed)
+    assert opened is not None
+    assert opened.get_secret_value() == "sk-ant-api03-abcdefghijklmnop"
+    assert hint(opened) == "…mnop"
+    assert hint(SecretStr("short")) == "set"
+    assert hint(None) is None
+    # a key sealed with another secret (the token was changed) reads as no key, not as an error
+    assert Vault(SecretStr("another secret")).open(sealed) is None
+    assert vault.open(None) is None
+    assert vault.open("not a sealed key") is None
+
+
+def test_a_job_uses_what_the_page_chose_then_the_chat_model_then_the_environment() -> None:
+    vault = Vault(SETTINGS.mcp_token)
+    nothing = choose(SETTINGS, vault, "story", {}, {})
+    assert (nothing.provider, nothing.model, nothing.base_url, nothing.source) == (
+        "ollama",
+        "qwen3:14b",
+        "http://ollama:11434",
+        "environment",
+    )
+    assert nothing.max_tokens == JOBS["story"].max_tokens
+    providers: dict[ProviderId, ProviderSaved] = {
+        "anthropic": ProviderSaved(id="anthropic", key=vault.seal("sk-ant-api03-abcdefghijklmnop")),
+        "xai": ProviderSaved(id="xai", key=vault.seal("xai-abcdefghijklmnop")),
+    }
+    jobs: dict[JobId, JobSaved] = {
+        "chat": JobSaved(job="chat", provider="xai", model="grok-4", effort="low"),
+        "story": JobSaved(job="story", provider="anthropic", model="claude-sonnet-5-5", effort="high"),
+    }
+    story = choose(SETTINGS, vault, "story", jobs, providers)
+    assert (story.provider, story.model, story.effort, story.source) == (
+        "anthropic",
+        "claude-sonnet-5-5",
+        "high",
+        "settings",
+    )
+    assert story.api_key is not None
+    assert story.api_key.get_secret_value().endswith("mnop")
+    # an arc has nothing of its own: it follows the chat job, with xAI's own address
+    arc = choose(SETTINGS, vault, "arc", jobs, providers)
+    assert (arc.provider, arc.model, arc.base_url) == ("xai", "grok-4", "https://api.x.ai/v1")
+    # an effort the provider does not have is not sent
+    odd: dict[JobId, JobSaved] = {"chat": JobSaved(job="chat", provider="xai", model="grok-4", effort="max")}
+    assert choose(SETTINGS, vault, "chat", odd, providers).effort == "default"
+
+
+def test_the_effort_reaches_the_provider_in_its_own_words() -> None:
+    claude = build_model(
+        ModelChoice(
+            job="story", provider="anthropic", model="claude-sonnet-5-5", effort="high", api_key=SecretStr("k" * 20)
+        )
+    )
+    request = cast("Any", claude).format_request([{"role": "user", "content": [{"text": "hi"}]}], None, "sys")
+    assert request["model"] == "claude-sonnet-5-5"
+    assert request["output_config"] == {"effort": "high"}
+    plain = build_model(
+        ModelChoice(job="chat", provider="anthropic", model="claude-sonnet-5-5", api_key=SecretStr("k" * 20))
+    )
+    assert "output_config" not in cast("Any", plain).format_request([{"role": "user", "content": [{"text": "hi"}]}])
+    grok = build_model(
+        ModelChoice(
+            job="chat",
+            provider="xai",
+            model="grok-4",
+            effort="low",
+            base_url="https://api.x.ai/v1",
+            api_key=SecretStr("k" * 20),
+        )
+    )
+    sent = cast("Any", grok).format_request([{"role": "user", "content": [{"text": "hi"}]}], None, "sys")
+    assert sent["reasoning_effort"] == "low"
+    assert sent["max_completion_tokens"] == 16000
+
+
+def test_a_model_that_cannot_be_called_says_what_is_missing() -> None:
+    with pytest.raises(ValueError, match="has no API key: add one on the Settings page"):
+        build_model(ModelChoice(job="chat", provider="anthropic", model="claude-sonnet-5-5"))
+    with pytest.raises(ValueError, match="has no address"):
+        build_model(ModelChoice(job="chat", provider="ollama", model="qwen3:14b"))
+    with pytest.raises(ValueError, match="no model is chosen for studio chat"):
+        build_model(ModelChoice(job="chat", provider="ollama", model="", base_url="http://ollama:11434"))
+    assert from_environment(SETTINGS, "chat").source == "environment"
+    assert set(PROVIDERS) == {"anthropic", "openai", "xai", "compatible", "ollama"}
+
+
+async def test_models_are_not_asked_for_without_what_the_provider_needs() -> None:
+    with pytest.raises(ValueError, match="add an API key first"):
+        await list_models("anthropic", None, None)
+    with pytest.raises(ValueError, match="add the server's address first"):
+        await list_models("ollama", None, None)

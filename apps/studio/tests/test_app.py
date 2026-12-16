@@ -24,6 +24,7 @@ from studio.app import (
 )
 from studio.config import Settings
 from studio.db import Database
+from studio.models import ModelChoice
 
 DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 pytestmark = pytest.mark.skipif(not DATABASE_URL, reason="set TEST_DATABASE_URL to run the studio's tests")
@@ -36,13 +37,15 @@ class ScriptedRunner:
 
     def __init__(self) -> None:
         self.seen: list[tuple[list[Turn], str]] = []
+        self.models: list[tuple[str, str, str, str]] = []
         self.fail = False
 
-    def info(self) -> RunnerInfo:
-        return RunnerInfo(provider="test", model="scripted", tools=["nge_canon", "nge_draft"], ready=True)
+    def info(self, choice: ModelChoice) -> RunnerInfo:
+        return RunnerInfo(provider=choice.provider, model=choice.model, tools=["nge_canon", "nge_draft"], ready=True)
 
-    async def run(self, history: Sequence[Turn], prompt: str) -> AsyncIterator[ChatEvent]:
+    async def run(self, history: Sequence[Turn], prompt: str, choice: ModelChoice) -> AsyncIterator[ChatEvent]:
         self.seen.append((list(history), prompt))
+        self.models.append((choice.job, choice.provider, choice.model, choice.effort))
         yield TextDelta("Looking at the canon. ")
         yield ToolStarted("call-1", "nge_canon", {})
         yield ToolFinished("call-1", "SETTING\n(nothing written yet)", False)
@@ -174,6 +177,69 @@ async def test_chat_refuses_an_unknown_conversation_and_an_empty_message(
     )
     assert empty.status_code == 422
     await client.delete(f"/studio/conversations/{conversation['id']}")
+
+
+async def test_settings_keep_a_key_secret_and_give_each_job_its_model(
+    stack: tuple[httpx.AsyncClient, ScriptedRunner],
+) -> None:
+    client, runner = stack
+    assert (await client.get("/studio/settings")).status_code == 401
+    client.cookies.set("gm_session", GOOD_COOKIE)
+    # start from nothing, whatever an earlier test left
+    for job in ("chat", "story", "arc"):
+        await client.delete(f"/studio/settings/jobs/{job}")
+    await client.put("/studio/settings/providers/anthropic", json={"clear_key": True})
+
+    first = (await client.get("/studio/settings")).json()
+    assert [p["id"] for p in first["providers"]] == ["anthropic", "openai", "xai", "compatible", "ollama"]
+    assert {j["job"]: j["source"] for j in first["jobs"]} == {
+        "chat": "environment",
+        "story": "environment",
+        "arc": "environment",
+    }
+    assert first["elsewhere"][0][0] == "The in-game game master"
+
+    key = "sk-ant-api03-abcdefghijklmnop"
+    saved = (await client.put("/studio/settings/providers/anthropic", json={"api_key": key})).json()
+    anthropic = next(p for p in saved["providers"] if p["id"] == "anthropic")
+    assert (anthropic["has_key"], anthropic["key_hint"]) == (True, "…mnop")
+    assert key not in json.dumps(saved)
+    # another change keeps the key that is set
+    kept = (await client.put("/studio/settings/providers/anthropic", json={})).json()
+    assert next(p for p in kept["providers"] if p["id"] == "anthropic")["has_key"] is True
+    bad = await client.put("/studio/settings/providers/ollama", json={"base_url": "ollama:11434"})
+    assert bad.status_code == 422
+
+    body = {"provider": "anthropic", "model": "claude-sonnet-5-5", "effort": "high"}
+    chosen = (await client.put("/studio/settings/jobs/story", json=body)).json()
+    story = next(j for j in chosen["jobs"] if j["job"] == "story")
+    assert (story["provider"], story["model"], story["effort"], story["source"], story["ready"]) == (
+        "anthropic",
+        "claude-sonnet-5-5",
+        "high",
+        "settings",
+        True,
+    )
+    assert next(j for j in chosen["jobs"] if j["job"] == "arc")["source"] == "environment"
+    refused = await client.put(
+        "/studio/settings/jobs/chat",
+        json={"provider": "ollama", "model": "qwen3:14b", "effort": "max"},
+    )
+    assert refused.status_code == 422
+
+    # a turn is run with the model of what the person is making
+    conversation = (await client.post("/studio/conversations", json={})).json()["id"]
+    message = [{"role": "user", "content": [{"type": "text", "text": "A story about Pell's debt."}]}]
+    await client.post("/studio/chat", json={"conversation": conversation, "messages": message, "job": "story"})
+    await client.post("/studio/chat", json={"conversation": conversation, "messages": message})
+    assert runner.models[-2] == ("story", "anthropic", "claude-sonnet-5-5", "high")
+    assert runner.models[-1][0] == "chat"
+    assert runner.models[-1][1] != "anthropic"
+
+    await client.delete("/studio/settings/jobs/story")
+    await client.put("/studio/settings/providers/anthropic", json={"clear_key": True})
+    cleared = (await client.get("/studio/settings")).json()
+    assert next(p for p in cleared["providers"] if p["id"] == "anthropic")["has_key"] is False
 
 
 def test_a_model_failure_is_explained_for_a_person() -> None:

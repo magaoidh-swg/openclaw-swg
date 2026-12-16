@@ -6,6 +6,7 @@ data stream protocol, so the web application's thread shows text and tool calls 
 
 import json
 import re
+import time
 from collections.abc import AsyncGenerator, Sequence
 from contextlib import asynccontextmanager
 from typing import Annotated
@@ -16,11 +17,29 @@ from assistant_stream.modules.tool_call import ToolCallController
 from assistant_stream.serialization import DataStreamResponse
 from fastapi import APIRouter, Body, FastAPI, HTTPException, Request, status
 from pydantic import BaseModel, Field, JsonValue
+from strands import Agent
 
 from studio.agent import ChatRunner, RunnerInfo, StrandsRunner, TextDelta, ToolFinished, ToolStarted, Turn
 from studio.auth import Operator, SessionChecker
 from studio.config import Settings
 from studio.db import Conversation, Database, Message
+from studio.models import (
+    ELSEWHERE,
+    JOBS,
+    PROVIDERS,
+    Effort,
+    JobId,
+    JobSaved,
+    ModelChoice,
+    ProviderId,
+    ProviderSaved,
+    Vault,
+    build_model,
+    choose,
+    from_environment,
+    hint,
+    list_models,
+)
 
 TITLE_FROM_FIRST_MESSAGE = 60
 STORED_RESULT_MAX = 4000
@@ -62,6 +81,64 @@ class ChatRequest(BaseModel):
 
     messages: list[ChatMessage]
     conversation: str = Field(description="The conversation this turn belongs to.")
+    job: JobId = Field(default="chat", description="What the person is making: it chooses the model.")
+
+
+class ProviderView(BaseModel):
+    """A provider as the Settings page shows it. The key itself is never sent."""
+
+    id: ProviderId
+    label: str
+    help: str
+    needs_key: bool
+    needs_url: bool
+    base_url: str | None
+    default_url: str | None
+    has_key: bool
+    key_hint: str | None
+    efforts: list[Effort]
+
+
+class JobView(BaseModel):
+    job: JobId
+    label: str
+    help: str
+    provider: ProviderId
+    model: str
+    effort: Effort
+    # settings: chosen on the page. inherited: follows the chat job. environment: the server's variables.
+    source: str
+    ready: bool
+    problem: str | None = None
+
+
+class SettingsView(BaseModel):
+    providers: list[ProviderView]
+    jobs: list[JobView]
+    elsewhere: list[tuple[str, str]]
+
+
+class ProviderChange(BaseModel):
+    base_url: str | None = Field(default=None, max_length=300)
+    api_key: str | None = Field(default=None, max_length=500, description="A new key. Leave out to keep the one set.")
+    clear_key: bool = False
+
+
+class JobChange(BaseModel):
+    provider: ProviderId
+    model: str = Field(min_length=1, max_length=200)
+    effort: Effort = "default"
+
+
+class ModelList(BaseModel):
+    models: list[str]
+    problem: str | None = None
+
+
+class Tried(BaseModel):
+    ok: bool
+    seconds: float
+    text: str
 
 
 def last_user_text(messages: Sequence[ChatMessage]) -> str:
@@ -85,16 +162,157 @@ def _runner(request: Request) -> ChatRunner:
     return runner
 
 
-def conversation_routes(api: APIRouter) -> None:
+async def stored(db: Database) -> tuple[dict[JobId, JobSaved], dict[ProviderId, ProviderSaved]]:
+    """What the Settings page has saved, in the shapes the model code reads."""
+    jobs: dict[JobId, JobSaved] = {}
+    for job, (provider, model, effort) in (await db.jobs()).items():
+        if job in JOBS and provider in PROVIDERS:
+            jobs[job] = JobSaved.model_validate({"job": job, "provider": provider, "model": model, "effort": effort})
+    providers: dict[ProviderId, ProviderSaved] = {}
+    for pid, (base_url, key) in (await db.providers()).items():
+        if pid in PROVIDERS:
+            providers[pid] = ProviderSaved(id=pid, base_url=base_url, key=key)
+    return jobs, providers
+
+
+async def choice_for(request: Request, settings: Settings, job: JobId) -> ModelChoice:
+    jobs, providers = await stored(_database(request))
+    vault: Vault = request.app.state.vault
+    return choose(settings, vault, job, jobs, providers)
+
+
+def settings_routes(api: APIRouter, settings: Settings) -> None:  # noqa: PLR0915 - one function holds the routes
+    async def view(request: Request) -> SettingsView:
+        jobs, providers = await stored(_database(request))
+        vault: Vault = request.app.state.vault
+        shown: list[ProviderView] = []
+        for pid, kind in PROVIDERS.items():
+            saved = providers.get(pid)
+            key = vault.open(saved.key if saved else None)
+            shown.append(
+                ProviderView(
+                    id=pid,
+                    label=kind.label,
+                    help=kind.help,
+                    needs_key=kind.needs_key,
+                    needs_url=kind.needs_url,
+                    base_url=saved.base_url if saved else None,
+                    default_url=kind.default_url,
+                    has_key=key is not None,
+                    key_hint=hint(key),
+                    efforts=list(kind.efforts),
+                )
+            )
+        rows: list[JobView] = []
+        for job, about in JOBS.items():
+            choice = choose(settings, vault, job, jobs, providers)
+            problem: str | None = None
+            try:
+                build_model(choice)
+            except ValueError as error:
+                problem = str(error)
+            source = "settings" if job in jobs else ("inherited" if "chat" in jobs else "environment")
+            rows.append(
+                JobView(
+                    job=job,
+                    label=about.label,
+                    help=about.help,
+                    provider=choice.provider,
+                    model=choice.model,
+                    effort=choice.effort,
+                    source=source,
+                    ready=problem is None,
+                    problem=problem,
+                )
+            )
+        return SettingsView(providers=shown, jobs=rows, elsewhere=list(ELSEWHERE))
+
+    @api.get("/settings")
+    async def read_settings(request: Request, _: Operator) -> SettingsView:
+        return await view(request)
+
+    @api.put("/settings/providers/{provider}")
+    async def save_provider(
+        request: Request, _: Operator, provider: ProviderId, body: Annotated[ProviderChange, Body()]
+    ) -> SettingsView:
+        db = _database(request)
+        vault: Vault = request.app.state.vault
+        base_url, key = (await db.providers()).get(provider, (None, None))
+        if body.base_url is not None:
+            address = body.base_url.strip()
+            if address and not address.startswith(("http://", "https://")):
+                raise HTTPException(
+                    status.HTTP_422_UNPROCESSABLE_CONTENT, "the address starts with http:// or https://"
+                )
+            base_url = address or None
+        if body.clear_key:
+            key = None
+        elif body.api_key is not None and body.api_key.strip():
+            key = vault.seal(body.api_key.strip())
+        await db.save_provider(provider, base_url, key)
+        return await view(request)
+
+    @api.get("/settings/providers/{provider}/models")
+    async def models_of(request: Request, _: Operator, provider: ProviderId) -> ModelList:
+        vault: Vault = request.app.state.vault
+        base_url, key = (await _database(request).providers()).get(provider, (None, None))
+        if provider == settings.model_provider and not base_url:
+            base_url = settings.model_base_url  # the server's own Ollama, before anything is set on the page
+        try:
+            return ModelList(models=await list_models(provider, base_url, vault.open(key)))
+        except Exception as error:  # noqa: BLE001 - whatever the provider said is shown to the person
+            return ModelList(models=[], problem=explain(error))
+
+    @api.put("/settings/jobs/{job}")
+    async def save_job(request: Request, _: Operator, job: JobId, body: Annotated[JobChange, Body()]) -> SettingsView:
+        if body.effort not in PROVIDERS[body.provider].efforts:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                f"{PROVIDERS[body.provider].label} takes effort {', '.join(PROVIDERS[body.provider].efforts)}",
+            )
+        await _database(request).save_job(job, body.provider, body.model.strip(), body.effort)
+        return await view(request)
+
+    @api.delete("/settings/jobs/{job}")
+    async def clear_job(request: Request, _: Operator, job: JobId) -> SettingsView:
+        await _database(request).clear_job(job)
+        return await view(request)
+
+    @api.post("/settings/jobs/{job}/try")
+    async def try_job(request: Request, _: Operator, job: JobId) -> Tried:
+        """Ask the job's model for one short sentence: does the key work, does the model answer, how fast."""
+        choice = await choice_for(request, settings, job)
+        began = time.monotonic()
+        try:
+            text = await say_hello(choice)
+        except Exception as error:  # noqa: BLE001 - the person is shown what the provider said
+            return Tried(ok=False, seconds=round(time.monotonic() - began, 1), text=explain(error))
+        return Tried(ok=True, seconds=round(time.monotonic() - began, 1), text=text[:300])
+
+
+async def say_hello(choice: ModelChoice) -> str:
+    """One short answer from a job's model, with no tools."""
+    agent = Agent(
+        model=build_model(choice.model_copy(update={"max_tokens": 2000})),
+        system_prompt="Answer in one short sentence.",
+        callback_handler=None,
+    )
+    result = await agent.invoke_async("Say that you are ready, and name the model you are.")
+    return str(result).strip()
+
+
+def conversation_routes(api: APIRouter, settings: Settings) -> None:
     @api.get("/health")
     async def health(request: Request) -> Health:
         """For the container's health check; needs no session and says nothing about content."""
         database = await _database(request).ping()
-        return Health(ok=database, database=database, agent=_runner(request).info().ready)
+        return Health(
+            ok=database, database=database, agent=_runner(request).info(from_environment(settings, "chat")).ready
+        )
 
     @api.get("/info")
     async def info(request: Request, _: Operator) -> RunnerInfo:
-        return _runner(request).info()
+        return _runner(request).info(await choice_for(request, settings, "chat"))
 
     @api.get("/conversations")
     async def conversations(request: Request, _: Operator) -> list[Conversation]:
@@ -184,13 +402,14 @@ async def stream_turn(  # noqa: PLR0913, PLR0917 - one turn needs each of these
     conversation_id: str,
     history: Sequence[Turn],
     prompt: str,
+    choice: ModelChoice,
 ) -> None:
     """Run one turn: send what the agent does to the browser as it happens, then store the turn."""
     text: list[str] = []
     parts: list[JsonValue] = []
     calls: dict[str, ToolCallController] = {}
     try:
-        async for event in runner.run(history, prompt):
+        async for event in runner.run(history, prompt, choice):
             match event:
                 case TextDelta():
                     text.append(event.text)
@@ -246,8 +465,10 @@ def chat_routes(api: APIRouter, settings: Settings) -> None:
         if not earlier:
             await db.rename_conversation(conversation.id, prompt[:TITLE_FROM_FIRST_MESSAGE])
 
+        choice = await choice_for(request, settings, body.job)
+
         async def run(controller: RunController) -> None:
-            await stream_turn(controller, runner, db, conversation.id, history, prompt)
+            await stream_turn(controller, runner, db, conversation.id, history, prompt, choice)
 
         return DataStreamResponse(create_run(run))
 
@@ -265,6 +486,7 @@ def create_app(
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         client = core or httpx.AsyncClient()
         app.state.sessions = SessionChecker(client, settings.core_url)
+        app.state.vault = Vault(settings.mcp_token)
         own_runner: StrandsRunner | None = None
         if runner is None:
             own_runner = StrandsRunner(settings)
@@ -293,7 +515,8 @@ def create_app(
         openapi_url="/studio/openapi.json",
     )
     api = APIRouter(prefix="/studio")
-    conversation_routes(api)
+    conversation_routes(api, settings)
+    settings_routes(api, settings)
     chat_routes(api, settings)
     app.include_router(api)
     return app
