@@ -56,11 +56,13 @@ be within 128 m of the corpse, and NPCs must not have done more than 65 % of the
 player need not land the last blow. Creatures the game master spawns count. Creatures spawned
 through the Storyteller system never count.
 
-**Parallel tasks** are possible by rearranging the tasks on the holocron before activation. Three
-faults in the game's handlers appear once tasks run side by side: a finished kill or craft task in
-an open phase keeps counting; two travel tasks on the same relic share one arrival; and the journal
-marks only the first task active. Each can be worked around from a script attached to the holocron.
-*Unverified:* how the client draws several active tasks.
+**Parallel tasks** are **built** (`with_previous` on a task): the bridge rearranges the tasks on
+the holocron before activation. Of the three faults in the game's handlers once tasks run side by
+side: the journal marking only the first task active is corrected by the bridge's watcher; two
+travel tasks on the same relic sharing one arrival is avoided by allowing one travel task among
+tasks that are open together; a finished kill or craft task that keeps counting while its phase is
+open has not been looked at in game. The client draws every open task on its own line in the quest
+tracker, and shows the journey's waypoint.
 
 ### 2.3 Waypoints
 

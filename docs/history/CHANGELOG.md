@@ -3,6 +3,17 @@
 Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions are tags
 `<plugin id>-v<version>`.
 
+## Server 0.21.0
+
+Objectives in any order. Needs the GM bridge at swgsource-dsrc 7512827.
+
+- **`with_previous`** on a chronicle task: it is open together with the task before it, the
+  journal shows both, and the player does them in either order. Up to four together, one travel
+  task among them.
+- **`nge_chronicle action=advance` takes `task`**, the number of the task to complete; it is
+  refused for a task that is not open.
+- The quest's events and a prop name tasks by their number, in the order they are done.
+
 ## Server 0.20.1
 
 - **`nge_online` no longer misses a character who is idle in chat.** The chat server logs an

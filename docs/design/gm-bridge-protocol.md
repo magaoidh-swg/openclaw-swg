@@ -126,6 +126,13 @@ A quest is too long for one console line, so it is built in steps kept on the pl
 | `advance` | `oid` | Completes the current task of that chronicle |
 | `abandon` | `oid` | Abandons it and destroys the holocron |
 
+**Tasks open together.** A `task` with `with=1` is open at the same time as the task before
+it. At `start`, before activation, it is moved into that task's phase (the game allows four to a
+phase) and the phases left empty are removed. The watcher marks every task of the first phase
+active in the journal, which the game's own start does only for the first, and reports each
+completed task by its number in the order they are done. `advance` takes `task`, a number, and
+is refused for a task that is not open.
+
 **Props.** The `prop` verb (`player`, `template`, `name`, `text`, `minutes`, and optionally
 `x` and `z`, `chronicle` and `task`) places an existing object for one player, a few metres
 from them or at a place on their planet, and attaches `gm.gm_prop`. The result carries the

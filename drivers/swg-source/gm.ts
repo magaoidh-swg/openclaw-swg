@@ -44,6 +44,7 @@ import {
   CHRONICLE_CHAIN_MAX,
   CHRONICLE_REWARD_KINDS,
   CHRONICLE_REWARDS_MAX,
+  CHRONICLE_TOGETHER_MAX,
   FIND_TARGET,
   PROP_MINUTES_MAX,
   PROP_TEMPLATE,
@@ -335,7 +336,28 @@ export function createGm(d: GmDeps) {
         out.place = oneLine(t.place, `${n} place (the waypoint's name)`, 40);
       }
       if (t.target !== undefined && t.target !== null) out.target = nameArg(t.target, RELIC_NAME, `${n} target: a creature name (nge_catalog kind=creature)`);
+      if (t.with_previous === true) {
+        if (i === 0) throw new Refusal(`${n}: the first task has no task before it to be open with`);
+        out.with = 1;
+      } else if (t.with_previous !== undefined && t.with_previous !== null && t.with_previous !== false) {
+        throw new Refusal(`${n} with_previous: true or false`);
+      }
       return out;
+    });
+    // What the game allows of tasks that are open together: four at most, and one journey among
+    // them (two travel tasks on the same relic would share one arrival).
+    let together = 1;
+    let journeys = 0;
+    tasks.forEach((task, i) => {
+      if (task.with !== 1) {
+        together = 1;
+        journeys = 0;
+      } else {
+        together += 1;
+      }
+      if (String(task.relic).startsWith("relic_goto")) journeys += 1;
+      if (together > CHRONICLE_TOGETHER_MAX) throw new Refusal(`${where}task ${i + 1}: at most ${CHRONICLE_TOGETHER_MAX} tasks can be open together`);
+      if (journeys > 1) throw new Refusal(`${where}task ${i + 1}: only one travel task among tasks that are open together (two would complete on the same arrival)`);
     });
     const rewards = chronicleRewards(p.rewards, confirmed, where);
     let then: ChronicleSpec | undefined;
@@ -1139,7 +1161,8 @@ export function createGm(d: GmDeps) {
       if (action === "advance" || action === "abandon") {
         const oid = nameArg(p.chronicle, OBJECT_ID, "chronicle: the chronicle's object id, from action=status");
         guardProtected(player, p.confirmed_by_owner, `${action === "advance" ? "completing a chronicle task" : "abandoning a chronicle"} for ${player}`);
-        return asyncVerb("chronicle", { player, action, oid }, { tool: "chronicle", player, detail: `chronicle ${action} ${oid} for ${player}`, undoable: false }, signal);
+        const task = action === "advance" && p.task !== undefined && p.task !== null ? wholeIn(p.task, "task (the number of the task to complete)", 1, CHRONICLE_TASKS_MAX) : undefined;
+        return asyncVerb("chronicle", { player, action, oid, task }, { tool: "chronicle", player, detail: `chronicle ${action} ${oid}${task ? ` task ${task}` : ""} for ${player}`, undoable: false }, signal);
       }
       const confirmed = p.confirmed_by_owner === true;
       const spec = chronicleSpec(p, confirmed, 0);
