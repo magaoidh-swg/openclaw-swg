@@ -1,7 +1,9 @@
 /**
  * The data API of the server, under /api, for the web application. It reads the
  * same store the tools write, so the pages show exactly what the agents did, and
- * it lets the operator write and approve content. Nothing here changes the game.
+ * it lets the operator write and approve content. The operator can also run tools
+ * (when the server gives this API any): each run goes through the tool's own guards
+ * and is recorded in the activity log, exactly as an agent's call is.
  *
  * With a password, a browser signs in and holds a session cookie. Without one the
  * API is open: for a server that is only reachable on a trusted network.
@@ -18,6 +20,32 @@ const SESSION_MS = 12 * 60 * 60 * 1000;
 const BODY_MAX = 4096;
 const CONTENT_BODY_MAX = 64 * 1024;
 const STREAM_POLL_MS = 2000;
+const TOOL_BODY_MAX = 64 * 1024;
+
+/** One tool as the web application shows it. */
+export interface WebTool {
+  name: string;
+  label?: string;
+  description: string;
+  parameters: Record<string, unknown>;
+  /** Roles that hold it, besides the main token. */
+  roles: string[];
+  /** Why the operator cannot run it from the web application; undefined when they can. */
+  blocked?: string;
+}
+
+/** One entry of the change journal. */
+export interface WebChange {
+  t: string;
+  id: string;
+  tool: string;
+  player?: string;
+  detail: string;
+  ok?: boolean;
+  undoable: boolean;
+  undoes?: string;
+  objects?: string[];
+}
 
 export interface WebOptions {
   /** The operator's password. Undefined: no sign-in, everyone who can reach the API is the operator. */
@@ -25,6 +53,12 @@ export interface WebOptions {
   store: () => Promise<Store>;
   /** What the overview shows about this server besides the store: version, world, who is online. */
   info: () => Promise<Record<string, unknown>>;
+  /** Every tool of the server, for the pages that explain them. */
+  tools?: () => WebTool[];
+  /** Run a tool as the operator. Undefined: the web application only reads and writes content. */
+  runTool?: (name: string, args: Record<string, unknown>, signal?: AbortSignal) => Promise<{ text: string; isError: boolean }>;
+  /** The change journal, oldest first. */
+  changes?: () => readonly WebChange[];
   now?: () => number;
 }
 
@@ -144,7 +178,36 @@ export function createWeb(o: WebOptions): WebHandler {
       await store.setContentState(stateOf[1] ?? "", body.state as ContentState, "operator", new Date(now()).toISOString());
       return json(res, 200, await store.getContent(stateOf[1] ?? ""));
     }
+    const toolRun = /^\/api\/tools\/([a-z_]{1,60})$/.exec(path);
+    if (toolRun && req.method === "POST") {
+      const name = toolRun[1] ?? "";
+      const known = o.tools?.().find((t) => t.name === name);
+      if (!known) return json(res, 404, { error: `no tool ${name}` });
+      if (!o.runTool) return json(res, 403, { error: "this server does not let the web application run tools (SWG_MCP_WEB_ACTIONS)" });
+      if (known.blocked) return json(res, 403, { error: `${name} cannot be run from the web application: ${known.blocked}` });
+      const body = await readBody(req, TOOL_BODY_MAX).catch(() => undefined);
+      if (!body) return json(res, 400, { error: "the arguments are too long" });
+      const args = typeof body.args === "object" && body.args !== null && !Array.isArray(body.args) ? (body.args as Record<string, unknown>) : {};
+      const stop = new AbortController();
+      res.on("close", () => {
+        if (!res.writableEnded) stop.abort();
+      });
+      const done = await o.runTool(name, args, stop.signal);
+      return json(res, 200, { text: done.text, isError: done.isError });
+    }
     if (req.method !== "GET") return json(res, 405, { error: "read only" });
+
+    if (path === "/api/tools") return json(res, 200, { actions: o.runTool !== undefined, tools: o.tools?.() ?? [] });
+    if (path === "/api/changes") {
+      const all = o.changes?.() ?? [];
+      const undone = new Set(all.filter((e) => e.tool === "undo" && e.ok !== false && e.undoes).map((e) => e.undoes));
+      const newest = all.slice(-limit(q, 100, 500)).reverse();
+      return json(
+        res,
+        200,
+        newest.map((e) => ({ t: e.t, id: e.id, tool: e.tool, player: e.player, detail: e.detail, ok: e.ok, undoable: e.undoable, undoes: e.undoes, objects: e.objects, undone: undone.has(e.id) })),
+      );
+    }
 
     if (path === "/api/content") {
       const kind = q.get("kind");
@@ -172,7 +235,16 @@ export function createWeb(o: WebOptions): WebHandler {
     }
     if (path === "/api/stories") {
       const status = q.get("status");
-      return json(res, 200, await store.listStories({ player: text(q, "player", NAME)?.toLowerCase(), status: status === "open" || status === "closed" ? status : undefined }));
+      const archived = q.get("archived");
+      return json(
+        res,
+        200,
+        await store.listStories({
+          player: text(q, "player", NAME)?.toLowerCase(),
+          status: status === "open" || status === "closed" ? status : undefined,
+          archived: archived === "only" || archived === "with" ? archived : undefined,
+        }),
+      );
     }
     if (path.startsWith("/api/stories/")) {
       const id = path.slice("/api/stories/".length);
@@ -208,7 +280,7 @@ export function createWeb(o: WebOptions): WebHandler {
     if (path.startsWith("/api/characters/")) {
       const name = decodeURIComponent(path.slice("/api/characters/".length)).toLowerCase();
       if (!NAME.test(name)) return json(res, 404, { error: "no such character" });
-      return json(res, 200, { player: name, stories: await store.listStories({ player: name }), calls: await store.calls({ player: name, limit: 200 }), events: await store.events({ player: name, limit: 300 }) });
+      return json(res, 200, { player: name, stories: await store.listStories({ player: name, archived: "with" }), calls: await store.calls({ player: name, limit: 200 }), events: await store.events({ player: name, limit: 300 }) });
     }
     if (path === "/api/stream") {
       res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", connection: "keep-alive", "x-accel-buffering": "no" });

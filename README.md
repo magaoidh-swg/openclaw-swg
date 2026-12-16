@@ -23,7 +23,7 @@ records the story so another agent can continue it next week.
 | Part | What it does | Built with |
 |---|---|---|
 | **Game master service** | The MCP endpoint agents connect to: typed tools with guards, an activity log, a data API | TypeScript, Node, the official MCP SDK |
-| **Web application** | See what the AI is doing; write and approve the canon; chat with an authoring AI | React, shadcn/ui, assistant-ui, Bun |
+| **Web application** | See what the AI is doing; write and approve the canon; chat with an authoring AI; step in: add a note to a story, end a scene, undo a change | React, shadcn/ui, assistant-ui, Bun |
 | **Studio service** | The authoring agent behind the chat: drafts themes, server events, characters and templates | Python 3.15, FastAPI, Strands Agents |
 | **Database** | Everything the game master knows that the game does not | PostgreSQL |
 | **GM bridge** | The small endpoint inside the game that the tools call | The game's own scripts (kept with the game, not here) |
@@ -105,6 +105,9 @@ The main token opens every tool. A role's token opens fewer, for an agent that s
 
 No role can grant, change a character, run code or stop the server.
 
+A person in the web application acts through the same tools, recorded as `operator`
+([docs/stack.md](docs/stack.md#acting-from-the-web-application)).
+
 ## Where state lives
 
 | State | Where |
@@ -120,7 +123,7 @@ No role can grant, change a character, run code or stop the server.
 - **Protected characters** can be read, but changing them needs the owner's confirmation.
 - **Journal and undo.** Every change is recorded. Granted objects, spawned creatures and scripted
   changes can be undone.
-- **Everything is logged.** Every tool call, with its arguments and result, is in the activity log.
+- **Everything is logged.** Every tool call, an agent's or a person's, with its arguments and result, is in the activity log.
 - **Owner confirmation** for large grants, wide broadcasts, dangerous code, and stopping or
   restarting the server. A restart also needs nobody online and a fresh backup.
 - **Validated before the game sees it.** Tools check names and values first; a typed tool cannot

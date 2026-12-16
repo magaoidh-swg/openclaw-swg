@@ -609,7 +609,7 @@ Examples:
 | Parameter | Type | Required | |
 |---|---|---|---|
 | `tool` | string |  | Only this tool, e.g. nge_actor. |
-| `role` | string |  | Only this role: gm (the main token), director, stage, storyteller, companion. |
+| `role` | string |  | Only this role: gm (the main token), operator (a person in the web application), author, director, stage, storyteller, companion. |
 | `story` | string |  | Only calls that named this story id. |
 | `player` | string |  | Only calls that named this character. |
 | `errors_only` | boolean |  | Only calls that failed or were refused. |
@@ -628,7 +628,8 @@ Your memory of a story, kept by this server so that it outlasts this conversatio
 - read: the brief and the log of one story.
 - list: open stories (all, or one character's), newest first, with who is online now. Start every session here.
 - brief: replace the brief when the plan changes.
-- close: end a story with its outcome.
+- close: end a story with its outcome in `text`, and `result`: done (default), failed (it broke down or went wrong) or abandoned (the player walked away).
+- archive: put a closed story away, out of the lists. It is kept. restore=true brings it back.
 Pass story=<id> to nge_scene and nge_chronicle and what they create is logged for you.
 A character can have 5 open stories. No state folder is configured: stories are kept in memory and are lost when this server restarts.
 Use when: At the start of every storytelling session (list), before the first change of a new story (open, with your brief), after each beat (note), and when it ends (close). It is how a story survives your conversation ending, a server restart, or the player being away for a week.
@@ -641,13 +642,15 @@ Examples:
 
 | Parameter | Type | Required | |
 |---|---|---|---|
-| `action` | `open` / `note` / `read` / `list` / `brief` / `close` | yes |  |
+| `action` | `open` / `note` / `read` / `list` / `brief` / `close` / `archive` | yes |  |
 | `player` | string |  | open: the character the story is for. list: only this character's stories. |
 | `title` | string |  | open: a short name for the story, up to 60 characters. |
 | `brief` | string |  | open, brief: the plan (the brief of the storytelling guide), up to 4000 characters. |
-| `story` | string |  | note, read, brief, close: the story id. |
+| `story` | string |  | note, read, brief, close, archive: the story id. |
+| `result` | `done` / `failed` / `abandoned` |  | close: how it ended. Default done. |
+| `restore` | boolean |  | archive: true brings an archived story back into the lists. |
 | `text` | string |  | note: what happened or what comes next. close: the outcome. Up to 1000 characters. |
-| `status` | `open` / `closed` / `all` |  | list: which stories. Default open. |
+| `status` | `open` / `closed` / `all` / `archived` |  | list: which stories. Default open. all leaves the archived ones out. |
 
 ## nge_situation
 

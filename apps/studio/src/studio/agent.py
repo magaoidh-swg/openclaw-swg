@@ -91,6 +91,8 @@ def system_prompt(server_name: str) -> str:
             " never contradict it.",
             "- Check the game before you name anything in it. Creatures and items: nge_catalog. Places, quest relics,"
             " scripts: nge_find and nge_read. A draft that names a creature the game does not have is useless.",
+            "- Never make up coordinates, template names, object ids or script names. What you did not look up,"
+            " leave out, and name the place in words (a city, a landmark) for the game master to resolve in game.",
             "- Save what you write with nge_draft, one piece per draft, and tell the person its title and id."
             " To revise a draft, pass its id.",
             "- Write for a game master who was not in this conversation: concrete names, places, what each character"

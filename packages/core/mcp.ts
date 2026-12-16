@@ -74,35 +74,8 @@ export function createMcpServer(o: McpOptions): Server {
     })),
   }));
   server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
-    const started = Date.now();
-    const args = request.params.arguments ?? {};
-    const tool = o.tools.find((t) => t.name === request.params.name);
-    let content;
-    if (!tool) {
-      // Recorded too: a role reaching for a tool it does not hold is worth seeing.
-      content = [{ type: "text" as const, text: `${ERROR_PREFIX}unknown tool ${request.params.name}` }];
-    } else {
-      try {
-        content = (await tool.execute(String(extra.requestId), args, extra.signal)).content;
-      } catch (e) {
-        content = [{ type: "text" as const, text: `${ERROR_PREFIX}${e instanceof Error ? e.message : String(e)}` }];
-      }
-    }
-    const isError = content[0]?.text.startsWith(ERROR_PREFIX) === true;
-    try {
-      o.onCall?.({
-        tool: request.params.name,
-        args,
-        result: content.map((c) => c.text).join("\n"),
-        isError,
-        ms: Date.now() - started,
-        role: o.role ?? "gm",
-        client: server.getClientVersion()?.name ?? "",
-      });
-    } catch (e) {
-      console.error(`[mcp] onCall failed: ${e instanceof Error ? e.message : String(e)}`);
-    }
-    return { content, isError };
+    const done = await runTool(o, request.params.name, request.params.arguments ?? {}, { id: String(extra.requestId), client: server.getClientVersion()?.name ?? "", signal: extra.signal });
+    return { content: done.content, isError: done.isError };
   });
   if (resources.length) {
     server.setRequestHandler(ListResourcesRequestSchema, async () => ({
@@ -123,6 +96,39 @@ export function createMcpServer(o: McpOptions): Server {
     });
   }
   return server;
+}
+
+/**
+ * Run one tool of a view and tell `onCall` about it. Every caller comes through here: an agent
+ * over MCP, and the operator in the web application, so both are guarded and recorded alike.
+ */
+export async function runTool(
+  o: McpOptions,
+  name: string,
+  args: Record<string, unknown>,
+  by: { id: string; client: string; role?: string; signal?: AbortSignal },
+): Promise<{ content: Array<{ type: "text"; text: string }>; text: string; isError: boolean }> {
+  const started = Date.now();
+  const tool = o.tools.find((t) => t.name === name);
+  let content: Array<{ type: "text"; text: string }>;
+  if (!tool) {
+    // Recorded too: a role reaching for a tool it does not hold is worth seeing.
+    content = [{ type: "text", text: `${ERROR_PREFIX}unknown tool ${name}` }];
+  } else {
+    try {
+      content = (await tool.execute(by.id, args, by.signal)).content;
+    } catch (e) {
+      content = [{ type: "text", text: `${ERROR_PREFIX}${e instanceof Error ? e.message : String(e)}` }];
+    }
+  }
+  const isError = content[0]?.text.startsWith(ERROR_PREFIX) === true;
+  const text = content.map((c) => c.text).join("\n");
+  try {
+    o.onCall?.({ tool: name, args, result: text, isError, ms: Date.now() - started, role: by.role ?? o.role ?? "gm", client: by.client });
+  } catch (e) {
+    console.error(`[mcp] onCall failed: ${e instanceof Error ? e.message : String(e)}`);
+  }
+  return { content, text, isError };
 }
 
 export async function serveStdio(o: McpOptions): Promise<void> {

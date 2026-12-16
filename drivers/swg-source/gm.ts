@@ -85,7 +85,7 @@ import {
 import { Refusal } from "./parse.js";
 import { appliesNow, checkContent, CONTENT_KIND_HELP, ContentProblem, formatContentFull, formatContentLine } from "../../packages/core/content.js";
 import { CANON_STATES, CONTENT_ID, CONTENT_KINDS, type ContentKind } from "../../packages/core/store.js";
-import { sharedStore, STORY_BRIEF_MAX, STORY_ID, STORY_NOTE_MAX, STORY_OPEN_MAX, storyId, type Store } from "../../packages/core/store.js";
+import { sharedStore, STORY_BRIEF_MAX, STORY_ID, STORY_NOTE_MAX, STORY_OPEN_MAX, STORY_RESULTS, storyId, type Store } from "../../packages/core/store.js";
 
 /** Entries kept in memory; the oldest go first. */
 export const JOURNAL_MAX = 500;
@@ -719,7 +719,7 @@ export function createGm(d: GmDeps) {
       }
       const calls = await store.calls({
         tool: text(p.tool, "tool: a tool name", /^[a-z_]{1,60}$/),
-        role: text(p.role, "role: gm, director, stage, storyteller or companion", /^[a-z]{1,20}$/),
+        role: text(p.role, "role: gm, operator, author, director, stage, storyteller or companion", /^[a-z]{1,20}$/),
         story: text(p.story, "story: a story id", STORY_ID),
         player: p.player === undefined || p.player === null || p.player === "" ? undefined : playerArg(p.player),
         errorsOnly: p.errors_only === true,
@@ -748,8 +748,8 @@ export function createGm(d: GmDeps) {
       }
       if (action === "list") {
         const player = p.player === undefined || p.player === null || p.player === "" ? undefined : playerArg(p.player);
-        const status = p.status === undefined || p.status === null ? "open" : oneOf(p.status, ["open", "closed", "all"] as const, "status");
-        const rows = await store.listStories({ player, status: status === "all" ? undefined : status });
+        const status = p.status === undefined || p.status === null ? "open" : oneOf(p.status, ["open", "closed", "all", "archived"] as const, "status");
+        const rows = await store.listStories(status === "archived" ? { player, archived: "only" } : { player, status: status === "all" ? undefined : status });
         if (!rows.length) return `(no ${status === "all" ? "" : `${status} `}stories${player ? ` for ${player}` : ""})`;
         const online = new Map<string, string>();
         for (const name of new Set(rows.filter((r) => r.status === "open").map((r) => r.player))) {
@@ -761,7 +761,7 @@ export function createGm(d: GmDeps) {
           }
         }
         return rows
-          .map((r) => `${r.id}  ${r.status}  ${r.player}${online.has(r.player) && r.status === "open" ? ` (${online.get(r.player)})` : ""}  "${r.title}"  ${r.notes} note(s), last activity ${r.lastNote ?? r.updated}`)
+          .map((r) => `${r.id}  ${r.status}${r.result ? ` (${r.result})` : ""}  ${r.player}${online.has(r.player) && r.status === "open" ? ` (${online.get(r.player)})` : ""}  "${r.title}"  ${r.notes} note(s), last activity ${r.lastNote ?? r.updated}`)
           .join("\n");
       }
       if (action === "read") {
@@ -770,13 +770,22 @@ export function createGm(d: GmDeps) {
         if (!story) throw new Refusal(`no story ${id} (nge_story action=list status=all shows them)`);
         const notes = await store.notes(id, 40);
         return [
-          `story ${story.id} (${story.status}) for ${story.player}: "${story.title}"`,
+          `story ${story.id} (${story.status}${story.result ? `, ${story.result}` : ""}${story.archived ? ", archived" : ""}) for ${story.player}: "${story.title}"`,
           `opened ${story.created}, last activity ${story.updated}`,
           "BRIEF",
           story.brief,
           `LOG (${notes.length} newest)`,
           ...(notes.length ? notes.map((n) => `${n.ts} [${n.kind}] ${n.text}`) : ["(nothing logged yet)"]),
         ].join("\n");
+      }
+      if (action === "archive") {
+        const id = nameArg(p.story, STORY_ID, "story: a story id from nge_story");
+        const closed = await store.getStory(id);
+        if (!closed) throw new Refusal(`no story ${id} (nge_story action=list status=all shows them)`);
+        if (closed.status === "open") throw new Refusal(`story ${id} is open: close it first, with its outcome`);
+        const away = p.restore !== true;
+        await store.archiveStory(id, away, d.iso());
+        return away ? `story ${id} archived: it is kept, and left out of lists (status=archived shows it)` : `story ${id} is back in the lists`;
       }
       const story = await openStory(p.story);
       if (action === "brief") {
@@ -790,9 +799,10 @@ export function createGm(d: GmDeps) {
         await store.addNote(story.id, "note", p.text.trim(), d.iso());
         return `noted in ${story.id}`;
       }
+      const result = p.result === undefined || p.result === null || p.result === "" ? "done" : oneOf(p.result, STORY_RESULTS, "result");
       await store.addNote(story.id, "outcome", p.text.trim(), d.iso());
-      await store.closeStory(story.id, d.iso());
-      return `story ${story.id} closed`;
+      await store.closeStory(story.id, d.iso(), result);
+      return `story ${story.id} closed (${result})`;
     },
 
     /** nge_situation: where a player is, the war there, who they are and who is near, with the server's setting note. */

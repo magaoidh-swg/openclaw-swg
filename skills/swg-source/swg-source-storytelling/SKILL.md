@@ -21,7 +21,7 @@ Your conversation ends; the player's story should not. This server keeps it for 
   is logged for you.
 - **After each beat**, one `action=note`: what happened, what the player chose, what an NPC
   promised, what should come next. Write it for a reader who was not there. Names, places, debts.
-- **When the plan changes**, `action=brief`. **When it ends**, `action=close` with the outcome and
+- **When the plan changes**, `action=brief`. **When it ends**, `action=close` with the outcome, `result` (done, failed or abandoned) and
   the thread left hanging.
 
 A returning player's quest is still in their journal, but the NPCs and creatures you staged are

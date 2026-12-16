@@ -5,6 +5,9 @@ export interface Story {
   player: string;
   title: string;
   status: "open" | "closed";
+  /** How a closed story ended. */
+  result?: "done" | "failed" | "abandoned";
+  archived?: boolean;
   brief: string;
   created: string;
   updated: string;
@@ -107,6 +110,45 @@ export interface StudioInfo {
   problem?: string;
 }
 
+/** One tool of the game master service. */
+export interface Tool {
+  name: string;
+  label?: string;
+  description: string;
+  parameters: { properties?: Record<string, ToolParameter>; required?: string[] };
+  /** Roles that hold it, besides the main token. */
+  roles: string[];
+  /** Why it cannot be run from here. */
+  blocked?: string;
+}
+
+export interface ToolParameter {
+  type?: string;
+  description?: string;
+  enum?: string[];
+  minimum?: number;
+  maximum?: number;
+}
+
+/** One entry of the change journal: something a tool changed in the game. */
+export interface Change {
+  t: string;
+  id: string;
+  tool: string;
+  player?: string;
+  detail: string;
+  ok?: boolean;
+  undoable: boolean;
+  undoes?: string;
+  objects?: string[];
+  undone: boolean;
+}
+
+export interface ToolRun {
+  text: string;
+  isError: boolean;
+}
+
 export class SignedOut extends Error {}
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -129,6 +171,9 @@ export const api = {
   logout: () => post<{ signedIn: boolean }>("/api/logout", {}),
   saveContent: (content: Omit<Partial<Content>, "data"> & { data?: unknown }) => post<Content>("/api/content", content),
   setContentState: (id: string, state: ContentState) => post<Content>(`/api/content/${id}/state`, { state }),
+  tools: () => request<{ actions: boolean; tools: Tool[] }>("/api/tools"),
+  /** Run a tool as the operator: the same guards and the same activity log as an agent's call. */
+  runTool: (name: string, args: Record<string, unknown>) => post<ToolRun>(`/api/tools/${name}`, { args }),
 };
 
 export const studio = {

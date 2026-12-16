@@ -90,6 +90,21 @@ export const ROLES: readonly Role[] = [
   },
 ];
 
+/**
+ * Tools the operator cannot run from the web application, and why. The web application has a
+ * password at most; these are as good as a shell on the host, or stop the game, and stay with an
+ * agent that holds the main token.
+ */
+export const OPERATOR_BLOCKED: Readonly<Record<string, string>> = {
+  nge_eval: "it runs code inside the game server; an agent with the main token does that",
+  nge_qatool: "it runs a QA command as a staff character; an agent with the main token does that",
+  nge_console: "it sends a console command to the game server; an agent with the main token does that",
+  nge_restart: "it stops or restarts the game server; an agent with the main token does that",
+};
+
+/** The role name the activity log gives the operator's own calls. */
+export const OPERATOR_ROLE = "operator";
+
 export function roleNamed(name: string): Role | undefined {
   return ROLES.find((r) => r.name === name);
 }

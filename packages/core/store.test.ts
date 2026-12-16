@@ -43,8 +43,24 @@ function behaves(name: string, open: () => Promise<Store>, reopen?: () => Promis
       await s.closeStory(id, "2026-12-16T12:08:00.000Z");
       expect(await s.countOpen(player)).toBe(0);
       expect(await s.listStories({ player, status: "open" })).toEqual([]);
-      expect((await s.listStories({ player }))[0]?.status).toBe("closed");
+      expect((await s.listStories({ player }))[0]).toMatchObject({ status: "closed", result: "done", archived: false });
       expect(await s.getStory(`missing-${run}`)).toBeUndefined();
+    });
+
+    it("keeps how a story ended, and leaves archived stories out of lists unless asked", async () => {
+      const s = await get();
+      const other = `ended-${run}`;
+      await s.openStory({ id: other, player, title: "Ended", brief: BRIEF }, "2026-12-16T12:10:00.000Z");
+      expect(await s.getStory(other)).toMatchObject({ status: "open", archived: false });
+      expect((await s.getStory(other))?.result).toBeUndefined();
+      await s.closeStory(other, "2026-12-16T12:11:00.000Z", "failed");
+      expect(await s.getStory(other)).toMatchObject({ status: "closed", result: "failed" });
+      await s.archiveStory(other, true, "2026-12-16T12:12:00.000Z");
+      expect((await s.listStories({ player })).map((x) => x.id)).not.toContain(other);
+      expect((await s.listStories({ player, archived: "with" })).map((x) => x.id)).toContain(other);
+      expect((await s.listStories({ player, archived: "only" })).map((x) => x.id)).toEqual([other]);
+      await s.archiveStory(other, false, "2026-12-16T12:13:00.000Z");
+      expect((await s.listStories({ player, status: "closed" })).map((x) => x.id)).toContain(other);
     });
 
     it("refuses a second story with the same id", async () => {

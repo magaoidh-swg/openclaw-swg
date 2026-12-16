@@ -14,10 +14,17 @@ export interface Story {
   player: string;
   title: string;
   status: "open" | "closed";
+  /** How a closed story ended; undefined while it is open. */
+  result?: StoryResult;
+  /** Put away: left out of lists unless asked for. */
+  archived: boolean;
   brief: string;
   created: string;
   updated: string;
 }
+
+export const STORY_RESULTS = ["done", "failed", "abandoned"] as const;
+export type StoryResult = (typeof STORY_RESULTS)[number];
 
 export interface StoryNote {
   ts: string;
@@ -149,11 +156,14 @@ export interface Store {
   readonly where: string;
   openStory(story: { id: string; player: string; title: string; brief: string }, now: string): Promise<Story>;
   getStory(id: string): Promise<Story | undefined>;
-  listStories(filter: { player?: string; status?: "open" | "closed" }): Promise<Array<Story & { notes: number; lastNote?: string }>>;
+  /** Archived stories are left out, unless `archived` is "with" (them too) or "only". */
+  listStories(filter: { player?: string; status?: "open" | "closed"; archived?: "with" | "only" }): Promise<Array<Story & { notes: number; lastNote?: string }>>;
   setBrief(id: string, brief: string, now: string): Promise<void>;
   addNote(id: string, kind: string, text: string, now: string): Promise<void>;
   notes(id: string, last: number): Promise<StoryNote[]>;
-  closeStory(id: string, now: string): Promise<void>;
+  closeStory(id: string, now: string, result?: StoryResult): Promise<void>;
+  /** Put a closed story away, or bring it back. */
+  archiveStory(id: string, archived: boolean, now: string): Promise<void>;
   countOpen(player: string): Promise<number>;
   recordCall(call: ToolCall): Promise<void>;
   /** Newest first. */
@@ -280,6 +290,11 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
       `create index content_history_content on content_history (content, n)`,
     ],
   },
+  {
+    id: 5,
+    sqlite: [`alter table story add column result text`, `alter table story add column archived integer not null default 0`],
+    postgres: [`alter table story add column result text`, `alter table story add column archived integer not null default 0`],
+  },
 ];
 
 async function migrate(db: Db, dialect: "sqlite" | "postgres"): Promise<void> {
@@ -294,6 +309,14 @@ async function migrate(db: Db, dialect: "sqlite" | "postgres"): Promise<void> {
 
 /** The newest migration: the schema version a running server reports. */
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.id ?? 0;
+
+const STORY_COLUMNS = "s.id, s.player, s.title, s.status, s.result, s.archived, s.brief, s.created, s.updated";
+type StoryRow = Omit<Story, "result" | "archived"> & { result: string | null; archived: number | string };
+
+function toStory(r: StoryRow): Story {
+  const { result, archived, ...rest } = r;
+  return { ...rest, ...((STORY_RESULTS as readonly string[]).includes(result ?? "") ? { result: result as StoryResult } : {}), archived: Number(archived) === 1 };
+}
 
 function sqliteDb(file?: string): Db {
   const mod = process.getBuiltinModule?.("node:sqlite") as typeof import("node:sqlite") | undefined;
@@ -357,11 +380,12 @@ function build(db: Db, kind: string, where: string): Store {
 
     async openStory(s, now) {
       await db.run("insert into story (id, player, title, status, brief, created, updated) values (?, ?, ?, 'open', ?, ?, ?)", [s.id, s.player, s.title, s.brief, now, now]);
-      return (await db.all<Story>("select * from story where id = ?", [s.id]))[0] as Story;
+      return (await this.getStory(s.id)) as Story;
     },
 
     async getStory(id) {
-      return (await db.all<Story>("select * from story where id = ?", [id]))[0];
+      const row = (await db.all<StoryRow>(`select ${STORY_COLUMNS} from story s where s.id = ?`, [id]))[0];
+      return row ? toStory(row) : undefined;
     },
 
     async listStories(filter) {
@@ -375,15 +399,16 @@ function build(db: Db, kind: string, where: string): Store {
         where.push("s.status = ?");
         args.push(filter.status);
       }
-      const rows = await db.all<Story & { notes: number | string; lastnote?: string | null; lastNote?: string | null }>(
-        "select s.id, s.player, s.title, s.status, s.brief, s.created, s.updated, " +
+      if (filter.archived !== "with") where.push(filter.archived === "only" ? "s.archived = 1" : "s.archived = 0");
+      const rows = await db.all<StoryRow & { notes: number | string; lastnote?: string | null; lastNote?: string | null }>(
+        `select ${STORY_COLUMNS}, ` +
           "(select count(*) from story_note n where n.story = s.id) as notes, " +
           "(select max(ts) from story_note n where n.story = s.id) as lastnote from story s" +
           (where.length ? ` where ${where.join(" and ")}` : "") +
           " order by s.updated desc limit 50",
         args,
       );
-      return rows.map(({ lastnote, lastNote, notes, ...s }) => ({ ...s, notes: Number(notes), lastNote: lastnote ?? lastNote ?? undefined }));
+      return rows.map(({ lastnote, lastNote, notes, ...s }) => ({ ...toStory(s), notes: Number(notes), lastNote: lastnote ?? lastNote ?? undefined }));
     },
 
     async setBrief(id, brief, now) {
@@ -400,8 +425,12 @@ function build(db: Db, kind: string, where: string): Store {
       return rows.reverse();
     },
 
-    async closeStory(id, now) {
-      await db.run("update story set status = 'closed', updated = ? where id = ?", [now, id]);
+    async closeStory(id, now, result = "done") {
+      await db.run("update story set status = 'closed', result = ?, updated = ? where id = ?", [result, now, id]);
+    },
+
+    async archiveStory(id, archived, now) {
+      await db.run("update story set archived = ?, updated = ? where id = ?", [archived ? 1 : 0, now, id]);
     },
 
     async countOpen(player) {
@@ -589,7 +618,7 @@ function build(db: Db, kind: string, where: string): Store {
     },
 
     async exportAll() {
-      const stories = await db.all<Story>("select id, player, title, status, brief, created, updated from story order by created");
+      const stories = (await db.all<StoryRow>(`select ${STORY_COLUMNS} from story s order by s.created`)).map(toStory);
       const notes = await db.all<StoryNote & { story: string }>("select story, ts, kind, text from story_note order by n");
       const rows = await db.all<{ ts: string; role: string; client: string; tool: string; args: string; result: string; is_error: number; ms: number; story: string | null; player: string | null }>(
         "select ts, role, client, tool, args, result, is_error, ms, story, player from tool_call order by n",
@@ -606,7 +635,7 @@ function build(db: Db, kind: string, where: string): Store {
           done.skipped++;
           continue;
         }
-        await db.run("insert into story (id, player, title, status, brief, created, updated) values (?, ?, ?, ?, ?, ?, ?)", [s.id, s.player, s.title, s.status, s.brief, s.created, s.updated]);
+        await db.run("insert into story (id, player, title, status, result, archived, brief, created, updated) values (?, ?, ?, ?, ?, ?, ?, ?, ?)", [s.id, s.player, s.title, s.status, s.result ?? null, s.archived ? 1 : 0, s.brief, s.created, s.updated]);
         fresh.add(s.id);
         done.stories++;
       }

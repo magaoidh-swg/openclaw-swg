@@ -2,7 +2,8 @@
 // same store the tools write.
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
-import { serveHttp, type McpOptions } from "../core/mcp.ts";
+import { runTool, serveHttp, type McpOptions } from "../core/mcp.ts";
+import { ERROR_PREFIX, textResult } from "../core/tool.ts";
 import { openStore, type Store } from "../core/store.ts";
 import { createWeb } from "./api.ts";
 
@@ -121,6 +122,85 @@ describe("web application", () => {
 
   it("refuses a short password", () => {
     expect(() => createWeb({ password: "short", store: async () => openStore({}), info: async () => ({}) })).toThrow(/at least 12/);
+  });
+});
+
+describe("the operator's actions", () => {
+  const calls: Array<{ tool: string; role: string; client: string; isError: boolean }> = [];
+  const view: McpOptions = {
+    name: "test",
+    version: "0.0.0",
+    instructions: "",
+    tools: [
+      { name: "echo", description: "Says it back.", parameters: { type: "object", properties: { text: { type: "string" } } }, execute: (_id, p) => textResult(p.text === "no" ? `${ERROR_PREFIX}refused` : `you said ${String(p.text)}`) },
+      { name: "danger", description: "Stops the game.", parameters: { type: "object", properties: {} }, execute: () => textResult("stopped") },
+    ],
+    onCall: (c) => calls.push({ tool: c.tool, role: c.role, client: c.client, isError: c.isError }),
+  };
+
+  async function startWith(actions: boolean) {
+    calls.length = 0;
+    const store = await openStore({});
+    const web = createWeb({
+      store: async () => store,
+      info: async () => ({}),
+      tools: () => view.tools.map((t) => ({ name: t.name, description: t.description, parameters: t.parameters, roles: t.name === "echo" ? ["stage"] : [], blocked: t.name === "danger" ? "it stops the game" : undefined })),
+      runTool: actions ? (name, args, signal) => runTool(view, name, args, { id: "web-1", client: "web", role: "operator", signal }) : undefined,
+      changes: () => [
+        { t: "2026-12-16T12:00:00.000Z", id: "a1", tool: "scene", player: "kira", detail: "scene gate: 2 x thug", ok: true, undoable: true, objects: ["501", "502"] },
+        { t: "2026-12-16T12:01:00.000Z", id: "a2", tool: "narrate", player: "kira", detail: "message to kira", ok: true, undoable: false },
+        { t: "2026-12-16T12:02:00.000Z", id: "a3", tool: "undo", player: "kira", detail: "destroy 501,502", ok: true, undoable: false, undoes: "a1" },
+      ],
+    });
+    const http = await serveHttp(OPTIONS, { port: 0, host: "127.0.0.1", token: TOKEN, web });
+    closers.push(() => new Promise((r) => http.close(r)));
+    closers.push(() => store.close());
+    const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+    const run = (name: string, args: unknown) => fetch(`${base}/api/tools/${name}`, { method: "POST", body: JSON.stringify({ args }) });
+    return { base, run };
+  }
+
+  it("lists the tools with their roles, and says which the operator cannot run", async () => {
+    const { base } = await startWith(true);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const listed: any = await (await fetch(`${base}/api/tools`)).json();
+    expect(listed.actions).toBe(true);
+    expect(listed.tools).toMatchObject([{ name: "echo", roles: ["stage"] }, { name: "danger", blocked: "it stops the game" }]);
+  });
+
+  it("runs a tool through the same path as an agent's call, recorded as the operator's", async () => {
+    const { run } = await startWith(true);
+    expect(await (await run("echo", { text: "hello" })).json()).toEqual({ text: "you said hello", isError: false });
+    expect(await (await run("echo", { text: "no" })).json()).toEqual({ text: "error: refused", isError: true });
+    expect(calls).toEqual([
+      { tool: "echo", role: "operator", client: "web", isError: false },
+      { tool: "echo", role: "operator", client: "web", isError: true },
+    ]);
+  });
+
+  it("refuses a blocked tool, an unknown one, and every tool when actions are off", async () => {
+    const on = await startWith(true);
+    expect((await on.run("danger", {})).status).toBe(403);
+    expect((await on.run("missing", {})).status).toBe(404);
+    expect(calls).toEqual([]);
+    const off = await startWith(false);
+    const refused = await off.run("echo", { text: "hello" });
+    expect(refused.status).toBe(403);
+    expect(((await refused.json()) as { error: string }).error).toContain("SWG_MCP_WEB_ACTIONS");
+    expect(calls).toEqual([]);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect(((await (await fetch(`${off.base}/api/tools`)).json()) as any).actions).toBe(false);
+  });
+
+  it("shows the change journal newest first, with what has been undone", async () => {
+    const { base } = await startWith(true);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const changes = (await (await fetch(`${base}/api/changes`)).json()) as any[];
+    expect(changes.map((c) => [c.id, c.undoable, c.undone])).toEqual([
+      ["a3", false, false],
+      ["a2", false, false],
+      ["a1", true, true],
+    ]);
   });
 });
 

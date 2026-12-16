@@ -61,6 +61,9 @@ export function Expand({ summary, children }: { summary: ReactNode; children: Re
   );
 }
 
+/** open, or how a closed story ended. */
+export const storyState = (s: Story) => (s.status === "open" ? "open" : (s.result ?? "closed"));
+
 export function StoriesTable({ stories, empty = "No stories." }: { stories: Story[]; empty?: string }) {
   if (!stories.length) return <Empty>{empty}</Empty>;
   return (
@@ -85,7 +88,10 @@ export function StoriesTable({ stories, empty = "No stories." }: { stories: Stor
                 </Link>
               </TableCell>
               <TableCell>
-                <StateBadge state={s.status} />
+                <span className="inline-flex gap-1">
+                  <StateBadge state={storyState(s)} />
+                  {s.archived ? <Badge variant="outline">archived</Badge> : null}
+                </span>
               </TableCell>
               <TableCell>
                 <PlayerLink player={s.player} />

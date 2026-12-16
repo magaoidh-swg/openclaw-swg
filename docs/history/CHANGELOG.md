@@ -3,6 +3,23 @@
 Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions are tags
 `<plugin id>-v<version>`.
 
+## Server 0.16.0
+
+People can act from the web application, through the same tools as the agents.
+
+- **The operator's actions.** `POST /api/tools/<name>` runs a tool for a person: the tool's own
+  guards apply and the activity log records the call under the role `operator`.
+  `SWG_MCP_WEB_ACTIONS` switches it (default: on behind a password, off when the data API is
+  open). Code in the game, QA commands, console commands and restarts are never run from the web.
+- **Pages.** A story: add a note, rewrite the brief, close, archive. A character: ask the game for
+  the situation, the sheet and the journal quests; abandon a quest. Changes: the change journal,
+  with End scene and Undo. Tools: every tool with its roles and a form to run it.
+- **Stories end three ways.** `nge_story action=close` takes `result`: done, failed or
+  abandoned. `action=archive` puts a closed story out of the lists; `status=archived` lists
+  them. Store schema 5.
+- The web application follows the system's light or dark setting.
+- The studio's authoring agent is told never to make up coordinates, templates or ids.
+
 ## Server 0.15.0
 
 The studio: people and an authoring AI write the world, and in-game agents use it.
