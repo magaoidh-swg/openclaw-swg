@@ -110,6 +110,28 @@ export function checkPhases(data: unknown): ArcPhase[] {
   });
 }
 
+/** Longest "who it is for" of an arc. */
+export const ARC_AUDIENCE_MAX = 200;
+
+/** Who an arc is for, when it is not for everyone: one line a game master can judge a character against. Throws when it is not one line of text. */
+export function checkAudience(data: unknown): string | undefined {
+  const audience = typeof data === "object" && data !== null && !Array.isArray(data) ? (data as { audience?: unknown }).audience : undefined;
+  if (audience === undefined || audience === null || audience === "") return undefined;
+  if (typeof audience !== "string" || audience.trim().length > ARC_AUDIENCE_MAX || /[\r\n]/.test(audience)) {
+    throw new ArcProblem(`data.audience: who the arc is for, in one line of up to ${ARC_AUDIENCE_MAX} characters (such as "Rebel characters on Tatooine"); leave it out for everyone`);
+  }
+  return audience.trim() || undefined;
+}
+
+/** Who a stored arc is for; undefined for everyone. */
+export function audienceOf(arc: Content): string | undefined {
+  try {
+    return checkAudience(JSON.parse(arc.data));
+  } catch {
+    return undefined;
+  }
+}
+
 /** The phases of a stored arc; an empty list when its fields are not an arc's. */
 export function phasesOf(arc: Content): ArcPhase[] {
   try {

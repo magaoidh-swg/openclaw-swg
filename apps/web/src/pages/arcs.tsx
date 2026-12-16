@@ -23,7 +23,7 @@ export function ArcsPage() {
   return (
     <Page
       title="Arcs"
-      hint="A story for the whole server, in phases, over days or weeks. While an arc runs, every in-game agent is told what its current phase says."
+      hint="A story for many players at once, in phases, over days or weeks: for everyone on the server, or for those it names (a faction, a planet, a guild). While an arc runs, every in-game agent is told what its current phase says and who it is for. A story for one character is a playable story, in the canon."
       actions={
         <Button asChild>
           <Link to="/canon/new?kind=arc">Write an arc</Link>
@@ -137,6 +137,7 @@ export function ArcPage() {
             }
           >
             <p className="text-sm">{a.arc.summary}</p>
+            <p className="text-sm text-muted-foreground">For: {a.audience ?? "everyone on the server"}</p>
             {a.run ? <p className="text-sm font-medium">{a.standing}</p> : null}
 
             <Section title="Phases">

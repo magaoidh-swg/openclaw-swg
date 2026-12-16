@@ -237,6 +237,8 @@ export interface ArcRun {
 
 /** An arc of the canon with its run, when it has been started. */
 export interface ArcView {
+  /** Who the arc is for, when it is not for everyone. */
+  audience?: string;
   arc: Content;
   run?: ArcRun;
   phases: ArcPhase[];

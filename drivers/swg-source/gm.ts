@@ -102,7 +102,7 @@ import { Refusal } from "./parse.js";
 import { createStoryRunner } from "./storyrun.js";
 import { createVoice, type AskVoice } from "./voice.js";
 import { planRefs, type Plan } from "../../packages/core/plan.js";
-import { advanceArc, phasesOf, standing, tickArcs } from "../../packages/core/arc.js";
+import { advanceArc, audienceOf, phasesOf, standing, tickArcs } from "../../packages/core/arc.js";
 import { checkWorldSpec, WorldProblem, worldId, worldText, type WorldSpec } from "../../packages/core/world.js";
 import type { WorldChange } from "../../packages/core/store.js";
 import { appliesNow, checkContent, CONTENT_KIND_HELP, ContentProblem, formatContentFull, formatContentLine } from "../../packages/core/content.js";
@@ -478,7 +478,8 @@ export function createGm(d: GmDeps) {
       if (!arc) continue;
       const phases = phasesOf(arc);
       const text = phases[run.phase]?.text ?? "";
-      out.push(`${arc.title}, ${standing(run, phases, now)}. ${text.length > textMax ? `${text.slice(0, textMax)}…` : text}  (${arc.id})`);
+      const audience = audienceOf(arc);
+      out.push(`${arc.title}${audience ? ` [only for: ${audience}]` : ""}, ${standing(run, phases, now)}. ${text.length > textMax ? `${text.slice(0, textMax)}…` : text}  (${arc.id})`);
     }
     return out;
   }
@@ -1292,6 +1293,7 @@ export function createGm(d: GmDeps) {
         return [
           `arc ${arc.id}: "${arc.title}" (${arc.state}); ${run ? standing(run, phases, now) : "not started"}`,
           arc.summary,
+          `FOR: ${audienceOf(arc) ?? "everyone on the server"}`,
           "PREMISE",
           arc.text,
           "PHASES",

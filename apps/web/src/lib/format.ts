@@ -1,3 +1,5 @@
+import type { ContentKind } from "@/lib/api";
+import { KINDS } from "@/lib/words";
 export function when(ts: string | undefined): string {
   if (!ts) return "";
   const d = new Date(ts);
@@ -38,4 +40,5 @@ export function eventText(raw: string, hasScene: boolean): string {
   }
 }
 
-export const kindLabel = (kind: string) => kind.replace(/_/g, " ");
+/** What a kind of canon entry is called on a page: "cast" is a character, "event" a server event. */
+export const kindLabel = (kind: string) => (kind in KINDS ? KINDS[kind as ContentKind].label : kind.replace(/_/g, " "));

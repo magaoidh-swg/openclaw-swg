@@ -1,0 +1,153 @@
+// What the words in this application mean, in one place: the navigation, the kinds of canon entry, and the
+// page that explains them all use it.
+import type { ContentKind } from "@/lib/api";
+
+/** The pages, grouped by what they are for. */
+export const NAV: Array<{ group: string; about: string; items: Array<{ to: string; label: string; about: string }> }> = [
+  {
+    group: "Write",
+    about: "What is written for this server's world, by you and by the authoring AI.",
+    items: [
+      { to: "/author", label: "Studio", about: "Tell the authoring AI what you want written. It saves drafts for you to approve." },
+      { to: "/canon", label: "Canon", about: "Everything written about this server's world: its setting, characters, places, stories and arcs. Not a record of what happened." },
+      { to: "/arcs", label: "Arcs", about: "Stories for many players at once, in phases. Start one, watch it, steer it." },
+    ],
+  },
+  {
+    group: "In the game",
+    about: "What is in the game now, and who is playing what.",
+    items: [
+      { to: "/", label: "Now", about: "Who is online, which stories are open, what just happened." },
+      { to: "/world", label: "World", about: "What the game master has put into the world for everyone: characters, objects, pushes on the war." },
+      { to: "/stories", label: "Stories in play", about: "One character's story as it is being played: the plan for them and what has happened so far." },
+      { to: "/characters", label: "Characters", about: "The players' characters the game master has dealt with." },
+    ],
+  },
+  {
+    group: "Records",
+    about: "Who did what, for looking back. Nothing here is written by a person.",
+    items: [
+      { to: "/activity", label: "Agent activity", about: "Every tool call an AI agent or an operator made, with what was asked and what came back." },
+      { to: "/events", label: "Game log", about: "What the game server reported: logins, finished quests, what a scene's characters heard." },
+      { to: "/changes", label: "Changes", about: "What the game master changed in the game, with undo where there is one." },
+    ],
+  },
+  {
+    group: "Setup",
+    about: "How this application is set up.",
+    items: [
+      { to: "/tools", label: "Tools", about: "Everything an agent can do on this server. Any of it can be run from here." },
+      { to: "/settings", label: "Settings", about: "Which AI model does which job, and the keys for them." },
+      { to: "/words", label: "What the words mean", about: "This application's words, each explained with an example." },
+    ],
+  },
+];
+
+/** Each kind of canon entry: what to call it, what it is, an example, and what is done with it. */
+export const KINDS: Record<ContentKind, { label: string; what: string; example: string; use: string }> = {
+  setting: {
+    label: "setting",
+    what: "What is always true of this server's world.",
+    example: "The Empire holds Naboo. Credits are scarce in the Outer Rim. Jedi are a rumour.",
+    use: "Every agent reads it before it writes or stages anything.",
+  },
+  theme: {
+    label: "theme",
+    what: "A mood or a subject that colours every story for a while.",
+    example: "The Spice Shortage: prices climb, and smugglers grow bold.",
+    use: "While it is switched on, agents work it into what they stage.",
+  },
+  event: {
+    label: "server event",
+    what: "Something that happens to the whole server on set dates.",
+    example: "The Boonta Eve races, from the 12th to the 14th.",
+    use: "Agents are told about it from two weeks before it starts until it ends.",
+  },
+  cast: {
+    label: "character",
+    what: "A recurring character of yours, played by the game master: who they are, how they talk, what they want and know.",
+    example: "Vess Tarkin, a nervous moisture farmer who owes a smuggler money.",
+    use: "Agents play them in scenes. One can be put into a town, where it can answer players by itself (World).",
+  },
+  place: {
+    label: "place",
+    what: "A named spot, with its planet and coordinates.",
+    example: "The old well outside Anchorhead, on Tatooine.",
+    use: "Stories, scenes and quests are set there by name.",
+  },
+  story: {
+    label: "playable story",
+    what: "A complete story for one character: quests made of steps (a message, a journey, a hunt, a thing to find, a scene with every line).",
+    example: "What Pell Owes: a farmer's call, an ambush at the well, a strongbox, a debt paid.",
+    use: "Once approved, you start it for a character and the server runs it. It then shows under Stories in play.",
+  },
+  story_template: {
+    label: "story template",
+    what: "The shape of a story with the names left open: the hook, the journey, the turn, the endings.",
+    example: "A debt comes due: someone owes, someone collects, and the player chooses a side.",
+    use: "An agent fills it in for the character in front of it.",
+  },
+  scene_template: {
+    label: "scene template",
+    what: "A cast, their lines and reactions and a kind of place, ready to be staged anywhere.",
+    example: "A cantina shakedown: two thugs, a frightened barkeep.",
+    use: "An agent stages it where the player is.",
+  },
+  chronicle_template: {
+    label: "quest template",
+    what: "A quest's tasks with the places and targets left open.",
+    example: "Scout, strike, report: go to a camp, defeat its guards, call it in.",
+    use: "An agent writes a quest from it into a character's journal.",
+  },
+  arc: {
+    label: "arc",
+    what: "A story for many players at once, in phases, over days or weeks. For everyone on the server, or for those it names.",
+    example: "The Smuggler War: rumours, raids, the paymaster, the aftermath.",
+    use: "Once approved, you start it on the Arcs page. Agents stage each player's part inside the phase that is running.",
+  },
+};
+
+/** The other words, grouped. */
+export const WORDS: Array<{ group: string; words: Array<{ word: string; means: string }> }> = [
+  {
+    group: "Who does what",
+    words: [
+      { word: "Game master", means: "The AI that runs things in the game for players: it answers their messages, stages scenes and writes quests. It works through this application's tools." },
+      { word: "Agent", means: "One AI with a job and a set of tools. The in-game game master is an agent. So is the authoring AI in the Studio." },
+      { word: "Operator", means: "You: a person using this web application. What you do here goes through the same tools as an agent's work, and is recorded the same way." },
+      { word: "Owner", means: "The person who runs the server. Some actions ask for the owner's yes: starting an arc, changing the world, anything large." },
+      { word: "Role", means: "What an agent is allowed: an author can read the game and save drafts, a storyteller can stage scenes but not grant credits." },
+    ],
+  },
+  {
+    group: "What is written",
+    words: [
+      { word: "Canon", means: "Everything written about this server's world and approved by a person: what is true, who lives there, and the stories and arcs to play. It is the script, not the record of what happened: that is under Records." },
+      { word: "Kind", means: "What sort of thing a canon entry is. There are ten, listed below." },
+      { word: "Draft, approved, active, ended, archived", means: "The state of a canon entry. A draft is seen by nobody but you. Agents see what is approved. Active means switched on now (a theme, a running arc). Ended and archived are kept and no longer used." },
+      { word: "Phase", means: "One part of an arc. One phase runs at a time. It says what is true while it runs, and ends after its days, at its count, or when someone advances it." },
+      { word: "Count", means: "What a phase counts toward its end, such as raiders defeated by anyone." },
+      { word: "Step", means: "One objective of a playable story's quest: a message, a journey, a hunt, a thing to find, or a scene." },
+    ],
+  },
+  {
+    group: "What is played",
+    words: [
+      { word: "Story in play", means: "One character's story as it happens: the game master's plan for them (the brief) and a timeline of notes, tool calls and what the game reported. One begins when you start a playable story for a character, or when an agent begins one for a player." },
+      { word: "Scene", means: "A handful of characters the game master puts in front of a player and speaks through, live. It is gone when it is over." },
+      { word: "Quest", means: "A quest in the player's journal, written by the game master with the game's own Chronicles system. The game runs it and counts its tasks." },
+      { word: "World change", means: "Something put into the world for everyone, not for one player: a character in a town, a camp, a tent, a push on the war. It is put back after a restart, and taken out when its phase ends." },
+      { word: "A character that listens, or answers", means: "A character put into the world can be voiced. One that listens wakes the game master, who answers through it. One that answers speaks for itself: a fast model says one line back." },
+      { word: "Ledger", means: "Who took part in each phase of an arc. Everyone in it is paid the phase's rewards when the phase ends." },
+      { word: "Payout", means: "A phase's rewards for one character. A character who is offline is paid at their next login." },
+    ],
+  },
+  {
+    group: "Records",
+    words: [
+      { word: "Agent activity", means: "Every tool call, with who made it, what was asked and what came back. Written by this application, never by a person." },
+      { word: "Game log", means: "What the game server reported: a login, a finished quest, what a scene's character heard. Not the same as a server event, which is something you plan and write in the canon." },
+      { word: "Changes", means: "The things the game master changed in the game: scenes cast, quests written, items granted. Many can be undone." },
+    ],
+  },
+];

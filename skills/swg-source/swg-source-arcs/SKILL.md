@@ -13,6 +13,14 @@ phase runs, its text is what is true of the world, and every agent reads it in `
 The arc changes nothing in the game by itself. It is the frame; the scenes, quests and narration
 you stage inside it are what players meet.
 
+## Who an arc is for
+
+An arc is for everyone on the server unless it says otherwise. `nge_arc action=read` has a line
+`FOR:`, and the arc's line in `nge_situation` carries `[only for: …]` when it names someone: a
+faction, a planet or several, a guild, a few characters. Stage such an arc only for a character it
+fits, and say nothing of it to the others. A story for one character alone is not an arc: it is a
+playable story (`nge_story action=start`) or a story you open for them.
+
 ## When an arc is running
 
 1. `nge_arc action=list` at the start of a session, with `nge_story action=list`.
@@ -103,6 +111,7 @@ when the phase ends. You do not place them yourself and you do not spawn their l
 ## Drafting an arc
 
 `nge_draft kind=arc` with `title`, `summary`, `text` (the premise: who wants what, and why now) and
+`data.audience` (one line saying who it is for, when it is not for everyone) and
 `data.phases`: a list of `{title, text, days?, count?, counts?, rewards?, world?}` in order. `rewards` is
 what everyone who took part in the phase is paid when it ends: up to five of
 `{kind: static_item|credits|xp|buff, name, count}`, with names from `nge_catalog`. Keep them

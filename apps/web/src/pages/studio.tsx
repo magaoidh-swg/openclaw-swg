@@ -201,7 +201,7 @@ export function StudioPage() {
           .
         </p>
       </aside>
-      <section className="flex min-h-[70svh] min-w-0 flex-col md:h-[calc(100svh-3.25rem)]">
+      <section className="flex min-h-[70svh] min-w-0 flex-col md:h-svh">
         {conversation ? (
           ready ? (
             <Chat key={initial.id} conversation={initial.id} initial={initial.messages} onTurn={() => void refresh()} jobs={jobs} />

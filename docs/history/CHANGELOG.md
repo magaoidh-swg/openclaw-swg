@@ -3,6 +3,27 @@
 Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions are tags
 `<plugin id>-v<version>`.
 
+## Server 0.28.0
+
+The web application's pages in groups, with names that say what they hold. No tool changed.
+
+- **Navigation in four groups**: Write (Studio, Canon, Arcs), In the game (Now, World, Stories in
+  play, Characters), Records (Agent activity, Game log, Changes), Setup (Tools, Settings, What the
+  words mean).
+- **Renamed**: Stories is "Stories in play", Activity is "Agent activity", Events is "Game log".
+  The addresses of the pages are the same.
+- **What the words mean**: a page that explains every term with an example, and the ten kinds of
+  canon entry: what each is, an example, and what is done with it. The same table opens on the
+  Canon page, and the kind picker shows the example.
+- A kind is shown by a plain name: `cast` is a character, `event` a server event, `story` a
+  playable story, `chronicle_template` a quest template.
+- **Who an arc is for**: an arc has an optional line, `data.audience`, naming who it concerns when
+  that is not everyone: a faction, a planet or several, a guild, a few characters. Agents are told
+  with the arc (`FOR:` in `nge_arc action=read`, `[only for: …]` in the situation report) and
+  stage it only for characters it fits.
+- A character that answers by itself is given the speaker's name as it is spelled.
+- Played since 0.27.0: a character that answers by itself was talked to in game.
+
 ## Server 0.27.0, plugin `swg-source-nge` 0.10.0
 
 A placed character that answers by itself. Needs no new bridge verb.
@@ -13,7 +34,7 @@ A placed character that answers by itself. Needs no new bridge verb.
 - **Settings**: a fourth job, "A placed character answering a player".
 - The model is given the character's entry, the arc's current phase and the last lines said. It
   has no tools. One answer at a time for a character, at most 120 an hour.
-- The World page shows the last lines said with each such character. The Events page shows
+- The World page shows the last lines said with each such character. The Game log page (then called Events) shows
   `answered` and `unanswered`, with the reason.
 - `SWG_MCP_VOICE_URL` on the game master service points at the Studio service; the compose file
   sets it. Without it, `answers` is refused with the reason.
