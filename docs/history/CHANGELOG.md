@@ -6,6 +6,28 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### The agents are the product's own, one for each mode, each with a switch (issue #188)
+
+**Read this before you update a running server.** **Store migration 18**: columns `defined`,
+`off` and `off_by` on `agent`; applied at the first start. No setting changes.
+
+- The Agents page lists this server's agents, made when the service starts: Game master, Support,
+  Narrator, Studio author, QA, Developer, those whose mode the server has. Each says what it is
+  for, where it runs, and how it connects. Nothing is added there any more.
+- **A switch for every agent.** Off: every request of it is refused with `403` and a sentence,
+  whatever key it comes with, until a person switches it on.
+- **The configuration's keys are their agent's.** A call with `SWG_MCP_TOKEN` is recorded under
+  the Developer, one with `SWG_MCP_TOKEN_SUPPORT` under Support, and so on, and switching that
+  agent off refuses it. **This changes the activity log and the budgets of a running server**: what
+  such a key does is counted as its agent's day from now on, not as the mode's and the client's
+  name.
+- **Connect a program** makes a connection key for an agent that runs outside, shows it once with
+  the configuration to paste, and replaces any key it had. **Take the key away** ends it. The words
+  page says "connection key"; "token" is the same thing.
+- Agents made by hand keep working, listed after the server's own, with a switch and Withdraw.
+- Data API: `POST /api/agents` is gone; `POST /api/agents/<id>/on`, `/off`, `/connect`,
+  `/disconnect` are new.
+
 ### The Studio chat chooses its model (issue #190)
 
 **Read this before you update a running server.** **Studio migration 4**: a column `choice` on

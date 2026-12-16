@@ -14,7 +14,7 @@ export interface Has {
   tools: readonly string[];
   /** The service keeps modes (roles with their tools, limits and approval policy). */
   modes?: boolean;
-  /** The service keeps agents, each with a token of its own. */
+  /** The service keeps agents: one for each mode, each with a switch and its keys. */
   agents?: boolean;
   /** The service can read the game's maps. */
   maps?: boolean;

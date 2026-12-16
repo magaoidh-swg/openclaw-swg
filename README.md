@@ -111,17 +111,18 @@ and never to one a player's message can reach.
 
 ## Modes
 
-An agent connects with one token of its own, and the token carries its mode. A mode is a role:
+Each mode has one agent, and the key an agent connects with carries its mode. A mode is a role:
 its tools, its limits, what of its calls waits for a person, and who it may act on. The service
 enforces all four ([docs/mcp-server.md](docs/mcp-server.md#modes)), and the Modes page of the web
 application shows them and lets a person choose each mode's approval policy and the test
 characters.
 
-A token is made on the Agents page: a person names the agent, chooses its mode, and reads the
-token once. The service keeps only a hash of it. The activity log, the approvals and the budgets
-then name that agent, and its token can be withdrawn without touching any other
-([how](docs/stack.md#give-an-agent-its-token)). Tokens set as environment variables still work;
-they name a mode and no agent.
+The agents are the product's own, one for each mode, listed on the Agents page: the Game master,
+Support, the Narrator, the Studio author, QA and the Developer. Each can be switched off, and is
+then refused whatever key it comes with. A program outside the application (an agent host, a
+coding tool) connects as one with a key made there, shown once; the service keeps only a hash of
+it ([how](docs/stack.md#connect-a-program-as-an-agent)). A key set as an environment variable is its
+mode's agent's. The activity log, the approvals and the budgets name the agent.
 
 | Mode | For | Holds | Waits for a person | Acts on |
 |---|---|---|---|---|
@@ -190,6 +191,7 @@ is, and the detail of how far it was tried:
 | Support tickets: verify by reading, a plan of exact calls, one approval, the player's answer; the Tickets pages | Built as a first version; tested against the made-up game, and the pages driven in a browser against the service with no game. Not yet used in game with an agent and a player. The player answers by tell: a window with buttons (issue #151) and the game's own `/report` are not built |
 | Budgets: every gift recorded and counted against a reward table by level and budgets for a character's day, an agent's day and an arc; the Given page | Built as a first version; tested, and the pages looked at in a browser with made-up records; not yet used in game |
 | A token for each agent: shown once, kept as a hash, named in every record, withdrawn alone | Built; tested over HTTP, and driven in a browser with no game. Not yet used by an agent on a live server |
+| The agents defined by the product, one for each mode, each with a switch; the configuration's keys named by their agent | Built; tested over HTTP on SQLite and PostgreSQL, and driven in a browser against a stack with no game: a program connected as Support, switched off (its key and `SWG_MCP_TOKEN_SUPPORT` refused with 403), on again. Not yet tried on a live server |
 | What the models cost: the Model use page, and warnings on the Now page | Built as a first version; tested with a scripted model. Prices are listed for Anthropic's models only; no real provider's usage has been recorded yet |
 | Settings: API keys for Anthropic, OpenAI, xAI, a compatible server or a local Ollama, and a model with an effort for each job | Built as a first version; tried in a browser against a local model |
 | The Studio chat chooses its own provider, model, effort and thinking, kept with each conversation | Built; tried in a browser against a stack with no game, with a made-up key (the provider was called with the chosen model and refused the key). No real model turn yet |

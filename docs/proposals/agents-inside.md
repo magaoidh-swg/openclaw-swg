@@ -171,7 +171,7 @@ flowchart TB
 | Chat server | The game (C++) | Writes a tell to an agent name into the inbox file | There, for one name. Several names is a change (section 6.2) |
 | Intake | Game master service | Follows the inbox file as it follows the event file: by place, with the place saved in the store, so a restart loses nothing | New, beside the event intake that is there |
 | Routing | Game master service | For each tell: which name, is that name switched on, may this sender use it (asked of the game), which lane. Writes a turn or a refusal | New. The access rules are the plugin's (`access.ts`), moved into the service |
-| Turn's token | Game master service, `/mcp` | Makes a token when a turn is claimed: the mode, the asker, the turn, an expiry. Checks it like an agent's token, and carries the asker beside every call | New, beside agents' tokens ([how a token is checked](../design/game-master.md#who-an-agent-is-a-token-for-each-agent)) |
+| Turn's token | Game master service, `/mcp` | Makes a token when a turn is claimed: the mode, the asker, the turn, an expiry. Checks it like an agent's token, and carries the asker beside every call | New, beside agents' tokens ([how a token is checked](../design/game-master.md#who-an-agent-is-one-for-each-mode-with-a-switch)) |
 | Runner | Studio service | Claims a turn, builds a plain Strands `Agent` with the session, the name's prompt and the MCP tools the token opens, runs it inside its limits, records what it used | New. The model choice, the keys, the usage records and the MCP client are the Studio's |
 | Replies | Game master service | Sends the turn's answer as tells from the name that was told, split at 512 characters; sends the working notices | New in the service. The notices' code is shared with the plugin already (`drivers/swg-source/activity.ts`) |
 | Pages | Web application | Names (Setup): a name, its mode, who may use it, its prompt, its model, on or off. Turns (Records): every turn with who asked, how long, what it used, how it ended, and Stop | New |
@@ -329,7 +329,7 @@ service refuses its next call at once.
 | Stop one turn | The Turns page, and the Now page while a turn runs | The turn's token is dead at once; the runner cancels the loop; the player is told a person stopped it |
 | Switch a name off | The Names page | Nothing new is queued for it; the sender is told it is not available. Running turns finish |
 | The stop switch (`stop`, "Stop everything") | As now | Also ends every running turn and holds the queue until a person resumes |
-| Withdraw | The Agents page | A name that runs inside is listed there as an agent that "runs here"; withdrawing it is switching it off and ending its turns |
+| Switch an agent off | The Agents page | Every mode has one agent there (`DEFINED_AGENTS`), with a switch the service already holds for its keys. The runner runs a mode's turn as that mode's agent, records it under it, and only while it is on; switching it off also ends its running turns. When Support runs inside, its definition says it runs here |
 
 ### 5.6 Prompts on a page, and feedback
 

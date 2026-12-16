@@ -1,19 +1,21 @@
 /**
- * Agents: each one a name, a role, and a token of its own.
+ * Agents: each one a name, a mode, a switch, and at most one connection key of its own.
  *
- * A token used to name a role, set in the server's environment: two agents with one role were one
- * line in the log, and one could not be stopped without the other. Now a person makes an agent in
- * the web application. The service shows its token once and keeps only the SHA-256 of it (the
- * store's `agent` table), so nothing that can be read back, from the store or from the data API,
- * opens the server. Withdrawing an agent's token refuses its next request.
+ * The product defines its agents: one for each mode the server has (`DEFINED_AGENTS`), made in
+ * the store at the first start, so that nobody has to add one. An agent runs in this application
+ * (the Studio's authoring agent) or outside, as a program that connects to the MCP endpoint with a
+ * key. A key made on the Agents page is shown once; the service keeps only its SHA-256 (the
+ * store's `agent` table), so nothing that can be read back opens the server. The keys set in the
+ * server's configuration (SWG_MCP_TOKEN, SWG_MCP_TOKEN_<MODE>) belong to the defined agent of their
+ * mode: its calls are recorded under it (mcp.ts, `roleAgent`).
  *
- * The tokens set in the environment (SWG_MCP_TOKEN, SWG_MCP_TOKEN_<ROLE>) still work, and are
- * checked first (mcp.ts). They belong to no agent in this table.
+ * An agent that is switched off is refused, whatever key it comes with. Agents made by hand keep
+ * their key and can be withdrawn.
  *
  * No I/O here but the store.
  */
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import type { Agent, Store } from "./store.js";
+import { NO_KEY, type Agent, type Store } from "./store.js";
 
 /** What every token made here begins with, so one found in a file or a log can be recognised. */
 export const AGENT_TOKEN_PREFIX = "swgm_";
@@ -43,12 +45,48 @@ export function tokenHash(token: string): string {
   return createHash("sha256").update(token).digest("hex");
 }
 
-/** Who a token belongs to. */
+/** Who a token belongs to. `off`: it is switched off, and is refused. */
 export interface AgentIdentity {
   id: string;
   name: string;
   role: string;
+  off?: string;
 }
+
+/** Where an agent runs: in this application, or as a program outside that connects with a key. */
+export type Runs = "here" | "outside";
+
+/** An agent the product defines: one for each mode. */
+export interface AgentDefinition {
+  mode: string;
+  name: string;
+  /** What it is for, in one or two sentences for the Agents page. */
+  about: string;
+  runs: Runs;
+}
+
+/**
+ * The agents of the product, in the order the Agents page lists them. A server gets those whose
+ * mode it has. The runner of the agents inside (docs/proposals/agents-inside.md) runs a mode's turn
+ * as that mode's agent, and only while it is on.
+ */
+export const DEFINED_AGENTS: readonly AgentDefinition[] = [
+  { mode: "gamemaster", name: "Game master", about: "The in-game game master: answers players' tells, stages scenes, writes quests and runs stories. It runs on your agent host, such as OpenClaw.", runs: "outside" },
+  { mode: "support", name: "Support", about: "Answers players' problems: looks them up, proposes a fix, and makes it once a person approves. It runs on your agent host.", runs: "outside" },
+  { mode: "narrator", name: "Narrator", about: "Words only: news, narration, a character's lines. It changes nothing in the game. It runs on your agent host.", runs: "outside" },
+  { mode: "author", name: "Studio author", about: "The authoring agent behind the Studio chat: reads the game and the canon and writes drafts. It runs in this application.", runs: "here" },
+  { mode: "qa", name: "QA", about: "Tries changes on the test characters listed on the Modes page: a test runner or a coding tool you run.", runs: "outside" },
+  { mode: "developer", name: "Developer", about: "The owner's own coding agent, such as Claude Code. It holds every tool: give its key to nothing a player's message can reach.", runs: "outside" },
+];
+
+/** The definition of an agent, when the product defines it. */
+export const definitionOf = (a: Pick<Agent, "defined">): AgentDefinition | undefined => DEFINED_AGENTS.find((d) => d.mode === a.defined);
+
+/** An agent as the Agents page shows it: the store's record and, for a defined one, what it is for and where it runs. */
+export type AgentView = Agent & { about?: string; runs?: Runs };
+
+/** What a refused request is told when its agent is switched off. */
+export const offText = (name: string) => `the agent ${name} is switched off on the Agents page of this server: a person switches it on again there`;
 
 export interface AgentsOptions {
   store: () => Promise<Store>;
@@ -58,14 +96,27 @@ export interface AgentsOptions {
 }
 
 export interface Agents {
-  /** Every agent, withdrawn ones too, newest first. Never a token or its hash. */
-  list(): Promise<Agent[]>;
-  /** Make an agent. `token` is returned here and nowhere else, ever. */
+  /** Every agent, the defined ones first in their order, then the others newest first, withdrawn ones too. Never a token or its hash. */
+  list(): Promise<AgentView[]>;
+  /** Make the defined agents this server's modes have and the store lacks. Safe to call again. */
+  define(): Promise<void>;
+  /**
+   * Make an agent by hand, with a key. `token` is returned here and nowhere else, ever. Not offered
+   * on the Agents page, where the agents are the defined ones: kept for the agents made so before.
+   */
   create(name: unknown, role: unknown): Promise<{ agent: Agent; token: string }>;
-  /** Withdraw an agent's token: its next request is refused. The agent stays, so that the log still names it. */
+  /** A new connection key for an agent that runs outside: returned here once, and any key it had stops working. */
+  connect(id: string): Promise<{ agent: AgentView; token: string }>;
+  /** Take an agent's key away: a program that connects with it is refused. The agent stays, and can be connected again. */
+  disconnect(id: string): Promise<AgentView>;
+  /** Switch an agent on or off. Off: every request of it is refused, with its key or its mode's key of the configuration. */
+  setOn(id: string, on: boolean, by: string): Promise<AgentView>;
+  /** Withdraw the token of an agent made by hand: its next request is refused. The agent stays, so that the log still names it. */
   withdraw(id: string): Promise<Agent>;
-  /** The agent this token belongs to; undefined for a token nobody holds, and for a withdrawn one. */
+  /** The agent this token belongs to; undefined for a token nobody holds, and for a withdrawn one. One that is off says so. */
   find(token: string): Promise<AgentIdentity | undefined>;
+  /** The defined agent of a mode, for the keys of the configuration; undefined when the server has none. */
+  ofMode(mode: string): Promise<AgentIdentity | undefined>;
   /** Forget what is remembered of the agents: the next `find` reads the store. */
   drop(): void;
 }
@@ -73,15 +124,39 @@ export interface Agents {
 export function createAgents(o: AgentsOptions): Agents {
   const now = o.now ?? Date.now;
   const iso = () => new Date(now()).toISOString();
-  /** The agents that are not withdrawn, with their hashes as bytes. Read once, dropped on every change made here. */
-  let known: Promise<Array<AgentIdentity & { hash: Buffer }>> | undefined;
+  /** The agents that are not withdrawn and have a key, with their hashes as bytes; and the defined agent of each mode. Read once, dropped on every change made here. */
+  let known: Promise<{ keys: Array<AgentIdentity & { hash: Buffer }>; modes: Map<string, AgentIdentity> }> | undefined;
   const touched = new Map<string, number>();
+  let defined: Promise<void> | undefined;
+  const identity = (a: Pick<Agent, "id" | "name" | "role" | "off">): AgentIdentity => ({ id: a.id, name: a.name, role: a.role, ...(a.off ? { off: a.off } : {}) });
+
+  const define = () => {
+    defined ??= (async () => {
+      const store = await o.store();
+      const have = new Set((await store.agents()).map((a) => a.defined).filter(Boolean));
+      for (const d of DEFINED_AGENTS) {
+        if (have.has(d.mode) || !o.role(d.mode)) continue;
+        const id = `a-${randomBytes(4).toString("hex")}`;
+        // Two processes may define it together: the store holds one agent for each mode, and the second insert is refused.
+        await store.addAgent({ id, name: d.name, role: d.mode, defined: d.mode, tokenHash: NO_KEY + id }, iso()).catch(() => undefined);
+      }
+      // What is remembered is not dropped: every read of it waits for this first (load).
+    })();
+    // A define that failed is tried again next time.
+    defined.catch(() => {
+      defined = undefined;
+    });
+    return defined;
+  };
 
   const load = () => {
-    const reading = o
-      .store()
-      .then((s) => s.agentTokens())
-      .then((rows) => rows.map((r) => ({ id: r.id, name: r.name, role: r.role, hash: Buffer.from(r.tokenHash, "hex") })));
+    const reading = (async () => {
+      await define().catch(() => undefined);
+      const store = await o.store();
+      const [rows, all] = await Promise.all([store.agentTokens(), store.agents()]);
+      const modes = new Map(all.filter((a) => a.defined && !a.revoked).map((a) => [a.defined as string, identity(a)]));
+      return { keys: rows.map((r) => ({ ...identity(r), hash: Buffer.from(r.tokenHash, "hex") })), modes };
+    })();
     known = reading;
     // A read that failed is not remembered: the next request asks the store again.
     reading.catch(() => {
@@ -90,9 +165,61 @@ export function createAgents(o: AgentsOptions): Agents {
     return reading;
   };
 
+  const view = (a: Agent): AgentView => {
+    const d = definitionOf(a);
+    return d ? { ...a, about: d.about, runs: d.runs } : a;
+  };
+  /** An agent that is there and not withdrawn, or the problem a person is told. */
+  const live = async (id: string) => {
+    const agent = await (await o.store()).getAgent(id);
+    if (!agent) throw new AgentProblem(`no agent ${id}`, 404);
+    if (agent.revoked) throw new AgentProblem(`${agent.name} was withdrawn: it cannot be changed`, 409);
+    return agent;
+  };
+  const changed = async (id: string) => {
+    known = undefined;
+    return view((await (await o.store()).getAgent(id)) as Agent);
+  };
+
   return {
+    define,
+
     async list() {
-      return (await o.store()).agents();
+      await define();
+      const all = await (await o.store()).agents();
+      const order = (a: Agent) => {
+        const i = DEFINED_AGENTS.findIndex((d) => d.mode === a.defined);
+        return i < 0 ? DEFINED_AGENTS.length : i;
+      };
+      // a stable sort keeps the store's newest-first among the agents made by hand
+      return [...all].sort((a, b) => order(a) - order(b)).map(view);
+    },
+
+    async connect(id) {
+      const agent = await live(id);
+      if (definitionOf(agent)?.runs === "here") throw new AgentProblem(`${agent.name} runs in this application: no program connects as it`, 409);
+      const token = newAgentToken();
+      await (await o.store()).setAgentKey(id, tokenHash(token), iso());
+      return { agent: await changed(id), token };
+    },
+
+    async disconnect(id) {
+      const agent = await live(id);
+      if (!agent.keyed) throw new AgentProblem(`${agent.name} has no connection key made here`, 409);
+      if (!agent.defined) throw new AgentProblem(`${agent.name} was made by hand: withdraw it instead`, 409);
+      await (await o.store()).setAgentKey(id, NO_KEY + id, iso());
+      return changed(id);
+    },
+
+    async setOn(id, on, by) {
+      const agent = await live(id);
+      if (on === !agent.off) return view(agent);
+      await (await o.store()).setAgentOff(id, on ? null : iso(), by, iso());
+      return changed(id);
+    },
+
+    async ofMode(mode) {
+      return (await (known ?? load())).modes.get(mode);
     },
 
     async create(name, role) {
@@ -101,9 +228,9 @@ export function createAgents(o: AgentsOptions): Agents {
       if (typeof role !== "string" || !o.role(role)) throw new AgentProblem("choose the mode the agent works in");
       const store = await o.store();
       const all = await store.agents();
-      const live = all.filter((a) => !a.revoked);
-      if (live.some((a) => a.name.toLowerCase() === called.toLowerCase())) throw new AgentProblem(`there is an agent called ${called} already: the log tells agents apart by name`, 409);
-      if (live.length >= AGENTS_MAX) throw new AgentProblem(`this server has ${live.length} agents already: withdraw one that is not used`, 409);
+      const standing = all.filter((a) => !a.revoked && !a.defined);
+      if (all.some((a) => !a.revoked && a.name.toLowerCase() === called.toLowerCase())) throw new AgentProblem(`there is an agent called ${called} already: the log tells agents apart by name`, 409);
+      if (standing.length >= AGENTS_MAX) throw new AgentProblem(`this server has ${standing.length} agents already: withdraw one that is not used`, 409);
       const token = newAgentToken();
       const agent = await store.addAgent({ id: `a-${randomBytes(4).toString("hex")}`, name: called, role, tokenHash: tokenHash(token) }, iso());
       known = undefined;
@@ -112,6 +239,8 @@ export function createAgents(o: AgentsOptions): Agents {
 
     async withdraw(id) {
       const store = await o.store();
+      const before = await store.getAgent(id);
+      if (before?.defined) throw new AgentProblem(`${before.name} is one of this server's own agents: switch it off, or disconnect its key, instead`, 409);
       const done = await store.revokeAgent(id, iso());
       // Dropped whether or not this call changed anything: another process may have withdrawn it.
       known = undefined;
@@ -127,7 +256,7 @@ export function createAgents(o: AgentsOptions): Agents {
       const hash = createHash("sha256").update(token).digest();
       let found: AgentIdentity | undefined;
       // Every agent is compared, in the same time whichever matches.
-      for (const a of await (known ?? load())) if (a.hash.length === hash.length && timingSafeEqual(a.hash, hash)) found = { id: a.id, name: a.name, role: a.role };
+      for (const a of (await (known ?? load())).keys) if (a.hash.length === hash.length && timingSafeEqual(a.hash, hash)) found = identity(a);
       if (found && (touched.get(found.id) ?? 0) < now() - TOUCH_MS) {
         touched.set(found.id, now());
         const id = found.id;

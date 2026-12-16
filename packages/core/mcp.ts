@@ -76,7 +76,19 @@ export interface HttpOptions {
    * that is none of the above. Undefined: nobody holds it, or it was withdrawn. It may throw (the
    * store is away): the request is then refused.
    */
-  agent?: (token: string) => Promise<{ agent: AgentRef; options: McpOptions } | undefined>;
+  agent?: (token: string) => Promise<{ agent: AgentRef; options: McpOptions } | Refused | undefined>;
+  /**
+   * The agent a token of the configuration belongs to: the defined agent of its role (agents.ts).
+   * Its calls are then recorded under that agent, and one that is switched off is refused.
+   * Undefined: none. When it throws (the store is away), the token works as it is, with no agent:
+   * the configuration's tokens do not depend on the store.
+   */
+  roleAgent?: (role: string) => Promise<{ agent: AgentRef } | Refused | undefined>;
+}
+
+/** A token that is known and may not be used now: the request is refused with this sentence (403). */
+export interface Refused {
+  refused: string;
 }
 
 /** Shortest token the HTTP server accepts: these tools change a live game server. */
@@ -250,10 +262,19 @@ export function serveHttp(o: McpOptions, http: HttpOptions): Promise<HttpServer>
    * The view the request's token opens: the whole server, a role's, an agent's, or none. Every
    * token of the configuration is compared; a token that is none of them is asked of the agents.
    */
-  const viewFor = async (header: string | undefined): Promise<{ options: McpOptions; agent?: AgentRef } | undefined> => {
+  const viewFor = async (header: string | undefined): Promise<{ options: McpOptions; agent?: AgentRef } | Refused | undefined> => {
     let view = sameToken(header, http.token) ? o : undefined;
-    for (const role of roles) if (sameToken(header, role.token)) view = role.options;
-    if (view) return { options: view };
+    let roleName = view ? o.role : undefined;
+    for (const role of roles)
+      if (sameToken(header, role.token)) {
+        view = role.options;
+        roleName = role.name;
+      }
+    if (view) {
+      const own = roleName && http.roleAgent ? await http.roleAgent(roleName).catch(() => undefined) : undefined;
+      if (own && "refused" in own) return own;
+      return { options: view, ...(own ? { agent: own.agent } : {}) };
+    }
     const bearer = /^Bearer (\S{1,200})$/.exec(header ?? "")?.[1];
     return bearer && http.agent ? http.agent(bearer) : undefined;
   };
@@ -270,6 +291,7 @@ export function serveHttp(o: McpOptions, http: HttpOptions): Promise<HttpServer>
       return undefined;
     });
     if (!view) return plain(res, 401, "unauthorized\n", { "www-authenticate": "Bearer" });
+    if ("refused" in view) return plain(res, 403, `${view.refused}\n`);
     if (req.method !== "POST") return plain(res, 405, "method not allowed\n", { allow: "POST" });
     const server = createMcpServer(view.options, view.agent);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });

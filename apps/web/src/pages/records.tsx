@@ -92,7 +92,7 @@ export function NowPage() {
                   <Link className="underline-offset-4 hover:underline" to="/modes">
                     Modes
                   </Link>{" "}
-                  with a token in the server&apos;s configuration: developer{o.roles?.length ? `, ${o.roles.join(", ")}` : ""}. Agents with a token of their own are on the{" "}
+                  with a token in the server&apos;s configuration: developer{o.roles?.length ? `, ${o.roles.join(", ")}` : ""}. Each mode's agent, its switch and its keys are on the{" "}
                   <Link className="underline-offset-4 hover:underline" to="/agents">
                     Agents page
                   </Link>

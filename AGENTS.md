@@ -37,11 +37,12 @@ One instance of the application serves one game server. A second server gets a s
    approvals, still has it). A new risky action calls `needsApproval(reason)` before it sends anything to
    the game; it never adds an argument. A support fix is approved as a whole: the plan of a
    ticket is one approval, and only the plan's calls are made.
-3. **A mode is a role: tools, limits, an approval policy, and who it may act on.** One token is
-   one agent: an agent holds a token of its own, the token carries one role, and the agent is
-   never told about tools outside it. The log, the approvals and the budgets name the agent, and
-   its token can be withdrawn alone. The service keeps a token's hash, never the token
-   (`packages/core/agents.ts`). Text from a player must never reach an agent that holds
+3. **A mode is a role: tools, limits, an approval policy, and who it may act on.** The product
+   defines one agent for each mode (`DEFINED_AGENTS` in `packages/core/agents.ts`; a new mode gets
+   its agent there): a person never invents one, and switches one off on the Agents page, which
+   the service holds for every key it comes with. A key carries one role, and the agent is never
+   told about tools outside it. The log, the approvals and the budgets name the agent, also for a
+   key of the configuration. The service keeps a key's hash, never the key. Text from a player must never reach an agent that holds
    administrator tools: which mode a player's tell would reach is decided by the service from the
    name that was told and what the game says about the sender (`packages/core/route.ts`), and a
    mode that holds every tool cannot be bound to a name everyone may use. The roles are in

@@ -9,6 +9,7 @@ import { MCP_PATH, serveHttp, type McpOptions } from "../../packages/core/mcp.ts
 import { changesSomething, PLAYER_ARGS, playersNamed } from "./changes.ts";
 import { guidePrompts, guideResources } from "./guides.ts";
 import { instructions } from "./instructions.ts";
+import { DEFINED_AGENTS } from "../../packages/core/agents.ts";
 import { DEVELOPER, holds, MODES, refusal, roleNamed, roleOptions, ROLES, roleTokens, tokenVariable } from "./roles.ts";
 import { createTools, resolveSettings } from "./tools.ts";
 
@@ -62,6 +63,12 @@ describe("what a role may read", () => {
 });
 
 describe("modes", () => {
+  it("each has its agent, defined by the product, and no agent is defined for a mode that does not exist", () => {
+    expect(DEFINED_AGENTS.map((d) => d.mode).sort()).toEqual(MODES.map((r) => r.name).sort());
+    // only the Studio's author runs inside today; a mode the developer holds is never one a tell reaches
+    expect(DEFINED_AGENTS.filter((d) => d.runs === "here").map((d) => d.mode)).toEqual(["author"]);
+  });
+
   it("are developer, qa, support, gamemaster, author and narrator", () => {
     expect(MODES.map((r) => r.name)).toEqual(["developer", "qa", "support", "gamemaster", "author", "narrator"]);
     expect(MODES.map((r) => [r.name, r.policy, r.acts])).toEqual([

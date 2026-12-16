@@ -43,15 +43,25 @@ export interface ToolCall {
   ticket?: number;
 }
 
-/** An agent: a name, a mode, and a token of its own. The token is never in this. */
+/** An agent: a name, a mode, a switch, and whether it has a connection key. The key is never in this. */
 export interface Agent {
   id: string;
   name: string;
   /** The mode it works in. */
   role: string;
   created: string;
+  /** The mode of an agent the product defines; absent for one made by hand. */
+  defined?: string;
+  /** What a defined agent is for, and where it runs. */
+  about?: string;
+  runs?: "here" | "outside";
+  /** It has a connection key made on the Agents page. */
+  keyed: boolean;
+  /** When it was switched off, and by whom. */
+  off?: string;
+  offBy?: string;
   lastUsed?: string;
-  /** When its token was withdrawn. */
+  /** When the key of an agent made by hand was withdrawn. */
   revoked?: string;
   /** How many calls of its wait for a person. */
   waiting: number;
@@ -100,15 +110,15 @@ export interface Tell {
 }
 
 export interface AgentList {
-  /** Whether this server lets the web application make and withdraw tokens. */
+  /** Whether this server lets the web application switch agents and make or take away their keys. */
   actions: boolean;
-  /** Newest first, withdrawn ones too. */
+  /** The defined agents first, then any made by hand, newest first, withdrawn ones too. */
   agents: Agent[];
-  /** The modes whose token is set in the server's configuration, with the variable. They cannot be withdrawn here. */
+  /** The modes whose key is set in the server's configuration, with the variable: that key is the mode's own agent's. */
   fixed: Array<{ role: string; variable: string }>;
 }
 
-/** A new agent with its token: the only answer that ever holds one. */
+/** An agent with a new connection key: the only answer that ever holds one. */
 export interface NewAgent {
   agent: Omit<Agent, "waiting">;
   token: string;
@@ -684,7 +694,7 @@ export interface Mode {
   throughTickets?: boolean;
   /** A token is set for it in the server's configuration. */
   token: boolean;
-  /** How many agents with a token of their own work in this mode. */
+  /** How many connection keys made on the Agents page work in this mode. */
   agents: number;
   /** The old variable its token was set under. */
   tokenAs?: string;
@@ -760,8 +770,13 @@ export const api = {
   /** Who holds a token: the agents made here, and the tokens of the server's configuration. */
   agents: () => request<AgentList>("/api/agents"),
   /** Make an agent in a mode. The answer holds its token, once. */
-  addAgent: (name: string, mode: string) => post<NewAgent>("/api/agents", { name, mode }),
-  /** Withdraw an agent's token: its next request is refused. */
+  /** Switch an agent on or off. Off: every request of it is refused. */
+  switchAgent: (id: string, on: boolean) => post<{ agent: Agent }>(`/api/agents/${id}/${on ? "on" : "off"}`, {}),
+  /** A new connection key for an agent: shown once; a key it had before stops working. */
+  connectAgent: (id: string) => post<NewAgent>(`/api/agents/${id}/connect`, {}),
+  /** Take an agent's connection key away. */
+  disconnectAgent: (id: string) => post<{ agent: Agent }>(`/api/agents/${id}/disconnect`, {}),
+  /** Withdraw the key of an agent made by hand: its next request is refused. */
   withdrawAgent: (id: string) => post<{ agent: Agent }>(`/api/agents/${id}/withdraw`, {}),
   /** The names players can tell in game, what a name can be bound to, and what the service does with the game's tells. */
   names: () => request<NameList>("/api/names"),

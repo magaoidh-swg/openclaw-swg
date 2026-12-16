@@ -657,7 +657,11 @@ describe("agents in the data API", () => {
       password: PASSWORD,
       store: async () => store,
       info: async () => ({}),
-      agents: { list: agents.list, fixed: () => [{ role: "developer", variable: "SWG_MCP_TOKEN" }], ...(actions ? { create: agents.create, withdraw: agents.withdraw } : {}) },
+      agents: {
+        list: agents.list,
+        fixed: () => [{ role: "developer", variable: "SWG_MCP_TOKEN" }],
+        ...(actions ? { connect: agents.connect, disconnect: agents.disconnect, setOn: (id: string, on: boolean) => agents.setOn(id, on, "operator"), withdraw: agents.withdraw } : {}),
+      },
     });
     const http = await serveHttp(OPTIONS, { port: 0, host: "127.0.0.1", token: TOKEN, web });
     closers.push(() => new Promise((r) => http.close(r)));
@@ -666,68 +670,87 @@ describe("agents in the data API", () => {
     const cookie = await signIn(base);
     const get = (path: string) => fetch(`${base}/api/${path}`, { headers: { cookie } });
     const post = (path: string, body: unknown = {}) => fetch(`${base}/api/${path}`, { method: "POST", headers: { cookie }, body: JSON.stringify(body) });
-    return { base, store, agents, get, post };
+    const listed = async () => (await (await get("agents")).json()) as { actions: boolean; agents: Array<Record<string, unknown> & { id: string; defined?: string }>; fixed: unknown[] };
+    return { base, store, agents, get, post, listed };
   }
 
-  it("makes an agent and shows its token once: no later answer holds it", async () => {
-    const { get, post, store } = await startWith(true);
-    const made = await post("agents", { name: "Holocron for players", mode: "support" });
+  it("lists this server's own agents, connects a program as one with a key shown once, and no later answer holds it", async () => {
+    const { get, post, store, listed } = await startWith(true);
+    const first = await listed();
+    expect(first.actions).toBe(true);
+    expect(first.agents.map((a) => [a.name, a.role, a.defined, a.runs, a.keyed])).toEqual([
+      ["Support", "support", "support", "outside", false],
+      ["Developer", "developer", "developer", "outside", false],
+    ]);
+    // the tokens of the configuration are listed by variable, never by value
+    expect(first.fixed).toEqual([{ role: "developer", variable: "SWG_MCP_TOKEN" }]);
+    const support = first.agents[0]?.id ?? "";
+    // nothing is added: the agents are the server's own
+    const add = await post("agents", { name: "Holocron for players", mode: "support" });
+    expect(add.status).toBe(404);
+    expect(((await add.json()) as { error: string }).error).toContain("Connect a program as one of them");
+
+    const made = await post(`agents/${support}/connect`);
     expect(made.status).toBe(200);
-    const body = (await made.json()) as { agent: { id: string; name: string; role: string }; token: string };
-    expect(body.agent).toMatchObject({ name: "Holocron for players", role: "support" });
+    const body = (await made.json()) as { agent: { id: string; name: string; keyed: boolean }; token: string };
+    expect(body.agent).toMatchObject({ id: support, name: "Support", keyed: true });
     expect(body.token).toMatch(/^swgm_[A-Za-z0-9_-]{43}$/);
-    expect(JSON.stringify(body.agent)).not.toContain(body.token);
-    await store.recordCall({ ts: "2026-12-16T12:10:00.000Z", role: "support", client: "c", tool: "inspect", args: "{}", result: "ok", isError: false, ms: 3, agent: body.agent.id });
-    await store.addApproval({ role: "support", client: "c", agent: body.agent.id, tool: "grant", args: "{}", reason: "every change waits", expires: "2999-01-01T00:00:00.000Z" }, "2026-12-16T12:11:00.000Z");
+    await store.recordCall({ ts: "2026-12-16T12:10:00.000Z", role: "support", client: "c", tool: "inspect", args: "{}", result: "ok", isError: false, ms: 3, agent: support });
+    await store.addApproval({ role: "support", client: "c", agent: support, tool: "grant", args: "{}", reason: "every change waits", expires: "2999-01-01T00:00:00.000Z" }, "2026-12-16T12:11:00.000Z");
 
     // every page that could show it: the list, the calls, the approvals, the overview
-    const pages = await Promise.all(["agents", "calls", `calls?agent=${body.agent.id}`, "approvals", "overview", "given", "modes"].map(async (p) => (await get(p)).text()));
+    const pages = await Promise.all(["agents", "calls", `calls?agent=${support}`, "approvals", "overview", "given", "modes"].map(async (p) => (await get(p)).text()));
     for (const page of pages) {
       expect(page).not.toContain(body.token);
       expect(page).not.toContain(tokenHash(body.token));
     }
-    const listed = JSON.parse(pages[0] ?? "{}") as { actions: boolean; agents: Array<Record<string, unknown>>; fixed: unknown[] };
-    expect(listed.actions).toBe(true);
-    expect(listed.agents).toEqual([{ id: body.agent.id, name: "Holocron for players", role: "support", created: expect.any(String), waiting: 1 }]);
-    // the tokens of the configuration are listed as such, by variable, never by value
-    expect(listed.fixed).toEqual([{ role: "developer", variable: "SWG_MCP_TOKEN" }]);
     expect(pages[0]).not.toContain(TOKEN);
+    expect((JSON.parse(pages[0] ?? "{}") as { agents: Array<{ id: string; waiting: number }> }).agents.find((a) => a.id === support)?.waiting).toBe(1);
     // the log and the approvals name the agent
-    expect(JSON.parse(pages[2] ?? "[]")).toMatchObject([{ tool: "inspect", agent: body.agent.id, agentName: "Holocron for players" }]);
-    expect((JSON.parse(pages[3] ?? "{}") as { approvals: unknown[] }).approvals).toMatchObject([{ agent: body.agent.id, agentName: "Holocron for players", state: "waiting" }]);
+    expect(JSON.parse(pages[2] ?? "[]")).toMatchObject([{ tool: "inspect", agent: support, agentName: "Support" }]);
+    expect((JSON.parse(pages[3] ?? "{}") as { approvals: unknown[] }).approvals).toMatchObject([{ agent: support, agentName: "Support", state: "waiting" }]);
     expect(JSON.parse(await (await get("calls?agent=a-99999999")).text())).toEqual([]);
     // a filter that is not an agent's id is ignored, not passed to the database
     expect((JSON.parse(await (await get("calls?agent=%27%20or%201=1")).text()) as unknown[]).length).toBe(1);
   });
 
-  it("withdraws one, says what cannot be done, and needs the operator's actions and a sign-in", async () => {
-    const { base, get, post, agents } = await startWith(true);
-    const bad = await post("agents", { name: "", mode: "support" });
-    expect([bad.status, ((await bad.json()) as { error: string }).error]).toEqual([400, 'an agent needs a name of 1 to 60 characters, such as "Holocron for players"']);
-    expect((await post("agents", { name: "Helper", mode: "wizard" })).status).toBe(400);
-    const made = (await (await post("agents", { name: "Helper", mode: "support" })).json()) as { agent: { id: string }; token: string };
-    expect((await post("agents", { name: "helper", mode: "developer" })).status).toBe(409);
-    expect(await agents.find(made.token)).toMatchObject({ id: made.agent.id, role: "support" });
+  it("switches one off and on, disconnects one, withdraws only one made by hand, and needs the operator's actions and a sign-in", async () => {
+    const { base, post, agents, listed } = await startWith(true);
+    const support = (await listed()).agents.find((a) => a.defined === "support")?.id ?? "";
+    const off = await post(`agents/${support}/off`);
+    expect(off.status).toBe(200);
+    expect(((await off.json()) as { agent: { off?: string; offBy?: string } }).agent).toMatchObject({ offBy: "operator", off: expect.any(String) });
+    expect((await agents.ofMode("support"))?.off).toBeTruthy();
+    expect(((await (await post(`agents/${support}/on`)).json()) as { agent: { off?: string } }).agent.off).toBeUndefined();
 
-    const gone = await post(`agents/${made.agent.id}/withdraw`);
-    expect(gone.status).toBe(200);
-    expect(((await gone.json()) as { agent: { revoked?: string } }).agent.revoked).toBeTruthy();
-    expect(await agents.find(made.token)).toBeUndefined();
-    expect((await post(`agents/${made.agent.id}/withdraw`)).status).toBe(409);
+    const key = ((await (await post(`agents/${support}/connect`)).json()) as { token: string }).token;
+    expect(await agents.find(key)).toMatchObject({ id: support, role: "support" });
+    expect((await post(`agents/${support}/disconnect`)).status).toBe(200);
+    expect(await agents.find(key)).toBeUndefined();
+    const again = await post(`agents/${support}/disconnect`);
+    expect([again.status, ((await again.json()) as { error: string }).error]).toEqual([409, "Support has no connection key made here"]);
+    expect((await post(`agents/${support}/withdraw`)).status).toBe(409);
+
+    const hand = await agents.create("Helper", "support");
+    expect((await post(`agents/${hand.agent.id}/withdraw`)).status).toBe(200);
+    expect(await agents.find(hand.token)).toBeUndefined();
+    expect((await post(`agents/${hand.agent.id}/withdraw`)).status).toBe(409);
     expect((await post("agents/a-00000000/withdraw")).status).toBe(404);
-    expect((await post("agents/developer/withdraw")).status).toBe(404);
-    expect(((await (await get("agents")).json()) as { agents: Array<{ revoked?: string }> }).agents[0]?.revoked).toBeTruthy();
+    expect((await post("agents/a-00000000/off")).status).toBe(404);
+    expect((await post("agents/developer/off")).status).toBe(404);
+    expect((await post(`agents/${support}/explode`)).status).toBe(405);
 
     // not signed in: nothing, to read or to change
     expect((await fetch(`${base}/api/agents`)).status).toBe(401);
-    expect((await fetch(`${base}/api/agents`, { method: "POST", body: JSON.stringify({ name: "x", mode: "support" }) })).status).toBe(401);
-    expect((await fetch(`${base}/api/agents/${made.agent.id}/withdraw`, { method: "POST", body: "{}" })).status).toBe(401);
+    expect((await fetch(`${base}/api/agents/${support}/off`, { method: "POST", body: "{}" })).status).toBe(401);
+    expect((await fetch(`${base}/api/agents/${support}/connect`, { method: "POST", body: "{}" })).status).toBe(401);
 
     // with the operator's actions off, the page only shows them
     const readOnly = await startWith(false);
-    expect(await (await readOnly.get("agents")).json()).toEqual({ actions: false, agents: [], fixed: [{ role: "developer", variable: "SWG_MCP_TOKEN" }] });
-    expect((await readOnly.post("agents", { name: "Helper", mode: "support" })).status).toBe(403);
-    expect((await readOnly.post("agents/a-00000000/withdraw")).status).toBe(403);
+    const shown = await readOnly.listed();
+    expect([shown.actions, shown.agents.length]).toEqual([false, 2]);
+    const someone = shown.agents[0]?.id ?? "";
+    for (const action of ["on", "off", "connect", "disconnect", "withdraw"]) expect((await readOnly.post(`agents/${someone}/${action}`)).status).toBe(403);
     // a server that keeps none says so with an empty list
     const none = await start();
     expect(await (await fetch(`${none.base}/api/agents`, { headers: { cookie: await signIn(none.base) } })).json()).toEqual({ actions: false, agents: [], fixed: [] });

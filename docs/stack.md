@@ -98,7 +98,7 @@ application uses, with an example for each.
 | Page | Shows | Can do |
 |---|---|---|
 | Modes | Each mode as a card: what it is for, its tools, its limits, what waits for a person, who it may act on, and whether a token is set for it | Choose a mode's approval policy; set the test characters QA may change. Saved in the database; used from the agent's next call on |
-| Agents | Who holds a token: each agent's name, mode, last use and whether it was withdrawn; and the tokens set in the server's configuration | Add an agent and read its token once; withdraw a token |
+| Agents | This server's agents, one for each mode: what each is for, where it runs, whether it is on, how it connects, its last use | Switch one off or on; connect a program as one (its key is shown once), make a new key, take the key away |
 | Names | The names players can tell in game: each one's mode, who may use it (everyone, the server's team, or the characters you list), whether it is switched on, its greeting; and which names the game's chat server does not write tells for yet | Add a name, change one, switch one off, remove one, each with a form. A mode that holds every tool cannot be saved for everyone |
 | Tools, and one tool | Every tool, what an agent is told about it, and which roles hold it | Run it with a form drawn from the tool's own description of its arguments: a list is rows, a group is its fields, and only the fields of the chosen action show |
 | Studio | Conversations with the authoring agent, and above each one what you are making and its model | Talk; choose the provider, the model, the effort and thinking for the conversation |
@@ -276,28 +276,31 @@ agent that answers is still the one on your agent host.
 
 How it works, and what survives a restart: [a tell's way in](design/game-master.md#a-tells-way-in).
 
-### Give an agent its token
+### Connect a program as an agent
 
-1. Open **Agents** (under Setup) and add the agent: a name that says which program it is
-   ("Holocron for players"), and its mode.
-2. The page shows the token once, with a copy button, and the entry for an MCP client's
-   configuration. Copy it now: the server keeps only a hash and cannot show it again.
-3. Put it where the agent runs: the `Authorization: Bearer <token>` header of its MCP server
+The server's agents are on the **Agents** page (under Setup), one for each mode: nothing is added.
+The Studio author runs in the application; the others run outside, as a program you connect.
+
+1. On the agent's card, **Connect a program**.
+2. The page shows the key once, with the entry for the program's MCP configuration and copy
+   buttons. Copy it now: the server keeps only a hash and cannot show it again.
+3. Put it where the program runs: the `Authorization: Bearer <key>` header of its MCP server
    entry, at `http://<host>:8080/mcp`.
-4. From then on the Agent activity page, the Approvals page and the budgets name that agent. To
-   stop it, withdraw its token on the same page: its next request is refused, and no other agent
-   is touched. A lost token cannot be read back: withdraw the agent and add it again.
+4. From then on the Agent activity page, the Approvals page and the budgets name that agent.
+   **Switch off** stops it at its next request, whatever key it comes with, until it is switched
+   on; no other agent is touched. A lost key cannot be read back: **Make a new key**, and the old
+   one stops working.
 
-Adding and withdrawing are the operator's actions, so they need `GM_WEB_ACTIONS=on`.
+Switching, connecting and taking a key away are the operator's actions, so they need
+`GM_WEB_ACTIONS=on`.
 
 ### Tokens in `.env`
 
-The tokens of the server's configuration still work, as they did. They name a mode and no agent:
-the log shows the mode and what the client calls itself, and the Agents page lists them as "set in
-the server's configuration" and cannot withdraw them. Two are still needed there: `GM_TOKEN` (the
-service does not start without it) and `GM_TOKEN_AUTHOR` (the Studio's, which is also the secret
-the two services share). For every other agent, a token made on the Agents page is the better
-choice.
+A token of the server's configuration is the key of its mode's agent: the log names that agent,
+and switching the agent off refuses the token too. The Agents page names them by variable and
+cannot change them. Two are needed there: `GM_TOKEN` (the service does not start without it) and
+`GM_TOKEN_AUTHOR` (the Studio's, which is also the secret the two services share). For the others,
+a key made on the Agents page is the better choice: it can be replaced there, with no restart.
 
 | `.env` | Mode | Give it to |
 |---|---|---|
@@ -309,7 +312,7 @@ choice.
 | `GM_TOKEN_NARRATOR` | narrator | An agent that recaps and narrates |
 
 Each token is its own, at least 24 characters (`openssl rand -hex 32`). A mode with no token
-here and no agent on the Agents page has nothing that can connect in it.
+here and no key made on the Agents page has nothing that can connect in it.
 
 Which mode a message reaches is decided by which agent it reaches:
 

@@ -110,7 +110,7 @@ export async function modesView(settings: ModeSettings, tokens: Readonly<Record<
       free: [...(role.free ?? [])],
       ...(role.changes === "ticket" ? { throughTickets: true } : {}),
       token: role.name in tokens,
-      agents: agents.filter((a) => a.role === role.name && !a.revoked).length,
+      agents: agents.filter((a) => a.role === role.name && a.keyed && !a.revoked).length,
       ...(tokens[role.name]?.as ? { tokenAs: tokens[role.name]?.as } : {}),
       tokenVariable: tokenVariable(role.name),
       was: [...(role.was ?? [])],

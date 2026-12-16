@@ -157,8 +157,8 @@ function ModeCard({ mode, actions, labels, onSaved }: { mode: Mode; actions: boo
         <CardTitle className="flex flex-wrap items-center gap-2 text-base">
           {mode.title}
           <span className="font-mono text-xs font-normal text-muted-foreground">{mode.name}</span>
-          {mode.agents ? <Badge>{mode.agents === 1 ? "1 agent" : `${mode.agents} agents`}</Badge> : null}
-          {mode.token ? <Badge variant={mode.agents ? "secondary" : "default"}>token in the configuration</Badge> : mode.agents ? null : <Badge variant="outline">no agent and no token: nothing connects</Badge>}
+          {mode.agents ? <Badge>{mode.agents === 1 ? "1 key made here" : `${mode.agents} keys made here`}</Badge> : null}
+          {mode.token ? <Badge variant={mode.agents ? "secondary" : "default"}>key in the configuration</Badge> : mode.agents ? null : <Badge variant="outline">no key: nothing connects</Badge>}
           <Badge variant="secondary">acts on: {ACTS_WORDS[mode.acts] ?? mode.acts}</Badge>
         </CardTitle>
         <CardDescription>{mode.summary}</CardDescription>
@@ -210,12 +210,12 @@ function ModeCard({ mode, actions, labels, onSaved }: { mode: Mode; actions: boo
           </Part>
           <Part title="Who connects in this mode">
             <p className="text-sm">
-              {mode.agents ? `${mode.agents === 1 ? "One agent has" : `${mode.agents} agents have`} a token of their own for it.` : "No agent has a token of its own for it."} Add one, or withdraw one, on the <Link to="/agents">Agents page</Link>: the log
-              then names the agent.
+              Its agent, and the switch that stops it, are on the <Link to={`/agents#${mode.name}`}>Agents page</Link>.{" "}
+              {mode.agents ? `${mode.agents === 1 ? "One connection key was" : `${mode.agents} connection keys were`} made there for this mode.` : "No connection key was made there for this mode."}
             </p>
             <p className="text-sm">
-              {mode.token ? "A token is also set in the server's configuration" : "No token is set in the server's configuration"} (the environment variable <span className="font-mono text-xs">{mode.tokenVariable}</span> of the game master service).
-              {mode.token ? " Whatever connects with it is recorded under the mode, not under an agent." : ""}
+              {mode.token ? "A key is also set in the server's configuration" : "No key is set in the server's configuration"} (the environment variable <span className="font-mono text-xs">{mode.tokenVariable}</span> of the game master service).
+              {mode.token ? " Whatever connects with it is recorded under the mode's agent, and refused while that agent is off." : ""}
             </p>
             {mode.tokenAs ? (
               <p className="text-sm text-destructive" role="alert">
@@ -240,7 +240,7 @@ export function ModesPage() {
   return (
     <Page
       title="Modes"
-      hint="What each kind of agent may do on this server. An agent connects with one token of its own, made on the Agents page, and the token carries its mode: its tools, its limits, what waits for your approval, and who it may act on. The service enforces all four; nothing here is a sentence in a prompt."
+      hint="What each kind of agent may do on this server. Each mode has one agent, on the Agents page, and the key it connects with carries its mode: its tools, its limits, what waits for your approval, and who it may act on. The service enforces all four; nothing here is a sentence in a prompt."
     >
       <Loading of={loaded}>
         {(first: ModeList) => {
@@ -254,7 +254,7 @@ export function ModesPage() {
                   <CardHeader>
                     <CardTitle className="text-base">A player&apos;s message must never reach the developer mode</CardTitle>
                     <CardDescription>
-                      The mode is chosen by the token an agent connects with, and which agent a message reaches is chosen where the agent runs. The owner&apos;s own characters are bound to an agent with the developer token; everyone else reaches an agent
+                      The mode is chosen by the key an agent connects with, and which agent a message reaches is chosen where the agent runs. The owner&apos;s own characters are bound to an agent with the developer token; everyone else reaches an agent
                       with the game master or the support token, which holds no tool that gives credits, runs code or stops the server. The set-up is in the documentation of the in-game channel.
                     </CardDescription>
                   </CardHeader>
