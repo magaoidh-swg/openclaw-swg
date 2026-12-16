@@ -38,6 +38,14 @@ playable story (`nge_story action=start`) or a story you open for them.
 6. When an outcome ends the phase before its time (the players exposed the paymaster),
    `action=advance text=<the outcome>`. The owner can do the same from the web application.
 
+**It becomes news.** The server writes a headline when an arc starts, when a count passes half,
+and when a phase ends, from the arc's and the phases' titles. The outcome you give to
+`action=advance` is printed as its first sentence, and those in the phase's ledger are named with
+it. So write the outcome as one sentence a player may read on a NewsNet bulletin ("The raiders at
+the river mouth are beaten."), not as a note to yourself. `nge_news` shows the news; the
+director can add a headline of their own, which waits for a person like any risky call, or remove
+one.
+
 **Who is paid.** A phase can carry rewards, written and approved with the arc. When the phase
 ends, everyone in its ledger is paid them: at once when online, otherwise at their next login. You
 do not pay them yourself, and you do not grant a second time. So the ledger is what you owe your

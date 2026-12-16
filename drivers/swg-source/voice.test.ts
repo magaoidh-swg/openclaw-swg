@@ -141,6 +141,30 @@ describe("a character that answers by itself", () => {
 });
 
 describe("a spoken line", () => {
+  it("is told the news of the planet it stands on, with what else is true now", async () => {
+    const asked: VoiceAsk[] = [];
+    const planets: Array<string | undefined> = [];
+    const spec = { kind: "npc", mobile: "noble", name: "The fair warden", about: "Keeps the fair in order.", answers: true, planet: "naboo", x: -4895, z: 4106 };
+    const change = { id: CHANGE, key: CHANGE, kind: "npc", spec: JSON.stringify(spec), state: "applied", objects: "[9001]", created: "", updated: "" } as WorldChange;
+    const store = { kvGet: async () => undefined, kvSet: async () => undefined, getWorldChange: async () => change, addEvents: async () => undefined } as unknown as Store;
+    const voice = createVoice({
+      store: async () => store,
+      now: () => START,
+      ask: async (ask) => {
+        asked.push(ask);
+        return { line: "They say the raiders are beaten.", seconds: 1, model: "test model" };
+      },
+      news: async (planet) => {
+        planets.push(planet);
+        return "The raiders at the river mouth are beaten.\nThe harvest fair opens in Theed.";
+      },
+      say: async () => true,
+    });
+    await voice.heard({ ts: "t", type: "scene", scene: CHANGE, actor: "9002", kind: "heard", who: "kira", text: "Any news?", raw: "{}" });
+    expect(planets).toEqual(["naboo"]);
+    expect(asked[0]?.world).toBe("The news here lately, which you have heard like anyone else:\nThe raiders at the river mouth are beaten.\nThe harvest fair opens in Theed.");
+  });
+
   it("is one printable line the game takes", () => {
     expect(spoken("  Not here.\nLater,\tby the well.\u0007 ")).toBe("Not here. Later, by the well.");
     expect(spoken("x".repeat(900)).length).toBe(400);

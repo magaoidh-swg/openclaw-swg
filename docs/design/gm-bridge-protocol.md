@@ -68,6 +68,7 @@ and writes the `login` and `logout` events.
 | `narrate` | `player`, `how` (`message`, `box`, `comm`, `mail`), `text`, and `title`, `portrait`, `seconds`, `from` | event |
 | `world` | `action` (`place`, `check`, `remove`, `gcw`); see below. No player | reply: `objects=`, `alive=`, `removed=`, or `region= imperial=` |
 | `wake` | `player`, `story` (a story id), `title` | `OK <id> written`; writes a `story` event with `kind` `returned` |
+| `news` | **Not in the game yet** (issue #131, step 2). `action` (`set`, `clear`), `scene`, and for `set` `title` (up to 60 characters) and `text` (1 to 1000 characters); see below. No player | reply: `set scene=<scene> chars=<n>` or `cleared scene=<scene>` |
 
 Player verbs answer `ERROR <id> no such player` or `ERROR <id> player offline` when they cannot be
 delivered.
@@ -192,6 +193,22 @@ Everything the verb makes carries the objvar `gm_world` with the change's id; `c
 `gcw` adds points with the engine's own `adjustGcwImperialScore` / `adjustGcwRebelScore`. The
 percentile in the reply is the one before the game's next recalculation. There is no undo in the
 game: the caller adds the same points for the other side.
+
+### `news` (the edition on a planet's NewsNet terminals)
+
+The service calls this verb today; the game does not have it yet. Its source, with the script
+`gm.gm_news` and the one changed line of the terminal's template, is the appendix of
+[the assessment](../proposals/news-terminals.md).
+
+Like `world`, it has no player and runs on the game server the console line is sent to, which
+must be the one that runs the `scene`. `set` keeps `title` and `text` in script variables on the
+planet object (`gm_news.title`, `gm_news.text`); `clear` removes them. Nothing is saved: the
+caller sends the edition again after a restart. While a planet has an edition, "Read Headline" on
+a NewsNet terminal there shows it; without one the terminal shows the game's own headline.
+
+A game built before this verb has no such console handler, and answers the call with no
+`OK`/`ERROR` line. The service takes that, after a `ping` that was answered, as "this game has no
+news terminals yet" and does not call the verb again until the game's next start.
 
 ### `eval`
 

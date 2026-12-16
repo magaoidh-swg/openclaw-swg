@@ -66,6 +66,8 @@ export { Refusal };
  */
 
 export interface NgeSettings {
+  /** Whether the news names the characters who took part ("Kira and Tobin") or describes them ("a smuggler and a pilot"). The News page's switch wins once it is set. Default true. */
+  newsNames: boolean;
   /** Where a character that answers by itself gets its line: the Studio service's /studio/voice. Unset: no character can answer by itself. */
   voiceUrl?: string;
   /** The token this server and the Studio service share (the author role's). */

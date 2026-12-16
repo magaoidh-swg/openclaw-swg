@@ -43,6 +43,7 @@ const READ_ACTIONS: Readonly<Record<string, readonly string[]>> = {
   nge_story: ["open", "note", "read", "list", "brief", "close", "archive"],
   nge_arc: ["list", "read", "note"],
   nge_world: ["list"],
+  nge_news: ["read"],
 };
 
 /**
@@ -52,7 +53,8 @@ const READ_ACTIONS: Readonly<Record<string, readonly string[]>> = {
 export function changesSomething(tool: string, args: Record<string, unknown>): boolean {
   if (READ_TOOLS.has(tool)) return false;
   if (tool === "nge_lots") return args.delta !== undefined && args.delta !== null;
-  if (tool === "nge_world" && (args.action === undefined || args.action === null)) return false;
+  // with no action these two list, or read
+  if ((tool === "nge_world" || tool === "nge_news") && (args.action === undefined || args.action === null)) return false;
   const reads = READ_ACTIONS[tool];
   return !(reads && typeof args.action === "string" && reads.includes(args.action));
 }

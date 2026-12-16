@@ -51,6 +51,9 @@ import {
   PROP_TEMPLATE_PATTERN,
   RELIC_FIND,
   ARC_ACTIONS,
+  NEWS_ACTIONS,
+  encodeQuery,
+  QUERY_MAX_BYTES,
   CATALOG_KINDS,
   WORLD_ACTIONS,
   WORLD_ID,
@@ -106,6 +109,30 @@ import { hasMap, MAP_EVAL_BODY, MAP_PAGE, MAP_STALE_MS, parseMapPage, placeLine,
 import { decidePlace, draftProblem, judgePlace, parsePlaceReply, PLACE_BATCH, PLACE_EVAL_BODY, placeSentence, pointsArg, unchecked, type PlaceDecision, type PlaceVerdict } from "../../packages/core/placecheck.js";
 import { planRefs, type Plan } from "../../packages/core/plan.js";
 import { advanceArc, audienceOf, checkPhases, phasesOf, standing, tickArcs } from "../../packages/core/arc.js";
+import {
+  arcPlanet,
+  checkDays,
+  checkHeadline,
+  checkPlanet,
+  edition,
+  EDITION_SIZE,
+  editionText,
+  editionTitle,
+  expiresFrom,
+  headlineFrom,
+  NEWS_ID,
+  newsId,
+  newsNames,
+  newsPeople,
+  newsPlanets,
+  NewsProblem,
+  passedHalf,
+  postNews,
+  professionWord,
+  type NewsFact,
+  type NewsOptions,
+} from "../../packages/core/news.js";
+import type { Headline } from "../../packages/core/store.js";
 import { ANSWERS_ID, checkWorldSpec, WorldProblem, worldId, worldText, type WorldSpec } from "../../packages/core/world.js";
 import type { WorldChange } from "../../packages/core/store.js";
 import { appliesNow, checkContent, CONTENT_KIND_HELP, ContentProblem, formatContentFull, formatContentLine } from "../../packages/core/content.js";
@@ -135,6 +162,8 @@ export interface GmSettings {
   journalFile?: string;
   storyFile?: string;
   databaseUrl?: string;
+  /** Whether the news names characters, until the News page's switch says otherwise. Unset: named. */
+  newsNames?: boolean;
 }
 
 export interface ExecOutcome {
@@ -261,6 +290,14 @@ export function createGm(d: GmDeps) {
   let paying: Promise<number> = Promise.resolve(0);
   /** The world is brought in line with the store one run at a time. */
   let syncing: Promise<string[]> = Promise.resolve([]);
+  /** The news is sent to the game one run at a time. */
+  let newsSyncing: Promise<string[]> = Promise.resolve([]);
+  /** What each planet's game server was last sent, and in which start of the game: the game keeps an edition in memory only. */
+  const newsSent = new Map<string, { boot: string; text: string; at: number }>();
+  /** The start of the game whose bridge has no `news` verb: its terminals show the game's own headlines, and it is not asked again. */
+  let noNewsVerb: string | undefined;
+  /** A planet's edition is sent again after this long even when it did not change: a planet's game server can restart alone. */
+  const NEWS_RESEND_MS = 10 * 60 * 1000;
   /** A change the game refused is tried again after this long. */
   const WORLD_RETRY_MS = 10 * 60 * 1000;
   const objectsOf = (c: WorldChange): string[] => {
@@ -522,6 +559,79 @@ export function createGm(d: GmDeps) {
       out.push(`${arc.title}${audience ? ` [only for: ${audience}]` : ""}, ${standing(run, phases, now)}. ${text.length > textMax ? `${text.slice(0, textMax)}…` : text}  (${arc.id})`);
     }
     return out;
+  }
+
+  /** What a character is, in a word, for news that does not name them. Undefined when the game cannot say: they are offline, or it is down. */
+  async function profession(player: string): Promise<string | undefined> {
+    try {
+      const reply = await d.bridge("inspect", { player });
+      if (!reply.ok) return undefined;
+      const ev = await d.waitResult(reply.id, Math.min(s.resultWaitMs, 5000));
+      return ev && ev.ok !== false ? professionWord(/\bprofession=([a-z0-9_]+)/.exec(ev.detail ?? "")?.[1]) : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** What the rules that write news need: whether characters are named (the News page's switch, else the configuration), and how to describe one who is not. */
+  async function newsOptions(): Promise<NewsOptions> {
+    let names = s.newsNames !== false;
+    try {
+      names = await newsNames(await stories(), names);
+    } catch {
+      // no store: the configuration stands
+    }
+    return { names, profession };
+  }
+
+  /** The edition a player on a planet reads now; the one for everywhere when no planet is given. Empty when there is no news, or no store. */
+  async function editionFor(planet: string | undefined): Promise<Headline[]> {
+    try {
+      return edition(await (await stories()).listNews({ states: ["published"] }), planet, Date.parse(d.iso()));
+    } catch {
+      return [];
+    }
+  }
+
+  /** Publish a headline made by rule. Never throws: the news is not worth the call that caused it. */
+  async function report(store: Store, fact: NewsFact, planet: string, names: boolean): Promise<void> {
+    try {
+      if (await postNews(store, headlineFrom(fact, names), planet, d.iso())) void api.syncNews();
+    } catch (e) {
+      console.error(`[swg-gamemaster] a headline could not be written: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  /** A playable story that was played to its end is news: who finished it, and its title, on the planet it was played on. */
+  async function storyNews(store: Store, id: string): Promise<void> {
+    try {
+      const story = await store.getStory(id);
+      if (!story) return;
+      let planet = "";
+      try {
+        const run = JSON.parse((await store.kvGet(`run:${id}`)) ?? "{}") as { plan?: Plan };
+        const planets = run.plan ? planRefs(run.plan).planets : [];
+        if (planets.length === 1) planet = planets[0] as string;
+      } catch {
+        // no plan to read: news for everywhere
+      }
+      const o = await newsOptions();
+      const [who] = await newsPeople([story.player], o);
+      if (who) await report(store, { what: "story_done", story: id, title: story.title, who }, planet, o.names !== false);
+    } catch (e) {
+      console.error(`[swg-gamemaster] the news of story ${id} could not be written: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  /** A planet's edition as the game is sent it: the newest headlines that fit one bridge call, a blank line between them. */
+  function editionForGame(planet: string, headlines: Headline[]): string {
+    let list = headlines;
+    for (;;) {
+      const text = editionText(list, undefined, "\n\n");
+      // 200 bytes are left for the request's id, the action, the planet and the title
+      if (!text || Buffer.byteLength(encodeQuery({ text }), "utf8") <= QUERY_MAX_BYTES - 200) return text;
+      list = list.slice(0, -1);
+    }
   }
 
   /** A chronicle's rewards, checked by the grant rules they will be paid under. */
@@ -946,6 +1056,7 @@ export function createGm(d: GmDeps) {
         store: () => stories(),
         now: d.now ?? (() => Date.now()),
         ask: d.voice,
+        news: async (planet) => editionText(await editionFor(planet)),
         say: async (actor, text, player) => {
           try {
             await readVerb("actor", { oid: actor, do: "say", text, target: player });
@@ -986,6 +1097,7 @@ export function createGm(d: GmDeps) {
       const store = await stories();
       await store.addNote(story, "closed", text.slice(0, STORY_NOTE_MAX), d.iso());
       await store.closeStory(story, d.iso(), result);
+      if (result === "done") await storyNews(store, story);
     },
     note: (story, kind, text) => logToStory(story, kind, text),
     // A started story was approved by a person, steps and rewards and all: what it places is not asked about again.
@@ -1480,7 +1592,8 @@ export function createGm(d: GmDeps) {
       const store = await stories();
       const nowIso = d.iso();
       const now = Date.parse(nowIso);
-      await tickArcs(store, now);
+      const news = await newsOptions();
+      await tickArcs(store, now, news);
       if (action === "list") {
         const runs = await store.listArcRuns(p.all === true ? undefined : ["running", "suspended"]);
         const lines: string[] = [];
@@ -1523,6 +1636,7 @@ export function createGm(d: GmDeps) {
         await store.startArcRun(id, nowIso);
         await store.addArcLog(id, "started", `the arc began with phase 1 of ${phases.length} "${phases[0]?.title}"`, nowIso);
         if (arc.state !== "active") await store.setContentState(id, "active", "agent", nowIso);
+        await report(store, { what: "arc_started", arc: id, title: arc.title, phase: phases[0]?.title ?? "" }, arcPlanet(phases), true);
         void api.syncWorld();
         return `arc ${id} started: phase 1 of ${phases.length} "${phases[0]?.title}". nge_situation and nge_canon now tell every agent what this phase says.${phases[0]?.world?.length ? ` Its ${phases[0].world.length} world change(s) are being placed (nge_world action=list).` : ""}`;
       }
@@ -1572,16 +1686,19 @@ export function createGm(d: GmDeps) {
         if (who) await store.addParticipation({ ts: nowIso, player: who, arc: id, phase: run.phase, what: "counted", amount: n, text: why });
         await store.updateArcRun(id, { count: total }, nowIso);
         await store.addArcLog(id, "count", `+${n} ${phase.counts} (${Math.min(total, phase.count)} of ${phase.count})${typeof p.text === "string" && p.text.trim() ? `: ${p.text.trim().slice(0, 200)}` : ""}`, nowIso);
-        const moved = await tickArcs(store, now);
+        if (passedHalf(run.count, total, phase.count)) await report(store, { what: "count_half", arc: id, title: arc.title, index: run.phase, count: total, of: phase.count, counts: phase.counts ?? "counted" }, arcPlanet(phases), true);
+        const moved = await tickArcs(store, now, news);
         if (moved.length) void api.payPending();
         if (moved.length) void api.syncWorld();
+        if (moved.length) void api.syncNews();
         return moved.length ? `counted: ${total} of ${phase.count} ${phase.counts}. ${moved.map((m) => m.text).join(" ")}` : `counted: ${total} of ${phase.count} ${phase.counts}`;
       }
       // advance
       if (typeof p.text !== "string" || !p.text.trim() || p.text.trim().length > ARC_NOTE_MAX) throw new Refusal(`text: why the phase is over (the outcome), 1 to ${ARC_NOTE_MAX} characters`);
-      const moved = await advanceArc(store, arc, run, phases, p.text.trim(), nowIso);
+      const moved = await advanceArc(store, arc, run, phases, p.text.trim(), nowIso, { news });
       void api.payPending();
       void api.syncWorld();
+      void api.syncNews();
       return moved.text;
     },
 
@@ -1776,6 +1893,118 @@ export function createGm(d: GmDeps) {
       return did;
     },
 
+    /** What the rules that write news need to know about this server (for the arcs' clock, which runs outside a tool call). */
+    newsOptions: (): Promise<NewsOptions> => newsOptions(),
+
+    /**
+     * nge_news: the server's news. read: the edition a player on a planet reads, or every headline
+     * that is news now. add: a headline of an agent's own, which waits for a person. remove: take one out.
+     */
+    async news(p: Record<string, unknown>): Promise<string> {
+      const action = oneOf(p.action ?? "read", NEWS_ACTIONS, "action");
+      const store = await stories();
+      const nowIso = d.iso();
+      const now = Date.parse(nowIso);
+      try {
+        if (action === "read") {
+          const all = await store.listNews({ states: ["published"] });
+          const from = (h: Headline) => (h.sourceKind === "arc" ? `arc ${h.sourceId}` : h.sourceKind === "story" ? `story ${h.sourceId}` : h.sourceKind === "operator" ? "written by the operator" : "written by an agent");
+          const line = (h: Headline) => `${h.id}  ${h.text}  (${from(h)}; news until ${h.expires.slice(0, 10)})`;
+          if (p.planet !== undefined && p.planet !== null && checkPlanet(p.planet)) {
+            const planet = checkPlanet(p.planet);
+            const lines = edition(all, planet, now).map(line);
+            return lines.length ? [`${editionTitle(planet)}: what a player on ${planet} reads, newest first`, ...lines].join("\n") : `(no news on ${planet}: a NewsNet terminal there shows the game's own war headline)`;
+          }
+          const out: string[] = [];
+          const everywhere = edition(all, undefined, now, 50);
+          if (everywhere.length) out.push("EVERYWHERE (in every planet's edition)", ...everywhere.map(line));
+          for (const planet of newsPlanets(all, now)) out.push(`${planet.toUpperCase()} (only in this planet's edition)`, ...edition(all, planet, now, 50).filter((h) => h.planet === planet).map(line));
+          return out.length ? [...out, `An edition is the newest ${EDITION_SIZE} of a planet's own and those for everywhere: planet=<name> shows one.`].join("\n") : "(no news: nothing an arc or a story did lately, and nothing written by hand)";
+        }
+        if (action === "add") {
+          const text = checkHeadline(p.text);
+          const planet = checkPlanet(p.planet);
+          const days = checkDays(p.days);
+          // Words for every player there, like a broadcast: an agent's go out only with a person behind them.
+          needsApproval(`a headline is read by every player ${planet ? `on ${planet}` : "on every planet"}, from characters and on NewsNet: "${text}"`);
+          const id = newsId();
+          await store.addNews({ id, text, planet, sourceKind: "agent", sourceId: "", expires: expiresFrom(nowIso, days) }, nowIso);
+          void api.syncNews();
+          return `headline ${id} is published ${planet ? `on ${planet}` : "everywhere"}, news for ${days} day(s): ${text}\nPlayers hear it from characters that answer, and agents read it in nge_situation. nge_news action=remove id=${id} takes it out.`;
+        }
+        const id = nameArg(p.id, NEWS_ID, "id: a headline's id (nge_news action=read shows them)");
+        const old = await store.getNews(id);
+        if (!old || old.state === "removed") throw new Refusal(`no headline ${id} (nge_news action=read shows them)`);
+        await store.updateNews(id, { state: "removed" }, nowIso);
+        void api.syncNews();
+        return `headline ${id} removed: ${old.text}`;
+      } catch (e) {
+        if (e instanceof NewsProblem) throw new Refusal(e.message);
+        throw e;
+      }
+    },
+
+    /**
+     * Send each running planet the edition its NewsNet terminals show, when it changed, when the
+     * game restarted (it keeps an edition in memory only), and every ten minutes besides. Called by
+     * the clock every minute and after anything that changes the news. A game whose bridge has no
+     * `news` verb yet is asked once for each of its starts. Never throws; answers what it did.
+     */
+    syncNews(signal?: AbortSignal): Promise<string[]> {
+      newsSyncing = newsSyncing.then(
+        () => api.syncNewsNow(signal),
+        () => api.syncNewsNow(signal),
+      );
+      return newsSyncing;
+    },
+
+    async syncNewsNow(signal?: AbortSignal): Promise<string[]> {
+      const did: string[] = [];
+      try {
+        if (!d.bridgeAt || !d.scenes) return did;
+        const now = Date.parse(d.iso());
+        const all = (await (await stories()).listNews({ states: ["published"] })).filter((h) => Date.parse(h.expires) > now);
+        // no news, and no planet holds an edition: the game is not asked at all
+        if (!all.length && ![...newsSent.values()].some((sent) => sent.text)) return did;
+        const boot = await d.gameBoot?.(signal);
+        if (!boot || noNewsVerb === boot) return did;
+        const none = (why: string) => {
+          noNewsVerb = boot;
+          console.error(`[swg-gamemaster] the game has no news terminals yet (its bridge has no "news" verb: ${why.slice(0, 120)}); the news is told by characters and to agents only, and the game is asked again after its next restart`);
+          did.push("this game has no news terminals yet: its bridge does not know the news verb");
+          return did;
+        };
+        for (const planet of (await d.scenes(signal)).filter(hasMap)) {
+          const text = editionForGame(planet, edition(all, planet, now));
+          const last = newsSent.get(planet);
+          const held = last?.boot === boot ? last : undefined;
+          // nothing to show and nothing there; or the same as it was sent a little while ago
+          if (!text && !held?.text) continue;
+          if (held && held.text === text && now - held.at < NEWS_RESEND_MS) continue;
+          let reply: BridgeReply;
+          try {
+            reply = await d.bridgeAt(planet, "news", text ? { action: "set", scene: planet, title: editionTitle(planet), text } : { action: "clear", scene: planet }, signal);
+          } catch (e) {
+            const why = e instanceof Error ? e.message : String(e);
+            // The game answered a ping a moment ago: no reply line to this verb means its script has no such handler.
+            if (/^no bridge reply/.test(why)) return none(why);
+            did.push(`${planet}: the edition was not sent (${why})`);
+            continue;
+          }
+          if (!reply.ok) {
+            if (/unknown (verb|method)|no such (verb|method)/i.test(reply.text)) return none(reply.text);
+            did.push(`${planet}: the game refused the edition (${reply.text})`);
+            continue;
+          }
+          newsSent.set(planet, { boot, text, at: now });
+          did.push(text ? `${planet}: the edition was sent to its terminals` : `${planet}: no news any more, its terminals show the game's own headline`);
+        }
+      } catch (e) {
+        console.error(`[swg-gamemaster] the news could not be sent to the game: ${e instanceof Error ? e.message : String(e)}`);
+      }
+      return did;
+    },
+
     /** nge_world: what the game master has put into the world for everyone; place and remove by hand. */
     async world(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
       const store = await stories();
@@ -1897,6 +2126,8 @@ export function createGm(d: GmDeps) {
           const at = appliesNow(c, now);
           if (at !== "no") world.push(`${at === "upcoming" ? "upcoming event" : "event"}: ${c.title}${c.starts ? ` (${c.starts.slice(0, 16)}Z${c.ends ? ` to ${c.ends.slice(0, 16)}Z` : ""})` : ""}: ${c.summary}`);
         }
+        // The news as a player on this planet reads it; what is news everywhere when the report names no planet.
+        for (const h of await editionFor(/^planet: ([a-z][a-z0-9_]*)/m.exec(report)?.[1])) world.push(`news: ${h.text}`);
       } catch {
         // No store: the report stands without it.
       }
