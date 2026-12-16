@@ -523,7 +523,35 @@ holds no tool that changes the game, and it cannot rewrite approved content.
 | A live scene waking the agent; chronicle events; rewards and chains | Played in game with a test character |
 | The ledger and payouts | Automated tests on SQLite and PostgreSQL; in game, a payout queued for an offline test character was paid 21 seconds after their login |
 | World changes | Automated tests of placing, a lost keeper, a restart, and removal; in game with a test character watching, see the note below the table |
-| The stop switch; waking the agent for a returning player | Automated tests; driven in a browser; the wake event written by a live game |
+| The stop switch; waking the agent for a returning player | Automated tests; driven in a browser; in game, see the note below the table |
+
+Played on a live server with a test character on 2026-12-16 (0.23.0 and 0.23.1):
+
+- **A phase changes a town.** A test arc's first phase listed a named character who listens, three
+  creatures that walk and can be fought, and a tent. Six seconds after the arc was started all
+  three were in the game, a few metres from the test character in Theed.
+- **Put back.** The creatures' keeper and the tent were destroyed behind the service's back; the
+  next look, 56 seconds later, placed both again. A creature destroyed alone was back about 80
+  seconds later, put there by its keeper.
+- **A character an agent speaks through.** The test character spoke aloud next to the listening
+  character. The agent, which had no turn running, was woken by the scene event and answered
+  through her 11 seconds later.
+- **Taken out.** When the phase was advanced, the game reported none of the three alive, and the
+  square was as the game built it.
+- **The clock, across a restart of the service.** A second test arc's first phase was 0.004 days
+  long. The service was restarted 20 seconds before it was due; the phase ended in the second it
+  was due, its tent left and the next phase's character arrived. The second phase ended on its
+  count, and the arc was cancelled cleanly from the third.
+- **The war score.** See spike 6 in [the proposal](../proposals/living-world.md), section 10: a
+  town's patrol changed side when its region crossed from one side to the other.
+- **A returning player.** With an open story, the test character logged in; the game wrote the
+  `story` event in the same second, and ten seconds after the login the agent had read the story
+  and sent the line its brief asked for.
+- **The stop switch** suspended the running test arc and left its world in place; resume
+  continued it.
+
+Not yet seen in game: world changes placed again after a restart of the whole game. A player was
+online when the restart was due, and the game is restarted only with nobody online.
 
 ## 11. What is still open
 
