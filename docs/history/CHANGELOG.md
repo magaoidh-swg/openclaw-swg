@@ -3,6 +3,17 @@
 Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions are tags
 `<plugin id>-v<version>`.
 
+## Server 0.29.1
+
+The Studio's use of the Strands SDK, checked against its current documentation.
+
+- The Studio reconnects to the game master service by itself after that service restarts, and
+  reads the tool list again at the start of every turn. It used to need a restart of its own.
+- The activity log names the Studio as the caller (`swg-gamemaster-studio`). For any caller that
+  does not say who it is in the connection, the name is taken from its `User-Agent`.
+- On Claude, the authoring agent's instructions and tool definitions are cached: a turn is many
+  requests with the same beginning.
+
 ## Server 0.29.0
 
 The planets' own maps. Needs no change to the game.

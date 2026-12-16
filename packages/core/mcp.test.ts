@@ -2,7 +2,7 @@ import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { HEALTH_PATH, MCP_PATH, serveHttp, type McpOptions } from "./mcp.ts";
+import { callerOf, HEALTH_PATH, MCP_PATH, serveHttp, type McpOptions } from "./mcp.ts";
 import { textResult, type ToolDefinition } from "./tool.ts";
 
 const TOKEN = "t".repeat(32);
@@ -149,6 +149,19 @@ describe("the activity hook", () => {
     ]);
     expect(seen[0]?.args).toEqual({ text: "hello" });
     expect(typeof seen[0]?.ms).toBe("number");
+  });
+
+  it("names the caller by its User-Agent when the connection does not say who it is", async () => {
+    const seen: Array<Record<string, unknown>> = [];
+    const http = await serveHttp({ ...OPTIONS, onCall: (c) => seen.push(c) }, { port: 0, host: "127.0.0.1", token: TOKEN });
+    closers.push(() => new Promise((r) => http.close(r)));
+    const client = new Client({ name: "test-client", version: "0.0.0" });
+    const headers = { authorization: `Bearer ${TOKEN}`, "user-agent": "swg-gamemaster-studio/1.2.3 (test)" };
+    await client.connect(new StreamableHTTPClientTransport(new URL(`http://127.0.0.1:${(http.address() as AddressInfo).port}${MCP_PATH}`), { requestInit: { headers } }));
+    closers.push(() => client.close());
+    await client.callTool({ name: "echo", arguments: { text: "hello" } });
+    expect(seen[0]?.client).toBe("swg-gamemaster-studio");
+    expect([callerOf(undefined), callerOf(""), callerOf("node"), callerOf(["python-httpx/0.28.1"]), callerOf("  Mozilla/5.0 (X11)"), callerOf("<script>")]).toEqual(["", "", "node", "python-httpx", "Mozilla", ""]);
   });
 
   it("a hook that throws does not fail the call", async () => {
