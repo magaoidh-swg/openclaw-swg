@@ -243,13 +243,13 @@ function PhasesEditor({ data, onChange }: { data: string; onChange: (data: strin
             <span className="text-muted-foreground">{p.world?.length ? "While it runs, the world holds (placed when the phase begins, taken out when it ends):" : "While it runs, nothing is put into the world."}</span>
             {(p.world ?? []).map((w, n) => {
               const label = (what: string) => `Phase ${i + 1} world ${n + 1} ${what}`;
-              const text = (key: "planet" | "name" | "mobile" | "cast" | "template" | "region", placeholder: string, className: string) => (
+              const text = (key: "planet" | "name" | "mobile" | "cast" | "template" | "region" | "about", placeholder: string, className: string) => (
                 <Input aria-label={label(key)} className={className} placeholder={placeholder} value={w[key] ?? ""} onChange={(e) => world(i, n, { [key]: e.target.value })} />
               );
               const num = (key: "x" | "z" | "count" | "radius" | "points" | "yaw", placeholder: string) => (
                 <Input aria-label={label(key)} className="w-24" type="number" step={1} placeholder={placeholder} value={w[key] ?? ""} onChange={(e) => world(i, n, { [key]: number(e.target.value) })} />
               );
-              const tick = (key: "attackable" | "wander" | "listens", words: string) => (
+              const tick = (key: "attackable" | "wander" | "listens" | "answers", words: string) => (
                 <label className="flex items-center gap-1">
                   <input type="checkbox" aria-label={label(key)} checked={w[key] === true} onChange={(e) => world(i, n, { [key]: e.target.checked })} />
                   {words}
@@ -297,7 +297,9 @@ function PhasesEditor({ data, onChange }: { data: string; onChange: (data: strin
                           {num("radius", "spread, m")}
                           {tick("wander", "walk around")}
                           {tick("attackable", "can be fought")}
-                          {tick("listens", "listens")}
+                          {tick("listens", "an agent speaks through it")}
+                          {tick("answers", "answers players by itself")}
+                          {w.answers ? text("about", "who it is and what it knows (not needed with a cast id)", "w-full") : null}
                         </>
                       ) : (
                         num("yaw", "facing")

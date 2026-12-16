@@ -374,6 +374,7 @@ stateDiagram-v2
 | Can a change be left behind for good? | Not by a failure: nothing is saved in the game, so a restart always clears what the service placed. A change placed by hand stays until someone removes it |
 | What follows a war score? | The town guards' side is chosen by the score each time one spawns. Some towns have patrols that are replaced within about seven minutes of the region crossing from one side to the other; from an exact tie, where a new server's regions start, they do not move. Banners re-check hourly |
 | Can an agent speak through a placed character? | Yes, when the change says `listens`: the character is an actor of a scene named after the change, reports what players say near it, and is directed with `nge_actor` |
+| Can a placed character answer with no agent? | Yes, when the change says `answers`: see "A character that answers by itself" below |
 
 ```mermaid
 sequenceDiagram
@@ -397,6 +398,47 @@ sequenceDiagram
     S->>G: world remove (ids)
     S->>D: removed
 ```
+
+### A character that answers by itself
+
+A placed character can be voiced in two ways. One that `listens` wakes the in-game agent, which
+reads the story so far and answers through it: slow (ten seconds and more) and as capable as the
+agent. One that `answers` is voiced by the game master service itself: a model is asked for one
+line and the character says it. No agent runs, so it answers at any hour, in the time one short
+model call takes.
+
+```mermaid
+sequenceDiagram
+    participant P as Player
+    participant G as Game (bridge)
+    participant C as Game master service
+    participant S as Studio service
+    participant M as Model (Settings: "A placed character answering a player")
+    participant A as In-game agent
+    P->>G: says something near the character
+    G-->>C: event: heard (scene = the change's id, wv-…)
+    Note over A: its channel skips ids that start with wv-
+    C->>C: who the character is (its cast entry or "about"),<br/>the arc's phase now, the last lines said
+    C->>S: POST /studio/voice (the token the two services share)
+    S->>M: one request, no tools
+    M-->>S: one line, or "..." for nothing
+    S-->>C: the line, cleaned: no quotes, no stage directions
+    C->>G: the character says it to the player
+    C->>C: the line is kept with the conversation and with the game's events
+```
+
+| Question | Answer |
+|---|---|
+| What decides who voices a character? | The world change: `listens` (the agent) or `answers` (this service), never both. The id of a change that answers starts with `wv-`, and the agent's channel passes nothing on for such an id |
+| What can the model do? | Say one line through that one character. It is given no tools: it cannot grant, move, spawn or start anything |
+| What does it know? | The character's cast entry (summary, text and details) or the change's `about`; the arc and its current phase when the change belongs to one; the planet; the last twelve lines said, not older than thirty minutes |
+| Which model? | The job "A placed character answering a player" on the Settings page. With nothing chosen it follows Studio chat |
+| What if the model fails or is slow? | The character says nothing, and an `unanswered` event says why. A line that takes more than 25 seconds is dropped |
+| What if several players talk at once? | One answer at a time for a character. Of what is said meanwhile, the last line is answered next, and the model is given all of it |
+| What bounds the cost? | At most 120 answers an hour for a character; one short request each, with no tools |
+| What survives a restart of the service? | The conversation (it is in the database). A restart of the game: the character is put back like any world change, and goes on answering |
+| What if the server has no Studio service? | `SWG_MCP_VOICE_URL` is unset, and a change that says `answers` is refused with the reason: use `listens` |
+| Where can a person see it? | The World page shows the last lines said with each such character; the Events page has `heard`, `answered` and `unanswered` |
 
 ### The ledger and payouts
 

@@ -196,6 +196,7 @@ async def test_settings_keep_a_key_secret_and_give_each_job_its_model(
         "chat": "environment",
         "story": "environment",
         "arc": "environment",
+        "voice": "environment",
     }
     assert first["elsewhere"][0][0] == "The in-game game master"
 

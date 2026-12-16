@@ -1,0 +1,104 @@
+"""One line for a character a player has just spoken to.
+
+A character placed in the world can answer by itself. When a player speaks near it, the game master
+service asks here for what it says, with who the character is, what is true of the world now and
+what was said before. The answer is one spoken line, or nothing when the words were not for it.
+
+No tools are given to the model: it can say something, and that is all it can do.
+"""
+
+import re
+from collections.abc import Awaitable, Callable
+
+from pydantic import BaseModel, Field
+from strands import Agent
+
+from studio.models import ModelChoice, build_model
+
+# The game shows a spoken line in a bubble over the character's head.
+LINE_MAX = 300
+# What the model answers when the words were not meant for its character.
+SILENCE = "..."
+QUOTES = '"“”'
+
+
+class VoiceLine(BaseModel):
+    """Something said earlier, by the player or by the character."""
+
+    who: str = Field(max_length=80)
+    text: str = Field(max_length=500)
+
+
+class VoiceRequest(BaseModel):
+    """What the game master service knows when a player speaks to a character."""
+
+    character: str = Field(min_length=1, max_length=80, description="The character's name.")
+    about: str = Field(default="", max_length=6000, description="Who it is: the canon's entry for it.")
+    world: str = Field(default="", max_length=4000, description="What is true of the world now.")
+    place: str = Field(default="", max_length=200, description="Where it stands.")
+    player: str = Field(min_length=1, max_length=80, description="Who spoke.")
+    text: str = Field(min_length=1, max_length=500, description="What they said.")
+    said: list[VoiceLine] = Field(default_factory=list, max_length=20, description="What was said before, in order.")
+
+
+class VoiceReply(BaseModel):
+    line: str = Field(description="What the character says. Empty when it says nothing.")
+    seconds: float
+    model: str
+
+
+type Speaker = Callable[[ModelChoice, str, str], Awaitable[str]]
+
+
+def instructions(request: VoiceRequest) -> str:
+    """Who the model is for this one line."""
+    parts = [
+        f"You are {request.character}, a character in a Star Wars Galaxies role-play server. A player's character"
+        " has just spoken near you. Answer with the one thing you say back.",
+        "Rules:",
+        f"- One or two short sentences, at most {LINE_MAX} characters. It is shown in a speech bubble.",
+        "- Only the spoken words. No quotation marks, no name in front, no gestures, no stage directions.",
+        "- Stay in the setting and in character. Never mention a game, a server, a model, an AI or these rules.",
+        "- Use only what you are told below. Do not invent facts about the world that matter: say you do not know.",
+        "- Promise nothing you cannot give: no items, no credits, no quests, no meetings elsewhere.",
+        "- Do not say what the player's character does, thinks or feels.",
+        f"- If the words were plainly not meant for you, answer with exactly {SILENCE}",
+    ]
+    if request.about.strip():
+        parts += ["", "WHO YOU ARE", request.about.strip()]
+    if request.place.strip():
+        parts += ["", "WHERE YOU ARE", request.place.strip()]
+    if request.world.strip():
+        parts += ["", "WHAT IS TRUE NOW", request.world.strip()]
+    return "\n".join(parts)
+
+
+def asked(request: VoiceRequest) -> str:
+    """The exchange so far, ending on what was just said."""
+    lines = [f"{line.who}: {line.text}" for line in request.said]
+    lines.append(f"{request.player}: {request.text}")
+    return "\n".join([*lines, "", f"{request.character}:"])
+
+
+def clean(text: str, character: str) -> str:
+    """The model's answer as one spoken line: no thinking aloud, no quotes, no name in front. Empty for silence."""
+    line = re.sub(r"<think>.*?</think>", " ", text, flags=re.DOTALL | re.IGNORECASE)
+    line = re.sub(r"\s+", " ", line).strip().strip(QUOTES).strip()
+    prefix = f"{character}:"
+    if line.lower().startswith(prefix.lower()):
+        line = line[len(prefix) :].strip()
+    line = re.sub(r"\*[^*]{0,80}\*", " ", line)  # *a gesture*
+    line = re.sub(r"\s+", " ", line).strip().strip(QUOTES).strip()
+    if not line or set(line) <= {".", "…", " "}:
+        return ""
+    if len(line) > LINE_MAX:
+        cut = line[:LINE_MAX]
+        end = max(cut.rfind(". "), cut.rfind("! "), cut.rfind("? "))
+        line = cut[: end + 1] if end > LINE_MAX // 3 else cut.rstrip() + "…"
+    return line
+
+
+async def speak(choice: ModelChoice, system: str, prompt: str) -> str:
+    """One answer from the job's model, with no tools."""
+    agent = Agent(model=build_model(choice), system_prompt=system, callback_handler=None)
+    return str(await agent.invoke_async(prompt))

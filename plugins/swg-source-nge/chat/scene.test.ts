@@ -76,6 +76,13 @@ describe("scene messages", () => {
     expect(out[0]?.text).not.toContain("defeated");
   });
 
+  it("leaves a character that answers by itself alone", () => {
+    const ev = (scene: string) => JSON.stringify({ ts: "2026-12-16T10:24:17Z", type: "scene", scene, actor: "130555253", kind: "heard", who: "aibrolk", text: "Hello there." });
+    expect(sceneMessages([ev("wv-abcd1234")], "Holocron", () => false)).toEqual([]);
+    // one that only listens still wakes the agent, who answers through it
+    expect(sceneMessages([ev("w-abcd1234")], "Holocron", () => false)).toHaveLength(1);
+  });
+
   it("knows its own messages from a player's tell", () => {
     expect(isSceneMessage("(scene dunes) This is not a tell.")).toBe(true);
     expect(isSceneMessage("a bounty hunter is after me")).toBe(false);

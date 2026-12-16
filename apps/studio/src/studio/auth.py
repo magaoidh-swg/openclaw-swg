@@ -5,10 +5,11 @@ when that service runs without a password, it answers yes to everyone, and so do
 There is one place that decides.
 """
 
+import hmac
 from typing import Annotated, cast
 
 import httpx
-from fastapi import Cookie, Depends, HTTPException, Request, status
+from fastapi import Cookie, Depends, Header, HTTPException, Request, status
 
 SESSION_COOKIE = "gm_session"
 
@@ -42,3 +43,14 @@ async def require_operator(request: Request, gm_session: Annotated[str | None, C
 
 
 Operator = Annotated[None, Depends(require_operator)]
+
+
+async def require_service(request: Request, authorization: Annotated[str | None, Header()] = None) -> None:
+    """A FastAPI dependency: 401 unless the caller holds the token this service shares with the game master service."""
+    expected: str = request.app.state.service_token
+    given = (authorization or "").removeprefix("Bearer ").strip()
+    if not given or not hmac.compare_digest(given.encode(), expected.encode()):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "this is for the game master service")
+
+
+Service = Annotated[None, Depends(require_service)]

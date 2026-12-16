@@ -35,6 +35,17 @@ describe("a world change", () => {
     expect(bad({ kind: "npc", mobile: "noble", count: 9, planet: "naboo", x: 1, z: 2 })).toThrow(/count: a whole number from 1 to 8/);
     expect(bad({ kind: "npc", mobile: "noble", listens: true, attackable: true, planet: "naboo", x: 1, z: 2 })).toThrow(/listens cannot also be attackable/);
     expect(bad({ kind: "npc", mobile: "noble", listens: true, count: 2, planet: "naboo", x: 1, z: 2 })).toThrow(/is one character/);
+    // one that answers by itself: one character, not fought, described, and not also voiced by an agent
+    const answers = { kind: "npc", mobile: "noble", answers: true, about: "A farmer.", planet: "naboo", x: 1, z: 2 };
+    expect(checkWorldSpec(answers)).toMatchObject({ answers: true, about: "A farmer." });
+    expect(checkWorldSpec({ kind: "npc", cast: "vess-tarkin-k3f9", answers: true, planet: "naboo", x: 1, z: 2 })).toMatchObject({ answers: true });
+    expect(worldText(checkWorldSpec(answers))).toBe("noble on naboo at 1 2 (cannot be attacked, standing, answers by itself)");
+    expect(bad({ ...answers, about: undefined })).toThrow(/needs cast .* or about/);
+    expect(bad({ ...answers, attackable: true })).toThrow(/answers cannot also be attackable/);
+    expect(bad({ ...answers, count: 2 })).toThrow(/answers is one character/);
+    expect(bad({ ...answers, listens: true })).toThrow(/not both/);
+    expect(bad({ kind: "npc", mobile: "noble", about: "A farmer.", planet: "naboo", x: 1, z: 2 })).toThrow(/about is for a character that answers/);
+    expect(bad({ kind: "object", template: "object/static/structure/general/camp_tent_s01.iff", answers: true, planet: "naboo", x: 1, z: 2 })).toThrow(/answers is for kind npc/);
     expect(bad({ kind: "npc", mobile: "noble", template: "object/static/x.iff", planet: "naboo", x: 1, z: 2 })).toThrow(/template is for kind object/);
     // never a building, a creature or a player
     expect(bad({ kind: "object", template: "object/building/player/player_house_generic_small_style_01.iff", planet: "naboo", x: 1, z: 2 })).toThrow(/under object\/static\/ or object\/tangible\//);
@@ -56,5 +67,7 @@ describe("a world change", () => {
     expect(worldText(checkWorldSpec({ kind: "gcw", region: "gcw_region_tatooine_9", side: "rebel", points: 5000 }))).toBe("5000 war points for the Rebellion in gcw_region_tatooine_9");
     expect(worldText(checkWorldSpec({ kind: "gcw", planet: "naboo", x: 1, z: 2, side: "imperial", points: 100 }))).toBe("100 war points for the Empire in the war region on naboo at 1 2");
     expect(worldId()).toMatch(/^w-[a-z0-9]{8}$/);
+    // a character that answers by itself has an id an agent's channel can tell apart
+    expect(worldId(Math.random, true)).toMatch(/^wv-[a-z0-9]{8}$/);
   });
 });

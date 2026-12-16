@@ -25,7 +25,7 @@ from strands.models.openai import OpenAIModel
 from studio.config import Settings
 
 type ProviderId = Literal["anthropic", "openai", "xai", "compatible", "ollama"]
-type JobId = Literal["chat", "story", "arc"]
+type JobId = Literal["chat", "story", "arc", "voice"]
 type Effort = Literal["default", "low", "medium", "high", "xhigh", "max"]
 
 
@@ -105,6 +105,12 @@ JOBS: dict[JobId, JobKind] = {
         help="A story for the whole server in phases over days or weeks.",
         max_tokens=16000,
     ),
+    "voice": JobKind(
+        label="A placed character answering a player",
+        help="One spoken line, each time a player speaks to a character that answers by itself. Asked often and"
+        " read at once: use a fast, cheap model and a low effort.",
+        max_tokens=2000,
+    ),
 }
 
 # Jobs the application does not do with a model of its own yet. Shown on the page so that nobody looks for them.
@@ -114,8 +120,8 @@ ELSEWHERE: tuple[tuple[str, str], ...] = (
         "Answers tells and runs live scenes. It is an agent on your agent host (OpenClaw), and its model is set there.",
     ),
     (
-        "A placed character answering a player",
-        "Today the in-game game master is woken to answer. A fast model called by this application is planned.",
+        "A character of a live scene, or one that only listens",
+        "The in-game game master is woken and answers through it.",
     ),
 )
 

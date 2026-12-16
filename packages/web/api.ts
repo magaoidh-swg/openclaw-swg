@@ -12,7 +12,7 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { phasesOf, standing } from "../core/arc.js";
 import { checkContent, ContentProblem } from "../core/content.js";
-import { checkWorldSpec, worldText } from "../core/world.js";
+import { ANSWERS_ID, checkWorldSpec, worldText } from "../core/world.js";
 import { checkPlan, planOutline, stepOfTask, type Plan } from "../core/plan.js";
 import { CONTENT_ID, CONTENT_KINDS, CONTENT_STATES, SCHEMA_VERSION, storyId, type ContentKind, type ContentState, type Store, type WorldChange } from "../core/store.js";
 
@@ -61,6 +61,18 @@ function worldRow(c: WorldChange): WorldChange & { text: string } {
     return { ...c, text: worldText(checkWorldSpec(JSON.parse(c.spec))) };
   } catch {
     return { ...c, text: c.kind };
+  }
+}
+
+/** With a character that answers by itself: the last lines said with it. */
+async function withSaid(store: Store, row: WorldChange & { text: string }): Promise<WorldChange & { text: string; said?: Array<{ t: number; who: string; text: string }> }> {
+  if (!ANSWERS_ID.test(row.id) || row.state !== "applied") return row;
+  try {
+    const saved = await store.kvGet(`voice:${row.id}`);
+    const list: unknown = saved ? JSON.parse(saved) : [];
+    return { ...row, said: Array.isArray(list) ? (list as Array<{ t: number; who: string; text: string }>).slice(-8) : [] };
+  } catch {
+    return row;
   }
 }
 
@@ -304,7 +316,8 @@ export function createWeb(o: WebOptions): WebHandler {
     }
     if (path === "/api/world") {
       const all = q.get("all") === "1";
-      return json(res, 200, (await store.worldChanges(all ? { states: ["wanted", "applied", "failed", "removed"], limit: 500 } : {})).map(worldRow));
+      const rows = (await store.worldChanges(all ? { states: ["wanted", "applied", "failed", "removed"], limit: 500 } : {})).map(worldRow);
+      return json(res, 200, await Promise.all(rows.map((row) => withSaid(store, row))));
     }
     if (path === "/api/arcs") {
       const runs = await store.listArcRuns();

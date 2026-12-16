@@ -20,6 +20,11 @@ const WAKING_KINDS = new Set(["heard", "attacked", "half", "low", "defeated", "g
  * agent is woken only when the player speaks to one of its characters, not for its fight.
  */
 const SERVER_RUN_SCENE = /^st-/;
+/**
+ * A character that answers by itself (the id of its world change starts with this): the game
+ * master service answers what players say to it, and the agent is not woken at all.
+ */
+const ANSWERS_BY_ITSELF = /^wv-/;
 
 /** Most characters of one spoken line passed on. */
 const SPOKEN_MAX = 300;
@@ -122,6 +127,7 @@ export function sceneMessages(lines: readonly string[], agentName: string, busy:
     }
     const ev = parseEventLine(line);
     if (!ev || ev.type !== "scene" || !ev.scene || !ev.actor || !ev.who || !ev.kind || !WAKING_KINDS.has(ev.kind)) continue;
+    if (ANSWERS_BY_ITSELF.test(ev.scene)) continue;
     if (SERVER_RUN_SCENE.test(ev.scene) && ev.kind !== "heard") continue;
     const who = ev.who.trim().toLowerCase();
     if (!who || busy(who)) continue;

@@ -19,6 +19,7 @@ export const WORLD_CHANGES_MAX = 8;
 export const WORLD_COUNT_MAX = 8;
 export const WORLD_RADIUS_MAX = 60;
 export const WORLD_NAME_MAX = 40;
+export const WORLD_ABOUT_MAX = 1000;
 /** Seconds before a defeated character is put back: the least, the most, and when none is given. */
 export const WORLD_RESPAWN_MIN = 30;
 export const WORLD_RESPAWN_MAX = 3600;
@@ -61,6 +62,10 @@ export interface WorldSpec {
   wander?: boolean;
   /** npc: reports what players say near it as scene events, so an agent can answer through it. */
   listens?: boolean;
+  /** npc: answers players by itself. A model this application asks says one line back; no agent is woken. */
+  answers?: boolean;
+  /** npc that answers: who it is, in a few sentences, when no cast entry says so. */
+  about?: string;
   /** npc: an animation mood, such as npc_sitting_chair. */
   mood?: string;
   /** object: the server object template. */
@@ -105,7 +110,7 @@ export function checkWorldSpec(raw: unknown, what = "change"): WorldSpec {
       out.x = coordinate(r.x, `${what} x`);
       out.z = coordinate(r.z, `${what} z`);
     }
-    for (const key of ["template", "mobile", "cast", "count", "radius", "level", "attackable", "respawn", "wander", "listens", "mood", "name", "yaw"]) {
+    for (const key of ["template", "mobile", "cast", "count", "radius", "level", "attackable", "respawn", "wander", "listens", "answers", "about", "mood", "name", "yaw"]) {
       if (given(key)) throw new WorldProblem(`${what}: ${key} is not for kind gcw`);
     }
     return out;
@@ -123,7 +128,7 @@ export function checkWorldSpec(raw: unknown, what = "change"): WorldSpec {
   if (kind === "object") {
     if (typeof r.template !== "string" || !WORLD_TEMPLATE.test(r.template.trim())) throw new WorldProblem(`${what} template: a server object template under object/static/ or object/tangible/, ending in .iff`);
     spec.template = r.template.trim();
-    for (const key of ["mobile", "cast", "count", "radius", "level", "attackable", "respawn", "wander", "listens", "mood"]) {
+    for (const key of ["mobile", "cast", "count", "radius", "level", "attackable", "respawn", "wander", "listens", "answers", "about", "mood"]) {
       if (given(key)) throw new WorldProblem(`${what}: ${key} is for kind npc`);
     }
     return spec;
@@ -143,6 +148,11 @@ export function checkWorldSpec(raw: unknown, what = "change"): WorldSpec {
   if (given("attackable")) spec.attackable = flag(r.attackable, `${what} attackable`);
   if (given("wander")) spec.wander = flag(r.wander, `${what} wander`);
   if (given("listens")) spec.listens = flag(r.listens, `${what} listens`);
+  if (given("answers")) spec.answers = flag(r.answers, `${what} answers`);
+  if (given("about")) {
+    if (typeof r.about !== "string" || r.about.trim().length > WORLD_ABOUT_MAX) throw new WorldProblem(`${what} about: who the character is, up to ${WORLD_ABOUT_MAX} characters`);
+    if (r.about.trim()) spec.about = r.about.trim();
+  }
   if (given("respawn")) spec.respawn = whole(r.respawn, `${what} respawn`, WORLD_RESPAWN_MIN, WORLD_RESPAWN_MAX);
   if (given("mood")) {
     if (typeof r.mood !== "string" || !MOOD.test(r.mood.trim())) throw new WorldProblem(`${what} mood: lower-case letters, digits and _`);
@@ -150,6 +160,11 @@ export function checkWorldSpec(raw: unknown, what = "change"): WorldSpec {
   }
   if (spec.listens && spec.attackable) throw new WorldProblem(`${what}: a character that listens cannot also be attackable (a defeated one comes back as another object, and the agent would lose it)`);
   if (spec.listens && (spec.count ?? 1) > 1) throw new WorldProblem(`${what}: a character that listens is one character (count 1)`);
+  if (spec.answers && spec.attackable) throw new WorldProblem(`${what}: a character that answers cannot also be attackable`);
+  if (spec.answers && (spec.count ?? 1) > 1) throw new WorldProblem(`${what}: a character that answers is one character (count 1)`);
+  if (spec.answers && spec.listens) throw new WorldProblem(`${what}: answers (it speaks for itself) or listens (an agent speaks through it), not both`);
+  if (spec.about && !spec.answers) throw new WorldProblem(`${what}: about is for a character that answers`);
+  if (spec.answers && !spec.cast && !spec.about) throw new WorldProblem(`${what}: a character that answers needs cast (an entry of the canon that says who it is) or about (who it is, in a few sentences)`);
   return spec;
 }
 
@@ -168,14 +183,18 @@ export function worldText(spec: WorldSpec): string {
     spec.attackable ? `can be fought, back ${spec.respawn ?? WORLD_RESPAWN_DEFAULT} s after a defeat` : "cannot be attacked",
     spec.wander ? `walking${spec.radius ? ` ${spec.radius} m around` : ""}` : "standing",
     spec.listens ? "listens" : "",
+    spec.answers ? "answers by itself" : "",
     spec.level ? `level ${spec.level}` : "",
   ].filter(Boolean);
   return `${(spec.count ?? 1) > 1 ? `${spec.count} x ` : ""}${spec.mobile ?? `cast ${spec.cast}`}${spec.name ? ` "${spec.name}"` : ""} ${where} (${notes.join(", ")})`;
 }
 
-/** A short id for a change; it is also the name of the scene a listening character reports under. */
-export function worldId(random: () => number = Math.random): string {
-  let out = "w-";
+/** The id of a change whose character answers by itself. The prefix tells an agent's channel that those events are not for it. */
+export const ANSWERS_ID = /^wv-[a-z0-9]{8}$/;
+
+/** A short id for a change; it is also the name of the scene a listening or answering character reports under. */
+export function worldId(random: () => number = Math.random, answers = false): string {
+  let out = answers ? "wv-" : "w-";
   for (let i = 0; i < 8; i++) out += "abcdefghijklmnopqrstuvwxyz0123456789"[Math.floor(random() * 36)];
   return out;
 }

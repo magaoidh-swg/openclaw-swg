@@ -119,6 +119,7 @@ data API under `/api` on the same port as `/mcp`. `swg-source` driver only.
 | `SWG_MCP_WEB=open` | The data API is on with no sign-in. For a server reachable only on a trusted network |
 | `SWG_MCP_WEB_PASSWORD` (or `_FILE`), at least 12 characters | The data API is on behind one operator password; the session is a cookie that lasts twelve hours |
 | Neither | The data API is off |
+| `SWG_MCP_VOICE_URL=http://studio:8090/studio/voice` | Where a character that answers by itself gets its line (the Studio service). Unset: no character can answer by itself. The token sent is the author role's, or `SWG_MCP_VOICE_TOKEN` |
 | `SWG_MCP_WEB_ACTIONS=on` or `off` | Whether the web application may run tools as the operator. Default: on behind a password, off when open |
 
 It answers what the store holds: an overview, stories, tool calls, events, characters, the canon,

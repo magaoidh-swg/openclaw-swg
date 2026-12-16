@@ -1,0 +1,234 @@
+/**
+ * A placed character that answers by itself.
+ *
+ * A world change of kind `npc` can say `answers`. The game then reports what players say near the
+ * character, as it does for one that `listens`; but no agent is woken. This server asks a model for
+ * the one line the character says back (the Studio service holds the models and their keys) and has
+ * the character say it.
+ *
+ *   player speaks → the game writes `heard` → the event intake → heard() here
+ *     → who the character is (its cast entry), what is true now (the arc's phase), what was said
+ *     → the Studio's model answers one line, or nothing → the character says it
+ *
+ * The model is given no tools. All it can do is have this one character speak.
+ */
+import { phasesOf } from "../../packages/core/arc.js";
+import type { Store } from "../../packages/core/store.js";
+import { ANSWERS_ID, type WorldSpec } from "../../packages/core/world.js";
+import type { AgentEvent } from "./bridge.js";
+
+/** How much of a conversation the model is given: the last lines, not older than this. */
+export const VOICE_HISTORY_MAX = 12;
+export const VOICE_HISTORY_MS = 30 * 60_000;
+/** One character answers at most this often in an hour: a ceiling on what a crowd can spend. */
+export const VOICE_HOURLY_MAX = 120;
+/** A line that arrives later than this is not worth saying. */
+export const VOICE_TIMEOUT_MS = 25_000;
+/** The game's limit for a spoken line. */
+const LINE_MAX = 400;
+
+export interface VoiceAsk {
+  character: string;
+  about: string;
+  world: string;
+  place: string;
+  player: string;
+  text: string;
+  said: Array<{ who: string; text: string }>;
+}
+
+export interface VoiceAnswer {
+  /** Empty: the character says nothing. */
+  line: string;
+  seconds: number;
+  model: string;
+}
+
+export type AskVoice = (ask: VoiceAsk, signal?: AbortSignal) => Promise<VoiceAnswer>;
+
+/** Asks the Studio service (POST <url>, the token both services share). */
+export function askOver(url: string, token: string | undefined): AskVoice {
+  return async (ask, signal) => {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify(ask),
+      signal,
+    });
+    const body = (await response.json().catch(() => undefined)) as { line?: unknown; seconds?: unknown; model?: unknown; detail?: unknown } | undefined;
+    if (!response.ok) throw new Error(typeof body?.detail === "string" ? body.detail : `the Studio service answered ${response.status}`);
+    if (typeof body?.line !== "string") throw new Error("the Studio service's answer has no line");
+    return { line: body.line, seconds: Number(body.seconds) || 0, model: typeof body.model === "string" ? body.model : "" };
+  };
+}
+
+export interface VoiceDeps {
+  store: () => Promise<Store>;
+  now: () => number;
+  ask: AskVoice;
+  /** Have the character say the line to whoever spoke. False when the character is gone. */
+  say: (actor: string, text: string, player: string) => Promise<boolean>;
+}
+
+interface Said {
+  t: number;
+  who: string;
+  text: string;
+}
+
+/** The cast entry's own details ("owes: a smuggler"), as lines. The creature and its bearing are not about who it is. */
+function details(data: string): string {
+  try {
+    const value = JSON.parse(data) as Record<string, unknown>;
+    return Object.entries(value)
+      .filter(([key, held]) => key !== "mobile" && key !== "mood" && (typeof held === "string" || typeof held === "number" || typeof held === "boolean"))
+      .map(([key, held]) => `${key}: ${String(held)}`)
+      .join("\n");
+  } catch {
+    return "";
+  }
+}
+
+/** One spoken line the game takes: one line, printable, not too long. */
+export function spoken(line: string): string {
+  return line
+    .replace(/[\u0000-\u001f\u007f]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, LINE_MAX);
+}
+
+export interface Voice {
+  /** A `heard` event of a character that answers by itself. Never throws; returns when the answer was said or given up. */
+  heard(ev: AgentEvent): Promise<void>;
+  /** What was said with a character lately, oldest first. */
+  said(change: string): Promise<Said[]>;
+}
+
+export function createVoice(d: VoiceDeps): Voice {
+  const loaded = new Map<string, Promise<Said[]>>();
+  const busy = new Set<string>();
+  const waiting = new Map<string, AgentEvent>();
+  const answers = new Map<string, number[]>();
+  const capped = new Map<string, number>();
+
+  /** A conversation is kept in memory and saved after each line, so a restart of this server does not forget it. */
+  function history(change: string): Promise<Said[]> {
+    let lines = loaded.get(change);
+    if (!lines) {
+      lines = (async () => {
+        try {
+          const saved = await (await d.store()).kvGet(`voice:${change}`);
+          const list: unknown = saved ? JSON.parse(saved) : [];
+          return Array.isArray(list) ? (list as Said[]).filter((l) => typeof l?.t === "number" && typeof l.who === "string" && typeof l.text === "string") : [];
+        } catch {
+          return [];
+        }
+      })();
+      loaded.set(change, lines);
+    }
+    return lines;
+  }
+
+  async function remember(change: string, who: string, text: string): Promise<void> {
+    const lines = await history(change);
+    const now = d.now();
+    lines.push({ t: now, who, text });
+    // in place: every caller holds this same list
+    const kept = lines.filter((l) => l.t > now - VOICE_HISTORY_MS).slice(-VOICE_HISTORY_MAX * 2);
+    lines.length = 0;
+    lines.push(...kept);
+    await (await d.store()).kvSet(`voice:${change}`, JSON.stringify(lines)).catch(() => undefined);
+  }
+
+  /** The answer is stored with the game's events, so it shows wherever the heard line does. */
+  async function record(ev: AgentEvent, kind: "answered" | "unanswered", text: string): Promise<void> {
+    const ts = new Date(d.now()).toISOString();
+    const raw = JSON.stringify({ ts, type: "scene", scene: ev.scene, actor: ev.actor, kind, who: ev.who, text });
+    await (await d.store()).addEvents([{ ts, type: "scene", player: ev.who?.toLowerCase(), scene: ev.scene, actor: ev.actor, kind, raw }]).catch(() => undefined);
+  }
+
+  async function answer(ev: AgentEvent): Promise<void> {
+    const change = ev.scene as string;
+    const store = await d.store();
+    const held = await store.getWorldChange(change);
+    if (!held || held.state !== "applied") return;
+    const spec = JSON.parse(held.spec) as WorldSpec;
+    if (!spec.answers) return;
+
+    const now = d.now();
+    const lately = (answers.get(change) ?? []).filter((t) => t > now - 3_600_000);
+    answers.set(change, lately);
+    if (lately.length >= VOICE_HOURLY_MAX) {
+      if ((capped.get(change) ?? 0) < now - 3_600_000) {
+        capped.set(change, now);
+        await record(ev, "unanswered", `it has answered ${VOICE_HOURLY_MAX} times this hour and says no more until the hour is over`);
+      }
+      return;
+    }
+
+    const cast = spec.cast ? await store.getContent(spec.cast) : undefined;
+    const character = spec.name ?? cast?.title ?? spec.mobile?.replaceAll("_", " ") ?? "someone";
+    const about = [cast ? [cast.summary, cast.text, details(cast.data)].filter(Boolean).join("\n") : "", spec.about ?? ""].filter(Boolean).join("\n");
+    let world = "";
+    if (held.arc) {
+      const arc = await store.getContent(held.arc);
+      const run = await store.getArcRun(held.arc);
+      const phase = arc && run ? phasesOf(arc)[run.phase] : undefined;
+      if (arc) world = [`${arc.title}: ${arc.summary}`, phase ? `Now: ${phase.title}. ${phase.text}` : ""].filter(Boolean).join("\n");
+    }
+    const lines = await history(change);
+    // everything said lately but the line being answered (the last one this player said): what came after it too
+    const upTo = lines.map((l) => l.who === ev.who && l.text === ev.text).lastIndexOf(true);
+    const said = lines.filter((_, i) => i !== upTo).slice(-VOICE_HISTORY_MAX).map((l) => ({ who: l.who, text: l.text }));
+
+    let reply: VoiceAnswer;
+    try {
+      reply = await d.ask(
+        { character, about: about.slice(0, 6000), world: world.slice(0, 4000), place: `on the planet ${spec.planet}`, player: ev.who as string, text: (ev.text as string).slice(0, 500), said },
+        AbortSignal.timeout(VOICE_TIMEOUT_MS),
+      );
+    } catch (e) {
+      await record(ev, "unanswered", `no answer from the model: ${(e instanceof Error ? e.message : String(e)).slice(0, 200)}`);
+      return;
+    }
+    const line = spoken(reply.line);
+    if (!line) {
+      await record(ev, "unanswered", "it took the words as not meant for it and said nothing");
+      return;
+    }
+    if (!(await d.say(ev.actor as string, line, ev.who as string))) return; // it is gone from the game
+    lately.push(d.now());
+    await remember(change, character, line);
+    await record(ev, "answered", `${line} (${[reply.model, `${reply.seconds} s`].filter(Boolean).join(", ")})`);
+  }
+
+  return {
+    async heard(ev) {
+      if (ev.type !== "scene" || ev.kind !== "heard" || !ev.scene || !ANSWERS_ID.test(ev.scene) || !ev.actor || !ev.who || !ev.text?.trim()) return;
+      const change = ev.scene;
+      ev = { ...ev, text: ev.text.trim().slice(0, 500) };
+      await remember(change, ev.who as string, ev.text as string);
+      // One answer at a time for a character. Of what is said meanwhile, the last line is answered next; the model is given all of it.
+      if (busy.has(change)) {
+        waiting.set(change, ev);
+        return;
+      }
+      busy.add(change);
+      try {
+        let next: AgentEvent | undefined = ev;
+        while (next) {
+          await answer(next).catch((e: unknown) => console.error(`[swg-gamemaster] a character's answer failed: ${e instanceof Error ? e.message : String(e)}`));
+          next = waiting.get(change);
+          waiting.delete(change);
+        }
+      } finally {
+        busy.delete(change);
+      }
+    },
+    async said(change) {
+      const now = d.now();
+      return (await history(change)).filter((l) => l.t > now - VOICE_HISTORY_MS);
+    },
+  };
+}

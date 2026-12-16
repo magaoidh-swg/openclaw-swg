@@ -42,6 +42,8 @@ player, in the player's own conversation:
 - The agent's written answer to such a message is not sent as a tell, and the player gets no
   "working on it" notices: the actor answers. The same `allowFrom` and `access` rules apply.
 - Events from before the gateway started are not replayed.
+- A character that answers by itself is left alone: its events (a scene id that starts with
+  `wv-`) wake nobody, because the game master service answers for it.
 
 The same goes for a quest the game master wrote: when the game reports it completed or abandoned,
 the agent gets one message that starts with `(quest <title>)`, so the story can go on. The server
