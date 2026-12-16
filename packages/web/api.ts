@@ -304,6 +304,10 @@ export interface WebOptions {
   verifyStory?: (plan: Plan) => Promise<string[]>;
   /** What is wrong with the places of an arc's world changes, as the game is now; none when the game cannot be asked. */
   verifyArc?: (phases: ArcPhase[]) => Promise<string[]>;
+  /** What is wrong with an event's fields as the game is now: a holiday it cannot start. None when the game cannot be asked. */
+  verifyEvent?: (data: string) => Promise<string[]>;
+  /** The game's shipped holidays for the Settings page: its keys, what runs, the events that name each. Unset: this server has none. */
+  holidays?: () => Promise<unknown>;
   /** The planets' maps as the game has them. Unset: this server has none (another driver, or no game). */
   maps?: (refresh: boolean) => Promise<PlanetMap[]>;
   /** This server's budgets (its settings). Unset: the defaults. */
@@ -462,6 +466,10 @@ export function createWeb(o: WebOptions): WebHandler {
           const problems = await o.verifyStory(JSON.parse(input.data) as Plan);
           if (problems.length) return json(res, 400, { error: `The story names things this game does not have. ${problems.map((p, i) => `${i + 1}. ${p}`).join(" ")}` });
         }
+        if (input.kind === "event" && o.verifyEvent) {
+          const problems = await o.verifyEvent(input.data);
+          if (problems.length) return json(res, 400, { error: `The event names a holiday this game cannot start. ${problems.join(" ")}` });
+        }
         if (input.kind === "arc" && o.verifyArc) {
           const problems = await o.verifyArc(arcPhases(input.data));
           if (problems.length) return json(res, 400, { error: `The arc names something this game does not have, or puts something where no player can stand. ${problems.map((p, i) => `${i + 1}. ${p}`).join(" ")}` });
@@ -523,6 +531,10 @@ export function createWeb(o: WebOptions): WebHandler {
         if (problems.length) return json(res, 400, { error: `The story cannot be played on this server as it is now, so it was not approved. ${problems.map((p, i) => `${i + 1}. ${p}`).join(" ")}` });
       }
       // An arc's world changes are placed for everyone when it starts: their places are asked of the game again as it is approved.
+      if (held.kind === "event" && body.state === "approved" && o.verifyEvent) {
+        const problems = await o.verifyEvent(held.data);
+        if (problems.length) return json(res, 400, { error: `The event names a holiday this game cannot start, so it was not approved. ${problems.join(" ")}` });
+      }
       if (held.kind === "arc" && body.state === "approved" && o.verifyArc) {
         const problems = await o.verifyArc(arcPhases(held.data));
         if (problems.length) return json(res, 400, { error: `The arc names something this game does not have, or puts something where no player can stand, so it was not approved. ${problems.map((p, i) => `${i + 1}. ${p}`).join(" ")}` });
@@ -1051,6 +1063,11 @@ export function createWeb(o: WebOptions): WebHandler {
         editions: only ? [editionOf(only)] : ["", ...newsPlanets(rows, at)].map(editionOf),
         headlines: only ? headlines.filter((h) => h.planet === "" || h.planet === only) : headlines,
       });
+    }
+    if (path === "/api/holidays") {
+      // The game's shipped holidays: the keys it was started with, what runs, and the events of the canon that name each.
+      if (!o.holidays) return json(res, 200, { missing: "this server has no game whose holidays it can start", holidays: [], events: [] });
+      return json(res, 200, await o.holidays());
     }
     if (path === "/api/resources") {
       // The newest reading of the game's resources, by planet. Reading again is the tool `resources` (action=refresh), run as the operator.

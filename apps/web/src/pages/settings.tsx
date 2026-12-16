@@ -13,9 +13,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { studio, type JobSetting, type ProviderSetting, type StudioSettings, type VoiceExam } from "@/lib/api";
+import { api, studio, type JobSetting, type ProviderSetting, type StudioSettings, type VoiceExam } from "@/lib/api";
 import { ScheduleSettings } from "@/components/arc-schedule";
 import { useHas } from "@/lib/server";
+import { holidayRows, type HolidaysView } from "@/lib/holidays";
+import { useLoad } from "@/lib/live";
+import { Link } from "react-router";
 
 const EFFORT_LABEL: Record<string, string> = { default: "the provider's default", low: "low: fastest, cheapest", medium: "medium", high: "high", xhigh: "extra high", max: "maximum: slowest, dearest" };
 const SOURCE_LABEL: Record<string, string> = { settings: "chosen here", inherited: "follows Studio chat", environment: "from the server's own configuration" };
@@ -291,6 +294,69 @@ function JobCard({ job, providers, onSaved }: { job: JobSetting; providers: Prov
   );
 }
 
+/**
+ * The game's shipped holidays (issue #154): which this game was started with the keys for, which run
+ * now, and the events of the canon that name each. Read from the game; nothing is set here.
+ */
+function HolidaysSection() {
+  const view = useLoad(() => api.get<HolidaysView>("holidays"), []);
+  const v = view.data;
+  return (
+    <Section title="Holidays">
+      <p className="text-sm text-muted-foreground">
+        The game ships its holidays complete: decorations, vendors, quests and gifts. A holiday can run only on a game started with its key in the game&apos;s configuration ([GameServer], set before the start). An event of the canon that names one starts it on its start and stops it on its end; a holiday no event names is left to the game, whose own controller starts it about ten minutes after a start when its key is on.
+      </p>
+      {view.error ? <Empty>The holidays could not be read: {view.error}</Empty> : null}
+      {v ? (
+        <Card>
+          <CardContent className="flex flex-col gap-2 text-sm">
+            {v.missing ? <p className="text-muted-foreground">{v.missing}</p> : null}
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Holiday</TableHead>
+                  <TableHead>Started with its key</TableHead>
+                  <TableHead>Runs now</TableHead>
+                  <TableHead>Events that name it</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {holidayRows(v).map((r) => (
+                  <TableRow key={r.key}>
+                    <TableCell>
+                      <div className="font-medium">{r.name}</div>
+                      <div className="font-mono text-xs text-muted-foreground">{r.key}</div>
+                    </TableCell>
+                    <TableCell>
+                      <Badge variant={r.started === "on" ? "default" : "secondary"}>{r.started}</Badge>
+                    </TableCell>
+                    <TableCell>{r.running === undefined ? "not known" : r.running ? "yes" : "no"}</TableCell>
+                    <TableCell>
+                      {r.events.length ? (
+                        <ul>
+                          {r.events.map((e) => (
+                            <li key={e.id}>
+                              <Link className="underline" to={`/canon/${e.id}`}>
+                                {e.title}
+                              </Link>
+                              {e.inForce ? " (in force)" : ""}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : null}
+                      <div className="text-xs text-muted-foreground">{r.rule}</div>
+                    </TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </CardContent>
+        </Card>
+      ) : null}
+    </Section>
+  );
+}
+
 export function SettingsPage() {
   const there = useHas();
   const [settings, setSettings] = useState<StudioSettings>();
@@ -343,6 +409,8 @@ export function SettingsPage() {
           </Section>
         </>
       ) : null}
+      {/* read from the game, not from the studio: shown when the studio does not answer too */}
+      <HolidaysSection />
     </Page>
   );
 }

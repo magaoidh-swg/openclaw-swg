@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
+import { HOLIDAY_OPTIONS, holidayRows, type HolidaysView } from "@/lib/holidays";
 import { atRichest, outcomeId, PATTERN_SLOTS, patternFrom, setRichest, untilFrom, type Pattern } from "@/lib/arcs";
 import { WhenItRuns } from "@/components/when-it-runs";
 import { api, CONTENT_KINDS, REWARD_KINDS, WORLD_KINDS, type ArcOutcome, type ArcPhase, type ArcReward, type Content, type ContentHistory, type ContentKind, type ContentState, type WorldSpec } from "@/lib/api";
@@ -584,6 +585,37 @@ function readDetails(data: string): Record<string, unknown> {
 }
 
 /** A canon entry's details: fields for what its kind is known to carry, and a name with a value for anything else. */
+/** An event that is one of the game's shipped holidays (#154): started on its start and stopped on its end, when this game has the key. */
+function HolidayPicker({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const view = useLoad(() => api.get<HolidaysView>("holidays"), []);
+  const row = view.data ? holidayRows(view.data).find((r) => r.key === value) : undefined;
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Label>One of the game&apos;s holidays</Label>
+      <Select value={value || "none"} onValueChange={(v) => onChange(v === "none" ? "" : v)}>
+        <SelectTrigger className="w-72" aria-label="The game's holiday">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value="none">none: the event is words only</SelectItem>
+          {HOLIDAY_OPTIONS.map(([key, name]) => (
+            <SelectItem key={key} value={key}>
+              {name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      <p className="max-w-xl text-xs text-muted-foreground">
+        {value
+          ? row?.started === "off"
+            ? "This game was not started with this holiday's key, so it cannot run here: saving will say so. The key is set in the game's configuration, before a start (Settings, Holidays)."
+            : "This server starts the holiday on the event's start and stops it on its end. The event needs an end."
+          : "Name a holiday to have this server start the game's own holiday (its decorations, vendors and quests) for the event's dates."}
+      </p>
+    </div>
+  );
+}
+
 function DetailsEditor({ kind, data, onChange }: { kind: ContentKind; data: string; onChange: (data: string) => void }) {
   const tools = useTools();
   const held = readDetails(data);
@@ -599,10 +631,12 @@ function DetailsEditor({ kind, data, onChange }: { kind: ContentKind; data: stri
     write(next);
   };
   const planets = tools?.tools.find((t) => t.name === "chronicle")?.parameters.properties?.tasks?.items?.properties?.planet?.enum ?? [];
-  const fixed = Object.fromEntries(Object.entries(held).filter(([key]) => known.some((k) => k.key === key)));
-  const others = Object.fromEntries(Object.entries(held).filter(([key]) => !known.some((k) => k.key === key)));
+  const fixed = Object.fromEntries(Object.entries(held).filter(([key]) => known.some((k) => k.key === key) || (kind === "event" && key === "holiday")));
+  // an event's holiday has its own picker above
+  const others = Object.fromEntries(Object.entries(held).filter(([key]) => !known.some((k) => k.key === key) && !(kind === "event" && key === "holiday")));
   return (
     <div className="flex flex-col gap-4">
+      {kind === "event" ? <HolidayPicker value={typeof held.holiday === "string" ? held.holiday : ""} onChange={(v) => set("holiday", v || undefined)} /> : null}
       {kind === "place" ? <PlacePicker planet={typeof held.planet === "string" ? held.planet : undefined} onPick={(p) => write({ ...held, planet: p.planet, x: p.x, z: p.z })} /> : null}
       {kind === "place" ? <PlaceCheck planet={held.planet} x={held.x} z={held.z} onUse={(x, z) => write({ ...held, x, z })} /> : null}
       {fields.length ? (

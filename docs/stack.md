@@ -87,6 +87,7 @@ application uses, with an example for each.
 | Page | Shows | Can do |
 |---|---|---|
 | Agent activity | Every tool call an agent or an operator made, with who made it (the agent by name), arguments and result | Filter by agent, tool, role, character, story, failed |
+| Settings, Holidays | The game's four shipped holidays: whether this game was started with each one's key, whether it runs now, and the approved events that name it, with what this server does about it | Nothing: a holiday is named on an event in the Canon, and its key is set in the game's configuration |
 | Game log | What the game server reported: logins, finished quests, what a scene's characters heard and said, a player's survey (the type and the best point it found, bridge 2) | Filter |
 | Tells | Every tell a player sent to one of this server's names: who sent it, where from when the game said, the name it went or would go to and that name's mode, or why it was refused, and whether the sender was told why | Filter by name and by decision |
 | Turns | Every answer this application's own agent gave to a player: who asked, what they wrote, the answer, how it ended and why, the tool calls the service recorded, the tokens | Filter by name and by how it stands; stop a turn that waits or runs |

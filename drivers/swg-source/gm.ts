@@ -154,6 +154,8 @@ import { canonPlaceLines } from "../../packages/core/spots.js";
 import { ANSWERS_ID, checkWorldSpec, WorldProblem, worldId, worldText, type WorldSpec } from "../../packages/core/world.js";
 import type { WorldChange } from "../../packages/core/store.js";
 import { createGround, type LiveType } from "./ground.js";
+import { createHolidays } from "./holidays.js";
+import { checkHoliday, HOLIDAYS } from "../../packages/core/holidays.js";
 import { sentence as conditionText } from "../../packages/core/conditions.js";
 import type { TypeView } from "../../packages/core/resources.js";
 import { fillPattern, filledFrom, fits, patternOf, patternText, usesPlace } from "../../packages/core/pattern.js";
@@ -1373,6 +1375,26 @@ export function createGm(d: GmDeps) {
     guardProtected,
   });
 
+  /** The game's shipped holidays, run from the canon's events (holidays.ts). */
+  const holidays = createHolidays({ bridge: d.bridge, has: verbs.has, need: verbs.need, store: () => stories(), now: () => d.now?.() ?? Date.parse(d.iso()), iso: d.iso, record });
+
+  /**
+   * An event that names a holiday: can this game start it? A problem refuses the save; a game that
+   * cannot be asked lets it be saved, with a note.
+   */
+  async function holidayCheck(data: string, signal?: AbortSignal): Promise<{ problems: string[]; note: string }> {
+    let h;
+    try {
+      h = checkHoliday(JSON.parse(data));
+    } catch {
+      return { problems: [], note: "" }; // checkContent has said what is wrong
+    }
+    if (!h) return { problems: [], note: "" };
+    const c = await holidays.check(h, signal);
+    if (c.problem) return { problems: [c.problem], note: "" };
+    return { problems: [], note: c.unknown ? ` ${c.unknown}.` : ` ${HOLIDAYS[h]} starts on its start and stops on its end, by this server's clock.` };
+  }
+
   /** The ground: the bridge verb resource, and players' structures a world change keeps clear of (ground.ts). */
   const ground = createGround({
     bridgeAt: d.bridgeAt,
@@ -1854,6 +1876,11 @@ export function createGm(d: GmDeps) {
         if (timing.length) throw new Refusal(`${scheduleRefusal(input.title, timing)}\nNothing was saved. Fix these and save again${old ? ` with id=${id}` : ""}.`);
         if (phases.some((ph) => ph.world?.some((w) => w.kind !== "gcw"))) checked = " The place of each of its world changes on a planet that runs was checked against the game.";
         checked += await notUpNote(phases.flatMap((ph) => (ph.world ?? []).map(zoneOf)));
+      }
+      if (input.kind === "event") {
+        const hc = await holidayCheck(input.data);
+        if (hc.problems.length) throw new Refusal(`${hc.problems.join("\n")}\nNothing was saved.`);
+        checked += hc.note;
       }
       if (input.kind === "cast") {
         const problems = await names.problems(worldRefs(JSON.parse(input.data || "{}")));
@@ -2437,6 +2464,13 @@ export function createGm(d: GmDeps) {
 
     /** What the rules that write news need to know about this server (for the arcs' clock, which runs outside a tool call). */
     newsOptions: (): Promise<NewsOptions> => newsOptions(),
+
+    /** The clock's part for the holidays (main.ts, every minute): each named by an approved event runs while one is in force. */
+    syncHolidays: (signal?: AbortSignal) => holidays.sync(signal),
+    /** The Settings page's holidays: the keys this game was started with, what runs, the events that name each. */
+    holidaysView: (signal?: AbortSignal) => holidays.view(signal),
+    /** An event's fields that name a holiday this game cannot start: what is wrong, for the data API's save and approval. */
+    checkEvent: async (data: string, signal?: AbortSignal) => (await holidayCheck(data, signal)).problems,
 
     /** The facts the clock of the arcs checks a phase's `until` against (main.ts asks every minute). */
     arcFacts,

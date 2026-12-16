@@ -7,6 +7,7 @@ import { ArcProblem, checkAudience, checkOutcomes, checkPhases } from "./arc.js"
 import { checkSchedule } from "./schedule.js";
 import { checkPlan, PlanProblem } from "./plan.js";
 import { checkPattern, hasPattern } from "./pattern.js";
+import { checkHoliday, HolidayProblem } from "./holidays.js";
 import { CONTENT_ID, CONTENT_KINDS, CONTENT_SUMMARY_MAX, CONTENT_TEXT_MAX, CONTENT_TITLE_MAX, type Content, type ContentKind } from "./store.js";
 
 export const CONTENT_DATA_MAX = 8000;
@@ -69,6 +70,15 @@ export function checkContent(raw: Record<string, unknown>, id: string): ContentI
   const ends = when(raw.ends, "ends");
   if (starts && ends && starts > ends) throw new ContentProblem("ends is before starts");
   if (kind === "event" && !starts) throw new ContentProblem("a server event needs starts (when it begins)");
+  if (kind === "event") {
+    try {
+      // a game's shipped holiday, started on starts and stopped on ends (holidays.ts)
+      if (checkHoliday(JSON.parse(data)) && !ends) throw new ContentProblem("a server event that names a holiday needs ends: the holiday is stopped then");
+    } catch (e) {
+      if (e instanceof HolidayProblem) throw new ContentProblem(e.message);
+      throw e;
+    }
+  }
   if (kind === "arc") {
     try {
       // a pattern has slots where a resource type, its planet and its place will be: it is checked filled with sample values.
