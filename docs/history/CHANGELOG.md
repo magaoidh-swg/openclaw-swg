@@ -3,7 +3,9 @@
 Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions are tags
 `<plugin id>-v<version>`.
 
-## Unreleased: modes
+## Server 0.33.0, plugin `swg-source-nge` 0.12.0
+
+### Modes
 
 Developer, QA, support and game master as roles with limits and an approval policy (issue #135).
 Not released yet: no version, no tag.
@@ -75,7 +77,7 @@ The day's budget of an agent is counted under its role's name, so on the day of 
 the main token gave as `gm` is not counted against `developer`.
 
 
-## Unreleased: budgets
+### Budgets
 
 What the game master may give is counted over time (issue #137).
 
