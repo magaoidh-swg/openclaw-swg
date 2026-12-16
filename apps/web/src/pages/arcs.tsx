@@ -66,7 +66,7 @@ const worldLine = (w: NonNullable<ArcView["phases"][number]["world"]>[number]) =
 
 /** "ends after 7 day(s), or at 30 raiders defeated", or "ends when it is advanced". */
 const endsBy = (p: ArcView["phases"][number]) => {
-  const by = [p.days ? `after ${p.days} day(s)` : undefined, p.count ? `at ${p.count} ${p.counts}` : undefined].filter(Boolean);
+  const by = [p.days ? `after ${p.days} day(s)` : undefined, p.count ? `at ${p.count} ${p.counts}${p.atLeastDays ? ` (not before ${p.atLeastDays} day(s))` : ""}` : undefined].filter(Boolean);
   return `ends ${by.length ? by.join(", or ") : "when it is advanced"}`;
 };
 
@@ -156,6 +156,26 @@ export function ArcPage() {
               <p className="text-sm text-muted-foreground">
                 How it can end: {a.outcomes.map((o) => o.label).join(", ")}.{byRuleWords(a.phases.at(-1), a.outcomes) ? ` By rule, ${byRuleWords(a.phases.at(-1), a.outcomes)}.` : ""} Arcs that follow it can start on one of them.
               </p>
+            ) : null}
+
+            {a.schedule ? (
+              <Section title="When it runs">
+                <ul className="flex list-disc flex-col gap-1 pl-5 text-sm">
+                  {a.schedule.words.map((w) => (
+                    <li key={w}>{w.charAt(0).toUpperCase() + w.slice(1)}.</li>
+                  ))}
+                </ul>
+                {a.schedule.would ? (
+                  <p className="text-sm text-muted-foreground">
+                    {a.schedule.would.what === "start"
+                      ? "Everything it needs is true now: on the roadmap it would start."
+                      : a.schedule.would.what === "missed"
+                        ? `On the roadmap it would be missed: ${a.schedule.would.why}.`
+                        : `On the roadmap it would ${a.schedule.would.open ? "wait" : "wait for its window"}: ${a.schedule.would.why.join("; ")}.`}{" "}
+                    Nothing starts it by itself yet: a person starts it below.
+                  </p>
+                ) : null}
+              </Section>
             ) : null}
 
             <Section title="Phases">

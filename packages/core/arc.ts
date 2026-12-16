@@ -34,6 +34,8 @@ export interface ArcPhase {
   days?: number;
   /** The phase ends when this many have been counted. */
   count?: number;
+  /** The phase does not end on its count before this many days (issue #191: pacing; acted on from slice 4). */
+  atLeastDays?: number;
   /** What is counted, in a few words: "raiders defeated by anyone". */
   counts?: string;
   /** What everyone who took part in this phase is paid when it ends. */
@@ -148,7 +150,7 @@ export function checkPhases(data: unknown): ArcPhase[] {
     if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new ArcProblem(`phase ${n}: an object with title and text`);
     const p = { ...(raw as Record<string, unknown>) };
     // A model often sends a number as text: "3" is taken as 3.
-    for (const key of ["days", "count"] as const) {
+    for (const key of ["days", "count", "atLeastDays"] as const) {
       const value = p[key];
       if (typeof value === "string" && /^[0-9]+([.][0-9]+)?$/.test(value.trim())) p[key] = Number(value);
     }
@@ -164,6 +166,11 @@ export function checkPhases(data: unknown): ArcPhase[] {
       if (typeof p.counts !== "string" || !p.counts.trim() || p.counts.trim().length > ARC_COUNTS_MAX) throw new ArcProblem(`phase ${n} counts: what is counted, in a few words (needed with count)`);
       phase.count = p.count;
       phase.counts = p.counts.trim();
+    }
+    if (p.atLeastDays !== undefined && p.atLeastDays !== null && p.atLeastDays !== "") {
+      if (typeof p.atLeastDays !== "number" || !Number.isFinite(p.atLeastDays) || p.atLeastDays <= 0 || p.atLeastDays > ARC_PHASE_DAYS_MAX) throw new ArcProblem(`phase ${n} atLeastDays: a number above 0, up to ${ARC_PHASE_DAYS_MAX}`);
+      if (phase.count === undefined) throw new ArcProblem(`phase ${n} atLeastDays: the phase counts nothing, so there is no count to hold back`);
+      phase.atLeastDays = p.atLeastDays;
     }
     if (p.rewards !== undefined && p.rewards !== null) {
       const rewards = checkRewards(p.rewards, n);

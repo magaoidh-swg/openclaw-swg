@@ -6,6 +6,24 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### When an arc may run (issue #191, slice 2)
+
+Nothing to do for a running server: no migration, and nothing acts on a schedule yet.
+
+- An arc can say when it runs, written and approved with it: not before, start by, end by, at most
+  days, players online (at least, at most, for so many minutes), the arcs it follows (with an
+  outcome, after so many days), arcs it does not run with, an event it runs during (and ends
+  with), a hold below a number of players, and a yearly repeat. A phase with a count can say the
+  least days it runs. The Canon page has a section "When it runs".
+- Checked when it is saved, and again when it is approved: dates in order, numbers in range, the
+  outcomes named are the followed arc's, and **a chain of arcs that comes back to itself is
+  refused, naming the loop**. A followed arc, an arc not to run with and the event may be written
+  later than the draft that names them, and must exist when it is approved.
+- The arc's page and `arc action=read` say the schedule in sentences, and what it would wait for
+  now. A person still starts an arc: the clock acting on the schedule is the next slice.
+- The kinds of requirement and the rules that check them are `packages/core/conditions.ts` and
+  `packages/core/schedule.ts`, with unit tests.
+
 ### Outcomes of an arc (issue #191, slice 1)
 
 **Read this before you update a running server.**

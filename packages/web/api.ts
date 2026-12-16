@@ -11,6 +11,7 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { audienceOf, checkPhases, correctOutcome, followersStarted, OutcomeProblem, outcomesOf, phasesOf, standing, type ArcPhase } from "../core/arc.js";
+import { scheduleProblemsIn, scheduleRefusal, wouldRun } from "../core/schedule.js";
 import { placeSentence, unchecked, type PlaceVerdict } from "../core/placecheck.js";
 import { checkContent, ContentProblem } from "../core/content.js";
 import { SpotProblem, spotFrom } from "../core/spots.js";
@@ -448,6 +449,11 @@ export function createWeb(o: WebOptions): WebHandler {
           const problems = await o.verifyArc(arcPhases(input.data));
           if (problems.length) return json(res, 400, { error: `The arc names something this game does not have, or puts something where no player can stand. ${problems.map((p, i) => `${i + 1}. ${p}`).join(" ")}` });
         }
+        // When it runs: the arcs and the event it names, and no chain that comes back to it. A followed arc may be written later.
+        if (input.kind === "arc") {
+          const problems = await scheduleProblemsIn(store, { id, data: input.data, starts: input.starts, ends: input.ends }, false);
+          if (problems.length) return json(res, 400, { error: scheduleRefusal(input.title, problems) });
+        }
         return json(res, 200, await store.saveContent({ ...input, author: old ? (old.author === "human" ? "human" : "both") : "human" }, "operator", new Date(now()).toISOString()));
       } catch (e) {
         if (e instanceof ContentProblem) return json(res, 400, { error: e.message });
@@ -503,6 +509,11 @@ export function createWeb(o: WebOptions): WebHandler {
       if (held.kind === "arc" && body.state === "approved" && o.verifyArc) {
         const problems = await o.verifyArc(arcPhases(held.data));
         if (problems.length) return json(res, 400, { error: `The arc names something this game does not have, or puts something where no player can stand, so it was not approved. ${problems.map((p, i) => `${i + 1}. ${p}`).join(" ")}` });
+      }
+      // Its schedule names arcs and an event that exist, and no chain that comes back to it.
+      if (held.kind === "arc" && body.state === "approved") {
+        const problems = await scheduleProblemsIn(store, held, true);
+        if (problems.length) return json(res, 400, { error: `It was not approved: ${scheduleRefusal(held.title, problems)}` });
       }
       // An arc that could not pay even one character all it promises is not approved: it could never run as written.
       if (held.kind === "arc" && body.state === "approved" && arcCost(phasesOf(held)) > budgets().arc) {
@@ -1013,6 +1024,8 @@ export function createWeb(o: WebOptions): WebHandler {
         run,
         phases,
         outcomes: outcomesOf(arc),
+        // When it runs, in sentences, and what its schedule would do now (nothing acts on it yet).
+        schedule: await wouldRun(store, arc, now()),
         // An outcome can be corrected until an arc that follows this one has started.
         outcomeFixed: run?.outcome ? (await followersStarted(store, id)).length > 0 : undefined,
         audience: audienceOf(arc),

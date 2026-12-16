@@ -4,6 +4,7 @@
  * checks apply whoever writes it: an agent's draft tool, or the web application.
  */
 import { ArcProblem, checkAudience, checkOutcomes, checkPhases } from "./arc.js";
+import { checkSchedule } from "./schedule.js";
 import { checkPlan, PlanProblem } from "./plan.js";
 import { CONTENT_ID, CONTENT_KINDS, CONTENT_SUMMARY_MAX, CONTENT_TEXT_MAX, CONTENT_TITLE_MAX, type Content, type ContentKind } from "./store.js";
 
@@ -69,7 +70,9 @@ export function checkContent(raw: Record<string, unknown>, id: string): ContentI
   if (kind === "event" && !starts) throw new ContentProblem("a server event needs starts (when it begins)");
   if (kind === "arc") {
     try {
-      checkOutcomes(JSON.parse(data), checkPhases(JSON.parse(data)));
+      const phases = checkPhases(JSON.parse(data));
+      checkOutcomes(JSON.parse(data), phases);
+      checkSchedule(JSON.parse(data), starts, ends, phases);
       checkAudience(JSON.parse(data));
     } catch (e) {
       if (e instanceof ArcProblem) throw new ContentProblem(e.message);

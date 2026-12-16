@@ -15,6 +15,7 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { outcomeId } from "@/lib/arcs";
+import { WhenItRuns } from "@/components/when-it-runs";
 import { api, CONTENT_KINDS, REWARD_KINDS, WORLD_KINDS, type ArcOutcome, type ArcPhase, type ArcReward, type Content, type ContentHistory, type ContentKind, type ContentState, type WorldSpec } from "@/lib/api";
 import { ago, kindLabel, when } from "@/lib/format";
 import { isRecord, tidy, type FieldSpec } from "@/lib/schema";
@@ -140,7 +141,9 @@ function PhasesEditor({ data, onChange }: { data: string; onChange: (data: strin
         if (merged.count === undefined) {
           delete merged.count;
           delete merged.counts;
+          delete merged.atLeastDays;
         }
+        if (merged.atLeastDays === undefined) delete merged.atLeastDays;
         if (!merged.rewards?.length) delete merged.rewards;
         if (!merged.world?.length) delete merged.world;
         if (!merged.onTime) delete merged.onTime;
@@ -194,7 +197,9 @@ function PhasesEditor({ data, onChange }: { data: string; onChange: (data: strin
             <span className="text-muted-foreground">days, or when</span>
             <Input aria-label={`Phase ${i + 1} count`} className="w-24" type="number" min={1} step={1} value={p.count ?? ""} onChange={(e) => change(i, { count: number(e.target.value), counts: p.counts ?? "" })} />
             <Input aria-label={`Phase ${i + 1} counts`} className="w-64" placeholder="raiders defeated by anyone" maxLength={60} disabled={p.count === undefined} value={p.counts ?? ""} onChange={(e) => change(i, { counts: e.target.value })} />
-            <span className="text-muted-foreground">have been counted.</span>
+            <span className="text-muted-foreground">have been counted, but not before</span>
+            <Input aria-label={`Phase ${i + 1} at least days`} className="w-20" type="number" min={0.1} max={60} step="any" disabled={p.count === undefined} value={p.atLeastDays ?? ""} onChange={(e) => change(i, { atLeastDays: number(e.target.value) })} />
+            <span className="text-muted-foreground">days.</span>
           </div>
           <div className="flex flex-col gap-2 text-sm">
             <span className="text-muted-foreground">
@@ -644,6 +649,7 @@ function Editor({ initial, id, onSaved }: { initial: Draft; id?: string; onSaved
               </p>
             </div>
             <PhasesEditor data={draft.data} onChange={(data) => set("data", data)} />
+            <WhenItRuns id={id} data={draft.data} starts={draft.starts} ends={draft.ends} onData={(data) => set("data", data)} onStarts={(v) => set("starts", v)} onEnds={(v) => set("ends", v)} />
           </>
         ) : draft.kind === "story" ? (
           <StoryEditor id={id} data={draft.data} onChange={(data) => set("data", data)} />

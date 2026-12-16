@@ -159,6 +159,16 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       { word: "Plan", means: "The fix a ticket proposes, as the exact tool calls in order. You approve or refuse it as a whole, on the Approvals page or on the ticket's page. A plan that holds something the support mode may never do, such as credits, is refused when it is written and never reaches you." },
       { word: "Role", means: "The same thing as a mode, as the log names it: developer, qa, support, gamemaster, author, narrator. An agent holds one token, the token carries one role, and the agent is never told about tools outside it." },
       {
+        word: "When it runs (an arc's schedule)",
+        means:
+          "What an arc says about when it may start, when it must end and when it stands still, written and approved with it: not before, start by (else it is missed), end by, at most days, players online, the arcs it follows and with which outcome, arcs it does not run with, an event it runs during. Unknown is never taken for true: when nobody knows who is online, it waits. Example: \"The Reprisal\" starts not before 1 March, three days after \"Smugglers' Winter\" ended with \"Driven out\", when at least 3 characters have been online for 10 minutes.",
+      },
+      {
+        word: "Missed (an arc)",
+        means:
+          "An arc whose window closed before everything it needs came true, or whose followed arc ended another way: the branch not taken. It is kept as what happened, never started late. Example: \"The Smugglers' Port\" follows \"Smugglers' Winter\" ending \"Entrenched\"; Winter ended \"Driven out\", so the Port is missed.",
+      },
+      {
         word: "Outcome (of an arc)",
         means:
           "One of the ways an arc can end, named when it is written: 2 to 6, each with an id and the words the news says. Its last phase ends with one: the one it gives on its count or when its days run out, or the one chosen by whoever ends it. An arc that follows can start only on the outcome it names. You correct it on the arc's page until such an arc has started. Example: \"The Raids\" can end \"Anchorhead held\" or \"Anchorhead fell\"; its last phase gives \"held\" when 40 raiders are defeated and \"fell\" if its 14 days run out first.",
