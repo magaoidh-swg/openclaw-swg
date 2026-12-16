@@ -1,84 +1,308 @@
-# What the game engine lets a game master drive
+# The game's own systems, and what the game master does with them
 
-**Status: findings and proposal.** Each row says where it stands: **built** (a tool does it),
-**possible** (the engine allows it; needs work in the bridge scripts only), **needs client data**
-(new strings, datatable rows or templates that a client patch would carry), or **not possible**.
-Findings were read in the SWG Source scripts and engine code. Rows marked *unverified* were not
-confirmed in code or in game.
+**Status: the current map.** The product has two uses (see `AGENTS.md`, section 1): **operations**
+(developer, QA, support) and the **living world** (game master, author, a character's voice). For
+each, this document lists the systems the SWG Source game already has, what the product does with
+each today, what it could do, and what that would need. It then says where the product built
+something the game already had, and what is worth building next.
 
-The rule for all of it: use the game's own systems, add nothing the client must be patched for,
-and keep what the game master adds to the game as small as [the bridge](../design/gm-bridge-protocol.md).
+Each row has a status:
 
-## 1. Questions and short answers
-
-| Question | Answer |
+| Status | Meaning |
 |---|---|
-| Several waypoints? | One per task, made by the game when the task becomes active. A quest of several tasks is a route of several waypoints. More than one at a time is possible (the bridge makes and removes the extras itself). A waypoint may be on another planet |
-| Several objectives at once? | The engine stores up to four tasks per phase, but the game's own creation always makes one task per phase, in sequence. Parallel tasks are possible from the bridge, with three engine bugs to work around (section 2.2). Not built |
-| Quest chains? | Nothing built in. A chain is the game master giving the next chronicle when one completes. The bridge can see completion without touching the game's scripts (section 2.5). Not built: today an agent polls status |
-| Several rewards? | Yes: up to five items in the quest's own reward container, credits as one of them, plus quest experience. Not built, and it has a catch (section 2.4). Simpler and safer: the game master grants rewards itself when the quest completes |
-| Custom rewards? | Any existing item, static item, credits, experience, buff, badge or collection piece: `nge_grant` does these today. A reward that does not exist in the game needs client data |
-| Hunting? | **Built.** A kill task counts the relic's creature or one the game master names, including creatures it spawns for the purpose |
-| Finding items? | The stock "retrieve item" task has no code behind it. Possible from the bridge: an object the game master places reports when the player uses it or picks it up, and the bridge completes the task. Not built |
-| Resources, crafting? | Craft tasks are **built** (the relic names the item). Resource crates can be given, and what spawns at a place can be read. A "gather 500 units of X" objective has no event to hang on. Survey and sampling do raise events |
-| How much can we hook into? | Any script we attach to an object sees every event the game's own scripts see, without editing them (section 5) |
+| **used** | A tool or the service drives it today |
+| **bridge work** | The game allows it; it needs work in the bridge scripts (and the service) only |
+| **client data** | It needs strings, table rows or templates that a client patch would carry |
+| **not possible** | The game as it is shipped and run cannot do it |
+| *unverified* | Not confirmed in the files, or confirmed in the files and not tried in a running game |
 
-## 2. Chronicles in depth
+The rule for all of it is principle 4 of `AGENTS.md`: use the game's own systems, add nothing the
+client must be patched for, and keep what is added to the game as small as
+[the bridge](../design/gm-bridge-protocol.md).
 
-### 2.1 What a chronicle is
+## How to read the file references
+
+Everything was read in the SWG Source scripts, tables and C++ source. Paths are shortened:
+
+| Written as | Is |
+|---|---|
+| `script/…` | `sku.0/sys.server/compiled/game/script/…` in the game's `dsrc` repository |
+| `datatables/…` | `sku.0/sys.server/compiled/game/datatables/…` (server only) |
+| `shared/…` | `sku.0/sys.shared/compiled/game/datatables/…` (the client has these too) |
+| `base_class:1234` | `script/base_class.java`, line 1234: the list of every native a script can call |
+| `src:…` | The game's C++ `src` repository |
+| `configs:…` | The game's `configs` repository |
+| the bridge | `script/gm/gm_bridge*.java`, `gm_actor`, `gm_chronicle`, `gm_prop`, `gm_world`, kept with the game's scripts |
+
+Line numbers are those of the checkout that was read; they move when the game's files change.
+
+A native in `base_class.java` is a promise, not a fact. `isValidLocation` always answers true and
+`getCollidesWithObject` always false (see the place check in the
+[design document](../design/game-master.md)). The natives this document proposes to build on were
+read in C++ and are named where that was done. The rest are marked *unverified*.
+
+## 1. Operations: developer, QA, support
+
+| The game's system | Where it is | What the product does with it today | What it could do | What it would need | Issue |
+|---|---|---|---|---|---|
+| **Ground quests** (the main journal) | `script/library/groundquests.java` (`grantQuest` :402, `completeTask` :582, `clearTask` :598, `sendSignal` :464); 1,699 quest tables in `shared/questlist/quest/` with their tasks in `shared/questtask/quest/`; task scripts in `script/quest/task/ground/` | **used**: `nge_quest` lists, reads, grants, completes and clears a quest | Restore one step of a quest (complete or clear a single task, send the signal a stuck task waits for) as a typed fix for support, in place of clearing the whole quest | **bridge work**: three verbs | #136 |
+| **Space quests** | `script/library/space_quest.java` (`grantQuest` :160, `hasWonQuest` :388); tables in `datatables/spacequest/<type>/` and `shared/questlist/spacequest/` | Not used. `nge_quest` is for ground quests | Read a pilot's quests and grant one again for support | **bridge work**. *Unverified* in game | #136 |
+| **The game's GM commands** | `script/gm/cmd.java` (83 command handlers), `script/library/gm.java` | **used** in part: the bridge does what `cmdKillPlayer`, `cmdFreezePlayer`, `cmdInvulnerable`, `cmdSetFaction`, `cmdSetFactionStanding` and `cmdAdjustLotCount` do, with no staff character logged in (`gm_bridge_player.java`) | The support fixes the game's own staff had and the product lacks: `cmdGmRegrantQuest` (:3951), `cmdUnCityBan` (:1665), `cmdSetInstanceAuthorized` (:3983), `cmdDumpTargetInformation` (:3673), `cmdEditBankAccount` (:1429) | **bridge work**, one verb each. Which mode may hold which is the question | #135 |
+| **The QA tool** | `script/test/qatool.java` | **used**: `nge_qatool` queues `/qatool` for a staff character in god mode that has the script | Nothing more. It belongs to the QA and developer modes only | | #135 |
+| **Customer service tickets and the knowledge base** (the client's help window) | Commands `csCreateTicket`, `csGetTickets`, `csAppendComment`, `csCancelTicket`, `csSearchKnowledgeBase`, `csGetArticle` in `shared/command/command_table.tab`; `src:engine/server/application/CustomerServiceServer/` | Not used | Nothing, as the game is run. The window talks to a `CustomerServiceServer` process, which is a client of an external ticket service (`CustomerServiceInterface.h:24`, address and port in `ConfigCustomerServiceServer.cpp:51`). That service is not in the source, and `configs:linux/taskmanager.rc` does not start the process | **not possible** without writing a stand-in for the external service. *Unverified*: what the client's window shows with no server behind it | #136 |
+| **`/report`** (a player reports another, with the chat they saw) | Command `report` in `shared/command/command_table.tab`; `src:…/serverGame/src/shared/command/CommandCppFuncs.cpp:6822`; `src:…/serverGame/src/shared/core/ReportManager.cpp:348` raises the script trigger `OnPlayerReportedChat` (`src:…/serverScript/src/shared/ScriptFunctionTable.cpp:333`) on the reporting player, with the reported character and the recent chat log | Not used. No script of the game handles the trigger, so a report goes nowhere | A report made with the game's own command opens a support ticket, with the chat attached by the game instead of retold by the player | **bridge work**: one handler in the script the bridge already attaches to players. *Unverified*: whether chat logging is on in a default configuration | #136 |
+| **The galaxy's login message** | `script/gm/cmd.java:4153` (`cmdSetGalaxyMessage`) stores the text on the Tatooine planet object; `script/player/base/base_player.java:1362` shows it at login and `:12047` on `/motd` | Not used. Notices go out with `nge_broadcast`, which only reaches who is online at that moment | A planned restart, or the line of an arc's phase, shown to every player as they log in | **bridge work**: one verb that sets or clears the text | none |
+| **The customer service log** | `CustomerServiceLog(channel, text)` (`base_class:1720`); the handlers in `script/gm/cmd.java` write to it (22 calls) | Not used: the bridge writes nothing to it. The product keeps its own activity log and journal | One line for each change the bridge makes, so the game's own log, where a GM command would be, has it too | **bridge work**, small | none |
+| **Named money accounts** (where credits come from and go to) | `script/library/money.java`: 48 accounts, among them `customerService` (:92), `missionSystemDynamic` (:93), `groundQuest` (:114), `betaTest` (:128); `transferBankCreditsFromNamedAccount` (`base_class:18046`) | **used**, with the wrong label: every credit the product gives is paid from `betaTest` (`gm_bridge_player.java:205`), the account of the character-builder terminal | A support refund paid from `customerService`, a story's reward from an account of the game master's own, so a reading of the game's money says which is which | **bridge work**: the account as an argument, chosen by the service from the role. *Unverified*: where the game reports transfers by account | #137 |
+| **Credits in circulation, the bazaar** | `src:game/server/database/schema/objects.tab:25` (`cash_balance`, `bank_balance`), `market_auctions.tab` (every listing: owner, price, item, active); the commodities server is started by `configs:linux/taskmanager.rc` | **used** by hand: `nge_sql` can read both. No tool or page reads them by itself | A reading once a day: credits held by players, listings and their prices. A budget can then be a share of what exists, and a lost-item claim can be checked against what the player sold | Service work only (read-only SQL) | #137 |
+| **Mail** | `chatSendPersistentMessage` (`base_class:3817`); a waypoint can ride in a mail (`_packOutOfBandWaypointData`, `base_class:4141`) | **used** for narration (`nge_narrate how=mail`) | The outcome of a ticket for a player who is offline when it is fixed | Service work; the waypoint attachment is **bridge work** | #136 |
+| **Message windows (SUI)** | `script/library/sui.java`: message box :179 with OK, yes/no, yes/no/cancel (:128-:144); input box :712 (127 characters, :12); list box :1003; transfer box :1444; table :1906; countdown bar :202 | **used**: a message box with OK only, and nothing is told when it closes (one call, `gm_bridge_player.java:1981`) | Ask the player "Is it fixed?" with yes and no, to close a ticket. Ask a player to agree before a fix changes their character | **bridge work**: a verb that opens a window and reports the button and the row or text as an event | #136 |
+| **Faction, badges, collections, buffs, experience, skills, lots** | `script/library/factions.java`, `badge.java`, `collection.java`, `buff.java`, `xp.java`, `skill.java`; `shared/collection/collection.tab`, `shared/buff/buff.tab`, `datatables/faction/faction.tab` | **used**: `nge_faction`, `nge_badge`, `nge_collection`, `nge_grant`, `nge_player`, `nge_lots`, `nge_objvar` | The event team's area tool: a badge for everyone in an area (`grantCommunityBadgeArea`, `script/event/event_tool.java:121`; `script/event/area_badge.java:85`) | **bridge work** | none |
+| **Items and creatures by name** | `datatables/item/master_item/master_item.tab`, `datatables/mob/creatures.tab`, `script/library/static_item.java`, `script/library/create.java` | **used**: `nge_catalog`, `nge_grant`, `nge_spawn`, with undo | Nothing more | | #139 |
+| **Housing and structures** | `script/library/player_structure.java`, `script/structure/`, `datatables/structure/player_structure.tab` | **used** for lots only (`nge_lots`) | Find a player's structures for a ticket ("my house is gone"). The game keeps ownership on each structure and only a lot count on the player | *unverified*: a SQL query over the structures' saved variables may answer it; not written | #136 |
+| **Vendors** | `script/terminal/vendor.java`, `script/library/vendor_lib.java`, natives at `base_class:18172`-`18209` | Not used | Read a vendor's state for a ticket | *unverified* | #136 |
+| **Instances** | `script/library/instance.java` (`requestInstanceMovement` :235), `script/systems/instance/instance_manager.java`, `datatables/instance/instance_datatable.tab` | Not used | Clear a lockout for support (`cmdSetInstanceAuthorized`) | **bridge work**. *Unverified* in game | #136 |
+| **Wardens** (players who moderate chat) | Commands `grantWarden`, `deputizeWarden`, `setWardenLoginMessage` in `shared/command/command_table.tab` | Not used | Not proposed. Named here so nobody builds a second kind of moderator | | none |
+| **Console, logs, database, script reload** | The CentralServer console; the bridge's file of events | **used**: `nge_status`, `nge_console`, `nge_logs`, `nge_sql`, `nge_events`, `nge_eval` | Nothing more | | #122 |
+
+## 2. Living world: game master, author, a character's voice
+
+| The game's system | Where it is | What the product does with it today | What it could do | What it would need | Issue |
+|---|---|---|---|---|---|
+| **Chronicles** (player-made quests) | `script/library/pgc_quests.java`, `script/systems/player_quest/`, natives from `base_class:26598`; the bridge's `gm_chronicle.java` | **used**: `nge_chronicle` and the steps of a playable story: tasks in order or open together, waypoints, events as a quest moves on, rewards on completion, the quest that follows, things to find (section 6) | A perform task (one override away, section 6.2) | **bridge work** | #112 |
+| **Ground quests the game ships** | As in section 1. A new one needs journal text the client holds | **used** for support only | A step of a story that hands out a shipped quest and waits for it: the game pays its own reward, at its own level, and nothing is counted against a budget | Service work (the bridge can already grant one and read its state). A quest of our own writing is **client data** | #112 |
+| **What the game pays for a quest** | `shared/quest/quest_experience.tab` (experience by level 1-90 and tier 1-6), `groundquests.getQuestExperienceReward` (:1379), `getQuestXpCap` (:1410: never more than half of the character's current level); the reward columns of each `shared/questlist/quest/*.tab` (credits, faction, items, a badge); `datatables/missions/destroy/destroy_rewards.tab` (a destroy mission's pay by level) | **used** for experience: a chronicle pays through the game's own formula. Not used for credits or items: the only limit is a cap for one call, one million credits by default | The reward table by level that a budget needs (section 3 has the numbers) | Service work: the tables are read with the tools that read names today | #137 |
+| **Loot tables** | `script/library/loot.java` (`makeLootInContainer(container, table, count, level)` :1131), `datatables/loot/` | Not used. A prop holds the items the agent named | A cache filled from one of the game's tables at the character's level: the game picks, at its own drop rates | **bridge work**. *Unverified* in game | #137 |
+| **Comm calls, spatial chat, moods, animations** | `commPlayers`, `script/library/chat.java`, `script/library/ai_lib.java` | **used**: `nge_narrate how=comm`, `nge_actor`, a character that answers | Nothing more | | |
+| **Mail** | As in section 1 | **used**: narration a player keeps | A mail that carries the waypoint of the place it speaks of | **bridge work** | none |
+| **Message windows (SUI)** | As in section 1 | **used**: the letter of a story, shown with an OK button | A choice in a story: a list box with two to five lines, and the story takes the branch the player picked. A name or a word typed into an input box. "Do you want this story?" before it starts | **bridge work** (the verb of section 1), then a "choice" step in a story | none |
+| **NewsNet terminals** | `script/systems/gcw/newsnet_terminal.java`; 23 terminals in the buildout tables | Not used | The server's own news: [the assessment](news-terminals.md) | **bridge work**: one script on the terminals | #131 |
+| **The planetary map** | `getPlanetaryMapLocations` (`base_class:18286`), `script/library/planetary_map.java`, `datatables/planet_map/map_locations.tab` | **used** to read: the place picker and `nge_catalog kind=place` (`packages/core/places.ts`) | Put a place of the game master's on every player's map while a phase runs: `addPlanetaryMapLocation` (`base_class:18234`, read in `src:…/serverScript/src/shared/ScriptMethodsMap.cpp:61`) takes an object, a free-text name, a point and a category that must exist in `shared/player/planet_map_cat.tab`. Vendors and war bases do this (`script/terminal/vendor.java:128`, `script/library/hq.java:952`). `MLT_DYNAMIC` (:18220) is not saved by the game | **bridge work**, on the object `nge_world` already keeps at a place. *Unverified*: how the client draws a free-text name; the count limit a category has | none |
+| **A player's waypoints** | `createWaypointInDatapad` (`base_class:5120`), `setWaypointName` (:5303), colour (:5239), `destroyWaypointInDatapad` (:5175) | **used** only inside a chronicle: a task's waypoint | A waypoint with no quest: to an arc's place, to a scene, to the spot a support answer speaks of | **bridge work**: one verb, with its undo | none |
+| **Terrain, collision, objects near a point** | `getHeightAtLocation`, `isBelowWater`, `getWaterTableHeight`, `getCoverAtLocation`, `getNonCreaturesInRange` | **used**: the place check (`packages/core/placecheck.ts`). What it cannot see is in the design document | `requestLocation` (`base_class:17562`), the search the game's own missions use to find a free spot with water and slope checked | *unverified*: read as a signature only | #138 |
+| **Regions** | `getRegionsAtPoint` (`base_class:18538`), `script/library/regions.java` | **used**: the situation report names the region and the city | A region of the game master's own for a phase: `createCircleRegionWithSpawn` (`base_class:18531`, read in `src:…/ScriptMethodsRegion.cpp:1135`) makes a named circle with a spawn table and a duration, and the game spawns in it and ends it. Spawn tables are server files (`datatables/dynamic_region_spawns/`, two shipped) | **bridge work**; a new spawn table is a file in the game's image, not in the client. *Unverified* in game: the game's own scripts use it once, in a test (`script/test/mboudreaux_test.java:574`) | none |
+| **Spawning** | `script/library/create.java`; spawners in `script/systems/spawning/` (`spawner_area`, `spawner_patrol`, `datatables/spawning/patrol_spawner.tab`); lairs in `script/systems/npc_lair/`; theaters (a set of objects from a table) in `script/library/theater.java`; `script/library/poi.java` | **used**: `create.object` and the game's combat AI for scenes, spawns and the characters and patrols of `nge_world`. The service keeps the list of what it placed and puts it back after a restart | A camp as one theater instead of several objects placed one by one; a lair for a hunt, which respawns by itself | **bridge work**. *Unverified*: whether a lair's creatures count for a chronicle's kill task | none |
+| **Cities and player cities** | `getCityAtLocation`, `getAllCityIds`, `cityGetName`, `cityGetLeader`, taxes and travel (`base_class:21837`-`21882`, in `src:…/ScriptMethodsCity.cpp`); `script/library/city.java` | **used**: the city a character stands in (situation report); player cities among the map's places | News of the cities (a new mayor, a city founded). A story set in a player city | **bridge work** for the read. A story in someone's city needs that mayor's yes: no such step exists | #131 |
+| **The Galactic Civil War: score by region** | `adjustGcwImperialScore`, `adjustGcwRebelScore` (`base_class:21115`), `script/library/gcw.java` | **used**: `nge_world kind=gcw` pushes a region's score for a phase and takes the push out; the situation report reads region, planet and galaxy | Nothing more | | |
+| **The war: city invasions** | `script/library/gcw.java`: `INVASION_CITIES` Bestine, Dearic, Keren (:247); switched on by a `gcwcity<name>` key in the game's configuration (:2709); cycle length `gcwInvasionCycleTime` (:2677); `script/systems/gcw/gcw_city.java` | Not used | Read when the next invasion of a city is (`gcwGetNextInvasionTime`, :2915), so an arc's phase and the news can be set to it | The read is **bridge work**. Switching one on is a configuration key and a restart: an operator's decision, not an agent's | none |
+| **The war: bases** | `script/library/hq.java`, `datatables/faction_perk/hq/`, static bases in `datatables/gcw/static_base/` | Not used | Read who holds a static base | *unverified* | none |
+| **City raids, the event team's invasion tool** | `script/event/generic_raid/generic_raid.java` (key `genericRaids` in section `EventTeam`, :19; cities in `datatables/event/generic_raid/`); `script/event/gcwraids/gcwraid.java:32`; `script/event/invasion/invasion_setup.java` (a tool a staff character holds; it asks its questions in windows) | Not used. An arc's raid is a patrol the game master places | A phase that starts a raid the game ships, with its waves and its end | Configuration, then **bridge work**. *Unverified* in game | none |
+| **Holidays the game ships** | `script/event/holiday_controller.java`: Halloween, Life Day, Love Day, Empire Day, each switched by a key in the game's configuration (:41-:44) and started with `startUniverseWideEvent` (`base_class:26332`, read in `src:…/ScriptMethodsWorldInfo.cpp:1741`); `getCurrentUniverseWideEvents` (:26344) | Not used. The canon's "event" kind is text with two dates | An event of the canon that names a shipped holiday switches it on for its dates and off after: decorations in the buildouts, the vendors, the quests | The key must be in the configuration when the game starts (:171). Start and stop are then **bridge work**. *Unverified* in game | none |
+| **Event perks** (pieces placed from a deed for an event players run) | `script/systems/event_perk/`: a lottery droid, a scavenger hunt droid, a race droid, a flag game, a jukebox, a shuttle beacon; `datatables/event_perk/perk_data.tab` | Not used | The games of a fair in an arc's phase. A lottery pays out what players paid in, so it moves credits and makes none | **bridge work**. *Unverified*: each expects to come from a deed and to have an owner | none |
+| **Storyteller** (props, effects and NPCs players place) | `script/library/storyteller.java` (`createPropObjectNoToken` :218, `createNpcAtLocationNoToken` :318), `script/systems/storyteller/` | Not used. `nge_world` and `nge_prop` place ordinary objects | Effects (smoke, fire, lights) for a scene | **bridge work**. Its NPCs give no kill credit (section 9) | none |
+| **Collections and badges** | As in section 1 | **used** as tools. A story's reward list takes an item, credits, experience or a buff, not a badge or a collection slot | A badge as the reward of an arc; an existing collection as the visible progress of a hunt | Service work. A new slot or badge is **client data** | #137 |
+| **Faction standing** | `script/library/factions.java`; a shipped quest can pay it (`QUEST_REWARD_FACTION_AMOUNT`) | **used** as a support tool | Standing as a story's reward: it buys things, and it is not credits | Service work | #137 |
+| **Buffs** | `script/library/buff.java`, `shared/buff/buff.tab` | **used**: a reward, a grant | Nothing more | | |
+| **Missions and mission terminals** | `script/terminal/mission.java`, `script/systems/missions/base/mission_terminal.java`, `script/systems/missions/dynamic/`, `datatables/missions/`; `createMissionObjectInCreatureMissionBag` (`base_class:5412`) | Not used | A mission that belongs to an arc. Title and description must be strings the client has; the target's name and the place are free | **bridge work**, limited. *Unverified*: a mission put straight into a player's list | none |
+| **Entertainers and crafters** | `script/library/performance.java`, `script/library/craftinglib.java`, `script/quest/crafting_contract/` | **used**: a chronicle's craft task | A perform task (section 6.2); a phase that counts items crafted | **bridge work** | none |
+| **Groups** | `script/library/group.java` (`getPCMembersInRange` :237, `systemPayoutToGroup` :640) | A kill by the group counts for a chronicle (the game's rule). A story belongs to one character | A story for a group: each member has the quest, a scene waits for all | Service work mostly. *Unverified* | none |
+| **Instances** | As in section 1 | Not used | A story's last act in a private copy of a place | *unverified* | none |
+| **Space** | `script/space/`, `script/library/space_quest.java`, `space_create.java`, `datatables/space_zones/` | Not used at all | A shipped space quest as a step of a story | **bridge work** for the grant. Everything else *unverified* | none |
+| **Housing** | As in section 1 | Not used | Nothing proposed: a player's house is theirs | | |
+| **Scheduled drops** | `script/library/scheduled_drop.java:21`, `datatables/scheduled_drop/` | Not used | Not proposed. It adds items to loot on dates, from server tables | A change to the game's image | none |
+| **Script triggers** | Section 7 | **used**: speech heard, players near, damage, death, gifts, a quest's progress | The same for `OnPlayerReportedChat` (section 1) | | |
+
+## 3. What the game pays: the numbers a budget needs
+
+Principle 6 says a reward fits the character's level. The game's own tables say what that is.
+
+**Experience.** `shared/quest/quest_experience.tab` has a row for each level and a column for each
+of six tiers. A shipped quest names its level and tier; the game pays that cell, and never more
+than half of what the character's current level takes (`groundquests.java:1403`).
+
+| Level | Tier 1 | Tier 3 | Tier 6 |
+|---|---|---|---|
+| 10 | 99 | 2,684 | 3,850 |
+| 30 | 171 | 11,842 | 21,709 |
+| 50 | 264 | 32,137 | 58,916 |
+| 80 | 435 | 103,219 | 189,233 |
+| 90 | 501 | 142,005 | 260,343 |
+
+**Credits from a mission.** `datatables/missions/destroy/destroy_rewards.tab`, the pay of one
+destroy mission from a terminal:
+
+| Level | Least | Most |
+|---|---|---|
+| 10 | 568 | 710 |
+| 30 | 2,247 | 2,809 |
+| 50 | 4,695 | 5,869 |
+| 80 | 7,731 | 9,664 |
+| 90 | 8,154 | 10,193 |
+
+**Credits from a quest.** There is no formula: each quest table names its own amount
+(`QUEST_REWARD_BANK_CREDITS`). Counted over the tables in `shared/questlist/quest/`: 1,447 could be
+read by the count (252 have other columns or no row), and 454 of them pay credits at all. Two
+quests in three pay none.
+
+| Quest level | Quests that pay credits | A quarter pay less than | Half pay less than | A quarter pay more than | Most paid |
+|---|---|---|---|---|---|
+| 1-10 | 123 | 500 | 639 | 1,650 | 10,000 |
+| 11-20 | 69 | 1,460 | 3,750 | 5,000 | 9,000 |
+| 21-30 | 71 | 9,324 | 9,878 | 10,879 | 29,600 |
+| 31-40 | 53 | 4,500 | 14,898 | 15,569 | 50,000 |
+| 41-50 | 19 | 800 | 4,400 | 4,500 | 50,000 |
+| 51-60 | 25 | 5,000 | 15,000 | 33,000 | 169,946 |
+| 61-70 | 51 | 1,000 | 2,000 | 7,696 | 49,918 |
+| 71-80 | 7 | 5,000 | 10,000 | 50,000 | 50,000 |
+| 81-90 | 36 | 4,000 | 8,986 | 32,780 | 75,000 |
+
+What follows for a budget:
+
+- The most any single shipped quest pays is 169,946 credits. The product's cap for one call is
+  one million, six times that, and about a hundred times a level 90 mission.
+- Credits do not rise evenly with level, so the mission table is the steadier base: "a story step
+  pays what one to three missions of the character's level pay" is a rule the game's data
+  supports.
+- "No credits" is the common case in the game itself. Experience, an item, faction standing and
+  a badge are what most quests pay.
+
+## 4. Where we built our own and the game had one
+
+Said plainly, so that the next change can close the gap or say why not.
+
+1. **Credits are paid from the wrong account.** The game labels every credit it makes or destroys
+   with one of 48 named accounts (`script/library/money.java`). The product pays support refunds,
+   story rewards and arc payouts alike from `betaTest`. The game's own name for what support
+   gives is `customerService`. The product then keeps a ledger of its own to say what was given
+   and why. The label costs one argument.
+2. **The limit on giving is a number we chose.** One million credits for one call relates to
+   nothing in the game. The game has a table of experience by level and tier, a cap of half a
+   level, a table of mission pay by level, and 454 quests that say what a quest of their level is
+   worth (section 3). Issue #137 asks for this; the numbers are here.
+3. **A notice is a broadcast.** `nge_broadcast` reaches who is online. The game has a message for
+   everyone who logs in, set by one command and saved by the game (`cmdSetGalaxyMessage`). A
+   restart notice sent as a broadcast is missed by everyone who logs in after it was sent.
+4. **A second audit trail.** The game's GM commands write to the customer service log. The
+   bridge writes to its own event file and the service to its own activity log and journal, and
+   nothing to the game's log. A person who reads the game's log to learn why a character has an
+   item finds nothing. The product's logs are better; the game's should still have a line.
+5. **Places are placed one object at a time.** `nge_world` keeps each character and object of a
+   camp, checks each, and puts each back after a restart. The game has theaters (a camp from one
+   table), lairs and spawners that respawn by themselves, and timed regions that spawn from a
+   table and clean up. The product's way has one real advantage: it can take out exactly what a
+   phase put in. It also carries all the work of persistence that the game already does.
+6. **A waypoint exists only inside a quest.** To point a player at an arc's place the product
+   must write a chronicle. The game makes a waypoint in a datapad with one call, and puts a
+   place on the planet's map with another. Neither is used.
+7. **Every window has one button.** The product asks a player nothing in a window. A story
+   cannot branch on a choice, a ticket cannot ask "is it fixed?", and a story starts without the
+   player saying yes. The game's library has yes/no, lists, text input and a transfer box, and
+   the bridge already opens one kind of window. It does not listen for the answer.
+8. **Server events are text with dates.** The canon's event says "Life Day, 20 to 31 December"
+   and an agent decorates a town by hand. The game ships Life Day, with its tree, its vendors
+   and its quests, behind one configuration key and one call.
+9. **A place check built by measurement.** This one is not a fault: the natives that should
+   answer (`isValidLocation`, `getCollidesWithObject`) are stubs, which was found by reading the
+   C++. It is listed because the lesson is general: read the native's body before building on it,
+   and before deciding the game has nothing.
+
+Not on this list, on purpose: chains, rewards and events on top of Chronicles (the game has
+nothing for them); a character's voice (the game's conversations are fixed text the client
+holds); the canon, stories, arcs and the ledger (the game has no memory of a story); approvals
+and roles (the game's only notion is god mode, all or nothing).
+
+## 5. Top ten things worth building next
+
+In order of what they protect or unlock, each with the system it rides on.
+
+1. **Rewards inside what the game pays.** The service reads `quest_experience.tab` and
+   `destroy_rewards.tab` once and refuses, or sends to approval, a reward above what the game
+   pays at the character's level. It is the reward table issue #137 asks for, and without it a
+   budget counts amounts that were never checked against anything. Rides on the game's quest and
+   mission reward tables.
+2. **Credits from the right account, and a daily reading of the economy.** The bridge takes the
+   account as an argument and the service chooses it from the role; once a day the service reads
+   credits held and bazaar listings through SQL. A budget can then be stated as a share of what
+   exists, and the game's own records separate support from story. Rides on named money accounts
+   and the game's database. Issue #137.
+3. **A report in the game opens a ticket, and a window closes it.** A handler for
+   `OnPlayerReportedChat` turns `/report` into a ticket with the chat the game attached, and a
+   yes/no window asks the player whether it is fixed. The ticket of issue #136 then starts and
+   ends inside the game, with evidence the player did not have to retell. Rides on the report
+   command and SUI.
+4. **A choice in a window.** One bridge verb opens a yes/no box, a list or a text input and
+   reports the answer as an event; a story gets a "choice" step that waits for it. It gives a
+   story its first branch and a player the chance to decline one, with no model in the loop.
+   Rides on SUI.
+5. **The server's news on the NewsNet terminals.** As assessed in
+   [news-terminals.md](news-terminals.md): the terminals exist, players pass them on arrival, and
+   the service already holds the facts. Rides on the NewsNet terminal script. Issue #131.
+6. **The game master's places on the map, and a waypoint without a quest.** While a phase runs,
+   its place is on every player's planetary map under an existing category, and one call gives a
+   character a waypoint to it. Players find an arc without being told in chat, and a support
+   answer can point at a spot. Rides on the planetary map and datapad waypoints.
+7. **A login message.** The service sets the galaxy's login message for a planned restart and
+   for the current phase of an arc, and clears it after. It reaches the players a broadcast
+   misses. Rides on the galaxy message.
+8. **The game's shipped events as events of the canon.** An approved event that names a shipped
+   holiday starts it on its date and stops it after; the page shows which keys the game was
+   started with. The owner gets four complete seasonal events for the price of a setting, and the
+   game master adds stories on top instead of imitating them. Rides on the holiday controller
+   and universe-wide events.
+9. **A hunting ground the game runs.** A phase names a circle, a spawn table and a duration, and
+   the game spawns in it and ends it; or a camp is one theater. It replaces creatures placed and
+   restored one by one for the case that needs no direction. Rides on dynamic spawn regions,
+   theaters and lairs. It must be tried in game first: the game's own scripts barely use it.
+10. **Shipped quests as steps of a story, and the missing support fixes.** A story step may grant
+    a quest the game ships and wait for it, so the reward is the game's own. Support gets
+    "restore one step" for ground and space quests. Both use the 1,699 quests that exist instead
+    of writing around them. Rides on the ground and space quest libraries. Issues #112 and #136.
+
+## 6. Chronicles in depth
+
+### 6.1 What a chronicle is
 
 | Term | Engine object | Limits |
 |---|---|---|
-| Chronicle | A `PlayerQuestObject` ("holocron"). When active it sits in a quest control device in the player's datapad | A player's journal lists at most 4 active ones; the cap is enforced by the menu and by our bridge, not by the engine function |
-| Task | A row in that object: title, description, counter, waypoint. Twelve slots exist | **Never more than 12.** The engine does not check; a 13th writes past the end of an array. Our bridge refuses it |
+| Chronicle | A `PlayerQuestObject` ("holocron"). When active it sits in a quest control device in the player's datapad | A player's journal lists at most 4 active ones; the cap is enforced by the menu and by the bridge, not by the engine function |
+| Task | A row in that object: title, description, counter, waypoint. Twelve slots exist | **Never more than 12.** The engine does not check; a 13th writes past the end of an array. The bridge refuses it |
 | Phase | A group of up to 4 tasks that are active together | Stock creation: one task per phase |
 | Relic | A slot of the collection book `saga_relic_book` | Decides the task's kind and default data; values set on the task override the relic's |
 
 A task's title, description and journal waypoint are fixed at creation: the engine has no function
 to change them later. The datapad waypoint and the kill target can be set until activation.
 
-### 2.2 Tasks
+### 6.2 Tasks
 
 | Kind | What completes it | Game master can set | Status |
 |---|---|---|---|
-| Kill | Kill credit for the named creature or social group | Count; the creature; a waypoint | **Built** |
-| Kill, with a find chance | The same; each kill has a percent chance to count and shows a message | Count, chance, message | **Built.** No item is given: it is a counter and a message |
-| Travel | Arriving within the radius of a location | Any coordinates on any ground planet, and the waypoint's name | **Built** |
-| Message | A comm call from the relic's speaker, complete after six seconds; or a plain window, complete when OK is pressed | The text | **Built.** A plain window left open at logout never completes; `advance` clears it |
-| Craft | Crafting a prototype of the relic's item | Count; a waypoint | **Built** |
-| PvP | Kills in the war | Count | **Built** |
-| Perform | Entertaining for a time in a place | | **Not usable as shipped**: the stock relics hold a value the code cannot read. Possible with one override. Not offered |
-| Retrieve item | Nothing: there is no code | | **Possible** with a bridge script on the item (section 4) |
+| Kill | Kill credit for the named creature or social group | Count; the creature; a waypoint | **used** |
+| Kill, with a find chance | The same; each kill has a percent chance to count and shows a message | Count, chance, message | **used.** No item is given: it is a counter and a message |
+| Travel | Arriving within the radius of a location | Any coordinates on any ground planet, and the waypoint's name | **used** |
+| Message | A comm call from the relic's speaker, complete after six seconds; or a plain window, complete when OK is pressed | The text | **used.** A plain window left open at logout never completes; `advance` clears it |
+| Craft | Crafting a prototype of the relic's item | Count; a waypoint | **used** |
+| PvP | Kills in the war | Count | **used** |
+| Find | A prop the game master placed reports that the player opened it | The prop and what it holds | **used** (`nge_prop`, `gm_prop.java`). The stock "retrieve item" task has no code |
+| Perform | Entertaining for a time in a place | | **bridge work**: the stock relics hold a value the code cannot read; one override makes it usable |
 | Talk to someone | No such task | | A scene; the bridge completes a task with `advance` |
 
-**How a kill counts** (verified in code): the player or their group must have done the most damage,
+**How a kill counts** (read in code): the player or their group must have done the most damage,
 be within 128 m of the corpse, and NPCs must not have done more than 65 % of the damage. The
 player need not land the last blow. Creatures the game master spawns count. Creatures spawned
 through the Storyteller system never count.
 
-**Parallel tasks** are **built** (`with_previous` on a task): the bridge rearranges the tasks on
-the holocron before activation. Of the three faults in the game's handlers once tasks run side by
-side: the journal marking only the first task active is corrected by the bridge's watcher; two
+**Tasks open together** are **used** (`with_previous` on a task): the bridge rearranges the tasks
+on the holocron before activation. Of the three faults in the game's handlers once tasks run side
+by side: the journal marking only the first task active is corrected by the bridge's watcher; two
 travel tasks on the same relic sharing one arrival is avoided by allowing one travel task among
 tasks that are open together; a finished kill or craft task that keeps counting while its phase is
-open has not been looked at in game. The client draws every open task on its own line in the quest
+open is *unverified* in game. The client draws every open task on its own line in the quest
 tracker, and shows the journey's waypoint.
 
-### 2.3 Waypoints
+### 6.3 Waypoints
 
 One per task, created when the task becomes active and removed when it completes. The bridge can
-put one on any task (**built**). On another planet it lights up when the player gets there.
+put one on any task (**used**). On another planet it lights up when the player gets there.
 *Unverified:* whether arriving on a planet re-activates it without a relog.
 
-### 2.4 Rewards
+### 6.4 Rewards
 
-| Reward | How the game pays it | Status |
+| Reward | How it is paid | Status |
 |---|---|---|
-| Quest experience | By the quest's level and weight, in the type that fits the class (combat, crafting, social) | **Built** (half the normal amount; see below) |
-| Items in the quest | Up to five, of any existing kind, placed before activation; claimed from the quest's menu on completion | **Possible** |
-| Credits | A stock "cash" item in the same container; it pays from a named account, so nobody is charged | **Possible** |
-| Chronicle tokens | Silver always, gold by chance, for quests made by someone else | **Deliberately off** |
-| A grant on completion | `nge_grant` when the game master sees the quest complete | **Built** (the agent does it by hand today) |
+| Quest experience | By the game, by the quest's level and weight, in the type that fits the class (combat, crafting, social) | **used** (half the normal amount; see below) |
+| A reward list on the quest | By the service when the quest completes: an item, credits, experience, a buff | **used** |
+| Items inside the quest | Up to five, placed before activation; claimed from the quest's menu on completion | **bridge work**, and not wanted (see the catch) |
+| Chronicle tokens | Silver always, gold by chance, for quests made by someone else | Deliberately off |
 
 **Why a game-master quest carries the player's own account id.** The game decides "someone else's
 quest" by comparing account ids. A quest credited to an author with no account counts as someone
@@ -87,73 +311,37 @@ and tokens to the author's object id, which is the player. With the player's own
 is no rating and no tokens, quest experience is half, and the journal still shows the chronicler's
 name.
 
-**The catch with items in the quest:** because the player is on record as the author, they can open
-the quest and take the items out before finishing. Until the bridge can credit a quest to an
-author object that is not a player (*unverified* whether the rating code tolerates one), rewards
-are safer granted on completion.
+**The catch with items inside the quest:** because the player is on record as the author, they
+can open the quest and take the items out before finishing. That is why rewards are granted on
+completion. *Unverified*: whether the rating code tolerates an author object that is not a player.
 
-### 2.5 Chains, and knowing when things happen
+### 6.5 Chains, and knowing when things happen
 
-The game announces nothing when a chronicle completes. A script of ours attached to the holocron
-would see what the game's own script sees, in the same order, without changing it:
+The game announces nothing when a chronicle completes. The bridge's script on each game-master
+holocron (`gm_chronicle.java`) sees what the game's own script sees, in the same order, without
+changing it, and writes events (**used**):
 
 | Moment | Seen as |
 |---|---|
 | Activated | The message `handleQuestHolocronActivated` |
 | Progress on a task | The same messages the game's handler receives: kill credit, arrival, crafted prototype, message closed |
-| Task complete, next task | No message. Compare the quest's phase after each of the above |
+| Task complete, next task | No message. The quest's phase is compared after each of the above |
 | Complete or abandoned | The holocron moves back to the inventory; one second later a reset message arrives. A value on the quest tells the two apart |
 | Abandoned | Also a trigger on the player |
 | Destroyed | The object's destroy trigger |
 
-With that, the bridge can write `chronicle` events (activated, task complete, complete, abandoned)
-to its event file, and the platform can start the next quest of a chain, pay a reward, or wake an
-agent. **Possible; not built.**
+On these events the service pays a quest's reward list, gives the quest that follows, and moves a
+playable story to its next step.
 
-### 2.6 What survives
+### 6.6 What survives
 
 Quest state is saved on the object, and travel targets are saved too: kill, travel and craft tasks
 survive a restart and an absence. Lost at logout or restart: the six-second completion of a comm
 call, a message window that was open, and a performance in progress. `advance` recovers each.
 
-## 3. Other game systems
+## 7. Hooking in without changing the game
 
-| System | What a game master could do with it | Status |
-|---|---|---|
-| **Mission terminals' missions** | Create a mission with a free-text target name, a place and a reward. Title and description must be existing strings | **Possible, limited.** *Unverified:* putting one straight into a player's mission list |
-| **The main quest journal** (ground quests) | Nothing new: every quest is authored data plus client strings. No reusable generic quest exists in the data | **Needs client data** |
-| **Loot and items** | Place a container with loot from an existing loot table; place any existing object with a script of ours; give any static item | **Possible** (items: **built** as `nge_grant`) |
-| **Treasure maps** | The stock system exists | Not examined further |
-| **Resources** | Read what is spawned at a place; give a crate of a named resource | **Possible** |
-| **Survey and sampling** | Events fire on the survey tool and the player | **Possible** |
-| **Collections** | Use existing slots as counters the player can see | **Possible** for existing slots; new ones **need client data** |
-| **Buffs, badges, sounds, music, effects, fly text** | Feedback with existing assets | **Possible** (buffs and badges: **built**) |
-| **Raid and invasion scripts** | Stock city raids driven by a datatable; the event team's invasion tool | **Possible** with the server setting that enables them. Only partly examined |
-| **Storyteller props and NPCs** | Dress a place | **Possible**, but their NPCs give no kill credit |
-| **Galactic Civil War score** | Add points for a side in a region; guards and banners follow | **Possible** (in the living-world proposal) |
-
-## 4. Composite events
-
-What the engine allows, put together. Each line is something the bridge can sense or do today, or
-with a script of ours on an object.
-
-| Element | Sensing | Acting |
-|---|---|---|
-| Combat | Kill credit; an actor's damage, thresholds and defeat | Spawn at a level and strength; start and stop a fight |
-| Enemies | NPCs nearby and whether hostile | Any creature of the game's table, named and placed |
-| NPCs | Speech heard, players near, gifts, emotes | Say, move, follow, face, react |
-| Locations | Arrival at a place; the region and city a player is in | Waypoints; travel tasks |
-| Finding objects | A placed object reports being used or taken (**possible**) | Place any existing object; loot containers |
-| Resources | Survey and sample events; what spawns where (**possible**) | Give crates |
-| Crafting | A crafted prototype | Craft tasks |
-| The war | Region, planet and galaxy standing | Score nudges (**possible**) |
-
-An event is then a plan over these: a chronicle for the spine, scenes at its stops, placed objects
-to find, and the platform watching the events to move it along.
-
-## 5. Hooking in without changing the game
-
-How the engine runs scripts makes the add-on approach work (verified in engine code):
+How the engine runs scripts makes the add-on approach work (read in engine code):
 
 - Every object has a list of scripts. A script we attach goes to the end of the list.
 - A trigger or a message runs in every script on the object, in order, until one returns
@@ -165,63 +353,57 @@ So the bridge attaches a script to what it wants to watch (a player, an actor, a
 placed object) and edits none of the game's scripts. The one line in the game's player script that
 attaches ours at login is the whole footprint there.
 
-## 6. What can be known about a player
+The NewsNet proposal is the one planned exception: its script goes before the terminal's own and
+answers "Read Headline" itself when there is news.
+
+## 8. What can be known about a player
 
 All read-only, all for a player who is online, unless marked.
 
 | About | Available | Status |
 |---|---|---|
-| Class and level | Class, display name, trader type, level | **Built** (`nge_situation`) |
-| Expertise | The trees and boxes chosen | **Possible** |
-| Second careers | Pilot side and tier; beast master; politician; chronicler, with quests made and completed | **Possible** |
-| Gear | Every worn item by slot, its name, required level; weapon damage and speed; lightsaber and crystals; armour class; set pieces | **Possible** (weapon template: **built**) |
-| An out-of-scale weapon | Compare its damage with the game's balance table for its level | **Possible.** No marker for admin weapons exists |
-| Money | Cash and bank | **Built** (`nge_inspect`) |
-| Vehicles, mounts, pets, beasts, ships | From the datapad, by kind and name | **Possible** |
-| Home | The declared residence; housing lots used | **Possible** (lots: **built**) |
-| Houses, harvesters, factories owned | **Not possible** from the player: the game keeps only a lot count, and ownership on each structure | Would need the game master to keep its own list |
-| Guild | Name, rank, title, leader, wars. Works offline | **Possible** (name: **built**) |
-| City | Citizenship, mayor, militia. Works offline | **Possible** |
-| Spouse | Name | **Possible** |
-| Badges and places visited | Badge names; exploration badges are the only travel record | **Possible** (count: **built**) |
-| Collections | Completed ones; kill counters | **Possible** |
-| Quests done | Names of completed quests | **Built** (`nge_quest`) |
-| War record | Rank, rating, lifetime points and kills, highest rank held | **Possible** |
-| Bounties | On the player, and the ones they hunt | **Possible** |
-| Age and time | Character age, time played, last login (offline too) | **Built** |
-| Now | In combat, crafting, performing and what, swimming, mounted, piloting, in a camp, in which building, active buffs, missions held, waypoints set | Partly **built** |
+| Class and level | Class, display name, trader type, level | **used** (`nge_situation`) |
+| Expertise | The trees and boxes chosen | **bridge work** |
+| Second careers | Pilot side and tier; beast master; politician; chronicler, with quests made and completed | **bridge work** |
+| Gear | Every worn item by slot, its name, required level; weapon damage and speed; lightsaber and crystals; armour class; set pieces | **bridge work** (weapon template: **used**) |
+| An out-of-scale weapon | Compare its damage with the game's balance table for its level | **bridge work.** No marker for admin weapons exists |
+| Money | Cash and bank | **used** (`nge_inspect`) |
+| Vehicles, mounts, pets, beasts, ships | From the datapad, by kind and name | **bridge work** |
+| Home | The declared residence; housing lots used | **bridge work** (lots: **used**) |
+| Houses, harvesters, factories owned | The game keeps only a lot count on the player, and ownership on each structure | **not possible** from the player |
+| Guild | Name, rank, title, leader, wars. Works offline | **bridge work** (name: **used**) |
+| City | Citizenship, mayor, militia. Works offline | **bridge work** |
+| Spouse | Name | **bridge work** |
+| Badges and places visited | Badge names; exploration badges are the only travel record | **bridge work** (count: **used**) |
+| Collections | Completed ones; kill counters | **bridge work** |
+| Quests done | Names of completed quests | **used** (`nge_quest`) |
+| War record | Rank, rating, lifetime points and kills, highest rank held | **bridge work** |
+| Bounties | On the player, and the ones they hunt | **bridge work** |
+| Age and time | Character age, time played, last login (offline too) | **used** |
+| Now | In combat, crafting, performing and what, swimming, mounted, piloting, in a camp, in which building, active buffs, missions held, waypoints set | Partly **used** |
 
-**Does not exist in the game**, so the platform would have to record it itself if it is wanted: a
+**Does not exist in the game**, so the service would have to record it itself if it is wanted: a
 friends list, chat channels, a chosen title, a list of owned buildings, deaths, recent kills,
 travel history, play sessions, who someone has grouped with, how many characters an account has.
 
 Not to be shown to an agent: account names and ids.
 
-## 7. What a design must not assume
+## 9. What a design must not assume
 
+- A native does what its name says. Two that matter do not; read the C++.
 - A chronicle task's text or journal waypoint can be changed after creation. It cannot.
 - A chronicle can hold more than 12 tasks. It cannot, and trying corrupts memory.
-- The game tells anyone when a chronicle completes. It does not; we have to watch.
+- The game tells anyone when a chronicle completes. It does not; the bridge watches.
 - "Kill and loot" gives an item. It does not.
-- "Retrieve item" works. It has no code.
+- The stock "retrieve item" task works. It has no code.
 - Level or planet requirements stop a player starting a chronicle. They are display only.
 - A message task survives a logout. It does not.
 - Storyteller NPCs can be quest targets. They give no credit.
 - Rewards can be added to a running chronicle. They cannot.
 - Mission or main-journal quest text can be free text. It cannot.
 - The game knows what a player owns, where they have been or what they last killed. It does not.
-
-## 8. What to build from this
-
-1. **Chronicle events.** A bridge script on each game-master holocron writes activated, task
-   complete, complete and abandoned to the event file. Ends polling; enables everything below.
-2. **Rewards on completion.** A chronicle carries a reward list in the platform; the platform
-   grants it when the complete event arrives.
-3. **Chains.** A chronicle names what follows it; the platform gives the next one on completion.
-4. **Find-an-object tasks.** A placed object with a bridge script; using it completes a task.
-5. **A fuller picture of the player** in the situation report: expertise, second careers, gear
-   with an out-of-scale check, vehicles and beasts, home, guild rank, city, war record, places
-   visited.
-6. **Parallel objectives**, after the client's display of them has been seen in game.
-
-Items 2 and 3 need the platform's database ([platform proposal](platform.md)).
+- The client's ticket and knowledge base window can be fed by the game server. It cannot: it
+  needs a service the game does not ship.
+- A holiday, a raid or an invasion can be switched on by a call alone. Each also needs its key in
+  the game's configuration when the game starts.
+- Credits in the game rise evenly with level. They do not; most quests pay none.
