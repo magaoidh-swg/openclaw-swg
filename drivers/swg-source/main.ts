@@ -28,7 +28,7 @@ import { REQUIRED_KEYS, type NgeServer } from "./server.js";
 import { createTools, resolveSettings } from "./tools.js";
 
 /** The repository's version (package.json); tests/version.test.ts holds them together. */
-export const VERSION = "0.26.0";
+export const VERSION = "0.27.0";
 
 function fail(message: string): never {
   console.error(`[swg-gamemaster] ${message}`);
@@ -50,6 +50,12 @@ function readConfig(env: NodeJS.ProcessEnv): Record<string, unknown> {
   // The journal survives a restart when a state directory is mounted.
   if (env.SWG_MCP_STATE_DIR && config.journalFile === undefined) config.journalFile = `${env.SWG_MCP_STATE_DIR.replace(/\/+$/, "")}/journal.jsonl`;
   if (env.SWG_MCP_DATABASE_URL) config.databaseUrl = env.SWG_MCP_DATABASE_URL;
+  // A character that answers by itself asks the Studio service, with the token the two share.
+  if (env.SWG_MCP_VOICE_URL) {
+    config.voiceUrl = env.SWG_MCP_VOICE_URL;
+    const token = env.SWG_MCP_VOICE_TOKEN?.trim() || readRoleToken(env, "author");
+    if (token) config.voiceToken = token;
+  }
   if (env.SWG_MCP_STATE_DIR && config.storyFile === undefined) config.storyFile = `${env.SWG_MCP_STATE_DIR.replace(/\/+$/, "")}/stories.db`;
   return config;
 }

@@ -742,6 +742,7 @@ What this game master has put into the world for every player, not for one playe
 - sync: look now, instead of at the next minute: place what is wanted, put back what is missing, take out what is over.
 An arc's phase can list world changes (nge_draft, data.phases[].world): they are placed when the phase begins and taken out when it ends, with no call to this tool.
 A listening character is an actor of the scene named after its change id: nge_scene_events scene=<change id> shows what it heard, and nge_actor directs it by the actor id shown in the list.
+A character that answers (answers=true) speaks for itself: you are not told what it hears and you do not speak through it. Use it for someone players should be able to talk to at any hour; use listens for someone only you should voice.
 Kinds of war region and what follows a score: the guards of a town are chosen by the score at their next spawn, patrols of some towns flip within a few minutes of the region passing 50%, banners within the hour. The game lets the score decay over time.
 Use when: When the owner wants something to be in the world for everyone and to stay: a character standing in a town, a patrol on a road, a camp. Also to see what an arc has changed, and why a change is not in the game. For one player's encounter use nge_scene; for something one player should find, nge_prop.
 Examples:
@@ -775,6 +776,8 @@ Examples:
 | `respawn` | integer |  | npc: seconds before a defeated one is put back. Default 300. |
 | `wander` | boolean |  | npc: true makes them walk around the place. Default false: they stand. |
 | `listens` | boolean |  | npc: true makes the one character report what players say near it (scene events under the change's id), so you can answer through it with nge_actor. Not with attackable. |
+| `answers` | boolean |  | npc: true makes the one character answer players by itself: when a player speaks near it, a model this server asks says one line back, at once, and no agent is woken. It needs cast or about. Not with attackable or listens. |
+| `about` | string |  | npc that answers: who it is and what it knows, in a few sentences (up to 1000 characters), when no cast entry says so. |
 | `mood` | string |  | npc: an animation mood, such as npc_sitting_chair. |
 | `template` | string |  | object: a server object template under object/static/ or object/tangible/ (nge_find). |
 | `region` | string |  | gcw: the war score category, such as gcw_region_tatooine_9. Or give planet, x and z for the war region at that point. |

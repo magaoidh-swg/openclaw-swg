@@ -84,6 +84,7 @@ the next request. Nothing is restarted.
 | Studio chat | Talks with you in the Studio: questions, themes, events, characters, places |
 | Writing a story | Turns a story you tell into a complete, playable one. The most demanding job: give it the strongest model you have |
 | Writing an arc | Writes a story for the whole server in phases |
+| A placed character answering a player | Says one line back, each time a player speaks to a character that answers by itself (a world change with `answers`). Asked often and read at once: a fast, cheap model |
 
 In the Studio you say what you are making (anything, a story, an arc), and that chooses the job.
 A job with nothing chosen follows Studio chat. Each job also takes an effort where the provider
@@ -116,8 +117,9 @@ every job:
 | `anthropic` | `GM_MODEL_API_KEY` and `GM_MODEL_ID` |
 | `openai` | `GM_MODEL_API_KEY` and `GM_MODEL_ID`; `GM_MODEL_BASE_URL` for a compatible server |
 
-Two jobs are not set on this page. The in-game game master is an agent on your agent host, and
-its model is set there. A placed character that answers a player is, today, that same agent.
+Not set on this page: the in-game game master. It is an agent on your agent host, and its model
+is set there. It also voices the characters of a live scene and placed characters that only
+listen.
 
 When the same step of a draft is refused three times in a row for the same reason, the Studio
 stops the turn and says so, instead of trying for minutes.

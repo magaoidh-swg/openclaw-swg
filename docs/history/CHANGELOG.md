@@ -3,6 +3,23 @@
 Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions are tags
 `<plugin id>-v<version>`.
 
+## Server 0.27.0, plugin `swg-source-nge` 0.10.0
+
+A placed character that answers by itself. Needs no new bridge verb.
+
+- **`answers`** on a world change of kind `npc` (`nge_world action=place`, or a phase's `world`
+  list): when a player speaks near the character, this server asks a model for one line and the
+  character says it. No agent is woken. The character needs `cast` or the new `about`.
+- **Settings**: a fourth job, "A placed character answering a player".
+- The model is given the character's entry, the arc's current phase and the last lines said. It
+  has no tools. One answer at a time for a character, at most 120 an hour.
+- The World page shows the last lines said with each such character. The Events page shows
+  `answered` and `unanswered`, with the reason.
+- `SWG_MCP_VOICE_URL` on the game master service points at the Studio service; the compose file
+  sets it. Without it, `answers` is refused with the reason.
+- **Plugin 0.10.0**: events of a character that answers by itself (scene ids that start with
+  `wv-`) no longer wake the agent. Install it with 0.27.0, or the agent answers as well.
+
 ## Server 0.26.0
 
 No page asks a person to type JSON. No tool changed.

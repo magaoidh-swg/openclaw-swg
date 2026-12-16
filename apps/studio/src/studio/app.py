@@ -20,7 +20,7 @@ from pydantic import BaseModel, Field, JsonValue
 from strands import Agent
 
 from studio.agent import ChatRunner, RunnerInfo, StrandsRunner, TextDelta, ToolFinished, ToolStarted, Turn
-from studio.auth import Operator, SessionChecker
+from studio.auth import Operator, Service, SessionChecker
 from studio.config import Settings
 from studio.db import Conversation, Database, Message
 from studio.models import (
@@ -41,6 +41,7 @@ from studio.models import (
     list_models,
     reach,
 )
+from studio.voice import Speaker, VoiceReply, VoiceRequest, asked, clean, instructions, speak
 
 TITLE_FROM_FIRST_MESSAGE = 60
 STORED_RESULT_MAX = 4000
@@ -309,6 +310,24 @@ async def say_hello(choice: ModelChoice) -> str:
     return str(result).strip()
 
 
+def voice_routes(api: APIRouter, settings: Settings) -> None:
+    @api.post("/voice")
+    async def voice(request: Request, _: Service, body: Annotated[VoiceRequest, Body()]) -> VoiceReply:
+        """What a character says back to a player. Asked by the game master service, never by a browser."""
+        choice = await choice_for(request, settings, "voice")
+        speaker: Speaker = request.app.state.speaker
+        began = time.monotonic()
+        try:
+            said = await speaker(choice, instructions(body), asked(body))
+        except Exception as error:
+            raise HTTPException(status.HTTP_502_BAD_GATEWAY, explain(error)) from error
+        return VoiceReply(
+            line=clean(said, body.character),
+            seconds=round(time.monotonic() - began, 1),
+            model=f"{choice.provider} {choice.model}",
+        )
+
+
 def conversation_routes(api: APIRouter, settings: Settings) -> None:
     @api.get("/health")
     async def health(request: Request) -> Health:
@@ -487,14 +506,17 @@ def create_app(
     runner: ChatRunner | None = None,
     database: Database | None = None,
     core: httpx.AsyncClient | None = None,
+    speaker: Speaker | None = None,
 ) -> FastAPI:
-    """The application. ``runner``, ``database`` and ``core`` are given by tests; otherwise they are opened here."""
+    """The application. ``runner``, ``database``, ``core`` and ``speaker`` are given by tests."""
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         client = core or httpx.AsyncClient()
         app.state.sessions = SessionChecker(client, settings.core_url)
         app.state.vault = Vault(settings.mcp_token)
+        app.state.service_token = settings.mcp_token.get_secret_value()
+        app.state.speaker = speaker or speak
         own_runner: StrandsRunner | None = None
         if runner is None:
             own_runner = StrandsRunner(settings)
@@ -517,7 +539,7 @@ def create_app(
 
     app = FastAPI(
         title="swg-gamemaster studio",
-        version="0.26.0",
+        version="0.27.0",
         lifespan=lifespan,
         docs_url="/studio/docs",
         openapi_url="/studio/openapi.json",
@@ -525,6 +547,7 @@ def create_app(
     api = APIRouter(prefix="/studio")
     conversation_routes(api, settings)
     settings_routes(api, settings)
+    voice_routes(api, settings)
     chat_routes(api, settings)
     app.include_router(api)
     return app

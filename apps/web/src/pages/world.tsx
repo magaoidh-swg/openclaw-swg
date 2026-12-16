@@ -44,6 +44,15 @@ export function WorldTable({ rows, onRemove, busy }: { rows: WorldChange[]; onRe
             </TableCell>
             <TableCell className="whitespace-normal">
               <div>{c.text}</div>
+              {c.said?.length ? (
+                <div className="mt-1 flex flex-col gap-0.5 border-l-2 pl-2 text-xs text-muted-foreground" aria-label="Said lately">
+                  {c.said.map((line, n) => (
+                    <div key={n}>
+                      <span className="font-medium text-foreground">{line.who}:</span> {line.text}
+                    </div>
+                  ))}
+                </div>
+              ) : null}
               {c.result && c.state !== "removed" && c.result !== "placed" ? <div className="text-xs text-muted-foreground">{c.result}</div> : null}
               <div className="font-mono text-xs text-muted-foreground">{c.id}</div>
             </TableCell>

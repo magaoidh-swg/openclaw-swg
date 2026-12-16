@@ -1,0 +1,148 @@
+// A character that answers by itself: what the model is asked, what is said, and what bounds it.
+import { describe, expect, it } from "vitest";
+import type { Content, Store, WorldChange } from "../../packages/core/store.ts";
+import type { AgentEvent } from "./bridge.ts";
+import { createVoice, spoken, VOICE_HOURLY_MAX, type VoiceAsk } from "./voice.ts";
+
+const CHANGE = "wv-abcd1234";
+const START = Date.parse("2026-12-16T12:00:00Z");
+
+function setup(opts: { spec?: Record<string, unknown>; arc?: boolean; state?: string; reply?: (ask: VoiceAsk) => Promise<string> | string } = {}) {
+  let now = START;
+  const kv = new Map<string, string>();
+  const events: Array<{ kind?: string; raw: string }> = [];
+  const asked: VoiceAsk[] = [];
+  const saidInGame: Array<{ actor: string; text: string; player: string }> = [];
+  const spec = { kind: "npc", cast: "vess-tarkin-k3f9", answers: true, planet: "naboo", x: -4895, z: 4106, ...opts.spec };
+  const change = { id: CHANGE, key: CHANGE, kind: "npc", spec: JSON.stringify(spec), state: opts.state ?? "applied", objects: "[9001]", created: "", updated: "", ...(opts.arc ? { arc: "the-smuggler-war-x1y2", phase: 1 } : {}) } as WorldChange;
+  const content: Record<string, Partial<Content>> = {
+    "vess-tarkin-k3f9": { id: "vess-tarkin-k3f9", kind: "cast", title: "Vess Tarkin", summary: "A moisture farmer.", text: "Nervous. Talks fast.", data: JSON.stringify({ mobile: "noble", owes: "a smuggler", debt: 5000 }) },
+    "the-smuggler-war-x1y2": { id: "the-smuggler-war-x1y2", kind: "arc", title: "The Smuggler War", summary: "Someone pays raiders.", text: "", data: JSON.stringify({ phases: [{ title: "Rumours", text: "Talk of raids." }, { title: "The raids", text: "Camps ring Anchorhead." }] }) },
+  };
+  const store = {
+    kvGet: async (key: string) => kv.get(key),
+    kvSet: async (key: string, value: string) => void kv.set(key, value),
+    getWorldChange: async (id: string) => (id === CHANGE ? change : undefined),
+    getContent: async (id: string) => content[id] as Content | undefined,
+    getArcRun: async () => ({ arc: "the-smuggler-war-x1y2", state: "running", phase: 1, phaseStarted: "", count: 0, started: "", updated: "" }),
+    addEvents: async (rows: Array<{ kind?: string; raw: string }>) => void events.push(...rows),
+  } as unknown as Store;
+  const voice = createVoice({
+    store: async () => store,
+    now: () => now,
+    ask: async (ask) => {
+      asked.push(ask);
+      return { line: await (opts.reply ?? (() => "Keep your voice down."))(ask), seconds: 1.5, model: "test model" };
+    },
+    say: async (actor, text, player) => {
+      saidInGame.push({ actor, text, player });
+      return true;
+    },
+  });
+  const heard = (text: string, who = "Kira", scene = CHANGE): AgentEvent => ({ ts: new Date(now).toISOString(), type: "scene", scene, actor: "9002", kind: "heard", who, text, raw: "{}" });
+  return { voice, heard, asked, saidInGame, events, kv, later: (ms: number) => void (now += ms) };
+}
+
+describe("a character that answers by itself", () => {
+  it("asks with who it is, what is true now and what was said, and says the line to the one who spoke", async () => {
+    const { voice, heard, asked, saidInGame, events } = setup({ arc: true });
+    await voice.heard(heard("Who is paying the raiders?"));
+    expect(asked[0]).toEqual({
+      character: "Vess Tarkin",
+      about: "A moisture farmer.\nNervous. Talks fast.\nowes: a smuggler\ndebt: 5000",
+      world: "The Smuggler War: Someone pays raiders.\nNow: The raids. Camps ring Anchorhead.",
+      place: "on the planet naboo",
+      player: "Kira",
+      text: "Who is paying the raiders?",
+      said: [],
+    });
+    expect(saidInGame).toEqual([{ actor: "9002", text: "Keep your voice down.", player: "Kira" }]);
+    expect(events.map((e) => e.kind)).toEqual(["answered"]);
+    expect(JSON.parse(events[0]?.raw ?? "{}")).toMatchObject({ scene: CHANGE, actor: "9002", who: "Kira", text: "Keep your voice down. (test model, 1.5 s)" });
+
+    await voice.heard(heard("And where is he?", "Tobin"));
+    expect(asked[1]?.said).toEqual([
+      { who: "Kira", text: "Who is paying the raiders?" },
+      { who: "Vess Tarkin", text: "Keep your voice down." },
+    ]);
+    expect((await voice.said(CHANGE)).map((l) => l.who)).toEqual(["Kira", "Vess Tarkin", "Tobin", "Vess Tarkin"]);
+  });
+
+  it("is given its own description when it is no cast entry", async () => {
+    const { voice, heard, asked } = setup({ spec: { cast: undefined, mobile: "noble", name: "The harbour master", about: "Runs the landing pads. Hates paperwork." } });
+    await voice.heard(heard("Hello."));
+    expect(asked[0]).toMatchObject({ character: "The harbour master", about: "Runs the landing pads. Hates paperwork.", world: "" });
+  });
+
+  it("says nothing when the model does, when the model fails, or when the character is not in the game", async () => {
+    const silent = setup({ reply: () => "" });
+    await silent.voice.heard(silent.heard("Anyone seen my speeder?"));
+    expect(silent.saidInGame).toEqual([]);
+    expect(JSON.parse(silent.events[0]?.raw ?? "{}")).toMatchObject({ kind: "unanswered", text: "it took the words as not meant for it and said nothing" });
+
+    const failing = setup({
+      reply: () => {
+        throw new Error("no key is set for Anthropic");
+      },
+    });
+    await failing.voice.heard(failing.heard("Hello."));
+    expect(failing.saidInGame).toEqual([]);
+    expect(JSON.parse(failing.events[0]?.raw ?? "{}").text).toBe("no answer from the model: no key is set for Anthropic");
+
+    const gone = setup({ state: "removed" });
+    await gone.voice.heard(gone.heard("Hello."));
+    expect(gone.asked).toEqual([]);
+  });
+
+  it("ignores what is not a line said near one of its characters", async () => {
+    const { voice, heard, asked } = setup();
+    await voice.heard(heard("Hello.", "Kira", "w-abcd1234")); // one that only listens: an agent answers through it
+    await voice.heard(heard("Hello.", "Kira", "st-ab12-0-1")); // a scene of a story
+    await voice.heard({ ...heard("x"), kind: "near" });
+    await voice.heard(heard("   "));
+    expect(asked).toEqual([]);
+  });
+
+  it("answers one line at a time: of what is said meanwhile, the last is answered next and the model is given all of it", async () => {
+    let release: (line: string) => void = () => undefined;
+    const { voice, heard, asked, saidInGame } = setup({ reply: (ask) => (ask.text === "One." ? new Promise<string>((resolve) => (release = resolve)) : "To the last of you.") });
+    const first = voice.heard(heard("One."));
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await voice.heard(heard("Two.", "Tobin"));
+    await voice.heard(heard("Three.", "Mara"));
+    expect(asked.length).toBe(1);
+    release("To the first.");
+    await first;
+    expect(saidInGame.map((s) => `${s.player}: ${s.text}`)).toEqual(["Kira: To the first.", "Mara: To the last of you."]);
+    expect(asked[1]?.said.map((l) => l.text)).toEqual(["One.", "Two.", "To the first."]);
+  });
+
+  it("stops at its hourly ceiling, says so once, and answers again when the hour is over", async () => {
+    const { voice, heard, saidInGame, events, later } = setup();
+    for (let i = 0; i < VOICE_HOURLY_MAX + 3; i++) {
+      await voice.heard(heard(`Line ${i}.`));
+      later(1000);
+    }
+    expect(saidInGame.length).toBe(VOICE_HOURLY_MAX);
+    expect(events.filter((e) => e.kind === "unanswered").length).toBe(1);
+    later(3_600_000);
+    await voice.heard(heard("Still there?"));
+    expect(saidInGame.length).toBe(VOICE_HOURLY_MAX + 1);
+  });
+
+  it("remembers a conversation over a restart of this server", async () => {
+    const before = setup();
+    await before.voice.heard(before.heard("Remember me."));
+    const after = setup();
+    for (const [key, value] of before.kv) after.kv.set(key, value);
+    await after.voice.heard(after.heard("Do you?"));
+    expect(after.asked[0]?.said.map((l) => l.text)).toEqual(["Remember me.", "Keep your voice down."]);
+  });
+});
+
+describe("a spoken line", () => {
+  it("is one printable line the game takes", () => {
+    expect(spoken("  Not here.\nLater,\tby the well.\u0007 ")).toBe("Not here. Later, by the well.");
+    expect(spoken("x".repeat(900)).length).toBe(400);
+  });
+});

@@ -321,7 +321,7 @@ export const SCENE_LIFE_MAX_MS = 180 * 60 * 1000;
 export const STORY_WAKE_GAP_MS = 30 * 60 * 1000;
 export const WORLD_ACTIONS = ["list", "place", "remove", "sync"] as const;
 /** A world change's id: w- and eight characters. */
-export const WORLD_ID = /^w-[a-z0-9]{8}$/;
+export const WORLD_ID = /^wv?-[a-z0-9]{8}$/;
 export const ARC_ACTIONS = ["list", "read", "start", "count", "credit", "note", "advance", "suspend", "resume", "cancel"] as const;
 export const ARC_NOTE_MAX = 600;
 /** Most tasks the game allows in one chronicle, and most chronicles a player can have active. */

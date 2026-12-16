@@ -74,7 +74,7 @@ when the phase ends. You do not place them yourself and you do not spawn their l
 
 | Kind | For | Needs |
 |---|---|---|
-| `npc` | A named character who stands somewhere, or a group that walks an area and can be fought | `mobile` (a creature name from `nge_catalog kind=creature`) or `cast` (an approved cast entry whose fields name a creature), `planet`, `x`, `z`; and `name`, `count` (up to 8), `radius`, `wander`, `attackable`, `respawn`, `listens` |
+| `npc` | A named character who stands somewhere, or a group that walks an area and can be fought | `mobile` (a creature name from `nge_catalog kind=creature`) or `cast` (an approved cast entry whose fields name a creature), `planet`, `x`, `z`; and `name`, `count` (up to 8), `radius`, `wander`, `attackable`, `respawn`, `listens`, `answers` with `about` |
 | `object` | A tent, a crate, a barricade | `template` under `object/static/` or `object/tangible/`, `planet`, `x`, `z`, `yaw` |
 | `gcw` | The war in that region leaning to one side | `side`, `points`, and `region` (`gcw_region_<planet>_<n>`) or `planet`, `x`, `z` |
 
@@ -84,6 +84,13 @@ when the phase ends. You do not place them yourself and you do not spawn their l
   near it as scene events under its change id (`nge_world action=list` shows the id and the actor).
   Answer through it with `nge_actor`. This is how a recurring character of the canon lives in a
   town between scenes.
+- **A character that `answers`** speaks for itself: when a player talks to it, the server asks a
+  fast model for one line and the character says it, at any hour, with no agent awake. It needs
+  `cast` (an approved cast entry) or `about` (who it is and what it knows, in a few sentences).
+  You are not told what it hears and you do not speak through it. It knows only its own entry and
+  the current phase: put what it should be able to tell players into those. Give `answers` to the
+  innkeeper everyone talks to, and `listens` to the informant whose words must fit one player's
+  story.
 - **A group that can be fought** comes back after its respawn time for as long as the phase runs.
   Players cannot clear it for good: say so in the phase text, and end the phase by a count if
   clearing it is the point.

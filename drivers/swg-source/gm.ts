@@ -100,6 +100,7 @@ import {
 } from "./eval.js";
 import { Refusal } from "./parse.js";
 import { createStoryRunner } from "./storyrun.js";
+import { createVoice, type AskVoice } from "./voice.js";
 import { planRefs, type Plan } from "../../packages/core/plan.js";
 import { advanceArc, phasesOf, standing, tickArcs } from "../../packages/core/arc.js";
 import { checkWorldSpec, WorldProblem, worldId, worldText, type WorldSpec } from "../../packages/core/world.js";
@@ -168,6 +169,10 @@ export interface GmDeps {
   findResult: (id: string, signal?: AbortSignal) => Promise<AgentEvent | undefined>;
   /** Why an actor is known to be gone (defeated, expired, left_scene); undefined when it is not known to be. */
   actorGone?: (oid: string) => string | undefined;
+  /** Asks a model for the line a character says back to a player. Unset: no character answers by itself. */
+  voice?: AskVoice;
+  /** The time, for what is counted by the hour. */
+  now?: () => number;
 }
 
 function num(v: unknown): number | undefined {
@@ -344,6 +349,7 @@ export function createGm(d: GmDeps) {
       if (spec.kind === "gcw") {
         reply = await worldCall(spec.region ? undefined : spec.planet, { action: "gcw", side: spec.side, points: spec.points, region: spec.region, scene: spec.region ? undefined : spec.planet, x: spec.region ? undefined : spec.x, z: spec.region ? undefined : spec.z }, signal);
       } else {
+        if (spec.answers && !voice) throw new Refusal("this server has no model to answer with (SWG_MCP_VOICE_URL is not set): place the character with listens instead, and an agent answers through it");
         let { mobile, name, mood } = spec;
         if (spec.cast) {
           const cast = await store.getContent(spec.cast);
@@ -382,7 +388,7 @@ export function createGm(d: GmDeps) {
             mood,
             attackable: spec.attackable ? 1 : undefined,
             wander: spec.wander ? 1 : undefined,
-            listens: spec.listens ? 1 : undefined,
+            listens: spec.listens || spec.answers ? 1 : undefined,
           },
           signal,
         );
@@ -729,6 +735,23 @@ export function createGm(d: GmDeps) {
     noteTellSent(name);
     return { to: name, parts, ids };
   }
+
+  /** Characters that answer by themselves: one line from a model for each line a player says near one. */
+  const voice = d.voice
+    ? createVoice({
+        store: () => stories(),
+        now: d.now ?? (() => Date.now()),
+        ask: d.voice,
+        say: async (actor, text, player) => {
+          try {
+            await readVerb("actor", { oid: actor, do: "say", text, target: player });
+            return true;
+          } catch {
+            return false; // gone from the game: the next look puts it back
+          }
+        },
+      })
+    : undefined;
 
   const runner = createStoryRunner({
     store: () => stories(),
@@ -1486,7 +1509,7 @@ export function createGm(d: GmDeps) {
           for (const [i, spec] of specs.entries()) {
             const key = `${run.arc}:${run.phase}:${i}`;
             wanted.add(key);
-            await store.addWorldChange({ id: worldId(), key, arc: run.arc, phase: run.phase, kind: spec.kind, spec: JSON.stringify(spec) }, now);
+            await store.addWorldChange({ id: worldId(Math.random, spec.answers === true), key, arc: run.arc, phase: run.phase, kind: spec.kind, spec: JSON.stringify(spec) }, now);
           }
         }
         const every = await store.worldChanges();
@@ -1584,7 +1607,7 @@ export function createGm(d: GmDeps) {
         if (e instanceof WorldProblem) throw new Refusal(e.message);
         throw e;
       }
-      const id = worldId();
+      const id = worldId(Math.random, spec.answers === true);
       await store.addWorldChange({ id, key: id, kind: spec.kind, spec: JSON.stringify(spec) }, d.iso());
       await api.syncWorld(signal);
       const c = await store.getWorldChange(id);
@@ -1839,6 +1862,11 @@ export function createGm(d: GmDeps) {
      */
     async gameEvents(events: readonly AgentEvent[], signal?: AbortSignal): Promise<void> {
       for (const ev of events) {
+        if (ev.type === "scene" && ev.kind === "heard") {
+          // not waited for: a model takes seconds, and the events behind this one are not held up by it
+          if (voice) void voice.heard(ev);
+          continue;
+        }
         if (ev.type === "login" && ev.player) {
           await api.payPending(ev.player.toLowerCase(), signal); // what an arc owes them from while they were away
           await api.wakeFor(ev.player.toLowerCase(), signal);

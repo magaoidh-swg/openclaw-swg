@@ -1,6 +1,8 @@
 // nge_story on the store (on disk and in memory), and the notes nge_scene and
 // nge_chronicle leave in a story. The store itself: packages/core/store.test.ts.
 import { mkdtempSync } from "node:fs";
+import { createServer as createHttpServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -21,7 +23,7 @@ afterEach(async () => {
 /** The names the made-up game's tables do not have; everything else exists. */
 const UNKNOWN = ["no_such_creature", "crime_lord", "item_made_up"];
 
-async function boot(storyFile?: string, online: string[] = ["kira"], fast = false) {
+async function boot(storyFile?: string, online: string[] = ["kira"], fast = false, more: Record<string, unknown> = {}) {
   const engine = await startFakeDocker();
   closers.push(() => engine.close());
   const calls: Array<{ method: string; params: Record<string, string>; target?: string }> = [];
@@ -75,7 +77,7 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
     },
   };
   engine.set("nge", cluster);
-  const settings = resolveSettings({ serverContainer: "nge", socketPath: engine.socketPath, resultWaitMs: 2000, pollIntervalMs: 5, storyFile });
+  const settings = resolveSettings({ serverContainer: "nge", socketPath: engine.socketPath, resultWaitMs: 2000, pollIntervalMs: 5, storyFile, ...more });
   const clock = fast ? { now: () => (tick += 100), sleep: async (ms: number) => void (tick += ms) } : { now: () => (tick += 100) };
   const server = createServer(settings, createDockerClient({ socketPath: engine.socketPath, timeoutMs: 5000 }), clock);
   return { server, calls, cluster, world };
@@ -562,6 +564,56 @@ describe("the stop switch, and a returning player's story", () => {
     expect(wakes()).toHaveLength(1);
     await server.gm.story({ action: "close", story, text: "She found the well.", result: "done" });
     expect(await server.gm.wakeFor("kira")).toBe(false);
+  });
+});
+
+describe("a character that answers by itself", () => {
+  const farmer = { action: "place", kind: "npc", mobile: "noble", name: "Vess Tarkin", answers: true, about: "A nervous moisture farmer who owes a smuggler money.", planet: "naboo", x: -4895, z: 4106, confirmed_by_owner: true };
+
+  it("is placed as a listener, asks the Studio with the shared token and says the line through the game", async () => {
+    const asked: Array<{ auth?: string; body: Record<string, unknown> }> = [];
+    const studio = createHttpServer((req, res) => {
+      let raw = "";
+      req.on("data", (chunk) => (raw += String(chunk)));
+      req.on("end", () => {
+        asked.push({ auth: req.headers.authorization, body: JSON.parse(raw) as Record<string, unknown> });
+        res.setHeader("content-type", "application/json");
+        res.end(JSON.stringify({ line: "Keep your voice down.", seconds: 1.2, model: "test model" }));
+      });
+    });
+    await new Promise<void>((resolve) => studio.listen(0, "127.0.0.1", resolve));
+    closers.push(() => new Promise<void>((resolve) => void studio.close(() => resolve())));
+    const voiceUrl = `http://127.0.0.1:${(studio.address() as AddressInfo).port}/studio/voice`;
+    const { server, calls } = await boot(undefined, ["kira"], false, { voiceUrl, voiceToken: "author-token" });
+
+    await expect(server.gm.world({ ...farmer, about: undefined })).rejects.toThrow(/needs cast .* or about/);
+    const placed = await server.gm.world(farmer);
+    const id = /world change (wv-[a-z0-9]{8})/.exec(placed)?.[1] ?? "";
+    expect(id).not.toBe("");
+    expect(placed).toContain('noble "Vess Tarkin" on naboo at -4895 4106 (cannot be attacked, standing, answers by itself)');
+    // to the game it is a character that reports what it hears
+    expect(calls.find((c) => c.method === "world" && c.params.action === "place")?.params).toMatchObject({ change: id, listens: "1" });
+
+    const heard = (text: string) => ({ ts: new Date(NOW).toISOString(), type: "scene", scene: id, actor: "9002", kind: "heard", who: "Kira", text, raw: "{}" });
+    await server.gm.gameEvents([heard("Who is paying the raiders?")]);
+    for (let i = 0; i < 300 && !calls.some((c) => c.method === "actor"); i++) await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(calls.find((c) => c.method === "actor")?.params).toMatchObject({ oid: "9002", do: "say", text: "Keep your voice down.", target: "Kira" });
+    expect(asked[0]).toMatchObject({
+      auth: "Bearer author-token",
+      body: { character: "Vess Tarkin", about: "A nervous moisture farmer who owes a smuggler money.", place: "on the planet naboo", player: "Kira", text: "Who is paying the raiders?", said: [] },
+    });
+    // what a listening character of an agent hears is not answered here
+    const before = asked.length;
+    await server.gm.gameEvents([{ ...heard("Hello."), scene: "w-abcd1234" }]);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(asked.length).toBe(before);
+  });
+
+  it("is refused, with what to do instead, on a server with no model to ask", async () => {
+    const { server, calls } = await boot();
+    const placed = await server.gm.world(farmer);
+    expect(placed).toContain("NOT in the game: this server has no model to answer with (SWG_MCP_VOICE_URL is not set): place the character with listens instead");
+    expect(calls.some((c) => c.method === "world" && c.params.action === "place")).toBe(false);
   });
 });
 

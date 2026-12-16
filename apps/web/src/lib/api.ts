@@ -160,6 +160,9 @@ export interface WorldSpec {
   respawn?: number;
   wander?: boolean;
   listens?: boolean;
+  /** Answers players by itself, with the model chosen under Settings. */
+  answers?: boolean;
+  about?: string;
   mood?: string;
   template?: string;
   region?: string;
@@ -182,6 +185,8 @@ export interface WorldChange {
   created: string;
   updated: string;
   text: string;
+  /** A character that answers by itself: the last lines said with it. */
+  said?: Array<{ t: number; who: string; text: string }>;
 }
 
 /** One phase of an arc: what is true while it runs, and what ends it. */
@@ -306,7 +311,7 @@ export const api = {
 };
 
 export type ProviderId = "anthropic" | "openai" | "xai" | "compatible" | "ollama";
-export type JobId = "chat" | "story" | "arc";
+export type JobId = "chat" | "story" | "arc" | "voice";
 export type Effort = "default" | "low" | "medium" | "high" | "xhigh" | "max";
 
 /** A provider as the Settings page shows it. Its key is never sent to the browser. */

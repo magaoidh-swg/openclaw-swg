@@ -82,6 +82,8 @@ type PluginCfg = {
   eventsFile?: unknown;
   inboxFile?: unknown;
   agentChatName?: unknown;
+  voiceUrl?: unknown;
+  voiceToken?: unknown;
   setting?: unknown;
   protectedCharacters?: unknown;
   staffCharacters?: unknown;
@@ -166,6 +168,10 @@ export function resolveSettings(raw: unknown): NgeSettings {
   if (serverContainer) settings.serverContainer = serverContainer;
   if (databaseContainer) settings.databaseContainer = databaseContainer;
   if (dbConnect) settings.dbConnect = dbConnect;
+  const voiceUrl = opt(cfg.voiceUrl);
+  const voiceToken = opt(cfg.voiceToken);
+  if (voiceUrl) settings.voiceUrl = voiceUrl;
+  if (voiceToken) settings.voiceToken = voiceToken;
   const journalFile = opt(cfg.journalFile);
   if (journalFile) settings.journalFile = journalFile;
   const storyFile = opt(cfg.storyFile);
@@ -942,6 +948,8 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
             respawn: { type: "integer", minimum: 30, maximum: 3600, description: "npc: seconds before a defeated one is put back. Default 300." },
             wander: { type: "boolean", description: "npc: true makes them walk around the place. Default false: they stand." },
             listens: { type: "boolean", description: "npc: true makes the one character report what players say near it (scene events under the change's id), so you can answer through it with nge_actor. Not with attackable." },
+            answers: { type: "boolean", description: "npc: true makes the one character answer players by itself: when a player speaks near it, a model this server asks says one line back, at once, and no agent is woken. It needs cast or about. Not with attackable or listens." },
+            about: { type: "string", description: "npc that answers: who it is and what it knows, in a few sentences (up to 1000 characters), when no cast entry says so." },
             mood: { type: "string", description: "npc: an animation mood, such as npc_sitting_chair." },
             template: { type: "string", description: "object: a server object template under object/static/ or object/tangible/ (nge_find)." },
             region: { type: "string", description: "gcw: the war score category, such as gcw_region_tatooine_9. Or give planet, x and z for the war region at that point." },
@@ -1110,6 +1118,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           "- sync: look now, instead of at the next minute: place what is wanted, put back what is missing, take out what is over.",
           "An arc's phase can list world changes (nge_draft, data.phases[].world): they are placed when the phase begins and taken out when it ends, with no call to this tool.",
           "A listening character is an actor of the scene named after its change id: nge_scene_events scene=<change id> shows what it heard, and nge_actor directs it by the actor id shown in the list.",
+          "A character that answers (answers=true) speaks for itself: you are not told what it hears and you do not speak through it. Use it for someone players should be able to talk to at any hour; use listens for someone only you should voice.",
           "Kinds of war region and what follows a score: the guards of a town are chosen by the score at their next spawn, patrols of some towns flip within a few minutes of the region passing 50%, banners within the hour. The game lets the score decay over time.",
         ].join("\n"),
         parameters: {
@@ -1136,6 +1145,8 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
             respawn: { type: "integer", minimum: 30, maximum: 3600, description: "npc: seconds before a defeated one is put back. Default 300." },
             wander: { type: "boolean", description: "npc: true makes them walk around the place. Default false: they stand." },
             listens: { type: "boolean", description: "npc: true makes the one character report what players say near it (scene events under the change's id), so you can answer through it with nge_actor. Not with attackable." },
+            answers: { type: "boolean", description: "npc: true makes the one character answer players by itself: when a player speaks near it, a model this server asks says one line back, at once, and no agent is woken. It needs cast or about. Not with attackable or listens." },
+            about: { type: "string", description: "npc that answers: who it is and what it knows, in a few sentences (up to 1000 characters), when no cast entry says so." },
             mood: { type: "string", description: "npc: an animation mood, such as npc_sitting_chair." },
             template: { type: "string", description: "object: a server object template under object/static/ or object/tangible/ (nge_find)." },
             region: { type: "string", description: "gcw: the war score category, such as gcw_region_tatooine_9. Or give planet, x and z for the war region at that point." },

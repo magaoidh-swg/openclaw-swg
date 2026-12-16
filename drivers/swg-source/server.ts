@@ -26,6 +26,8 @@ import {
 } from "./bridge.js";
 import { SCRIPT_DATA_DIR, SCRIPT_SRC_DIR } from "./eval.js";
 import { createGm, type Gm } from "./gm.js";
+import { askOver } from "./voice.js";
+import { ANSWERS_ID } from "../../packages/core/world.js";
 import { sharedStore, type Store } from "../../packages/core/store.js";
 import { createTailer } from "./tail.js";
 import {
@@ -62,6 +64,10 @@ export { Refusal };
  */
 
 export interface NgeSettings {
+  /** Where a character that answers by itself gets its line: the Studio service's /studio/voice. Unset: no character can answer by itself. */
+  voiceUrl?: string;
+  /** The token this server and the Studio service share (the author role's). */
+  voiceToken?: string;
   /** Docker container of the cluster (LoginServer, TaskManager and everything it starts, stationchat). No default. */
   serverContainer?: string;
   /** Docker container of Oracle. No default. */
@@ -385,7 +391,7 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
       // Rewards and the next quest of a chain: started here, not awaited. They send bridge calls of
       // their own, whose results this same reader delivers.
       // a scene's defeats and expiries too: a story the server runs ends a fight scene on them
-      const quests = events.filter((ev) => ev.type === "chronicle" || ev.type === "prop" || ev.type === "login" || (ev.type === "scene" && (ev.kind === "defeated" || ev.kind === "expired")));
+      const quests = events.filter((ev) => ev.type === "chronicle" || ev.type === "prop" || ev.type === "login" || (ev.type === "scene" && (ev.kind === "defeated" || ev.kind === "expired" || (ev.kind === "heard" && ANSWERS_ID.test(ev.scene ?? "")))));
       if (quests.length) void gm().gameEvents(quests);
       try {
         const s = await store();
@@ -549,6 +555,8 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
       mainPath: inMain,
       sleep: clock.sleep ? (ms) => (clock.sleep as (ms: number) => Promise<void>)(ms) : undefined,
       scenes: async (signal) => parseEnumerate(await consoleRaw("game enumerate", signal)).map((row) => row.scene),
+      voice: settings.voiceUrl ? askOver(settings.voiceUrl, settings.voiceToken) : undefined,
+      now: () => clock.now(),
     }));
 
   // ── backup and restart ─────────────────────────────────────────────────────

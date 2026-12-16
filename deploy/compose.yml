@@ -30,6 +30,8 @@ services:
       SWG_MCP_TOKEN: ${GM_TOKEN:?set GM_TOKEN in .env}
       # The authoring agent's token: it can read the game and write drafts, nothing else.
       SWG_MCP_TOKEN_AUTHOR: ${GM_TOKEN_AUTHOR:?set GM_TOKEN_AUTHOR in .env}
+      # A character that answers players by itself asks the studio for its line (the model: Settings, "A placed character answering a player").
+      SWG_MCP_VOICE_URL: http://studio:8090/studio/voice
       SWG_MCP_SERVER_CONTAINER: ${GAME_SERVER_CONTAINER:?set GAME_SERVER_CONTAINER in .env}
       SWG_MCP_DATABASE_CONTAINER: ${GAME_DATABASE_CONTAINER:-}
       SWG_MCP_DB_CONNECT: ${GAME_DB_CONNECT:-}
