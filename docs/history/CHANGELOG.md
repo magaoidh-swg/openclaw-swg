@@ -3,6 +3,13 @@
 Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions are tags
 `<plugin id>-v<version>`.
 
+## Server 0.14.1
+
+No code change. Adds `docs/proposals/studio.md`: the web application in React, shadcn and
+assistant-ui built with Bun; a Python agent service behind a chat; content that admins author with
+the AI (setting, themes, server events, templates, cast) and the in-game AI uses. The platform
+proposal records the plain pages of 0.14.0 as a first view to be replaced.
+
 ## Server 0.14.0
 
 Platform steps 2 to 4 (`docs/proposals/platform.md`).
