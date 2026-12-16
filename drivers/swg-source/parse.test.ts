@@ -12,6 +12,8 @@ import {
   readOnlyQuery,
   Refusal,
   replayOnline,
+  replayWorldOnline,
+  mergeOnline,
   rootedPath,
   sqlScript,
 } from "./parse.ts";
@@ -29,6 +31,35 @@ const CHAT = [
 ].join("\n");
 
 const AVATARS = parseAvatars("1|SYSTEM\n4|kira\n2|vex\n3|tobin\n");
+
+describe("who the game says is in the world", () => {
+  const ev = (type: string, player: string, ts: string) => JSON.stringify({ ts, type, player, oid: "1", scene: "tatooine" });
+  const lines = [
+    ev("login", "Oldtimer", "2026-12-16T03:00:00Z"),
+    ev("login", "Kira", "2026-12-16T06:08:20Z"),
+    ev("login", "Tobin", "2026-12-16T06:09:00Z"),
+    ev("logout", "Tobin", "2026-12-16T06:30:00Z"),
+    ev("login", "Kira", "2026-12-16T07:12:58Z"),
+    '{"ts":"2026-12-16T07:13:00Z","type":"result","id":"x","ok":true}',
+    "{torn",
+  ].join("\n");
+  const started = Date.parse("2026-12-16T03:34:24Z");
+
+  it("replays logins and logouts since the game started", () => {
+    expect(replayWorldOnline(lines, started)).toEqual([{ name: "Kira", since: "2026-12-16T07:12:58Z" }]);
+    expect(replayWorldOnline("", started)).toEqual([]);
+  });
+
+  it("adds to the chat server's list whoever is only in the world, and says so", () => {
+    const chat = { online: [{ name: "dele", since: "2026-12-16 06:00:00" }], chatStarted: "2026-12-16 03:34:26" };
+    const merged = mergeOnline(chat, [{ name: "Dele", since: "2026-12-16T06:00:10Z" }, { name: "Kira", since: "2026-12-16T07:12:58Z" }]);
+    expect(merged.online.map((a) => [a.name, a.worldOnly === true])).toEqual([["dele", false], ["Kira", true]]);
+    expect(formatOnline(merged)).toBe(
+      "2 online (chat log since 2026-12-16 03:34:26)\n  dele  since 2026-12-16 06:00:00\n  Kira  since 2026-12-16T07:12:58Z  (in the world; the chat server shows them logged out)",
+    );
+    expect(formatOnline(mergeOnline({ online: [], chatStarted: undefined }, []))).toBe("nobody online");
+  });
+});
 
 describe("replayOnline", () => {
   it("follows logins and logouts by avatar id, skipping SYSTEM", () => {
