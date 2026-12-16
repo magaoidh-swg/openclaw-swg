@@ -123,6 +123,8 @@ export interface GmDeps {
   waitResult: (id: string, timeoutMs: number, signal?: AbortSignal) => Promise<AgentEvent | undefined>;
   /** Look the `result` event with this id up in the whole events file (late results). */
   findResult: (id: string, signal?: AbortSignal) => Promise<AgentEvent | undefined>;
+  /** Why an actor is known to be gone (defeated, expired, left_scene); undefined when it is not known to be. */
+  actorGone?: (oid: string) => string | undefined;
 }
 
 function num(v: unknown): number | undefined {
@@ -234,11 +236,14 @@ export function createGm(d: GmDeps) {
   }
 
   /** Send a verb that only reads, wait for its result and return the text. Not journalled. */
-  async function readVerb(method: BridgeMethod, params: Record<string, string | number | undefined>, signal?: AbortSignal): Promise<string> {
+  async function readVerb(method: BridgeMethod, params: Record<string, string | number | undefined>, signal?: AbortSignal, noResult?: string): Promise<string> {
     const reply = await d.bridge(method, params, signal);
     accepted(method, reply);
     const ev = await d.waitResult(reply.id, s.resultWaitMs, signal);
-    if (!ev) return `${method} ${reply.id} accepted, but no result within ${Math.round(s.resultWaitMs / 1000)} s; look for it with nge_events types=result`;
+    if (!ev) {
+      if (noResult) throw new Refusal(noResult, 4);
+      return `${method} ${reply.id} accepted, but no result within ${Math.round(s.resultWaitMs / 1000)} s; look for it with nge_events types=result`;
+    }
     if (ev.ok === false) throw new Refusal(ev.detail || `${method} failed`, 4);
     return ev.detail ?? "";
   }
@@ -628,6 +633,12 @@ export function createGm(d: GmDeps) {
     async actor(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
       const oid = nameArg(p.actor, OBJECT_ID, "actor: the actor's object id, from nge_scene's result");
       const action = oneOf(p.do, ACTOR_ACTIONS, "do");
+      const gone = d.actorGone?.(oid);
+      if (gone) {
+        const why = gone === "left_scene" ? "it was removed" : gone === "expired" ? "its time ran out" : "it was defeated";
+        if (action === "leave") return `actor ${oid} is already gone (${why}); nothing to remove`;
+        throw new Refusal(`actor ${oid} is gone (${why}); nothing was sent`);
+      }
       const target = p.target === undefined || p.target === null || p.target === "" ? undefined : playerArg(p.target, "target");
       if (ACTOR_NEEDS_TARGET.includes(action) && !target) throw new Refusal(`do=${action} needs target (an online character near the actor)`);
       if (action === "attack" && target) guardProtected(target, p.confirmed_by_owner, `an attack on ${target}`);
@@ -649,7 +660,7 @@ export function createGm(d: GmDeps) {
         if (!params.then && !params.text) throw new Refusal("react needs text (the line to say), then (the action to take), or both");
         if (params.when === "defeated" && params.then) throw new Refusal("when=defeated takes only text: a defeated actor cannot act");
       }
-      return readVerb("actor", params, signal);
+      return readVerb("actor", params, signal, `actor ${oid} did not answer: it no longer exists (defeated, expired or removed) or the id is not an actor's. Nothing happened.`);
     },
 
     /** nge_narrate: free text to one player. Journalled like a tell. */

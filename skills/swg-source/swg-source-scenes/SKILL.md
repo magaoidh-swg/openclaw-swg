@@ -48,11 +48,11 @@ starts and when it ends.
 | `heard` | A player spoke within earshot; `text` is what they said | A line in character from the actor being addressed |
 | `near`, `left` | A player came within 16 m, or walked away | Greet or call after them; end the scene if they are gone for good |
 | `attacked` | First hit on the actor; `text` gives the hit's damage and the actor's health | Nothing, if a reaction is loaded. If one hit took most of its health, the fight is unbalanced: say so to the owner rather than staging another |
-| `half`, `low` | Half health, a quarter | A turn in the story: yield, call for help, flee |
+| `half`, `low` | Half health, a quarter. `lethal` in `text` means that hit killed the actor, and no reaction ran | A turn in the story: yield, call for help, flee |
 | `defeated` | The actor is down, and by whom | Narrate; move to the ending |
 | `gift` | A player handed the actor an item; `text` is its template | Acknowledge it in character |
 | `emote` | A player emoted at the actor | React in kind |
-| `reacted` | A loaded reaction ran | Know that it happened; do not repeat it |
+| `reacted` | A loaded reaction ran; `text` is the line it said and what it did | Know that it happened; do not repeat it |
 | `expired`, `left_scene` | The actor is gone | Stop directing it |
 
 Every actor in earshot reports the same spoken line. Answer once, with the actor it was meant for.

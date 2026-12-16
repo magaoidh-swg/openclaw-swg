@@ -7,6 +7,7 @@ import { createServer } from "./server.ts";
 import { resolveSettings } from "./tools.ts";
 
 const NOW = Date.parse("2026-12-16T12:00:00Z");
+let tick = NOW;
 
 const closers: Array<() => Promise<void>> = [];
 afterEach(async () => {
@@ -53,7 +54,7 @@ async function boot(result: (c: Call) => Record<string, unknown> | null = (c) =>
   };
   engine.set("nge", cluster);
   const settings = resolveSettings({ serverContainer: "nge", socketPath: engine.socketPath, protectedCharacters: ["tobin"], resultWaitMs: 2000, pollIntervalMs: 5 });
-  const server = createServer(settings, createDockerClient({ socketPath: engine.socketPath, timeoutMs: 5000 }), { now: () => NOW });
+  const server = createServer(settings, createDockerClient({ socketPath: engine.socketPath, timeoutMs: 5000 }), { now: () => (tick += 100) });
   return { server, calls, append };
 }
 
@@ -165,5 +166,23 @@ describe("nge_scene balance", () => {
     expect(calls[0]?.params.toughness).toBe("elite");
     expect(text).toContain("at the character's level elite");
     await expect(server.gm.scene({ player: "kira", scene: "duel", mobile: "bounty_hunter", toughness: "godlike" })).rejects.toThrow(/toughness must be one of/);
+  });
+});
+
+describe("nge_actor on an actor that is gone", () => {
+  it("says so without sending, and treats leave as done", async () => {
+    const { server, calls, append } = await boot();
+    await server.gm.scene({ player: "kira", scene: "duel", mobile: "thug" });
+    append({ type: "scene", scene: "duel", actor: "501", kind: "defeated", who: "Kira" });
+    await server.sceneEvents("duel", 0);
+    const sent = calls.length;
+    await expect(server.gm.actor({ actor: "501", do: "say", text: "Still here?" })).rejects.toThrow(/actor 501 is gone \(it was defeated\)/);
+    expect(await server.gm.actor({ actor: "501", do: "leave" })).toMatch(/already gone/);
+    expect(calls).toHaveLength(sent);
+  });
+
+  it("explains an actor that never answers", async () => {
+    const { server } = await boot(() => null);
+    await expect(server.gm.actor({ actor: "999", do: "say", text: "Hello?" })).rejects.toThrow(/did not answer: it no longer exists/);
   });
 });

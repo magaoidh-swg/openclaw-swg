@@ -151,6 +151,9 @@ const SEEN_RESULTS_MAX = 200;
 /** Scene events kept per scene, and scenes kept, until an agent reads them. */
 const SCENE_QUEUE_MAX = 200;
 const SCENE_QUEUES_MAX = 50;
+const GONE_ACTORS_MAX = 500;
+/** Scene event kinds after which an actor no longer exists. */
+const ACTOR_GONE_KINDS: readonly string[] = ["defeated", "expired", "left_scene"];
 export const SCENE_WAIT_DEFAULT_S = 20;
 export const SCENE_WAIT_MAX_S = 50;
 const ASYNC_METHODS: readonly BridgeMethod[] = ["inspect", "quest", "faction", "badge", "collection", "objvar", "inventory", "lots", "broadcast", "grant", "act", "spawn", "destroy", "qatool", "eval", "scene", "actor", "narrate"];
@@ -298,9 +301,15 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
 
   // Scene events not yet handed to an agent, by scene id. They are kept in memory only.
   const sceneQueues = new Map<string, AgentEvent[]>();
+  // Actors known to be gone, and why (the event kind that said so).
+  const goneActors = new Map<string, string>();
 
   function remember(ev: AgentEvent): void {
     if (ev.type === "scene" && ev.scene) {
+      if (ev.actor && ev.kind && ACTOR_GONE_KINDS.includes(ev.kind)) {
+        goneActors.set(ev.actor, ev.kind);
+        while (goneActors.size > GONE_ACTORS_MAX) goneActors.delete(goneActors.keys().next().value as string);
+      }
       const q = sceneQueues.get(ev.scene) ?? [];
       q.push(ev);
       while (q.length > SCENE_QUEUE_MAX) q.shift();
@@ -406,6 +415,7 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
       newId,
       bridge,
       waitResult: (id, timeoutMs, signal) => waitForResult(id, timeoutMs, signal),
+      actorGone: (oid) => goneActors.get(oid),
       findResult,
       exec: async (cmd, opts, signal) => {
         const r = await run(need("serverContainer"), cmd, { signal, ...opts });

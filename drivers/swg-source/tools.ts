@@ -767,7 +767,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           "- attack: fight target (the actor can now be hurt). calm: stop fighting, safe from attack again. flee: run away and vanish after 20 s.",
           `- react: load a reaction in advance so it happens at once, with no call from you: when = ${REACT_WHEN.join(", ")}; text = the line to say; then = ${REACT_THEN.join(", ")}.`,
           "- leave: remove the actor.",
-          "The engine fights for the actor; you decide when a fight starts and stops. Not journalled. The actor must exist: a wrong id gives no result.",
+          "The engine fights for the actor; you decide when a fight starts and stops. Not journalled. A defeated, expired or removed actor cannot act: the call says so.",
         ].join("\n"),
         parameters: {
           type: "object",

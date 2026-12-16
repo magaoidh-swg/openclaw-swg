@@ -289,7 +289,7 @@ export const NARRATE_MAX = { message: 400, box: 1000, comm: 500, mail: 1000 } as
 /** An object id as the bridge prints it. */
 export const OBJECT_ID = /^[1-9][0-9]{0,18}$/;
 /** What an actor reports, for the tool descriptions. */
-export const SCENE_EVENT_KINDS = "heard (a player spoke nearby; text is what they said), near and left (a player came within 16 m or went), attacked, half and low (first hit, half health, a quarter; text gives the hit's damage and the actor's health), defeated, gift, emote, reacted (a pre-loaded reaction ran), expired, left_scene";
+export const SCENE_EVENT_KINDS = "heard (a player spoke nearby; text is what they said), near and left (a player came within 16 m or went), attacked, half and low (first hit, half health, a quarter; text gives the hit's damage and the actor's health, and says lethal when that hit killed it: no reaction runs then), defeated, gift, emote, reacted (a pre-loaded reaction ran; text is the line it said and what it did), expired, left_scene";
 
 /** §2: spawn count 1–20. */
 export const SPAWN_MAX = 20;
