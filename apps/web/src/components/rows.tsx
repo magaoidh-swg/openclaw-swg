@@ -47,7 +47,7 @@ export const PlayerLink = ({ player }: { player?: string }) =>
   ) : null;
 
 export const StateBadge = ({ state }: { state: string }) => (
-  <Badge variant={state === "failed" ? "destructive" : state === "open" || state === "ok" || state === "active" || state === "approved" ? "default" : "secondary"}>{state}</Badge>
+  <Badge variant={state === "failed" || state === "cancelled" ? "destructive" : state === "open" || state === "ok" || state === "active" || state === "approved" || state === "running" ? "default" : "secondary"}>{state}</Badge>
 );
 
 const Code = ({ children }: { children: string }) => <pre className="max-h-80 overflow-auto rounded-md bg-muted p-2 font-mono text-xs whitespace-pre-wrap break-words">{children}</pre>;

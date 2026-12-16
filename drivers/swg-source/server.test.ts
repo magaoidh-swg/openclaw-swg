@@ -153,7 +153,7 @@ describe("tools", () => {
     const names = createTools(resolveSettings(CONFIG), createDockerClient({ socketPath: "/nonexistent.sock", timeoutMs: 1000 })).map((t) => t.name);
     expect(names).toEqual([
       "nge_status", "nge_online", "nge_logs", "nge_console", "nge_sql", "nge_find", "nge_read", "nge_catalog", "nge_grant", "nge_inspect", "nge_quest",
-      "nge_faction", "nge_badge", "nge_collection", "nge_objvar", "nge_inventory", "nge_lots", "nge_broadcast", "nge_player", "nge_spawn", "nge_undo", "nge_journal", "nge_tell", "nge_events", "nge_canon", "nge_draft", "nge_activity", "nge_story", "nge_situation", "nge_scene", "nge_actor", "nge_scene_events", "nge_narrate", "nge_chronicle", "nge_qatool", "nge_eval", "nge_backup", "nge_restart", "nge_guide",
+      "nge_faction", "nge_badge", "nge_collection", "nge_objvar", "nge_inventory", "nge_lots", "nge_broadcast", "nge_player", "nge_spawn", "nge_undo", "nge_journal", "nge_tell", "nge_events", "nge_canon", "nge_draft", "nge_activity", "nge_story", "nge_arc", "nge_situation", "nge_scene", "nge_actor", "nge_scene_events", "nge_narrate", "nge_chronicle", "nge_qatool", "nge_eval", "nge_backup", "nge_restart", "nge_guide",
     ]);
   });
 });

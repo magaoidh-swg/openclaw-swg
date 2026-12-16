@@ -168,6 +168,7 @@ export const TOOL_DOCS: ToolDocs = {
       { ask: "What is going on in this world right now?", args: {} },
       { ask: "Who are the recurring characters?", args: { kind: "cast" } },
       { ask: "Read the Boonta Eve event in full.", args: { id: "boonta-eve-races-k3f9" } },
+      { ask: "Which story arcs has the owner written?", args: { kind: "arc" } },
     ],
   },
   nge_draft: {
@@ -253,6 +254,16 @@ export const TOOL_DOCS: ToolDocs = {
       { ask: "Narrate the end of the fight to kira.", args: { player: "kira", how: "message", text: "The last thug drops his blade and bolts into the dunes. The alley is quiet again." } },
       { ask: "Send kira a mail from the informant.", args: { player: "kira", how: "mail", from: "Vess Tarkin", title: "What I could not say", text: "They were listening. Meet me at the old well outside Anchorhead after dark." } },
       { ask: "A comm call from an Imperial officer.", args: { player: "kira", how: "comm", text: "Citizen. You were seen in the alley. Report to the garrison.", portrait: "object/mobile/dressed_imperial_officer_m.iff" } },
+    ],
+  },
+  nge_arc: {
+    when: "At the start of a storytelling session (list), before writing a story while an arc runs (read: your story belongs inside its current phase), when something the phase counts just happened (count), when an outcome ends a phase early (advance), and when the owner asks to start or stop an arc.",
+    examples: [
+      { ask: "Is a server-wide story running?", args: { action: "list" } },
+      { ask: "What does the smuggler war arc say right now?", args: { action: "read", arc: "the-smuggler-war-k3f9" } },
+      { ask: "The owner said: start the smuggler war tonight.", args: { action: "start", arc: "the-smuggler-war-k3f9", confirmed_by_owner: true } },
+      { ask: "Kira's group just cleared a raider camp of six.", args: { action: "count", arc: "the-smuggler-war-k3f9", n: 6, text: "kira's group, the camp north of Anchorhead" } },
+      { ask: "The players exposed Dravis: the raids phase is over.", args: { action: "advance", arc: "the-smuggler-war-k3f9", text: "Dravis was named in the cantina in front of a dozen players." } },
     ],
   },
   nge_chronicle: {

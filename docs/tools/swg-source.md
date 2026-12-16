@@ -33,6 +33,7 @@ exactly what an agent reads: each tool's description, with its use case and exam
 | [`nge_draft`](#nge_draft) | When a person asks you to write or revise content for their world (a theme, a server event, a character, a place, a template), or when a story you ran produced something worth keeping, such as a character players liked. It is a proposal: a person approves it. |
 | [`nge_activity`](#nge_activity) | To see what agents did and why something went wrong: which calls were made for a story, what a tool answered, what was refused. Not for changes to the game that can be undone (nge_journal), and not for what the game reported (nge_events). |
 | [`nge_story`](#nge_story) | At the start of every storytelling session (list), before the first change of a new story (open, with your brief), after each beat (note), and when it ends (close). It is how a story survives your conversation ending, a server restart, or the player being away for a week. |
+| [`nge_arc`](#nge_arc) | At the start of a storytelling session (list), before writing a story while an arc runs (read: your story belongs inside its current phase), when something the phase counts just happened (count), when an outcome ends a phase early (advance), and when the owner asks to start or stop an arc. |
 | [`nge_situation`](#nge_situation) | Before you stage a scene or write a quest for someone, and whenever you need to know what is around them: the place, who holds it in the war, who the character is, and who else is there. A story that ignores these reads as tone deaf. For a character's inventory or exact skills use nge_inspect and nge_inventory. |
 | [`nge_scene`](#nge_scene) | To stage an encounter you will direct: NPCs that talk, react and fight on your cue, and that tell you what the player says and does. For creatures that should just be there, use nge_spawn. |
 | [`nge_actor`](#nge_actor) | During a scene, for every line an actor speaks and every move it makes. Load reactions (do=react) right after nge_scene for anything that must happen at once, such as what an actor shouts at half health. |
@@ -551,12 +552,13 @@ Examples:
 Read-only. What the server's owner and admins have written and approved about this world, for you to work from: the setting, the themes in force, server events that are running or near, recurring characters, named places, and templates for stories, scenes and quests.
 Without arguments: the setting, active themes and current server events, and how much else there is. kind=<kind>: that kind, one line each. id=<id>: one piece in full.
 Read it before you invent. Use a character who exists before making a new one, and do not contradict a theme or an event in force.
-Kinds: setting (what is true of this server's world); theme (a tone or subject running for a while; colours every story); event (something happening to the whole server, with dates); cast (a recurring character: name, voice, what they want and know); place (a named spot with coordinates); story_template (a story's shape with the names left open: hook, journey, turn, endings); scene_template (a cast, their lines and reactions, and a place); chronicle_template (a quest's tasks with the places and targets left open); arc (a story for the whole server in phases over weeks).
+Kinds: setting (what is true of this server's world); theme (a tone or subject running for a while; colours every story); event (something happening to the whole server, with dates); cast (a recurring character: name, voice, what they want and know); place (a named spot with coordinates); story_template (a story's shape with the names left open: hook, journey, turn, endings); scene_template (a cast, their lines and reactions, and a place); chronicle_template (a quest's tasks with the places and targets left open); arc (a story for the whole server in phases over days or weeks; data.phases lists them).
 Use when: Before you plan a story, stage a scene or write a quest: it is what the people who run this server have decided about its world. Also to find a recurring character, a named place or a template to work from.
 Examples:
 - "What is going on in this world right now?" → {}
 - "Who are the recurring characters?" → {"kind":"cast"}
 - "Read the Boonta Eve event in full." → {"id":"boonta-eve-races-k3f9"}
+- "Which story arcs has the owner written?" → {"kind":"arc"}
 ```
 
 | Parameter | Type | Required | |
@@ -572,6 +574,7 @@ Examples:
 ```text
 Write a piece of content for the canon as a draft, or a new version of a draft (pass its id). It changes nothing in the game, and in-game agents do not see it until a person approves it in the web application.
 Give title, a summary an agent can skim (one or two sentences), and text: the content itself, written for a game master who has not met you. data takes structured fields for the kind, as an object (a place: planet, x, z; a cast member: creature, home, faction; a template: its tasks or lines).
+An arc needs data.phases: a list of phases in order, each {title, text, days?, count?, counts?}. text says what is true in that phase and what the game master should stage; days ends the phase by the clock; count with counts ("raiders defeated by anyone") ends it when that many are counted; with neither, it ends when someone advances it.
 A server event needs starts (and ends when known). Approved content cannot be rewritten by a draft: write a new one and say what it replaces.
 Kinds: setting, theme, event, cast, place, story_template, scene_template, chronicle_template, arc.
 Use when: When a person asks you to write or revise content for their world (a theme, a server event, a character, a place, a template), or when a story you ran produced something worth keeping, such as a character players liked. It is a proposal: a person approves it.
@@ -651,6 +654,39 @@ Examples:
 | `restore` | boolean |  | archive: true brings an archived story back into the lists. |
 | `text` | string |  | note: what happened or what comes next. close: the outcome. Up to 1000 characters. |
 | `status` | `open` / `closed` / `all` / `archived` |  | list: which stories. Default open. all leaves the archived ones out. |
+
+## nge_arc
+
+**Server-wide story arcs**
+
+```text
+An arc is a story for the whole server in phases, over days or weeks. A person writes and approves it in the canon (kind arc, with its phases); this tool runs it. It changes nothing in the game by itself: each phase says what is true now and what to stage, and every agent reads the current phase in nge_situation and nge_canon. Actions:
+- list: arcs that are running or suspended, and approved arcs waiting to start. all=true adds the ended ones.
+- read: the premise, every phase with the current one marked, and the arc's log.
+- start: begin an approved arc at its first phase. Needs confirmed_by_owner=true. An arc runs once.
+- count: add to what the current phase counts (n, default 1), when you saw it happen. The phase ends by itself when its count is reached.
+- note: one line in the arc's log: what happened in the world, for whoever continues.
+- advance: end the current phase now because of an outcome, with the reason in text. After the last phase the arc ends.
+- suspend / resume: stop and continue the arc's clock.
+- cancel: end the arc for good. Needs confirmed_by_owner=true.
+This server is the clock: a phase with days ends when they are over, also while no agent is connected, and across restarts.
+Use when: At the start of a storytelling session (list), before writing a story while an arc runs (read: your story belongs inside its current phase), when something the phase counts just happened (count), when an outcome ends a phase early (advance), and when the owner asks to start or stop an arc.
+Examples:
+- "Is a server-wide story running?" → {"action":"list"}
+- "What does the smuggler war arc say right now?" → {"action":"read","arc":"the-smuggler-war-k3f9"}
+- "The owner said: start the smuggler war tonight." → {"action":"start","arc":"the-smuggler-war-k3f9","confirmed_by_owner":true}
+- "Kira's group just cleared a raider camp of six." → {"action":"count","arc":"the-smuggler-war-k3f9","n":6,"text":"kira's group, the camp north of Anchorhead"}
+- "The players exposed Dravis: the raids phase is over." → {"action":"advance","arc":"the-smuggler-war-k3f9","text":"Dravis was named in the cantina in front of a dozen players."}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `action` | `list` / `read` / `start` / `count` / `note` / `advance` / `suspend` / `resume` / `cancel` | yes |  |
+| `arc` | string |  | Every action but list: the arc's id. |
+| `n` | integer |  | count: how many to add. Default 1. |
+| `text` | string |  | note: what happened. advance: the outcome that ends the phase. count, suspend, cancel: an optional reason. Up to 600 characters. |
+| `all` | boolean |  | list: include ended and cancelled arcs. |
+| `confirmed_by_owner` | boolean |  | start, cancel: true only when the owner asked for exactly this in this conversation. |
 
 ## nge_situation
 
@@ -919,6 +955,7 @@ Examples:
 Read-only. Return a how-to guide for multi-step work on this server. The tools describe themselves; a guide covers what no single tool can: the order of work across tools, how the game's data is laid out, what to do when things go wrong.
 Without `topic`: the list of guides. With `topic`: that guide in full.
 Guides:
+- swg-source-arcs: Running and writing a server-wide story arc on a SWG Source (NGE) server with nge_arc - what an arc and a phase are, designing a phase that agents can stage, what ends a phase (days, a count, an outcome), counting, advancing, and writing a player's story inside the phase that is running. Use when the owner asks for a story for the whole server, when an arc is running, or when asked to draft an arc.
 - swg-source-chronicles: Writing a quest into a player's journal on a SWG Source (NGE) server with the game's Chronicles system through nge_chronicle - choosing relics, the kinds of task, putting a waypoint on every step, pairing a task with a scene, and managing a running quest. Use when a story needs a journey, objectives the player can see, or the game's own quest rewards.
 - swg-source-explore: Where things live in a SWG Source (NGE) server's files and how to look them up safely with nge_find, nge_read, nge_catalog and nge_sql - items, creatures, skills, buffs, quests, script functions, configs, stored character data. Use whenever you need a name, an id, a table or a function, and before considering nge_eval.
 - swg-source-game-master: The working loop for acting as a game master on a SWG Source (NGE) server through the swg-gamemaster tools - look first, pick the typed tool, verify, report - plus the guards, confirmation rules and undo. Use at the start of any request to help, fix, equip, move or change a character.
@@ -935,4 +972,4 @@ Examples:
 
 | Parameter | Type | Required | |
 |---|---|---|---|
-| `topic` | `swg-source-chronicles` / `swg-source-explore` / `swg-source-game-master` / `swg-source-incident` / `swg-source-operations` / `swg-source-quests` / `swg-source-scenes` / `swg-source-storytelling` |  | The guide to read. Omit to list them. |
+| `topic` | `swg-source-arcs` / `swg-source-chronicles` / `swg-source-explore` / `swg-source-game-master` / `swg-source-incident` / `swg-source-operations` / `swg-source-quests` / `swg-source-scenes` / `swg-source-storytelling` |  | The guide to read. Omit to list them. |

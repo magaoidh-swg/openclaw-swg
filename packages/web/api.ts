@@ -10,6 +10,7 @@
  */
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { phasesOf, standing } from "../core/arc.js";
 import { checkContent, ContentProblem } from "../core/content.js";
 import { CONTENT_ID, CONTENT_KINDS, CONTENT_STATES, SCHEMA_VERSION, storyId, type ContentKind, type ContentState, type Store } from "../core/store.js";
 
@@ -226,6 +227,28 @@ export function createWeb(o: WebOptions): WebHandler {
       const content = CONTENT_ID.test(id) ? await store.getContent(id) : undefined;
       if (!content) return json(res, 404, { error: "no such content" });
       return json(res, 200, { content, history: await store.contentHistory(id) });
+    }
+
+    if (path === "/api/arcs") {
+      const runs = await store.listArcRuns();
+      const arcs = await store.listContent({ kind: "arc" });
+      return json(
+        res,
+        200,
+        arcs.map((arc) => {
+          const run = runs.find((r) => r.arc === arc.id);
+          const phases = phasesOf(arc);
+          return { arc, run, phases, standing: run ? standing(run, phases, now()) : undefined };
+        }),
+      );
+    }
+    if (path.startsWith("/api/arcs/")) {
+      const id = path.slice("/api/arcs/".length);
+      const arc = CONTENT_ID.test(id) ? await store.getContent(id) : undefined;
+      if (!arc || arc.kind !== "arc") return json(res, 404, { error: "no such arc" });
+      const run = await store.getArcRun(id);
+      const phases = phasesOf(arc);
+      return json(res, 200, { arc, run, phases, standing: run ? standing(run, phases, now()) : undefined, log: run ? await store.arcLog(id, 200) : [] });
     }
 
     if (path === "/api/overview") {

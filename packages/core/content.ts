@@ -3,6 +3,7 @@
  * use (the setting, themes, server events, cast, places, templates). The same
  * checks apply whoever writes it: an agent's draft tool, or the web application.
  */
+import { ArcProblem, checkPhases } from "./arc.js";
 import { CONTENT_ID, CONTENT_KINDS, CONTENT_SUMMARY_MAX, CONTENT_TEXT_MAX, CONTENT_TITLE_MAX, type Content, type ContentKind } from "./store.js";
 
 export const CONTENT_DATA_MAX = 8000;
@@ -19,7 +20,7 @@ export const CONTENT_KIND_HELP: Readonly<Record<ContentKind, string>> = {
   story_template: "a story's shape with the names left open: hook, journey, turn, endings",
   scene_template: "a cast, their lines and reactions, and a place",
   chronicle_template: "a quest's tasks with the places and targets left open",
-  arc: "a story for the whole server in phases over weeks",
+  arc: "a story for the whole server in phases over days or weeks; data.phases lists them",
 };
 
 export class ContentProblem extends Error {}
@@ -61,6 +62,14 @@ export function checkContent(raw: Record<string, unknown>, id: string): ContentI
   const ends = when(raw.ends, "ends");
   if (starts && ends && starts > ends) throw new ContentProblem("ends is before starts");
   if (kind === "event" && !starts) throw new ContentProblem("a server event needs starts (when it begins)");
+  if (kind === "arc") {
+    try {
+      checkPhases(JSON.parse(data));
+    } catch (e) {
+      if (e instanceof ArcProblem) throw new ContentProblem(e.message);
+      throw e;
+    }
+  }
   return { id, kind, title, summary, text: raw.text.trim(), data, starts, ends };
 }
 
@@ -74,7 +83,8 @@ function safeParse(text: string): unknown {
 
 /** Whether a piece of canon applies at `now`: an event runs or is near; everything else applies while it is canon. */
 export function appliesNow(c: Content, now: number): "running" | "upcoming" | "always" | "no" {
-  if (c.kind !== "event" && c.kind !== "arc") return "always";
+  // An arc runs by its phases (arc.ts), not by dates.
+  if (c.kind !== "event") return "always";
   const starts = c.starts ? Date.parse(c.starts) : Number.NaN;
   const ends = c.ends ? Date.parse(c.ends) : Number.NaN;
   if (!Number.isNaN(ends) && ends < now) return "no";

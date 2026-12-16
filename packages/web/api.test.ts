@@ -204,6 +204,31 @@ describe("the operator's actions", () => {
   });
 });
 
+describe("arcs in the web API", () => {
+  it("lists arcs with where each stands, and one arc with its phases and log", async () => {
+    const { base, store } = await start();
+    const cookie = await signIn(base);
+    const post = async (path: string, data: unknown) => fetch(`${base}/api/${path}`, { method: "POST", headers: { cookie }, body: JSON.stringify(data) });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const get = async (path: string): Promise<any> => (await fetch(`${base}/api/${path}`, { headers: { cookie } })).json();
+    const phases = [
+      { title: "Rumours", text: "Whispers in the cantinas.", days: 3 },
+      { title: "The raids", text: "Camps around Anchorhead.", count: 30, counts: "raiders defeated" },
+    ];
+    expect((await post("content", { kind: "arc", title: "The Smuggler War", summary: "S", text: "X", data: {} })).status).toBe(400);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const made: any = await (await post("content", { kind: "arc", title: "The Smuggler War", summary: "S", text: "X", data: { phases } })).json();
+    expect((await get("arcs"))[0]).toMatchObject({ arc: { id: made.id, state: "draft" }, phases: [{ title: "Rumours" }, { title: "The raids" }] });
+    expect((await get("arcs"))[0].run).toBeUndefined();
+    await store.startArcRun(made.id, "2026-12-16T12:00:00.000Z");
+    await store.addArcLog(made.id, "started", "the arc began", "2026-12-16T12:00:00.000Z");
+    const one = await get(`arcs/${made.id}`);
+    // the test's clock is 13:00, an hour into a three-day phase
+    expect(one).toMatchObject({ run: { state: "running", phase: 0 }, standing: 'phase 1 of 2 "Rumours": 3 d left', log: [{ kind: "started" }] });
+    expect((await fetch(`${base}/api/arcs/the-well-0000`, { headers: { cookie } })).status).toBe(404);
+  });
+});
+
 describe("content in the web API", () => {
   it("lets a signed-in operator write, edit, approve and read content, and nobody else", async () => {
     const { base, store } = await start();
