@@ -6,6 +6,8 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+## Server 0.35.0, plugin `swg-emu-precu` 0.8.0
+
 ### Tool names without a prefix, one web application, the Pre-CU plugin as a channel
 
 Tool names without a prefix, one web application that shows what a server has, and the Pre-CU
