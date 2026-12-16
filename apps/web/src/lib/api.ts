@@ -55,6 +55,48 @@ export interface Agent {
   waiting: number;
 }
 
+/** A name players can tell in game: the mode it is bound to and who may use it. */
+export interface TellName {
+  name: string;
+  mode: string;
+  /** everyone, staff (the game's own admins) or list (the characters named). */
+  access: string;
+  characters: string[];
+  on: boolean;
+  greeting: string;
+  updated?: string;
+  updatedBy?: string;
+}
+
+export interface NameList {
+  /** Whether this server lets the web application change the names. */
+  actions: boolean;
+  /** What the service does with the game's tells: record, or answer-refusals. */
+  intake: string;
+  /** The one name the game's chat server writes tells for today. */
+  chatName: string;
+  /** What a name can be bound to. everyTool: never for a name everyone may use. */
+  modes: Array<{ name: string; title: string; everyTool: boolean }>;
+  names: TellName[];
+}
+
+/** One tell a player sent to a name, with what was decided about it. */
+export interface Tell {
+  n: number;
+  ts: string;
+  from: string;
+  to: string;
+  text: string;
+  where?: string;
+  name?: string;
+  mode?: string;
+  decision: "routed" | "refused";
+  reason: string;
+  note: string;
+  /** When the sender was told why they were refused. */
+  answered?: string;
+}
+
 export interface AgentList {
   /** Whether this server lets the web application make and withdraw tokens. */
   actions: boolean;
@@ -191,7 +233,7 @@ export interface Overview {
   voiceCeilings?: Array<{ scene: string; character?: string; ts: string }>;
   error?: string;
   store: { kind: string; where: string; schema: number };
-  last24h: { openStories: number; closedStories: number; calls: number; failedCalls: number; events: number };
+  last24h: { openStories: number; closedStories: number; calls: number; failedCalls: number; events: number; tells?: number };
 }
 
 export interface Conversation {
@@ -686,6 +728,11 @@ export const api = {
   addAgent: (name: string, mode: string) => post<NewAgent>("/api/agents", { name, mode }),
   /** Withdraw an agent's token: its next request is refused. */
   withdrawAgent: (id: string) => post<{ agent: Agent }>(`/api/agents/${id}/withdraw`, {}),
+  /** The names players can tell in game, what a name can be bound to, and what the service does with the game's tells. */
+  names: () => request<NameList>("/api/names"),
+  /** Add a name, or change the one with this name. */
+  saveName: (name: { name: string; mode: string; access: string; characters: string; on: boolean; greeting: string }) => post<{ names: TellName[] }>("/api/names", name),
+  removeName: (name: string) => post<{ names: TellName[] }>(`/api/names/${encodeURIComponent(name)}/remove`, {}),
   /** Support tickets: the open ones, the closed ones, or all; newest first. */
   tickets: (state: "open" | "closed" | "all") => request<TicketList>(`/api/tickets?state=${state}`),
   ticket: (id: number) => request<TicketDetail>(`/api/tickets/${id}`),

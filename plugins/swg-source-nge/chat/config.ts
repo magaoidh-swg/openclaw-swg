@@ -6,9 +6,8 @@
 // (plugins.entries.swg-source-nge.config: serverContainer, inboxFile,
 // agentChatName, ...) next to its own section.
 
-import { createHash } from "node:crypto";
 import { DEFAULT_DENIED_TEXT, parseAccessMode, type AccessMode } from "./access.js";
-import type { InboxTell } from "../../../drivers/swg-source/bridge.js";
+import { tellKey, type InboxTell } from "../../../packages/core/tells.js";
 import type { NgeSettings } from "../../../drivers/swg-source/server.js";
 import { resolveSettings } from "../../../drivers/swg-source/tools.js";
 
@@ -145,11 +144,8 @@ export function normalizeNgeTarget(raw: string): string | undefined {
   return /^[A-Za-z][A-Za-z'-]{0,39}$/.test(name) ? name : undefined;
 }
 
-/** Stable across re-reads of the same inbox line. */
-export function tellEventId(tell: InboxTell): string {
-  const h = createHash("sha256").update(`${tell.ts}\u0000${normalizeCharacterName(tell.from)}\u0000${tell.text}`).digest("hex").slice(0, 16);
-  return `${tell.ts || "-"}:${normalizeCharacterName(tell.from)}:${h}`;
-}
+/** Stable across re-reads of the same inbox line: the key the service's own intake keeps a tell under. */
+export const tellEventId = (tell: InboxTell): string => tellKey(tell);
 
 export function agentIdFromSessionKey(sessionKey: string): string | undefined {
   const match = /^agent:([^:]+):/.exec(sessionKey.trim());

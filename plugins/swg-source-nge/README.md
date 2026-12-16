@@ -22,6 +22,13 @@ and tells the sender it was delivered. The channel:
 3. sends the agent's reply back with the GM bridge's `tell` verb, from `agentChatName`, split at
    512 characters. Text only.
 
+The game master service reads the same file by itself, from a place of its own, and records each
+tell with where its Names page would send it
+([a tell's way in](../../docs/design/game-master.md#a-tells-way-in)). It takes nothing from this
+channel, and with its setting `tellIntake` at `record` (the default) it says nothing to players:
+this channel's agent stays the one voice. Do not set `tellIntake` to `answer-refusals` while this
+channel's `access` refuses senders, or a refused player is answered twice.
+
 A player must be online to receive a tell, and `/reply` does not work on the agent's tells: answer
 with `/tell <agentChatName>` again.
 

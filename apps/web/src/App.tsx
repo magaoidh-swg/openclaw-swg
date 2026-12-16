@@ -27,6 +27,7 @@ import { StudioPage } from "@/pages/studio";
 import { GivenPage } from "@/pages/given";
 import { AgentsPage } from "@/pages/agents";
 import { ModelUsePage } from "@/pages/usage";
+import { NamesPage, TellsPage } from "@/pages/names";
 
 function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
   const [password, setPassword] = useState("");
@@ -158,6 +159,8 @@ function Shell({ onSignOut }: { onSignOut?: () => void }) {
           <Route path="/changes" element={<ChangesPage />} />
           <Route path="/modes" element={<ModesPage />} />
           <Route path="/agents" element={<AgentsPage />} />
+          <Route path="/names" element={<NamesPage />} />
+          <Route path="/tells" element={<TellsPage />} />
           <Route path="/usage" element={<ModelUsePage />} />
           <Route path="/given" element={<GivenPage />} />
           <Route path="/tools" element={<ToolsPage />} />
