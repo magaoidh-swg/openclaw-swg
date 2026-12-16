@@ -7,6 +7,7 @@ import { ERROR_PREFIX, textResult } from "../core/tool.ts";
 import { openStore, type Store } from "../core/store.ts";
 import { createApprovals, needsApproval, type Approvals } from "../core/approvals.ts";
 import { createWeb, ModeProblem, type WebMode } from "./api.ts";
+import { createAgents, tokenHash } from "../core/agents.ts";
 
 const TOKEN = "t".repeat(32);
 const PASSWORD = "correct horse battery";
@@ -537,7 +538,7 @@ describe("approvals in the data API", () => {
 describe("modes", () => {
   const MODE: WebMode = {
     name: "support", title: "Support", summary: "Fixes.", purpose: "Players with a problem.", tools: ["read", "fix"], everyTool: false, only: [], limits: ["No credits."], acts: "anyone", actsText: "Any player.",
-    policy: "all", policyFrom: "built in", policyBuiltIn: "all", free: [], token: true, tokenVariable: "SWG_MCP_TOKEN_SUPPORT", was: [],
+    policy: "all", policyFrom: "built in", policyBuiltIn: "all", free: [], token: true, agents: 0, tokenVariable: "SWG_MCP_TOKEN_SUPPORT", was: [],
   };
 
   async function startWith(actions: boolean) {
@@ -595,6 +596,91 @@ describe("modes", () => {
     expect((await fetch(`${locked.base}/api/modes/support`, { method: "POST", body: "{}" })).status).toBe(401);
     // a server whose driver has no modes says so with an empty list
     expect(await (await fetch(`${locked.base}/api/modes`, { headers: { cookie: await signIn(locked.base) } })).json()).toEqual({ actions: false, modes: [] });
+  });
+});
+
+describe("agents in the data API", () => {
+  async function startWith(actions: boolean) {
+    const store = await openStore({});
+    const agents = createAgents({ store: async () => store, role: (name) => name === "support" || name === "developer" });
+    const web = createWeb({
+      password: PASSWORD,
+      store: async () => store,
+      info: async () => ({}),
+      agents: { list: agents.list, fixed: () => [{ role: "developer", variable: "SWG_MCP_TOKEN" }], ...(actions ? { create: agents.create, withdraw: agents.withdraw } : {}) },
+    });
+    const http = await serveHttp(OPTIONS, { port: 0, host: "127.0.0.1", token: TOKEN, web });
+    closers.push(() => new Promise((r) => http.close(r)));
+    closers.push(() => store.close());
+    const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+    const cookie = await signIn(base);
+    const get = (path: string) => fetch(`${base}/api/${path}`, { headers: { cookie } });
+    const post = (path: string, body: unknown = {}) => fetch(`${base}/api/${path}`, { method: "POST", headers: { cookie }, body: JSON.stringify(body) });
+    return { base, store, agents, get, post };
+  }
+
+  it("makes an agent and shows its token once: no later answer holds it", async () => {
+    const { get, post, store } = await startWith(true);
+    const made = await post("agents", { name: "Holocron for players", mode: "support" });
+    expect(made.status).toBe(200);
+    const body = (await made.json()) as { agent: { id: string; name: string; role: string }; token: string };
+    expect(body.agent).toMatchObject({ name: "Holocron for players", role: "support" });
+    expect(body.token).toMatch(/^swgm_[A-Za-z0-9_-]{43}$/);
+    expect(JSON.stringify(body.agent)).not.toContain(body.token);
+    await store.recordCall({ ts: "2026-12-16T12:10:00.000Z", role: "support", client: "c", tool: "nge_inspect", args: "{}", result: "ok", isError: false, ms: 3, agent: body.agent.id });
+    await store.addApproval({ role: "support", client: "c", agent: body.agent.id, tool: "nge_grant", args: "{}", reason: "every change waits", expires: "2999-01-01T00:00:00.000Z" }, "2026-12-16T12:11:00.000Z");
+
+    // every page that could show it: the list, the calls, the approvals, the overview
+    const pages = await Promise.all(["agents", "calls", `calls?agent=${body.agent.id}`, "approvals", "overview", "given", "modes"].map(async (p) => (await get(p)).text()));
+    for (const page of pages) {
+      expect(page).not.toContain(body.token);
+      expect(page).not.toContain(tokenHash(body.token));
+    }
+    const listed = JSON.parse(pages[0] ?? "{}") as { actions: boolean; agents: Array<Record<string, unknown>>; fixed: unknown[] };
+    expect(listed.actions).toBe(true);
+    expect(listed.agents).toEqual([{ id: body.agent.id, name: "Holocron for players", role: "support", created: expect.any(String), waiting: 1 }]);
+    // the tokens of the configuration are listed as such, by variable, never by value
+    expect(listed.fixed).toEqual([{ role: "developer", variable: "SWG_MCP_TOKEN" }]);
+    expect(pages[0]).not.toContain(TOKEN);
+    // the log and the approvals name the agent
+    expect(JSON.parse(pages[2] ?? "[]")).toMatchObject([{ tool: "nge_inspect", agent: body.agent.id, agentName: "Holocron for players" }]);
+    expect((JSON.parse(pages[3] ?? "{}") as { approvals: unknown[] }).approvals).toMatchObject([{ agent: body.agent.id, agentName: "Holocron for players", state: "waiting" }]);
+    expect(JSON.parse(await (await get("calls?agent=a-99999999")).text())).toEqual([]);
+    // a filter that is not an agent's id is ignored, not passed to the database
+    expect((JSON.parse(await (await get("calls?agent=%27%20or%201=1")).text()) as unknown[]).length).toBe(1);
+  });
+
+  it("withdraws one, says what cannot be done, and needs the operator's actions and a sign-in", async () => {
+    const { base, get, post, agents } = await startWith(true);
+    const bad = await post("agents", { name: "", mode: "support" });
+    expect([bad.status, ((await bad.json()) as { error: string }).error]).toEqual([400, 'an agent needs a name of 1 to 60 characters, such as "Holocron for players"']);
+    expect((await post("agents", { name: "Helper", mode: "wizard" })).status).toBe(400);
+    const made = (await (await post("agents", { name: "Helper", mode: "support" })).json()) as { agent: { id: string }; token: string };
+    expect((await post("agents", { name: "helper", mode: "developer" })).status).toBe(409);
+    expect(await agents.find(made.token)).toMatchObject({ id: made.agent.id, role: "support" });
+
+    const gone = await post(`agents/${made.agent.id}/withdraw`);
+    expect(gone.status).toBe(200);
+    expect(((await gone.json()) as { agent: { revoked?: string } }).agent.revoked).toBeTruthy();
+    expect(await agents.find(made.token)).toBeUndefined();
+    expect((await post(`agents/${made.agent.id}/withdraw`)).status).toBe(409);
+    expect((await post("agents/a-00000000/withdraw")).status).toBe(404);
+    expect((await post("agents/developer/withdraw")).status).toBe(404);
+    expect(((await (await get("agents")).json()) as { agents: Array<{ revoked?: string }> }).agents[0]?.revoked).toBeTruthy();
+
+    // not signed in: nothing, to read or to change
+    expect((await fetch(`${base}/api/agents`)).status).toBe(401);
+    expect((await fetch(`${base}/api/agents`, { method: "POST", body: JSON.stringify({ name: "x", mode: "support" }) })).status).toBe(401);
+    expect((await fetch(`${base}/api/agents/${made.agent.id}/withdraw`, { method: "POST", body: "{}" })).status).toBe(401);
+
+    // with the operator's actions off, the page only shows them
+    const readOnly = await startWith(false);
+    expect(await (await readOnly.get("agents")).json()).toEqual({ actions: false, agents: [], fixed: [{ role: "developer", variable: "SWG_MCP_TOKEN" }] });
+    expect((await readOnly.post("agents", { name: "Helper", mode: "support" })).status).toBe(403);
+    expect((await readOnly.post("agents/a-00000000/withdraw")).status).toBe(403);
+    // a server that keeps none says so with an empty list
+    const none = await start();
+    expect(await (await fetch(`${none.base}/api/agents`, { headers: { cookie: await signIn(none.base) } })).json()).toEqual({ actions: false, agents: [], fixed: [] });
   });
 });
 

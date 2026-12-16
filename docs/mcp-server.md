@@ -200,8 +200,8 @@ data API under `/api` on the same port as `/mcp`. `swg-source` driver only.
 | `SWG_MCP_WEB_ACTIONS=on` or `off` | Whether the web application may run tools as the operator. Default: on behind a password, off when open |
 
 It answers what the store holds: an overview, stories, tool calls, events, characters, the canon,
-the tools, the modes (`GET /api/modes`), and the change journal. It writes the canon: a draft, an
-edit, a change of state.
+the tools, the modes (`GET /api/modes`), the agents (`GET /api/agents`), and the change journal. It
+writes the canon: a draft, an edit, a change of state.
 
 With actions on, `POST /api/tools/<name>` runs a tool for a person in the web application. It is
 the same call an agent makes: the tool's guards apply, and the activity log records it under the
@@ -209,7 +209,10 @@ role `operator`. `nge_eval`, `nge_qatool` and `nge_restart` are refused
 there. `POST /api/modes/<role>` saves a mode's approval policy (`{"policy": "none" | "risky" | "all"}`,
 or `null` to go back to the file's or the mode's own) and, for `qa`, the test characters
 (`{"testCharacters": ["<first name>"]}`, or `null` for the file's list); it is one of the
-operator's actions too. `/mcp` keeps its bearer tokens whatever these are set to.
+operator's actions too. So are an agent's token: `POST /api/agents` with `{"name": "...", "mode":
+"<role>"}` makes an agent and answers with its token, once; `POST /api/agents/<id>/withdraw`
+withdraws it ([Agents](#agents-a-token-for-each)). `/mcp` keeps its bearer tokens whatever these
+are set to.
 
 Running the web application, the studio and their database with this server:
 [stack.md](stack.md).
@@ -218,9 +221,9 @@ Running the web application, the studio and their database with this server:
 
 A mode is a role, and a role is four things this server enforces: its tools, its limits, what of
 its calls waits for a person (its approval policy), and who it may act on. An agent connects with
-one token, and the token is its mode. It is told only about its tools; any other tool does not
-exist for it, and a call outside its limits is refused before the tool runs, whatever its prompt
-was talked into and whatever a person approves. `swg-source` driver.
+one token, and the token carries its mode. It is told only about its tools; any other tool does
+not exist for it, and a call outside its limits is refused before the tool runs, whatever its
+prompt was talked into and whatever a person approves. `swg-source` driver.
 
 | Mode | Token variable | Its tools | Its limits | Waits for a person | Acts on |
 |---|---|---|---|---|---|
@@ -231,8 +234,9 @@ was talked into and whatever a person approves. `swg-source` driver.
 | `author` | `SWG_MCP_TOKEN_AUTHOR` | canon, draft, story, situation, inspect, online, catalog, find, read, guide, approval | Drafts only. Does not start a story | The risky actions (it has none) | Nobody |
 | `narrator` | `SWG_MCP_TOKEN_NARRATOR` | canon, catalog, history, events, story, narrate, situation, inspect, online, guide, approval | Words only: narration, a comm call, a mail. Does not start a story | The risky actions | Any player, with words |
 
-A mode other than the developer's is on when its variable (or `<variable>_FILE`) is set; each
-token must be its own, at least 24 characters. An agent in a mode receives instructions that begin
+A token for a mode comes from one of two places: an agent made on the Agents page (below), or the
+mode's variable (or `<variable>_FILE`) in the server's configuration, where each token must be its
+own, at least 24 characters. The main token is always needed. An agent in a mode receives instructions that begin
 with what the mode is, which tools it has and what its limits are, and the MCP prompt
 `system_prompt` is a starting prompt written for it (`drivers/swg-source/roles.ts`). The modes
 share the story store. Every mode reads the news (`nge_news`); only the game master and the
@@ -269,6 +273,26 @@ with.
 What a mode does not limit: `nge_narrate` can message any online player, and `nge_story` in any
 mode that holds it can add a note to any story.
 
+## Agents: a token for each
+
+An agent is a name, one mode and a token of its own. A person makes it on the Agents page of the
+web application (or with `POST /api/agents`); the token is shown once and the server keeps only
+its SHA-256, in the store's `agent` table. `swg-source` driver, and a store that outlives the
+process: with the store in memory the agents are gone at the next start.
+
+| | |
+|---|---|
+| The token | `swgm_` and 43 characters (32 random bytes). It cannot be read back: if it is lost, withdraw the agent and add it again |
+| What it opens | The agent's mode, exactly as that mode's variable would: its tools, its limits, its approval policy, who it may act on |
+| What it adds | Every call is recorded with the agent: the activity log (`nge_activity`, the Agent activity page), "who asked" of an approval, and what was given. The agent's budget for a day is counted by agent |
+| Withdrawing | `POST /api/agents/<id>/withdraw`, or the page. The next request with that token gets `401`. No other agent is touched. What the agent asked for and still waits cannot be approved any more, only refused |
+| How a token is checked | The tokens of the configuration first, as before. Any other token that begins with `swgm_` is hashed and compared, in constant time, with every agent that is not withdrawn. The agents are remembered in memory and read again after one is added or withdrawn |
+| When the store cannot be read | An agent's token is refused. The tokens of the configuration still work |
+
+`SWG_MCP_TOKEN` and `SWG_MCP_TOKEN_<ROLE>` keep working as they did. A call with one of them names
+a mode and no agent: the log shows the mode and what the client calls itself. The Agents page
+lists them as set in the server's configuration, by variable, and cannot withdraw them.
+
 ## Connect a client
 
 Any MCP client that speaks Streamable HTTP with a header:
@@ -276,6 +300,9 @@ Any MCP client that speaks Streamable HTTP with a header:
 ```json
 { "url": "http://<host>:8080/mcp", "headers": { "Authorization": "Bearer <token>" } }
 ```
+
+The token is the agent's own, from the Agents page, which also prints this entry with the token
+filled in. A token of the server's configuration works here too.
 
 - **OpenClaw**: an entry under `mcp.servers` with `"transport": "streamable-http"`; allow the tools
   per agent as `<server name>__*`, and deny that pattern for every other agent.

@@ -6,7 +6,7 @@
  * next call on, in every process that shares the store.
  */
 import { APPROVAL_POLICIES, type ApprovalPolicy } from "../../packages/core/approvals.js";
-import { sharedStore, type Store, type StoredSetting } from "../../packages/core/store.js";
+import { sharedStore, type Agent, type Store, type StoredSetting } from "../../packages/core/store.js";
 import { ModeProblem, type WebMode } from "../../packages/web/api.js";
 import { MODES, roleNamed, tokenVariable, type Role, type RoleContext } from "./roles.js";
 import type { NgeSettings } from "./server.js";
@@ -81,8 +81,12 @@ export function roleContext(settings: ModeSettings, questItem?: RoleContext["que
   return { testCharacters: () => testCharactersNow(settings), questItem };
 }
 
-/** Every mode as the Modes page shows it. `tokens`: the roles a token is set for, with the old name it was set under, if it was. */
-export async function modesView(settings: ModeSettings, tokens: Readonly<Record<string, { as?: string }>>, allTools: readonly string[]): Promise<WebMode[]> {
+/**
+ * Every mode as the Modes page shows it. `tokens`: the roles a token is set for in the server's
+ * configuration, with the old name it was set under, if it was. `agents`: the agents made in the
+ * web application; the ones that are not withdrawn are counted for their mode.
+ */
+export async function modesView(settings: ModeSettings, tokens: Readonly<Record<string, { as?: string }>>, allTools: readonly string[], agents: readonly Agent[] = []): Promise<WebMode[]> {
   const saved = await (await store(settings)).settings();
   const test = savedNames(saved);
   return MODES.map((role: Role) => {
@@ -105,6 +109,7 @@ export async function modesView(settings: ModeSettings, tokens: Readonly<Record<
       ...(from === "saved" && kept ? { policySavedBy: kept.by, policySavedAt: kept.updated } : {}),
       free: [...(role.free ?? [])],
       token: role.name in tokens,
+      agents: agents.filter((a) => a.role === role.name && !a.revoked).length,
       ...(tokens[role.name]?.as ? { tokenAs: tokens[role.name]?.as } : {}),
       tokenVariable: tokenVariable(role.name),
       was: [...(role.was ?? [])],

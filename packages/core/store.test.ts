@@ -204,11 +204,13 @@ describe("store helpers", () => {
     await (await openStore({ file: f })).close();
     const sqlite = process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
     const db = new sqlite.DatabaseSync(f);
-    // as if this store had been made by code that had 11 and not yet 9
-    db.exec("drop table approval");
-    db.exec("delete from schema_migration where id = 9");
+    // As if this store had been made by code that had 11 and not yet 10: the two were written on two
+    // branches. (Not 9 any more: migration 14 adds a column to its table, and no store has 14 without 9.)
+    db.exec("drop table news");
+    db.exec("delete from schema_migration where id = 10");
     db.close();
     const s = await openStore({ file: f });
+    expect(await s.listNews({})).toEqual([]);
     expect(await s.approvals({})).toEqual([]);
     expect(await s.giftSum({})).toBe(0);
     await s.close();

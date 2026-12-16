@@ -22,6 +22,7 @@ from strands.tools.mcp import MCPClient
 
 from studio.config import Settings
 from studio.models import ModelChoice, build_model, from_environment
+from studio.usage import Tokens, tokens_from
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,7 +50,14 @@ class ToolFinished:
     is_error: bool
 
 
-type ChatEvent = TextDelta | ToolStarted | ToolFinished
+@dataclass(frozen=True, slots=True)
+class Used:
+    """What the turn has used of the model: sent once, last, also when the turn failed."""
+
+    tokens: Tokens
+
+
+type ChatEvent = TextDelta | ToolStarted | ToolFinished | Used
 
 
 class Turn(BaseModel):
@@ -262,9 +270,7 @@ class StrandsRunner:
     def default_choice(self) -> ModelChoice:
         return from_environment(self._settings, "chat")
 
-    async def run(  # noqa: PLR0912 - one loop reads every kind of event the agent sends
-        self, history: Sequence[Turn], prompt: str, choice: ModelChoice
-    ) -> AsyncIterator[ChatEvent]:
+    async def run(self, history: Sequence[Turn], prompt: str, choice: ModelChoice) -> AsyncIterator[ChatEvent]:
         if self._client is None:
             await asyncio.to_thread(self.connect)
         else:
@@ -284,6 +290,18 @@ class StrandsRunner:
             ),
             callback_handler=None,
         )
+        # What the model was sent and gave back is counted by the agent as it runs. It is told once the turn
+        # is over, and when it broke: a turn that failed has still been paid for.
+        try:
+            async for event in self._turn(agent, prompt):
+                yield event
+        except Exception:
+            yield Used(tokens_from(agent.event_loop_metrics))
+            raise
+        yield Used(tokens_from(agent.event_loop_metrics))
+
+    @staticmethod
+    async def _turn(agent: Agent, prompt: str) -> AsyncIterator[ChatEvent]:
         started: set[str] = set()
         # Whether the person has been told anything since the last tool call: a turn must end on words to them.
         closed = False

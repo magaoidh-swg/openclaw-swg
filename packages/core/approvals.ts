@@ -38,12 +38,20 @@ export class NeedsApproval extends Error {
   }
 }
 
+/** An agent as a call carries it: the id the records keep, and the name a person reads. */
+export interface AgentRef {
+  id: string;
+  name: string;
+}
+
 /** Who is behind the call that is running. */
 export interface Caller {
   tool: string;
   args: Record<string, unknown>;
   role: string;
   client: string;
+  /** The agent whose token the call came with. Unset for a token of the server's configuration, and for a person. */
+  agent?: AgentRef;
   /** The role's policy. */
   policy: ApprovalPolicy;
   /** A person stands behind this run: the operator acting themselves, or whoever approved the parked call. */
@@ -107,6 +115,7 @@ export interface ApprovalCall {
   args: Record<string, unknown>;
   role: string;
   client: string;
+  agent?: AgentRef;
 }
 
 export interface ApprovalsOptions {
@@ -139,6 +148,11 @@ export interface Approvals {
   sweep(): Promise<number>;
   /** At start: a call that was running when the service stopped is marked failed. It is never run again. */
   recover(): Promise<number>;
+}
+
+/** Why a waiting call of a withdrawn agent is not run. */
+export function withdrawnText(a: Pick<Approval, "id" | "agent" | "agentName" | "agentWithdrawn">): string {
+  return `approval ${a.id} was asked for by the agent ${a.agentName ?? a.agent ?? "?"}, whose token was withdrawn at ${a.agentWithdrawn ?? "?"}: it is not run. Refuse it, or let it expire`;
 }
 
 /** A sentence's end, when the text has none. */
@@ -190,20 +204,20 @@ export function createApprovals(o: ApprovalsOptions): Approvals {
       await store.expireApprovals(iso());
       const waiting = await store.approvals({ states: ["waiting"], role: call.role, limit: 500 });
       // The same call asked again is the same approval: an agent that retries does not fill the page.
-      const same = waiting.find((a) => a.tool === call.tool && a.args === args);
+      const same = waiting.find((a) => a.tool === call.tool && a.args === args && a.agent === call.agent?.id);
       if (same) return parkedText(same);
       if (waiting.length >= APPROVALS_WAITING_MAX) {
         throw new ApprovalProblem(`this needs a person's approval (${reason}), and ${waiting.length} approvals of yours are waiting already: no more are kept until a person has decided some (nge_approval action=list)`);
       }
       const hours = o.hours(call.role);
       const expires = new Date(now() + hours * 60 * 60 * 1000).toISOString();
-      return parkedText(await store.addApproval({ role: call.role, client: call.client, tool: call.tool, args, reason, expires }, iso()));
+      return parkedText(await store.addApproval({ role: call.role, client: call.client, ...(call.agent ? { agent: call.agent.id } : {}), tool: call.tool, args, reason, expires }, iso()));
     },
 
     async ranByPerson(call, person, reasons, result) {
       const store = await o.store();
       const t = iso();
-      await store.addApproval({ role: call.role, client: call.client, tool: call.tool, args: JSON.stringify(call.args), reason: reasons.join("; "), expires: t }, t, { state: result.isError ? "failed" : "done", by: person, result: result.text });
+      await store.addApproval({ role: call.role, client: call.client, ...(call.agent ? { agent: call.agent.id } : {}), tool: call.tool, args: JSON.stringify(call.args), reason: reasons.join("; "), expires: t }, t, { state: result.isError ? "failed" : "done", by: person, result: result.text });
     },
 
     async get(id) {
@@ -221,6 +235,8 @@ export function createApprovals(o: ApprovalsOptions): Approvals {
       await store.expireApprovals(iso());
       const before = await store.getApproval(id);
       if (!before) throw new ApprovalProblem(`no approval ${id}`);
+      // A withdrawn agent does nothing more, not even what it asked for before: its waiting calls can only be refused.
+      if (before.state === "waiting" && before.agentWithdrawn) throw new ApprovalProblem(withdrawnText(before));
       if (!(await store.decideApproval(id, "approved", by, iso()))) {
         const is = (await store.getApproval(id))?.state ?? before.state;
         throw new ApprovalProblem(`approval ${id} is ${is}, not waiting: it cannot be approved`);

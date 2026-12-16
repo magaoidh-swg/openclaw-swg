@@ -81,11 +81,11 @@ async def studio() -> AsyncGenerator[tuple[httpx.AsyncClient, list[tuple[ModelCh
         pytest.skip("set TEST_DATABASE_URL to run the studio's tests")
     asked_of_the_model: list[tuple[ModelChoice, str, str]] = []
 
-    async def speaker(choice: ModelChoice, system: str, prompt: str) -> str:
+    async def speaker(choice: ModelChoice, system: str, prompt: str) -> tuple[str, None]:
         asked_of_the_model.append((choice, system, prompt))
         if "FAIL" in prompt:
             raise RuntimeError("the model went away")
-        return '"Vess Tarkin: Not here. They have ears in every cantina."'
+        return '"Vess Tarkin: Not here. They have ears in every cantina."', None
 
     settings = Settings(database_url=DATABASE_URL, mcp_token=SecretStr(TOKEN), core_url="http://core")
     core = httpx.AsyncClient(transport=httpx.MockTransport(lambda _: httpx.Response(200, json={"signedIn": True})))

@@ -14,6 +14,8 @@
  * SWG_MCP_WEB_ACTIONS: whether the web application may run tools as the operator (on, off). Default: on behind
  * a password, off when open.
  * Approvals: approvalPolicy and approvalHours in the settings file (docs/mcp-server.md).
+ * Agents (packages/core/agents.ts): a person makes an agent on the Agents page of the web application and gives its
+ * token to one MCP client; the service keeps the token's hash. The tokens below still work, and name no agent.
  * Modes (roles.ts): SWG_MCP_TOKEN is the developer's token: every tool. SWG_MCP_TOKEN_<ROLE> or
  * SWG_MCP_TOKEN_<ROLE>_FILE gives another role (QA, SUPPORT, GAMEMASTER, AUTHOR, NARRATOR) its own.
  * A token under a role's old name (DIRECTOR, STAGE, STORYTELLER, COMPANION) opens the role that
@@ -21,6 +23,7 @@
  */
 import { readFileSync } from "node:fs";
 import { runTool, serveHttp, serveStdio, type McpOptions } from "../../packages/core/mcp.js";
+import { createAgents } from "../../packages/core/agents.js";
 import { tickArcs } from "../../packages/core/arc.js";
 import { openStore, sharedStore } from "../../packages/core/store.js";
 import { createDockerClient } from "../../packages/docker-engine/docker.js";
@@ -28,11 +31,12 @@ import { CHRONICLE_PLANETS } from "./bridge.js";
 import { guidePrompts, guideResources } from "./guides.js";
 import { instructions } from "./instructions.js";
 import { createWeb, WEB_PASSWORD_MIN } from "../../packages/web/api.js";
-import { DEVELOPER, holds, OPERATOR_BLOCKED, OPERATOR_ROLE, roleOptions, ROLES, roleTokens } from "./roles.js";
+import { DEVELOPER, holds, MODES, OPERATOR_BLOCKED, OPERATOR_ROLE, roleOptions, ROLES, roleTokens, tokenVariable } from "./roles.js";
 import { modesView, roleContext, saveMode } from "./modes.js";
 import { REQUIRED_KEYS, type NgeServer } from "./server.js";
 import { createTools, resolveSettings } from "./tools.js";
 import { withApprovals } from "./approvals.js";
+import { voiceCeilings } from "./voice.js";
 import { callLog } from "./calllog.js";
 
 /** The repository's version (package.json); tests/version.test.ts holds them together. */
@@ -157,6 +161,19 @@ async function main(): Promise<void> {
     tokens[role.name] = as ? (tokens[role.name] ?? { as }) : {};
     return { name: role.name, token, options: roleOptions(options, role, context) };
   });
+  // An agent's own token (made on the Agents page) opens the view of the agent's role, and names the agent in every record.
+  const views = new Map<string, McpOptions>([[DEVELOPER.name, options]]);
+  const viewOf = (name: string): McpOptions | undefined => {
+    const role = MODES.find((r) => r.name === name);
+    if (role && !views.has(name)) views.set(name, roleOptions(options, role, context));
+    return views.get(name);
+  };
+  const agents = createAgents({ store: () => sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings), role: (name) => MODES.some((r) => r.name === name) });
+  const agentOf = async (token: string) => {
+    const agent = await agents.find(token);
+    const view = agent ? viewOf(agent.role) : undefined;
+    return agent && view ? { agent: { id: agent.id, name: agent.name }, options: view } : undefined;
+  };
   // The web application: the same store, read by a signed-in operator.
   const webPassword = env.SWG_MCP_WEB_PASSWORD?.trim() || (env.SWG_MCP_WEB_PASSWORD_FILE ? readFileSync(env.SWG_MCP_WEB_PASSWORD_FILE, "utf8").trim() : undefined);
   if (webPassword !== undefined && webPassword.length < WEB_PASSWORD_MIN) fail(`SWG_MCP_WEB_PASSWORD must be at least ${WEB_PASSWORD_MIN} characters`);
@@ -176,6 +193,10 @@ async function main(): Promise<void> {
           roles: [...new Set(roles.map((r) => r.name))],
           setting: settings.setting,
           online: game ? await game.online().catch((e: unknown) => `unavailable: ${e instanceof Error ? e.message : String(e)}`) : undefined,
+          // What the Now page warns about: a character that answers by itself and has said all it may this hour.
+          voiceCeilings: await sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings)
+            .then((store) => voiceCeilings(store, Date.now()))
+            .catch(() => []),
         }),
         tools: () =>
           options.tools.map((t) => ({
@@ -191,8 +212,14 @@ async function main(): Promise<void> {
         approvals: webActions ? { approve: (id) => approvals.approve(id, OPERATOR_ROLE), refuse: (id, why) => approvals.refuse(id, OPERATOR_ROLE, why) } : undefined,
         // The Modes page: each role with its tools, limits and policy. Saving is one of the operator's actions.
         modes: {
-          list: () => modesView(settings, tokens, options.tools.map((t) => t.name)),
+          list: async () => modesView(settings, tokens, options.tools.map((t) => t.name), await agents.list().catch(() => [])),
           save: webActions ? (role, change) => saveMode(settings, role, change, OPERATOR_ROLE, new Date().toISOString()) : undefined,
+        },
+        // The Agents page: who holds a token. Making one and withdrawing one are the operator's actions.
+        agents: {
+          list: agents.list,
+          fixed: () => Object.entries(tokens).map(([role, t]) => ({ role, variable: t.as ?? tokenVariable(role) })),
+          ...(webActions ? { create: agents.create, withdraw: agents.withdraw } : {}),
         },
         changes: () => game?.gm.journalEntries() ?? [],
         verifyStory: async (plan) => (await game?.gm.checkStory(plan)) ?? [],
@@ -205,7 +232,7 @@ async function main(): Promise<void> {
         newsChanged: () => void game?.gm.syncNews(),
       })
     : undefined;
-  const http = await serveHttp(options, { port, host: env.SWG_MCP_HOST, token: readToken(env), roles, web });
+  const http = await serveHttp(options, { port, host: env.SWG_MCP_HOST, token: readToken(env), roles, agent: agentOf, web });
   // Read the game's events into the store whether or not an agent is waiting for them.
   game?.startIntake(3000);
   // The clock of the arcs: a phase ends on time whether or not an agent is connected.

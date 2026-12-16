@@ -73,7 +73,7 @@ application uses, with an example for each.
 
 | Page | Shows | Can do |
 |---|---|---|
-| Now | Stories in play, who is online, the latest agent activity and game log lines, live | |
+| Now | Stories in play, who is online, the latest agent activity and game log lines, live. On top, when there is one, a warning: a job whose model failed three times in a row, a character that answers by itself and has said all it may this hour | |
 | Approvals | What an agent asked for that waits for a person: who asked, the tool, its arguments as lines to read, and why it needs a person. Below, what was decided and how it ended. The number of waiting ones shows beside the page's name on every page | Approve (the call runs at once, with the arguments shown) or refuse (it never runs), with a reason the agent reads |
 | World | What the game master has put into the world for everyone, and what was last said with a character that answers by itself | Look now; take a hand-placed change out |
 | News | Each planet's edition as a player reads it, every headline with the arc or story it came from, and whether characters are named | Write a headline (its words, a planet or everywhere, for how many days); change or remove any; switch names on or off |
@@ -84,16 +84,18 @@ application uses, with an example for each.
 
 | Page | Shows | Can do |
 |---|---|---|
-| Agent activity | Every tool call an agent or an operator made, with arguments and result | Filter by tool, role, character, story, failed |
+| Agent activity | Every tool call an agent or an operator made, with who made it (the agent by name), arguments and result | Filter by agent, tool, role, character, story, failed |
 | Game log | What the game server reported: logins, finished quests, what a scene's characters heard and said | Filter |
 | Changes | What the game master changed in the game: scenes, quests, grants, spawns | End a scene, undo a change |
 | Given | Everything the game master gave or promised: totals by day, by agent and by character, the largest receivers, each gift with what it is worth and a link to its story, arc and approval, and today's budgets with what is left of each | Choose today, 7, 30 or 90 days |
+| Model use | What the application's own model calls used in the last 7 or 30 days: by job, by model and by day, with runs, failures, tokens in and out and an estimated cost; the models whose price is not known; the price list and its date | |
 
 **Setup**
 
 | Page | Shows | Can do |
 |---|---|---|
 | Modes | Each mode as a card: what it is for, its tools, its limits, what waits for a person, who it may act on, and whether a token is set for it | Choose a mode's approval policy; set the test characters QA may change. Saved in the database; used from the agent's next call on |
+| Agents | Who holds a token: each agent's name, mode, last use and whether it was withdrawn; and the tokens set in the server's configuration | Add an agent and read its token once; withdraw a token |
 | Tools, and one tool | Every tool, what an agent is told about it, and which roles hold it | Run it with a form drawn from the tool's own description of its arguments: a list is rows, a group is its fields, and only the fields of the chosen action show |
 | Settings | Where models come from, and which model does which job | Save a provider's API key or address; choose a provider, a model and an effort for each job; try it |
 | What the words mean | Every term, and the ten kinds of canon entry, each with an example | |
@@ -130,6 +132,14 @@ the next request. Nothing is restarted.
 In the Studio you say what you are making (anything, a story, an arc), and that chooses the job.
 A job with nothing chosen follows Studio chat. Each job also takes an effort where the provider
 has one: higher thinks longer and costs more.
+
+What the jobs used is on the **Model use** page: each run with its tokens in and out, by job, by
+model and by day, for the last 7 or 30 days, with the failures. The cost shown is an estimate:
+tokens times a price list the application carries, with the day it was written. Anthropic's models
+are in the list; a model on your own machine costs nothing per token; OpenAI, xAI and a compatible
+server show as "unknown" until their prices are added, and are never guessed. What was asked of a
+model and what it answered are not recorded. The **Now** page warns when a job has failed three
+times in a row, and when a character that answers by itself has reached its ceiling for the hour.
 
 | Provider | Needs | Effort |
 |---|---|---|
@@ -219,9 +229,32 @@ token, which cannot change the game.
 
 ## Modes, and which message reaches which
 
-An agent connects with one token, and the token is its mode: developer (the main token, every
-tool), QA, support, game master, author or narrator. What each may do is on the **Modes** page and
-in [mcp-server.md](mcp-server.md#modes). A mode is switched on by setting its token in `.env`:
+An agent connects with one token, and the token carries its mode: developer (every tool), QA,
+support, game master, author or narrator. What each may do is on the **Modes** page and in
+[mcp-server.md](mcp-server.md#modes).
+
+### Give an agent its token
+
+1. Open **Agents** (under Setup) and add the agent: a name that says which program it is
+   ("Holocron for players"), and its mode.
+2. The page shows the token once, with a copy button, and the entry for an MCP client's
+   configuration. Copy it now: the server keeps only a hash and cannot show it again.
+3. Put it where the agent runs: the `Authorization: Bearer <token>` header of its MCP server
+   entry, at `http://<host>:8080/mcp`.
+4. From then on the Agent activity page, the Approvals page and the budgets name that agent. To
+   stop it, withdraw its token on the same page: its next request is refused, and no other agent
+   is touched. A lost token cannot be read back: withdraw the agent and add it again.
+
+Adding and withdrawing are the operator's actions, so they need `GM_WEB_ACTIONS=on`.
+
+### Tokens in `.env`
+
+The tokens of the server's configuration still work, as they did. They name a mode and no agent:
+the log shows the mode and what the client calls itself, and the Agents page lists them as "set in
+the server's configuration" and cannot withdraw them. Two are still needed there: `GM_TOKEN` (the
+service does not start without it) and `GM_TOKEN_AUTHOR` (the Studio's, which is also the secret
+the two services share). For every other agent, a token made on the Agents page is the better
+choice.
 
 | `.env` | Mode | Give it to |
 |---|---|---|
@@ -232,8 +265,8 @@ in [mcp-server.md](mcp-server.md#modes). A mode is switched on by setting its to
 | `GM_TOKEN_AUTHOR` | author | The Studio (the compose file does this) |
 | `GM_TOKEN_NARRATOR` | narrator | An agent that recaps and narrates |
 
-Each token is its own, at least 24 characters (`openssl rand -hex 32`). A mode with no token is
-off.
+Each token is its own, at least 24 characters (`openssl rand -hex 32`). A mode with no token
+here and no agent on the Agents page has nothing that can connect in it.
 
 Which mode a message reaches is decided by which agent it reaches:
 
@@ -249,8 +282,9 @@ For the in-game channel that takes two agents on the agent host and three settin
 agree. The complete example is in the channel's
 [README](../plugins/swg-source-nge/README.md#two-agents-the-owners-and-everyone-elses); in short:
 
-1. Two entries under `mcp.servers`, the same URL, one with `GM_TOKEN` and one with
-   `GM_TOKEN_GAMEMASTER` (or `GM_TOKEN_SUPPORT`).
+1. Two entries under `mcp.servers`, the same URL, one with the token of an agent in developer
+   mode (or `GM_TOKEN`) and one with the token of an agent in game master or support mode (or
+   `GM_TOKEN_GAMEMASTER`, `GM_TOKEN_SUPPORT`).
 2. Two agents. Each allows only its own server's tools (`<server name>__*`), and every other
    agent on the host denies the developer server's.
 3. `bindings`: one entry with `match.peer` for each of the owner's characters to the owner's

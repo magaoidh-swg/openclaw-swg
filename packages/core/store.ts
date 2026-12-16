@@ -49,6 +49,10 @@ export interface ToolCall {
   /** The story and the character the call named, when it named them. */
   story?: string;
   player?: string;
+  /** The agent whose token the call came with (its id), when it came with one made in the web application. */
+  agent?: string;
+  /** That agent's name as it is now. Read from the agents, never written with the call. */
+  agentName?: string;
 }
 
 /** One line of the game's event file, as stored. */
@@ -243,6 +247,11 @@ export interface Approval {
   /** Who asked: the role the connection held and the client's own name. */
   role: string;
   client: string;
+  /** The agent that asked (its id), when the call came with an agent's token. */
+  agent?: string;
+  /** That agent's name, and when its token was withdrawn, if it was. Read from the agents. */
+  agentName?: string;
+  agentWithdrawn?: string;
   tool: string;
   /** The arguments exactly as they were sent (JSON). An approved call runs with these and no others. */
   args: string;
@@ -276,6 +285,10 @@ export interface Gift {
   /** Who gave it: the role the connection held and the client's own name. "service" for the service's own payouts. */
   role: string;
   client: string;
+  /** The agent that gave it (its id), when the call came with an agent's token. */
+  agent?: string;
+  /** That agent's name. Read from the agents. */
+  agentName?: string;
   /** The person who stood behind it: the operator acting themselves, or whoever approved the call. */
   person?: string;
   player: string;
@@ -305,12 +318,41 @@ export interface GiftFilter {
   player?: string;
   role?: string;
   client?: string;
+  /** An agent's id: what came with that agent's token. `null`: only what came with no agent's token. */
+  agent?: string | null;
   arc?: string;
   ref?: string;
   /** Default: promised and given, which is what a budget counts. */
   states?: readonly GiftState[];
   limit?: number;
 }
+
+/**
+ * An agent: a named holder of one token for one role. The token itself is never kept, only its
+ * SHA-256 (`AgentToken.tokenHash`), so nothing read from the store can be used to connect.
+ */
+export interface Agent {
+  /** `a-` and eight characters: what the log, the approvals and the gifts name it by. */
+  id: string;
+  /** What a person called it, such as "Holocron for players". */
+  name: string;
+  role: string;
+  created: string;
+  /** The last time a request came with its token, to the minute. */
+  lastUsed?: string;
+  /** When its token was withdrawn. A withdrawn agent stays, so that the log can still name it. */
+  revoked?: string;
+}
+
+/** What a request's token is compared with: an agent that is not withdrawn, and the hash of its token. */
+export interface AgentToken {
+  id: string;
+  name: string;
+  role: string;
+  tokenHash: string;
+}
+
+export const AGENT_ID = /^a-[a-z0-9]{8}$/;
 
 export const STORY_OPEN_MAX = 5;
 export const STORY_BRIEF_MAX = 4000;
@@ -328,6 +370,8 @@ export interface StoreDump {
 export interface CallFilter {
   tool?: string;
   role?: string;
+  /** An agent's id. */
+  agent?: string;
   story?: string;
   player?: string;
   errorsOnly?: boolean;
@@ -402,7 +446,7 @@ export interface Store {
    * Keep a call that needs a person. It is `waiting`, unless `decided` says a person already stood
    * behind it (the operator's own call): then it is recorded as it ended.
    */
-  addApproval(a: Pick<Approval, "role" | "client" | "tool" | "args" | "reason" | "expires">, now: string, decided?: { state: "done" | "failed"; by: string; result: string }): Promise<Approval>;
+  addApproval(a: Pick<Approval, "role" | "client" | "agent" | "tool" | "args" | "reason" | "expires">, now: string, decided?: { state: "done" | "failed"; by: string; result: string }): Promise<Approval>;
   getApproval(id: number): Promise<Approval | undefined>;
   /** Newest first. */
   approvals(filter?: { states?: readonly ApprovalState[]; role?: string; limit?: number }): Promise<Approval[]>;
@@ -428,11 +472,22 @@ export interface Store {
   gifts(filter?: GiftFilter): Promise<Gift[]>;
   /** The credits' worth of what the filter matches: what a budget has used. */
   giftSum(filter?: GiftFilter): Promise<number>;
+  /** Add an agent with the hash of its token. */
+  addAgent(a: Pick<Agent, "id" | "name" | "role"> & { tokenHash: string }, now: string): Promise<Agent>;
+  /** Every agent, withdrawn ones too, newest first. Never the hash. */
+  agents(): Promise<Agent[]>;
+  getAgent(id: string): Promise<Agent | undefined>;
+  /** The agents that are not withdrawn, each with the hash of its token: what a request's token is compared with. */
+  agentTokens(): Promise<AgentToken[]>;
+  /** Withdraw an agent's token. False when there is no such agent or it was withdrawn before. */
+  revokeAgent(id: string, now: string): Promise<boolean>;
+  /** A request came with this agent's token. */
+  touchAgent(id: string, now: string): Promise<void>;
   kvGet(key: string): Promise<string | undefined>;
   kvSet(key: string, value: string): Promise<void>;
   characters(): Promise<CharacterSummary[]>;
   /** The newest call and event numbers and the latest story and arc change: what a live view compares to know something happened. */
-  heads(): Promise<{ call: number; event: number; story: string; arc: string; world: string; approval: string; news: string; gift: string }>;
+  heads(): Promise<{ call: number; event: number; story: string; arc: string; world: string; approval: string; news: string; gift: string; agent: string }>;
   /** Stories, calls and events counted, for an overview. `since` bounds the calls and events. */
   counts(since: string): Promise<{ openStories: number; closedStories: number; calls: number; failedCalls: number; events: number }>;
   /** Everything, oldest first: for moving to another store. */
@@ -682,6 +737,30 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
     sqlite: [`create table setting (k text primary key, v text not null, saved_by text not null, updated text not null)`],
     postgres: [`create table setting (k text primary key, v text not null, saved_by text not null, updated text not null)`],
   },
+  // 13 is taken by another branch (see the rule about migration numbers in AGENTS.md).
+  {
+    id: 14,
+    sqlite: [
+      `create table agent (
+         id text primary key, name text not null, role text not null, token_hash text not null,
+         created text not null, last_used text, revoked text, updated text not null)`,
+      `create unique index agent_token on agent (token_hash)`,
+      `alter table tool_call add column agent text`,
+      `create index tool_call_agent on tool_call (agent)`,
+      `alter table approval add column agent text`,
+      `alter table gift add column agent text`,
+    ],
+    postgres: [
+      `create table agent (
+         id text primary key, name text not null, role text not null, token_hash text not null,
+         created text not null, last_used text, revoked text, updated text not null)`,
+      `create unique index agent_token on agent (token_hash)`,
+      `alter table tool_call add column agent text`,
+      `create index tool_call_agent on tool_call (agent)`,
+      `alter table approval add column agent text`,
+      `alter table gift add column agent text`,
+    ],
+  },
 ];
 
 /** The numbers of every migration this build knows, lowest first. */
@@ -705,8 +784,9 @@ async function migrate(whole: Db, dialect: "sqlite" | "postgres"): Promise<void>
 /** The highest migration number: the schema version a running server reports. Numbers may have a gap while a branch holds one. */
 export const SCHEMA_VERSION = Math.max(0, ...MIGRATION_IDS);
 
-const GIFT_COLUMNS = "n, ts, role, client, person, player, kind, name, amount, value, source, story, arc, phase, ref, approval, state, text";
-type GiftRow = { n: number | string; ts: string; role: string; client: string; person: string | null; player: string; kind: string; name: string | null; amount: number | string; value: number | string; source: string; story: string | null; arc: string | null; phase: number | string | null; ref: string | null; approval: number | string | null; state: string; text: string };
+const GIFT_COLUMNS = "g.n, g.ts, g.role, g.client, g.agent, ag.name as agent_name, g.person, g.player, g.kind, g.name, g.amount, g.value, g.source, g.story, g.arc, g.phase, g.ref, g.approval, g.state, g.text";
+const GIFT_FROM = "gift g left join agent ag on ag.id = g.agent";
+type GiftRow = { n: number | string; ts: string; role: string; client: string; agent: string | null; agent_name: string | null; person: string | null; player: string; kind: string; name: string | null; amount: number | string; value: number | string; source: string; story: string | null; arc: string | null; phase: number | string | null; ref: string | null; approval: number | string | null; state: string; text: string };
 
 function toGift(r: GiftRow): Gift {
   return {
@@ -714,6 +794,7 @@ function toGift(r: GiftRow): Gift {
     ts: r.ts,
     role: r.role,
     client: r.client,
+    ...(r.agent ? { agent: r.agent, ...(r.agent_name ? { agentName: r.agent_name } : {}) } : {}),
     ...(r.person ? { person: r.person } : {}),
     player: r.player,
     kind: r.kind,
@@ -740,17 +821,19 @@ function giftWhere(f: GiftFilter): { where: string; args: unknown[] } {
     where.push(`${column} = ?`);
     args.push(value);
   };
-  eq("player", f.player);
-  eq("role", f.role);
-  eq("client", f.client);
-  eq("arc", f.arc);
-  eq("ref", f.ref);
+  eq("g.player", f.player);
+  eq("g.role", f.role);
+  eq("g.client", f.client);
+  if (f.agent === null) where.push("g.agent is null");
+  else eq("g.agent", f.agent);
+  eq("g.arc", f.arc);
+  eq("g.ref", f.ref);
   if (f.since) {
-    where.push("ts >= ?");
+    where.push("g.ts >= ?");
     args.push(f.since);
   }
   const states = f.states ?? ["promised", "given"];
-  where.push(`state in (${states.map(() => "?").join(", ")})`);
+  where.push(`g.state in (${states.map(() => "?").join(", ")})`);
   args.push(...states);
   return { where: ` where ${where.join(" and ")}`, args };
 }
@@ -782,8 +865,9 @@ function toWorld(r: WorldRow): WorldChange {
   };
 }
 
-const APPROVAL_COLUMNS = "n, created, role, client, tool, args, reason, state, decided_by, decided_at, result, expires, updated";
-type ApprovalRow = { n: number | string; created: string; role: string; client: string; tool: string; args: string; reason: string; state: string; decided_by: string | null; decided_at: string | null; result: string | null; expires: string; updated: string };
+const APPROVAL_COLUMNS = "p.n, p.created, p.role, p.client, p.agent, ag.name as agent_name, ag.revoked as agent_revoked, p.tool, p.args, p.reason, p.state, p.decided_by, p.decided_at, p.result, p.expires, p.updated";
+const APPROVAL_FROM = "approval p left join agent ag on ag.id = p.agent";
+type ApprovalRow = { n: number | string; created: string; role: string; client: string; agent: string | null; agent_name: string | null; agent_revoked: string | null; tool: string; args: string; reason: string; state: string; decided_by: string | null; decided_at: string | null; result: string | null; expires: string; updated: string };
 
 function toApproval(r: ApprovalRow): Approval {
   return {
@@ -791,6 +875,7 @@ function toApproval(r: ApprovalRow): Approval {
     created: r.created,
     role: r.role,
     client: r.client,
+    ...(r.agent ? { agent: r.agent, ...(r.agent_name ? { agentName: r.agent_name } : {}), ...(r.agent_revoked ? { agentWithdrawn: r.agent_revoked } : {}) } : {}),
     tool: r.tool,
     args: r.args,
     reason: r.reason,
@@ -801,6 +886,13 @@ function toApproval(r: ApprovalRow): Approval {
     expires: r.expires,
     updated: r.updated,
   };
+}
+
+const AGENT_COLUMNS = "id, name, role, created, last_used, revoked";
+type AgentRow = { id: string; name: string; role: string; created: string; last_used: string | null; revoked: string | null };
+
+function toAgent(r: AgentRow): Agent {
+  return { id: r.id, name: r.name, role: r.role, created: r.created, ...(r.last_used ? { lastUsed: r.last_used } : {}), ...(r.revoked ? { revoked: r.revoked } : {}) };
 }
 
 const STORY_COLUMNS = "s.id, s.player, s.title, s.status, s.result, s.archived, s.brief, s.created, s.updated";
@@ -982,7 +1074,7 @@ function build(db: Db, kind: string, where: string): Store {
     },
 
     async recordCall(c) {
-      await db.run("insert into tool_call (ts, role, client, tool, args, result, is_error, ms, story, player) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [
+      await db.run("insert into tool_call (ts, role, client, tool, args, result, is_error, ms, story, player, agent) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [
         c.ts,
         c.role,
         c.client,
@@ -993,6 +1085,7 @@ function build(db: Db, kind: string, where: string): Store {
         Math.round(c.ms),
         c.story ?? null,
         c.player ?? null,
+        c.agent ?? null,
       ]);
     },
 
@@ -1004,18 +1097,19 @@ function build(db: Db, kind: string, where: string): Store {
         where.push(`${column} = ?`);
         args.push(value);
       };
-      eq("tool", f.tool);
-      eq("role", f.role);
-      eq("story", f.story);
-      eq("player", f.player);
-      if (f.errorsOnly) where.push("is_error = 1");
+      eq("c.tool", f.tool);
+      eq("c.role", f.role);
+      eq("c.agent", f.agent);
+      eq("c.story", f.story);
+      eq("c.player", f.player);
+      if (f.errorsOnly) where.push("c.is_error = 1");
       if (f.since) {
-        where.push("ts >= ?");
+        where.push("c.ts >= ?");
         args.push(f.since);
       }
       args.push(Math.max(1, Math.min(500, f.limit ?? 50)));
-      const rows = await db.all<{ ts: string; role: string; client: string; tool: string; args: string; result: string; is_error: number; ms: number; story: string | null; player: string | null }>(
-        `select ts, role, client, tool, args, result, is_error, ms, story, player from tool_call${where.length ? ` where ${where.join(" and ")}` : ""} order by n desc limit ?`,
+      const rows = await db.all<{ ts: string; role: string; client: string; tool: string; args: string; result: string; is_error: number; ms: number; story: string | null; player: string | null; agent: string | null; agent_name: string | null }>(
+        `select c.ts, c.role, c.client, c.tool, c.args, c.result, c.is_error, c.ms, c.story, c.player, c.agent, ag.name as agent_name from tool_call c left join agent ag on ag.id = c.agent${where.length ? ` where ${where.join(" and ")}` : ""} order by c.n desc limit ?`,
         args,
       );
       return rows.map((r) => ({
@@ -1029,6 +1123,7 @@ function build(db: Db, kind: string, where: string): Store {
         ms: Number(r.ms),
         story: r.story ?? undefined,
         player: r.player ?? undefined,
+        ...(r.agent ? { agent: r.agent, ...(r.agent_name ? { agentName: r.agent_name } : {}) } : {}),
       }));
     },
 
@@ -1312,30 +1407,30 @@ function build(db: Db, kind: string, where: string): Store {
     async addApproval(a, now, decided) {
       // The arguments are kept whole: an approved call must run with exactly what was asked.
       const rows = await db.all<{ n: number | string }>(
-        "insert into approval (created, role, client, tool, args, reason, state, decided_by, decided_at, result, expires, updated) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) returning n",
-        [now, a.role, a.client, a.tool, a.args, a.reason, decided ? decided.state : "waiting", decided ? decided.by : null, decided ? now : null, decided ? clip(decided.result) : null, a.expires, now],
+        "insert into approval (created, role, client, agent, tool, args, reason, state, decided_by, decided_at, result, expires, updated) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) returning n",
+        [now, a.role, a.client, a.agent ?? null, a.tool, a.args, a.reason, decided ? decided.state : "waiting", decided ? decided.by : null, decided ? now : null, decided ? clip(decided.result) : null, a.expires, now],
       );
       return (await this.getApproval(Number(rows[0]?.n))) as Approval;
     },
 
     async getApproval(id) {
       if (!Number.isInteger(id)) return undefined;
-      return (await db.all<ApprovalRow>(`select ${APPROVAL_COLUMNS} from approval where n = ?`, [id])).map(toApproval)[0];
+      return (await db.all<ApprovalRow>(`select ${APPROVAL_COLUMNS} from ${APPROVAL_FROM} where p.n = ?`, [id])).map(toApproval)[0];
     },
 
     async approvals(f = {}) {
       const where: string[] = [];
       const args: unknown[] = [];
       if (f.states?.length) {
-        where.push(`state in (${f.states.map(() => "?").join(", ")})`);
+        where.push(`p.state in (${f.states.map(() => "?").join(", ")})`);
         args.push(...f.states);
       }
       if (f.role) {
-        where.push("role = ?");
+        where.push("p.role = ?");
         args.push(f.role);
       }
       args.push(Math.max(1, Math.min(500, f.limit ?? 100)));
-      return (await db.all<ApprovalRow>(`select ${APPROVAL_COLUMNS} from approval${where.length ? ` where ${where.join(" and ")}` : ""} order by n desc limit ?`, args)).map(toApproval);
+      return (await db.all<ApprovalRow>(`select ${APPROVAL_COLUMNS} from ${APPROVAL_FROM}${where.length ? ` where ${where.join(" and ")}` : ""} order by p.n desc limit ?`, args)).map(toApproval);
     },
 
     async decideApproval(id, state, by, now, result) {
@@ -1368,8 +1463,8 @@ function build(db: Db, kind: string, where: string): Store {
 
     async addGift(g) {
       const rows = await db.all<{ n: number | string }>(
-        "insert into gift (ts, role, client, person, player, kind, name, amount, value, source, story, arc, phase, ref, approval, state, text, updated) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) returning n",
-        [g.ts, g.role, g.client, g.person ?? null, g.player, g.kind, g.name ?? null, Math.round(g.amount), Math.round(g.value), g.source, g.story ?? null, g.arc ?? null, g.phase ?? null, g.ref ?? null, g.approval ?? null, g.state, g.text.slice(0, 300), g.ts],
+        "insert into gift (ts, role, client, agent, person, player, kind, name, amount, value, source, story, arc, phase, ref, approval, state, text, updated) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) returning n",
+        [g.ts, g.role, g.client, g.agent ?? null, g.person ?? null, g.player, g.kind, g.name ?? null, Math.round(g.amount), Math.round(g.value), g.source, g.story ?? null, g.arc ?? null, g.phase ?? null, g.ref ?? null, g.approval ?? null, g.state, g.text.slice(0, 300), g.ts],
       );
       return Number(rows[0]?.n);
     },
@@ -1386,12 +1481,38 @@ function build(db: Db, kind: string, where: string): Store {
 
     async gifts(f = {}) {
       const { where, args } = giftWhere(f);
-      return (await db.all<GiftRow>(`select ${GIFT_COLUMNS} from gift${where} order by ts desc, n desc limit ?`, [...args, Math.max(1, Math.min(5000, f.limit ?? 200))])).map(toGift);
+      return (await db.all<GiftRow>(`select ${GIFT_COLUMNS} from ${GIFT_FROM}${where} order by g.ts desc, g.n desc limit ?`, [...args, Math.max(1, Math.min(5000, f.limit ?? 200))])).map(toGift);
     },
 
     async giftSum(f = {}) {
       const { where, args } = giftWhere(f);
-      return Number((await db.all<{ v: number | string | null }>(`select sum(value) as v from gift${where}`, args))[0]?.v ?? 0);
+      return Number((await db.all<{ v: number | string | null }>(`select sum(g.value) as v from gift g${where}`, args))[0]?.v ?? 0);
+    },
+
+    async addAgent(a, now) {
+      await db.run("insert into agent (id, name, role, token_hash, created, updated) values (?, ?, ?, ?, ?, ?)", [a.id, a.name, a.role, a.tokenHash, now, now]);
+      return (await this.getAgent(a.id)) as Agent;
+    },
+
+    async agents() {
+      return (await db.all<AgentRow>(`select ${AGENT_COLUMNS} from agent order by created desc, id`)).map(toAgent);
+    },
+
+    async getAgent(id) {
+      return (await db.all<AgentRow>(`select ${AGENT_COLUMNS} from agent where id = ?`, [id])).map(toAgent)[0];
+    },
+
+    async agentTokens() {
+      const rows = await db.all<{ id: string; name: string; role: string; token_hash: string }>("select id, name, role, token_hash from agent where revoked is null");
+      return rows.map((r) => ({ id: r.id, name: r.name, role: r.role, tokenHash: r.token_hash }));
+    },
+
+    async revokeAgent(id, now) {
+      return (await db.all("update agent set revoked = ?, updated = ? where id = ? and revoked is null returning id", [now, now, id])).length === 1;
+    },
+
+    async touchAgent(id, now) {
+      await db.run("update agent set last_used = ?, updated = ? where id = ?", [now, now, id]);
     },
 
     async kvGet(key) {
@@ -1431,6 +1552,7 @@ function build(db: Db, kind: string, where: string): Store {
         world: String((await one("select max(updated) as v from world_change")) ?? ""),
         approval: String((await one("select max(updated) as v from approval")) ?? ""),
         gift: String((await one("select max(updated) as v from gift")) ?? ""),
+        agent: String((await one("select max(updated) as v from agent")) ?? ""),
         news: String((await one("select max(updated) as v from news")) ?? ""),
       };
     },
@@ -1449,10 +1571,10 @@ function build(db: Db, kind: string, where: string): Store {
     async exportAll() {
       const stories = (await db.all<StoryRow>(`select ${STORY_COLUMNS} from story s order by s.created`)).map(toStory);
       const notes = await db.all<StoryNote & { story: string }>("select story, ts, kind, text from story_note order by n");
-      const rows = await db.all<{ ts: string; role: string; client: string; tool: string; args: string; result: string; is_error: number; ms: number; story: string | null; player: string | null }>(
-        "select ts, role, client, tool, args, result, is_error, ms, story, player from tool_call order by n",
+      const rows = await db.all<{ ts: string; role: string; client: string; tool: string; args: string; result: string; is_error: number; ms: number; story: string | null; player: string | null; agent: string | null }>(
+        "select ts, role, client, tool, args, result, is_error, ms, story, player, agent from tool_call order by n",
       );
-      const calls = rows.map((r) => ({ ts: r.ts, role: r.role, client: r.client, tool: r.tool, args: r.args, result: r.result, isError: Number(r.is_error) === 1, ms: Number(r.ms), story: r.story ?? undefined, player: r.player ?? undefined }));
+      const calls = rows.map((r) => ({ ts: r.ts, role: r.role, client: r.client, tool: r.tool, args: r.args, result: r.result, isError: Number(r.is_error) === 1, ms: Number(r.ms), story: r.story ?? undefined, player: r.player ?? undefined, ...(r.agent ? { agent: r.agent } : {}) }));
       return { stories, notes, calls };
     },
 

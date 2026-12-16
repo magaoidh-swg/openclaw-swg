@@ -5,7 +5,8 @@
  * keeps a record of everything it gives (the store's `gift` table) and holds every gift against
  * three budgets and one table:
  *
- *   - a character in a day, an agent (role and client) in a day, an arc in all;
+ *   - a character in a day, an agent in a day (the agent a token was made for; for a token of the
+ *     server's configuration, the role and the client's name), an arc in all;
  *   - the reward table: the most credits and experience one quest should pay a character of a
  *     level, taken from what the game's own quests pay.
  *
@@ -20,7 +21,7 @@ export interface Budgets {
   characterDay: number;
   /** One arc, from its start to its end: its phases' payouts and the rewards of quests written for it. */
   arc: number;
-  /** One agent (a role and a client name), in one day (UTC). */
+  /** One agent (the holder of a token of its own; else a role and a client name), in one day (UTC). */
   agentDay: number;
 }
 
@@ -182,7 +183,7 @@ export interface BudgetQuestion {
   player: string;
   /** Given to this character today, promised rewards of open quests included. */
   characterToday: number;
-  /** The agent that asks, as "role" or "role (client)", and what it gave today. Left out for a person's own action. */
+  /** The agent that asks, by its name (or as "role" or "role (client)" for a token of the configuration), and what it gave today. Left out for a person's own action. */
   agent?: { name: string; today: number };
   /** The arc this is given for, and what the arc has given so far. */
   arc?: { id: string; spent: number };
@@ -226,6 +227,9 @@ export interface GivenRow {
   ts: string;
   role: string;
   client: string;
+  /** The agent that gave it, when the call came with an agent's token: such gifts are counted by agent. */
+  agent?: string;
+  agentName?: string;
   player: string;
   value: number;
 }
@@ -236,7 +240,7 @@ export interface GivenTotals {
   /** Oldest day first; every day of the span is there, also the ones with nothing. */
   byDay: Array<{ day: string; value: number; count: number }>;
   /** Largest first. */
-  byAgent: Array<{ role: string; client: string; value: number; count: number }>;
+  byAgent: Array<{ role: string; client: string; agent?: string; agentName?: string; value: number; count: number }>;
   byCharacter: Array<{ player: string; value: number; count: number }>;
 }
 
@@ -248,7 +252,7 @@ export function givenTotals(rows: readonly GivenRow[], nowMs: number, days: numb
     const day = new Date(first + i * 86_400_000).toISOString().slice(0, 10);
     byDay.set(day, { day, value: 0, count: 0 });
   }
-  const agents = new Map<string, { role: string; client: string; value: number; count: number }>();
+  const agents = new Map<string, GivenTotals["byAgent"][number]>();
   const characters = new Map<string, { player: string; value: number; count: number }>();
   let total = 0;
   let count = 0;
@@ -259,10 +263,12 @@ export function givenTotals(rows: readonly GivenRow[], nowMs: number, days: numb
     day.count += 1;
     total += r.value;
     count += 1;
-    const a = agents.get(`${r.role}\n${r.client}`) ?? { role: r.role, client: r.client, value: 0, count: 0 };
+    // An agent with a token of its own is one line whatever its client calls itself; the rest are a role and a client.
+    const key = r.agent ? `agent\n${r.agent}` : `${r.role}\n${r.client}`;
+    const a = agents.get(key) ?? { role: r.role, client: r.client, ...(r.agent ? { agent: r.agent, agentName: r.agentName ?? r.agent } : {}), value: 0, count: 0 };
     a.value += r.value;
     a.count += 1;
-    agents.set(`${r.role}\n${r.client}`, a);
+    agents.set(key, a);
     const c = characters.get(r.player) ?? { player: r.player, value: 0, count: 0 };
     c.value += r.value;
     c.count += 1;

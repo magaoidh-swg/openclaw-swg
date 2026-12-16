@@ -46,6 +46,19 @@ export const PlayerLink = ({ player }: { player?: string }) =>
     </Link>
   ) : null;
 
+/** Who made a call: the agent by its name when it came with an agent's token, then the mode, then the client's own name. */
+export const Who = ({ of }: { of: { role: string; client?: string; agent?: string; agentName?: string } }) => (
+  <span className="inline-flex flex-wrap items-center gap-1">
+    {of.agent ? (
+      <Link className="font-medium text-primary underline-offset-4 hover:underline" to={`/activity?agent=${of.agent}`} title={`The agent ${of.agent}: everything it did`}>
+        {of.agentName ?? of.agent}
+      </Link>
+    ) : null}
+    <Badge variant="outline">{of.role}</Badge>
+    {of.client ? <span className="text-muted-foreground">{of.client}</span> : null}
+  </span>
+);
+
 export const StateBadge = ({ state }: { state: string }) => (
   <Badge variant={state === "failed" || state === "cancelled" ? "destructive" : state === "open" || state === "ok" || state === "active" || state === "approved" || state === "running" ? "default" : "secondary"}>{state}</Badge>
 );
@@ -131,9 +144,8 @@ export function CallsTable({ calls, empty = "No tool calls yet." }: { calls: Too
               <TableCell className="text-muted-foreground tabular-nums whitespace-nowrap" title={c.ts}>
                 {when(c.ts)}
               </TableCell>
-              <TableCell>
-                <Badge variant="outline">{c.role}</Badge>
-                {c.client ? <span className="ml-1 text-muted-foreground">{c.client}</span> : null}
+              <TableCell className="whitespace-normal">
+                <Who of={c} />
               </TableCell>
               <TableCell className="font-mono text-xs">{c.tool}</TableCell>
               <TableCell>

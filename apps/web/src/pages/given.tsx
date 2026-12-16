@@ -1,7 +1,7 @@
 // Given: everything the game master gave or promised, by day, by agent and by character, and how
 // the budgets stand. Also the two pieces other pages show: a budget's bar and a table of gifts.
 import { Link, useSearchParams } from "react-router";
-import { Empty, Loading, Page, PlayerLink, Section } from "@/components/rows";
+import { Empty, Loading, Page, PlayerLink, Section, Who } from "@/components/rows";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -106,9 +106,8 @@ export function GiftsTable({ gifts, empty = "Nothing was given.", character = tr
                 ) : null}
               </TableCell>
               <TableCell className="text-right tabular-nums">{num(g.value)}</TableCell>
-              <TableCell>
-                <Badge variant="outline">{g.role}</Badge>
-                {g.client ? <span className="ml-1 text-muted-foreground">{g.client}</span> : null}
+              <TableCell className="whitespace-normal">
+                <Who of={g} />
               </TableCell>
               <TableCell className="whitespace-normal">
                 <Source g={g} />
@@ -210,7 +209,7 @@ export function GivenPage() {
                     <BudgetBar key={`c-${c.player}`} label={`${c.player}, today`} spent={c.spent} budget={g.budgets.characterDay} />
                   ))}
                   {g.today.agents.map((a) => (
-                    <BudgetBar key={`a-${a.role}-${a.client}`} label={`${a.role}${a.client ? ` (${a.client})` : ""}, today`} spent={a.spent} budget={g.budgets.agentDay} hint={a.role === "service" ? "The service's own payouts: a story's quest rewards and an arc's phases. They are counted, and held to the arc's budget." : a.role === "operator" ? "What a person did in this application. It is counted and not stopped." : undefined} />
+                    <BudgetBar key={`a-${a.agent ?? ""}-${a.role}-${a.client}`} label={`${a.agent ? `${a.agentName ?? a.agent} (${a.role})` : `${a.role}${a.client ? ` (${a.client})` : ""}`}, today`} spent={a.spent} budget={g.budgets.agentDay} hint={a.role === "service" ? "The service's own payouts: a story's quest rewards and an arc's phases. They are counted, and held to the arc's budget." : a.role === "operator" ? "What a person did in this application. It is counted and not stopped." : undefined} />
                   ))}
                   {g.today.arcs.map((a) => (
                     <BudgetBar key={`arc-${a.arc}`} label={`Arc: ${a.title} (${a.state}), in all`} spent={a.spent} budget={g.budgets.arc} />
@@ -261,10 +260,9 @@ export function GivenPage() {
                       </TableHeader>
                       <TableBody>
                         {g.totals.byAgent.map((a) => (
-                          <TableRow key={`${a.role}-${a.client}`}>
-                            <TableCell>
-                              <Badge variant="outline">{a.role}</Badge>
-                              {a.client ? <span className="ml-1 text-muted-foreground">{a.client}</span> : null}
+                          <TableRow key={`${a.agent ?? ""}-${a.role}-${a.client}`}>
+                            <TableCell className="whitespace-normal">
+                              <Who of={a} />
                             </TableCell>
                             <TableCell className="text-right tabular-nums">{num(a.value)}</TableCell>
                             <TableCell className="text-right tabular-nums">{a.count}</TableCell>

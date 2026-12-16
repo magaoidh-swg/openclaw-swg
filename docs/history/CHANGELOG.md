@@ -3,6 +3,61 @@
 Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions are tags
 `<plugin id>-v<version>`.
 
+## Unreleased: a token for each agent
+
+A token for each agent, and what the models cost (issue #141). Not released yet: no version, no
+tag.
+
+**Read this before you update a running server.**
+
+- **Nothing changes for a server that sets its tokens as environment variables.** `SWG_MCP_TOKEN`
+  and `SWG_MCP_TOKEN_<ROLE>` open the same modes as before, and their calls are logged as before.
+- **The store gets migration 14** at the first start: a table `agent`, and a column `agent` on the
+  activity log, the approvals and the gifts. The Studio's schema gets its migration 3: a table
+  `model_call`. Both are applied by themselves.
+- **A waiting approval of a withdrawn agent cannot be approved.** This is new behaviour, and it
+  applies only to agents made on the Agents page.
+
+### Agents
+
+- **An agent is a record**: a name, a mode, and a token of its own. A person adds it on the new
+  **Agents** page (Setup) and reads the token once, with a copy button and the entry for an MCP
+  client's configuration. The service keeps the token's SHA-256 and nothing else: no page, no API
+  answer and no row holds the token.
+- **The activity log, the approvals and the budgets name the agent.** Two agents in one mode are
+  two lines in the log, two askers on the Approvals page and two budgets for the day. The Agent
+  activity page filters by agent. A call with a token of the configuration names no agent and is
+  counted, as before, by mode and by what the client calls itself.
+- **A token is withdrawn alone.** The next request with it is refused; no other agent and no
+  token of the configuration is touched. The agent stays in the list, so the log still names it.
+  What it asked for and still waits is marked "agent withdrawn" and can only be refused.
+- **How a token is checked**: the tokens of the configuration first, then the agents, by hash, in
+  constant time, from a copy kept in memory that is dropped whenever an agent is added or
+  withdrawn. When the store cannot be read, an agent's token is refused.
+- The Modes page says, for each mode, how many agents have a token of their own for it.
+- Data API: `GET /api/agents`, `POST /api/agents`, `POST /api/agents/<id>/withdraw`;
+  `GET /api/calls?agent=<id>`.
+
+### What the models cost
+
+- **Every model call the application makes is recorded**: each run of a Studio job (chat, story,
+  arc), each line of a character that answers by itself, and "try it" on the Settings page. A row
+  has the job, the provider, the model, the effort, the number of requests, the tokens in and out,
+  the tokens read from and written to the cache where the provider reports them, the seconds, and
+  whether it worked or the class of the error. Never the prompt and never the reply.
+- **A new page, Model use** (Records): the last 7 or 30 days by job, by model and by day, with
+  tokens, failures and an estimated cost.
+- **The cost is an estimate from a price list with a date.** Anthropic's models are in it. A
+  model on your own machine costs nothing per token. OpenAI, xAI and a compatible server have no
+  price in the list and show as "unknown": nothing is guessed.
+- **The Now page warns** when a job has failed three times in a row, and when a character that
+  answers by itself has reached its ceiling of answers for the hour.
+- Studio API: `GET /studio/usage?days=<1 to 90>`, `GET /studio/usage/failing`, both for the
+  signed-in operator.
+
+Not in this change: the Studio still connects with the author token of the configuration, which
+is also the secret the two services share.
+
 ## Server 0.33.0, plugin `swg-source-nge` 0.12.0
 
 ### Modes

@@ -33,6 +33,81 @@ export interface ToolCall {
   ms: number;
   story?: string;
   player?: string;
+  /** The agent whose token the call came with (its id), and its name. */
+  agent?: string;
+  agentName?: string;
+}
+
+/** An agent: a name, a mode, and a token of its own. The token is never in this. */
+export interface Agent {
+  id: string;
+  name: string;
+  /** The mode it works in. */
+  role: string;
+  created: string;
+  lastUsed?: string;
+  /** When its token was withdrawn. */
+  revoked?: string;
+  /** How many calls of its wait for a person. */
+  waiting: number;
+}
+
+export interface AgentList {
+  /** Whether this server lets the web application make and withdraw tokens. */
+  actions: boolean;
+  /** Newest first, withdrawn ones too. */
+  agents: Agent[];
+  /** The modes whose token is set in the server's configuration, with the variable. They cannot be withdrawn here. */
+  fixed: Array<{ role: string; variable: string }>;
+}
+
+/** A new agent with its token: the only answer that ever holds one. */
+export interface NewAgent {
+  agent: Omit<Agent, "waiting">;
+  token: string;
+}
+
+/** One line of the Model use page: a day, a job or a model. */
+export interface UseLine {
+  key: string;
+  label: string;
+  /** Runs of a job, and how many requests to the model they made. */
+  calls: number;
+  failures: number;
+  requests: number;
+  input: number;
+  output: number;
+  cache_read: number;
+  cache_write: number;
+  seconds: number;
+  /** An estimate in US dollars for the runs whose model has a price; null when none has. */
+  cost: number | null;
+  priced: "known" | "part" | "unknown" | "free";
+  unpriced_calls: number;
+}
+
+/** A job whose newest runs all failed. */
+export interface FailingJob {
+  job: string;
+  failures: number;
+  /** The class of the newest failure, such as RateLimitError. */
+  error: string;
+  since: string;
+}
+
+/** What the application's own model calls used in the last days. */
+export interface ModelUse {
+  days: number;
+  total: UseLine;
+  by_day: UseLine[];
+  by_job: UseLine[];
+  by_model: UseLine[];
+  unknown: Array<{ provider: string; model: string; calls: number; why: string }>;
+  failing: FailingJob[];
+  prices_written: string;
+  prices_source: string;
+  prices: Array<{ provider: string; family: string; input: number; output: number; cache_read: number; cache_write: number; note: string }>;
+  local: string[];
 }
 
 export interface GameEvent {
@@ -109,6 +184,8 @@ export interface Overview {
   roles?: string[];
   setting?: string;
   online?: string;
+  /** Characters that answer by themselves and reached their hourly ceiling in the last hour. */
+  voiceCeilings?: Array<{ scene: string; character?: string; ts: string }>;
   error?: string;
   store: { kind: string; where: string; schema: number };
   last24h: { openStories: number; closedStories: number; calls: number; failedCalls: number; events: number };
@@ -353,6 +430,9 @@ export interface Gift {
   /** Who gave it: the role, and the client's own name. "service" for the service's own payouts. */
   role: string;
   client: string;
+  /** The agent that gave it (its id), and its name. */
+  agent?: string;
+  agentName?: string;
   /** The person who stood behind it. */
   person?: string;
   player: string;
@@ -389,14 +469,14 @@ export interface Given {
     total: number;
     count: number;
     byDay: Array<{ day: string; value: number; count: number }>;
-    byAgent: Array<{ role: string; client: string; value: number; count: number }>;
+    byAgent: Array<{ role: string; client: string; agent?: string; agentName?: string; value: number; count: number }>;
     byCharacter: Array<{ player: string; value: number; count: number }>;
   };
   gifts: Gift[];
   budgets: { characterDay: number; arc: number; agentDay: number };
   today: {
     characters: Array<{ player: string; spent: number; left: number }>;
-    agents: Array<{ role: string; client: string; spent: number; left: number }>;
+    agents: Array<{ role: string; client: string; agent?: string; agentName?: string; spent: number; left: number }>;
     arcs: Array<{ arc: string; title: string; state: string; spent: number; left: number }>;
   };
 }
@@ -408,6 +488,10 @@ export interface Approval {
   /** Who asked: the role, and the client's own name. */
   role: string;
   client: string;
+  /** The agent that asked (its id), its name, and when its token was withdrawn, if it was. */
+  agent?: string;
+  agentName?: string;
+  agentWithdrawn?: string;
   tool: string;
   /** The arguments as they were sent (JSON). */
   args: string;
@@ -452,8 +536,10 @@ export interface Mode {
   policySavedAt?: string;
   /** Tools never kept for approval for being a change. */
   free: string[];
-  /** A token is set for it. */
+  /** A token is set for it in the server's configuration. */
   token: boolean;
+  /** How many agents with a token of their own work in this mode. */
+  agents: number;
   /** The old variable its token was set under. */
   tokenAs?: string;
   tokenVariable: string;
@@ -516,6 +602,12 @@ export const api = {
   approve: (id: number) => post<Approval>(`/api/approvals/${id}/approve`, {}),
   /** Say no: it never runs. */
   refuse: (id: number, why?: string) => post<Approval>(`/api/approvals/${id}/refuse`, why ? { why } : {}),
+  /** Who holds a token: the agents made here, and the tokens of the server's configuration. */
+  agents: () => request<AgentList>("/api/agents"),
+  /** Make an agent in a mode. The answer holds its token, once. */
+  addAgent: (name: string, mode: string) => post<NewAgent>("/api/agents", { name, mode }),
+  /** Withdraw an agent's token: its next request is refused. */
+  withdrawAgent: (id: string) => post<{ agent: Agent }>(`/api/agents/${id}/withdraw`, {}),
 };
 
 export type ProviderId = "anthropic" | "openai" | "xai" | "compatible" | "ollama";
@@ -566,6 +658,10 @@ export const studio = {
   clearJob: (job: JobId) => send<StudioSettings>("DELETE", `/studio/settings/jobs/${job}`),
   tryJob: (job: JobId) => send<{ ok: boolean; seconds: number; text: string }>("POST", `/studio/settings/jobs/${job}/try`),
   info: () => request<StudioInfo>("/studio/info"),
+  /** What the application's own model calls used in the last days, by day, by job and by model. */
+  usage: (days: number) => request<ModelUse>(`/studio/usage?days=${days}`),
+  /** The jobs whose newest runs failed, three or more in a row. */
+  failing: () => request<FailingJob[]>("/studio/usage/failing"),
   conversations: () => request<Conversation[]>("/studio/conversations"),
   create: (title: string) => post<Conversation>("/studio/conversations", { title }),
   remove: (id: string) => request<{ deleted: boolean }>(`/studio/conversations/${id}`, { method: "DELETE" }),

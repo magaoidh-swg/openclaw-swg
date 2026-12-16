@@ -19,7 +19,7 @@ import {
   ListToolsRequestSchema,
   ReadResourceRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
-import { asCaller, NeedsApproval, type ApprovalCall, type ApprovalPolicy, type Caller } from "./approvals.js";
+import { asCaller, NeedsApproval, type AgentRef, type ApprovalCall, type ApprovalPolicy, type Caller } from "./approvals.js";
 import { ERROR_PREFIX, type PromptDefinition, type ResourceDefinition, type ToolDefinition } from "./tool.js";
 
 export interface McpOptions {
@@ -37,7 +37,7 @@ export interface McpOptions {
    * Told about every tool call after it finishes. Must not throw. `person` is set when a person
    * stood behind a call that needed one (with `approval`, the number of the parked call they approved).
    */
-  onCall?: (call: { tool: string; args: Record<string, unknown>; result: string; isError: boolean; ms: number; role: string; client: string; person?: string; approval?: number }) => void;
+  onCall?: (call: { tool: string; args: Record<string, unknown>; result: string; isError: boolean; ms: number; role: string; client: string; agent?: AgentRef; person?: string; approval?: number }) => void;
   /** Where a call that needs a person is kept until one decides. Unset: such a call is refused. */
   approvals?: ApprovalGate;
   /**
@@ -70,6 +70,12 @@ export interface HttpOptions {
   web?: (req: IncomingMessage, res: ServerResponse, path: string) => Promise<boolean>;
   /** Further tokens, each with its own view of the server (fewer tools, its own instructions and prompt). */
   roles?: ReadonlyArray<{ name: string; token: string; options: McpOptions }>;
+  /**
+   * The agent a token belongs to, with the view of its role (agents.ts). Asked only for a token
+   * that is none of the above. Undefined: nobody holds it, or it was withdrawn. It may throw (the
+   * store is away): the request is then refused.
+   */
+  agent?: (token: string) => Promise<{ agent: AgentRef; options: McpOptions } | undefined>;
 }
 
 /** Shortest token the HTTP server accepts: these tools change a live game server. */
@@ -77,7 +83,7 @@ export const TOKEN_MIN = 24;
 export const MCP_PATH = "/mcp";
 export const HEALTH_PATH = "/healthz";
 
-export function createMcpServer(o: McpOptions): Server {
+export function createMcpServer(o: McpOptions, agent?: AgentRef): Server {
   const names = new Set<string>();
   for (const t of o.tools) {
     if (names.has(t.name)) throw new Error(`duplicate tool name ${t.name}`);
@@ -98,7 +104,7 @@ export function createMcpServer(o: McpOptions): Server {
     })),
   }));
   server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
-    const done = await runTool(o, request.params.name, request.params.arguments ?? {}, { id: String(extra.requestId), client: server.getClientVersion()?.name || callerOf(extra.requestInfo?.headers?.["user-agent"]), signal: extra.signal });
+    const done = await runTool(o, request.params.name, request.params.arguments ?? {}, { id: String(extra.requestId), client: server.getClientVersion()?.name || callerOf(extra.requestInfo?.headers?.["user-agent"]), signal: extra.signal, ...(agent ? { agent } : {}) });
     return { content: done.content, isError: done.isError };
   });
   if (resources.length) {
@@ -148,6 +154,8 @@ export async function runTool(
     person?: string;
     /** The parked call this is the run of. */
     approval?: number;
+    /** The agent whose token the call came with, or that asked for the parked call. */
+    agent?: AgentRef;
   },
 ): Promise<{ content: Array<{ type: "text"; text: string }>; text: string; isError: boolean }> {
   const started = Date.now();
@@ -155,7 +163,8 @@ export async function runTool(
   const role = by.role ?? o.role ?? "gm";
   const gate = o.approvals;
   // The policy is read inside the try: until it is known, the strictest stands.
-  const caller: Caller = { tool: name, args, role, client: by.client, policy: "all", person: by.person, ...(by.approval !== undefined ? { approval: by.approval } : {}), passed: [] };
+  const caller: Caller = { tool: name, args, role, client: by.client, ...(by.agent ? { agent: by.agent } : {}), policy: "all", person: by.person, ...(by.approval !== undefined ? { approval: by.approval } : {}), passed: [] };
+  const asked: ApprovalCall = { tool: name, args, role, client: by.client, ...(by.agent ? { agent: by.agent } : {}) };
   let content: Array<{ type: "text"; text: string }>;
   if (!tool) {
     // Recorded too: a role reaching for a tool it does not hold is worth seeing.
@@ -172,7 +181,7 @@ export async function runTool(
       let said: string;
       if (e instanceof NeedsApproval) {
         // Parked: the call stopped before anything was sent to the game, and the service keeps it for a person.
-        said = gate ? await gate.park({ tool: name, args, role, client: by.client }, e.reason).catch((x: unknown) => `${ERROR_PREFIX}${x instanceof Error ? x.message : String(x)}`) : `${ERROR_PREFIX}${e.message}, and this server keeps no approvals`;
+        said = gate ? await gate.park(asked, e.reason).catch((x: unknown) => `${ERROR_PREFIX}${x instanceof Error ? x.message : String(x)}`) : `${ERROR_PREFIX}${e.message}, and this server keeps no approvals`;
       } else {
         said = `${ERROR_PREFIX}${e instanceof Error ? e.message : String(e)}`;
       }
@@ -183,11 +192,11 @@ export async function runTool(
   const text = content.map((c) => c.text).join("\n");
   // A person's own risky call is kept with the approvals, so the page shows everything a person stood behind.
   if (gate && by.person !== undefined && by.approval === undefined && caller.passed.length) {
-    await gate.ranByPerson({ tool: name, args, role, client: by.client }, by.person, caller.passed, { text, isError }).catch((e: unknown) => console.error(`[mcp] cannot record what ${by.person} approved: ${e instanceof Error ? e.message : String(e)}`));
+    await gate.ranByPerson(asked, by.person, caller.passed, { text, isError }).catch((e: unknown) => console.error(`[mcp] cannot record what ${by.person} approved: ${e instanceof Error ? e.message : String(e)}`));
   }
   const stoodBehind = by.person !== undefined && (by.approval !== undefined || caller.passed.length > 0);
   try {
-    o.onCall?.({ tool: name, args, result: text, isError, ms: Date.now() - started, role, client: by.client, ...(stoodBehind ? { person: by.person } : {}), ...(by.approval !== undefined ? { approval: by.approval } : {}) });
+    o.onCall?.({ tool: name, args, result: text, isError, ms: Date.now() - started, role, client: by.client, ...(by.agent ? { agent: by.agent } : {}), ...(stoodBehind ? { person: by.person } : {}), ...(by.approval !== undefined ? { approval: by.approval } : {}) });
   } catch (e) {
     console.error(`[mcp] onCall failed: ${e instanceof Error ? e.message : String(e)}`);
   }
@@ -219,11 +228,16 @@ export function serveHttp(o: McpOptions, http: HttpOptions): Promise<HttpServer>
     tokens.add(role.token);
     void createMcpServer(role.options).close();
   }
-  /** The view the request's token opens: the whole server, a role's, or none. Every token is compared. */
-  const viewFor = (header: string | undefined): McpOptions | undefined => {
+  /**
+   * The view the request's token opens: the whole server, a role's, an agent's, or none. Every
+   * token of the configuration is compared; a token that is none of them is asked of the agents.
+   */
+  const viewFor = async (header: string | undefined): Promise<{ options: McpOptions; agent?: AgentRef } | undefined> => {
     let view = sameToken(header, http.token) ? o : undefined;
     for (const role of roles) if (sameToken(header, role.token)) view = role.options;
-    return view;
+    if (view) return { options: view };
+    const bearer = /^Bearer (\S{1,200})$/.exec(header ?? "")?.[1];
+    return bearer && http.agent ? http.agent(bearer) : undefined;
   };
   const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const path = (req.url ?? "").split("?")[0];
@@ -232,10 +246,14 @@ export function serveHttp(o: McpOptions, http: HttpOptions): Promise<HttpServer>
       if (http.web && (await http.web(req, res, path ?? ""))) return;
       return plain(res, 404, "not found\n");
     }
-    const view = viewFor(req.headers.authorization);
+    // A store that cannot be asked opens nothing: the token is refused, not let through.
+    const view = await viewFor(req.headers.authorization).catch((e: unknown) => {
+      console.error(`[mcp] the agents cannot be read, so the token was refused: ${e instanceof Error ? e.message : String(e)}`);
+      return undefined;
+    });
     if (!view) return plain(res, 401, "unauthorized\n", { "www-authenticate": "Bearer" });
     if (req.method !== "POST") return plain(res, 405, "method not allowed\n", { allow: "POST" });
-    const server = createMcpServer(view);
+    const server = createMcpServer(view.options, view.agent);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
     res.on("close", () => {
       void transport.close();

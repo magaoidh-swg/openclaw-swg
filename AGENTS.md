@@ -35,9 +35,12 @@ One instance of the application serves one game server. A second server gets a s
    `confirmed_by_owner` argument is gone from the `swg-source` driver; Core3, which has no store,
    still has it). A new risky action calls `needsApproval(reason)` before it sends anything to
    the game; it never adds an argument.
-3. **A mode is a role: tools, limits, an approval policy, and who it may act on.** An agent holds
-   one token for one role and is never told about tools outside it. Text from a player must
-   never reach an agent that holds administrator tools. The roles are in
+3. **A mode is a role: tools, limits, an approval policy, and who it may act on.** One token is
+   one agent: an agent holds a token of its own, the token carries one role, and the agent is
+   never told about tools outside it. The log, the approvals and the budgets name the agent, and
+   its token can be withdrawn alone. The service keeps a token's hash, never the token
+   (`packages/core/agents.ts`). Text from a player must never reach an agent that holds
+   administrator tools. The roles are in
    `drivers/swg-source/roles.ts`: what a role may never do goes into `refusal` there (it is asked
    before the approval policy, so it is refused and not parked), never into the role's prompt.
 4. **Use the game's own systems.** Quests are the game's Chronicles. Places come from the game's
@@ -54,7 +57,9 @@ One instance of the application serves one game server. A second server gets a s
    something goes through `grant` in `drivers/swg-source/gm.ts`, so that it is checked and
    recorded; it never sends its own grant to the game.
 7. **Everything is recorded, and what can be undone has an undo.** Every tool call is in the
-   activity log with who made it. A change to the game is in the journal.
+   activity log with who made it: the agent, when its token named one. A change to the game is in
+   the journal. Every model call the application makes is recorded with its tokens, never with
+   its prompt or its reply (`apps/studio/src/studio/usage.py`).
 8. **Features are settings.** What a server uses (which models, which modes, what needs approval,
    which budgets) is chosen on a page, not in a file, and the web application shows only what
    this server has.
@@ -109,6 +114,11 @@ that fix it). History is only in `docs/history/`; every other file describes the
 - Never act on the owner's own character. Test with the test character on the test server.
 - Never ask a live agent to call a destructive tool to see it refuse. Test guards in code.
 - The game is restarted only with nobody online and after a backup.
+- A price is data with a date, and an unknown price is shown as unknown. Never write a price
+  into `PRICES` (`apps/studio/src/studio/usage.py`) from memory: take it from the provider's own
+  list, and change `PRICES_WRITTEN`.
+- A migration that adds a column to a table must have a higher number than the one that creates
+  the table: migrations are applied in the order of their numbers.
 - A store migration has a number. Two branches must not take the same one: say in the issue
   which number a change takes. Migrations are applied by number, each when its number is missing,
   so branches can merge in any order; never renumber one that has merged.
