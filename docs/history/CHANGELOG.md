@@ -3,6 +3,11 @@
 Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions are tags
 `<plugin id>-v<version>`.
 
+## Server 0.8.1
+
+No code change. Adds `docs/design/dungeon-master.md`: the solution design of the storytelling
+side, with diagrams. Released so that the published image and files equal the repository.
+
 ## Server 0.8.0
 
 - **`nge_situation`.** One read-only call tells a storyteller where a character is, how the
