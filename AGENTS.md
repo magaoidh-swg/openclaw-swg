@@ -1,0 +1,148 @@
+# swg-gamemaster: instructions for agents
+
+Read this before you change anything. It says what the product is for, what every change is held
+to, and how work is done here. It is also the place where what we learn goes: when a decision is
+made or a mistake teaches something that the next agent needs, change this file in the same pull
+request.
+
+## 1. What this is
+
+A service that lets AI agents work inside a running Star Wars Galaxies server, through the
+systems the game already has, with a person in control.
+
+It has **two uses**. They share the service, the log and the web application. They do not share
+trust.
+
+| | **Operations** | **Living world** |
+|---|---|---|
+| For whom | The people who run the server, and players with a problem | Every player |
+| What an agent does | Looks things up, tests, fixes, supports | Tells stories: quests, scenes, arcs, characters who answer, a town that changes |
+| Succeeds when | The problem is verified, fixed exactly, and recorded | Players have something to do that feels written for them, and the world's economy and rules are as they were |
+| Fails when | It gives a player more than they lost, or changes something nobody approved | It hands out wealth, places something broken, or says something the world does not hold |
+| Its modes | **Developer** (everything, for the owner alone), **QA** (test characters only), **Support** (read, propose, fix after approval) | **Game master** (stories inside what is approved and inside a budget), **Author** (drafts only), **a character's voice** (words only) |
+
+One instance of the application serves one game server. A second server gets a second instance.
+
+## 2. What every change is held to
+
+1. **The service decides, not the prompt.** A limit that matters is code in the service: who may
+   do it, how much, to whom. A sentence in a prompt is advice. Never add a rule an agent is
+   merely told to follow where the service could refuse instead.
+2. **A person approves what matters, by acting, not by being quoted.** Content is approved in the
+   web application before it reaches the game. A risky action waits for a person. An agent's
+   claim that "the owner said yes" is not an approval (issue #134 removes the last of those).
+3. **A mode is a role: tools, limits, an approval policy, and who it may act on.** An agent holds
+   one token for one role and is never told about tools outside it. Text from a player must
+   never reach an agent that holds administrator tools.
+4. **Use the game's own systems.** Quests are the game's Chronicles. Places come from the game's
+   map. A reward is the game's item, a creature the game's creature. Before building something
+   new, find what the game already has (section 6) and drive that. Nothing is added to the
+   client, and no table to the game's database.
+5. **Nothing is invented.** A name, an item, a creature, a coordinate is checked against the
+   running game before it is saved or used. A place must be somewhere a player can stand.
+6. **The economy is not ours to spend.** A reward is small, fits the character's level, and is
+   counted against a budget. When in doubt the answer is no reward.
+7. **Everything is recorded, and what can be undone has an undo.** Every tool call is in the
+   activity log with who made it. A change to the game is in the journal.
+8. **Features are settings.** What a server uses (which models, which modes, what needs approval,
+   which budgets) is chosen on a page, not in a file, and the web application shows only what
+   this server has.
+9. **A model is used where judgement is needed and nowhere else.** A story that is approved runs
+   by rule. A character's voice gets words and no tools.
+10. **Plain words for people.** No page asks a person for JSON. Every term a page uses is on
+    "What the words mean", with an example.
+
+When a change conflicts with one of these, stop and say so in the pull request. Do not work
+around it.
+
+## 3. How it is built
+
+| Part | Where | Notes |
+|---|---|---|
+| Game master service | `packages/core`, `packages/web`, `drivers/swg-source` (SWG Source, NGE), `drivers/core3` (SWGEmu Pre-CU) | TypeScript on Node. The MCP endpoint, the guards, the store (PostgreSQL or SQLite, migrations in `packages/core/store.ts`), the data API |
+| Web application | `apps/web` | React, shadcn/ui, built with Bun. Words and navigation in `src/lib/words.ts` |
+| Studio service | `apps/studio` | Python 3.15, FastAPI, Strands Agents. Holds the models and their keys; the authoring agent and a character's voice |
+| OpenClaw channel plugins | `plugins/` | In-game tells to an agent. No tools |
+| Guides for agents | `skills/`, `prompts/` | Served with the tools. `npm run gen` after editing |
+| The game's side | Not in this repository: the GM bridge scripts live with the game's scripts | A change there needs a new game image and a restart |
+
+Read next, in this order: `README.md` (what is built and how far each part has been tried),
+`docs/design/game-master.md` (layers, state, flows, what happens across a restart),
+`docs/stack.md` (running it), `docs/proposals/design-review.md` (what is weak, and the issues
+that fix it). History is only in `docs/history/`; every other file describes the present.
+
+## 4. How work is done
+
+1. **Work comes from a GitHub issue** in this repository. Read the issue and what it links to.
+   An issue says why, what, and when it is done. If it does not, write that into it first.
+2. **A branch and a pull request for each issue.** The pull request says why, what, how, and
+   what was checked, and ends with `Closes #n`. Squash merge.
+3. **Tests with the change.** Rules go in a file without React or I/O and get unit tests. The
+   made-up game in `drivers/swg-source/story.test.ts` plays the game's part.
+4. **Every check passes before you ask for a merge**: `npx vitest run`, `npx tsc --noEmit`, and
+   in `apps/studio` `ruff format --check`, `ruff check`, `ty check`, `pytest`, and the web build.
+   Read the whole output: a check that printed an error above the last line has failed.
+5. **Try it for real** when it touches the game, a model or a page: against the stack built from
+   your branch, in a browser, or in the game with a test character. Say in the pull request what
+   you saw, and what you could not try.
+6. **Documents with the change.** `README.md` status table, the design document (with a diagram
+   for a new flow, and the answers to "what survives a restart"), `docs/stack.md`,
+   `docs/history/CHANGELOG.md`. A new term goes into `apps/web/src/lib/words.ts`.
+7. **A release for a change to the service**: `node scripts/bump-version.mjs <version>`, the
+   changelog entry, tag `v<version>` after the merge.
+
+### Rules that have cost us before
+
+- This repository is public. No address or name of a real server, no real player's character,
+  no key, no private text of the owner's in a commit, a test, an issue or a picture.
+- Never act on the owner's own character. Test with the test character on the test server.
+- Never ask a live agent to call a destructive tool to see it refuse. Test guards in code.
+- The game is restarted only with nobody online and after a backup.
+- A store migration has a number. Two branches must not take the same one: say in the issue
+  which number a change takes.
+- A new tool, or a new argument, is described for the agent that will read it: what it is for,
+  when to use it, one example. The Tools page draws its form from that description.
+- A coordinate a few metres off can be inside a wall. Place things relative to something known
+  to be good, and look.
+- The game's tables have Windows line endings.
+
+## 5. Done means
+
+- The issue's "done when" is true, and you watched it be true.
+- The checks pass, in CI too.
+- A person could use it without reading the code: the page explains itself, the tool's
+  description is enough for an agent.
+- The principle it touches in section 2 is stronger, or at least not weaker.
+- The documents say what is true now.
+
+## 6. The game's systems, and what uses them
+
+Before adding a feature, look here for the system the game already has. When you find and use a
+new one, add a row.
+
+| In the game | Used for | Not used yet |
+|---|---|---|
+| Chronicles (player-made quests): tasks, waypoints, relics, the journal | Quests the game master writes; the steps of a playable story | |
+| Comm messages with a speaker's face | A story's calls | |
+| Spatial chat, speech bubbles, moods, animations | Scenes; characters who answer | |
+| Creature and NPC spawning, the game's own combat AI | Scenes, hunts, patrols of an arc | |
+| The planetary map (banks, cantinas, starports, trainers, points of interest, player cities) | Picking a place; `catalog kind=place` | Registering the game master's own places on a player's map |
+| Regions and cities | Names of places | |
+| The Galactic Civil War score by region | An arc's push on the war | Bases, invasions |
+| Collections, badges, factions, experience, buffs, static items | Rewards; support fixes | Collections as a story's progress |
+| Message windows (SUI) | A letter that is found | Choices a player makes in a window |
+| NewsNet terminals in starports | | The server's own news (issue #131) |
+| Mail | Narration worth keeping | |
+| Mission terminals, bounty and delivery missions | | Missions that belong to an arc |
+| Player cities, structures, vendors, the bazaar | | Read-only awareness of the economy for budgets |
+| Space zones | | Everything |
+| Holocron (in-game knowledge base), tickets (the game's CS system) | | Support tickets (issue #136) could surface in the game's own ticket window |
+
+## 7. Open questions for the owner
+
+Keep this list short and current. Remove a question when it is answered, and write the answer
+into the section it belongs to.
+
+- Which model writes playable stories on the live server? A local 14B model could not hold a
+  whole story (issue #112). A hosted model needs a key entered on the Settings page.
+- Should characters be named in the news, or described ("a smuggler")?
