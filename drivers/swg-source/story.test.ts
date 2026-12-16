@@ -415,8 +415,11 @@ describe("arc", () => {
 
     // 3. its days run out: the last phase's onTime, by the clock
     const timed = await write("The Long Watch", [last]);
+    // the clock is shared by every test of this file: put it back after
+    const was = tick;
     tick += 4 * 24 * 60 * 60 * 1000;
     await server.gm.arc({ action: "list" });
+    tick = was;
     const outcomeOf = async (id: string) => (await store.getArcRun(id))?.outcome;
     expect([await outcomeOf(counted), await outcomeOf(advanced), await outcomeOf(timed)]).toEqual(["held", "fell", "fell"]);
     expect((await store.listNews()).map((h) => h.text).filter((t) => t.includes(" ended: "))).toEqual(
@@ -427,6 +430,30 @@ describe("arc", () => {
     expect(await again.server.gm.arc({ action: "read", arc: counted })).toContain("ENDED WITH: Anchorhead held (held)");
     expect(await again.server.gm.arc({ action: "read", arc: timed })).toContain("ENDED WITH: Anchorhead fell (fell)");
     expect(await (await sharedStore({ file }, {})).getArcRun(advanced)).toMatchObject({ state: "ended", endCause: "last_phase", outcome: "fell" });
+  });
+
+  it("an agent's draft keeps when the arc runs, refuses a chain that loops, and the arc says it to agents; nothing starts by it", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-when-")), "stories.db");
+    const { server } = await boot(file);
+    const store = await sharedStore({ file }, {});
+    const phases = [{ title: "One", text: "x", days: 7 }];
+    const first = /draft (\S+) saved/.exec(await server.gm.draft({ kind: "arc", title: "Smugglers' Winter", summary: "S", text: "x", data: { phases, outcomes: [{ id: "driven-out", label: "Driven out" }, { id: "entrenched", label: "Entrenched" }] } }))?.[1] ?? "";
+    const second = /draft (\S+) saved/.exec(
+      await server.gm.draft({ kind: "arc", title: "The Reprisal", summary: "S", text: "x", starts: "2026-12-20T00:00:00Z", data: { phases, schedule: { follows: [{ arc: first, outcomes: ["driven-out"], afterDays: 3 }], players: { min: 3 } } } }),
+    )?.[1] ?? "";
+    expect(second).not.toBe("");
+    await expect(server.gm.draft({ id: first, kind: "arc", title: "Smugglers' Winter", summary: "S", text: "x", data: { phases, outcomes: [{ id: "driven-out", label: "Driven out" }, { id: "entrenched", label: "Entrenched" }], schedule: { follows: [{ arc: second }] } } })).rejects.toThrow(
+      new RegExp(`the arcs it follows come back to it: ${first} → ${second} → ${first}`),
+    );
+    const read = await server.gm.arc({ action: "read", arc: second });
+    expect(read).toContain("WHEN IT RUNS (written with the arc; it starts only when a person starts it): starts not before 2026-12-20 00:00 UTC; starts after Smugglers' Winter ended with driven-out, and 3 days more; starts at least 3 characters online, for 10 minutes");
+    // nothing acts on it: approved and past its date, it has not started
+    await store.setContentState(second, "approved", "operator", "2026-12-16T12:00:00.000Z");
+    const was = tick;
+    tick += 10 * 24 * 60 * 60 * 1000;
+    await server.gm.arc({ action: "list" });
+    tick = was;
+    expect(await store.getArcRun(second)).toBeUndefined();
   });
 
   it("an approved arc starts with the owner's yes, counts, advances on an outcome and ends; every agent reads its phase", async () => {

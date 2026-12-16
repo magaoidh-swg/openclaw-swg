@@ -118,6 +118,7 @@ import { BESIDE_RINGS, COMPASS_STEPS, decidePlace, direction, draftProblem, judg
 import { everyQuest, planRefs, type Plan } from "../../packages/core/plan.js";
 import { advanceArc, audienceOf, checkPhases, outcomeLabel, outcomesOf, phasePlaces, phasesOf, standing, tickArcs } from "../../packages/core/arc.js";
 import { pausedKey, pauseValue } from "../../packages/core/autonomy.js";
+import { scheduleProblemsIn, scheduleRefusal, wouldRun } from "../../packages/core/schedule.js";
 import { MODES } from "./roles.js";
 import {
   arcPlanet,
@@ -1778,6 +1779,8 @@ export function createGm(d: GmDeps) {
         }
         const problems = await verifyWorld(phases);
         if (problems.length) throw new Refusal(`the arc names something this game does not have, or puts something where no player can stand. Nothing was saved.\n${problems.map((x, i) => `${i + 1}. ${x}`).join("\n")}\nFix these and save again${old ? ` with id=${id}` : ""}.`);
+        const timing = await scheduleProblemsIn(store, { id, data: input.data, starts: input.starts, ends: input.ends }, false);
+        if (timing.length) throw new Refusal(`${scheduleRefusal(input.title, timing)}\nNothing was saved. Fix these and save again${old ? ` with id=${id}` : ""}.`);
         if (phases.some((ph) => ph.world?.some((w) => w.kind !== "gcw"))) checked = " The place of each of its world changes on a planet that runs was checked against the game.";
         checked += await notUpNote(phases.flatMap((ph) => (ph.world ?? []).map(zoneOf)));
       }
@@ -1946,6 +1949,10 @@ export function createGm(d: GmDeps) {
             ? [`OUTCOMES (the last phase ends with one; advance it with outcome=<id>): ${outcomesOf(arc).map((o) => `${o.id} (${o.label})`).join(", ")}${phases.at(-1)?.onCount ? `. On its count: ${phases.at(-1)?.onCount}` : ""}${phases.at(-1)?.onTime ? `. When its days run out: ${phases.at(-1)?.onTime}` : ""}`]
             : []),
           ...(run?.outcome ? [`ENDED WITH: ${outcomeLabel(outcomesOf(arc), run.outcome)} (${run.outcome})`] : []),
+          ...(await (async () => {
+            const when = await wouldRun(store, arc, now);
+            return when ? [`WHEN IT RUNS (written with the arc; it starts only when a person starts it): ${when.words.join("; ")}`] : [];
+          })()),
           "PHASES",
           ...phases.map(
             (ph, i) =>

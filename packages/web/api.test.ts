@@ -363,6 +363,67 @@ describe("the operator's actions", () => {
 });
 
 describe("arcs in the web API", () => {
+  it("keeps when an arc runs: every kind of requirement saves and reads back, a loop is refused naming it, a missing arc is refused on approval, and the page says what it would wait for", async () => {
+    const { base } = await start();
+    const cookie = await signIn(base);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const post = async (path: string, data: unknown): Promise<{ status: number; body: any }> => {
+      const r = await fetch(`${base}/api/${path}`, { method: "POST", headers: { cookie }, body: JSON.stringify(data) });
+      return { status: r.status, body: await r.json() };
+    };
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const get = async (path: string): Promise<any> => (await fetch(`${base}/api/${path}`, { headers: { cookie } })).json();
+    const arc = (id: string, title: string, data: Record<string, unknown>, more: Record<string, unknown> = {}) => post("content", { id, kind: "arc", title, summary: "S", text: "X", data: { phases: [{ title: "One", text: "x", days: 7, count: 30, counts: "raiders", atLeastDays: 3 }], ...data }, ...more });
+    expect((await post("content", { id: "winter-fete-0000", kind: "event", title: "Winter fete", summary: "S", text: "X", starts: "2026-12-15T00:00:00Z", ends: "2026-12-31T00:00:00Z" })).status).toBe(200);
+    await post("content/winter-fete-0000/state", { state: "approved" });
+    expect((await arc("smugglers-winter-0000", "Smugglers' Winter", { outcomes: [{ id: "driven-out", label: "Driven out" }, { id: "entrenched", label: "Entrenched" }] })).status).toBe(200);
+    const schedule = {
+      startBy: "2027-03-10T00:00:00Z",
+      maxDays: 30,
+      players: { min: 3, max: 20, minutes: 10 },
+      follows: [{ arc: "smugglers-winter-0000", outcomes: ["driven-out"], afterDays: 3 }],
+      notWith: ["the-long-dark-0000"],
+      during: "winter-fete-0000",
+      endsWithEvent: true,
+      hold: { playersBelow: 2, minutes: 15 },
+      repeat: "yearly",
+    };
+    const saved = await arc("the-reprisal-0000", "The Reprisal", { schedule }, { starts: "2026-12-01T00:00:00Z", ends: "2027-04-15T00:00:00Z" });
+    expect(saved.status).toBe(200);
+    expect(JSON.parse(saved.body.data)).toMatchObject({ schedule, phases: [{ atLeastDays: 3 }] });
+    const one = await get("arcs/the-reprisal-0000");
+    expect(one.schedule.words).toEqual([
+      "starts not before 2026-12-01 00:00 UTC",
+      "starts started by 2027-03-10 00:00 UTC, or it is missed",
+      "starts after Smugglers' Winter ended with driven-out, and 3 days more",
+      "starts not while the-long-dark-0000 runs",
+      "starts while the event Winter fete is in force",
+      "starts 3 to 20 characters online, for 10 minutes",
+      "it expires at 2027-04-15 00:00 UTC",
+      "it expires 30 days after it started",
+      "it expires when the event Winter fete ends",
+      "it stands still while fewer than 2 characters are online for 15 minutes",
+      "when it is over, next year's draft is written",
+    ]);
+    // what it would wait for now: the arc it follows, and who is online (not known here)
+    expect(one.schedule.would).toEqual({ what: "wait", open: true, why: ["Smugglers' Winter has not ended", "it is not known who is online"] });
+    // an outcome the followed arc does not name, a loop, dates out of order: refused when saved
+    expect((await arc("x-arc-0000", "X", { schedule: { follows: [{ arc: "smugglers-winter-0000", outcomes: ["won"] }] } })).body.error).toContain("with won, which is not one of its outcomes (driven-out, entrenched)");
+    const loop = await arc("smugglers-winter-0000", "Smugglers' Winter", { outcomes: [{ id: "driven-out", label: "Driven out" }, { id: "entrenched", label: "Entrenched" }], schedule: { follows: [{ arc: "the-reprisal-0000" }] } });
+    expect(loop.status).toBe(400);
+    expect(loop.body.error).toContain("the arcs it follows come back to it: smugglers-winter-0000 → the-reprisal-0000 → smugglers-winter-0000");
+    expect((await arc("y-arc-0000", "Y", { schedule: { startBy: "2026-01-01T00:00:00Z" } }, { starts: "2026-02-01T00:00:00Z" })).body.error).toContain("before not before");
+    // a missing arc may be named in a draft, and is refused when it is approved
+    expect((await arc("the-port-0000", "The Port", { schedule: { follows: [{ arc: "not-written-yet-0000" }] } })).status).toBe(200);
+    const approve = await post("content/the-port-0000/state", { state: "approved" });
+    expect(approve.status).toBe(400);
+    expect(approve.body.error).toBe('It was not approved: the schedule of "The Port" cannot be kept: 1. it follows not-written-yet-0000, and the canon has no arc not-written-yet-0000');
+    // the reprisal names the long dark as an arc not to run with: also refused until it exists
+    expect((await post("content/the-reprisal-0000/state", { state: "approved" })).body.error).toContain("notWith names the-long-dark-0000, and the canon has no arc the-long-dark-0000");
+    expect((await arc("the-long-dark-0000", "The Long Dark", {})).status).toBe(200);
+    expect((await post("content/the-reprisal-0000/state", { state: "approved" })).status).toBe(200);
+  });
+
   it("lists arcs with where each stands, and one arc with its phases and log", async () => {
     const { base, store } = await start();
     const cookie = await signIn(base);

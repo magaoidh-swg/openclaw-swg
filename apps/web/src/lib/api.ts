@@ -482,6 +482,8 @@ export interface ArcPhase {
   counts?: string;
   rewards?: ArcReward[];
   world?: WorldSpec[];
+  /** The phase does not end on its count before this many days. */
+  atLeastDays?: number;
   /** The last phase of an arc that names outcomes: the outcome it gives when its days run out, and when its count is reached. */
   onTime?: string;
   onCount?: string;
@@ -543,6 +545,8 @@ export interface ArcView {
   outcomes: ArcOutcome[];
   /** An arc that follows this one has started: its outcome is a record and cannot be corrected. */
   outcomeFixed?: boolean;
+  /** When it runs, in sentences, and what its schedule would do now for an arc that has not started. */
+  schedule?: { words: string[]; would?: { what: "start" } | { what: "wait"; why: string[]; open: boolean } | { what: "missed"; why: string } };
   /** One line on where the run stands. */
   standing?: string;
   log?: Array<{ ts: string; kind: string; text: string }>;
