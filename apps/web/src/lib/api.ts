@@ -313,6 +313,9 @@ export interface ArcView {
   ledger?: Participation[];
   payouts?: Payout[];
   world?: WorldChange[];
+  /** The arc's budget for all it gives, and what it has given or promised. */
+  budget?: BudgetLeft;
+  given?: Gift[];
 }
 
 /** One tool of the game master service. */
@@ -341,6 +344,61 @@ export interface Change {
   undoes?: string;
   objects?: string[];
   undone: boolean;
+}
+
+/** One thing the game master gave a character, or promised as a quest's reward. */
+export interface Gift {
+  n: number;
+  ts: string;
+  /** Who gave it: the role, and the client's own name. "service" for the service's own payouts. */
+  role: string;
+  client: string;
+  /** The person who stood behind it. */
+  person?: string;
+  player: string;
+  kind: string;
+  name?: string;
+  /** Credits or experience, or a number of objects. */
+  amount: number;
+  /** In credits' worth, which the budgets count. */
+  value: number;
+  source: "tool" | "quest" | "arc";
+  story?: string;
+  arc?: string;
+  phase?: number;
+  approval?: number;
+  /** promised: the reward of a quest not finished yet. dropped: never paid. */
+  state: "promised" | "given" | "dropped";
+  text: string;
+}
+
+/** A budget and how it stands. */
+export interface BudgetLeft {
+  budget: number;
+  spent: number;
+  left: number;
+  /** An arc: what one character who takes part in every phase is paid. */
+  cost?: number;
+}
+
+/** What was given in the last days, with totals, and how today's budgets stand. */
+export interface Given {
+  days: number;
+  since: string;
+  totals: {
+    total: number;
+    count: number;
+    byDay: Array<{ day: string; value: number; count: number }>;
+    byAgent: Array<{ role: string; client: string; value: number; count: number }>;
+    byCharacter: Array<{ player: string; value: number; count: number }>;
+  };
+  gifts: Gift[];
+  budgets: { characterDay: number; arc: number; agentDay: number };
+  today: {
+    characters: Array<{ player: string; spent: number; left: number }>;
+    agents: Array<{ role: string; client: string; spent: number; left: number }>;
+    arcs: Array<{ arc: string; title: string; state: string; spent: number; left: number }>;
+  };
 }
 
 /** A tool call that waits, or waited, for a person. */

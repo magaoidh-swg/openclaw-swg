@@ -3,6 +3,44 @@
 Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions are tags
 `<plugin id>-v<version>`.
 
+## Unreleased: budgets
+
+What the game master may give is counted over time (issue #137).
+
+- **Everything given is recorded**: each grant, quest reward and arc payout, with when, who gave
+  it (role and client, and the person behind it), to whom, what, what it is worth in credits,
+  where it came from (a tool call, a quest, an arc and phase) and the approval that released it.
+  A quest's rewards are recorded as promised when the quest is written and count from then; the
+  promise becomes the gift when the quest completes and is dropped when it is abandoned.
+- **A reward table by level**, from the game's own data: in credits, three times what a destroy
+  mission from a terminal pays at the character's level; in experience, what a tier 3 quest pays.
+  At level 34 that is 10,137 credits and 14,850 experience. A grant, a quest's rewards or a
+  playable story started for a character that is above it waits for a person.
+- **Three budgets**, in credits' worth (credits as they are, 10 experience as 1, an object as
+  1,000, a skill as 5,000, a buff as 100): `budgetCharacterDay` (100,000), `budgetAgentDay`
+  (300,000) and `budgetArc` (500,000). An agent's call that would go over one is parked with the
+  numbers as the reason ("this would bring kira to 104,000 of 100,000 credits today"). A person's
+  own action runs and is recorded.
+- **An arc's payout stops at the arc's budget**: a payout that would go over it pays nothing, is
+  settled as not paid, and the arc's log says so. An arc whose phases pay one character more than
+  the whole budget cannot be approved or started.
+- **A line in an arc's ledger needs a reason**: `nge_arc action=credit`, or `count` with a
+  player, by an agent is parked unless the game reported something that character did since the
+  phase began, or they completed a quest written for the arc.
+- **Lower defaults**: `creditsCap` is 10,000 (it was 1,000,000) and `bulkCount` is 5 (it was 10).
+  **A server that relied on the old defaults sets them in its settings file.**
+- **The Given page** (Records): totals by day, by agent and by character, the largest receivers,
+  each gift with its story, arc and approval, and today's budgets. A character's page shows what
+  is left of their day, an arc's page its budget.
+- `nge_history player=…` ends with what the character was given and what is left of their day;
+  `nge_arc action=read` shows what is left of the arc's budget.
+- Data API: `GET /api/given?days=`; `budget` and `given` in `/api/characters/:name` and
+  `/api/arcs/:id`.
+- Store migration 11 (table `gift`). Migration 10 is the news' (issue #131); the two apply in
+  either order.
+- Not changed: every credit is still paid from the game's `betaTest` money account. Paying story
+  rewards and support compensation from accounts of their own is a change to the bridge script in
+  the game's scripts.
 ## Server 0.32.0
 
 ### The news

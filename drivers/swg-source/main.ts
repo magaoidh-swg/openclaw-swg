@@ -181,6 +181,7 @@ async function main(): Promise<void> {
         verifyStory: async (plan) => (await game?.gm.checkStory(plan)) ?? [],
         verifyArc: async (phases) => (await game?.gm.checkArc(phases)) ?? [],
         maps: async (refresh) => (await game?.gm.maps(refresh)) ?? [],
+        budgets: () => ({ characterDay: settings.budgetCharacterDay, arc: settings.budgetArc, agentDay: settings.budgetAgentDay }),
         groundPlanets: CHRONICLE_PLANETS,
         checkPlace: async (planet, x, z) => (await game?.gm.checkPlace(planet, x, z)) ?? { state: "unchecked", x, z, why: "this server has no game to ask" },
         newsNames: settings.newsNames,

@@ -24,6 +24,37 @@ function behaves(name: string, open: () => Promise<Store>, reopen?: () => Promis
     const id = `the-well-${run}`;
     const player = `kira${run}`;
 
+    it("records what was given, counts what a budget has used, and keeps or drops a quest's promise", async () => {
+      const s = await get();
+      const who = `gift${run}`;
+      const arc = `arc-${run}`;
+      const base = { role: "gm", client: `c${run}`, player: who, source: "tool" as const, state: "given" as const, text: "" };
+      await s.addGift({ ...base, ts: "2026-12-15T23:00:00.000Z", kind: "credits", amount: 4000, value: 4000 });
+      const n = await s.addGift({ ...base, ts: "2026-12-16T10:00:00.000Z", kind: "credits", amount: 3000, value: 3000, approval: 7, person: "operator" });
+      const ref = `chronicle:${run}`;
+      const promised = await s.addGift({ ...base, ts: "2026-12-16T11:00:00.000Z", kind: "xp", name: "quest_combat", amount: 2000, value: 200, source: "quest", story: "the-well", arc, phase: 1, ref, state: "promised", text: "The Well" });
+      const other = await s.addGift({ ...base, ts: "2026-12-16T11:00:00.000Z", kind: "static_item", name: "item_x", amount: 2, value: 2000, source: "quest", ref: `${ref}-b`, state: "promised", text: "Other" });
+      expect(n).toBeGreaterThan(0);
+      const today = "2026-12-16T00:00:00.000Z";
+      // a promise counts, so ten quests cannot each be inside the budget
+      expect(await s.giftSum({ player: who, since: today })).toBe(5200);
+      expect(await s.giftSum({ player: who })).toBe(9200);
+      expect(await s.giftSum({ role: "gm", client: `c${run}`, since: today })).toBe(5200);
+      expect(await s.giftSum({ arc })).toBe(200);
+      expect(await s.giftSum({ player: `nobody${run}` })).toBe(0);
+      expect((await s.gifts({ player: who, since: today })).map((g) => g.kind)).toEqual(["static_item", "xp", "credits"]);
+      expect((await s.gifts({ player: who })).find((g) => g.n === n)).toMatchObject({ approval: 7, person: "operator", amount: 3000, value: 3000, source: "tool", state: "given" });
+      expect((await s.gifts({ ref }))[0]).toMatchObject({ story: "the-well", arc, phase: 1, name: "quest_combat", state: "promised", text: "The Well" });
+      // paid a day later: it counts on the day it was paid
+      await s.settleGift(promised, "given", "2026-12-17T09:00:00.000Z");
+      expect(await s.giftSum({ player: who, since: "2026-12-17T00:00:00.000Z" })).toBe(200);
+      // abandoned: it counts no more, and stays on record
+      expect(await s.dropPromises(`${ref}-b`, "2026-12-17T09:05:00.000Z")).toBe(1);
+      expect(await s.giftSum({ player: who })).toBe(7200);
+      expect((await s.gifts({ player: who, states: ["dropped"] })).map((g) => g.n)).toEqual([other]);
+      expect((await s.heads()).gift).not.toBe("");
+    });
+
     it("keeps a story, its notes and its state", async () => {
       const s = await get();
       const made = await s.openStory({ id, player, title: "The Well", brief: BRIEF }, "2026-12-16T12:00:00.000Z");
@@ -166,6 +197,26 @@ describe("store helpers", () => {
     await s.recordCall({ ts: "t", role: "gm", client: "", tool: "nge_status", args: "{}", result: "ok", isError: false, ms: 1 });
     expect(await s.calls({})).toHaveLength(1);
     await s.close();
+  });
+
+  it("applies a migration whose number is below one already applied: two branches can merge in either order", async () => {
+    const f = join(mkdtempSync(join(tmpdir(), "swg-store-")), "order.db");
+    await (await openStore({ file: f })).close();
+    const sqlite = process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
+    const db = new sqlite.DatabaseSync(f);
+    // as if this store had been made by code that had 11 and not yet 9
+    db.exec("drop table approval");
+    db.exec("delete from schema_migration where id = 9");
+    db.close();
+    const s = await openStore({ file: f });
+    expect(await s.approvals({})).toEqual([]);
+    expect(await s.giftSum({})).toBe(0);
+    await s.close();
+    const after = new sqlite.DatabaseSync(f);
+    expect((after.prepare("select id from schema_migration order by id").all() as Array<{ id: number }>).map((r) => Number(r.id))).toEqual([...MIGRATION_IDS].sort((a, b) => a - b));
+    after.close();
+    expect(new Set(MIGRATION_IDS).size).toBe(MIGRATION_IDS.length);
+    expect(SCHEMA_VERSION).toBe(Math.max(...MIGRATION_IDS));
   });
 });
 

@@ -45,7 +45,12 @@ One instance of the application serves one game server. A second server gets a s
 5. **Nothing is invented.** A name, an item, a creature, a coordinate is checked against the
    running game before it is saved or used. A place must be somewhere a player can stand.
 6. **The economy is not ours to spend.** A reward is small, fits the character's level, and is
-   counted against a budget. When in doubt the answer is no reward.
+   counted against a budget. When in doubt the answer is no reward. The service holds this, not
+   the prompt (`packages/core/budget.ts`): everything given is recorded, a gift above the reward
+   table for the character's level or over a budget (a character's day, an agent's day, an arc)
+   waits for a person, and an arc's payout stops at the arc's budget. A new way of giving
+   something goes through `grant` in `drivers/swg-source/gm.ts`, so that it is checked and
+   recorded; it never sends its own grant to the game.
 7. **Everything is recorded, and what can be undone has an undo.** Every tool call is in the
    activity log with who made it. A change to the game is in the journal.
 8. **Features are settings.** What a server uses (which models, which modes, what needs approval,
@@ -155,6 +160,7 @@ would need, the numbers the game pays by level, and where the product built its 
 | Shipped events: four holidays, city raids, city invasions | | Switching them on for an event of the canon. Each needs its key in the game's configuration at start |
 | Event perks (lottery, scavenger hunt, race, flag game), Storyteller props and effects | | A fair's games; effects for a scene |
 | Collections, badges, factions, experience, buffs, static items | Rewards (items, credits, experience, buffs); support fixes | A badge or standing as a story's reward; collections as a story's progress |
+| The game's reward tables: what a mission pays by level (`missions/destroy/destroy_rewards.tab`), what a quest pays in experience by level and tier (`quest/quest_experience.tab`), what each quest pays in credits (`QUEST_REWARD_BANK_CREDITS` in `questlist/quest/`) | The reward table by level that every gift is held to; the defaults of the caps and budgets | The game's money accounts (every credit is paid from `betaTest`: a story reward and a support compensation look the same in the game's economy log) |
 | Loot tables (`loot.makeLootInContainer`) | | A cache filled by the game at the character's level |
 | Message windows (SUI): OK, yes/no, a list, text input, a transfer box | A letter that is found (OK only; the answer is not heard) | A choice in a story; "is it fixed?" on a ticket; a player's yes before a story |
 | NewsNet terminals in starports | | The server's own news. The service keeps it and sends each planet its edition (`nge_news`, the News page); the game's side, a script on the terminal and a bridge verb, is step 2 of issue #131 |

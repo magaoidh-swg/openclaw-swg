@@ -85,7 +85,7 @@ Settings in the JSON file:
 
 | Driver | Keys |
 |---|---|
-| `swg-source` | `protectedCharacters`, `staffCharacters`, `agentChatName`, `setting` (what is particular about this server's world, shown with every situation report), `storyFile` (the store as a SQLite file; `SWG_MCP_STATE_DIR` sets it to `stories.db` in that folder), `databaseUrl` (the store on PostgreSQL instead; `SWG_MCP_DATABASE_URL` sets it), `newsNames` (false: the news describes characters instead of naming them, until the News page's switch is used; default true), `creditsCap`, `bulkCount`, `resultWaitMs`, `readRoots`, `evalKeep`, `approvalPolicy`, `approvalHours` (see Approvals below), `swgMainDir`, `eventsFile`, `inboxFile` (all of `resolveSettings` in `drivers/swg-source/tools.ts`) |
+| `swg-source` | `protectedCharacters`, `staffCharacters`, `agentChatName`, `setting` (what is particular about this server's world, shown with every situation report), `storyFile` (the store as a SQLite file; `SWG_MCP_STATE_DIR` sets it to `stories.db` in that folder), `databaseUrl` (the store on PostgreSQL instead; `SWG_MCP_DATABASE_URL` sets it), `newsNames` (false: the news describes characters instead of naming them, until the News page's switch is used; default true), `creditsCap`, `bulkCount`, `budgetCharacterDay`, `budgetAgentDay`, `budgetArc` (see Budgets below), `resultWaitMs`, `readRoots`, `evalKeep`, `approvalPolicy`, `approvalHours` (see Approvals below), `swgMainDir`, `eventsFile`, `inboxFile` (all of `resolveSettings` in `drivers/swg-source/tools.ts`) |
 | `core3` | `scriptsDir`, `consoleCommand`, `onlineFile`, `agentScriptsDir`, `backupsDir`, `defaultLuaModule`, `protectedCharacters`, `coreDir`, `databaseName`, `luaApiDir`, `docsDir` (all of `resolveSettings` in `drivers/core3/tools.ts`) |
 
 ### Approvals
@@ -104,11 +104,59 @@ token), `director`, `author`, `stage`, `storyteller` and `companion`.
 {
   "approvalPolicy": { "default": "risky", "director": "all" },
   "approvalHours": { "default": 24, "gm": 4 },
-  "creditsCap": 1000000,
-  "bulkCount": 10,
   "protectedCharacters": ["<a character's first name>"]
 }
 ```
+
+### Budgets
+
+On `swg-source` everything the game master gives is recorded and counted
+([how it works](design/game-master.md#budgets)). An agent's gift that is over one of these waits
+for a person, with the numbers as the reason; a person's own action runs and is counted. Each is
+a number above 0 in the JSON file.
+
+| Key | Default | | Why this default |
+|---|---|---|---|
+| `creditsCap` | `10000` | The most credits one call gives (a grant, or one reward of a quest) before a person is asked | One destroy mission from a terminal pays a level 90 character 10,193. The default was one million: about a hundred of those, and six times the best-paid quest the game ships (169,946) |
+| `bulkCount` | `5` | The most objects one call gives before a person is asked | A quest table of the game holds up to three reward items. It was 10 |
+| `budgetCharacterDay` | `100000` | The most one character is given in a day (UTC), in credits' worth | Twice what the reward table allows one quest at level 90 (30,579 credits and 142,005 experience, together worth about 45,000) |
+| `budgetAgentDay` | `300000` | The most one agent (a role and a client name) gives in a day | Three characters' full days |
+| `budgetArc` | `500000` | The most one arc gives from start to end: its phases' payouts and the rewards of quests written for it | Five characters' full days. An arc whose phases pay one character more than this cannot be approved or started |
+
+**Credits' worth** is what the budgets count: credits as they are, 10 experience as 1, an object
+as 1,000, a skill as 5,000, a buff as 100. The service cannot see what an item sells for, so every
+object counts the same.
+
+**The reward table** is not a setting. It is the game's own data, in `packages/core/budget.ts`:
+
+| Level | Most credits for one quest | Most experience for one quest |
+|---|---|---|
+| 1 | 960 | 127 |
+| 10 | 2,130 | 2,684 |
+| 30 | 8,427 | 11,842 |
+| 50 | 17,607 | 32,137 |
+| 70 | 26,094 | 71,517 |
+| 90 | 30,579 | 142,005 |
+
+Credits: three times `intMaxReward` of the level in
+`sys.server/…/datatables/missions/destroy/destroy_rewards.tab` ("a quest pays what up to three
+missions of the character's level pay"). The game's quests themselves follow no rule: each names
+its own amount, about one in three pays credits at all, and what they pay goes up and down with
+level, so the mission table is the steadier base. Experience: the column `TIER_3_EXPERIENCE` of
+`sys.shared/…/datatables/quest/quest_experience.tab`, the tier most of the game's quests use. A
+character whose level cannot be read (offline) is held to the table for level 1.
+
+```json
+{
+  "creditsCap": 10000,
+  "bulkCount": 5,
+  "budgetCharacterDay": 100000,
+  "budgetAgentDay": 300000,
+  "budgetArc": 500000
+}
+```
+
+These are in the server's file until the Settings page holds them (issue #135).
 
 A value that is not valid is left out and the default applies. The operator in the web
 application is a person and is never parked. The settings are read at start; a page for them

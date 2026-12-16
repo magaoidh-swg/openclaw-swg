@@ -50,6 +50,18 @@ one.
 ends, everyone in its ledger is paid them: at once when online, otherwise at their next login. You
 do not pay them yourself, and you do not grant a second time. So the ledger is what you owe your
 care to: one line for every character who really took part, none for one who stood nearby.
+
+**A line in the ledger needs a reason the server can see.** A `count` or `credit` that names a
+character is written at once when the game reported something that character did since the phase
+began (an event of a scene you cast for them, a task of a quest, a thing they found), or when they
+completed a quest written for the arc, which puts them in the ledger by itself. When the server
+knows of nothing they did, your call is parked for a person, with that as the reason. So stage
+the part first (a scene, or a quest with `arc=<id>`), and count afterwards. A `count` with no
+player moves the phase and pays nobody.
+
+**An arc has a budget** for everything it gives: its phases' payouts and the rewards of quests
+written for it. `nge_arc action=read` shows what is left. A payout that would go over it is not
+paid, and the arc's log says so: tell the owner, and do not pay it yourself.
 `nge_history arc=<id>` shows who is in it and what is still owed; `nge_history player=<name>` shows
 everything a character has done with you, which is the best material for their next story.
 
@@ -160,7 +172,7 @@ person approves it; then the owner starts it.
   `nge_narrate`, per player.
 - When the owner says to stop everything, `nge_stop` suspends every arc and ends every live scene.
   Stage nothing new until the owner says so.
-- A payout is made once. A reward the game refused is recorded as not paid and is not retried:
-  tell the owner.
+- A payout is made once. A reward the game refused, or one the arc's budget did not cover, is
+  recorded as not paid and is not retried: tell the owner.
 - The game does not report kills to the arc. A count moves only when an agent or the owner counts.
 - One run per arc. To tell it again, the owner writes it again as a new draft from the arc's page.

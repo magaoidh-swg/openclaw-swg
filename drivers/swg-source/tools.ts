@@ -46,6 +46,7 @@ import {
   TELL_MAX,
 } from "./bridge.js";
 import { EVAL_CODE_MAX, EVAL_KEEP_DEFAULT, EVAL_MODES } from "./eval.js";
+import { BUDGET_DEFAULTS, BULK_COUNT_DEFAULT, CREDITS_CAP_DEFAULT, fmt, rewardTable } from "../../packages/core/budget.js";
 import { CONTENT_KIND_HELP } from "../../packages/core/content.js";
 import { pointQuery } from "../../packages/core/placecheck.js";
 import { CONTENT_KINDS, CONTENT_SUMMARY_MAX, CONTENT_TEXT_MAX, CONTENT_TITLE_MAX, STORY_BRIEF_MAX, STORY_NOTE_MAX, STORY_OPEN_MAX } from "../../packages/core/store.js";
@@ -91,6 +92,9 @@ type PluginCfg = {
   staffCharacters?: unknown;
   bulkCount?: unknown;
   creditsCap?: unknown;
+  budgetCharacterDay?: unknown;
+  budgetArc?: unknown;
+  budgetAgentDay?: unknown;
   resultWaitMs?: unknown;
   pollIntervalMs?: unknown;
   expdpPath?: unknown;
@@ -144,6 +148,10 @@ const isPolicy = (v: unknown): v is ApprovalPolicy => typeof v === "string" && (
 /** A waiting approval lasts from a few minutes to a month. */
 const isHours = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0.1 && v <= 24 * 31;
 
+/** What every tool that gives says about the table and the budgets, with this server's numbers. */
+const BUDGET_NOTE = (settings: Pick<NgeSettings, "budgetCharacterDay" | "budgetAgentDay">): string =>
+  `Rewards are small and fit the character's level. This server holds every gift to the reward table (the most the game's own quests pay at that level: ${[10, 30, 50, 90].map((l) => `level ${l}: ${fmt(rewardTable(l).credits)} credits and ${fmt(rewardTable(l).xp)} xp`).join("; ")}) and to budgets counted in credits' worth (credits as they are, 10 xp = 1, an object = 1,000, a skill = 5,000, a buff = 100): ${fmt(settings.budgetCharacterDay)} for one character in a day, ${fmt(settings.budgetAgentDay)} for all you give in a day. Above the table or over a budget, the call waits for a person's approval and the reason says the numbers. nge_history player=<name> shows what a character was given and what is left of their day. Never split a gift to get under a limit: the day's total is what counts.`;
+
 /** The swg-main folders nge_find and nge_read look in by default: scripts and data, configs, server data. */
 export const DEFAULT_READ_ROOTS = ["dsrc", "exe", "serverdata"];
 
@@ -174,8 +182,11 @@ export function resolveSettings(raw: unknown): NgeSettings {
     setting: str(cfg.setting, "").slice(0, 2000),
     protectedCharacters: names(cfg.protectedCharacters),
     staffCharacters: names(cfg.staffCharacters),
-    bulkCount: num(cfg.bulkCount, 10),
-    creditsCap: num(cfg.creditsCap, 1_000_000),
+    bulkCount: num(cfg.bulkCount, BULK_COUNT_DEFAULT),
+    creditsCap: num(cfg.creditsCap, CREDITS_CAP_DEFAULT),
+    budgetCharacterDay: num(cfg.budgetCharacterDay, BUDGET_DEFAULTS.characterDay),
+    budgetArc: num(cfg.budgetArc, BUDGET_DEFAULTS.arc),
+    budgetAgentDay: num(cfg.budgetAgentDay, BUDGET_DEFAULTS.agentDay),
     resultWaitMs: num(cfg.resultWaitMs, 15_000),
     pollIntervalMs: num(cfg.pollIntervalMs, 500),
     expdpPath: str(cfg.expdpPath, "/opt/oracle/product/26ai/dbhomeFree/bin/expdp"),
@@ -436,6 +447,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           "- buff: name = buff name (nge_catalog kind=buff).",
           "- frog: a blue frog (character builder terminal) in the inventory. name not used.",
           `Guards: at most ${GRANT_ITEM_MAX} objects per call. More than ${settings.bulkCount} objects, or more than ${settings.creditsCap} credits, waits for a person's approval: ${PARKED}. Tell the player a person is being asked. ${protectedNote}`,
+          BUDGET_NOTE(settings),
           "Journalled. Objects (static_item, template, frog) can be removed with nge_undo; credits, skills, xp and buffs are NOT undoable.",
           `${BRIDGE_NOTE} Waits up to ${waitS} s.`,
         ].join("\n"),
@@ -1086,7 +1098,8 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           `- start: begin an approved arc at its first phase. An arc runs once. It waits for a person's approval: ${PARKED}.`,
           "- count: add to what the current phase counts (n, default 1), when you saw it happen. Name the player who did it: that puts them in the ledger. The phase ends by itself when its count is reached.",
           "- credit: put a player in the ledger for the current phase without counting anything: they took part (played the scene, carried the message).",
-          "When a phase ends, everyone in its ledger is paid the phase's rewards, if the arc gives it any: at once when they are online, otherwise at their next login. nge_history shows the ledger.",
+          `A line in the ledger is a payout later, so it needs a reason this server can see for itself: something the game reported that the character did since the phase began (an event of a scene you cast for them, a task of a quest, a find), or a quest written for the arc (nge_chronicle arc=<id>) that they completed. That last one puts them in the ledger by itself. A count or credit that names a character this server knows nothing of waits for a person's approval: ${PARKED}. A count with no player moves the phase and pays nobody.`,
+          `When a phase ends, everyone in its ledger is paid the phase's rewards, if the arc gives it any: at once when they are online, otherwise at their next login. nge_history shows the ledger. An arc has a budget for all it gives (${fmt(settings.budgetArc)} credits' worth; action=read shows what is left): a payout that would go over it is not paid, and the arc's log says so.`,
           "- note: one line in the arc's log: what happened in the world, for whoever continues.",
           "- advance: end the current phase now because of an outcome, with the reason in text. After the last phase the arc ends.",
           "- suspend / resume: stop and continue the arc's clock.",
@@ -1214,6 +1227,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
         label: "What a player has done",
         description: [
           "Read-only. What this game master knows a character has done, from its own records: their stories and how each ended, the quests of yours they finished or abandoned, what they found, the planets the game reported them arriving on, the arc phases they took part in, and what they were paid. The character need not be online.",
+          "It ends with what they were GIVEN (each grant, quest reward and arc payout, with what it is worth in credits and where it came from; promised = the reward of a quest still in their journal) and BUDGET TODAY: how much of the character's budget for the day is used and how much is left. Read it before you plan a reward: one that goes over what is left waits for a person.",
           "With arc=<id> instead: who took part in each phase of that arc, with what each counted, and how many payouts are paid or waiting.",
           "It knows only what passed through this game master. For the character as the game has them now (level, gear, quests of the game's own) use nge_situation full=true and nge_inspect.",
         ].join("\n"),
@@ -1389,6 +1403,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           "- status: the character's active chronicles, with their object ids and the task each is on.",
           "- advance: complete a task of one chronicle that is open now (for a task your own scene resolves): the first open one, or the one whose number you give in task. abandon: remove one.",
           `Tasks run in order, one at a time, unless a task has with_previous=true: then it is open together with the task before it, and the player does them in either order (up to ${CHRONICLE_TOGETHER_MAX} together, one travel task among them). The tasks after them open when all of them are done.`,
+          `${BUDGET_NOTE(settings)} A quest's rewards are held to the same table and budgets when the quest is written (for a chain: every quest of it), and count from then on.`,
           `A chronicle can pay and continue by itself. rewards (up to ${CHRONICLE_REWARDS_MAX}: items, credits, xp, a buff) are granted by this server the moment the game reports the quest complete, once, under nge_grant's rules. then is the quest that follows, with the same fields: it starts when this one completes. Up to ${CHRONICLE_CHAIN_MAX} quests in a chain. No agent has to be connected for either. Promise in a quest's text only what its rewards hold. An abandoned quest pays nothing and ends the chain.`,
           "The game reports a quest's progress as chronicle events (nge_events types=chronicle: activated, task, complete, abandoned); with story=<id> each is logged in the story.",
           "Each task is built on a relic (nge_catalog kind=relic); its UIType is the kind of task:",
