@@ -14,6 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { api, type Headline, type News } from "@/lib/api";
+import { loginKept, loginNow, loginWords, type LoginView } from "@/lib/login";
 import { ago, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
 import { NEWS_PLANETS, planetLabel } from "@/lib/words";
@@ -171,7 +172,7 @@ function WriteHeadline({ onWritten }: { onWritten: () => void }) {
     <Card>
       <CardHeader>
         <CardTitle className="text-base">Write a headline</CardTitle>
-        <CardDescription>One or two sentences, as a NewsNet bulletin would put it. It is published at once: characters that answer know it, agents read it, and a NewsNet terminal shows it where the game has the script.</CardDescription>
+        <CardDescription>One or two sentences, as a NewsNet bulletin would put it. It is published at once: characters that answer know it, agents read it, and a NewsNet terminal shows it where the game&apos;s bridge is version 1 or later.</CardDescription>
       </CardHeader>
       <CardContent>
         <form className="flex flex-col gap-3" onSubmit={submit}>
@@ -201,6 +202,78 @@ function WriteHeadline({ onWritten }: { onWritten: () => void }) {
   );
 }
 
+const LOGIN_MAX = 500;
+
+/** The game's login message: what the game shows now, a form to set or clear it, and the switch that follows a running arc. */
+function LoginMessage({ login, onChanged }: { login: LoginView; onChanged: () => void }) {
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const run = async (work: () => Promise<unknown>, done: string) => {
+    setBusy(true);
+    try {
+      await work();
+      toast.success(done);
+      setText("");
+      onChanged();
+    } catch (e) {
+      toast.error(says(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">Login message</CardTitle>
+        <CardDescription>
+          {loginWords.about} {loginWords.saved}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3 text-sm">
+        <div className="rounded-md border bg-muted/40 p-3" aria-label="The login message, as the game has it now">
+          {loginNow(login)}
+        </div>
+        {login.kept ? (
+          <div className="text-muted-foreground" title={login.kept.at}>
+            {loginKept(login.kept)} {when(login.kept.at)} ({ago(login.kept.at)}).
+          </div>
+        ) : null}
+        {login.has ? (
+          <>
+            <form
+              className="flex flex-col gap-2"
+              onSubmit={(e: FormEvent) => {
+                e.preventDefault();
+                void run(() => api.setLogin(text), "Login message set");
+              }}
+            >
+              <Label htmlFor="login-text">A new login message</Label>
+              <Textarea id="login-text" rows={2} maxLength={LOGIN_MAX} placeholder="The server restarts tonight at 20:00 UTC for an update. It is back within half an hour." value={text} onChange={(e) => setText(e.target.value)} />
+              <div className="flex flex-wrap items-center gap-2">
+                <Button type="submit" disabled={busy || !text.trim()}>
+                  Set for everyone
+                </Button>
+                <Button type="button" variant="outline" disabled={busy || !login.game?.set} onClick={() => void run(() => api.clearLogin(), "Login message cleared")}>
+                  Clear
+                </Button>
+                <span className="text-xs text-muted-foreground tabular-nums">
+                  {text.length} of {LOGIN_MAX} characters
+                </span>
+              </div>
+            </form>
+            <label className="flex items-start gap-2">
+              <input className="mt-1" type="checkbox" checked={login.arc} disabled={busy} onChange={(e) => void run(() => api.setLoginArc(e.target.checked), e.target.checked ? "The login message follows the running arc" : "The login message no longer follows the arc")} />
+              <span>
+                Show the running arc&apos;s phase as the login message. <span className="text-muted-foreground">{loginWords.arc}</span>
+              </span>
+            </label>
+          </>
+        ) : null}
+      </CardContent>
+    </Card>
+  );
+}
+
 export function NewsPage() {
   const [all, setAll] = useState(false);
   const news = useLoad(() => api.news(all), [all]);
@@ -216,7 +289,7 @@ export function NewsPage() {
   return (
     <Page
       title="News"
-      hint="What this server's NewsNet says. A headline is written by rule when an arc starts, a phase ends, a count passes half, or a character finishes a playable story; you can write one too, and change or remove any. An edition is the newest six for a planet, with those for everywhere."
+      hint="What this server tells everyone: its NewsNet, and the game's login message. A headline is written by rule when an arc starts, a phase ends, a count passes half, or a character finishes a playable story; you can write one too, and change or remove any. An edition is the newest six for a planet, with those for everywhere."
     >
       <Loading of={news}>
         {(data: News) => (
@@ -244,6 +317,11 @@ export function NewsPage() {
                 ))}
               </div>
             </Section>
+            {data.login ? (
+              <Section title="For everyone at login">
+                <LoginMessage login={data.login} onChanged={news.reload} />
+              </Section>
+            ) : null}
             <Section title="Write">
               <WriteHeadline onWritten={news.reload} />
               <label className="flex items-start gap-2 text-sm">
@@ -293,8 +371,8 @@ export function NewsPage() {
                 <CardHeader>
                   <CardTitle className="text-base">Told by characters, read by agents, shown on NewsNet terminals</CardTitle>
                   <CardDescription>
-                    A character that answers by itself knows the edition of its planet, so a player can ask it for news. Agents read the edition in the situation report. The NewsNet terminals in the starports show it under Read Headline once the game has the news script;
-                    until then, and whenever there is no news, a terminal shows the game&apos;s own war headline. The game keeps an edition in memory only: it is sent again after a restart.
+                    A character that answers by itself knows the edition of its planet, so a player can ask it for news. Agents read the edition in the situation report. The NewsNet terminals in the starports show it under Read Headline when the game&apos;s bridge is version 1 or later (the Now page says which it runs);
+                    on an older one, and whenever there is no news, a terminal shows the game&apos;s own war headline. The game keeps an edition in memory only: it is sent again after a restart.
                   </CardDescription>
                 </CardHeader>
               </Card>

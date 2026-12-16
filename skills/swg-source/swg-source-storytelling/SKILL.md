@@ -112,6 +112,12 @@ A story that happens on the spot is an ambush, not a story. Give it shape:
 4. **Turn and ending.** Then narrate the outcome (`narrate`) and leave a thread for another
    day: a name, a debt, a warning.
 
+To point a player at a place without writing a quest, give them a waypoint: `player
+action=waypoint planet=<planet> x=<x> z=<z> name="The old well"`. It stays in their datapad until
+you take it back (`player action=waypoint_remove waypoint=<id>`, or `undo`), so take back the
+ones a finished story no longer needs. Where the story needs the player to decide, ask in a window
+(`ask`, guide `swg-source-scenes`).
+
 Short is fine. Hook, one leg, one scene, an ending is a complete story in fifteen minutes.
 
 ## 5. While it runs

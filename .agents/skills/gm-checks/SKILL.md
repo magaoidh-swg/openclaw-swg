@@ -59,8 +59,11 @@ answers the service's `docker exec` calls, and the test decides what the game sa
 - What it holds: who is online (`online`), every character's level (`levels`, 34 unless said),
   the names its tables do not have (`UNKNOWN`), its quest items (`QUEST_ITEMS`), where nobody can
   stand (`BAD_PLACES`), two planets that run (`game enumerate`, from `world.zones`: delete a zone to take it down, give
-  it a new number to bring it back as another process), and switches a test can flip
-  (`world.silent`, `world.tablesDown`, `more.noNewsVerb`).
+  it a new number to bring it back as another process), what bridge 1 keeps (the places on the map `world.map`, the
+  login message `world.motd`, the datapad's waypoints `world.waypoints`), and switches a test can flip
+  (`world.silent`, `world.tablesDown`, `world.manyQuests` for a quest id of its own each time, and `more.bridge0` for a
+  game from before the bridge carried a version: it answers nothing to `hello` and the verbs after it).
+- A window's answer is an event the test hands in: `server.gm.gameEvents([answerEvent(id, "yes")])`.
 - **To extend it**: add the reply of your verb or action to `onExec`, next to the others, as
   the real game answers it ([the protocol](../../../docs/design/gm-bridge-protocol.md)). Keep
   every name made up. Then assert on `calls` (what was sent) and on the tool's text.

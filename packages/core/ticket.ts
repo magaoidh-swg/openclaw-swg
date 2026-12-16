@@ -233,7 +233,7 @@ export function nextStep(t: Ticket): string {
       return `Next: tell the player it was not approved. Write another plan only if the reason given allows one; otherwise close it (closed_as=cannot_fix) with a summary.`;
     case "done":
       return t.asked
-        ? `Next: the player was asked. Their answer is their next tell to you: ticket action=confirm ${id} fixed=true|false text=<their words>. If they do not answer, close it with closed_as=no_answer.`
+        ? `Next: the player was asked. Their answer is their next tell to you: ticket action=confirm ${id} fixed=true|false text=<their words>. When they were asked in a window, their click is recorded by itself and you confirm nothing. If they do not answer, close it with closed_as=no_answer.`
         : `Next: check by reading that the fix is there, then ask the player: ticket action=ask ${id}.`;
     case "confirmed":
       return t.fixed

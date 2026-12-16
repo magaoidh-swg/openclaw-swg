@@ -111,8 +111,10 @@ describe("modes", () => {
   it("the game master holds the story tools of the director and the stage manager, and no administrator's tool", () => {
     const gm = toolsOf("gamemaster");
     for (const tool of ["story", "scene", "actor", "scene_events", "chronicle", "prop", "narrate", "arc", "world", "canon", "catalog", "history", "events"]) expect(gm).toContain(tool);
-    expect(gm.filter((n) => ADMIN.includes(n))).toEqual([]);
-    for (const tool of ["eval", "sql", "grant", "console", "restart", "backup", "player", "objvar", "qatool", "tell", "activity"]) expect(gm).not.toContain(tool);
+    // of the administrator's tools it holds player alone, and of player the waypoint alone
+    expect(gm.filter((n) => ADMIN.includes(n))).toEqual(["player"]);
+    expect(roleNamed("gamemaster")?.only?.player).toEqual({ arg: "action", values: ["waypoint", "waypoint_remove", "waypoints"] });
+    for (const tool of ["eval", "sql", "grant", "console", "restart", "backup", "objvar", "qatool", "tell", "activity"]) expect(gm).not.toContain(tool);
   });
 
   it("no role but the developer and QA holds a tool that runs code, reads the database or stops the server", () => {
@@ -211,7 +213,7 @@ describe("a role's limits, decided from the call alone", () => {
     expect(await refusal(s, "grant", { player: "kira", kind: "static_item", name: "item_quest_datapad" }, { testCharacters: () => [], questItem: async () => undefined })).toContain("cannot be read now");
     for (const action of ["heal", "revive", "warp", "unfreeze"]) expect(await planned("player", { player: "kira", action })).toBeUndefined();
     for (const action of ["kill", "freeze", "invulnerable", "vulnerable", "clearbuffs", "revoke_skills"]) expect(await refusal(s, "player", { player: "kira", action }, test)).toContain(`action=${action} is not this role's`);
-    expect(await refusal(s, "player", { player: "kira" }, test)).toBe("the support role uses player with action=heal, revive, warp, unfreeze only");
+    expect(await refusal(s, "player", { player: "kira" }, test)).toBe("the support role uses player with action=heal, revive, warp, unfreeze, waypoint, waypoint_remove, waypoints only");
     for (const action of ["list", "status", "grant", "complete", "clear"]) expect(await planned("quest", { player: "kira", action, name: "x" })).toBeUndefined();
     expect(await refusal(s, "chronicle", { player: "kira", action: "create" }, test)).toContain("action=status, advance only");
     expect(s.free).toEqual(["tell"]);

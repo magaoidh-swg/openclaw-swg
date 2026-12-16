@@ -114,14 +114,22 @@ If a call fails, the plan stops there. Read why. `action=act` again makes the sa
 ## 7. Ask, and record the answer
 
 Read again to see that the fix is there (the item is in the inventory, the step has advanced), and
-record it with `action=verify`. Then `action=ask`: the server sends the player a tell asking whether
-it is fixed, and the ticket waits for them.
+record it with `action=verify`. Then `action=ask`. The answer of the call says which of two
+ways the player was asked:
 
-Their answer is their next tell to you. Record it with their words: `action=confirm fixed=true` or
-`fixed=false`. If they say no, look again: verify, and write a new plan or close as `cannot_fix`.
+- **In a window**, with yes and no, when the game can open one. Their click is their answer, and
+  the server records it on the ticket by itself: `action=read` shows "the player says it is
+  fixed" or "NOT fixed". Do not call `action=confirm` for it. If they close the window, or do
+  not answer in a few minutes, the ticket says so in a note: ask again when they are back, or
+  record what they tell you.
+- **By tell**, on a game that cannot open a window, or when the player is offline. Their answer is
+  their next tell to you. Record it with their words: `action=confirm fixed=true` or
+  `fixed=false`.
 
-The player answers by tell. There is no window with buttons yet, and the game's own `/report`
-command does not open a ticket yet.
+If they say no, look again: verify, and write a new plan or close as `cannot_fix`.
+
+A fix can include a waypoint to where you moved something: `player action=waypoint` as a call of
+the plan, like any other change. The game's own `/report` command does not open a ticket yet.
 
 ## 8. Close with a summary a stranger can follow
 

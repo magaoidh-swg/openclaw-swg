@@ -40,7 +40,8 @@ in `swgsource-src`.
 | [The limits of one console call](console-call-limits.md) | A request is one line of 2,000 bytes; a reply from a console handler is cut at 1,500 characters |
 | [Planets start when first visited](planets-start-when-first-visited.md) | A planet nobody has travelled to has no game server: nothing to read, check or place |
 | [A zone's restart is told by its process number](a-zones-restart-is-a-new-process-number.md) | `game enumerate` lists a number the central server never gives twice; there is no start time |
-| [Nothing the bridge places is saved](nothing-placed-is-saved.md) | Actors, world changes and a planet's news are gone with a restart; the service places them again |
+| [Nothing the bridge places is saved](nothing-placed-is-saved.md) | Actors, world changes, a place on the map and a planet's news are gone with a restart; the service places them again. A waypoint and the login message are the game's own, and are saved |
+| [A verb the game does not have answers nothing](a-missing-verb-answers-nothing.md) | Ask the bridge what it is (`hello`) and never guess from silence; a window says nothing when its player logs out |
 
 ## SWG Source: data
 
@@ -61,6 +62,7 @@ in `swgsource-src`.
 
 | Finding | In one line |
 |---|---|
+| [A quest cannot branch](a-quest-cannot-branch.md) | A task cannot be hidden or skipped, only completed: a story's choice ends its quest, and the branch taken is a new quest |
 | [What a chronicle cannot do](chronicle-limits.md) | Twelve tasks, text fixed at creation, no word when it completes, and why it carries the player's own account id |
 | [A shipped quest's follow-on hangs on its tasks](quest-follow-on-hangs-on-tasks.md) | Complete the tasks, then the quest, or the next quest never starts |
 | [Every credit is paid from `betaTest`](credits-paid-from-betatest.md) | The game has 48 named accounts; the bridge uses one |

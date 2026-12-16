@@ -82,3 +82,52 @@ describe("the tools as they are", () => {
     expect(belongsTo(collection)).toEqual({});
   });
 });
+
+describe("the forms the verbs of bridge 1 added", () => {
+  const props = (tool: string) => (ngeTools.find((t) => t.name === tool)?.parameters as { properties: Record<string, FieldSpec> }).properties;
+  const names = (v: unknown) => Object.keys((v as { properties: Record<string, FieldSpec> }).properties);
+  /** The fields of one step of a story's quest, as the draft tool takes them. */
+  const stepFields = () => {
+    const data = props("draft").data as unknown as Nested;
+    return (data.properties.quests?.items.properties.steps as unknown as { items: { properties: Record<string, FieldSpec> } }).items.properties;
+  };
+  type Nested = { properties: Record<string, { items: { required?: string[]; properties: Record<string, FieldSpec> } }> };
+
+  it("a story's step editor shows a choice's question and options, and a branch's steps take every kind but another choice", () => {
+    const data = props("draft").data as unknown as Nested;
+    const step = (data.properties.quests?.items.properties.steps as unknown as { items: { required: string[]; properties: Record<string, FieldSpec> } }).items;
+    expect(step.properties.kind?.enum).toEqual(["message", "go", "hunt", "find", "scene", "choice"]);
+    expect(fieldsShown(step.properties, step.required, { kind: "choice" })).toEqual(["kind", "title", "text", "question", "options"]);
+    // a choice's fields are not shown on any other step
+    expect(fieldsShown(step.properties, step.required, { kind: "go" })).not.toContain("question");
+    expect(fieldsShown(step.properties, step.required, { kind: "go" })).not.toContain("options");
+    const option = (step.properties.options as unknown as { items: { properties: Record<string, FieldSpec> } }).items;
+    expect(names(option)).toEqual(["label", "title", "text", "ends", "steps", "rewards"]);
+    const branch = (option.properties.steps as unknown as { items: { required: string[]; properties: Record<string, FieldSpec> } }).items;
+    expect(branch.properties.kind?.enum).toEqual(["message", "go", "hunt", "find", "scene"]);
+    expect(fieldsShown(branch.properties, branch.required, { kind: "hunt" })).toEqual(fieldsShown(step.properties, step.required, { kind: "hunt" }));
+    expect(names(branch)).not.toContain("options");
+  });
+
+  it("player shows the waypoint's fields for a waypoint, ask shows a list's choices with the rest of a question, news the login message's text", () => {
+    const player = props("player");
+    expect(fieldsShown(player, ["player", "action"], { action: "waypoint" })).toEqual(["player", "action", "planet", "x", "z", "name", "color"]);
+    expect(fieldsShown(player, ["player", "action"], { action: "waypoint_remove" })).toEqual(["player", "action", "waypoint"]);
+    expect(fieldsShown(player, ["player", "action"], { action: "waypoints" })).toEqual(["player", "action"]);
+    expect(fieldsShown(player, ["player", "action"], { action: "warp" })).toEqual(["player", "action", "scene", "x", "y", "z"]);
+    const ask = props("ask");
+    expect(fieldsShown(ask, [], { action: "open" })).toEqual(["action", "player", "kind", "text", "title", "choices", "minutes"]);
+    // a step shows its own kind's fields: a message has no place
+    expect(fieldsShown(stepFields(), ["kind", "title", "text"], { kind: "message" })).toEqual(["kind", "title", "text", "message", "speaker"]);
+    // kind chooses among a question's fields, so it stays in sight like every chooser; nothing of a question is sent with it
+    expect(fieldsShown(ask, [], { action: "answer" })).toEqual(["action", "kind", "id", "wait_seconds"]);
+    expect(fieldsShown(ask, [], { action: "list" })).toEqual(["action", "kind"]);
+    const news = props("news");
+    expect(fieldsShown(news, [], { action: "login_set" })).toEqual(["action", "text"]);
+    expect(fieldsShown(news, [], { action: "login_read" })).toEqual(["action"]);
+    // a world change's place on the map is a group of its own, for a character or an object
+    expect(names(props("world").onMap)).toEqual(["name", "category"]);
+    expect(fieldsShown(props("world"), [], { action: "place", kind: "gcw" })).not.toContain("onMap");
+    expect(fieldsShown(props("world"), [], { action: "place", kind: "object" })).toContain("onMap");
+  });
+});

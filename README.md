@@ -35,7 +35,7 @@ the game's database. Quests the AI writes are ordinary quests the game runs and 
 
 | Server | Driver | What is supported |
 |---|---|---|
-| **SWG Source** (NGE; C++ engine, Java scripts, Oracle) | `swg-source` | Everything: 47 tools ([reference](docs/tools/swg-source.md)), storytelling, the web application and the studio |
+| **SWG Source** (NGE; C++ engine, Java scripts, Oracle) | `swg-source` | Everything: 48 tools ([reference](docs/tools/swg-source.md)), storytelling, the web application and the studio |
 | **Core3** (SWGEmu Pre-CU; C++ engine, Lua scripts, MariaDB) | `core3` | Game-master support: 18 tools ([reference](docs/tools/core3.md)) that read the server and run Lua on it, each change with its undo; the web application with the activity log and the Tools page ([the driver](docs/core3.md)) |
 
 Core3 is an emulator of an earlier version of the game, and several systems the storytelling side
@@ -63,6 +63,8 @@ Nothing here invents a quest system or an NPC system. The game master drives wha
 | Chronicles (player-made quests) | Quests the AI writes: journal entries, tasks, waypoints, kill and craft counters, saved by the game. The game master adds what Chronicles lacks: events as a quest moves on, rewards, chains, and things to find |
 | Creature AI and combat | NPCs of a scene fight by the game's own rules, at the game's own strength classes (normal, elite, boss) |
 | Spatial chat, emotes, comm calls, mail, pop-ups | How NPCs speak and how a story is narrated |
+| Windows that ask: yes or no, a list, a line of text | A choice in a playable story, an agent's question, a support ticket's "is it fixed?" |
+| The planetary map, datapad waypoints, the login message | A phase's camp on every player's map; a waypoint without a quest; a notice everyone reads at login |
 | Script triggers (speech heard, players near, damage, death, gifts) | How the AI learns what a player said and did |
 | Regions, cities and the Galactic Civil War score | The situation report: where a player is and who holds the place |
 | Resources: the named types the game spawns for a few weeks and replaces by itself, players' harvesters, the bazaar | The resource report, read from the game's own database and never changed: what a planet has, what is rare, what leaves soon, what it is offered for |
@@ -100,8 +102,8 @@ and never to one a player's message can reach.
 | Look things up | `catalog`, `find`, `read`, `guide` |
 | Help a character | `inspect`, `inventory`, `grant`, `player`, `quest`, `faction`, `badge`, `collection`, `lots`, `objvar`, `tell`, `broadcast`, `spawn` |
 | Know the world | `canon` (what the owner wrote and approved), `situation` (place, war standing, the character, who is near), `history` (what a character has done with the game master; who took part in an arc), `news` (the server's news: each planet's edition, and a headline of your own), `resources` (what the ground and the market hold: a planet's live resource types with their days left, harvester counts and asking prices, read from the game's database; it names no player) |
-| Tell a story | `chronicle` (a quest in the journal, with objectives in order or open together, rewards, and the quest that follows), `prop` (something to find), `scene`, `actor`, `scene_events` (NPCs it directs), `narrate`, `story` (the plan and the log, kept between sessions; starts an approved story of the canon for a character, which the server then runs step by step), `arc` (a story for the whole server, in phases, with a ledger of who took part and what each phase pays them) |
-| Change the world | `world` (characters kept at a place, objects, a push on a region's war score: for everyone, put back after a restart, taken out when their phase ends) |
+| Tell a story | `chronicle` (a quest in the journal, with objectives in order or open together, rewards, and the quest that follows), `prop` (something to find), `scene`, `actor`, `scene_events` (NPCs it directs), `narrate`, `ask` (a question in a window: yes or no, a list, a line of text, with the player's own answer), `story` (the plan and the log, kept between sessions; starts an approved story of the canon for a character, which the server then runs step by step), `arc` (a story for the whole server, in phases, with a ledger of who took part and what each phase pays them) |
+| Change the world | `world` (characters kept at a place, objects, a push on a region's war score: for everyone, put back after a restart, taken out when their phase ends; a change can be listed on every player's planetary map while it is there), `player action=waypoint` (a waypoint in one character's datapad, with undo), `news action=login_set` (the login message everyone reads) |
 | Write the world | `draft` (a draft for the canon; a person approves it) |
 | Support a player | `ticket` (a player's problem from the first message to "is it fixed?": verify by reading, a plan of exact calls, a person's approval, the calls made, the player's answer, a summary) |
 | Keep it safe | `approval` (how a call that waits for a person stands), `stop` (the stop switch: every arc suspended, every live scene ended), `journal`, `undo`, `activity` (every call an agent made), `backup`, `restart` |
@@ -197,7 +199,11 @@ is, and the detail of how far it was tried:
 | The place picker names the planets that have not started | Built; the API is tested, the page has not been tried in a browser |
 | Zones that come and go: what is for a zone that is not up waits and is placed when it is; one zone's restart puts back that zone's things; a zone can be switched to "do not use" | Built as a first version; tested against the made-up game, and the Zones card looked at in a browser with no game. Not yet seen with a zone going down on a live game |
 | A placed character that answers players by itself, with a model of your choice and no agent awake | Built as a first version; talked to in game with a test character |
-| The news: headlines by rule when an arc or a story moves, an edition for each planet, the News page | Built as a first version; tested, not yet tried with players. The NewsNet terminals in the game do not show it yet: that needs a change to the game's scripts (issue #131, step 2) |
+| The news: headlines by rule when an arc or a story moves, an edition for each planet, the News page | Built as a first version; tested, not yet tried with players. The NewsNet terminals show it in a game whose bridge is version 1 or later |
+| The bridge says what it is: the service asks the game for its bridge version and verbs, shows them in `status` and on the Now page, and a tool that needs a newer bridge says which | Built; tested against a made-up game with the new verbs and one without. The game's side is merged in the game's scripts and compiled; not yet tried in a game |
+| A question in a window (`ask`); a choice in a playable story that takes the branch the player picked, with no model; a ticket's "is it fixed?" as a yes/no window | Built as a first version; tested, both branches and a service restart in the middle. Not yet tried in a game |
+| A world change's place on the planetary map; a waypoint for a character, with undo | Built as a first version; tested. Not yet tried in a game |
+| The login message: set and cleared by a person, an agent's parked for approval, a switch that follows the running arc's phase; the card on the News page | Built as a first version; tested, and the page looked at in a browser with no game. Not yet tried in a game |
 | The resource report: the game's database read every 15 minutes with constant, read-only queries; live resource types by planet with days left, what is rare, harvesters and asking prices as aggregates behind a floor of three owners; the tool `resources`, two lines in the situation report, the Resources page; `grant` refuses a resource crate | Built as a first version; tested against a made-up database, and the page looked at in a browser. **The queries have not been run against a real database yet** |
 
 ## In-game tells (OpenClaw)

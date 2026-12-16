@@ -158,6 +158,19 @@ export const TOOL_DOCS: ToolDocs = {
       { ask: "Move kira to Mos Eisley.", args: { player: "kira", action: "warp", scene: "tatooine", x: 3528, z: -4804 } },
       { ask: "Remove the old brawler skills from kira.", args: { player: "kira", action: "revoke_skills", prefixes: "combat_brawler" } },
       { ask: "Make kira invulnerable for the event.", args: { player: "kira", action: "invulnerable" } },
+      { ask: "Show kira where the old well is, without a quest.", args: { player: "kira", action: "waypoint", planet: "tatooine", x: 3900, z: -4600, name: "The old well", color: "yellow" } },
+      { ask: "Take that waypoint back.", args: { player: "kira", action: "waypoint_remove", waypoint: "281474993487213" } },
+      { ask: "Which waypoints does kira have?", args: { player: "kira", action: "waypoints" } },
+    ],
+  },
+  ask: {
+    when: "When the next step depends on what the player decides, and it should be their own click: take the job or refuse it, which of a few paths, a name or a password they type. Not for telling them something (narrate), not for a playable story's branch (that is a choice step of the story, which asks by itself), and not for a ticket's \"is it fixed?\" (ticket action=ask opens the window).",
+    examples: [
+      { ask: "Will kira take the smuggler's job? Let her say.", args: { action: "open", player: "kira", kind: "yesno", title: "Dravis's offer", text: "Dravis slides a datapad across the table. \"Four thousand, and you ask no questions.\" Do you take the job?" } },
+      { ask: "Three ways into the compound: let her pick.", args: { action: "open", player: "kira", kind: "list", title: "The compound", text: "How do you go in?", choices: ["Over the wall at night", "Through the gate, as a trader", "Wait for the patrol to leave"], minutes: 10 } },
+      { ask: "What name does she give the guard?", args: { action: "open", player: "kira", kind: "text", title: "The guard", text: "\"Name?\" the guard asks, stylus ready." } },
+      { ask: "What did she answer?", args: { action: "answer", id: "qa-ak3f9a2bc1", wait_seconds: 30 } },
+      { ask: "Which questions are still open?", args: { action: "list" } },
     ],
   },
   spawn: {
@@ -331,7 +344,7 @@ export const TOOL_DOCS: ToolDocs = {
         ask: "Raiders on the road north of Anchorhead, six of them, until I say otherwise.",
         args: { action: "place", kind: "npc", mobile: "tusken_raider", name: "a sand raider", count: 6, radius: 25, wander: true, attackable: true, respawn: 600, planet: "tatooine", x: 60, z: -5100 },
       },
-      { ask: "A tent beside them.", args: { action: "place", kind: "object", template: "object/static/structure/general/camp_tent_s01.iff", planet: "tatooine", x: 64, z: -5104 } },
+      { ask: "A tent beside them, and put the camp on everyone's map.", args: { action: "place", kind: "object", template: "object/static/structure/general/camp_tent_s01.iff", planet: "tatooine", x: 64, z: -5104, onMap: { name: "The raiders' camp", category: "camp" } } },
       { ask: "Make Bestine lean Rebel.", args: { action: "place", kind: "gcw", region: "gcw_region_tatooine_9", side: "rebel", points: 5000 } },
       { ask: "Take the raiders away again.", args: { action: "remove", change: "w-k3f9a2bc" } },
     ],
@@ -343,6 +356,9 @@ export const TOOL_DOCS: ToolDocs = {
       { ask: "Show me every headline.", args: {} },
       { ask: "The fair's lanterns were lit last night; put that in the news on Naboo for three days.", args: { action: "add", planet: "naboo", text: "The lanterns of the harvest fair were lit on the palace plaza in Theed last night.", days: 3 } },
       { ask: "Take that headline about the raid out again.", args: { action: "remove", id: "n-k3f9a2bc" } },
+      { ask: "Tell everyone at login that the server restarts tonight.", args: { action: "login_set", text: "The server restarts tonight at 20:00 UTC for an update. It is back within half an hour." } },
+      { ask: "What does the login message say now?", args: { action: "login_read" } },
+      { ask: "The restart is done: take the notice away.", args: { action: "login_clear" } },
     ],
   },
   history: {

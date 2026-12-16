@@ -79,6 +79,12 @@ Every actor in earshot reports the same spoken line. Answer once, with the actor
 - Do not decide what the player's character does or feels. Describe the world and the NPCs.
 - A comm call (`how=comm`) fits a distant character calling in. A pop-up (`how=box`) interrupts:
   keep it for a turning point.
+- When the scene turns on the player's own decision, ask it in a window: `ask` with
+  `kind=yesno`, or `kind=list` and two to eight `choices`, or `kind=text` for a name or a
+  password. You get an id; `ask action=answer id=<id>` waits for the answer. "closed" means they
+  shut the window: take it as "not now" and do not ask again at once. "no answer" means nobody
+  clicked in five minutes, or they logged out. Ask one thing at a time: a second window covers
+  the first. Do not use a window for what a character would simply say.
 
 ## Limits
 

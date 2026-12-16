@@ -33,6 +33,7 @@ import {
 } from "../../packages/core/ticket.js";
 import { ERROR_PREFIX, textResult, type ToolDefinition } from "../../packages/core/tool.js";
 import { changesSomething, playersNamed } from "./changes.js";
+import { ticketAskerOf } from "./ticketask.js";
 
 export const TICKET_ACTIONS = ["open", "verify", "plan", "act", "ask", "confirm", "close", "read", "list"] as const;
 
@@ -55,6 +56,12 @@ export interface TicketDesk {
   note(id: number, text: unknown, by: string): Promise<Ticket>;
   /** A person closes a ticket. The same rules hold as for an agent. */
   close(id: number, as: unknown, summary: unknown, by: string): Promise<Ticket>;
+  /**
+   * The player answered the "is it fixed?" window themselves: yes or no is recorded as their
+   * answer, with no agent quoting them. A closed window, and no answer in time, are noted: the
+   * agent asks again or takes their tell.
+   */
+  answered(id: number, answer: "yes" | "no" | "closed" | "no_answer", player: string): Promise<void>;
 }
 
 export interface DeskOptions {
@@ -277,6 +284,12 @@ export function openDesk(settings: object, o: DeskOptions): TicketDesk {
         const at = iso();
         move(t, { what: "ask", at });
         const question = p.text === undefined || p.text === null || p.text === "" ? `About your report (ticket ${t.id}): we have made a change for you. Is it fixed now? Please answer yes or no, and say what is still wrong if it is not.` : textArg(p.text, "text: the question to the player", 400);
+        // A yes/no window when the game's bridge can open one: the player's own click is the answer. Otherwise a tell, as before.
+        const window = await ticketAskerOf(settings)?.(t.id, t.player, question, signal).catch(() => undefined);
+        if (window) {
+          const after = await apply(t, { what: "ask", at }, { kind: "asked", who, text: question, data: { window } });
+          return [`ticket ${t.id}: ${t.player} was asked in a window (yes or no) whether it is fixed. Their click is recorded as their answer by itself: ticket action=read ticket=${t.id} shows it. If they close the window, or do not answer in a few minutes, the ticket says so: ask again, or record their tell (action=confirm).`, nextStep(after)].join("\n");
+        }
         const told = await runTool(o.view(role), "tell", { to: t.player, text: question }, { id: `ticket-${t.id}-ask`, client, role, signal, ...(caller?.person !== undefined ? { person: caller.person } : {}), ...(caller?.agent ? { agent: caller.agent } : {}), ticket: t.id });
         if (told.isError || told.text.startsWith("waiting for approval")) throw new TicketProblem(`ticket ${t.id}: the player could not be asked, so the ticket is not waiting for them: ${told.text.replace(/^error: /, "")}`);
         const after = await apply(t, { what: "ask", at }, { kind: "asked", who, text: question });
@@ -328,6 +341,18 @@ export function openDesk(settings: object, o: DeskOptions): TicketDesk {
       const t = await (await o.store()).getTicket(id);
       if (!t) throw new TicketProblem(`no ticket ${id}`);
       return close(await settle(t), as, summary, by);
+    },
+
+    async answered(id, answer, player) {
+      const t = await (await o.store()).getTicket(id);
+      if (!t || t.state === "closed") return;
+      try {
+        if (answer === "yes" || answer === "no") await apply(t, { what: "confirm", fixed: answer === "yes" }, { kind: "confirmed", who: player, text: `${answer} (their own click in the window)`, data: { fixed: answer === "yes", window: true } });
+        else await apply(t, undefined, { kind: "note", who: "the service", text: answer === "closed" ? `${player} closed the window without answering. Ask again (action=ask), or record their tell (action=confirm)` : `${player} did not answer the window in time (it was left open, or they logged out). Ask again when they are back (action=ask), or close it with closed_as=no_answer` });
+      } catch (e) {
+        // an answer that comes when the ticket has moved on (asked again, closed) changes nothing
+        if (!(e instanceof TicketProblem)) throw e;
+      }
     },
   };
   desks.set(settings, desk);

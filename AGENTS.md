@@ -178,6 +178,11 @@ Each is one line here. Where a skill or a note has the detail, it is named.
   ([note](docs/knowledge/a-valid-point-can-be-inside-a-wall.md)).
 - A planet that has not started has no game server: no map to read, nothing to check or place
   ([note](docs/knowledge/planets-start-when-first-visited.md)).
+- A game may run older bridge scripts than the service knows. Ask what the bridge is (`hello`)
+  and refuse with both versions named; never find out by calling a verb and reading silence
+  ([note](docs/knowledge/a-missing-verb-answers-nothing.md)).
+- A quest's tasks cannot be hidden or skipped: what depends on a player's choice is a new quest,
+  written when they have chosen ([note](docs/knowledge/a-quest-cannot-branch.md)).
 - Anything new that acts on a planet asks `packages/core/zones.ts` whether its zone is up, and on
   one that is not it tries nothing, fails nothing, waits, and shows that it waits and why
   ([design](docs/design/game-master.md#zones-that-come-and-go)).

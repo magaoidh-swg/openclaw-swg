@@ -1,4 +1,5 @@
 // The game master service's data API (/api) and the studio service's API (/studio), typed.
+import type { LoginView } from "./login";
 import type { FieldSpec } from "@/lib/schema";
 import type { ClosedAs, PlannedCall, TicketState } from "@/lib/tickets";
 import type { ZoneLine } from "@/lib/zones";
@@ -192,6 +193,10 @@ export interface StoryRun {
   stepTitle?: string;
   stepKind?: string;
   onTheWay: boolean;
+  /** A choice: how its question stands (open in a window, closed without an answer, answered). */
+  question?: "open" | "closed" | "answered";
+  /** The answer the player gave at a choice, when the quest in the journal is its branch. */
+  branch?: string;
   scene?: { played: boolean; toDefeat: number };
   /** The open step is on a zone that is not up ("down") or that was switched off ("off"): nothing is placed until it is. */
   waiting?: { zone: string; why: string; since: string };
@@ -232,6 +237,8 @@ export interface Overview {
   roles?: string[];
   setting?: string;
   online?: string;
+  /** What the game's bridge said it is (its hello), and what this service uses that it lacks. Left out while the game is not up. */
+  bridge?: { text: string; bridge: number; hello: boolean; protocol: number; eval?: boolean; verbs: string[]; lacks: Array<{ verb: string; since: number; use: string }> };
   /** Characters that answer by themselves and reached their hourly ceiling in the last hour. */
   voiceCeilings?: Array<{ scene: string; character?: string; ts: string }>;
   error?: string;
@@ -389,6 +396,8 @@ export interface Edition {
 export interface News {
   /** Whether characters are named in headlines written by rule. */
   names: boolean;
+  /** The game's login message; left out by a server that has none. */
+  login?: LoginView;
   editions: Edition[];
   headlines: Headline[];
 }
@@ -724,6 +733,10 @@ export const api = {
   editNews: (id: string, change: { text?: string; planet?: string; days?: number }) => post<Headline>(`/api/news/${id}`, change),
   removeNews: (id: string) => post<Headline>(`/api/news/${id}/remove`, {}),
   setNewsNames: (names: boolean) => post<{ names: boolean }>("/api/news/names", { names }),
+  /** The game's login message: set it, clear it, and the switch that follows a running arc. Each answers how it stands after. */
+  setLogin: (text: string) => post<LoginView>("/api/news/login", { text }),
+  clearLogin: () => post<LoginView>("/api/news/login", { clear: true }),
+  setLoginArc: (on: boolean) => post<LoginView>("/api/news/login/arc", { on }),
   /** Which zones are up, and what waits for each. `fresh` asks the game again. */
   zones: (fresh = false) => request<Zones>(`/api/zones${fresh ? "?fresh=1" : ""}`),
   /** The switch "do not use": false makes the service treat the zone as absent. */

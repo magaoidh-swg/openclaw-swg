@@ -1,0 +1,137 @@
+/**
+ * What the game's GM bridge is: its protocol, the version of its scripts, the verbs it has and
+ * whether eval is on. The game says so itself with the verb `hello` (bridge 1 and later); a game
+ * that does not answer `hello` runs bridge 0, the scripts from before they carried a version.
+ *
+ * Pure: no Docker and no store. The service asks once for each start of the game (verbs.ts) and
+ * every tool path that needs a verb the game lacks answers with `missingVerb`, one sentence that
+ * names both versions, instead of sending the call and guessing from silence.
+ */
+import { BRIDGE_METHODS, type BridgeMethod } from "./bridge.js";
+
+/**
+ * The version of the bridge's scripts that first had each verb. 0: before the scripts carried a
+ * version (no `hello`). A new verb is added here with the version of the scripts that bring it;
+ * `hello.test.ts` fails when a verb of BRIDGE_METHODS has no row.
+ */
+export const BRIDGE_SINCE: Readonly<Record<BridgeMethod, number>> = {
+  ping: 0,
+  whois: 0,
+  inspect: 0,
+  quest: 0,
+  faction: 0,
+  badge: 0,
+  collection: 0,
+  objvar: 0,
+  inventory: 0,
+  lots: 0,
+  broadcast: 0,
+  grant: 0,
+  act: 0,
+  spawn: 0,
+  destroy: 0,
+  tell: 0,
+  qatool: 0,
+  eval: 0,
+  scene: 0,
+  actor: 0,
+  narrate: 0,
+  chronicle: 0,
+  situation: 0,
+  prop: 0,
+  world: 0,
+  wake: 0,
+  // The news script came just before the version did: a game is known to have it from bridge 1.
+  news: 1,
+  hello: 1,
+  ask: 1,
+  map: 1,
+  waypoint: 1,
+  motd: 1,
+};
+
+/** The newest bridge this service knows verbs of. */
+export const BRIDGE_NEWEST = Math.max(...Object.values(BRIDGE_SINCE));
+
+/** What each verb above bridge 0 is for, in a few words: what a person is told is missing. */
+export const VERB_USE: Partial<Record<BridgeMethod, string>> = {
+  news: "the news on NewsNet terminals",
+  ask: "a question in a window (a story's choice, an agent's question, a ticket's \"is it fixed?\")",
+  map: "a world change's place on the planetary map",
+  waypoint: "a waypoint given to a character",
+  motd: "the login message",
+};
+
+export interface BridgeInfo {
+  /** The start of the game this was asked in (when its container started). */
+  boot: string;
+  /** Whether the game answered `hello`. False: bridge 0, and everything else here is what bridge 0 is known to have. */
+  hello: boolean;
+  protocol: number;
+  bridge: number;
+  verbs: string[];
+  /** Whether eval is switched on in the game's configuration; undefined when the game did not say. */
+  eval?: boolean;
+  /** The planet of the game server that answered. */
+  scene?: string;
+}
+
+/** A game that does not answer `hello`: the verbs every bridge had before the scripts carried a version. */
+export function bridgeZero(boot: string): BridgeInfo {
+  return { boot, hello: false, protocol: 2, bridge: 0, verbs: BRIDGE_METHODS.filter((v) => BRIDGE_SINCE[v] === 0) };
+}
+
+/**
+ * The text of a `hello` reply: `protocol=2 bridge=1 verbs=act,actor,… eval=1 scene=tatooine`.
+ * Undefined when it is not one (no bridge version, or no verbs).
+ */
+export function parseHello(text: string, boot: string): BridgeInfo | undefined {
+  const field = (name: string) => new RegExp(`(?:^| )${name}=(\\S*)`).exec(text)?.[1];
+  const bridge = Number(field("bridge"));
+  const verbs = (field("verbs") ?? "").split(",").filter((v) => /^[A-Za-z_][A-Za-z0-9_]{0,39}$/.test(v));
+  if (!Number.isInteger(bridge) || bridge < 1 || !verbs.length) return undefined;
+  const protocol = Number(field("protocol"));
+  const evalOn = field("eval");
+  const scene = field("scene");
+  return {
+    boot,
+    hello: true,
+    protocol: Number.isInteger(protocol) && protocol > 0 ? protocol : 2,
+    bridge,
+    verbs: verbs.sort(),
+    ...(evalOn === "1" || evalOn === "0" ? { eval: evalOn === "1" } : {}),
+    ...(scene && /^[a-z0-9_]{1,40}$/.test(scene) ? { scene } : {}),
+  };
+}
+
+export const hasVerb = (info: BridgeInfo, verb: BridgeMethod): boolean => info.verbs.includes(verb);
+
+/** "bridge 0 (no hello)" or "bridge 1". */
+export const bridgeName = (info: BridgeInfo): string => (info.hello ? `bridge ${info.bridge}` : "bridge 0 (no hello)");
+
+/**
+ * Why a call that needs `verb` is not made on this game, in one sentence that names both versions:
+ * "this needs bridge 1; the game runs bridge 0 (no hello): update the game's scripts".
+ */
+export function missingVerb(verb: BridgeMethod, info: BridgeInfo): string {
+  const since = BRIDGE_SINCE[verb];
+  // A bridge that says it is new enough and still lacks the verb was built from changed scripts: say which verb.
+  const what = info.bridge >= since ? `this needs the bridge verb "${verb}" (in bridge ${since} and later)` : `this needs bridge ${since}`;
+  return `${what}; the game runs ${bridgeName(info)}: update the game's scripts`;
+}
+
+/** The verbs this service uses that the game lacks, each with the bridge that has it and what it is for. */
+export function lacking(info: BridgeInfo): Array<{ verb: BridgeMethod; since: number; use: string }> {
+  return BRIDGE_METHODS.filter((v) => !hasVerb(info, v)).map((verb) => ({ verb, since: BRIDGE_SINCE[verb], use: VERB_USE[verb] ?? `the ${verb} verb` }));
+}
+
+/** One line for `status`: the bridge, its protocol, how many verbs, eval, and what is missing. */
+export function bridgeSummary(info: BridgeInfo): string {
+  const lacks = lacking(info);
+  const head = info.hello
+    ? `bridge ${info.bridge}, protocol ${info.protocol}, ${info.verbs.length} verbs, eval ${info.eval === undefined ? "unknown" : info.eval ? "on" : "off"}`
+    : "bridge 0 (the game does not answer hello: its scripts are from before the bridge carried a version)";
+  if (!lacks.length) return head;
+  const need = Math.max(...lacks.map((l) => l.since));
+  return `${head}; not in this game: ${lacks.map((l) => l.use).join("; ")} (bridge ${need} has ${lacks.length === 1 ? "it" : "them"}: update the game's scripts)`;
+}

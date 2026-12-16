@@ -39,5 +39,6 @@ and whether arriving on a planet lights a waypoint without a relog.
 - Rewards are granted by the service when the game reports the quest complete, under the budget
   rules, never placed inside the quest: the player is on record as the author and could take them
   out before finishing.
-- A step no task kind covers (talk to someone, find a thing) is a scene or a prop, and the bridge
-  completes the task with `advance`.
+- A step no task kind covers (talk to someone, find a thing, decide something) is a scene, a
+  prop or a question in a window, and the bridge completes the task with `advance`.
+- A quest cannot branch: [a choice ends its quest, and the branch taken is a new quest](a-quest-cannot-branch.md).

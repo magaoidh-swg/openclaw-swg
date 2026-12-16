@@ -17,7 +17,7 @@ import { ANSWERS_ID, checkWorldSpec, worldText } from "../core/world.js";
 import { checkDays, checkHeadline, checkPlanet, edition, editionText, editionTitle, expiresFrom, NEWS_ID, NEWS_NAMES_KEY, newsId, newsNames, newsPlanets, NewsProblem } from "../core/news.js";
 import { categoriesOf, categoryLabel, type PlanetMap } from "../core/places.js";
 import { isWaiting, parseOff, ZONE_NAME, ZONES_OFF_KEY, zoneTable, type ZoneView, type ZoneWaiting } from "../core/zones.js";
-import { checkPlan, planOutline, stepOfTask, type Plan } from "../core/plan.js";
+import { branchQuest, checkPlan, choiceOf, planOutline, stepOfTask, type Plan } from "../core/plan.js";
 import { AGENT_ID, APPROVAL_STATES, CONTENT_ID, CONTENT_KINDS, CONTENT_STATES, SCHEMA_VERSION, storyId, type Agent, type Approval, type ApprovalState, type ContentKind, type ContentState, type Store, type WorldChange } from "../core/store.js";
 import { ApprovalProblem } from "../core/approvals.js";
 import { AgentProblem } from "../core/agents.js";
@@ -50,8 +50,10 @@ async function runOf(store: Store, story: string): Promise<Record<string, unknow
   try {
     const raw = await store.kvGet(`run:${story}`);
     if (!raw) return undefined;
-    const run = JSON.parse(raw) as { content: string; version: number; player: string; plan: Plan; quest: number; task: number; state: string; staged?: { scene?: { played: boolean; fighters: string[] } }; waiting?: { task: number; zone: string; why: string; since: string } };
-    const quest = run.plan.quests[run.quest];
+    const run = JSON.parse(raw) as { content: string; version: number; player: string; plan: Plan; quest: number; task: number; state: string; branch?: number; staged?: { ask?: { state: "open" | "closed" | "answered" }; scene?: { played: boolean; fighters: string[] } }; waiting?: { task: number; zone: string; why: string; since: string } };
+    // the quest that is in the journal: the plan's own, or the branch of the answer the player gave at its choice
+    const own = run.plan.quests[run.quest];
+    const quest = own && run.branch !== undefined ? (branchQuest(own, run.branch) ?? own) : own;
     const at = quest && run.task ? stepOfTask(quest, run.task) : undefined;
     return {
       content: run.content,
@@ -66,6 +68,8 @@ async function runOf(store: Store, story: string): Promise<Record<string, unknow
       stepTitle: at?.step.title,
       stepKind: at?.step.kind,
       onTheWay: at?.journey === true,
+      ...(run.staged?.ask ? { question: run.staged.ask.state } : {}),
+      ...(own && run.branch !== undefined ? { branch: choiceOf(own)?.options[run.branch]?.label } : {}),
       scene: run.staged?.scene ? { played: run.staged.scene.played, toDefeat: run.staged.scene.fighters.length } : undefined,
       // the open step's zone is not up, or is switched off: nothing is placed until it is
       waiting: run.state === "running" && run.waiting && run.waiting.task === run.task ? { zone: run.waiting.zone, why: run.waiting.why, since: run.waiting.since } : undefined,
@@ -298,6 +302,15 @@ export interface WebOptions {
   zonesChanged?: () => void;
   /** Called after the operator changed the news, so the game's terminals are told without waiting for the next minute. */
   newsChanged?: () => void;
+  /**
+   * The game's login message, for the News page: what the game shows now, what the service set, and the switch that
+   * shows a running arc's phase. `set` (undefined clears it) and `arc` are the operator's actions: unset, the page only reads.
+   */
+  login?: {
+    view: () => Promise<object>;
+    set?: (text: string | undefined) => Promise<{ text: string; isError: boolean }>;
+    arc?: (on: boolean) => Promise<void>;
+  };
   now?: () => number;
 }
 
@@ -465,6 +478,20 @@ export function createWeb(o: WebOptions): WebHandler {
           await store.addNews({ id, text: checkHeadline(body.text), planet: checkPlanet(body.planet), sourceKind: "operator", sourceId: "", expires: expiresFrom(at, checkDays(body.days)) }, at);
           o.newsChanged?.();
           return json(res, 200, await store.getNews(id));
+        }
+        if (path === "/api/news/login" || path === "/api/news/login/arc") {
+          const act = path === "/api/news/login" ? o.login?.set : o.login?.arc;
+          if (!o.login) return json(res, 404, { error: "this server has no login message to set" });
+          if (!act) return json(res, 403, { error: "this server does not let the web application change the game (SWG_MCP_WEB_ACTIONS)" });
+          if (path === "/api/news/login/arc") {
+            if (typeof body.on !== "boolean") return json(res, 400, { error: "on: true to show the running arc's phase as the login message, false to stop" });
+            await o.login.arc?.(body.on);
+            return json(res, 200, await o.login.view());
+          }
+          if (body.clear !== true && (typeof body.text !== "string" || !body.text.trim() || body.text.trim().length > 500)) return json(res, 400, { error: "text: the login message, 1 to 500 characters; or clear: true to take it away" });
+          const done = await o.login.set?.(body.clear === true ? undefined : String(body.text).trim());
+          if (done?.isError) return json(res, 400, { error: done.text.replace(/^error: /, "") });
+          return json(res, 200, await o.login.view());
         }
         if (path === "/api/news/names") {
           if (typeof body.names !== "boolean") return json(res, 400, { error: "names: true to name characters in the news, false to describe them" });
@@ -835,6 +862,8 @@ export function createWeb(o: WebOptions): WebHandler {
       };
       return json(res, 200, {
         names: await newsNames(store, o.newsNames !== false),
+        // The login message: read from the game now. Left out on a server that has none.
+        ...(o.login ? { login: await o.login.view().catch((e: unknown) => ({ has: false, arc: false, missing: e instanceof Error ? e.message : String(e) })) } : {}),
         editions: only ? [editionOf(only)] : ["", ...newsPlanets(rows, at)].map(editionOf),
         headlines: only ? headlines.filter((h) => h.planet === "" || h.planet === only) : headlines,
       });

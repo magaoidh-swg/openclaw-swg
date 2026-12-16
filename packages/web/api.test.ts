@@ -920,3 +920,72 @@ describe("zones", () => {
     expect((await post(`content/${saved.id}/state`, { state: "approved" })).status).toBe(200);
   });
 });
+
+describe("the login message in the web API", () => {
+  /** A server whose game keeps one login message; `actions`: whether the pages may change the game. */
+  async function withLogin(actions: boolean) {
+    const store = await openStore({});
+    const game = { text: undefined as string | undefined, arc: false };
+    const view = async () => ({ has: true, arc: game.arc, game: game.text === undefined ? { set: false } : { set: true, text: game.text } });
+    const web = createWeb({
+      password: PASSWORD,
+      store: async () => store,
+      info: async () => ({ version: "9.9.9" }),
+      login: {
+        view,
+        ...(actions
+          ? {
+              set: async (text: string | undefined) => {
+                if (text === "refused") return { text: `${ERROR_PREFIX}this needs bridge 1; the game runs bridge 0 (no hello): update the game's scripts`, isError: true };
+                game.text = text;
+                return { text: "ok", isError: false };
+              },
+              arc: async (on: boolean) => void (game.arc = on),
+            }
+          : {}),
+      },
+    });
+    const http = await serveHttp(OPTIONS, { port: 0, host: "127.0.0.1", token: TOKEN, web });
+    closers.push(() => new Promise((r) => http.close(r)));
+    closers.push(() => store.close());
+    const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+    const cookie = await signIn(base);
+    const post = (path: string, body: unknown) => fetch(`${base}/api/${path}`, { method: "POST", headers: { cookie }, body: JSON.stringify(body) });
+    const news = async () => (await (await fetch(`${base}/api/news`, { headers: { cookie } })).json()) as { login?: unknown };
+    return { base, post, news, game };
+  }
+
+  it("is read with the news, set and cleared by the operator, and follows the switch", async () => {
+    const { base, post, news, game } = await withLogin(true);
+    expect((await news()).login).toEqual({ has: true, arc: false, game: { set: false } });
+    const set = await post("news/login", { text: "  Restart at 20:00 UTC.  " });
+    expect(set.status).toBe(200);
+    expect(await set.json()).toEqual({ has: true, arc: false, game: { set: true, text: "Restart at 20:00 UTC." } });
+    expect((await news()).login).toMatchObject({ game: { set: true, text: "Restart at 20:00 UTC." } });
+    // what the tool refuses is said to the person in its own sentence
+    const refused = await post("news/login", { text: "refused" });
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toEqual({ error: "this needs bridge 1; the game runs bridge 0 (no hello): update the game's scripts" });
+    expect((await post("news/login", { text: "" })).status).toBe(400);
+    expect((await post("news/login", { text: "x".repeat(501) })).status).toBe(400);
+    expect((await post("news/login", {})).status).toBe(400);
+    expect(await (await post("news/login", { clear: true })).json()).toEqual({ has: true, arc: false, game: { set: false } });
+    expect(game.text).toBeUndefined();
+    expect(await (await post("news/login/arc", { on: true })).json()).toMatchObject({ arc: true });
+    expect((await post("news/login/arc", { on: "yes" })).status).toBe(400);
+    // not signed in: nothing
+    expect((await fetch(`${base}/api/news/login`, { method: "POST", body: JSON.stringify({ text: "x" }) })).status).toBe(401);
+  });
+
+  it("is only shown where the pages may not change the game, and left out by a server that has none", async () => {
+    const { post, news, game } = await withLogin(false);
+    expect((await news()).login).toEqual({ has: true, arc: false, game: { set: false } });
+    expect((await post("news/login", { text: "Restart." })).status).toBe(403);
+    expect((await post("news/login/arc", { on: true })).status).toBe(403);
+    expect(game).toEqual({ text: undefined, arc: false });
+    const none = await start();
+    const cookie = await signIn(none.base);
+    expect(((await (await fetch(`${none.base}/api/news`, { headers: { cookie } })).json()) as { login?: unknown }).login).toBeUndefined();
+    expect((await fetch(`${none.base}/api/news/login`, { method: "POST", headers: { cookie }, body: JSON.stringify({ text: "x" }) })).status).toBe(404);
+  });
+});
