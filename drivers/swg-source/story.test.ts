@@ -460,6 +460,10 @@ describe("a playable story", () => {
     await server.gm.gameEvents([fall(scene?.fighters[8] ?? "")]);
     expect(calls.filter((c) => c.method === "chronicle" && c.params.action === "advance").map((c) => `${c.params.oid} task ${c.params.task}`)).toEqual(["700 task 3"]);
 
+    // the fallen are left where they lie; nobody of this scene is still standing, so nothing is removed
+    await server.gm.gameEvents([quest("task", { task: 3 })]);
+    expect(calls.filter((c) => c.method === "destroy")).toEqual([]);
+
     // the letter: placed at its waypoint for the find task, and read in a window when found
     await server.gm.gameEvents([quest("task", { task: 3 })]);
     expect(calls.filter((c) => c.method === "prop").map((c) => `${c.params.name} at ${c.params.x} ${c.params.z} for task ${c.params.task} of ${c.params.chronicle}`)).toEqual(["A folded letter at 3472 -4853 for task 4 of 700"]);

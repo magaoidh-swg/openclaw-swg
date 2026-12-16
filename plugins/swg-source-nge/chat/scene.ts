@@ -15,6 +15,11 @@ export const STORY_MESSAGE_PREFIX = "(story ";
 
 /** The moments worth waking an agent for. Arrivals, departures and expiries are not. */
 const WAKING_KINDS = new Set(["heard", "attacked", "half", "low", "defeated", "gift"]);
+/**
+ * A scene of a story the server runs (their ids start with this) plays by its own script: the
+ * agent is woken only when the player speaks to one of its characters, not for its fight.
+ */
+const SERVER_RUN_SCENE = /^st-/;
 
 /** Most characters of one spoken line passed on. */
 const SPOKEN_MAX = 300;
@@ -117,6 +122,7 @@ export function sceneMessages(lines: readonly string[], agentName: string, busy:
     }
     const ev = parseEventLine(line);
     if (!ev || ev.type !== "scene" || !ev.scene || !ev.actor || !ev.who || !ev.kind || !WAKING_KINDS.has(ev.kind)) continue;
+    if (SERVER_RUN_SCENE.test(ev.scene) && ev.kind !== "heard") continue;
     const who = ev.who.trim().toLowerCase();
     if (!who || busy(who)) continue;
     const key = `${who}\u0000${ev.scene}`;

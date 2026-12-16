@@ -3,6 +3,18 @@
 Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions are tags
 `<plugin id>-v<version>`.
 
+## Server 0.24.1, plugin `swg-source-nge` 0.9.1
+
+What the first story played in game showed.
+
+- **`nge_catalog kind=place` found nothing**: the game's tables have Windows line endings. Fixed.
+- A catalog search lists the rows whose name is asked for before the rows that only mention it
+  ("thug" used to open with 791 rows of other creatures).
+- A scene's defeated characters are left where they fall, and those still standing leave 45
+  seconds after the scene is over, not in the same second.
+- **Plugin 0.9.1**: a scene of a story the server runs wakes the agent only when the player speaks
+  to one of its characters. Its fight no longer does: the agent had added lines of its own.
+
 ## Server 0.24.0
 
 A complete, playable story from one description. Needs no new bridge verbs.

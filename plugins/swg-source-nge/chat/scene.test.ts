@@ -67,6 +67,15 @@ describe("scene messages", () => {
     expect(sceneMessages([JSON.stringify({ ts: "t", type: "story", kind: "returned", player: "aibrolk", story: "NOT AN ID" })], "Holocron", () => false)).toEqual([]);
   });
 
+  it("lets a scene the server runs play: only what the player says reaches the agent", () => {
+    const ev = (kind: string, text?: string) => JSON.stringify({ ts: "2026-12-16T10:24:17Z", type: "scene", scene: "st-7n6c-1-3", actor: "130555253", kind, who: "aibrolk", text });
+    expect(sceneMessages([ev("attacked"), ev("half"), ev("low"), ev("defeated")], "Holocron", () => false)).toEqual([]);
+    const out = sceneMessages([ev("defeated"), ev("heard", "Where is Dravis?")], "Holocron", () => false).map((l) => parseInboxLine(l));
+    expect(out).toHaveLength(1);
+    expect(out[0]?.text).toContain('actor 130555253 heard aibrolk say: "Where is Dravis?"');
+    expect(out[0]?.text).not.toContain("defeated");
+  });
+
   it("knows its own messages from a player's tell", () => {
     expect(isSceneMessage("(scene dunes) This is not a tell.")).toBe(true);
     expect(isSceneMessage("a bounty hunter is after me")).toBe(false);

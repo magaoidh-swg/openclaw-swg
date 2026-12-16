@@ -1,6 +1,6 @@
 {
   "name": "openclaw-swg-source-nge",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "type": "module",
   "description": "OpenClaw channel plugin for a SWG Source NGE Star Wars Galaxies server: the in-game /tell channel. The nge_* tools come from the swg-gamemaster MCP server.",
   "license": "MIT",

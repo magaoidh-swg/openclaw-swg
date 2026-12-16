@@ -459,6 +459,33 @@ export function formatCatalogRows(stdout: string, columns = 4, nameColumn = 0, n
   return rows;
 }
 
+/**
+ * `grep -r` output over the planets' region tables as one line per circular region: its name, its
+ * planet, its centre and its radius. The biggest come first: a city's centre is more use than one
+ * of the spots inside it.
+ */
+export function formatPlaceRows(stdout: string): string[] {
+  const rows: Array<{ text: string; radius: number }> = [];
+  for (const line of stdout.split("\n")) {
+    const m = /region_([a-z0-9_]+)\.tab:(.*)$/.exec(line.replace(/\r$/, "")); // CRLF tables
+    const [region, shape, x, z, radius] = (m?.[2] ?? "").split("\t").map((c) => c.trim());
+    if (!m || !region || shape !== "circle" || !x || !z || Number.isNaN(Number(x)) || Number.isNaN(Number(z))) continue;
+    const r = Math.round(Number(radius) || 0);
+    rows.push({ text: `${region.replace(/^@[a-z0-9_]+:/, "")}  | planet ${m[1]}, x ${Math.round(Number(x))}, z ${Math.round(Number(z))}, radius ${r} m`, radius: r });
+  }
+  return rows.sort((a, b) => b.radius - a.radius).map((row) => row.text);
+}
+
+/** Rows whose name is the query first, then names that contain it, then rows that only mention it. */
+export function byNameFirst<T extends { name: string }>(rows: T[], query: string): T[] {
+  const q = query.trim().toLowerCase().replace(/\s+/g, "_");
+  const rank = (name: string) => {
+    const n = name.toLowerCase();
+    return n === q ? 0 : n.startsWith(q) || n.endsWith(q) ? 1 : n.includes(q) ? 2 : 3;
+  };
+  return rows.map((row, i) => ({ row, i, r: rank(row.name) })).sort((a, b) => a.r - b.r || a.i - b.i).map((x) => x.row);
+}
+
 // ---------------------------------------------------------------- backup
 
 /** Oracle identifier for a directory object or schema. */
