@@ -145,7 +145,7 @@ A working first version, run on one private server.
 | The canon, the web application, the studio | Built as a first version; not yet used by people other than its author |
 | An agent running a whole story by itself from a plain request; quest events, rewards, chains, things to find and objectives open together; a scene that wakes the agent | Built; played in game with a test character |
 | Acting from the web application; arcs with phases, a clock, a ledger of who took part and payouts held until a player's next login | Built as a first version; tested, not yet run over days with players |
-| Towns that change with an arc: characters, patrols, objects and war score pushes that a phase places and takes out again; the stop switch; an agent woken when a player with an open story returns | Built as a first version; placed, lost, put back and removed in game with a test character |
+| Towns that change with an arc: characters, patrols, objects and war score pushes that a phase places and takes out again; the stop switch; an agent woken when a player with an open story returns | Built as a first version; placed, lost, put back and removed in game with a test character. Not yet watched across a restart of the whole game |
 
 ## In-game tells (OpenClaw)
 
