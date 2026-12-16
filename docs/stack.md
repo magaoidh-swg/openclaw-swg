@@ -67,7 +67,7 @@ application uses, with an example for each.
 |---|---|---|
 | Studio | A chat with the authoring agent: it looks things up in the game and saves drafts | Tell it a story, or ask for a theme, a server event, an arc, a character, a place |
 | Canon | Everything written about the world, by kind and state. It is the script, not a record of what happened | Write, edit (each save is a version), approve, switch on, end, archive. Each kind has its own fields: a place its planet and coordinates, a character the creature it appears as, an arc who it is for and its phases, a playable story its quests and steps |
-| Arcs, and one arc | Stories for many players at once: who each is for, its phases, which one runs, its count, who took part, the log | Start, count, advance, suspend, resume, cancel |
+| Arcs, and one arc | Stories for many players at once: who each is for, its phases, which one runs, its count, who took part, the arc's budget with what it has given, the log | Start, count, advance, suspend, resume, cancel |
 
 **In the game**: what is in the game now, and who is playing what.
 
@@ -78,7 +78,7 @@ application uses, with an example for each.
 | World | What the game master has put into the world for everyone, and what was last said with a character that answers by itself | Look now; take a hand-placed change out |
 | News | Each planet's edition as a player reads it, every headline with the arc or story it came from, and whether characters are named | Write a headline (its words, a planet or everywhere, for how many days); change or remove any; switch names on or off |
 | Stories in play, and one of them | One character's story as it is played: the brief and one timeline of its notes, the tool calls made for it and what the game reported | Add a note for the agent, rewrite the brief, close it as done, failed or abandoned, archive it |
-| Characters, and one character | Every player's character the game master has dealt with | Ask the game for the character's situation, sheet and journal quests; abandon a quest the game master wrote |
+| Characters, and one character | Every player's character the game master has dealt with; for one character, what they were given and what is left of their budget for today | Ask the game for the character's situation, sheet and journal quests; abandon a quest the game master wrote |
 
 **Records**: who did what, for looking back. Nothing here is written by a person.
 
@@ -87,6 +87,7 @@ application uses, with an example for each.
 | Agent activity | Every tool call an agent or an operator made, with arguments and result | Filter by tool, role, character, story, failed |
 | Game log | What the game server reported: logins, finished quests, what a scene's characters heard and said | Filter |
 | Changes | What the game master changed in the game: scenes, quests, grants, spawns | End a scene, undo a change |
+| Given | Everything the game master gave or promised: totals by day, by agent and by character, the largest receivers, each gift with what it is worth and a link to its story, arc and approval, and today's budgets with what is left of each | Choose today, 7, 30 or 90 days |
 
 **Setup**
 

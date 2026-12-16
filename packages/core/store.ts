@@ -258,6 +258,60 @@ export interface Approval {
   updated: string;
 }
 
+/**
+ * promised: a reward of a quest that is in a player's journal and not finished. given: it reached
+ * the game. dropped: it never did (the quest was abandoned, the game refused the grant).
+ */
+export const GIFT_STATES = ["promised", "given", "dropped"] as const;
+export type GiftState = (typeof GIFT_STATES)[number];
+/** Where a gift came from: a tool call, a quest's reward, a phase of an arc. */
+export const GIFT_SOURCES = ["tool", "quest", "arc"] as const;
+export type GiftSource = (typeof GIFT_SOURCES)[number];
+
+/** One thing the game master gave a character, or promised as a quest's reward. */
+export interface Gift {
+  n: number;
+  /** When it was given; for a promise, when it was promised. */
+  ts: string;
+  /** Who gave it: the role the connection held and the client's own name. "service" for the service's own payouts. */
+  role: string;
+  client: string;
+  /** The person who stood behind it: the operator acting themselves, or whoever approved the call. */
+  person?: string;
+  player: string;
+  /** credits, xp, static_item, template, skill, buff, frog. */
+  kind: string;
+  name?: string;
+  /** The amount of credits or experience, or the number of objects. */
+  amount: number;
+  /** In credits' worth, which the budgets count (packages/core/budget.ts `creditValue`). */
+  value: number;
+  source: GiftSource;
+  /** The story it was given in, the arc and phase (from 0) it was given for. */
+  story?: string;
+  arc?: string;
+  phase?: number;
+  /** What it belongs to in the store: `chronicle:<object id>` for a quest's reward. */
+  ref?: string;
+  /** The approval that released it, when a person approved the call. */
+  approval?: number;
+  state: GiftState;
+  /** One line for a person: the quest's title, the phase. */
+  text: string;
+}
+
+export interface GiftFilter {
+  since?: string;
+  player?: string;
+  role?: string;
+  client?: string;
+  arc?: string;
+  ref?: string;
+  /** Default: promised and given, which is what a budget counts. */
+  states?: readonly GiftState[];
+  limit?: number;
+}
+
 export const STORY_OPEN_MAX = 5;
 export const STORY_BRIEF_MAX = 4000;
 export const STORY_NOTE_MAX = 1000;
@@ -364,11 +418,21 @@ export interface Store {
   settings(): Promise<Record<string, StoredSetting>>;
   /** Save one setting; `undefined` takes it away, and the value from the environment or the settings file stands again. */
   setSetting(key: string, value: string | undefined, by: string, now: string): Promise<void>;
+  /** Record a gift, or a quest's promised reward. Returns its number. */
+  addGift(g: Omit<Gift, "n">): Promise<number>;
+  /** A promise was kept (given, now) or was not (dropped). */
+  settleGift(n: number, state: "given" | "dropped", now: string): Promise<void>;
+  /** The promised rewards of this quest are not paid: the quest was abandoned. Returns how many. */
+  dropPromises(ref: string, now: string): Promise<number>;
+  /** Newest first. */
+  gifts(filter?: GiftFilter): Promise<Gift[]>;
+  /** The credits' worth of what the filter matches: what a budget has used. */
+  giftSum(filter?: GiftFilter): Promise<number>;
   kvGet(key: string): Promise<string | undefined>;
   kvSet(key: string, value: string): Promise<void>;
   characters(): Promise<CharacterSummary[]>;
   /** The newest call and event numbers and the latest story and arc change: what a live view compares to know something happened. */
-  heads(): Promise<{ call: number; event: number; story: string; arc: string; world: string; approval: string; news: string }>;
+  heads(): Promise<{ call: number; event: number; story: string; arc: string; world: string; approval: string; news: string; gift: string }>;
   /** Stories, calls and events counted, for an overview. `since` bounds the calls and events. */
   counts(since: string): Promise<{ openStories: number; closedStories: number; calls: number; failedCalls: number; events: number }>;
   /** Everything, oldest first: for moving to another store. */
@@ -585,9 +649,34 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
       `create index news_key on news (key)`,
     ],
   },
-  // 11 (budgets) belongs to another branch. A migration is applied when its number is
-  // not in schema_migration yet, lowest number first, so it does not matter which branch merges
-  // first or which numbers a database already has: each branch only adds its own entry here.
+  // 10 (the news) and 11 were written on two branches at the same time. A migration is applied
+  // when its number is not in schema_migration yet, not when it is the next one, so a store made
+  // by either branch alone gets the other's table when it meets this code.
+  {
+    id: 11,
+    sqlite: [
+      `create table gift (
+         n integer primary key autoincrement, ts text not null, role text not null, client text not null, person text,
+         player text not null, kind text not null, name text, amount integer not null, value integer not null,
+         source text not null, story text, arc text, phase integer, ref text, approval integer,
+         state text not null, text text not null, updated text not null)`,
+      `create index gift_ts on gift (ts)`,
+      `create index gift_player on gift (player, ts)`,
+      `create index gift_arc on gift (arc)`,
+      `create index gift_ref on gift (ref)`,
+    ],
+    postgres: [
+      `create table gift (
+         n bigserial primary key, ts text not null, role text not null, client text not null, person text,
+         player text not null, kind text not null, name text, amount bigint not null, value bigint not null,
+         source text not null, story text, arc text, phase integer, ref text, approval bigint,
+         state text not null, text text not null, updated text not null)`,
+      `create index gift_ts on gift (ts)`,
+      `create index gift_player on gift (player, ts)`,
+      `create index gift_arc on gift (arc)`,
+      `create index gift_ref on gift (ref)`,
+    ],
+  },
   {
     id: 12,
     sqlite: [`create table setting (k text primary key, v text not null, saved_by text not null, updated text not null)`],
@@ -613,8 +702,58 @@ async function migrate(whole: Db, dialect: "sqlite" | "postgres"): Promise<void>
   });
 }
 
-/** The highest migration: the schema version a running server reports. */
+/** The highest migration number: the schema version a running server reports. Numbers may have a gap while a branch holds one. */
 export const SCHEMA_VERSION = Math.max(0, ...MIGRATION_IDS);
+
+const GIFT_COLUMNS = "n, ts, role, client, person, player, kind, name, amount, value, source, story, arc, phase, ref, approval, state, text";
+type GiftRow = { n: number | string; ts: string; role: string; client: string; person: string | null; player: string; kind: string; name: string | null; amount: number | string; value: number | string; source: string; story: string | null; arc: string | null; phase: number | string | null; ref: string | null; approval: number | string | null; state: string; text: string };
+
+function toGift(r: GiftRow): Gift {
+  return {
+    n: Number(r.n),
+    ts: r.ts,
+    role: r.role,
+    client: r.client,
+    ...(r.person ? { person: r.person } : {}),
+    player: r.player,
+    kind: r.kind,
+    ...(r.name ? { name: r.name } : {}),
+    amount: Number(r.amount),
+    value: Number(r.value),
+    source: r.source as GiftSource,
+    ...(r.story ? { story: r.story } : {}),
+    ...(r.arc ? { arc: r.arc } : {}),
+    ...(r.phase !== null && r.phase !== undefined ? { phase: Number(r.phase) } : {}),
+    ...(r.ref ? { ref: r.ref } : {}),
+    ...(r.approval !== null && r.approval !== undefined ? { approval: Number(r.approval) } : {}),
+    state: r.state as GiftState,
+    text: r.text,
+  };
+}
+
+/** The `where` of a gift filter. Without states: what a budget counts, promised and given. */
+function giftWhere(f: GiftFilter): { where: string; args: unknown[] } {
+  const where: string[] = [];
+  const args: unknown[] = [];
+  const eq = (column: string, value: string | undefined) => {
+    if (value === undefined) return;
+    where.push(`${column} = ?`);
+    args.push(value);
+  };
+  eq("player", f.player);
+  eq("role", f.role);
+  eq("client", f.client);
+  eq("arc", f.arc);
+  eq("ref", f.ref);
+  if (f.since) {
+    where.push("ts >= ?");
+    args.push(f.since);
+  }
+  const states = f.states ?? ["promised", "given"];
+  where.push(`state in (${states.map(() => "?").join(", ")})`);
+  args.push(...states);
+  return { where: ` where ${where.join(" and ")}`, args };
+}
 
 const NEWS_COLUMNS = "id, created, updated, text, planet, source_kind, source_id, key, state, expires";
 type NewsRow = { id: string; created: string; updated: string; text: string; planet: string; source_kind: string; source_id: string; key: string; state: string; expires: string };
@@ -1227,6 +1366,34 @@ function build(db: Db, kind: string, where: string): Store {
       else await db.run("insert into setting (k, v, saved_by, updated) values (?, ?, ?, ?) on conflict (k) do update set v = excluded.v, saved_by = excluded.saved_by, updated = excluded.updated", [key, value, by, now]);
     },
 
+    async addGift(g) {
+      const rows = await db.all<{ n: number | string }>(
+        "insert into gift (ts, role, client, person, player, kind, name, amount, value, source, story, arc, phase, ref, approval, state, text, updated) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) returning n",
+        [g.ts, g.role, g.client, g.person ?? null, g.player, g.kind, g.name ?? null, Math.round(g.amount), Math.round(g.value), g.source, g.story ?? null, g.arc ?? null, g.phase ?? null, g.ref ?? null, g.approval ?? null, g.state, g.text.slice(0, 300), g.ts],
+      );
+      return Number(rows[0]?.n);
+    },
+
+    async settleGift(n, state, now) {
+      // A reward that is paid counts on the day it was paid; one that was dropped keeps the day it was promised.
+      if (state === "given") await db.run("update gift set state = 'given', ts = ?, updated = ? where n = ? and state = 'promised'", [now, now, n]);
+      else await db.run("update gift set state = 'dropped', updated = ? where n = ? and state = 'promised'", [now, n]);
+    },
+
+    async dropPromises(ref, now) {
+      return (await db.all("update gift set state = 'dropped', updated = ? where ref = ? and state = 'promised' returning n", [now, ref])).length;
+    },
+
+    async gifts(f = {}) {
+      const { where, args } = giftWhere(f);
+      return (await db.all<GiftRow>(`select ${GIFT_COLUMNS} from gift${where} order by ts desc, n desc limit ?`, [...args, Math.max(1, Math.min(5000, f.limit ?? 200))])).map(toGift);
+    },
+
+    async giftSum(f = {}) {
+      const { where, args } = giftWhere(f);
+      return Number((await db.all<{ v: number | string | null }>(`select sum(value) as v from gift${where}`, args))[0]?.v ?? 0);
+    },
+
     async kvGet(key) {
       return (await db.all<{ v: string }>("select v from kv where k = ?", [key]))[0]?.v;
     },
@@ -1263,6 +1430,7 @@ function build(db: Db, kind: string, where: string): Store {
         arc: String((await one("select max(updated) as v from arc_run")) ?? ""),
         world: String((await one("select max(updated) as v from world_change")) ?? ""),
         approval: String((await one("select max(updated) as v from approval")) ?? ""),
+        gift: String((await one("select max(updated) as v from gift")) ?? ""),
         news: String((await one("select max(updated) as v from news")) ?? ""),
       };
     },

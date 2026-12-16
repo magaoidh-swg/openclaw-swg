@@ -162,7 +162,7 @@ export const ROLES: readonly Role[] = [
     reads: "data",
     limits: [
       "No grant, no change to a character's skills, quests, faction or variables, no code in the game, no database, no console, no backup, no restart.",
-      "A reward is only what a quest it writes pays, inside the caps; a reward above a cap waits for a person.",
+      "A reward is only what a quest it writes pays; one above the cap, the reward table for the character's level or a budget waits for a person.",
       "It reads the game's data, not the server's configuration.",
     ],
     policy: "risky",

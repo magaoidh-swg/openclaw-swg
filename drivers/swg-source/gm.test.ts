@@ -399,7 +399,9 @@ describe("guards", () => {
     await expect(server.gm.grant({ player: "kira; rm", kind: "frog" })).rejects.toThrow(/first name/);
     expect(calls).toHaveLength(0);
     await asPerson("operator", () => server.gm.grant({ player: "kira", kind: "credits", count: 2_000_000 }));
-    expect(calls[0]?.params).toMatchObject({ kind: "credits", count: "2000000" });
+    // a person's own grant goes on: the character's level is read for the reward table, then it is sent
+    expect(calls.map((c) => c.method)).toEqual(["inspect", "grant"]);
+    expect(calls[1]?.params).toMatchObject({ kind: "credits", count: "2000000" });
   });
 
   it("credits, skills and xp are not undoable, and undo says so", async () => {

@@ -221,6 +221,7 @@ flowchart LR
 | The activity log: every tool call, its arguments and result | The store | Yes | Yes | Yes |
 | An approval: a risky call that waits for a person, with its arguments, and how it ended | The store | Yes | Yes: it still waits | Yes, until it expires (24 hours by default) |
 | A mode's approval policy and the test characters, once saved on the Modes page | The store (table `setting`) | Yes | Yes | Yes |
+| What was given: every grant, quest reward and arc payout, and the rewards promised by quests not finished yet | The store (table `gift`) | Yes | Yes: the budgets count from it again at once | Yes: a promise waits with the quest |
 | The canon: content, its versions and its state | The store | Yes | Yes | Yes |
 | Conversations with the authoring agent | The store (the studio's own schema) | Yes | Yes | Yes |
 | What the AI did not write down | The agent's conversation on the host | Yes | Yes | Only if the host keeps that conversation |
@@ -669,6 +670,8 @@ What is risky is decided in code, where the tool checks it (`needsApproval(reaso
 | Risky | The reason the person reads |
 |---|---|
 | A grant of more objects than `bulkCount`, or more credits than `creditsCap`; the same in a quest's rewards | How many, to whom, and the cap |
+| A gift above the reward table for the character's level, or over a budget (a character's day, the agent's day, the arc): a grant, a quest's rewards when it is written, a playable story when it is started for a character ([Budgets](#budgets)) | The numbers: "this would bring kira to 104,000 of 100,000 credits today" |
+| A line in an arc's ledger for a character the service knows nothing of in that phase | Who, which phase, what it pays, and that nothing was reported |
 | Any change to a protected character: a grant, an action, a quest, a spawn, a scene, an attack, a chronicle, a thing placed, a story started for them, an eval | The character, and what the call does to them |
 | A broadcast to a planet or the galaxy | Who reads it |
 | Starting or cancelling an arc | The arc and its first phase |
@@ -772,11 +775,13 @@ sequenceDiagram
     A->>S: nge_arc count player=kira n=4
     S->>D: participation (kira, phase 1, counted 4)
     A->>S: nge_arc credit player=tobin
+    Note over S: the game reported what tobin did in this phase,<br/>or a person stands behind the call: otherwise it is parked
     S->>D: participation (tobin, phase 1, credit)
     Note over S: the count is reached, or the days are over, or someone advances
     S->>D: payout for kira and for tobin (pending), then the next phase
     S->>G: is kira online? yes: grant the phase's rewards
-    S->>D: kira's payout settled, with what was granted
+    Note over S: only while the arc stays inside its budget
+    S->>D: kira's payout settled, with what was granted, and each gift recorded
     Note over G: tobin logs in two days later
     G->>S: event: login tobin
     S->>D: claim tobin's payout
@@ -784,9 +789,77 @@ sequenceDiagram
     S->>D: tobin's payout settled
 ```
 
+A line in the ledger is a payout later, so it needs a reason the service can see for itself:
+something the game reported that the character did since the phase began (a scene's event, a
+quest's task, a find), or a quest written for the arc that they completed. A `count` or `credit`
+by an agent that names a character it knows nothing of is parked for a person. A count that names
+nobody moves the phase and pays nobody.
+
 What an arc does not do: change what the game's own spawners spawn, create named regions, or set
 the weather (the game's own weather script sets it again within minutes).
 
+### Budgets
+
+A cap for one call is not a budget: ten calls under the cap are ten times the cap. The service
+keeps a record of everything it gives and holds every gift against one table and three budgets.
+
+| | What it limits | From |
+|---|---|---|
+| **The reward table** | What one quest, or one grant, pays a character of a level, in credits and in experience | The game's own tables: in credits, three times what one destroy mission from a terminal pays at that level (`destroy_rewards.tab`); in experience, what a quest of tier 3 pays (`quest_experience.tab`). At level 34: 10,137 credits and 14,850 experience |
+| **A character's day** | Everything given to one character in a UTC day | The setting `budgetCharacterDay`, 100,000 |
+| **An agent's day** | Everything one agent (a role and a client name) gives in a UTC day | `budgetAgentDay`, 300,000 |
+| **An arc** | Everything an arc gives from start to end: its phases' payouts and the rewards of quests written for it | `budgetArc`, 500,000 |
+
+The budgets count **credits' worth**: credits as they are, ten experience as one, an object as
+1,000, a skill as 5,000, a buff as 100. The service cannot see what an item sells for, so every
+object counts the same. The rules are `packages/core/budget.ts`, with no store and no game in
+them; why each number is what it is stands there and in [mcp-server.md](../mcp-server.md#budgets).
+
+```mermaid
+flowchart TD
+    A[Something is about to be given:<br/>a grant, a quest's rewards, a story started, a phase's payout] --> W{Who is behind it?}
+    W -- the service: an approved story's quest --> SEND
+    W -- the service: a phase's payout --> ARC{Would the arc go<br/>over its budget?}
+    ARC -- yes --> NOPAY[Nothing is paid.<br/>The payout is settled as NOT paid<br/>and the arc's log says why]
+    ARC -- no --> SEND
+    W -- an agent or a person --> T{Above the table for the level?<br/>Over the character's day,<br/>the agent's day, the arc?}
+    T -- no --> SEND[Sent to the game]
+    T -- yes, a person --> NOTE[The reasons are kept<br/>with the approvals] --> SEND
+    T -- yes, an agent --> PARK[Parked: waiting for approval n,<br/>with the numbers. Nothing is sent]
+    PARK -- a person approves --> SEND
+    PARK -- refused or expired --> END[Never given]
+    SEND --> Q{A quest's rewards?}
+    Q -- yes --> PROM[Recorded as promised:<br/>counted from now]
+    PROM -- the quest completes --> REC
+    PROM -- the quest is abandoned --> DROP[Dropped: counted no more]
+    Q -- no --> REC[Recorded as given: who, to whom,<br/>what, its worth, the source, the approval]
+```
+
+Who is asked follows the layers of an approval. An agent's call that is above the table or over a
+budget is parked before anything reaches the game. A person's own action runs, with the reasons
+kept on the Approvals page. The service's own payouts are not asked about: a story's quests were
+approved with the story, and an arc's payouts are held to the arc's budget instead, once when the
+arc is approved and started (an arc whose phases pay one character more than the whole budget is
+refused), and again before each payout.
+
+A quest's rewards are **promised** when the quest is written and count from that moment, so ten
+quests in ten journals cannot each be "inside the budget". The promise becomes the gift when the
+quest completes (and then counts on the day it was paid), and is dropped when the quest is
+abandoned.
+
+| Question | Answer |
+|---|---|
+| What survives a restart of the service? | Everything: gifts and promises are rows in the store, and every check reads the totals from it. Nothing is counted in memory |
+| What survives a restart of the game? | The record does. A promise waits with its quest, which the game keeps |
+| What if the service stops between sending a grant and recording it? | The grant is in the change journal and the activity log, and not in the record: the day's total is short by that one gift. The Changes page shows it |
+| What if the game does not answer in time? | The grant was sent, so it is recorded and counted. If the game says it failed, nothing is recorded, and a promise is dropped |
+| What if the character's level cannot be read? | The table for level 1 applies, and the reason says so. For a gift inside the table for level 1 the level is not asked for at all |
+| When does a day begin? | At midnight UTC. A budget is not a rolling 24 hours |
+| Does an approved gift count? | Yes: it is recorded with the approval's number, under the agent that asked |
+| Does what a person gives count? | Yes, against the character's day, so the agent's next gift sees it. It does not count against any agent's day |
+| What does an agent see? | The reason, with the numbers, when a call is parked; `nge_history player=…` with what a character was given and what is left of their day; `nge_arc action=read` with what is left of the arc |
+| Where does a person see it? | The Given page (Records): totals by day, by agent and by character, each gift with its story, arc and approval, and today's budgets. A character's page and an arc's page show their own budget |
+| What does it not do? | It does not know what an item is worth, it does not see the game's economy (the bazaar, what players hold), and it does not undo a gift. Every credit is still paid from the game's `betaTest` money account, as before: telling story rewards from support compensation in the game's own economy log needs a change to the bridge script |
 ### The news
 
 The service keeps the news of the server: **headlines**, each one or two sentences (up to 200

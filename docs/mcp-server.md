@@ -85,7 +85,7 @@ Settings in the JSON file:
 
 | Driver | Keys |
 |---|---|
-| `swg-source` | `protectedCharacters`, `staffCharacters`, `testCharacters` (who the QA mode may change, until a list is saved on the Modes page), `agentChatName`, `setting` (what is particular about this server's world, shown with every situation report), `storyFile` (the store as a SQLite file; `SWG_MCP_STATE_DIR` sets it to `stories.db` in that folder), `databaseUrl` (the store on PostgreSQL instead; `SWG_MCP_DATABASE_URL` sets it), `newsNames` (false: the news describes characters instead of naming them, until the News page's switch is used; default true), `creditsCap`, `bulkCount`, `resultWaitMs`, `readRoots`, `evalKeep`, `approvalPolicy`, `approvalHours` (see Approvals below), `swgMainDir`, `eventsFile`, `inboxFile` (all of `resolveSettings` in `drivers/swg-source/tools.ts`) |
+| `swg-source` | `protectedCharacters`, `staffCharacters`, `testCharacters` (who the QA mode may change, until a list is saved on the Modes page), `agentChatName`, `setting` (what is particular about this server's world, shown with every situation report), `storyFile` (the store as a SQLite file; `SWG_MCP_STATE_DIR` sets it to `stories.db` in that folder), `databaseUrl` (the store on PostgreSQL instead; `SWG_MCP_DATABASE_URL` sets it), `newsNames` (false: the news describes characters instead of naming them, until the News page's switch is used; default true), `creditsCap`, `bulkCount`, `budgetCharacterDay`, `budgetAgentDay`, `budgetArc` (see Budgets below), `resultWaitMs`, `readRoots`, `evalKeep`, `approvalPolicy`, `approvalHours` (see Approvals below), `swgMainDir`, `eventsFile`, `inboxFile` (all of `resolveSettings` in `drivers/swg-source/tools.ts`) |
 | `core3` | `scriptsDir`, `consoleCommand`, `onlineFile`, `agentScriptsDir`, `backupsDir`, `defaultLuaModule`, `protectedCharacters`, `coreDir`, `databaseName`, `luaApiDir`, `docsDir` (all of `resolveSettings` in `drivers/core3/tools.ts`) |
 
 ### Approvals
@@ -105,11 +105,59 @@ or an object with a value per role and `default` for the rest. The roles are the
   "approvalPolicy": { "gamemaster": "all", "developer": "risky" },
   "approvalHours": { "default": 24, "support": 72 },
   "testCharacters": ["<a test character's first name>"],
-  "creditsCap": 1000000,
-  "bulkCount": 10,
   "protectedCharacters": ["<a character's first name>"]
 }
 ```
+
+### Budgets
+
+On `swg-source` everything the game master gives is recorded and counted
+([how it works](design/game-master.md#budgets)). An agent's gift that is over one of these waits
+for a person, with the numbers as the reason; a person's own action runs and is counted. Each is
+a number above 0 in the JSON file.
+
+| Key | Default | | Why this default |
+|---|---|---|---|
+| `creditsCap` | `10000` | The most credits one call gives (a grant, or one reward of a quest) before a person is asked | One destroy mission from a terminal pays a level 90 character 10,193. The default was one million: about a hundred of those, and six times the best-paid quest the game ships (169,946) |
+| `bulkCount` | `5` | The most objects one call gives before a person is asked | A quest table of the game holds up to three reward items. It was 10 |
+| `budgetCharacterDay` | `100000` | The most one character is given in a day (UTC), in credits' worth | Twice what the reward table allows one quest at level 90 (30,579 credits and 142,005 experience, together worth about 45,000) |
+| `budgetAgentDay` | `300000` | The most one agent (a role and a client name) gives in a day | Three characters' full days |
+| `budgetArc` | `500000` | The most one arc gives from start to end: its phases' payouts and the rewards of quests written for it | Five characters' full days. An arc whose phases pay one character more than this cannot be approved or started |
+
+**Credits' worth** is what the budgets count: credits as they are, 10 experience as 1, an object
+as 1,000, a skill as 5,000, a buff as 100. The service cannot see what an item sells for, so every
+object counts the same.
+
+**The reward table** is not a setting. It is the game's own data, in `packages/core/budget.ts`:
+
+| Level | Most credits for one quest | Most experience for one quest |
+|---|---|---|
+| 1 | 960 | 127 |
+| 10 | 2,130 | 2,684 |
+| 30 | 8,427 | 11,842 |
+| 50 | 17,607 | 32,137 |
+| 70 | 26,094 | 71,517 |
+| 90 | 30,579 | 142,005 |
+
+Credits: three times `intMaxReward` of the level in
+`sys.server/…/datatables/missions/destroy/destroy_rewards.tab` ("a quest pays what up to three
+missions of the character's level pay"). The game's quests themselves follow no rule: each names
+its own amount, about one in three pays credits at all, and what they pay goes up and down with
+level, so the mission table is the steadier base. Experience: the column `TIER_3_EXPERIENCE` of
+`sys.shared/…/datatables/quest/quest_experience.tab`, the tier most of the game's quests use. A
+character whose level cannot be read (offline) is held to the table for level 1.
+
+```json
+{
+  "creditsCap": 10000,
+  "bulkCount": 5,
+  "budgetCharacterDay": 100000,
+  "budgetAgentDay": 300000,
+  "budgetArc": 500000
+}
+```
+
+These are in the server's file until the Settings page holds them (issue #135).
 
 A value that is not valid is left out and the default applies. The operator in the web
 application is a person and is never parked. The file is read at start. A mode's policy can also
@@ -179,7 +227,7 @@ was talked into and whatever a person approves. `swg-source` driver.
 | `developer` | `SWG_MCP_TOKEN` (the main token) | Every tool | None | Nothing | Anyone |
 | `qa` | `SWG_MCP_TOKEN_QA` | Every read (status, online, logs, console, sql, find, read, catalog, inspect, inventory, journal, events, canon, activity, history, situation, scene_events, story, arc and world as reads, guide, approval); grant, player, quest, faction, badge, collection, objvar, lots, spawn, tell, chronicle, qatool, eval | A change must name a test character. `eval` in the `read` and `change` modes only. `qatool` as a test character that is also in `staffCharacters`. It reads the server's configuration too | Nothing | The characters on the test list. A change to anyone else is refused, not parked |
 | `support` | `SWG_MCP_TOKEN_SUPPORT` | inspect, inventory, situation, online, quest, chronicle, journal, logs, events, history, catalog, canon, player, grant, tell, guide, approval | `grant`: one quest item (a `static_item` or `template` the game's own quest tables name), never credits, skills, experience, buffs or a frog. `player`: `heal`, `revive`, `warp`, `unfreeze`. `chronicle`: `status`, `advance`. Refused outright, whatever is approved | Every change. `tell` to answer the player is not parked | Any player, after approval |
-| `gamemaster` | `SWG_MCP_TOKEN_GAMEMASTER` | story, arc, world, chronicle, prop, narrate, scene, actor, scene_events, news (also writing a headline, which waits for a person), canon, catalog, find, read, history, events, journal, situation, inspect, online, guide, approval | No `grant`, `sql`, `eval`, `console`, `restart`, `backup`, `player`, `objvar`, `qatool`. A reward is only what a quest it writes pays, inside the caps | The risky actions | Any player, as story; a protected character waits |
+| `gamemaster` | `SWG_MCP_TOKEN_GAMEMASTER` | story, arc, world, chronicle, prop, narrate, scene, actor, scene_events, news (also writing a headline, which waits for a person), canon, catalog, find, read, history, events, journal, situation, inspect, online, guide, approval | No `grant`, `sql`, `eval`, `console`, `restart`, `backup`, `player`, `objvar`, `qatool`. A reward is only what a quest it writes pays; above the cap, the reward table or a budget it waits for a person | The risky actions | Any player, as story; a protected character waits |
 | `author` | `SWG_MCP_TOKEN_AUTHOR` | canon, draft, story, situation, inspect, online, catalog, find, read, guide, approval | Drafts only. Does not start a story | The risky actions (it has none) | Nobody |
 | `narrator` | `SWG_MCP_TOKEN_NARRATOR` | canon, catalog, history, events, story, narrate, situation, inspect, online, guide, approval | Words only: narration, a comm call, a mail. Does not start a story | The risky actions | Any player, with words |
 

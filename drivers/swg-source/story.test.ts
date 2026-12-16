@@ -52,6 +52,8 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
   // what the world verb has made, and what a test says has since gone
   // silent: its checker of places answers nothing that can be read; lost: how many times it has lost the checker's class
   const world = { next: 9000, gone: new Set<string>(), silent: false, lost: 0 };
+  /** A character's level, when it is not 34. */
+  const levels: Record<string, number> = {};
   let file = Buffer.alloc(0);
   const cluster: FakeContainer = {
     status: "running",
@@ -107,7 +109,8 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
         const cast = m[1] === "scene" && /^s[tv]-/.test(params.scene ?? "") ? Array.from({ length: Number(params.count ?? 1) }, () => String(++world.next)) : undefined;
         const objects = cast ?? (m[1] === "scene" ? ["501"] : m[1] === "prop" ? ["900"] : params.action === "start" ? ["700"] : undefined);
         // what the game says of a character, and where one is: the little of each that the news reads
-        const detail = m[1] === "inspect" ? `profession=${params.player === "tobin" ? "medic_1a" : "smuggler_1a"} faction=neutral` : m[1] === "situation" ? "WHERE\nplanet: tatooine\nposition: 3470 -4850, day" : "done";
+        // every character of the made-up game is level 34, unless a test says otherwise
+        const detail = m[1] === "inspect" ? `level=${levels[params.player ?? ""] ?? 34} profession=${params.player === "tobin" ? "medic_1a" : "smuggler_1a"} faction=neutral` : m[1] === "situation" ? "WHERE\nplanet: tatooine\nposition: 3470 -4850, day" : "done";
         file = Buffer.concat([file, Buffer.from(`${JSON.stringify({ ts: new Date(NOW).toISOString(), type: "result", id: params.id, ok: true, detail, objects })}\n`)]);
         return { code: 0, stdout: `OK ${params.id} accepted\n` };
       }
@@ -135,7 +138,7 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
   const clock = fast ? { now: () => (tick += 100), sleep: async (ms: number) => void (tick += ms) } : { now: () => (tick += 100) };
   const docker = createDockerClient({ socketPath: engine.socketPath, timeoutMs: 5000 });
   const server = createServer(settings, docker, clock);
-  return { server, calls, cluster, world, settings, docker, clock };
+  return { server, calls, cluster, world, levels, settings, docker, clock };
 }
 
 const BRIEF = "For: kira, smuggler 34. Here: Mos Eisley, contested. Premise: a farmer is being bled by raiders.";
@@ -342,9 +345,16 @@ describe("nge_arc", () => {
     await asPerson("operator", () => server.gm.arc({ action: "start", arc: id }));
     expect(await server.gm.arc({ action: "read", arc: id })).toContain("NOW 1. The raids, until 6 raiders defeated by anyone; pays those who took part: 500 credits, item_stimpack_a_02_01");
 
+    // a line in the ledger needs a reason the service can see: nothing is known of kira in this phase yet
+    await expect(server.gm.arc({ action: "count", arc: id, n: 4, player: "Kira", text: "the north camp" })).rejects.toThrow(/needs a person's approval: kira would be put in the ledger of "The Smuggler War" for phase 1 and paid 500 credits, item_stimpack_a_02_01 when it ends, and this server knows of nothing kira did in that phase/);
+    expect((await store.getArcRun(id))?.count).toBe(0);
+    // the game reports a raider of her scene defeated: now the count is hers
+    await store.addEvents([{ ts: new Date(tick).toISOString(), type: "scene", player: "kira", scene: "raid-1", actor: "501", kind: "defeated", raw: "{}" }]);
     expect(await server.gm.arc({ action: "count", arc: id, n: 4, player: "Kira", text: "the north camp" })).toBe("counted: 4 of 6 raiders defeated by anyone");
     await expect(server.gm.arc({ action: "credit", arc: id })).rejects.toThrow(/credit needs player/);
-    expect(await server.gm.arc({ action: "credit", arc: id, player: "tobin", text: "carried the warning" })).toBe('tobin is in the ledger for phase 1 "The raids"; they are paid when it ends');
+    // nothing is known of tobin either: only a person puts him in
+    await expect(server.gm.arc({ action: "credit", arc: id, player: "tobin", text: "carried the warning" })).rejects.toThrow(/this server knows of nothing tobin did in that phase/);
+    expect(await asPerson("operator", () => server.gm.arc({ action: "credit", arc: id, player: "tobin", text: "carried the warning" }))).toBe('tobin is in the ledger for phase 1 "The raids"; they are paid when it ends');
     expect(await server.gm.arc({ action: "read", arc: id })).toContain("IN THE LEDGER FOR THIS PHASE: tobin, kira");
 
     // a quest written for the arc: completing it is taking part
@@ -423,9 +433,9 @@ describe("the news", () => {
   it("an arc's start, half its count and each phase's end are headlines; the situation report and nge_news tell them", async () => {
     const { gm, store, id } = await running();
     expect(await texts(store)).toEqual(["The Smuggler War has begun: The raids."]);
-    await gm.arc({ action: "count", arc: id, n: 2, player: "Kira" });
+    await asPerson("operator", () => gm.arc({ action: "count", arc: id, n: 2, player: "Kira" }));
     expect(await texts(store)).toHaveLength(1);
-    await gm.arc({ action: "count", arc: id, n: 1, player: "tobin" });
+    await asPerson("operator", () => gm.arc({ action: "count", arc: id, n: 1, player: "tobin" }));
     await gm.arc({ action: "count", arc: id, n: 1 });
     expect((await texts(store)).slice(1)).toEqual(["The Smuggler War: 3 of 6 raider camps cleared."]);
     // the count is reached: the phase ends, and those in its ledger are named
@@ -447,13 +457,13 @@ describe("the news", () => {
 
   it("with names off, those who took part are described by what they are", async () => {
     const { gm, store, id } = await running({ newsNames: false });
-    await gm.arc({ action: "count", arc: id, n: 1, player: "Kira" });
-    await gm.arc({ action: "credit", arc: id, player: "tobin", text: "carried the message" });
+    await asPerson("operator", () => gm.arc({ action: "count", arc: id, n: 1, player: "Kira" }));
+    await asPerson("operator", () => gm.arc({ action: "credit", arc: id, player: "tobin", text: "carried the message" }));
     await gm.arc({ action: "advance", arc: id, text: "The camps are burnt out." });
     expect((await texts(store)).at(-1)).toBe("The camps are burnt out. A smuggler and a medic took part. Next in The Smuggler War: The paymaster.");
     // the switch on the News page wins over the configuration
     await store.kvSet("news:names", "on");
-    await gm.arc({ action: "credit", arc: id, player: "kira" });
+    await asPerson("operator", () => gm.arc({ action: "credit", arc: id, player: "kira" }));
     await gm.arc({ action: "advance", arc: id, text: "Dravis fled the planet." });
     expect((await texts(store)).at(-1)).toBe("Dravis fled the planet. Kira took part. The Smuggler War is over.");
   });
@@ -1375,7 +1385,7 @@ describe("approvals: a risky action waits for a person", () => {
     const parked = await agent("nge_grant", { player: "kira", kind: "credits", count: 5_000_000 });
     expect(parked.isError).toBe(false);
     expect(parked.text).toMatch(/^waiting for approval \d+: a person has to approve this in the web application \(Approvals\)\. Nothing was done and nothing was sent to the game\./);
-    expect(parked.text).toContain("Why: 5000000 credits to kira is above the cap of 1000000.");
+    expect(parked.text).toContain("Why: 5000000 credits to kira is above the cap of 10000.");
     expect(parked.text).toContain("Tell the player that a person is being asked");
     expect(calls).toEqual([]);
     expect(await store.getApproval(id(parked.text))).toMatchObject({ state: "waiting", role: "developer", client: "openclaw", tool: "nge_grant", args: '{"player":"kira","kind":"credits","count":5000000}' });
@@ -1464,7 +1474,7 @@ describe("approvals: a risky action waits for a person", () => {
     const out = await operator("nge_grant", { player: "kira", kind: "credits", count: 5_000_000 });
     expect(out.text).toContain("accepted: credits x5000000 to kira");
     expect(sent("grant")).toHaveLength(1);
-    expect(await store.approvals({})).toMatchObject([{ state: "done", role: "operator", decidedBy: "operator", tool: "nge_grant", reason: "5000000 credits to kira is above the cap of 1000000" }]);
+    expect(await store.approvals({})).toMatchObject([{ state: "done", role: "operator", decidedBy: "operator", tool: "nge_grant", reason: "5000000 credits to kira is above the cap of 10000; this grant pays 5,000,000 credits to kira (level 34): the game's own quests pay at most 10,137 there; this would bring kira to 5,000,000 of 100,000 credits today (the budget for one character in a day)" }]);
     expect((await log())[0]?.result.startsWith("[made by operator, a person: no approval was waited for] ")).toBe(true);
   });
 
@@ -1481,7 +1491,7 @@ describe("approvals: a risky action waits for a person", () => {
     expect(await why("nge_stop", {})).toBe("the stop switch suspends every arc and ends every live scene for every player");
     expect(await why("nge_restart", { action: "restart" })).toBe("restart stops the whole galaxy and disconnects everyone who is online");
     expect(await why("nge_eval", { mode: "destructive", code: 'return "";' })).toContain("a destructive eval runs code in the game server that deletes objects");
-    expect(await why("nge_chronicle", { player: "kira", action: "create", title: "Rich", text: "x", tasks: [{ relic: "relic_comm_trandoshan_male", title: "Call", text: "x", message: "Hello." }], rewards: [{ kind: "credits", count: 5_000_000 }] }, "gamemaster")).toBe("reward 1 pays 5000000 credits, which is above the cap of 1000000");
+    expect(await why("nge_chronicle", { player: "kira", action: "create", title: "Rich", text: "x", tasks: [{ relic: "relic_comm_trandoshan_male", title: "Call", text: "x", message: "Hello." }], rewards: [{ kind: "credits", count: 5_000_000 }] }, "gamemaster")).toBe("reward 1 pays 5000000 credits, which is above the cap of 10000");
     expect(calls).toEqual([]);
     expect((await store.approvals({ states: ["waiting"] })).map((a) => a.role)).toEqual(["gamemaster", "developer", "developer", "developer", "developer", "developer", "developer", "developer", "developer"]);
     // a role reads its own approvals and no other's
@@ -1685,6 +1695,154 @@ describe("approvals: a risky action waits for a person", () => {
       await expect(saveMode(after.settings, "director", { policy: "all" }, "operator", iso())).rejects.toThrow("no mode director");
       await expect(saveMode(after.settings, "qa", {}, "operator", iso())).rejects.toThrow(/nothing to save/);
       expect(MODES.map((m) => m.name)).toEqual(shown.map((m) => m.name));
+    });
+  });
+
+  describe("budgets: what is given is counted over time", () => {
+    const why = (text: string) => /Why: (.*)\.\n/.exec(text)?.[1];
+
+    it("repeated grants under the cap are stopped by the day's budget, and an approved one is recorded with its approval", async () => {
+      const { agent, operator, approvals, levels, store, id, sent } = await service(undefined, { budgetCharacterDay: 20_000, budgetAgentDay: 30_000 });
+      levels.kira = 90;
+      levels.vess = 90;
+      // each is under the cap for one call (10,000) and inside the table for level 90
+      expect((await agent("nge_grant", { player: "kira", kind: "credits", count: 9000 })).text).toContain("accepted: credits x9000 to kira");
+      expect((await agent("nge_grant", { player: "kira", kind: "credits", count: 9000 })).text).toContain("accepted");
+      const third = await agent("nge_grant", { player: "kira", kind: "credits", count: 9000 });
+      expect(third.text).toMatch(/^waiting for approval \d+/);
+      expect(why(third.text)).toBe("this would bring kira to 27,000 of 20,000 credits today (the budget for one character in a day)");
+      // parked, not sent to the game
+      expect(sent("grant")).toHaveLength(2);
+      expect(await store.giftSum({ player: "kira" })).toBe(18_000);
+      // objects count too, at 1,000 each
+      expect(why((await agent("nge_grant", { player: "kira", kind: "static_item", name: "item_x", count: 3 })).text)).toBe("this would bring kira to 21,000 of 20,000 credits today (the budget for one character in a day)");
+      // another character has a day of their own, but the agent's day is one: 18,000 and 9,000 fit, the next does not
+      expect((await agent("nge_grant", { player: "vess", kind: "credits", count: 9000 })).text).toContain("accepted");
+      expect(why((await agent("nge_grant", { player: "vess", kind: "credits", count: 9000 })).text)).toBe("this would bring what developer (openclaw) gave today to 36,000 of 30,000 credits (the budget for one agent in a day)");
+      expect(sent("grant")).toHaveLength(3);
+
+      // the agent reads what was given and what is left
+      const history = (await agent("nge_history", { player: "kira" })).text;
+      expect(history).toMatch(/GIVEN[^\n]*\n\S+ given: 9,000 credits, worth 9,000, from a grant by developer\n/);
+      expect(history).toContain("BUDGET TODAY: 18,000 of 20,000 credits' worth given or promised; 2,000 left.");
+
+      // a person approves the third: it runs, and the record names the approval
+      const n = id(third.text);
+      expect((await approvals.approve(n, "operator")).state).toBe("done");
+      expect(sent("grant")).toHaveLength(4);
+      expect((await store.gifts({ player: "kira" }))[0]).toMatchObject({ kind: "credits", amount: 9000, value: 9000, role: "developer", client: "openclaw", person: "operator", approval: n, source: "tool", state: "given" });
+      expect((await agent("nge_history", { player: "kira" })).text).toContain(`approval ${n}`);
+      // a person's own action runs and is recorded, over the budget or not
+      expect((await operator("nge_grant", { player: "kira", kind: "credits", count: 500 })).text).toContain("accepted");
+      expect((await store.gifts({ player: "kira" }))[0]).toMatchObject({ amount: 500, role: "operator", person: "operator", state: "given" });
+      expect(await store.giftSum({ player: "kira" })).toBe(27_500);
+      // the next day is a new day
+      tick += 24 * 60 * 60 * 1000;
+      expect((await agent("nge_grant", { player: "kira", kind: "credits", count: 9000 })).text).toContain("accepted");
+    });
+
+    it("a reward above the table for the character's level is parked: a grant, and a quest at its creation", async () => {
+      const { agent, approvals, levels, store, id, sent } = await service();
+      levels.kira = 12;
+      const grant = await agent("nge_grant", { player: "kira", kind: "credits", count: 5000 });
+      expect(why(grant.text)).toBe("this grant pays 5,000 credits to kira (level 12): the game's own quests pay at most 2,544 there");
+      const quest = { player: "kira", action: "create", title: "Rich", text: "x", tasks: [{ relic: "relic_comm_trandoshan_male", title: "Call", text: "x", message: "Hello." }] };
+      const parked = await agent("nge_chronicle", { ...quest, rewards: [{ kind: "credits", count: 2000 }, { kind: "xp", name: "quest_combat", count: 9000 }], then: { ...quest, title: "Richer", player: undefined, action: undefined, rewards: [{ kind: "credits", count: 3000 }] } });
+      expect(why(parked.text)).toBe(
+        'the quest "Rich" pays 9,000 experience to kira (level 12): the game\'s own quests pay at most 3,493 there; the quest "Richer" pays 3,000 credits to kira (level 12): the game\'s own quests pay at most 2,544 there',
+      );
+      // nothing of either reached the game: only the level was read
+      expect(sent("grant")).toEqual([]);
+      expect(sent("chronicle")).toEqual([]);
+      expect(await store.gifts({})).toEqual([]);
+      // inside the table: written at once, and its rewards are promised, so the budgets count them from now
+      expect((await agent("nge_chronicle", { ...quest, title: "Fair", rewards: [{ kind: "credits", count: 2000 }, { kind: "static_item", name: "item_stimpack_a_02_01" }] })).text).toContain("pays 2000 credits, item_stimpack_a_02_01");
+      expect((await store.gifts({ player: "kira" })).map((g) => `${g.state} ${g.kind} ${g.value} ${g.source} "${g.text}" ${g.ref}`)).toEqual(['promised static_item 1000 quest "Fair" chronicle:700', 'promised credits 2000 quest "Fair" chronicle:700']);
+      expect(await store.giftSum({ player: "kira" })).toBe(3000);
+      // approved: the first quest is written and promised with the approval's number
+      expect((await approvals.approve(id(parked.text), "operator")).state).toBe("done");
+      expect((await store.gifts({ player: "kira", states: ["promised"] }))[0]).toMatchObject({ text: "Rich", approval: id(parked.text), person: "operator", role: "developer" });
+    });
+
+    it("a quest's promise becomes the gift when it completes, and is dropped when it is abandoned", async () => {
+      const { agent, server, store, sent } = await service();
+      const quest = { player: "kira", action: "create", title: "Fair", text: "x", tasks: [{ relic: "relic_comm_trandoshan_male", title: "Call", text: "x", message: "Hello." }], rewards: [{ kind: "credits", count: 900 }] };
+      const event = (kind: string) => {
+        const raw = { ts: "2026-12-16T12:10:00Z", type: "chronicle", player: "kira", oid: "700", kind, title: "Fair", tasks: 1 };
+        return { ...raw, raw: JSON.stringify(raw) };
+      };
+      await agent("nge_chronicle", quest);
+      await server.gm.gameEvents([event("complete")]);
+      expect(sent("grant")).toHaveLength(1);
+      // one row: the promise, now given, still the agent's
+      expect(await store.gifts({ states: ["promised", "given", "dropped"] })).toMatchObject([{ state: "given", amount: 900, source: "quest", role: "developer", client: "openclaw", text: "Fair" }]);
+      await agent("nge_chronicle", quest);
+      await server.gm.gameEvents([event("abandoned")]);
+      expect((await store.gifts({ states: ["dropped"] })).map((g) => g.amount)).toEqual([900]);
+      expect(await store.giftSum({ player: "kira" })).toBe(900);
+    });
+
+    it("an arc's payout stops at the arc's budget, and an arc that could never pay is not started", async () => {
+      const file = join(mkdtempSync(join(tmpdir(), "swg-budget-")), "stories.db");
+      const { server, calls } = await boot(file, ["kira", "tobin", "vess"], false, { budgetArc: 3200 });
+      const store = await sharedStore({ file }, {});
+      const draft = (rewards: unknown[]) => server.gm.draft({ kind: "arc", title: "The Raids", summary: "Raiders press the farms.", text: "x", data: { phases: [{ title: "The raids", text: "Raiders come.", rewards }, { title: "After", text: "Quiet." }] } });
+      const dear = /draft (\S+) saved/.exec(await draft([{ kind: "credits", count: 5000 }]))?.[1] ?? "";
+      await store.setContentState(dear, "approved", "operator", new Date(NOW).toISOString());
+      await expect(asPerson("operator", () => server.gm.arc({ action: "start", arc: dear }))).rejects.toThrow(/cannot start: its phases pay 5,000 credits' worth to one character who takes part in all of them, which is more than the budget of an arc \(3,200, the setting budgetArc\)/);
+
+      const id = /draft (\S+) saved/.exec(await draft([{ kind: "credits", count: 500 }, { kind: "static_item", name: "item_stimpack_a_02_01" }]))?.[1] ?? "";
+      await store.setContentState(id, "approved", "operator", new Date(NOW).toISOString());
+      expect(await asPerson("operator", () => server.gm.arc({ action: "start", arc: id }))).toContain("Its phases pay 1,500 credits' worth to a character who takes part in all of them; the budget of an arc (3,200) covers 2 such character(s). A payout beyond it is not paid.");
+      for (const player of ["kira", "tobin", "vess"]) await asPerson("operator", () => server.gm.arc({ action: "credit", arc: id, player }));
+      await server.gm.arc({ action: "advance", arc: id, text: "The raiders were driven off." });
+      await server.gm.payPending();
+      // two payouts fit in 3,200; the third would bring the arc to 4,500 and pays nothing
+      const grants = calls.filter((c) => c.method === "grant");
+      expect(grants).toHaveLength(4);
+      expect(new Set(grants.map((c) => c.params.player)).size).toBe(2);
+      expect(await store.giftSum({ arc: id })).toBe(3000);
+      expect((await store.gifts({ arc: id }))[0]).toMatchObject({ source: "arc", arc: id, phase: 0, role: "service", text: "phase 1", state: "given" });
+      const unpaid = (await store.payouts({ arc: id })).filter((p) => /^NOT paid/.test(p.result ?? ""));
+      expect(unpaid).toHaveLength(1);
+      expect(unpaid[0]?.result).toBe("NOT paid: the arc's budget is 3,200 credits, 3,000 of it are given or promised, and this payout is worth 1,500");
+      const read = await server.gm.arc({ action: "read", arc: id });
+      expect(read).toContain(`[budget] ${unpaid[0]?.player}, for phase 1: NOT paid: the arc's budget is 3,200 credits, 3,000 of it are given or promised, and this payout is worth 1,500. Nothing more is paid from this arc while it would go over`);
+      expect(read).toContain("BUDGET: 3,000 of 3,200 credits' worth given or promised by this arc; 200 left.");
+      // asked again (a login, the clock): it stays unpaid, and is said once
+      await server.gm.payPending();
+      expect(calls.filter((c) => c.method === "grant")).toHaveLength(4);
+      expect((await server.gm.arc({ action: "read", arc: id })).match(/\[budget\] \S+, for phase 1: NOT paid/g)).toHaveLength(1);
+    });
+
+    it("a ledger line without a reason is parked; with one the service can see, or a person's yes, it is written", async () => {
+      const { agent, approvals, server, store, id } = await service();
+      const arc = /draft (\S+) saved/.exec(await server.gm.draft({ kind: "arc", title: "The Raids", summary: "Raiders press the farms.", text: "x", data: { phases: [{ title: "The raids", text: "Raiders come.", count: 10, counts: "raiders", rewards: [{ kind: "credits", count: 500 }] }] } }))?.[1] ?? "";
+      await store.setContentState(arc, "approved", "operator", new Date(NOW).toISOString());
+      await asPerson("operator", () => server.gm.arc({ action: "start", arc }));
+      const parked = await agent("nge_arc", { action: "credit", arc, player: "vess", text: "a friend of mine" });
+      expect(why(parked.text)).toBe(
+        'vess would be put in the ledger of "The Raids" for phase 1 and paid 500 credits when it ends, and this server knows of nothing vess did in that phase: the game reported no scene event, quest task or find of theirs since it began, and they completed no quest written for the arc',
+      );
+      expect((await agent("nge_arc", { action: "count", arc, n: 3, player: "vess" })).text).toMatch(/^waiting for approval/);
+      expect(await store.participation({ arc })).toEqual([]);
+      expect((await store.getArcRun(arc))?.count).toBe(0);
+      // a count that names nobody moves the phase and pays nobody
+      expect((await agent("nge_arc", { action: "count", arc, n: 3 })).text).toBe("counted: 3 of 10 raiders");
+      // the game reported something kira did in this phase: her line is written at once
+      await store.addEvents([{ ts: new Date(tick).toISOString(), type: "scene", player: "kira", scene: "raid-1", actor: "501", kind: "defeated", raw: "{}" }]);
+      expect((await agent("nge_arc", { action: "credit", arc, player: "kira" })).text).toContain("kira is in the ledger for phase 1");
+      // a login is not taking part
+      await store.addEvents([{ ts: new Date(tick).toISOString(), type: "login", player: "tobin", raw: "{}" }]);
+      expect((await agent("nge_arc", { action: "credit", arc, player: "tobin" })).text).toMatch(/^waiting for approval/);
+      // a person's yes writes vess's line
+      expect((await approvals.approve(id(parked.text), "operator")).state).toBe("done");
+      expect((await store.participation({ arc })).map((p) => p.player).sort()).toEqual(["kira", "vess"]);
+    });
+
+    it("the budgets and the caps are settings, with defaults that fit the game's own rewards", () => {
+      expect(resolveSettings({})).toMatchObject({ creditsCap: 10_000, bulkCount: 5, budgetCharacterDay: 100_000, budgetAgentDay: 300_000, budgetArc: 500_000 });
+      expect(resolveSettings({ creditsCap: 2500, budgetCharacterDay: 5000, budgetArc: -1, budgetAgentDay: "lots" })).toMatchObject({ creditsCap: 2500, budgetCharacterDay: 5000, budgetAgentDay: 300_000, budgetArc: 500_000 });
     });
   });
 });
