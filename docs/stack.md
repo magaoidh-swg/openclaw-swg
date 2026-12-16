@@ -91,6 +91,7 @@ application uses, with an example for each.
 
 | Page | Shows | Can do |
 |---|---|---|
+| Modes | Each mode as a card: what it is for, its tools, its limits, what waits for a person, who it may act on, and whether a token is set for it | Choose a mode's approval policy; set the test characters QA may change. Saved in the database; used from the agent's next call on |
 | Tools, and one tool | Every tool, what an agent is told about it, and which roles hold it | Run it with a form drawn from the tool's own description of its arguments: a list is rows, a group is its fields, and only the fields of the chosen action show |
 | Settings | Where models come from, and which model does which job | Save a provider's API key or address; choose a provider, a model and an effort for each job; try it |
 | What the words mean | Every term, and the ten kinds of canon entry, each with an example | |
@@ -183,7 +184,9 @@ starting an arc, a change to the world, stopping the server) waits for a person 
 for it: it is parked and shows on the Approvals page. A person acting here **is** that person:
 their own risky action runs at once, and is listed under "Decided" as approved by the operator.
 With the actions off, the Approvals page shows what waits and decides nothing. What waits for a
-person is a setting for each role (`approvalPolicy`, in [mcp-server.md](mcp-server.md#approvals)).
+person is a setting for each mode: chosen on the Modes page, with `approvalPolicy` in the settings
+file as the default ([mcp-server.md](mcp-server.md#approvals)). Changing a mode is one of the
+operator's actions: with the actions off, the Modes page only shows.
 
 | `GM_WEB_ACTIONS` | |
 |---|---|
@@ -192,12 +195,64 @@ person is a setting for each role (`approvalPolicy`, in [mcp-server.md](mcp-serv
 
 Three tools are never run from the web application, whatever the setting: running code in the game
 (`nge_eval`), QA commands (`nge_qatool`), and stopping or restarting the game server (`nge_restart`).
-Those stay with an agent that holds the main token; the risky ones (a dangerous or destructive
-eval, a stop or a restart) are parked when the agent asks, and are approved here.
+Those stay with an agent in developer mode (QA also has the first two, for test characters). When
+that mode's policy is "risky", a dangerous or destructive eval, a stop or a restart is parked when
+the agent asks, and is approved here.
 
 `core` holds the Docker socket: it is how the game master reaches the game server, and it is
-host-level access. Give the main token only to an agent you would give a shell on that host; the
-studio is given the `author` role's token, which cannot change the game.
+host-level access. Give the main token (developer mode) only to an agent you would give a shell on
+that host, and never to one a player's message can reach; the studio is given the `author` mode's
+token, which cannot change the game.
+
+## Modes, and which message reaches which
+
+An agent connects with one token, and the token is its mode: developer (the main token, every
+tool), QA, support, game master, author or narrator. What each may do is on the **Modes** page and
+in [mcp-server.md](mcp-server.md#modes). A mode is switched on by setting its token in `.env`:
+
+| `.env` | Mode | Give it to |
+|---|---|---|
+| `GM_TOKEN` | developer | The owner's own agent. Never an agent a player's message can reach |
+| `GM_TOKEN_GAMEMASTER` | game master | The agent that answers players in game with stories |
+| `GM_TOKEN_SUPPORT` | support | An agent that answers players with a problem. Every change it asks for shows on the Approvals page |
+| `GM_TOKEN_QA` | QA | A developer's or tester's agent. Set the test characters on the Modes page first: until then it can change nobody |
+| `GM_TOKEN_AUTHOR` | author | The Studio (the compose file does this) |
+| `GM_TOKEN_NARRATOR` | narrator | An agent that recaps and narrates |
+
+Each token is its own, at least 24 characters (`openssl rand -hex 32`). A mode with no token is
+off.
+
+Which mode a message reaches is decided by which agent it reaches:
+
+| A message from | Reaches | In mode |
+|---|---|---|
+| The owner's character, in game | The owner's agent | developer |
+| Any other character, in game | The players' agent | game master, or support |
+| A person in the Studio | The authoring agent | author |
+| A person on a page of the web application | No agent: the tool runs for them | operator (a person; nothing waits) |
+| A player speaking to a placed character | A model with no tools | none |
+
+For the in-game channel that takes two agents on the agent host and three settings that have to
+agree. The complete example is in the channel's
+[README](../plugins/swg-source-nge/README.md#two-agents-the-owners-and-everyone-elses); in short:
+
+1. Two entries under `mcp.servers`, the same URL, one with `GM_TOKEN` and one with
+   `GM_TOKEN_GAMEMASTER` (or `GM_TOKEN_SUPPORT`).
+2. Two agents. Each allows only its own server's tools (`<server name>__*`), and every other
+   agent on the host denies the developer server's.
+3. `bindings`: one entry with `match.peer` for each of the owner's characters to the owner's
+   agent, and one for the channel to the players' agent.
+4. In `channels.swg-source-nge`: `agentId` (the players' agent), `ownerAgentId` and `owners`
+   (the owner's characters). The channel then refuses to hand a tell from anyone else to the
+   owner's agent, even when a binding says so. `allowFrom` and `access` decide, as before, who may
+   write at all.
+
+**When you update a server that has one in-game agent with the main token:** that agent is now in
+developer mode, and developer mode asks nobody. Before you update, either set up the second agent,
+or keep the old behaviour by adding `"approvalPolicy": { "developer": "risky" }` to the settings
+file (or choosing "Risky actions wait" for Developer on the Modes page straight after). Tokens set
+as `SWG_MCP_TOKEN_DIRECTOR`, `_STAGE`, `_STORYTELLER` or `_COMPANION` keep working for one release
+as the game master's and the narrator's; the log says so at start.
 
 ## Backup
 

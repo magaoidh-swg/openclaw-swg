@@ -4,7 +4,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { describeUrl, numbered, openStore, SCHEMA_VERSION, sharedStore, storyId, type Store } from "./store.ts";
+import { describeUrl, MIGRATION_IDS, numbered, openStore, SCHEMA_VERSION, sharedStore, storyId, type Store } from "./store.ts";
 
 const BRIEF = "For: kira, smuggler 34. Here: Mos Eisley. Premise: a farmer is being bled by raiders.";
 const run = `${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`;
@@ -116,7 +116,7 @@ if (url) {
         there.searchParams.set("options", `-c search_path=${schema}`);
         const stores = await Promise.all(Array.from({ length: 6 }, () => openStore({ databaseUrl: there.toString() })));
         const applied = await admin.query(`select id from ${schema}.schema_migration order by id`);
-        expect(applied.rows.map((r: { id: number }) => Number(r.id))).toEqual(Array.from({ length: SCHEMA_VERSION }, (_, i) => i + 1));
+        expect(applied.rows.map((r: { id: number }) => Number(r.id))).toEqual([...MIGRATION_IDS]);
         await Promise.all(stores.map((s) => s.close()));
       } finally {
         await admin.query(`drop schema ${schema} cascade`);

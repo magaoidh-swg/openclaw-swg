@@ -5,7 +5,7 @@ and in what a game master can do on them, so the prompts differ; do not merge th
 
 | File | Server | Served as |
 |---|---|---|
-| [swg-source.md](swg-source.md) | SWG Source (NGE; a CU hybrid on the same engine) | The `swg-source` driver's MCP prompt `system_prompt` and resource `swg://prompts/system` |
+| [swg-source.md](swg-source.md) | SWG Source (NGE; a CU hybrid on the same engine) | The `swg-source` driver's MCP prompt `system_prompt` and resource `swg://prompts/system`, for the main token (developer mode). The other modes each get a prompt written for them, in `drivers/swg-source/roles.ts` |
 | [core3.md](core3.md) | Core3 (SWGEmu, Pre-CU) | The `core3` driver's MCP prompt `system_prompt` and resource `swg://prompts/system` |
 
 How the pieces fit:

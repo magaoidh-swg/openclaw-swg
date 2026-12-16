@@ -40,13 +40,20 @@ export interface McpOptions {
   onCall?: (call: { tool: string; args: Record<string, unknown>; result: string; isError: boolean; ms: number; role: string; client: string; person?: string; approval?: number }) => void;
   /** Where a call that needs a person is kept until one decides. Unset: such a call is refused. */
   approvals?: ApprovalGate;
+  /**
+   * This view's own limits: why it may not make this call, or undefined when it may. Asked before
+   * the approval policy and before the tool, for every caller of the view, a person included: a
+   * call it refuses is never parked and never run.
+   */
+  limits?: (tool: string, args: Record<string, unknown>, signal?: AbortSignal) => Promise<string | undefined> | string | undefined;
 }
 
 /** What `runTool` needs of the approvals (approvals.ts). */
 export interface ApprovalGate {
-  policy(role: string): ApprovalPolicy;
-  /** Does this call change something? Asked when the role's policy is `all`. */
-  changes?(tool: string, args: Record<string, unknown>): boolean;
+  /** The role's policy as it stands now: it can change between two calls. */
+  policy(role: string): ApprovalPolicy | Promise<ApprovalPolicy>;
+  /** Does this call change something that waits for a person under the policy `all`? */
+  changes?(tool: string, args: Record<string, unknown>, role: string): boolean;
   /** Keep the call for a person; returns what the agent reads. */
   park(call: ApprovalCall, reason: string): Promise<string>;
   /** A person made a risky call themselves; it ran. */
@@ -147,14 +154,19 @@ export async function runTool(
   const tool = o.tools.find((t) => t.name === name);
   const role = by.role ?? o.role ?? "gm";
   const gate = o.approvals;
-  const caller: Caller = { tool: name, args, role, client: by.client, policy: gate?.policy(role) ?? "risky", person: by.person, passed: [] };
+  // The policy is read inside the try: until it is known, the strictest stands.
+  const caller: Caller = { tool: name, args, role, client: by.client, policy: "all", person: by.person, passed: [] };
   let content: Array<{ type: "text"; text: string }>;
   if (!tool) {
     // Recorded too: a role reaching for a tool it does not hold is worth seeing.
     content = [{ type: "text", text: `${ERROR_PREFIX}unknown tool ${name}` }];
   } else {
     try {
-      if (caller.person === undefined && caller.policy === "all" && gate?.changes?.(name, args)) throw new NeedsApproval("it changes something, and a person approves every change this role makes");
+      // The view's limits come first: what a role may never do is refused, not kept for a person.
+      const refused = await o.limits?.(name, args, by.signal);
+      if (refused !== undefined) throw new Error(refused);
+      caller.policy = (await gate?.policy(role)) ?? "risky";
+      if (caller.person === undefined && caller.policy === "all" && gate?.changes?.(name, args, role)) throw new NeedsApproval("it changes something, and a person approves every change this role makes");
       content = (await asCaller(caller, () => tool.execute(by.id, args, by.signal))).content;
     } catch (e) {
       let said: string;

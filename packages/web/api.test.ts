@@ -6,7 +6,7 @@ import { runTool, serveHttp, type McpOptions } from "../core/mcp.ts";
 import { ERROR_PREFIX, textResult } from "../core/tool.ts";
 import { openStore, type Store } from "../core/store.ts";
 import { createApprovals, needsApproval, type Approvals } from "../core/approvals.ts";
-import { createWeb } from "./api.ts";
+import { createWeb, ModeProblem, type WebMode } from "./api.ts";
 
 const TOKEN = "t".repeat(32);
 const PASSWORD = "correct horse battery";
@@ -433,5 +433,69 @@ describe("approvals in the data API", () => {
     await store.addApproval({ role: "gm", client: "", tool: "give", args: "{}", reason: "old", expires: "2026-12-16T12:59:59.000Z" }, "2026-12-15T12:59:59.000Z");
     expect((await get("approvals?state=waiting")).approvals).toEqual([]);
     expect((await get("approvals?state=expired")).approvals).toMatchObject([{ state: "expired", reason: "old" }]);
+  });
+});
+
+describe("modes", () => {
+  const MODE: WebMode = {
+    name: "support", title: "Support", summary: "Fixes.", purpose: "Players with a problem.", tools: ["read", "fix"], everyTool: false, only: [], limits: ["No credits."], acts: "anyone", actsText: "Any player.",
+    policy: "all", policyFrom: "built in", policyBuiltIn: "all", free: [], token: true, tokenVariable: "SWG_MCP_TOKEN_SUPPORT", was: [],
+  };
+
+  async function startWith(actions: boolean) {
+    const store = await openStore({});
+    const saved: Array<[string, unknown]> = [];
+    let policy = "all";
+    const web = createWeb({
+      store: async () => store,
+      info: async () => ({}),
+      modes: {
+        list: async () => [{ ...MODE, policy, policyFrom: policy === "all" ? "built in" : "saved" }],
+        save: actions
+          ? async (role, change) => {
+              if (role !== "support") throw new ModeProblem(`no mode ${role}`, 404);
+              if (change.policy !== "none" && change.policy !== "risky" && change.policy !== "all") throw new ModeProblem("policy must be one of none, risky, all");
+              saved.push([role, change]);
+              policy = change.policy;
+            }
+          : undefined,
+      },
+    });
+    const http = await serveHttp(OPTIONS, { port: 0, host: "127.0.0.1", token: TOKEN, web });
+    closers.push(() => new Promise((r) => http.close(r)));
+    closers.push(() => store.close());
+    const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+    const post = (role: string, body: unknown) => fetch(`${base}/api/modes/${role}`, { method: "POST", body: JSON.stringify(body) });
+    return { base, post, saved };
+  }
+
+  it("lists each mode with its tools, limits, policy and token, and saves a person's choice", async () => {
+    const { base, post, saved } = await startWith(true);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const listed: any = await (await fetch(`${base}/api/modes`)).json();
+    expect(listed).toMatchObject({ actions: true, modes: [{ name: "support", policy: "all", policyFrom: "built in", limits: ["No credits."], token: true, tools: ["read", "fix"] }] });
+    const done = await post("support", { policy: "risky", other: "ignored" });
+    expect(done.status).toBe(200);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect(((await done.json()) as any).modes[0]).toMatchObject({ policy: "risky", policyFrom: "saved" });
+    expect(saved).toEqual([["support", { policy: "risky", testCharacters: undefined }]]);
+    const bad = await post("support", { policy: "sometimes" });
+    expect([bad.status, await bad.json()]).toEqual([400, { error: "policy must be one of none, risky, all" }]);
+    expect((await post("nobody", { policy: "all" })).status).toBe(404);
+    expect((await post("Not A Role", { policy: "all" })).status).toBe(405);
+  });
+
+  it("only shows them when the operator's actions are off, and needs a sign-in like every page", async () => {
+    const { base, post, saved } = await startWith(false);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect(((await (await fetch(`${base}/api/modes`)).json()) as any).actions).toBe(false);
+    const refused = await post("support", { policy: "none" });
+    expect(refused.status).toBe(403);
+    expect(saved).toEqual([]);
+    const locked = await start();
+    expect((await fetch(`${locked.base}/api/modes`)).status).toBe(401);
+    expect((await fetch(`${locked.base}/api/modes/support`, { method: "POST", body: "{}" })).status).toBe(401);
+    // a server whose driver has no modes says so with an empty list
+    expect(await (await fetch(`${locked.base}/api/modes`, { headers: { cookie: await signIn(locked.base) } })).json()).toEqual({ actions: false, modes: [] });
   });
 });

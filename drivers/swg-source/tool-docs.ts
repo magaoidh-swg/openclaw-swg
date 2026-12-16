@@ -205,7 +205,7 @@ export const TOOL_DOCS: ToolDocs = {
     examples: [
       { ask: "What went wrong in the last hour?", args: { errors_only: true, since: "1h" } },
       { ask: "Everything that was done for this story.", args: { story: "the-well-at-dusk-k3f9", limit: 100 } },
-      { ask: "What did the stage manager tell that actor to say?", args: { tool: "nge_actor", role: "stage", full: true, limit: 10 } },
+      { ask: "What did the game master tell that actor to say?", args: { tool: "nge_actor", role: "gamemaster", full: true, limit: 10 } },
     ],
   },
   nge_story: {

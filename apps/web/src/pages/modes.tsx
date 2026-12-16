@@ -1,0 +1,265 @@
+// Modes: what each kind of agent may do. A mode is a role, and a role is four things the service
+// enforces: its tools, its limits, what of its calls waits for a person, and who it may act on.
+// The approval policy of each mode and the list of test characters are chosen here; they are kept
+// in the database and hold from the agent's next call on.
+import { useEffect, useState, type ReactNode } from "react";
+import { Link } from "react-router";
+import { toast } from "sonner";
+import { Expand, Loading, Page, PlayerLink, Section } from "@/components/rows";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
+import { api, type Mode, type ModeList } from "@/lib/api";
+import { when } from "@/lib/format";
+import { useLoad } from "@/lib/live";
+import { ACTS_WORDS, parseNames, POLICIES, POLICY_WORDS, policySource, policyWords, toolLabel } from "@/lib/modes";
+import { ActionsOff, useTools } from "@/pages/operate";
+
+const Part = ({ title, children }: { title: string; children: ReactNode }) => (
+  <div className="flex flex-col gap-1.5">
+    <h3 className="text-xs font-medium tracking-wide text-muted-foreground uppercase">{title}</h3>
+    {children}
+  </div>
+);
+
+/** What of the mode's calls waits for a person, and the choice of another. */
+function Policy({ mode, actions, onSaved }: { mode: Mode; actions: boolean; onSaved: (list: ModeList) => void }) {
+  const [busy, setBusy] = useState(false);
+  const save = async (policy: string | null) => {
+    setBusy(true);
+    try {
+      onSaved(await api.saveMode(mode.name, { policy }));
+      toast.success(policy === null ? `${mode.title}: what was chosen here is taken away. The policy shown now holds from its next call on.` : `${mode.title}: ${policyWords(policy).label.toLowerCase()}, from its next call on.`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    }
+    setBusy(false);
+  };
+  const words = policyWords(mode.policy);
+  return (
+    <Part title="What waits for your approval">
+      {actions ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <Label htmlFor={`policy-${mode.name}`} className="sr-only">
+            Approval policy of {mode.title}
+          </Label>
+          <Select value={mode.policy} disabled={busy} onValueChange={(v) => void save(v)}>
+            <SelectTrigger id={`policy-${mode.name}`} className="w-56" aria-label={`Approval policy of ${mode.title}`}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {POLICIES.map((p) => (
+                <SelectItem key={p} value={p}>
+                  {POLICY_WORDS[p].label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {mode.policyFrom === "saved" ? (
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => void save(null)} title="Take away what was chosen here: the settings file's policy, or the mode's own, stands again">
+              Back to the default
+            </Button>
+          ) : null}
+        </div>
+      ) : (
+        <p className="text-sm font-medium">{words.label}</p>
+      )}
+      <p className="text-sm">{words.means}</p>
+      <p className="text-xs text-muted-foreground">
+        {policySource(mode, when)}
+        {mode.policy !== mode.policyBuiltIn ? ` The mode's own is "${policyWords(mode.policyBuiltIn).label.toLowerCase()}".` : ""}
+        {mode.free.length ? ` Never kept: its own messages to a player.` : ""}
+      </p>
+      {mode.name === "developer" && mode.policy === "none" ? (
+        <p className="text-xs text-muted-foreground">
+          Safe only while no player&apos;s message can reach an agent that holds this token. If players can still write to it, choose &quot;Risky actions wait&quot; until a second agent answers them.
+        </p>
+      ) : null}
+    </Part>
+  );
+}
+
+/** The characters QA may change: one list, typed as names. */
+function TestCharacters({ mode, actions, onSaved }: { mode: Mode; actions: boolean; onSaved: (list: ModeList) => void }) {
+  const list = mode.testCharacters;
+  const saved = (list?.names ?? []).join(", ");
+  const [text, setText] = useState(saved);
+  const [busy, setBusy] = useState(false);
+  // what was saved (here or by someone else) replaces what is typed only when it changes
+  useEffect(() => setText(saved), [saved]);
+  if (!list) return null;
+  const typed = parseNames(text);
+  const changed = typed.names.join(",").toLowerCase() !== list.names.join(",").toLowerCase();
+  const save = async (names: string[] | null) => {
+    setBusy(true);
+    try {
+      onSaved(await api.saveMode(mode.name, { testCharacters: names }));
+      toast.success(names === null ? "The test list is the settings file's again." : names.length ? `Test characters: ${names.join(", ")}. From the next call on.` : "No test characters: this mode can change nobody.");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    }
+    setBusy(false);
+  };
+  return (
+    <Part title="Test characters">
+      {list.names.length ? (
+        <div className="flex flex-wrap gap-x-3 gap-y-1 text-sm">
+          {list.names.map((n) => (
+            <PlayerLink key={n} player={n} />
+          ))}
+        </div>
+      ) : (
+        <p className="text-sm">None yet: this mode can read everything and change nobody.</p>
+      )}
+      <p className="text-xs text-muted-foreground">
+        {list.from === "saved" ? "Chosen here." : list.from === "file" ? "From this server's settings file. Saving a list here replaces it." : "Add the first names of characters made for testing."} A protected character cannot be a test
+        character.
+      </p>
+      {actions ? (
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="test-characters">First names, with commas or spaces between them</Label>
+          <Textarea id="test-characters" rows={2} value={text} onChange={(e) => setText(e.target.value)} placeholder="Testa, Testb" />
+          {typed.bad.length ? (
+            <p className="text-sm text-destructive" role="alert">
+              Not a character&apos;s first name: {typed.bad.join(", ")}. Letters, &apos; and - only.
+            </p>
+          ) : null}
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" disabled={busy || !changed || typed.bad.length > 0} onClick={() => void save(typed.names)}>
+              Save the list
+            </Button>
+            {list.from === "saved" ? (
+              <Button size="sm" variant="outline" disabled={busy} onClick={() => void save(null)}>
+                Back to the settings file&apos;s list
+              </Button>
+            ) : null}
+          </div>
+        </div>
+      ) : null}
+    </Part>
+  );
+}
+
+function ModeCard({ mode, actions, labels, onSaved }: { mode: Mode; actions: boolean; labels: ReadonlyMap<string, string | undefined>; onSaved: (list: ModeList) => void }) {
+  const only = new Map(mode.only.map((o) => [o.tool, o]));
+  return (
+    <Card id={mode.name}>
+      <CardHeader>
+        <CardTitle className="flex flex-wrap items-center gap-2 text-base">
+          {mode.title}
+          <span className="font-mono text-xs font-normal text-muted-foreground">{mode.name}</span>
+          {mode.token ? <Badge>token set</Badge> : <Badge variant="outline">no token: switched off</Badge>}
+          <Badge variant="secondary">acts on: {ACTS_WORDS[mode.acts] ?? mode.acts}</Badge>
+        </CardTitle>
+        <CardDescription>{mode.summary}</CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-5 md:grid-cols-2">
+        <div className="flex flex-col gap-5">
+          <Part title="What it is for">
+            <p className="text-sm">{mode.purpose}</p>
+          </Part>
+          <Part title="Its limits">
+            <ul className="flex list-disc flex-col gap-1 pl-5 text-sm">
+              {mode.limits.map((l) => (
+                <li key={l}>{l}</li>
+              ))}
+            </ul>
+            <p className="text-xs text-muted-foreground">The service refuses what is outside them, whatever the agent was told and whatever is approved.</p>
+          </Part>
+          <Part title="Who it may act on">
+            <p className="text-sm">{mode.actsText}</p>
+          </Part>
+          <TestCharacters mode={mode} actions={actions} onSaved={onSaved} />
+        </div>
+        <div className="flex flex-col gap-5">
+          <Policy mode={mode} actions={actions} onSaved={onSaved} />
+          <Part title={mode.everyTool ? `Its tools: all ${mode.tools.length}` : `Its tools: ${mode.tools.length}`}>
+            {mode.everyTool ? (
+              <p className="text-sm">
+                Every tool on the <Link to="/tools">Tools page</Link>, including the ones that run code in the game, read the database and stop the server.
+              </p>
+            ) : null}
+            <Expand summary={mode.everyTool ? "Show them" : mode.tools.map((t) => toolLabel(t, labels)).join(", ")}>
+              <ul className="flex flex-col gap-1 text-sm">
+                {mode.tools.map((t) => (
+                  <li key={t}>
+                    <Link className="underline-offset-4 hover:underline" to={`/tools/${t}`}>
+                      {toolLabel(t, labels)}
+                    </Link>{" "}
+                    <span className="font-mono text-xs text-muted-foreground">{t}</span>
+                    {only.has(t) ? (
+                      <span className="text-muted-foreground">
+                        {" "}
+                        · only {only.get(t)?.arg}: {only.get(t)?.values.join(", ")}
+                      </span>
+                    ) : null}
+                  </li>
+                ))}
+              </ul>
+            </Expand>
+          </Part>
+          <Part title="Its token">
+            <p className="text-sm">
+              {mode.token ? "Set: an agent can connect in this mode." : "Not set: no agent can connect in this mode."} It is the environment variable <span className="font-mono text-xs">{mode.tokenVariable}</span> of the game master
+              service.
+            </p>
+            {mode.tokenAs ? (
+              <p className="text-sm text-destructive" role="alert">
+                The token is set under the old name <span className="font-mono text-xs">{mode.tokenAs}</span>. It works for this release; rename it to <span className="font-mono text-xs">{mode.tokenVariable}</span>.
+              </p>
+            ) : null}
+            {mode.was.length && !mode.tokenAs ? <p className="text-xs text-muted-foreground">Before the modes it was called {mode.was.join(" and ")}: rows of the log from then carry that name.</p> : null}
+          </Part>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+export function ModesPage() {
+  const loaded = useLoad(() => api.modes(), []);
+  // what a save answered is shown at once, until the next load replaces it
+  const [saved, setSaved] = useState<ModeList>();
+  useEffect(() => setSaved(undefined), [loaded.data]);
+  const tools = useTools();
+  const labels = new Map((tools?.tools ?? []).map((t) => [t.name, t.label]));
+  return (
+    <Page
+      title="Modes"
+      hint="What each kind of agent may do on this server. An agent connects with one token, and the token is its mode: its tools, its limits, what waits for your approval, and who it may act on. The service enforces all four; nothing here is a sentence in a prompt."
+    >
+      <Loading of={loaded}>
+        {(first: ModeList) => {
+          const list = saved ?? first;
+          if (!list.modes.length) return <p className="text-sm text-muted-foreground">This server has no modes: its driver gives every agent the same tools.</p>;
+          return (
+            <>
+              {list.actions ? null : <ActionsOff />}
+              <Section title="Which message reaches which mode">
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-base">A player&apos;s message must never reach the developer mode</CardTitle>
+                    <CardDescription>
+                      The mode is chosen by the token an agent connects with, and which agent a message reaches is chosen where the agent runs. The owner&apos;s own characters are bound to an agent with the developer token; everyone else reaches an agent
+                      with the game master or the support token, which holds no tool that gives credits, runs code or stops the server. The set-up is in the documentation of the in-game channel.
+                    </CardDescription>
+                  </CardHeader>
+                </Card>
+              </Section>
+              <Section title="The modes">
+                <div className="flex flex-col gap-4">
+                  {list.modes.map((m) => (
+                    <ModeCard key={m.name} mode={m} actions={list.actions} labels={labels} onSaved={setSaved} />
+                  ))}
+                </div>
+              </Section>
+            </>
+          );
+        }}
+      </Loading>
+    </Page>
+  );
+}

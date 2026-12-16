@@ -36,6 +36,7 @@ import {
   QUEST_READS,
   type QuestAction,
   playerArg,
+  QUEST_TABLES,
   SCENE,
   SCENE_ID,
   SCENE_ACTORS_MAX,
@@ -283,6 +284,18 @@ export function createGm(d: GmDeps) {
     const table = CATALOG_KINDS[kind];
     const column = ("nameColumn" in table ? table.nameColumn : 0) + 1;
     const r = await d.exec(["awk", "-F", "\t", "-v", `n=${name}`, "-v", `c=${column}`, "BEGIN{f=1} $c==n{f=0; exit} END{exit f}", d.mainPath(table.path)], { allowFail: true });
+    return r.code === 0 ? true : r.code === 1 ? false : undefined;
+  }
+
+  /**
+   * Do the game's own quest tables name this item (a static item or an object template)? That is
+   * what makes it a quest item for the support role. Undefined when the tables cannot be read.
+   */
+  async function questItem(name: string, signal?: AbortSignal): Promise<boolean | undefined> {
+    const n = name.trim();
+    if (!ITEM_NAME.test(n) || n.length < 4) return false;
+    if (!d.mainPath) return undefined;
+    const r = await d.exec(["grep", "-rqwF", "-e", n, ...QUEST_TABLES.map(d.mainPath)], { allowFail: true }, signal);
     return r.code === 0 ? true : r.code === 1 ? false : undefined;
   }
 
@@ -896,6 +909,8 @@ export function createGm(d: GmDeps) {
   const api = {
     journalEntries: (): readonly JournalEntry[] => journal,
 
+    questItem,
+
     async grant(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
       const player = playerArg(p.player);
       const kind = p.kind;
@@ -1242,7 +1257,7 @@ export function createGm(d: GmDeps) {
       }
       const calls = await store.calls({
         tool: text(p.tool, "tool: a tool name", /^[a-z_]{1,60}$/),
-        role: text(p.role, "role: gm, operator, author, director, stage, storyteller or companion", /^[a-z]{1,20}$/),
+        role: text(p.role, "role: developer, operator, qa, support, gamemaster, author or narrator", /^[a-z]{1,20}$/),
         story: text(p.story, "story: a story id", STORY_ID),
         player: p.player === undefined || p.player === null || p.player === "" ? undefined : playerArg(p.player),
         errorsOnly: p.errors_only === true,

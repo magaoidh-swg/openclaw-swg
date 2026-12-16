@@ -37,6 +37,7 @@ export const NAV: Array<{ group: string; about: string; items: Array<{ to: strin
     group: "Setup",
     about: "How this application is set up.",
     items: [
+      { to: "/modes", label: "Modes", about: "What each kind of agent may do: its tools, its limits, what waits for your approval, and who it may act on." },
       { to: "/tools", label: "Tools", about: "Everything an agent can do on this server. Any of it can be run from here." },
       { to: "/settings", label: "Settings", about: "Which AI model does which job, and the keys for them." },
       { to: "/words", label: "What the words mean", about: "This application's words, each explained with an example." },
@@ -122,7 +123,14 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
         means:
           "A risky action an agent asked for, kept until a person decides: a grant of five million credits, a broadcast to the whole galaxy, starting an arc, a change to a protected character. The agent is told its number and that it must wait. On the Approvals page you approve it (it runs at once, with exactly the arguments shown) or refuse it (it never runs). One that nobody decides expires after a day. What you do yourself in this application does not wait: you are the person.",
       },
-      { word: "Role", means: "What an agent is allowed: an author can read the game and save drafts, a storyteller can stage scenes but not grant credits." },
+      {
+        word: "Mode",
+        means:
+          "What one kind of agent may do, as four things the service enforces: its tools, its limits, what of its calls waits for a person, and who it may act on. There are six. Developer: everything, for the owner alone. QA: reads everything and changes only the test characters. Support: reads a player's state and proposes a fix, such as restoring a quest step, and every change waits for you; it can never give credits. Game master: stories, quests and scenes for every player. Author: drafts only. Narrator: words only. A player's message must never reach an agent in developer mode.",
+      },
+      { word: "Role", means: "The same thing as a mode, as the log names it: developer, qa, support, gamemaster, author, narrator. An agent holds one token for one role and is never told about tools outside it." },
+      { word: "Approval policy", means: "What of a mode's calls waits for a person: nothing, the risky ones, or every change. Chosen for each mode on the Modes page, and used from the next call on." },
+      { word: "Test character", means: "A character the QA mode may change, such as one made for trying a new quest. The list is on the Modes page. A change to anyone else is refused, not kept for approval, and a protected character cannot be on it." },
     ],
   },
   {

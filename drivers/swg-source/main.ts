@@ -14,7 +14,10 @@
  * SWG_MCP_WEB_ACTIONS: whether the web application may run tools as the operator (on, off). Default: on behind
  * a password, off when open.
  * Approvals: approvalPolicy and approvalHours in the settings file (docs/mcp-server.md).
- * Roles (roles.ts): SWG_MCP_TOKEN_<ROLE> or SWG_MCP_TOKEN_<ROLE>_FILE gives that role its own token.
+ * Modes (roles.ts): SWG_MCP_TOKEN is the developer's token: every tool. SWG_MCP_TOKEN_<ROLE> or
+ * SWG_MCP_TOKEN_<ROLE>_FILE gives another role (QA, SUPPORT, GAMEMASTER, AUTHOR, NARRATOR) its own.
+ * A token under a role's old name (DIRECTOR, STAGE, STORYTELLER, COMPANION) opens the role that
+ * replaced it, for one release. testCharacters in the settings file: who the QA mode may change.
  */
 import { readFileSync } from "node:fs";
 import { runTool, serveHttp, serveStdio, type McpOptions } from "../../packages/core/mcp.js";
@@ -24,7 +27,8 @@ import { createDockerClient } from "../../packages/docker-engine/docker.js";
 import { guidePrompts, guideResources } from "./guides.js";
 import { instructions } from "./instructions.js";
 import { createWeb, WEB_PASSWORD_MIN } from "../../packages/web/api.js";
-import { OPERATOR_BLOCKED, OPERATOR_ROLE, roleOptions, ROLES } from "./roles.js";
+import { DEVELOPER, holds, OPERATOR_BLOCKED, OPERATOR_ROLE, roleOptions, ROLES, roleTokens } from "./roles.js";
+import { modesView, roleContext, saveMode } from "./modes.js";
 import { REQUIRED_KEYS, type NgeServer } from "./server.js";
 import { createTools, resolveSettings } from "./tools.js";
 import { withApprovals } from "./approvals.js";
@@ -97,6 +101,8 @@ async function main(): Promise<void> {
   const plain: McpOptions = {
     name: "swg-gamemaster (swg-source)",
     version: VERSION,
+    // The main token is the developer's: its calls are recorded under that role.
+    role: DEVELOPER.name,
     instructions: instructions(settings),
     tools: createTools(settings, docker, undefined, { onServer: (s) => (game = s) }),
     resources: guideResources(),
@@ -105,7 +111,9 @@ async function main(): Promise<void> {
     onCall: callLog(settings),
   };
   // A call that needs a person is parked in the store, and run when a person approves it.
-  const { options, approvals } = withApprovals(plain, settings);
+  // What the roles' limits ask of this server: the test list as it stands, and the game's quest tables.
+  const context = roleContext(settings, (name, signal) => game?.gm.questItem(name, signal) ?? Promise.resolve(undefined));
+  const { options, approvals } = withApprovals(plain, settings, undefined, context);
   const importAt = process.argv.indexOf("--import-store");
   if (importAt >= 0) {
     const file = process.argv[importAt + 1];
@@ -140,9 +148,13 @@ async function main(): Promise<void> {
   }
   const port = Number(env.SWG_MCP_PORT ?? 8080);
   if (!Number.isInteger(port) || port < 1 || port > 65535) fail("SWG_MCP_PORT must be a port number");
-  const roles = ROLES.flatMap((role) => {
-    const token = readRoleToken(env, role.name);
-    return token ? [{ name: role.name, token, options: roleOptions(options, role) }] : [];
+  // A role's token, under its name or one it had before: an old name still connects, as the new role.
+  const tokens: Record<string, { as?: string }> = { [DEVELOPER.name]: {} };
+  const found = roleTokens((name) => readRoleToken(env, name));
+  for (const note of found.notes) console.error(`[swg-gamemaster] ${note}`);
+  const roles = found.tokens.map(({ role, token, as }) => {
+    tokens[role.name] = as ? (tokens[role.name] ?? { as }) : {};
+    return { name: role.name, token, options: roleOptions(options, role, context) };
   });
   // The web application: the same store, read by a signed-in operator.
   const webPassword = env.SWG_MCP_WEB_PASSWORD?.trim() || (env.SWG_MCP_WEB_PASSWORD_FILE ? readFileSync(env.SWG_MCP_WEB_PASSWORD_FILE, "utf8").trim() : undefined);
@@ -160,7 +172,7 @@ async function main(): Promise<void> {
           version: VERSION,
           driver: "swg-source",
           tools: options.tools.length,
-          roles: roles.map((r) => r.name),
+          roles: [...new Set(roles.map((r) => r.name))],
           setting: settings.setting,
           online: game ? await game.online().catch((e: unknown) => `unavailable: ${e instanceof Error ? e.message : String(e)}`) : undefined,
         }),
@@ -170,12 +182,17 @@ async function main(): Promise<void> {
             label: t.label,
             description: t.description,
             parameters: t.parameters,
-            roles: ROLES.filter((r) => r.tools.includes(t.name)).map((r) => r.name),
+            roles: ROLES.filter((r) => holds(r, t.name)).map((r) => r.name),
             blocked: OPERATOR_BLOCKED[t.name],
           })),
         // The operator is a person: what would wait for one runs at once, recorded as approved by them.
         runTool: webActions ? (name, args, signal) => runTool(options, name, args, { id: `web-${++runs}`, client: "web", role: OPERATOR_ROLE, person: OPERATOR_ROLE, signal }) : undefined,
         approvals: webActions ? { approve: (id) => approvals.approve(id, OPERATOR_ROLE), refuse: (id, why) => approvals.refuse(id, OPERATOR_ROLE, why) } : undefined,
+        // The Modes page: each role with its tools, limits and policy. Saving is one of the operator's actions.
+        modes: {
+          list: () => modesView(settings, tokens, options.tools.map((t) => t.name)),
+          save: webActions ? (role, change) => saveMode(settings, role, change, OPERATOR_ROLE, new Date().toISOString()) : undefined,
+        },
         changes: () => game?.gm.journalEntries() ?? [],
         verifyStory: async (plan) => (await game?.gm.checkStory(plan)) ?? [],
         maps: async (refresh) => (await game?.gm.maps(refresh)) ?? [],
@@ -213,7 +230,7 @@ async function main(): Promise<void> {
   console.error(
     `[swg-gamemaster] data API (/api): ${web ? `${webPassword ? "on, behind the operator password" : "on, OPEN: no sign-in"}; the operator's actions (running tools from the web application): ${webActions ? "on" : "off"}` : "off (set SWG_MCP_WEB_PASSWORD, or SWG_MCP_WEB=open on a trusted network)"}`,
   );
-  console.error(`[swg-gamemaster] listening on ${env.SWG_MCP_HOST ?? "0.0.0.0"}:${port}/mcp${roles.length ? `; roles with a token: ${roles.map((r) => `${r.name} (${r.options.tools.length} tools)`).join(", ")}` : ""}`);
+  console.error(`[swg-gamemaster] listening on ${env.SWG_MCP_HOST ?? "0.0.0.0"}:${port}/mcp; developer (the main token, ${options.tools.length} tools)${roles.length ? `; other roles with a token: ${roles.map((r) => `${r.name} (${r.options.tools.length} tools)`).join(", ")}` : ""}`);
   for (const sig of ["SIGTERM", "SIGINT"] as const) process.on(sig, () => http.close(() => process.exit(0)));
 }
 

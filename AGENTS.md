@@ -19,7 +19,7 @@ trust.
 | What an agent does | Looks things up, tests, fixes, supports | Tells stories: quests, scenes, arcs, characters who answer, a town that changes |
 | Succeeds when | The problem is verified, fixed exactly, and recorded | Players have something to do that feels written for them, and the world's economy and rules are as they were |
 | Fails when | It gives a player more than they lost, or changes something nobody approved | It hands out wealth, places something broken, or says something the world does not hold |
-| Its modes | **Developer** (everything, for the owner alone), **QA** (test characters only), **Support** (read, propose, fix after approval) | **Game master** (stories inside what is approved and inside a budget), **Author** (drafts only), **a character's voice** (words only) |
+| Its modes | **Developer** (everything, for the owner alone), **QA** (test characters only), **Support** (read, propose, fix after approval) | **Game master** (stories inside what is approved; a budget comes with issue #137), **Author** (drafts only), **Narrator** (words only), and **a character's voice** (words only, and no token: it is not a mode) |
 
 One instance of the application serves one game server. A second server gets a second instance.
 
@@ -37,7 +37,9 @@ One instance of the application serves one game server. A second server gets a s
    the game; it never adds an argument.
 3. **A mode is a role: tools, limits, an approval policy, and who it may act on.** An agent holds
    one token for one role and is never told about tools outside it. Text from a player must
-   never reach an agent that holds administrator tools.
+   never reach an agent that holds administrator tools. The roles are in
+   `drivers/swg-source/roles.ts`: what a role may never do goes into `refusal` there (it is asked
+   before the approval policy, so it is refused and not parked), never into the role's prompt.
 4. **Use the game's own systems.** Quests are the game's Chronicles. Places come from the game's
    map. A reward is the game's item, a creature the game's creature. Before building something
    new, find what the game already has (section 6) and drive that. Nothing is added to the
@@ -103,7 +105,15 @@ that fix it). History is only in `docs/history/`; every other file describes the
 - Never ask a live agent to call a destructive tool to see it refuse. Test guards in code.
 - The game is restarted only with nobody online and after a backup.
 - A store migration has a number. Two branches must not take the same one: say in the issue
-  which number a change takes.
+  which number a change takes. Migrations are applied by number, each when its number is missing,
+  so branches can merge in any order; never renumber one that has merged.
+- A tool names the character it acts on with `player`, `to` or `target`. A role's target rule
+  reads those three; an argument with another name would slip past it (a test fails on one that
+  looks like it).
+- A new tool is a change until `drivers/swg-source/changes.ts` lists it as a read: under the
+  policy "all" it is parked, and QA may use it on test characters only.
+- A new default must not make a running server less safe without saying so at the top of the
+  changelog entry: the developer mode's "nobody is asked" is such a one.
 - The service's own work (a story's steps, a phase's rewards) calls a guarded tool inside
   `asService`. A call with nobody known behind it stops at `needsApproval`: that is the safe
   default, and a test that calls a guarded function directly wraps it in `asPerson`.

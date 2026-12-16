@@ -16,7 +16,7 @@ export async function sendNgeText(params: {
   transport?: NgeTransport;
 }): Promise<{ to: string; messageId: string; parts: number }> {
   const account = resolveNgeAccount(params.cfg, params.accountId);
-  const refused = checkSendAllowed(account.agentId, params.sessionKey);
+  const refused = checkSendAllowed(account.agentId, params.sessionKey, account.ownerAgentId);
   if (refused) throw new PlatformMessageNotDispatchedError(refused, { cause: undefined, retryable: false });
   const name = normalizeNgeTarget(params.to);
   if (!name) {

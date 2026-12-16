@@ -35,7 +35,7 @@ export interface StoryNote {
 /** One tool call as an agent made it. */
 export interface ToolCall {
   ts: string;
-  /** The role the connection held; "gm" for the main token, "stdio" for a local client. */
+  /** The role the connection held. The main token's is "developer" on the swg-source driver ("gm" in rows from before the modes, and on a driver without them). */
   role: string;
   /** The MCP client's own name, when it gave one. */
   client: string;
@@ -329,6 +329,10 @@ export interface Store {
   expireApprovals(now: string): Promise<number>;
   /** Approved calls that never reported an end (the service stopped while one ran) become `failed`. Returns how many. */
   failInterruptedApprovals(now: string, result: string): Promise<number>;
+  /** What a person saved on a page of the web application: every setting, by its key. */
+  settings(): Promise<Record<string, StoredSetting>>;
+  /** Save one setting; `undefined` takes it away, and the value from the environment or the settings file stands again. */
+  setSetting(key: string, value: string | undefined, by: string, now: string): Promise<void>;
   kvGet(key: string): Promise<string | undefined>;
   kvSet(key: string, value: string): Promise<void>;
   characters(): Promise<CharacterSummary[]>;
@@ -341,6 +345,13 @@ export interface Store {
   /** Add a dump to this store. Stories that already exist here are left as they are, with their notes. */
   importAll(dump: StoreDump): Promise<{ stories: number; notes: number; calls: number; skipped: number }>;
   close(): Promise<void>;
+}
+
+/** A setting a person saved, with who saved it and when. */
+export interface StoredSetting {
+  value: string;
+  by: string;
+  updated: string;
 }
 
 // ---------------------------------------------------------------- sql
@@ -521,14 +532,27 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
       `create index approval_state on approval (state, n)`,
     ],
   },
+  // 10 (news) and 11 (budgets) belong to other branches. A migration is applied when its number is
+  // not in schema_migration yet, lowest number first, so it does not matter which branch merges
+  // first or which numbers a database already has: each branch only adds its own entry here.
+  {
+    id: 12,
+    sqlite: [`create table setting (k text primary key, v text not null, saved_by text not null, updated text not null)`],
+    postgres: [`create table setting (k text primary key, v text not null, saved_by text not null, updated text not null)`],
+  },
 ];
+
+/** The numbers of every migration this build knows, lowest first. */
+export const MIGRATION_IDS: readonly number[] = MIGRATIONS.map((m) => m.id).sort((a, b) => a - b);
+if (new Set(MIGRATION_IDS).size !== MIGRATION_IDS.length) throw new Error("two store migrations have the same number");
 
 async function migrate(whole: Db, dialect: "sqlite" | "postgres"): Promise<void> {
   await whole.alone(async (db) => {
     await db.run("create table if not exists schema_migration (id integer primary key, applied text not null)");
     // Read under the lock: a process that waited for another's migrations finds them done.
     const done = new Set((await db.all<{ id: number }>("select id from schema_migration")).map((r) => Number(r.id)));
-    for (const m of MIGRATIONS) {
+    // By number, not by place in the list: the list is merged from several branches.
+    for (const m of [...MIGRATIONS].sort((a, b) => a.id - b.id)) {
       if (done.has(m.id)) continue;
       for (const sql of m[dialect]) await db.run(sql);
       await db.run("insert into schema_migration (id, applied) values (?, ?)", [m.id, new Date().toISOString()]);
@@ -537,7 +561,7 @@ async function migrate(whole: Db, dialect: "sqlite" | "postgres"): Promise<void>
 }
 
 /** The newest migration: the schema version a running server reports. */
-export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.id ?? 0;
+export const SCHEMA_VERSION = MIGRATION_IDS[MIGRATION_IDS.length - 1] ?? 0;
 
 const WORLD_COLUMNS = "id, key, arc, phase, kind, spec, state, objects, boot, result, created, updated";
 type WorldRow = { id: string; key: string; arc: string | null; phase: number | string | null; kind: string; spec: string; state: string; objects: string; boot: string | null; result: string | null; created: string; updated: string };
@@ -1091,6 +1115,16 @@ function build(db: Db, kind: string, where: string): Store {
 
     async failInterruptedApprovals(now, result) {
       return (await db.all("update approval set state = 'failed', result = ?, updated = ? where state = 'approved' returning n", [result, now])).length;
+    },
+
+    async settings() {
+      const rows = await db.all<{ k: string; v: string; saved_by: string; updated: string }>("select k, v, saved_by, updated from setting order by k");
+      return Object.fromEntries(rows.map((r) => [r.k, { value: r.v, by: r.saved_by, updated: r.updated }]));
+    },
+
+    async setSetting(key, value, by, now) {
+      if (value === undefined) await db.run("delete from setting where k = ?", [key]);
+      else await db.run("insert into setting (k, v, saved_by, updated) values (?, ?, ?, ?) on conflict (k) do update set v = excluded.v, saved_by = excluded.saved_by, updated = excluded.updated", [key, value, by, now]);
     },
 
     async kvGet(key) {

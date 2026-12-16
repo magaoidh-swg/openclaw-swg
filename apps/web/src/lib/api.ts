@@ -274,7 +274,7 @@ export interface Tool {
   label?: string;
   description: string;
   parameters: { properties?: Record<string, ToolParameter>; required?: string[] };
-  /** Roles that hold it, besides the main token. */
+  /** Roles that hold it, besides the developer (the main token), who holds every tool. */
   roles: string[];
   /** Why it cannot be run from here. */
   blocked?: string;
@@ -325,6 +325,43 @@ export interface ApprovalList {
   approvals: Approval[];
 }
 
+/** One mode (a role): what it is for, what it may do, and what of its calls waits for a person. */
+export interface Mode {
+  name: string;
+  title: string;
+  summary: string;
+  purpose: string;
+  tools: string[];
+  everyTool: boolean;
+  /** Of a tool, the values of one argument it may use. */
+  only: Array<{ tool: string; arg: string; values: string[] }>;
+  limits: string[];
+  /** anyone, test (the test characters only) or nobody. */
+  acts: string;
+  actsText: string;
+  /** none, risky or all. */
+  policy: string;
+  policyFrom: "saved" | "file" | "built in";
+  policyBuiltIn: string;
+  policySavedBy?: string;
+  policySavedAt?: string;
+  /** Tools never kept for approval for being a change. */
+  free: string[];
+  /** A token is set for it. */
+  token: boolean;
+  /** The old variable its token was set under. */
+  tokenAs?: string;
+  tokenVariable: string;
+  was: string[];
+  testCharacters?: { names: string[]; from: "saved" | "file" | "none" };
+}
+
+export interface ModeList {
+  /** Whether this server lets the web application change a mode. */
+  actions: boolean;
+  modes: Mode[];
+}
+
 export interface ToolRun {
   text: string;
   isError: boolean;
@@ -358,6 +395,10 @@ export const api = {
   tools: () => request<{ actions: boolean; tools: Tool[] }>("/api/tools"),
   /** Run a tool as the operator: the same guards and the same activity log as an agent's call. */
   runTool: (name: string, args: Record<string, unknown>) => post<ToolRun>(`/api/tools/${name}`, { args }),
+  /** Every mode of this server: its tools, limits, approval policy, who it may act on, and whether a token is set. */
+  modes: () => request<ModeList>("/api/modes"),
+  /** Save a person's choice for one mode. policy null: back to the settings file's or the mode's own. testCharacters (QA): the whole list, or null for the settings file's. */
+  saveMode: (name: string, change: { policy?: string | null; testCharacters?: string[] | null }) => post<ModeList>(`/api/modes/${name}`, change),
   /** The calls that wait for a person ("waiting"), or the ones already decided ("decided"). */
   approvals: (state: "waiting" | "decided") => request<ApprovalList>(`/api/approvals?state=${state}`),
   /** Say yes: the parked call runs now, with the arguments it was parked with. Returns how it ended. */

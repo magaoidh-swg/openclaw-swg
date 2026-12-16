@@ -75,7 +75,7 @@ Use the paths and the console command of your own server image.
 |---|---|---|
 | `SWG_MCP_DRIVER` | `swg-source` | `swg-source` or `core3` |
 | `SWG_MCP_PORT`, `SWG_MCP_HOST` | `8080`, `0.0.0.0` | Where HTTP listens |
-| `SWG_MCP_TOKEN` or `SWG_MCP_TOKEN_FILE` | none, required for HTTP | Bearer token, at least 24 characters |
+| `SWG_MCP_TOKEN` or `SWG_MCP_TOKEN_FILE` | none, required for HTTP | The developer's bearer token (every tool), at least 24 characters. The other modes each have their own: [Modes](#modes) |
 | `SWG_MCP_SERVER_CONTAINER`, `SWG_MCP_DATABASE_CONTAINER` | none | The game server and database containers |
 | `SWG_MCP_DB_CONNECT` | none | `swg-source`: the sqlplus connect string inside the database container |
 | `SWG_MCP_STATE_DIR` | `/state` in the image | `swg-source`: where the journal is kept, so undo survives a restart. Mount a volume there |
@@ -85,25 +85,26 @@ Settings in the JSON file:
 
 | Driver | Keys |
 |---|---|
-| `swg-source` | `protectedCharacters`, `staffCharacters`, `agentChatName`, `setting` (what is particular about this server's world, shown with every situation report), `storyFile` (the store as a SQLite file; `SWG_MCP_STATE_DIR` sets it to `stories.db` in that folder), `databaseUrl` (the store on PostgreSQL instead; `SWG_MCP_DATABASE_URL` sets it), `creditsCap`, `bulkCount`, `resultWaitMs`, `readRoots`, `evalKeep`, `approvalPolicy`, `approvalHours` (see Approvals below), `swgMainDir`, `eventsFile`, `inboxFile` (all of `resolveSettings` in `drivers/swg-source/tools.ts`) |
+| `swg-source` | `protectedCharacters`, `staffCharacters`, `testCharacters` (who the QA mode may change, until a list is saved on the Modes page), `agentChatName`, `setting` (what is particular about this server's world, shown with every situation report), `storyFile` (the store as a SQLite file; `SWG_MCP_STATE_DIR` sets it to `stories.db` in that folder), `databaseUrl` (the store on PostgreSQL instead; `SWG_MCP_DATABASE_URL` sets it), `creditsCap`, `bulkCount`, `resultWaitMs`, `readRoots`, `evalKeep`, `approvalPolicy`, `approvalHours` (see Approvals below), `swgMainDir`, `eventsFile`, `inboxFile` (all of `resolveSettings` in `drivers/swg-source/tools.ts`) |
 | `core3` | `scriptsDir`, `consoleCommand`, `onlineFile`, `agentScriptsDir`, `backupsDir`, `defaultLuaModule`, `protectedCharacters`, `coreDir`, `databaseName`, `luaApiDir`, `docsDir` (all of `resolveSettings` in `drivers/core3/tools.ts`) |
 
 ### Approvals
 
 On `swg-source` a risky action waits for a person ([how it works](design/game-master.md#an-approval)).
 Two settings in the JSON file say what waits and for how long. Each is one value for every role,
-or an object with a value per role and `default` for the rest. The roles are `gm` (the main
-token), `director`, `author`, `stage`, `storyteller` and `companion`.
+or an object with a value per role and `default` for the rest. The roles are the [modes](#modes):
+`developer` (the main token), `qa`, `support`, `gamemaster`, `author` and `narrator`.
 
 | Key | Default | |
 |---|---|---|
-| `approvalPolicy` | `"risky"` | `"risky"`: large and bulk grants, changes to protected characters, wide broadcasts, starting or cancelling an arc, world changes, the stop switch, dangerous evals, stopping the server. `"all"`: every call that changes something in the game or reaches a player. `"none"`: nothing waits; for a developer alone on their own server |
+| `approvalPolicy` | Each mode's own: `developer` and `qa` `"none"`, `support` `"all"`, the others `"risky"` | `"risky"`: large and bulk grants, changes to protected characters, wide broadcasts, starting or cancelling an arc, world changes, the stop switch, dangerous evals, stopping the server. `"all"`: every call that changes something in the game or reaches a player. `"none"`: nothing waits; for a developer alone on their own server. A value for one role wins over `default`, and `default` wins over a mode's own: a file that says `"risky"` for every role makes support `risky` too |
 | `approvalHours` | `24` | How long a waiting approval can still be approved, in hours (0.1 to 744). After that it is expired and does not run |
 
 ```json
 {
-  "approvalPolicy": { "default": "risky", "director": "all" },
-  "approvalHours": { "default": 24, "gm": 4 },
+  "approvalPolicy": { "gamemaster": "all", "developer": "risky" },
+  "approvalHours": { "default": 24, "support": 72 },
+  "testCharacters": ["<a test character's first name>"],
   "creditsCap": 1000000,
   "bulkCount": 10,
   "protectedCharacters": ["<a character's first name>"]
@@ -111,9 +112,10 @@ token), `director`, `author`, `stage`, `storyteller` and `companion`.
 ```
 
 A value that is not valid is left out and the default applies. The operator in the web
-application is a person and is never parked. The settings are read at start; a page for them
-comes with modes (issue #135). Core3 has no store and no approvals: its tools still take
-`confirmed_by_owner`.
+application is a person and is never parked. The file is read at start. A mode's policy can also
+be chosen on the Modes page of the web application: that is saved in the store, wins over the
+file, and holds from the next call on (`approvalHours` is in the file only). Core3 has no store
+and no approvals: its tools still take `confirmed_by_owner`.
 
 Endpoints: `POST /mcp` (Streamable HTTP, stateless, `Authorization: Bearer <token>`) and
 `GET /healthz` (no token; says only that the process is up).
@@ -146,45 +148,77 @@ data API under `/api` on the same port as `/mcp`. `swg-source` driver only.
 | `SWG_MCP_WEB=open` | The data API is on with no sign-in. For a server reachable only on a trusted network |
 | `SWG_MCP_WEB_PASSWORD` (or `_FILE`), at least 12 characters | The data API is on behind one operator password; the session is a cookie that lasts twelve hours |
 | Neither | The data API is off |
-| `SWG_MCP_VOICE_URL=http://studio:8090/studio/voice` | Where a character that answers by itself gets its line (the Studio service). Unset: no character can answer by itself. The token sent is the author role's, or `SWG_MCP_VOICE_TOKEN` |
+| `SWG_MCP_VOICE_URL=http://studio:8090/studio/voice` | Where a character that answers by itself gets its line (the Studio service). Unset: no character can answer by itself. The token sent is the author mode's, or `SWG_MCP_VOICE_TOKEN` |
 | `SWG_MCP_WEB_ACTIONS=on` or `off` | Whether the web application may run tools as the operator. Default: on behind a password, off when open |
 
 It answers what the store holds: an overview, stories, tool calls, events, characters, the canon,
-the tools, and the change journal. It writes the canon: a draft, an edit, a change of state.
+the tools, the modes (`GET /api/modes`), and the change journal. It writes the canon: a draft, an
+edit, a change of state.
 
 With actions on, `POST /api/tools/<name>` runs a tool for a person in the web application. It is
 the same call an agent makes: the tool's guards apply, and the activity log records it under the
 role `operator`. `nge_eval`, `nge_qatool` and `nge_restart` are refused
-there. `/mcp` keeps its bearer tokens whatever these are set to.
+there. `POST /api/modes/<role>` saves a mode's approval policy (`{"policy": "none" | "risky" | "all"}`,
+or `null` to go back to the file's or the mode's own) and, for `qa`, the test characters
+(`{"testCharacters": ["<first name>"]}`, or `null` for the file's list); it is one of the
+operator's actions too. `/mcp` keeps its bearer tokens whatever these are set to.
 
 Running the web application, the studio and their database with this server:
 [stack.md](stack.md).
 
-## Roles
+## Modes
 
-The main token opens the whole server. On the `swg-source` driver, further tokens each open a
-narrower view, for an agent that should not hold a game master's tools. A role sees only its tools;
-any other tool does not exist for it, whatever its prompt is talked into.
+A mode is a role, and a role is four things this server enforces: its tools, its limits, what of
+its calls waits for a person (its approval policy), and who it may act on. An agent connects with
+one token, and the token is its mode. It is told only about its tools; any other tool does not
+exist for it, and a call outside its limits is refused before the tool runs, whatever its prompt
+was talked into and whatever a person approves. `swg-source` driver.
 
-| Role | Token variable | Its tools | For |
-|---|---|---|---|
-| `author` | `SWG_MCP_TOKEN_AUTHOR` | canon, draft, story, situation, inspect, online, catalog, find, read, guide | The authoring agent of the studio: reads the game and the canon, writes drafts. Cannot change the game or approve |
-| `director` | `SWG_MCP_TOKEN_DIRECTOR` | canon, arc, world, history, story, situation, inspect, online, chronicle, prop, narrate, catalog, find, read, events, journal, guide | Planning stories and writing quests. Cannot grant, change characters or direct NPCs |
-| `stage` | `SWG_MCP_TOKEN_STAGE` | story, situation, scene, actor, scene_events, narrate, guide | Playing the NPCs of a scene from a director's plan. A small, fast model fits |
-| `storyteller` | `SWG_MCP_TOKEN_STORYTELLER` | canon, history, story, situation, inspect, online, narrate, events, guide | Recaps and narration. Can message a player, nothing more |
-| `companion` | `SWG_MCP_TOKEN_COMPANION` | canon, history, story, situation, inspect, online, narrate, catalog, guide | Answering a player's questions about their own character and stories |
+| Mode | Token variable | Its tools | Its limits | Waits for a person | Acts on |
+|---|---|---|---|---|---|
+| `developer` | `SWG_MCP_TOKEN` (the main token) | Every tool | None | Nothing | Anyone |
+| `qa` | `SWG_MCP_TOKEN_QA` | Every read (status, online, logs, console, sql, find, read, catalog, inspect, inventory, journal, events, canon, activity, history, situation, scene_events, story, arc and world as reads, guide, approval); grant, player, quest, faction, badge, collection, objvar, lots, spawn, tell, chronicle, qatool, eval | A change must name a test character. `eval` in the `read` and `change` modes only. `qatool` as a test character that is also in `staffCharacters`. It reads the server's configuration too | Nothing | The characters on the test list. A change to anyone else is refused, not parked |
+| `support` | `SWG_MCP_TOKEN_SUPPORT` | inspect, inventory, situation, online, quest, chronicle, journal, logs, events, history, catalog, canon, player, grant, tell, guide, approval | `grant`: one quest item (a `static_item` or `template` the game's own quest tables name), never credits, skills, experience, buffs or a frog. `player`: `heal`, `revive`, `warp`, `unfreeze`. `chronicle`: `status`, `advance`. Refused outright, whatever is approved | Every change. `tell` to answer the player is not parked | Any player, after approval |
+| `gamemaster` | `SWG_MCP_TOKEN_GAMEMASTER` | story, arc, world, chronicle, prop, narrate, scene, actor, scene_events, canon, catalog, find, read, history, events, journal, situation, inspect, online, guide, approval | No `grant`, `sql`, `eval`, `console`, `restart`, `backup`, `player`, `objvar`, `qatool`. A reward is only what a quest it writes pays, inside the caps | The risky actions | Any player, as story; a protected character waits |
+| `author` | `SWG_MCP_TOKEN_AUTHOR` | canon, draft, story, situation, inspect, online, catalog, find, read, guide, approval | Drafts only. Does not start a story | The risky actions (it has none) | Nobody |
+| `narrator` | `SWG_MCP_TOKEN_NARRATOR` | canon, catalog, history, events, story, narrate, situation, inspect, online, guide, approval | Words only: narration, a comm call, a mail. Does not start a story | The risky actions | Any player, with words |
 
-A role is on when its variable (or `<variable>_FILE`) is set; each token must be its own, at least
-24 characters. A role's agent receives instructions that begin with what the role is and which
-tools it has, and the MCP prompt `system_prompt` is a starting prompt written for that role
-(`drivers/swg-source/roles.ts`). The roles share the story store, which is how a director's plan
-reaches the stage manager who plays it.
+A mode other than the developer's is on when its variable (or `<variable>_FILE`) is set; each
+token must be its own, at least 24 characters. An agent in a mode receives instructions that begin
+with what the mode is, which tools it has and what its limits are, and the MCP prompt
+`system_prompt` is a starting prompt written for it (`drivers/swg-source/roles.ts`). The modes
+share the story store. `qa` and `developer` read the server's runtime folder with its
+configuration; the others read the game's data only (`dsrc/`, `serverdata/`).
 
-A role limits tools, and for the most part not what a tool may do: `nge_narrate` in any role can
-message any online player, and `nge_story` in any role can add a note to any story. The one
-exception is reading: a role's `nge_read` and `nge_find` reach the game's data (`dsrc/`,
-`serverdata/`) and not the server's runtime folder with its configuration, which stays with the
-main token.
+**The developer's token asks nobody.** Before this release the main token's risky calls waited for
+a person. They no longer do, because the developer mode is for the owner alone: text from a player
+must never reach an agent that holds it. If players can still write to the agent that holds your
+main token, set `"approvalPolicy": { "developer": "risky" }` (or choose "Risky actions wait" for
+Developer on the Modes page) until a second agent answers them
+([two agents](../plugins/swg-source-nge/README.md#two-agents-the-owners-and-everyone-elses)).
+
+**Who it may act on** is one rule, checked for every call of a role before the tool runs
+(`refusal` in `roles.ts`): a call that changes something and names a character (`player`, `to` or
+`target`) is refused when the role acts on test characters only and the character is not one, or
+when the role acts on nobody. A protected character can never be a test character.
+
+**The test characters** (`testCharacters` in the JSON file, a list of first names) and **each
+mode's approval policy** (`approvalPolicy`) are defaults. Both can be changed on the Modes page of
+the web application; what is saved there is kept in the store (table `setting`), wins over the
+file, holds from the agent's next call on and survives a restart.
+
+**Names from before the modes.** `director` and `stage` are now `gamemaster`; `storyteller` and
+`companion` are now `narrator`; the main token's role, logged as `gm`, is now `developer`. For one
+release a token set under an old variable (`SWG_MCP_TOKEN_DIRECTOR`, `_STAGE`, `_STORYTELLER`,
+`_COMPANION`) opens the new role, and the server says so in its log at start and on the Modes
+page; `approvalPolicy` and `approvalHours` entries under an old name apply to the new role; calls
+parked under an old name still run. Note that the new role holds more than the old one did: a
+`stage` token now opens the game master's tools. Rename the variables; the old names stop working
+in the release after this one. Rows already in the activity log keep the name they were written
+with.
+
+What a mode does not limit: `nge_narrate` can message any online player, and `nge_story` in any
+mode that holds it can add a note to any story.
 
 ## Connect a client
 

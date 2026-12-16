@@ -93,10 +93,58 @@ export interface WebTool {
   label?: string;
   description: string;
   parameters: Record<string, unknown>;
-  /** Roles that hold it, besides the main token. */
+  /** Roles that hold it, besides the developer (the main token), who holds every tool. */
   roles: string[];
   /** Why the operator cannot run it from the web application; undefined when they can. */
   blocked?: string;
+}
+
+/** One mode (a role) as the Modes page shows it: what it is for, what it may do, and what waits for a person. */
+export interface WebMode {
+  name: string;
+  title: string;
+  summary: string;
+  /** Who it is for, and what for. */
+  purpose: string;
+  tools: string[];
+  /** It holds every tool of the server. */
+  everyTool: boolean;
+  /** Of a tool, the values of one argument it may use. */
+  only: Array<{ tool: string; arg: string; values: string[] }>;
+  /** Its limits, in words. The service enforces each. */
+  limits: string[];
+  /** Who it may act on: anyone, test (the test characters only) or nobody. */
+  acts: string;
+  actsText: string;
+  /** What of its calls waits for a person now: none, risky or all. */
+  policy: string;
+  /** Where that policy comes from: saved on the page, the settings file, or built in. */
+  policyFrom: "saved" | "file" | "built in";
+  policyBuiltIn: string;
+  policySavedBy?: string;
+  policySavedAt?: string;
+  /** Tools of its that are never kept for approval for being a change. */
+  free: string[];
+  /** A token is set for it, so an agent can connect in this mode. */
+  token: boolean;
+  /** The old variable the token was set under, when it was. */
+  tokenAs?: string;
+  /** The environment variable its token is set with. */
+  tokenVariable: string;
+  /** Names it had before. */
+  was: string[];
+  /** The characters it may change, for a mode that acts on test characters only. */
+  testCharacters?: { names: string[]; from: "saved" | "file" | "none" };
+}
+
+/** What a person asked to save for a mode cannot be saved; `status` is the HTTP status the page gets. */
+export class ModeProblem extends Error {
+  constructor(
+    message: string,
+    readonly status: 400 | 404 = 400,
+  ) {
+    super(message);
+  }
 }
 
 /** One entry of the change journal. */
@@ -127,6 +175,11 @@ export interface WebOptions {
    * application only shows the approvals (its actions are off).
    */
   approvals?: { approve: (id: number) => Promise<Approval>; refuse: (id: number, why?: string) => Promise<Approval> };
+  /**
+   * The modes of this server. `save` keeps a person's choice for one mode (its approval policy,
+   * the test characters); undefined: the page only shows them (the operator's actions are off).
+   */
+  modes?: { list: () => Promise<WebMode[]>; save?: (role: string, change: { policy?: unknown; testCharacters?: unknown }) => Promise<void> };
   /** The change journal, oldest first. */
   changes?: () => readonly WebChange[];
   /** What is wrong with a story's plan against the game as it is now; none when the game cannot be asked. */
@@ -294,7 +347,24 @@ export function createWeb(o: WebOptions): WebHandler {
         throw e;
       }
     }
+    // A person's choice for one mode: its approval policy, and for QA the test characters.
+    const mode = /^\/api\/modes\/([a-z]{1,20})$/.exec(path);
+    if (mode && req.method === "POST") {
+      if (!o.modes) return json(res, 404, { error: "this server has no modes" });
+      if (!o.modes.save) return json(res, 403, { error: "this server does not let the web application change a mode (SWG_MCP_WEB_ACTIONS)" });
+      const body = await readBody(req).catch(() => undefined);
+      if (!body) return json(res, 400, { error: "the list is too long" });
+      try {
+        await o.modes.save(mode[1] ?? "", { policy: body.policy, testCharacters: body.testCharacters });
+        return json(res, 200, { actions: true, modes: await o.modes.list() });
+      } catch (e) {
+        if (e instanceof ModeProblem) return json(res, e.status, { error: e.message });
+        throw e;
+      }
+    }
     if (req.method !== "GET") return json(res, 405, { error: "read only" });
+
+    if (path === "/api/modes") return json(res, 200, { actions: o.modes?.save !== undefined, modes: (await o.modes?.list()) ?? [] });
 
     if (path === "/api/approvals") {
       // What waits for a person (state=waiting), what was decided (state=decided), one state, or all.

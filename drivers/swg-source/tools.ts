@@ -1,4 +1,4 @@
-import { APPROVAL_HOURS_DEFAULT, APPROVAL_POLICIES, APPROVAL_POLICY_DEFAULT, NeedsApproval, needsApproval, type ApprovalPolicy } from "../../packages/core/approvals.js";
+import { APPROVAL_HOURS_DEFAULT, APPROVAL_POLICIES, NeedsApproval, needsApproval, type ApprovalPolicy } from "../../packages/core/approvals.js";
 import { ERROR_PREFIX, textResult, type ToolDefinition } from "../../packages/core/tool.js";
 import { approvalTool } from "./approvals.js";
 import type { DockerClient } from "../../packages/docker-engine/docker.js";
@@ -86,6 +86,7 @@ type PluginCfg = {
   setting?: unknown;
   protectedCharacters?: unknown;
   staffCharacters?: unknown;
+  testCharacters?: unknown;
   bulkCount?: unknown;
   creditsCap?: unknown;
   resultWaitMs?: unknown;
@@ -126,10 +127,11 @@ function num(value: unknown, fallback: number): number {
 
 /**
  * A setting that is one value for every role, or an object with a value per role and `default` for
- * the rest: "risky", or { "default": "risky", "director": "all" }. Values that are not valid are left out.
+ * the rest: "risky", or { "default": "risky", "support": "all" }. Values that are not valid are left out.
+ * Without a fallback there is no `default` unless the file gives one: then each role's own stands.
  */
-function perRole<T>(value: unknown, valid: (v: unknown) => v is T, fallback: T): Record<string, T> {
-  const out: Record<string, T> = { default: fallback };
+function perRole<T>(value: unknown, valid: (v: unknown) => v is T, fallback?: T): Record<string, T> {
+  const out: Record<string, T> = fallback === undefined ? {} : { default: fallback };
   if (valid(value)) out.default = value;
   else if (typeof value === "object" && value !== null && !Array.isArray(value)) {
     for (const [role, v] of Object.entries(value)) if (/^[a-z]{1,20}$/.test(role) && valid(v)) out[role] = v;
@@ -171,6 +173,7 @@ export function resolveSettings(raw: unknown): NgeSettings {
     setting: str(cfg.setting, "").slice(0, 2000),
     protectedCharacters: names(cfg.protectedCharacters),
     staffCharacters: names(cfg.staffCharacters),
+    testCharacters: names(cfg.testCharacters),
     bulkCount: num(cfg.bulkCount, 10),
     creditsCap: num(cfg.creditsCap, 1_000_000),
     resultWaitMs: num(cfg.resultWaitMs, 15_000),
@@ -179,7 +182,7 @@ export function resolveSettings(raw: unknown): NgeSettings {
     dataPumpDirectory: str(cfg.dataPumpDirectory, "SWG_BACKUPS"),
     backupSchema: str(cfg.backupSchema, "SWG"),
     evalKeep: Math.floor(num(cfg.evalKeep, EVAL_KEEP_DEFAULT)),
-    approvalPolicy: perRole(cfg.approvalPolicy, isPolicy, APPROVAL_POLICY_DEFAULT),
+    approvalPolicy: perRole(cfg.approvalPolicy, isPolicy),
     approvalHours: perRole(cfg.approvalHours, isHours, APPROVAL_HOURS_DEFAULT),
   };
   const serverContainer = opt(cfg.serverContainer);
@@ -1015,7 +1018,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           additionalProperties: false,
           properties: {
             tool: { type: "string", description: "Only this tool, e.g. nge_actor." },
-            role: { type: "string", description: "Only this role: gm (the main token), operator (a person in the web application), author, director, stage, storyteller, companion." },
+            role: { type: "string", description: "Only this role: developer (the main token), operator (a person in the web application), qa, support, gamemaster, author, narrator. Rows from before the modes carry the old names: gm, director, stage, storyteller, companion." },
             story: { type: "string", description: "Only calls that named this story id." },
             player: { type: "string", description: "Only calls that named this character." },
             errors_only: { type: "boolean", description: "Only calls that failed or were refused." },

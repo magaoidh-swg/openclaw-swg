@@ -612,13 +612,13 @@ Use when: To see what agents did and why something went wrong: which calls were 
 Examples:
 - "What went wrong in the last hour?" → {"errors_only":true,"since":"1h"}
 - "Everything that was done for this story." → {"story":"the-well-at-dusk-k3f9","limit":100}
-- "What did the stage manager tell that actor to say?" → {"tool":"nge_actor","role":"stage","full":true,"limit":10}
+- "What did the game master tell that actor to say?" → {"tool":"nge_actor","role":"gamemaster","full":true,"limit":10}
 ```
 
 | Parameter | Type | Required | |
 |---|---|---|---|
 | `tool` | string |  | Only this tool, e.g. nge_actor. |
-| `role` | string |  | Only this role: gm (the main token), operator (a person in the web application), author, director, stage, storyteller, companion. |
+| `role` | string |  | Only this role: developer (the main token), operator (a person in the web application), qa, support, gamemaster, author, narrator. Rows from before the modes carry the old names: gm, director, stage, storyteller, companion. |
 | `story` | string |  | Only calls that named this story id. |
 | `player` | string |  | Only calls that named this character. |
 | `errors_only` | boolean |  | Only calls that failed or were refused. |

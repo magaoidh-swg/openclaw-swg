@@ -64,7 +64,7 @@ flowchart TB
 
 | Layer | What it is | What it knows | Status |
 |---|---|---|---|
-| Agent | A language model on any MCP client. One with the main token holds every tool; one with a role's token (director, stage, storyteller, companion) holds only that role's | The story: premise, cast, what has happened in this conversation | Built (the host's part) |
+| Agent | A language model on any MCP client. One with the main token is in developer mode and holds every tool; one with another mode's token (QA, support, game master, author, narrator) holds only that role's tools, inside that role's limits (section 4) | The story: premise, cast, what has happened in this conversation | Built (the host's part) |
 | Guides | Three skills served by this server | How to read a situation, plan, write a chronicle, run a scene | Built |
 | Game master service | TypeScript on Node, one instance per game server: the MCP endpoint, the tools and their guards, and a data API for the web application | It validates, forwards, reports, and journals changes | Built |
 | Store | PostgreSQL, or one SQLite file when the game master service runs alone | Stories (`nge_story`), every tool call (`nge_activity`), every event the game reported, the canon (`nge_canon`, `nge_draft`) | Built |
@@ -80,7 +80,7 @@ flowchart TB
 |---|---|
 | **MCP** as the interface | Any agent can connect, not one product. Tools describe themselves; guides and instructions travel with the server |
 | **Stateless HTTP** for MCP | No per-client session: every call stands alone, so clients and agents can come and go. The server's own data sits behind the interface, as with any web service |
-| **Roles by token** | A stage manager on a small model, or a storyteller facing players, gets a token that opens only its tools. The limit is in the server, not in the prompt |
+| **Modes by token** | The agent that answers players gets a token that opens only a game master's tools, with its limits and its approval policy; the owner's agent gets another. The limit is in the server, not in the prompt |
 | **A second service in Python for the chat's agent** | The authoring agent is not on the tool path and gains from the Python agent libraries. It knows the game only through `/mcp`, with a role that can read and write drafts, so nothing about the game exists twice and the guards and the activity log apply to it |
 | **Drafts need a person** | An agent's draft becomes canon only when a person approves it. An authoring agent that could publish by itself could change the tone of a server on a misread request |
 | **React, shadcn/ui, assistant-ui, Bun** for the web application | Components the repository owns, and a chat thread that shows text and tool calls as they stream |
@@ -126,6 +126,85 @@ flowchart LR
     track --> reward
 ```
 
+### Who may do what: the modes
+
+The table above says who decides the content. The modes say which agent may do how much, to whom,
+and with whose yes. A mode is a **role**, and a role is four things, each of them code in the
+game master service (`drivers/swg-source/roles.ts`) and none of them a sentence in a prompt:
+
+| Part of a role | What it is | Where it is enforced |
+|---|---|---|
+| Its **tools** | The tools the agent is told about. Any other tool does not exist for it | The view of the server its token opens (`roleOptions`) |
+| Its **limits** | What it may never do with a tool it holds: support never gives credits; QA never runs destructive code | `refusal`, asked by `runTool` before anything else. A call it refuses is not parked, and a call a person approved is asked again when it runs |
+| Its **approval policy** | What of its calls waits for a person: nothing, the risky ones, or every change | `runTool`, from the policy as it stands in the store at that moment |
+| **Who it may act on** | Anyone, the test characters only, or nobody | The same `refusal`: one rule for every tool, read from the arguments that name a character (`player`, `to`, `target`) |
+
+| Mode | For | Tools | Limits | Waits for a person | Acts on |
+|---|---|---|---|---|---|
+| **Developer** (the main token) | The owner alone, on their own server | Everything, with `eval`, `sql`, `console`, `restart` | None | Nothing | Anyone |
+| **QA** | Developers and testers | Every read; the tools that change a character; `qatool`; `eval` in read and change modes | A change must name a test character | Nothing | Test characters only: a change to anyone else is refused, not parked |
+| **Support** | Any player with a problem | Reads of a player's state; move, heal, revive, unfreeze; grant, complete or clear a quest; advance a quest step; give a quest item back; `tell` | Never credits, skills, experience or an item that is not a quest item, whatever is approved | Every change (its `tell` to the player is not parked) | Any player, after approval |
+| **Game master** | Every player, as story | Stories, scenes, actors, chronicles, props, narration, arcs, the world, the canon, the catalog, history, events | No grant, no change to a character, no code, no database, no restart | The risky actions: a protected character, a large reward, an arc, the world | Any player |
+| **Author** | The people who write the world | The canon, drafts, the catalog | Drafts only | Nothing it can do is risky | Nobody |
+| **Narrator** | A player who asks where they stand | The canon, history, stories as reads and notes, narration | Words only | The risky actions | Any player, with words |
+
+A character's voice (a placed character that answers by itself) is not a mode: it is a model with
+no token and no tools, asked for one line.
+
+**Which message reaches which mode.** The mode is the token an agent connects with. Which agent a
+player's message reaches is decided where the agent runs, and checked by the channel:
+
+```mermaid
+flowchart LR
+    owner["The owner's character<br/>/tell Holocron ..."]
+    player["Any other character<br/>/tell Holocron ..."]
+    person["A person in the<br/>web application"]
+    studiochat["A person in the Studio"]
+    subgraph channel["In-game channel (OpenClaw plugin)"]
+        allow["allowFrom, access:<br/>may this character write at all?"]
+        route["The host's bindings<br/>choose the agent"]
+        check["owners, ownerAgentId:<br/>is that agent allowed<br/>for this sender?"]
+    end
+    subgraph agents["Agents, one token each"]
+        dev["Owner's agent<br/>developer token"]
+        gm["Players' agent<br/>game master or support token"]
+        authoragent["Authoring agent<br/>author token"]
+    end
+    subgraph service["Game master service"]
+        view["The token's view:<br/>its tools"]
+        limits["Its limits, and<br/>who it may act on"]
+        policy["Its approval policy"]
+        tool["The tool, and its guards"]
+    end
+    owner --> allow
+    player --> allow
+    allow -- "refused" --> drop["Not passed on"]
+    allow --> route --> check
+    check -- "the owner, to the owner's agent" --> dev
+    check -- "anyone, to the players' agent" --> gm
+    check -- "a player, to the owner's agent" --> drop
+    studiochat --> authoragent
+    dev & gm & authoragent --> view --> limits
+    limits -- "outside the role" --> refused["Refused: not parked"]
+    limits --> policy
+    policy -- "waits" --> approvals["Approvals page"]
+    policy --> tool
+    person -- "approves" --> approvals --> limits
+    person -- "acts as operator" --> tool
+```
+
+| Question | Answer |
+|---|---|
+| What stops a player's tell from reaching an agent with `eval`, `sql`, `grant` or `restart`? | Three things, each enough alone to refuse: the players' agent holds a token whose role has none of those tools; the host allows the developer server's tools for the owner's agent only; and the channel does not dispatch a tell to the owner's agent unless its sender is in `owners` ([the set-up](../../plugins/swg-source-nge/README.md#two-agents-the-owners-and-everyone-elses)) |
+| And if only one agent is set up, with the main token? | Then players reach developer mode, which is what this design removes. Until a second agent exists, set the developer's policy to "Risky actions wait" on the Modes page: that is how the main token behaved before the modes |
+| Can a person's approval get a call past a role's limits? | No. An approved call is run through the asker's role, and the limits are asked again. Support's grant of credits fails when run, as it does when asked |
+| How does support give back a quest item without becoming a shop? | `nge_grant` in that role takes one `static_item` or `template` whose name the game's own quest tables contain (`datatables/questlist`, `datatables/questtask`), one at a time, and the call waits for a person who sees the agent's reason. Whether this player lost it is for the agent to show by reading, and for the person to judge |
+| Where are the policy of a mode and the test characters kept? | In the store's `setting` table once a person saves them on the Modes page; until then the settings file's value stands, and after it the mode's own. They are read from the store for every call |
+| What survives a restart of the game master service? | What was saved on the Modes page: it is in the database. What comes from the environment and the settings file is read again at start. A call that waits for approval still waits, and runs under the policy and limits that hold when it is approved |
+| What survives a restart of the game? | All of it: none of this is in the game |
+| What if the store cannot be read when a call arrives? | The strictest policy stands for that call (every change waits), and no character counts as a test character |
+| What changed for a server set up before the modes? | Old token variables, settings and parked calls still work for one release under the new roles ([names from before](../mcp-server.md#modes)). The main token no longer waits for approval by default |
+
 ## 5. Where state lives
 
 | State | Where | Survives a game restart | Survives an MCP restart | Player away for days |
@@ -141,6 +220,7 @@ flowchart LR
 | The AI's brief and the log of a story | The store | Yes | Yes | Yes |
 | The activity log: every tool call, its arguments and result | The store | Yes | Yes | Yes |
 | An approval: a risky call that waits for a person, with its arguments, and how it ended | The store | Yes | Yes: it still waits | Yes, until it expires (24 hours by default) |
+| A mode's approval policy and the test characters, once saved on the Modes page | The store (table `setting`) | Yes | Yes | Yes |
 | The canon: content, its versions and its state | The store | Yes | Yes | Yes |
 | Conversations with the authoring agent | The store (the studio's own schema) | Yes | Yes | Yes |
 | What the AI did not write down | The agent's conversation on the host | Yes | Yes | Only if the host keeps that conversation |
@@ -573,9 +653,9 @@ Who is behind a call, and what a risky action does for each:
 | Can it run twice? | No. Approving is one statement that only changes a waiting row. Of two clicks, one wins and the other is told it is already decided |
 | What does the activity log show? | The agent's call with "waiting for approval 17", and later the run under the asker's role, its result beginning "[approval 17: approved by operator]". The operator's own risky call begins "[made by operator, a person: no approval was waited for]" |
 | What if the agent asks again? | The same call (same role, tool and arguments) while one waits is the same approval. A role can have 50 waiting; more are refused until some are decided |
-| What does a role's policy change? | `approvalPolicy` in the settings: `risky` (the default) parks what the table above lists. `all` parks every call that changes something in the game or reaches a player, before the tool sees it; an agent's own notes and drafts are not parked. `none` parks nothing: for a developer alone on their own server |
+| What does a role's policy change? | The policy chosen for the mode on the Modes page, else `approvalPolicy` in the settings, else the mode's own (developer and QA `none`, support `all`, the others `risky`). `risky` parks what the table above lists. `all` parks every call that changes something in the game or reaches a player, before the tool sees it; an agent's own notes and drafts are not parked. `none` parks nothing: for a developer alone on their own server |
 | Is a refused call undone? | There is nothing to undo: it never ran |
-| Who may approve? | Whoever is signed in to the web application. Named people and their roles come with modes (issue #135) |
+| Who may approve? | Whoever is signed in to the web application. Named people come with a token for each agent (issue #141) |
 
 Not here yet: telling a person that something waits (the page shows a count beside "Approvals" on
 every page, and nothing is sent anywhere), and a page for the policy (it is a setting in the
@@ -787,7 +867,6 @@ sequenceDiagram
 |---|---|
 | Scenes, narration, situation report, chronicles | Played in game with a character on a live server |
 | Story store, activity log, event intake | Automated tests on SQLite and PostgreSQL; run on a live server |
-| Roles | Automated tests |
 | Canon tools, content API | Automated tests; drafts written by the authoring agent on a real model |
 | Studio service | Automated tests with a scripted agent; one real chat turn end to end on a local model |
 | Web application | Builds; its API is tested; the pages have not had a person's review |
@@ -800,6 +879,7 @@ sequenceDiagram
 | World changes | Automated tests of placing, a lost keeper, a restart, and removal; in game with a test character watching, see the note below the table |
 | The stop switch; waking the agent for a returning player | Automated tests; driven in a browser; in game, see the note below the table |
 | Approvals: a risky call parked, approved, refused, expired; the operator's own call; a role's policy | Automated tests of the rules, of the store on SQLite and PostgreSQL, of the data API, and of the tools against the made-up game. Not yet driven in a browser or in game |
+| Modes: each role's tools, limits, target rule and policy; old role names; the Modes page's settings | Automated tests of the rules, of the whole service over the made-up game (support, QA, game master, developer, a saved policy across a restart on SQLite), of the data API, of the channel's routing check, and of the page's rules. Run for real without a game: the service started with a support token and a token under an old name, called over MCP in each mode, and the Modes page driven in a browser (a policy and the test list saved, a protected name refused, both still there after a reload). Not yet tried in the game, or on an agent host with two agents |
 
 Played on a live server with a test character on 2026-12-16 (0.23.0 and 0.23.1):
 
