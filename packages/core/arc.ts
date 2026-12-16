@@ -146,7 +146,15 @@ export function standing(run: ArcRun, phases: readonly ArcPhase[], now: number):
   const ends = phaseEnds(run, phases);
   if (ends !== undefined) {
     const left = ends - now;
-    parts.push(left <= 0 ? "time is up" : left >= DAY_MS ? `${Math.round((left / DAY_MS) * 10) / 10} d left` : `${Math.max(1, Math.round(left / 3_600_000))} h left`);
+    parts.push(
+      left <= 0
+        ? "time is up"
+        : left >= DAY_MS
+          ? `${Math.round((left / DAY_MS) * 10) / 10} d left`
+          : left >= 3_600_000
+            ? `${Math.round(left / 3_600_000)} h left`
+            : `${Math.max(1, Math.round(left / 60_000))} min left`,
+    );
   }
   if (!parts.length && run.state === "running") parts.push("ends when it is advanced");
   return `${run.state === "suspended" ? "SUSPENDED, " : ""}phase ${run.phase + 1} of ${phases.length} "${phase.title}"${parts.length ? `: ${parts.join(", ")}` : ""}`;
