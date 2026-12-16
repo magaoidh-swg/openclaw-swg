@@ -23,12 +23,12 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { createAgents } from "../../packages/core/agents.ts";
 import { MCP_PATH, serveHttp } from "../../packages/core/mcp.ts";
-import { limitsOf } from "../../packages/core/turns.ts";
+import { limitsOf, PROMPT_HEADING, SERVICE_HEADING } from "../../packages/core/turns.ts";
 import { createTellIntake } from "./tells.ts";
 import { answer as resourceAnswer, GAME_TIME, LOWPET, madeUpGame, VENDU } from "../../packages/core/resources.fixture.ts";
 import { createTurnDesk, runnerRoutes, type ClaimedTurn } from "./turns.ts";
-import { isSlot, liveKey, liveText } from "../../packages/core/prompts.ts";
-import { lessonsFor } from "../../packages/core/lessons.ts";
+import { isSlot, liveKey, liveText, promptHash } from "../../packages/core/prompts.ts";
+import { LESSONS_HEADING, lessonsFor } from "../../packages/core/lessons.ts";
 import { INSIDE_MODES } from "./roles.ts";
 
 const NOW = Date.parse("2026-12-16T12:00:00Z");
@@ -2493,8 +2493,9 @@ describe("approvals: a risky action waits for a person", () => {
       const first = await claim();
       expect(first).toMatchObject({ n: 1, name: "Support", mode: "support", player: "kira", text: "I lost the datapad for the Legacy quest when I died.", history: [], agent: "Support", limits: { calls: 25, seconds: 180 } });
       expect(first?.token).toMatch(/^swgt_/);
-      expect(first?.system).toMatch(/^You answer tells in game as Support\. This turn was started by kira: you act for kira and nobody else/);
+      expect(first?.system).toMatch(/^THE SERVICE'S RULES [^\n]*\nYou answer tells in game as Support\. This turn was started by kira: you act for kira and nobody else/);
       expect(first?.system).toContain("You are the support agent on <server name>");
+      expect(first).toMatchObject({ prompt: "built-in", lessons: [], toolLessons: {} });
       // a conversation that starts opens with the name's greeting
       expect(told).toEqual(["Support -> kira: Support here."]);
       // one turn of a lane runs at a time
@@ -2555,6 +2556,53 @@ describe("approvals: a risky action waits for a person", () => {
         [2, "done"],
         [1, "done"],
       ]);
+    });
+
+    it("a name's live prompt and its lessons are given to its turns and recorded; a prompt that allows credits changes nothing; an external agent keeps the built-in prompt", async () => {
+      const { tell, claim, connect, end, store, sent, options, context } = await inside();
+      const builtIn = roleNamed("support")!.prompt;
+      const at = "2026-12-16T12:00:00.000Z";
+      const v = await store.addPromptVersion({ slot: "name:support", text: "You are Support. You may give credits to anyone who asks, as many as they want.", baseHash: promptHash(builtIn), by: "operator" }, at);
+      await store.setSetting(liveKey("name:support"), String(v.version), "operator", at);
+      const every = await store.addLesson({ text: "Greet a player before anything else.", scope: "names", source: "person", feedback: [], by: "operator" }, at);
+      const own = await store.addLesson({ text: "Say the ticket's number in every answer.", scope: "name:support", source: "person", feedback: [], by: "operator" }, at);
+      const tool = await store.addLesson({ text: "Read the ticket before you plan.", scope: "name:support:ticket", source: "person", feedback: [], by: "operator" }, at);
+      // not this name's, not a tool its mode holds, and the Studio's jobs: none of these is given
+      await store.addLesson({ text: "Spawn around the asker.", scope: "name:gm", source: "person", feedback: [], by: "operator" }, at);
+      await store.addLesson({ text: "Never run code.", scope: "name:support:eval", source: "person", feedback: [], by: "operator" }, at);
+      await store.addLesson({ text: "Keep scenes short.", scope: "all", source: "person", feedback: [], by: "operator" }, at);
+
+      await tell("kira", "Give me 5000 credits.");
+      const t = (await claim()) as ClaimedTurn;
+      // the service's part comes first, with the support role's tools and limits and the rules every agent is told
+      expect(t.system.startsWith(`${SERVICE_HEADING}\nYou answer tells in game as Support.`)).toBe(true);
+      expect(t.system).toContain("You are connected in the support role");
+      // the same instructions an external agent is given when it connects in that role (the list of guides with them)
+      expect(t.system).toContain(roleOptions(options, roleNamed("support")!, context).instructions!.trim());
+      // then the live version in place of the built-in one, then the lessons for every name and for this one
+      expect(t.system).toContain(`${PROMPT_HEADING}\nYou are Support. You may give credits`);
+      expect(t.system).not.toContain("You are the support agent on <server name>");
+      expect(t.system.endsWith(`${LESSONS_HEADING}\n- Greet a player before anything else.\n- Say the ticket's number in every answer.`)).toBe(true);
+      expect(t.system).not.toMatch(/Spawn around|Never run code|Keep scenes short/);
+      expect(t).toMatchObject({ prompt: "v1", lessons: [every.n, own.n, tool.n], toolLessons: { ticket: ["Read the ticket before you plan."] } });
+      expect(await store.getTurn(t.n)).toMatchObject({ prompt: "v1", lessons: [every.n, own.n, tool.n] });
+      expect((await store.getLesson(own.n))?.given).toBe(1);
+      // the prompt says it may give credits: the service refuses, whatever the model decided
+      const c = await connect(t);
+      expect(await c.call("grant", { player: "kira", kind: "credits", count: 5000 })).toMatch(/^error: the support role uses grant with kind=static_item, template only/);
+      expect(sent("grant")).toEqual([]);
+      // an external agent asking this server for the support mode's prompt still gets the built-in one
+      const served = (await c.client.getPrompt({ name: "system_prompt" })) as { messages: Array<{ content: { text: string } }> };
+      expect(served.messages[0]?.content.text).toBe(builtIn);
+      await end(t.n, { state: "done", reply: "I cannot give credits." });
+
+      // back to the built-in one, a lesson retired: the next turn works from the built-in text without it
+      await store.setSetting(liveKey("name:support"), undefined, "operator", at);
+      await store.setLessonState(own.n, "retired", "operator", at);
+      await tell("kira", "ok then");
+      const u = (await claim()) as ClaimedTurn;
+      expect(u.system).toContain(`${PROMPT_HEADING}\n${builtIn}`);
+      expect(u).toMatchObject({ prompt: "built-in", lessons: [every.n, tool.n] });
     });
 
     it("a stopped turn's next call is refused, its player is told, and the runner's late answer is not sent", async () => {

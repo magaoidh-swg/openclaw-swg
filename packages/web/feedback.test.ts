@@ -10,6 +10,8 @@ describe("the Feedback page", () => {
     expect(subjectWords("story", "the-well-0000")).toBe("the story the-well-0000");
     expect(subjectWords("studio_turn", `${"a".repeat(32)}:4`)).toBe("a reply of the Studio");
     expect(subjectLink("ticket", "41")).toBe("/tickets/41");
+    expect(subjectWords("turn", "12")).toBe("turn 12");
+    expect(subjectLink("turn", "12")).toBe("/turns#turn-12");
     expect(subjectLink("studio_turn", `${"a".repeat(32)}:4`)).toBe(`/author/${"a".repeat(32)}`);
     // every kind and every verdict the service takes has its words here
     for (const k of FEEDBACK_KINDS) expect(subjectLink(k, "1")).toBeDefined();

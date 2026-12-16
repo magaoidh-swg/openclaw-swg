@@ -1,8 +1,10 @@
-// Prompts: the text each of the Studio's jobs works from, in versions. A person edits it, saves a
-// version, reads the difference, makes one live, and goes back to an earlier one or the built-in
-// one. Nothing is deleted. What a job may do is not in its prompt: the Studio writes a header above
-// it that no version changes, and the author role's tools hold the limit.
+// Prompts: the text each of the Studio's jobs and each name answered here works from, in versions.
+// A person edits it, saves a version, reads the difference, makes one live, and goes back to an
+// earlier one or the built-in one (a name's is its mode's prompt). Nothing is deleted. What a job or
+// a name may do is not in its prompt: a header no version changes is written above it, and the
+// role's tools and limits in the service hold the limit.
 import { useState } from "react";
+import { Link } from "react-router";
 import { toast } from "sonner";
 import { Empty, Loading, Page, Section } from "@/components/rows";
 import { Badge } from "@/components/ui/badge";
@@ -10,7 +12,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { api, studio, type BuiltInPrompt, type PromptSlotView, type PromptsView } from "@/lib/api";
+import { useScrollToHash } from "@/hooks/use-scroll-to-hash";
+import { api, studio, type BuiltInPrompt, type NamePromptView, type PromptSlotView, type PromptsView } from "@/lib/api";
 import { ago, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
 import { diffLines, diffWords, foldDiff, promptStanding } from "@/lib/prompts";
@@ -42,7 +45,28 @@ function Diff({ before, after, label }: { before: string; after: string; label: 
   );
 }
 
-function SlotCard({ builtIn, view, actions, onSaved }: { builtIn: BuiltInPrompt; view: PromptSlotView; actions: boolean; onSaved: (v: PromptSlotView) => void }) {
+/** What a card shows of a prompt that is not a person's: its built-in text and hash, what the service writes above it, and its latest runs. */
+interface Slot {
+  slot: string;
+  /** The card's anchor: the job ("story"), or name-<name> */
+  id: string;
+  label: string;
+  text: string;
+  hash: string;
+  /** What is above the text, which no version changes. */
+  header: string;
+  runs: Array<{ at: string; prompt: string; ok: boolean; turn?: number }>;
+}
+
+const JOB_HEADER =
+  "Below a header the Studio writes, which no version changes: the job is connected as the author role, reads the game and the canon, saves drafts, and cannot approve anything or change the game. A text that says otherwise changes nothing it may do.";
+const NAME_HEADER =
+  "Below the service's part, which no version changes: who the turn answers and its limits, the mode's tools and limits, and the rules every agent connected to this server is told, with the list of guides. A text that says otherwise changes nothing the name may do: the service refuses the call.";
+
+const jobSlot = (b: BuiltInPrompt): Slot => ({ slot: b.slot, id: b.job, label: b.label, text: b.text, hash: b.hash, header: JOB_HEADER, runs: b.runs });
+const nameSlot = (n: NamePromptView): Slot => ({ slot: n.slot, id: `name-${n.name.toLowerCase()}`, label: `${n.name} (the ${n.mode} mode)`, text: n.text, hash: n.hash, header: NAME_HEADER, runs: n.runs });
+
+function SlotCard({ builtIn, view, actions, onSaved }: { builtIn: Slot; view: PromptSlotView; actions: boolean; onSaved: (v: PromptSlotView) => void }) {
   const standing = promptStanding(builtIn, view.versions, view.live);
   const [text, setText] = useState(standing.text);
   const [why, setWhy] = useState("");
@@ -60,7 +84,7 @@ function SlotCard({ builtIn, view, actions, onSaved }: { builtIn: BuiltInPrompt;
   };
   const shown = compare ? view.versions.find((v) => v.version === compare.version) : undefined;
   return (
-    <Card id={builtIn.job} className="scroll-mt-4">
+    <Card id={builtIn.id} className="scroll-mt-4">
       <CardHeader>
         <CardTitle className="flex flex-wrap items-center gap-2 text-base">
           {builtIn.label} <Badge variant={standing.current ? "default" : "secondary"}>{standing.words}</Badge>
@@ -82,13 +106,11 @@ function SlotCard({ builtIn, view, actions, onSaved }: { builtIn: BuiltInPrompt;
         ) : null}
 
         <div className="flex flex-col gap-1.5">
-          <label className="font-medium" htmlFor={`text-${builtIn.job}`}>
+          <label className="font-medium" htmlFor={`text-${builtIn.id}`}>
             The text
           </label>
-          <p className="text-xs text-muted-foreground">
-            Below a header the Studio writes, which no version changes: the job is connected as the author role, reads the game and the canon, saves drafts, and cannot approve anything or change the game. A text that says otherwise changes nothing it may do.
-          </p>
-          <Textarea id={`text-${builtIn.job}`} rows={14} maxLength={8000} className="font-mono text-xs" value={text} disabled={!actions} onChange={(e) => setText(e.target.value)} />
+          <p className="text-xs text-muted-foreground">{builtIn.header}</p>
+          <Textarea id={`text-${builtIn.id}`} rows={14} maxLength={8000} className="font-mono text-xs" value={text} disabled={!actions} onChange={(e) => setText(e.target.value)} />
           <div className="flex flex-wrap items-center gap-2">
             <Input className="w-full md:w-96" aria-label="Why (optional)" placeholder="Why, in a few words (optional)" maxLength={300} value={why} disabled={!actions} onChange={(e) => setWhy(e.target.value)} />
             <Button
@@ -96,7 +118,7 @@ function SlotCard({ builtIn, view, actions, onSaved }: { builtIn: BuiltInPrompt;
               disabled={busy || !actions || !text.trim() || text === standing.text}
               onClick={() =>
                 void act(async () => {
-                  const v = await api.savePrompt(builtIn.job, { text, base: builtIn.hash, ...(why.trim() ? { why: why.trim() } : {}) });
+                  const v = await api.savePrompt(builtIn.slot, { text, base: builtIn.hash, ...(why.trim() ? { why: why.trim() } : {}) });
                   setWhy("");
                   return v;
                 }, "Saved as a new version. It is not live until you make it live.")
@@ -132,7 +154,7 @@ function SlotCard({ builtIn, view, actions, onSaved }: { builtIn: BuiltInPrompt;
                     </span>
                     <span className="ml-auto flex flex-wrap gap-2">
                       {!isLive ? (
-                        <Button size="sm" variant="outline" disabled={busy || !actions} onClick={() => void act(() => api.setLivePrompt(builtIn.job, v.version), `Version ${v.version} is live: the next run uses it`)}>
+                        <Button size="sm" variant="outline" disabled={busy || !actions} onClick={() => void act(() => api.setLivePrompt(builtIn.slot, v.version), `Version ${v.version} is live: the next run uses it`)}>
                           Make live
                         </Button>
                       ) : null}
@@ -160,7 +182,7 @@ function SlotCard({ builtIn, view, actions, onSaved }: { builtIn: BuiltInPrompt;
           ) : null}
           {view.live ? (
             <div className="flex flex-wrap items-center gap-2">
-              <Button size="sm" variant="outline" disabled={busy || !actions} onClick={() => void act(() => api.setLivePrompt(builtIn.job, null), "Back to the built-in text: the next run uses it")}>
+              <Button size="sm" variant="outline" disabled={busy || !actions} onClick={() => void act(() => api.setLivePrompt(builtIn.slot, null), "Back to the built-in text: the next run uses it")}>
                 Back to the built-in one
               </Button>
               <span className="text-xs text-muted-foreground">The versions stay, and any of them can be made live again.</span>
@@ -174,7 +196,18 @@ function SlotCard({ builtIn, view, actions, onSaved }: { builtIn: BuiltInPrompt;
             <ul className="flex flex-col gap-0.5">
               {builtIn.runs.map((r, i) => (
                 <li key={i} className="text-muted-foreground">
-                  {when(r.at)}: ran with <span className="text-foreground">{r.prompt === "not recorded" ? "a prompt not recorded (before versions were kept)" : r.prompt}</span>
+                  {when(r.at)}
+                  {r.turn !== undefined ? (
+                    <>
+                      {" "}
+                      (
+                      <Link className="underline underline-offset-2" to={`/turns#turn-${r.turn}`}>
+                        turn {r.turn}
+                      </Link>
+                      )
+                    </>
+                  ) : null}
+                  : ran with <span className="text-foreground">{r.prompt === "not recorded" ? "a prompt not recorded (before versions were kept)" : r.prompt}</span>
                   {r.ok ? "" : ", and failed"}
                 </li>
               ))}
@@ -188,42 +221,80 @@ function SlotCard({ builtIn, view, actions, onSaved }: { builtIn: BuiltInPrompt;
   );
 }
 
+/** The cards of one section: each slot with its stored versions, kept fresh after a save. */
+function Cards({ slots, views, actions, saved, onSaved }: { slots: Slot[]; views: PromptsView; actions: boolean; saved: Record<string, PromptSlotView>; onSaved: (slot: string, v: PromptSlotView) => void }) {
+  return (
+    <div className="flex flex-col gap-4">
+      {slots.map((b) => {
+        const view = saved[b.slot] ?? [...views.slots, ...views.names].find((s) => s.slot === b.slot) ?? { slot: b.slot, versions: [] };
+        return (
+          <SlotCard
+            // a new version or a new live one starts the editor again from what runs now
+            key={`${b.slot}-${view.live?.version ?? 0}-${view.versions.length}`}
+            builtIn={b}
+            view={view}
+            actions={actions}
+            onSaved={(v) => onSaved(b.slot, v)}
+          />
+        );
+      })}
+    </div>
+  );
+}
+
 export function PromptsPage() {
   const built = useLoad(() => studio.prompts(), []);
   const stored = useLoad(() => api.prompts(), []);
   const [saved, setSaved] = useState<Record<string, PromptSlotView>>({});
+  // the Names page links to a name's card
+  useScrollToHash(Boolean(stored.data));
   return (
     <Page
       title="Prompts"
-      hint="The text each of the Studio's jobs works from. Save an edit as a version, read the difference, and make it live; an earlier version or the built-in one is a click away. What a job may do is not in its prompt: the service holds that."
+      hint="The text each of the Studio's jobs and each name answered here works from. Save an edit as a version, read the difference, and make it live; an earlier version or the built-in one is a click away. What a job or a name may do is not in its prompt: the service holds that."
     >
       <Loading of={stored}>
         {(views: PromptsView) => (
-          <Loading of={built}>
-            {(jobs) => (
-              <Section title="The Studio's jobs">
-                {!views.actions ? <p className="text-sm text-muted-foreground">This server does not let the web application change its prompts (SWG_MCP_WEB_ACTIONS): they can be read here.</p> : null}
-                <div className="flex flex-col gap-4">
-                  {jobs.map((b) => {
-                    const view = saved[b.slot] ?? views.slots.find((s) => s.slot === b.slot) ?? { slot: b.slot, versions: [] };
-                    return (
-                      <SlotCard
-                        // a new version or a new live one starts the editor again from what runs now
-                        key={`${b.slot}-${view.live?.version ?? 0}-${view.versions.length}`}
-                        builtIn={b}
-                        view={view}
-                        actions={views.actions}
-                        onSaved={(v) => {
-                          setSaved((s) => ({ ...s, [b.slot]: v }));
-                          built.reload();
-                        }}
-                      />
-                    );
-                  })}
-                </div>
-              </Section>
-            )}
-          </Loading>
+          <>
+            {!views.actions ? <p className="text-sm text-muted-foreground">This server does not let the web application change its prompts (SWG_MCP_WEB_ACTIONS): they can be read here.</p> : null}
+            <Section title="The names in game">
+              <p className="text-sm text-muted-foreground">
+                What the runner's turns for each name answered here work from. A name starts with its mode's prompt; a version is this server's own. An agent connected from outside is given the mode's prompt, never these.
+              </p>
+              {views.names.length ? (
+                <Cards
+                  slots={views.names.map(nameSlot)}
+                  views={views}
+                  actions={views.actions}
+                  saved={saved}
+                  onSaved={(slot, v) => {
+                    setSaved((s) => ({ ...s, [slot]: v }));
+                    stored.reload();
+                  }}
+                />
+              ) : (
+                <Empty>
+                  No name is answered here. On the <Link to="/names">Names page</Link>, a name with “Answered here” on gets a prompt of its own.
+                </Empty>
+              )}
+            </Section>
+            <Loading of={built}>
+              {(jobs) => (
+                <Section title="The Studio's jobs">
+                  <Cards
+                    slots={jobs.map(jobSlot)}
+                    views={views}
+                    actions={views.actions}
+                    saved={saved}
+                    onSaved={(slot, v) => {
+                      setSaved((s) => ({ ...s, [slot]: v }));
+                      built.reload();
+                    }}
+                  />
+                </Section>
+              )}
+            </Loading>
+          </>
         )}
       </Loading>
     </Page>

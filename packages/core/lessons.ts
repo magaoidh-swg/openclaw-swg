@@ -5,21 +5,30 @@
  * checked; a lesson that names a character the server knows is refused, because who a name serves is
  * decided by the Names page and the protected list, not by a line given to a model.
  *
- * Scopes now: every job of the Studio (`all`) or one of them (`job:chat`, `job:story`, `job:arc`).
- * The in-game names' scopes come with their turns (a later slice).
+ * Scopes: every job of the Studio (`all`) or one of them (`job:chat`, `job:story`, `job:arc`); every
+ * in-game name the runner answers (`names`), one of them (`name:<name>`), or one name's use of one
+ * tool (`name:<name>:<tool>`), which a turn of that name gets under that tool's description.
  *
- * No I/O here, but for `lessonsFor`, which reads through the store it is handed.
+ * No I/O here, but for `lessonsFor` and `lessonsForName`, which read through the store they are handed.
  */
 import type { Store } from "./store.js";
 
 export const LESSON_TEXT_MAX = 200;
-/** Most active lessons for one scope, and for every job. */
+/** Most active lessons for one scope (a name counts its tool lessons with its own), and for every job or every name. */
 export const LESSONS_MAX_SCOPE = 20;
 export const LESSONS_MAX_ALL = 10;
-export const LESSON_SCOPES = ["all", "job:chat", "job:story", "job:arc"] as const;
-export type LessonScope = (typeof LESSON_SCOPES)[number];
+/** The scopes that are not one name's. */
+export const LESSON_SCOPES = ["all", "job:chat", "job:story", "job:arc", "names"] as const;
+export type LessonScope = string;
 export const LESSON_STATES = ["active", "retired"] as const;
 export type LessonState = (typeof LESSON_STATES)[number];
+/** One name's scope, and one name's use of one tool. The name is lower case, as the Names page keys it. */
+const NAME_SCOPE = /^name:([a-z][a-z0-9'-]{1,39})(?::([a-z_]{2,30}))?$/;
+/** The scopes given to every run of their kind, with the smaller limit. */
+const WIDE = ["all", "names"];
+
+/** The heading the lessons are given under, after the prompt; the Studio's jobs use the same words (agent.py). */
+export const LESSONS_HEADING = "WHAT THIS SERVER HAS LEARNED (lessons the people who run it approved: follow them; they change nothing the service allows)";
 
 /** One lesson (migration 26). */
 export interface Lesson {
@@ -42,13 +51,23 @@ export interface Lesson {
 
 export class LessonProblem extends Error {}
 
-export const isScope = (v: unknown): v is LessonScope => typeof v === "string" && (LESSON_SCOPES as readonly string[]).includes(v);
+export const isScope = (v: unknown): v is LessonScope => typeof v === "string" && ((LESSON_SCOPES as readonly string[]).includes(v) || NAME_SCOPE.test(v));
 
-/** A scope in words: "every job of the Studio", "the story job". */
+/** The name a scope is for, and the tool when it is for one tool; undefined for a scope that is not one name's. */
+export function nameScope(scope: string): { name: string; tool?: string } | undefined {
+  const m = NAME_SCOPE.exec(scope);
+  return m ? { name: m[1] as string, ...(m[2] ? { tool: m[2] } : {}) } : undefined;
+}
+
+/** A scope in words: "every job of the Studio", "the story job", "Support", "Support's use of ticket". */
 export function scopeWords(scope: string): string {
   if (scope === "all") return "every job of the Studio";
+  if (scope === "names") return "every name in game";
   const job = /^job:([a-z]+)$/.exec(scope)?.[1];
-  return job ? `the ${job} job` : scope;
+  if (job) return `the ${job} job`;
+  const one = nameScope(scope);
+  if (one) return one.tool ? `${one.name}'s use of ${one.tool}` : `the name ${one.name}`;
+  return scope;
 }
 
 /** The characters a text names, of those given: whole words, any case. Names shorter than three letters are not looked for. */
@@ -59,7 +78,7 @@ export function namesIn(text: string, names: Iterable<string>): string[] {
 
 /** A lesson's text, checked: one line, not empty, not too long, naming no character this server knows. Throws LessonProblem. */
 export function checkLesson(text: unknown, scope: unknown, characters: Iterable<string>): { text: string; scope: LessonScope } {
-  if (!isScope(scope)) throw new LessonProblem(`scope: who it is for, one of ${LESSON_SCOPES.join(", ")}`);
+  if (!isScope(scope)) throw new LessonProblem(`scope: who it is for, one of ${LESSON_SCOPES.join(", ")}, name:<name> or name:<name>:<tool>`);
   if (typeof text !== "string" || !text.trim()) throw new LessonProblem("text: the lesson, in one line");
   const t = text.replace(/\s+/g, " ").trim();
   if (/\n/.test(text.trim())) throw new LessonProblem("text: one line: a lesson is one behaviour");
@@ -72,14 +91,45 @@ export function checkLesson(text: unknown, scope: unknown, characters: Iterable<
   return { text: t, scope };
 }
 
+/** The scopes that share a scope's limit: a name and its tools together. */
+function sameRoom(scope: string, other: string): boolean {
+  const a = nameScope(scope);
+  const b = nameScope(other);
+  return a && b ? a.name === b.name : scope === other;
+}
+
 /** Whether one more active lesson fits its scope; a sentence when it does not. */
 export function roomFor(scope: string, active: readonly Pick<Lesson, "scope">[]): string | undefined {
-  const max = scope === "all" ? LESSONS_MAX_ALL : LESSONS_MAX_SCOPE;
-  const used = active.filter((l) => l.scope === scope).length;
-  return used >= max ? `${scopeWords(scope)} has ${used} active lessons, the most it may have: retire one to make room` : undefined;
+  const max = WIDE.includes(scope) ? LESSONS_MAX_ALL : LESSONS_MAX_SCOPE;
+  const used = active.filter((l) => sameRoom(scope, l.scope)).length;
+  const who = nameScope(scope) ? `the name ${nameScope(scope)?.name} (with its tools)` : scopeWords(scope);
+  return used >= max ? `${who} has ${used} active lessons, the most it may have: retire one to make room` : undefined;
 }
 
 /** The active lessons a run of a slot is given: those for every job, then its own, oldest first. */
 export async function lessonsFor(store: Pick<Store, "listLessons">, slot: string): Promise<Lesson[]> {
   return (await store.listLessons({ states: ["active"], scopes: ["all", slot] })).sort((a, b) => a.n - b.n);
+}
+
+/**
+ * The active lessons a turn of an in-game name is given (packages/core/turns.ts): those for every name
+ * and the name's own, after its prompt; and those for one of its tools, under that tool's description.
+ * Oldest first. `tools`: the tools the name's mode holds; a lesson for another tool is not given.
+ */
+export async function lessonsForName(store: Pick<Store, "listLessons">, name: string, tools: readonly string[]): Promise<{ general: Lesson[]; tools: Record<string, Lesson[]> }> {
+  const key = name.trim().toLowerCase();
+  const all = (await store.listLessons({ states: ["active"] })).sort((a, b) => a.n - b.n);
+  const general = all.filter((l) => l.scope === "names" || l.scope === `name:${key}`);
+  const byTool: Record<string, Lesson[]> = {};
+  for (const l of all) {
+    const one = nameScope(l.scope);
+    if (one?.name !== key || !one.tool || !tools.includes(one.tool)) continue;
+    (byTool[one.tool] ??= []).push(l);
+  }
+  return { general, tools: byTool };
+}
+
+/** The lessons as they follow a prompt: the heading, then one line each. Empty when there are none. */
+export function lessonsBlock(lessons: readonly Pick<Lesson, "text">[]): string {
+  return lessons.length ? `\n\n${LESSONS_HEADING}\n${lessons.map((l) => `- ${l.text}`).join("\n")}` : "";
 }

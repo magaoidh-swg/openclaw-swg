@@ -196,9 +196,17 @@ function NameRow({ name, list, onChanged }: { name: TellName; list: NameList; on
           its tells
         </Link>
         {name.answers ? (
-          <Link className="text-sm text-muted-foreground underline-offset-4 hover:underline" to={`/turns?name=${encodeURIComponent(name.name)}`}>
-            its turns
-          </Link>
+          <>
+            <Link className="text-sm text-muted-foreground underline-offset-4 hover:underline" to={`/turns?name=${encodeURIComponent(name.name)}`}>
+              its turns
+            </Link>
+            <Link className="text-sm text-muted-foreground underline-offset-4 hover:underline" to={`/prompts#name-${name.name.toLowerCase()}`}>
+              its prompt
+            </Link>
+            <Link className="text-sm text-muted-foreground underline-offset-4 hover:underline" to="/memory">
+              its lessons
+            </Link>
+          </>
         ) : null}
       </div>
       {name.answers ? (

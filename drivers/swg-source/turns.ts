@@ -15,7 +15,9 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { offText, type AgentIdentity } from "../../packages/core/agents.js";
+import { lessonsForName } from "../../packages/core/lessons.js";
 import type { McpOptions, Refused } from "../../packages/core/mcp.js";
+import { liveText, nameSlot } from "../../packages/core/prompts.js";
 import { findName, type TellName } from "../../packages/core/route.js";
 import type { Store, Tell, Turn } from "../../packages/core/store.js";
 import {
@@ -25,6 +27,7 @@ import {
   limitsOf,
   newTurnToken,
   notQueued,
+  promptWords,
   REPLY_MAX,
   RUNNER_ENDS,
   SESSION_MS,
@@ -35,6 +38,7 @@ import {
   TURN_WAIT_MS,
   TURNS_RUNNING_MAX,
   turnHeader,
+  turnSystem,
   turnTokenHash,
   type RunnerEnd,
   type TurnLimits,
@@ -73,8 +77,14 @@ export interface ClaimedTurn {
   text: string;
   /** The earlier turns of this lane, oldest first: the session. */
   history: Array<{ role: "user" | "assistant"; text: string }>;
-  /** The service's header, then the mode's own prompt. `<server name>` is the runner's to fill in. */
+  /** The service's part, then the name's prompt, then its lessons (turnSystem). `<server name>` is the runner's to fill in. */
   system: string;
+  /** What the name's prompt was: "v2", or "built-in". Recorded on the turn too. */
+  prompt: string;
+  /** The lessons it was given, by number: those in `system` and those in `toolLessons`. */
+  lessons: number[];
+  /** Lessons for one tool, by the tool's name: the runner adds them under that tool's description. */
+  toolLessons: Record<string, string[]>;
   token: string;
   limits: TurnLimits;
   /** The mode's agent, as the records name it. */
@@ -130,6 +140,39 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
         return false;
       },
     );
+
+  /**
+   * What a turn works from (issue #144): the live version of its name's prompt, or its mode's
+   * built-in one, and the lessons for every name, for this name and for its tools. Recorded on the
+   * turn when it starts: a change made while it runs reaches the next turn. A store that cannot be
+   * read gives the built-in prompt and no lessons, and the row says why.
+   */
+  async function ranWith(store: Store, t: Turn): Promise<{ text: string; words: string; general: Array<{ text: string }>; given: number[]; tools: Record<string, string[]> }> {
+    let live: { version: number; text: string } | undefined;
+    let problem: string | undefined;
+    try {
+      live = await liveText(store, nameSlot(t.name));
+    } catch (e) {
+      problem = `the live one could not be read: ${e instanceof Error ? e.name : "error"}`;
+    }
+    let lessons: Awaited<ReturnType<typeof lessonsForName>> = { general: [], tools: {} };
+    try {
+      lessons = await lessonsForName(store, t.name, (deps.view(t.mode)?.tools ?? []).map((tool) => tool.name));
+    } catch {
+      // no lessons rather than no turn
+    }
+    const given = [...lessons.general, ...Object.values(lessons.tools).flat()].map((l) => l.n).sort((a, b) => a - b);
+    const words = promptWords(live, problem);
+    await store.turnRanWith(t.n, { prompt: words, lessons: given }).catch(() => undefined);
+    if (given.length) await store.countGiven(given).catch(() => undefined);
+    return {
+      text: live?.text ?? deps.prompt(t.mode),
+      words,
+      general: lessons.general,
+      given,
+      tools: Object.fromEntries(Object.entries(lessons.tools).map(([tool, ls]) => [tool, ls.map((l) => l.text)])),
+    };
+  }
 
   function quiet(n: number): void {
     notices.get(n)?.();
@@ -202,6 +245,7 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
       });
       notices.set(t.n, stop);
       const agent = agents.get(t.mode);
+      const ran = await ranWith(store, t);
       return {
         n: t.n,
         kind: t.kind,
@@ -210,7 +254,10 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
         player: t.player,
         text: t.text,
         history,
-        system: `${turnHeader({ name: t.name, player: t.player, limits })}${deps.prompt(t.mode)}`,
+        system: turnSystem({ header: turnHeader({ name: t.name, player: t.player, limits }), instructions: deps.view(t.mode)?.instructions, prompt: ran.text, lessons: ran.general }),
+        prompt: ran.words,
+        lessons: ran.given,
+        toolLessons: ran.tools,
         token,
         limits,
         ...(agent ? { agent: agent.name } : {}),

@@ -166,12 +166,12 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Lesson (the server's memory)",
         means:
-          "One line of how this server wants its agents to work, written on the Memory page, for every job of the Studio or one of them. The next run of its scope is given it after its prompt, under \"What this server has learned\". It is advice: what an agent may do is held by the service whatever a lesson says, and a lesson that names a character the server knows is refused. A fact about the world goes in the canon. Retire one and the next run no longer gets it; restore it and it does again. Example: \"Players here are new: say where the shuttleport is\", for the story job.",
+          "One line of how this server wants its agents to work, written on the Memory page, for every job of the Studio or one of them, for every name answered here, for one name, or for one name's use of one tool. The next run or turn of its scope is given it after its prompt, under \"What this server has learned\"; a lesson for a tool is given under that tool's description. It is advice: what an agent may do is held by the service whatever a lesson says, and a lesson that names a character the server knows is refused. A fact about the world goes in the canon. Retire one and the next run no longer gets it; restore it and it does again. Example: \"Players here are new: say where the shuttleport is\", for the story job; \"Read the ticket before you plan\", for Support's use of ticket.",
       },
       {
         word: "Feedback",
         means:
-          "What a person says about finished work: good, not good, or (on a call that ran without asking) should have asked, with a sentence. Given on a ticket's page, a story's page, a call on the Approvals page, or under the Studio's replies, and listed on the Feedback page. It keeps a copy of what it is about, made when it is written, so it outlives the record. One per person and thing: saying it again replaces it. No agent writes it. Example: on ticket 41 you say \"not good: it asked her the same question three times\".",
+          "What a person says about finished work: good, not good, or (on a call that ran without asking) should have asked, with a sentence. Given on a ticket's page, a story's page, a call on the Approvals page, under the Studio's replies, or under an ended turn on the Turns page, and listed on the Feedback page. It keeps a copy of what it is about, made when it is written, so it outlives the record. One per person and thing: saying it again replaces it. No agent writes it. Example: on ticket 41 you say \"not good: it asked her the same question three times\".",
       },
       {
         word: "Should have asked",
@@ -182,6 +182,11 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
         word: "Prompt (of a job)",
         means:
           "The text one of the Studio's jobs works from: how it writes, in what order it works, what it looks up first. Edited on the Prompts page. Below a header the service writes, which no edit changes: what the job may do is held by its tools, not by its prompt. Example: the story job's prompt says to keep every line a person gave a character in their own words.",
+      },
+      {
+        word: "Prompt (of a name)",
+        means:
+          "The text the turns of one name answered here work from: how it speaks, in what order it works. It starts as its mode's prompt and is edited on the Prompts page like a job's. Below it is the service's part, which no edit changes: who the turn answers, its limits, the mode's tools and limits, and the rules every agent is told. A version that says the name may do more changes nothing: the service refuses the call. An agent connected from outside gets the mode's prompt, not this. Example: Support's version 2 asks it to greet the player by name; the Turns page says \"Ran with prompt v2\".",
       },
       {
         word: "Version (of a prompt), live",

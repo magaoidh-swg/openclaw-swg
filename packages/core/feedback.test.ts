@@ -16,7 +16,9 @@ describe("feedback", () => {
         return e instanceof FeedbackProblem ? e.message : String(e);
       }
     };
-    expect(refused({ kind: "turn", subject: "1", verdict: "good" })).toMatch(/^kind: what it is about/);
+    expect(refused({ kind: "tell", subject: "1", verdict: "good" })).toMatch(/^kind: what it is about/);
+    expect(checkFeedback({ kind: "turn", subject: 12, verdict: "good" })).toMatchObject({ kind: "turn", subject: "12" });
+    expect(refused({ kind: "turn", subject: "x", verdict: "good" })).toBe("subject: the turn's id");
     expect(refused({ kind: "story", subject: "Bad Id!", verdict: "good" })).toBe("subject: the story's id");
     expect(refused({ kind: "ticket", subject: "4", verdict: "not_good" })).toMatch(/say what was not good/);
     expect(refused({ kind: "ticket", subject: "4", verdict: "should_have_asked", text: "x" })).toBe("should have asked is for a call that ran without asking");

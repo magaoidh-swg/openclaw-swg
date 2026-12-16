@@ -6,6 +6,35 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### A name's prompt and lessons in its turns (issue #144, slice 5)
+
+**Read this before you update a running server.**
+
+- **Store migration 27** (two columns on `turn`: the prompt version and the lessons a turn ran
+  with) is applied at the first start. Back up the database first.
+- **A turn of a name answered here is told more.** Its system prompt now starts with the service's
+  part: who it answers and its limits, as before, and now also the mode, its tools and limits, and
+  the rules every agent connected to this server is told, with the list of guides (the same text an
+  external agent gets when it connects in that role). Then the name's prompt, then its lessons.
+  Each turn is longer by that text; nothing else changes until a person writes a version or a
+  lesson for a name.
+
+What it adds:
+
+- **A prompt for each name answered here**, on the Prompts page: it starts as its mode's prompt,
+  with versions, the difference, Make live and Back to the built-in one, as the Studio's jobs have.
+  The Names page links to it.
+- **Lessons for names** on the Memory page: for every name answered here, for one name, or for one
+  name's use of one tool (given under that tool's description). 10 for every name, 20 for one name
+  with its tools.
+- **What a turn ran with** is recorded when it starts (`v2`, `built-in`, and the lessons' numbers),
+  shown on the Turns page and with the name's prompt, and in the turn's model-use row.
+- **Feedback on a turn** that has ended, on the Turns page; it keeps a copy of the turn with what
+  it ran with.
+- A version or a lesson changes nothing a name may do: a test holds that a Support prompt that
+  "may give credits" is still refused credits by the service. An agent connected from outside
+  still gets the mode's built-in prompt.
+
 ### What running 0.38.0 found: the report's queries on the live game's database
 
 Documents only. Nothing to do for a running server.

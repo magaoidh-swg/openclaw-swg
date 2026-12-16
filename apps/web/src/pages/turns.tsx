@@ -4,7 +4,9 @@
 import { useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { toast } from "sonner";
+import { FeedbackBox } from "@/components/feedback";
 import { CallsTable, Empty, Expand, Loading, Page, PlayerLink } from "@/components/rows";
+import { useScrollToHash } from "@/hooks/use-scroll-to-hash";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -41,7 +43,7 @@ function TurnCard({ turn, actions, onChanged }: { turn: Turn; actions: boolean; 
     setBusy(false);
   };
   return (
-    <li className="flex flex-col gap-2 p-4" id={`turn-${turn.n}`}>
+    <li className="flex scroll-mt-4 flex-col gap-2 p-4" id={`turn-${turn.n}`}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className="font-medium">Turn {turn.n}</span>
         <Badge variant={turn.state === "failed" || turn.state === "timed_out" || turn.state === "over_limit" ? "destructive" : live ? "default" : "secondary"} title={words.means}>
@@ -84,11 +86,31 @@ function TurnCard({ turn, actions, onChanged }: { turn: Turn; actions: boolean; 
         {turn.model ? `, ${turn.model}` : ""}
         {turn.tells.length > 1 ? `; ${turn.tells.length} tells answered together` : ""}
       </p>
+      {turn.prompt ? (
+        <p className="text-xs text-muted-foreground">
+          Ran with{" "}
+          <Link className="underline underline-offset-2" to={`/prompts#name-${turn.name.toLowerCase()}`}>
+            {turn.prompt === "built-in" ? "the built-in prompt" : turn.prompt.startsWith("v") ? `prompt ${turn.prompt}` : turn.prompt}
+          </Link>
+          {turn.lessons?.length ? (
+            <>
+              {" and "}
+              <Link className="underline underline-offset-2" to="/memory">
+                lessons {turn.lessons.join(", ")}
+              </Link>
+            </>
+          ) : (
+            ", no lessons"
+          )}
+          .
+        </p>
+      ) : null}
       {turn.calls > 0 ? (
         <Expand summary="What it did">
           <TurnCalls n={turn.n} />
         </Expand>
       ) : null}
+      {!live ? <FeedbackBox kind="turn" subject={String(turn.n)} /> : null}
     </li>
   );
 }
@@ -107,6 +129,8 @@ export function TurnsPage() {
     setParams(next);
   };
   const answered = (names.data?.names ?? []).filter((n) => n.answers);
+  // the Feedback and Prompts pages link to one turn
+  useScrollToHash(Boolean(turns.data));
   return (
     <Page
       title="Turns"

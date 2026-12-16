@@ -4,17 +4,35 @@
 
 export const LESSON_LIMITS = { text: 200, all: 10, scope: 20 } as const;
 
-/** The scopes, in the order the page shows them, with their words. */
+/** The scopes that are not one name's, in the order the page shows them, with their words. */
 export const SCOPES: ReadonlyArray<readonly [string, string]> = [
   ["all", "Every job of the Studio"],
   ["job:chat", "Studio chat"],
   ["job:story", "Writing a story"],
   ["job:arc", "Writing an arc"],
+  ["names", "Every name in game"],
 ];
+
+/** One name's scope (`name:support`), or one name's use of a tool (`name:support:ticket`). */
+export const nameScope = (name: string, tool?: string) => `name:${name.trim().toLowerCase()}${tool ? `:${tool}` : ""}`;
+
+/** The tool a name's scope is for, or undefined for the whole name; undefined too for a scope of another name. */
+export function toolOf(scope: string, name: string): string | undefined {
+  const own = nameScope(name);
+  return scope.startsWith(`${own}:`) ? scope.slice(own.length + 1) : undefined;
+}
+
+/** Whether a lesson belongs to a name: the name's own, or one of its tools'. */
+export const isNames = (scope: string, name: string) => scope === nameScope(name) || scope.startsWith(`${nameScope(name)}:`);
 
 /** "3 of 10 active: the next run of every job of the Studio gets them, oldest first." */
 export function scopeLine(scope: string, active: number): string {
+  const them = active === 1 ? "it" : "them";
+  if (scope === "names") return `${active} of ${LESSON_LIMITS.all} active: the next turn of every name answered here gets ${them}, oldest first.`;
+  const name = /^name:([^:]+)$/.exec(scope)?.[1];
+  if (name)
+    return `${active} of ${LESSON_LIMITS.scope} active, with its tools': the next turn of ${name} gets ${them}, after those for every name; a tool's lessons are given under that tool's description.`;
   const max = scope === "all" ? LESSON_LIMITS.all : LESSON_LIMITS.scope;
   const who = scope === "all" ? "every job of the Studio" : `the ${scope.replace(/^job:/, "")} job`;
-  return `${active} of ${max} active: the next run of ${who} gets ${active === 1 ? "it" : "them"}${scope === "all" ? "" : ", after those for every job"}, oldest first.`;
+  return `${active} of ${max} active: the next run of ${who} gets ${them}${scope === "all" ? "" : ", after those for every job"}, oldest first.`;
 }

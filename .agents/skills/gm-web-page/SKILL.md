@@ -85,6 +85,15 @@ game:
 5. Say in the pull request what you looked at, and what you could not: with no game no tool call
    succeeds.
 
+- **Wait for `load`, not `networkidle`.** The live tick and Vite's own socket keep the network busy:
+  a screenshot that waits for an idle network times out. Wait for a text of the page's own content.
+- **Started from WSL through `wsl -e bash -lc`, a background process dies with that shell** (`&` and
+  `nohup` are not enough): start each with `setsid -f`. From Git Bash on Windows, a path argument such
+  as `/turns` is turned into a Windows path: set `MSYS_NO_PATHCONV=1`.
+- **A turn of the runner** has no API to add one either: insert a `queued` row into `turn` in the
+  SQLite file, and a Studio started beside the service claims it (with no model set it ends as
+  failed, which is enough to see what the turn was given).
+
 The whole stack as containers, with the Studio and PostgreSQL:
 [docs/stack.md](../../../docs/stack.md). `bun run build` must pass (skill `gm-checks`); it runs
 the type check of the pages.

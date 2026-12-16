@@ -151,6 +151,10 @@ export interface Turn {
   agent?: string;
   /** The person who stopped it. */
   stoppedBy?: string;
+  /** What its name's prompt was when it started: "v2", or "built-in" (issue #144). */
+  prompt?: string;
+  /** The lessons it was given, by number. */
+  lessons?: number[];
 }
 
 export interface TurnFilter {
@@ -779,6 +783,8 @@ export interface Store {
    * first one stands. Its token dies with it.
    */
   endTurn(n: number, end: { state: TurnState; now: string; reply?: string; why?: string; tokensIn?: number; tokensOut?: number; model?: string; stoppedBy?: string }): Promise<boolean>;
+  /** What a turn was given when it was claimed: its name's prompt ("v2", "built-in") and the lessons' numbers. */
+  turnRanWith(n: number, w: { prompt: string; lessons: readonly number[] }): Promise<void>;
   /** A turn that ended as done whose reply could not be sent: it becomes undelivered, with why. */
   turnUndelivered(n: number, why: string, now: string): Promise<void>;
   /** Turns of a lane that have ended, newest `limit`, oldest first: the session the next turn reads. */
@@ -1273,6 +1279,13 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
       `create index lesson_scope on lesson (state, scope)`,
     ],
   },
+  // 27: what a turn of the runner ran with (issue #144): the version of its name's prompt ("v2", "built-in")
+  // and the numbers of the lessons it was given. It adds two columns to the table of 21.
+  {
+    id: 27,
+    sqlite: [`alter table turn add column prompt text`, `alter table turn add column lessons text`],
+    postgres: [`alter table turn add column prompt text`, `alter table turn add column lessons text`],
+  },
   // 21: the turns of this application's runner (packages/core/turns.ts): each an answer of a name to
   // one player, with its state, its token's hash while it runs, and what it used. A name gains
   // whether this application answers it and its limits (table of 16); a tool call, the turn it was
@@ -1761,9 +1774,9 @@ type NameRow = { name: string; mode: string; access: string; characters: string;
 type TurnRow = {
   n: number | string; kind: string; name: string; mode: string; player: string; lane: string; state: string; tells: string; text: string; reply: string | null; why: string | null;
   created: string; started: string | null; ended: string | null; expires: string | null; calls: number | string; tokens_in: number | string | null; tokens_out: number | string | null;
-  model: string | null; agent: string | null; stopped_by: string | null;
+  model: string | null; agent: string | null; stopped_by: string | null; prompt: string | null; lessons: string | null;
 };
-const TURN_COLUMNS = "n, kind, name, mode, player, lane, state, tells, text, reply, why, created, started, ended, expires, calls, tokens_in, tokens_out, model, agent, stopped_by";
+const TURN_COLUMNS = "n, kind, name, mode, player, lane, state, tells, text, reply, why, created, started, ended, expires, calls, tokens_in, tokens_out, model, agent, stopped_by, prompt, lessons";
 
 function toTurn(r: TurnRow): Turn {
   let tells: number[] = [];
@@ -1796,7 +1809,19 @@ function toTurn(r: TurnRow): Turn {
     ...(r.model !== null ? { model: r.model } : {}),
     ...(r.agent !== null ? { agent: r.agent } : {}),
     ...(r.stopped_by !== null ? { stoppedBy: r.stopped_by } : {}),
+    ...(r.prompt !== null ? { prompt: r.prompt } : {}),
+    ...(r.lessons !== null ? { lessons: numberList(r.lessons) } : {}),
   };
+}
+
+/** A list of numbers kept as JSON; an unreadable one is empty. */
+function numberList(text: string): number[] {
+  try {
+    const v: unknown = JSON.parse(text);
+    return Array.isArray(v) ? v.filter((x): x is number => typeof x === "number" && Number.isInteger(x)) : [];
+  } catch {
+    return [];
+  }
 }
 
 function toName(r: NameRow): TellName {
@@ -2668,6 +2693,10 @@ function build(db: Db, kind: string, where: string): Store {
         [e.state, e.now, e.reply ?? null, e.why ?? null, e.tokensIn ?? null, e.tokensOut ?? null, e.model ?? null, e.stoppedBy ?? null, e.now, n],
       );
       return rows.length === 1;
+    },
+
+    async turnRanWith(n, w) {
+      await db.run("update turn set prompt = ?, lessons = ? where n = ?", [w.prompt, JSON.stringify(w.lessons), n]);
     },
 
     async turnUndelivered(n, why, now) {

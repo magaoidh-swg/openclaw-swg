@@ -326,7 +326,8 @@ stateDiagram-v2
 | Conversations with the authoring agent | The store (the studio's own schema) | Yes | Yes | Yes |
 | The server's lessons, active and retired, and how many runs each was given to | The store (table `lesson`) | Yes | Yes | Yes |
 | Feedback on tickets, stories, calls and Studio replies, with its copy of each | The store (table `feedback`) | Yes | Yes | Yes |
-| The versions of each Studio job's prompt, and which is live | The store (table `prompt_version`; the live one is `setting` `prompt.live.<slot>`) | Yes | Yes | Yes |
+| The versions of each Studio job's prompt and each name's, and which is live | The store (table `prompt_version`; the live one is `setting` `prompt.live.<slot>`) | Yes | Yes | Yes |
+| Which prompt version and which lessons each turn of the runner was given | The store (columns `turn.prompt` and `turn.lessons`, migration 27) | Yes | Yes | Yes, for the 30 days a turn is kept; feedback on it keeps a copy |
 | Which prompt each run of a job used | The store (the studio's schema, `model_call.prompt`) | Yes | Yes | Yes |
 | What the AI did not write down | The agent's conversation on the host | Yes | Yes | Only if the host keeps that conversation |
 | An arc's run, its log, the ledger of who took part, and payouts owed | The store | Yes | Yes | Yes |
@@ -1364,7 +1365,8 @@ sequenceDiagram
     R->>I: POST /runner/claim, with the Studio's key
     I->>D: the oldest turn whose lane runs nothing, and whose agent is on: running, with its token's hash
     I-->>P: the name's greeting, when nothing was said in two hours
-    I-->>R: the tell, the session, the header and the mode's prompt, the limits, the token
+    I->>D: the name's live prompt (or its mode's) and its lessons, recorded on the turn
+    I-->>R: the tell, the session, the service's part, the name's prompt and lessons, the limits, the token
     loop until the model answers in words, or a limit is reached
         R->>M: a tool call, with the turn's token
         M->>M: the turn is running? count the call, and over the limit refuse it and end the turn
@@ -1379,7 +1381,7 @@ sequenceDiagram
 
 | Layer | Where | What it does |
 |---|---|---|
-| The rules | `packages/core/turns.ts` | A turn's states, the limits and their defaults, a token's prefix and hash, the session the next turn reads, what the player is told at each end, the header before the mode's prompt. Pure, with unit tests |
+| The rules | `packages/core/turns.ts` | A turn's states, the limits and their defaults, a token's prefix and hash, the session the next turn reads, what the player is told at each end, the system prompt in its parts (`turnSystem`, [a name's prompt and lessons](#a-names-prompt-and-lessons-in-its-turns)). Pure, with unit tests |
 | The desk | `drivers/swg-source/turns.ts` | Queues a routed tell (or says why not), hands the runner the next turn with its token, opens `/mcp` to that token, takes the runner's report and sends the reply, stops turns, ends what a restart interrupted and what waited or ran too long. The runner's routes under `/runner` |
 | The token's door | `packages/core/mcp.ts` (`HttpOptions.turn`) | A bearer token with the prefix `swgt_` is asked of the desk. It opens the turn's mode, names the turn's agent, and carries the asker and the turn with every call |
 | Who it acts on | `refusal` in `drivers/swg-source/roles.ts`, the ticket desk | A changing call that names anyone but the asker is refused, not parked. A ticket is the asker's: opened for them whatever the model wrote, and another player's ticket is not read or worked |
@@ -1443,7 +1445,8 @@ player is allowed, as for the mode outside a turn.
 `STUDIO_RUNNER`, on by default), that asks the game master service for a turn every two seconds
 while it has fewer than four running. For each turn it builds one plain Strands `Agent`: the
 model of the job **Answering a player in game** on the Settings page (falling back to the chat's,
-then to the server's variables), the service's header and the mode's prompt as its instructions,
+then to the server's variables), the system prompt the service put together (its own part, the
+name's prompt, the lessons) as its instructions, with a tool's lessons under that tool's description,
 the lane's session as its messages, and the tools the turn's token opens over one `MCPClient`
 made for the turn and closed after it. No shell, no files, no web. It gets the player's words and
 runs until the model answers in words; the answer is the text after its last tool call, and a
@@ -2357,7 +2360,8 @@ holds no tool that changes the game, and it cannot rewrite approved content.
 ### Feedback
 
 A person says what they think of finished work (issue #144): a support ticket, a story, a call an
-agent made (decided by a person, or run without asking), and a reply of the Studio. One row in the
+agent made (decided by a person, or run without asking), a reply of the Studio, and a turn of the
+runner that has ended (on the Turns page). One row in the
 game master's store, table `feedback` (migration 25), for one person and one subject: saying it
 again replaces the verdict and the words and keeps the number. The verdict is **good**, **not good**
 or, on a call that ran without asking only, **should have asked**; anything but good needs a
@@ -2366,7 +2370,9 @@ sentence (up to 1,000 characters).
 - **A copy of the subject** is made by the service when the row is written (`packages/core/feedback.ts`),
   up to 8,000 characters: a ticket's player's words, plan, the player's answer and summary; a
   story's brief and last notes; a call's tool, its arguments in words, why it would have waited and
-  what it answered. A Studio reply's question and answer are given by the page, which read them
+  what it answered; a turn's player's words, the tools it called by name with their results cut
+  short, its answer, how it ended, and the prompt version and lessons it ran with (also kept in the
+  row's own columns). A Studio reply's question and answer are given by the page, which read them
   from the Studio. So the feedback outlives its subject.
 - **Should have asked** pauses that mode's autonomy (`autonomy.paused.<mode>`), with the feedback as
   the reason; the Now page and the Modes page show it beside Resume.
@@ -2394,17 +2400,21 @@ stateDiagram-v2
 
 A lesson is how this server wants its agents to work, in one line (issue #144): "Players here are
 new: say where the shuttleport is." A person writes one on the **Memory** page for every job of the
-Studio or for one of them; it is kept in the game master's store (table `lesson`, migration 26),
-active or retired, with who wrote it, the feedback it rests on, and how many runs it was given to.
-A review job proposing lessons is a later slice; the in-game names get theirs with their turns.
+Studio or for one of them, for every name answered here, for one name, or for one name's use of
+one tool; it is kept in the game master's store (table `lesson`, migration 26), active or retired,
+with who wrote it, the feedback it rests on, and how many runs it was given to. A review job
+proposing lessons is a later slice. How a name's turns get theirs:
+[a name's prompt and lessons](#a-names-prompt-and-lessons-in-its-turns).
 
 - **Given to the next run** of its scope: the Studio asks for the live prompt and the lessons at the
   start of a run (`GET /runner/prompt/job/<job>`), and puts the lessons after the prompt's text,
   under "What this server has learned", oldest first: those for every job, then the job's own. Each
   is counted as given. The run's row says which it used (`v2; lessons 1, 4`).
 - **Limits in code** (`packages/core/lessons.ts`): one line, up to 200 characters; 10 active for every
-  job and 20 for one job; a lesson that names a character this server knows is refused. A lesson is
-  advice: what a job may do is its tools', held by the service whatever a lesson says.
+  job and 10 for every name, 20 for one job and 20 for one name with its tools together; a lesson that
+  names a character this server knows is refused; one for a name is for a name answered here, and
+  one for a tool is for a tool of that name's mode. A lesson is advice: what a job or a name may do
+  is its role's, held by the service whatever a lesson says.
 - **Undo** is Retire; Restore brings it back while its scope has room. Nothing is deleted.
 
 | Question | Answer |
@@ -2471,6 +2481,47 @@ sequenceDiagram
 | A run that has started when a version is made live? | It keeps the text it started with; the next run reads the new one |
 | The game master service cannot be asked at the start of a run? | The run uses the built-in text, and its row says why |
 | An external agent over MCP? | Not concerned: the prompts edited here are the Studio's jobs'. An external agent is given the built-in `system_prompt` the service serves |
+
+### A name's prompt and lessons in its turns
+
+Each name answered here has a prompt of its own (issue #144), the slot `name:<the name in lower
+case>`, edited on the **Prompts** page as a job's is, with versions, a live one, the difference and
+"Back to the built-in one". Its built-in text is the prompt of the name's mode in
+`drivers/swg-source/roles.ts`, so a name speaks as its mode does until a person makes a version of
+its own live. The service puts each turn's system prompt together when the runner claims it
+(`turnSystem` in `packages/core/turns.ts`, `ranWith` in `drivers/swg-source/turns.ts`), so the
+Studio never decides what a turn may be told:
+
+```mermaid
+flowchart TB
+    h["1. The service's part, never edited:<br/>who the turn answers, as which name, its calls and seconds;<br/>the mode, its tools and limits, who it may act on;<br/>the rules every agent connected to this server is told, with the list of guides"]
+    p["2. HOW YOU WORK: the live version of the name's prompt,<br/>or its mode's prompt from roles.ts"]
+    l["3. WHAT THIS SERVER HAS LEARNED:<br/>lessons for every name, then the name's own, oldest first"]
+    t["4. Each tool's description, and under it<br/>the name's lessons for that tool"]
+    h --> p --> l --> t
+```
+
+- **Recorded when it starts.** The turn's row keeps which version it ran with (`v2`, `built-in`, or
+  why the live one could not be read) and the lessons' numbers (`turn.prompt`, `turn.lessons`,
+  migration 27); each lesson is counted as given. The Turns page shows both, the Prompts page lists
+  a name's latest turns with them, and the turn's model-use row says the same
+  (`studio.model_call.prompt`).
+- **What a version cannot change.** The service's part comes first and no version replaces it; every
+  call is still the role's, refused or parked by the service whatever the model decided. A version
+  that says "you may give credits" gives Support no credits: `grant` is refused for its kind.
+- **An external agent** connecting with a mode's key is given the mode's built-in prompt
+  (`system_prompt`, the MCP prompt) and no lesson: what is edited here is for the names this
+  application answers.
+- **Feedback on a turn** (the Turns page, under an ended turn) keeps a copy of it with the version
+  and the lessons it ran with ([feedback](#feedback)).
+
+| Question | Answer |
+|---|---|
+| What survives a restart? | Everything: the versions, the live pointer, the lessons, and what each turn ran with are rows |
+| A version is made live, or a lesson retired, while a turn runs? | The turn keeps what it was given; the next turn of the name reads the new ones |
+| The store cannot be read when a turn is claimed? | The turn gets its mode's prompt and no lessons, and its row says why |
+| A name is no longer answered here? | Its versions and lessons stay; no turn reads them. The Memory page lists its lessons as given to nobody |
+| A name is renamed? | A name's prompt and lessons follow its spelling in lower case: a new name starts from its mode's prompt |
 
 ### Which model does which job
 

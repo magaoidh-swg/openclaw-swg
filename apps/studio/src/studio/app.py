@@ -64,7 +64,7 @@ from studio.news import asked as news_asked
 from studio.news import clean as news_clean
 from studio.news import instructions as news_instructions
 from studio.prompts import EDITABLE, LivePrompt, live_prompt, prompt_hash
-from studio.runner import CoreLink, ToolSource, TurnRunner, mcp_tools
+from studio.runner import ClaimedTurn, CoreLink, ToolSource, TurnRunner, mcp_tools
 from studio.usage import Failing, ModelCall, Tokens, Usage, failing_jobs, summarise, tokens_from
 from studio.voice import Speaker, VoiceReply, VoiceRequest, asked, clean, instructions, speak
 
@@ -283,10 +283,11 @@ async def answering(
         return
     db: Database = app.state.db
 
-    async def record(  # noqa: PLR0913, PLR0917 - the recorder the runner calls, with the turn it ran
-        choice: ModelChoice, began: float, tokens: Tokens | None, error: Exception | None, name: str, turn: int
+    async def record(
+        choice: ModelChoice, began: float, tokens: Tokens | None, error: Exception | None, turn: ClaimedTurn
     ) -> None:
-        await record_call(db, choice, began, tokens, error, name=name, turn=turn)
+        # the turn's name and number, and the prompt version and lessons the service gave it
+        await record_call(db, choice, began, tokens, error, name=turn.name, turn=turn.n, prompt=turn.ran_with())
 
     async def choice() -> ModelChoice:
         return await choice_of(app, settings, "answer")

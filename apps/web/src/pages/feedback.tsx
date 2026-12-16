@@ -34,7 +34,7 @@ export function FeedbackPage() {
   return (
     <Page
       title="Feedback"
-      hint="What you and your team said about finished work: a ticket, a story, a call an agent made, a reply of the Studio. Each keeps a copy of what it was about, so it outlives the record itself. Give feedback on the page of the thing itself."
+      hint="What you and your team said about finished work: a ticket, a story, a call an agent made, a reply of the Studio, a turn of a name answered here. Each keeps a copy of what it was about, so it outlives the record itself. Give feedback on the page of the thing itself."
       actions={
         <div className="flex flex-wrap gap-1">
           {STATES.map(([s, label]) => (

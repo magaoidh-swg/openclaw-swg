@@ -1,7 +1,7 @@
 // The Memory page's rules (apps/web/src/lib/lessons.ts), held to the service's numbers.
 import { describe, expect, it } from "vitest";
-import { LESSON_LIMITS, SCOPES, scopeLine } from "../../apps/web/src/lib/lessons.ts";
-import { LESSON_SCOPES, LESSON_TEXT_MAX, LESSONS_MAX_ALL, LESSONS_MAX_SCOPE } from "../core/lessons.ts";
+import { isNames, LESSON_LIMITS, nameScope, SCOPES, scopeLine, toolOf } from "../../apps/web/src/lib/lessons.ts";
+import { isScope, LESSON_SCOPES, LESSON_TEXT_MAX, LESSONS_MAX_ALL, LESSONS_MAX_SCOPE, nameScope as serviceScope } from "../core/lessons.ts";
 
 describe("the Memory page", () => {
   it("shows the scopes and the limits the service holds", () => {
@@ -12,5 +12,18 @@ describe("the Memory page", () => {
   it("says how full a scope is, and who gets it", () => {
     expect(scopeLine("all", 3)).toBe("3 of 10 active: the next run of every job of the Studio gets them, oldest first.");
     expect(scopeLine("job:story", 1)).toBe("1 of 20 active: the next run of the story job gets it, after those for every job, oldest first.");
+    expect(scopeLine("names", 2)).toBe("2 of 10 active: the next turn of every name answered here gets them, oldest first.");
+    expect(scopeLine("name:support", 1)).toMatch(/^1 of 20 active, with its tools': the next turn of support gets it, after those for every name/);
+  });
+
+  it("a name's scopes are its own and its tools', and the service reads them so", () => {
+    expect(nameScope("Support")).toBe("name:support");
+    expect(nameScope("Support", "ticket")).toBe("name:support:ticket");
+    expect(toolOf("name:support:ticket", "Support")).toBe("ticket");
+    expect(toolOf("name:support", "Support")).toBeUndefined();
+    expect(isNames("name:support:ticket", "support")).toBe(true);
+    expect(isNames("name:supporter", "support")).toBe(false);
+    expect(serviceScope(nameScope("Support", "ticket"))).toEqual({ name: "support", tool: "ticket" });
+    expect(isScope(nameScope("GM"))).toBe(true);
   });
 });
