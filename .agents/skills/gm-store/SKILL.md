@@ -1,0 +1,69 @@
+---
+name: gm-store
+description: The game master's own store - migrations by number in packages/core/store.ts, the two backends (PostgreSQL and SQLite), the Studio's separate schema, and how to test a schema change on both. Use when a change adds or alters a table or a column, or reads or writes the store in a new way.
+---
+
+# The store
+
+Everything the game master knows that the game does not: stories, arcs, the canon, the activity
+log, approvals, tickets, gifts, agents, the news, the planets' maps. One store for one game
+server. The game's own database is read on request and never written.
+
+## Facts
+
+- **One file**: `packages/core/store.ts`. The `Store` interface, both backends, and `MIGRATIONS`.
+- **Three backends, one behaviour**: PostgreSQL (`SWG_MCP_DATABASE_URL`, the stack), a SQLite file
+  (`SWG_MCP_STATE_DIR`, the service alone), or memory (no state folder: lost at a restart).
+- **A migration is `{ id, sqlite: [...], postgres: [...] }`**: the same change written twice.
+  Types differ: `integer primary key autoincrement` against `bigserial primary key`, `integer`
+  against `bigint` for large numbers. Times are ISO text in both.
+- **Applied by number, each when its number is missing** from the table `schema_migration`, in
+  the order of the numbers, at the first start. On PostgreSQL under an advisory lock
+  (`MIGRATION_LOCK`), so several processes starting together apply each once.
+- `SCHEMA_VERSION` is the highest number; the data API reports it.
+- Queries are written once with `?` placeholders; `numbered` turns them into PostgreSQL's `$1`.
+- Small, loose state goes in the key-value table (`kvGet`, `kvSet`): a story's run, a planet's
+  map. A thing people list, filter or count gets a table.
+- **The Studio has its own schema**, `studio`, in the same PostgreSQL, with its own numbered
+  `MIGRATIONS` in `apps/studio/src/studio/db.py` (conversations, settings, model calls). It has no
+  SQLite.
+
+## Adding a migration
+
+1. **Take a number in the issue first.** Say "this change takes migration N" in the issue before
+   you write it. Two branches must not take the same number; the module throws at load when two
+   migrations share one.
+2. Add the entry at the end of `MIGRATIONS`, both lists. Never edit or renumber a migration that
+   has merged: a running server has already applied it.
+3. **A migration that adds a column to a table must have a higher number than the one that
+   creates the table.** Order is by number, not by position in the file.
+4. Branches may merge in any order: a store made by either gets the other's migration when it
+   meets the code. That is why a gap in the numbers is allowed while a branch holds one.
+5. Add the methods to the `Store` interface and to the one implementation behind it; keep SQL out
+   of every other file.
+6. Write the changelog line: "**Store migration N**: …; applied at the first start", under "Read
+   this before you update a running server".
+7. Say in the design document where the new state lives and what survives a restart
+   ([section 5](../../../docs/design/game-master.md#5-where-state-lives)).
+
+## Testing it
+
+- `packages/core/store.test.ts` runs one set of tests (`behaves`) on a SQLite file, in memory, and
+  on PostgreSQL when `TEST_DATABASE_URL` is set. Add your cases there, so that all three run them.
+- **Without `TEST_DATABASE_URL` the PostgreSQL run is skipped** and the summary still looks green.
+  CI sets it. Locally, start a throwaway `postgres:17-alpine` and set the variable (skill
+  `gm-checks`). A statement that SQLite accepts and PostgreSQL refuses is the usual failure.
+- The test "are applied once when several processes start on an empty database together" opens six
+  stores at once on a fresh schema and compares `schema_migration` with `MIGRATION_IDS`.
+- A test that needs a service started again on the same store opens the store twice (the second
+  argument of `behaves`); `drivers/swg-source/story.test.ts` does it for approvals and tickets.
+- The Studio's: `apps/studio/tests/test_app.py`, with the same variable.
+
+## Do not
+
+- Do not add a table to the game's database, or write to it
+  ([AGENTS.md](../../../AGENTS.md), principle 4).
+- Do not keep a token or a prompt: the store holds a token's hash (`packages/core/agents.ts`),
+  and a model call is recorded with its tokens counted, never its text. A provider's API key is
+  kept by the Studio only, encrypted (`Vault` in `apps/studio/src/studio/models.py`), and no API
+  answer returns it.

@@ -13,7 +13,10 @@ notes) is kept only in [history/](history/README.md).
 | [design/architecture.md](design/architecture.md) | The layers, what is shared and what belongs to a driver, how guidance reaches an agent |
 | [design/game-master.md](design/game-master.md) | How the storytelling side works on SWG Source: layers, technology choices, what the AI decides live and what it writes once, where every piece of state lives, flows and lifecycles as diagrams, and what happens across restarts and absences |
 | [design/gm-bridge-protocol.md](design/gm-bridge-protocol.md) | The SWG Source game-master endpoint: wire format, verbs, events, rules for adding a verb |
-| [../skills/](../skills/README.md) | How-to guides for agents, per driver |
+| [knowledge/](knowledge/README.md) | What we know about the game engines: one file for each finding, with how it was found and what it means for this product |
+| [showcase.md](showcase.md) | The pictures on the project site, and how to take them again |
+| [../AGENTS.md](../AGENTS.md) | For an agent that works on this repository: what every change is held to, how work is done, and the skills in `.agents/skills/` |
+| [../skills/](../skills/README.md) | How-to guides for in-game agents, per driver, served by the product |
 | [../prompts/](../prompts/README.md) | System prompt examples, one per kind of server |
 
 ## Proposals

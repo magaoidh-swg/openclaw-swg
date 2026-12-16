@@ -1,0 +1,72 @@
+---
+name: gm-studio
+description: Working on the Studio service (apps/studio) - Python 3.15, FastAPI and Strands Agents as its README says, the four model jobs, the Settings page's providers and keys, recording model use and prices, and testing without a model through a scripted runner and a scripted model. Use for any change under apps/studio, or to anything that calls a model.
+---
+
+# The Studio service
+
+The only part that holds models and their keys. It runs the authoring agent behind the chat, and
+gives a character that answers by itself its line. Start with `apps/studio/README.md`: it is the
+source for how Strands is used, and this skill does not repeat it.
+
+## Facts
+
+- **Layout** (`apps/studio/src/studio/`): `app.py` (FastAPI routes under `/studio`), `agent.py`
+  (the authoring agent on Strands), `voice.py` (one line for a character), `models.py` (providers,
+  jobs, keys), `usage.py` (model calls and prices), `exam.py` (six questions that try a voice
+  model), `db.py` (PostgreSQL, its own schema `studio`), `auth.py`, `config.py`.
+- **Its tools are the game master's.** The agent connects to the service's `/mcp` with the token
+  of the `author` role and holds that role's tools and nothing else: it reads the game and the
+  canon and saves drafts. It cannot change the game or approve its own draft, because the role
+  holds no tool that does. Do not give it a tool of its own.
+- **A plain Strands `Agent`, built for each turn**, with the stored conversation as its messages.
+  No Strands session manager, no pre-assembled harness (it would bring a shell and file tools).
+- **Four jobs**, each with its own model and effort (`JOBS` in `models.py`): `chat`, `story`,
+  `arc`, `voice`. A new use of a model is a new job there, so that it has a row on the Settings
+  page and a line on the Model use page.
+- **Settings are rows, not files.** Providers and keys are entered on the Settings page
+  (`settings_routes` in `app.py`); a key is encrypted at rest (`Vault`) and only its last four
+  characters are ever shown (`hint`). The `STUDIO_MODEL_*` variables are the fallback
+  (`from_environment`).
+- **Every model call is recorded** with its job, model, tokens and seconds, never its prompt or
+  reply (`record_call` in `app.py`, `usage.py`).
+- **A price is data with a date.** Never write one into `PRICES` from memory: take it from the
+  provider's own list and change `PRICES_WRITTEN` and `PRICES_SOURCE`. An unknown price is shown
+  as unknown.
+- **A turn that goes in a circle is stopped**: the same refusal three times in a row
+  (`Refusals`, `REPEATS_MAX` in `agent.py`). Why:
+  [what small local models could not do](../../../docs/knowledge/small-local-models.md).
+- **Who may call it**: a signed-in operator (`require_operator` asks the service's `/api/me`
+  about the session cookie), or the service itself for a voice line (`require_service`).
+
+## Tests without a model
+
+No test calls a real model, and none needs a key.
+
+| Stand-in | Where | Plays |
+|---|---|---|
+| `ScriptedRunner` | `apps/studio/tests/test_app.py` | The whole agent: yields text, a tool start and a tool result, as `StrandsRunner` would. Passed to `create_app(settings, runner=…)` |
+| `ScriptedModel` | `apps/studio/tests/test_usage.py` | A Strands `Model` that answers each request with the next scripted text and usage: for anything that must run a real `Agent` |
+| `core_service()` | `apps/studio/tests/test_app.py` | The game master service's `/api/me`, as an `httpx.MockTransport` |
+| `speaker` | `create_app(…, speaker=…)` | The function that gets a voice line, for `test_voice.py` |
+
+- The database is real: set `TEST_DATABASE_URL`. Without it most tests are skipped
+  (`pytestmark`), and the run still ends green.
+- Run, from `apps/studio`: `uv run ruff format --check src tests`, `uv run ruff check src tests`,
+  `uv run ty check src tests`, `uv run pytest -q`. Everything is typed and `ty` is strict: a new
+  function has annotations.
+- `apps/studio/tests/live_agent.py` is a manual check, not collected by pytest: one real turn
+  against a running service and model. Use it when you change how Strands is called, and say in
+  the pull request which model answered.
+- For Strands' current API, use its documentation's own MCP server (the README says how). Do not
+  write Strands calls from memory.
+
+## When you change it
+
+- A new route: a response model in `app.py`, a test with the scripted runner, and the web
+  application's types in `apps/web/src/lib/api.ts`.
+- A schema change: a numbered entry in `MIGRATIONS` of `db.py` (skill `gm-store`).
+- The agent's instructions (`system_prompt` in `agent.py`) are advice. A limit that matters is the
+  author role's, in `drivers/swg-source/roles.ts`, or a check of the draft in
+  `packages/core/content.ts` and `packages/core/plan.ts`.
+- Documents: `docs/stack.md` ("Models: the Settings page"), and the design document's section 9.

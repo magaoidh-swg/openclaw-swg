@@ -1,0 +1,75 @@
+---
+name: swg-source-bridge
+description: Adding or changing a verb of the GM bridge on SWG Source end to end - the script in the game's repository, BRIDGE_METHODS and the caller in the service, the made-up game, the protocol document, and the new game image and restart it needs. Use when a tool needs something from the game that no existing verb gives.
+---
+
+# A verb of the GM bridge
+
+A verb is the smallest piece of the game's side: one console method that reuses a call the game
+already makes. It lives in another repository
+([magaoidh-swg/swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc), `script/gm/`), so
+it is two pull requests, and it reaches players only with a new game image and a restart. Read
+skill `swg-source-engine` first.
+
+## Before you add one
+
+- **Can an existing verb do it?** The table in
+  [the protocol](../../../docs/design/gm-bridge-protocol.md#3-methods). An `action` of an
+  existing verb is a smaller change than a new verb.
+- **Can it be read without the game?** What is stored is read with SQL, what is data with `find`
+  and `read`.
+- **Can it be done with no change to the game?** A method body that only reads can be compiled
+  in the game's script folder and run through `eval`. The planets' maps
+  (`packages/core/places.ts`) and the place check (`packages/core/placecheck.ts`) work this way
+  and needed no image.
+- **Is the native real?** Read its C++
+  ([a native can be a stub](../../../docs/knowledge/natives-that-are-stubs.md)).
+
+## The rules (protocol, section 5)
+
+1. Reuse the library call the game's own GM command or QA tool makes. No new game logic.
+2. Validate every argument with a lookup that is safe on bad input before the first native call
+   ([why](../../../docs/knowledge/bad-input-stops-the-process.md)).
+3. Never pass a caller's path to a loader.
+4. A player verb runs on the player's own game server and ends in exactly one `result` event.
+5. Add a read alongside every change.
+6. Keep the diff small: the scripts live in a fork.
+
+And from the engine: the method's name must not occur in `game any runScript gm.gm_bridge`
+([console limits](../../../docs/knowledge/console-call-limits.md)); a console handler has no self
+([what that rules out](../../../docs/knowledge/console-handler-has-no-self.md)); a script you
+attach runs before the game's own and must answer `SCRIPT_CONTINUE`
+([order](../../../docs/knowledge/script-attached-last-runs-first.md)); keep the file's line
+endings.
+
+## The places, in order
+
+| # | Where | What |
+|---|---|---|
+| 1 | The issue in this repository | Why, what, done when; that it needs a game image; what survives a restart |
+| 2 | `docs/design/gm-bridge-protocol.md` | The verb's row in the methods table, its parameters with their bounds, its reply or event. Write this first: it is the contract both sides are built to. Mark it "not in the game yet" until the game's side has merged |
+| 3 | The game's repository, `script/gm/gm_bridge.java` | `public String <verb>(String q) throws InterruptedException { return handle("<verb>", q); }`, and a `case` in `handle`: answer there for a verb with no player, or fall through to `dispatch` for a player verb |
+| 4 | `script/gm/gm_bridge_player.java` | For a player verb: the work, in the handler of `gmBridgeDo`, ending in one result event with `detail` (3,000 characters at most) and `objects` |
+| 5 | `script/library/gm_bridge_lib.java` | Use its helpers for the query (`str`, `num` with bounds) and for events (`writeResult`). A new script the verb attaches goes in `script/gm/gm_<name>.java` |
+| 6 | Compile it | Skill `swg-source-engine`, "Compile a script to check it" |
+| 7 | `drivers/swg-source/bridge.ts`, `BRIDGE_METHODS` | Add the verb's name: `bridgeLine` takes only these |
+| 8 | `drivers/swg-source/gm.ts` (and `server.ts` for how the line is sent) | The caller. A player verb waits for its result event; a verb about a place is sent to the planet's process (the pid from `game enumerate`), not to `any` |
+| 9 | A game that does not have the verb yet | Decide what the service does: a game built before the verb answers with no `OK`/`ERROR` line. `news` treats silence after an answered `ping` as "not here" and stops asking until the game's next start |
+| 10 | The made-up game, `boot()` in `drivers/swg-source/story.test.ts` (or `gm.test.ts`) | The verb's replies, as the protocol says them; a test for the silent case (skill `gm-checks`) |
+| 11 | The tool that uses it | Skill `gm-add-a-tool` |
+| 12 | Documents | `docs/design/game-master.md` (the flow, and what survives a restart), [AGENTS.md](../../../AGENTS.md) section 7 and `docs/proposals/game-systems.md` (the system is now used), the changelog: "Needs the GM bridge at swgsource-dsrc `<commit>` or later" |
+
+## Getting it into a game
+
+- The game's side merges in its own repository, with its own pull request that links the issue
+  here. Its commit message says what the verb does and what it relies on.
+- The game's scripts are compiled into the game image. A verb exists in a game only after that
+  image was built from the new commit and the game was started from it.
+- **The game is restarted only with nobody online and after a backup.** That is the owner's to
+  do, or to ask for. Never restart a game to try your verb.
+- Until then the service's side must be safe to merge and run against the old game (row 9), and
+  the README's status says "the game's side is not in the game yet".
+- Then try it in game with a test character (skill `gm-in-game-test`): good input, bad input, a
+  player who is offline, a planet that has not started. Write into the pull request what you saw.
+- Remove "not in the game yet" from the protocol, and add what you learned to
+  [docs/knowledge/](../../../docs/knowledge/README.md).

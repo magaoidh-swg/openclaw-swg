@@ -1,0 +1,11 @@
+---
+name: gm-workflow
+description: How a change to swg-gamemaster goes from a GitHub issue to a merged, released pull request - the issue, the branch, tests, checks, trying it for real, documents, the changelog's Unreleased heading, store migration numbers, what was learned, and who releases. Use at the start of any task in this repository, and before opening an issue or a pull request.
+---
+
+# gm-workflow
+
+The full skill is [`.agents/skills/gm-workflow/SKILL.md`](../../../.agents/skills/gm-workflow/SKILL.md), shared by
+every agent harness: some load `.agents/skills/`, Claude Code loads this folder. Read that file
+now and follow it. This file only lets the skill be found; `tests/skills.test.ts` keeps its name
+and description equal to the real one.

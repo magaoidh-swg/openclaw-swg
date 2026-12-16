@@ -1,0 +1,76 @@
+---
+name: gm-web-page
+description: Adding or changing a page of the swg-gamemaster web application - the navigation and the words in words.ts, the data API in packages/web/api.ts, the rule that no page asks for JSON, forms drawn from a tool's schema, the place picker, and trying the page in a headless browser against the service with no game. Use for any change under apps/web or packages/web.
+---
+
+# A page of the web application
+
+React, shadcn/ui and assistant-ui, built with Bun and Vite (`apps/web`). It talks to two services
+by relative paths: the data API under `/api` (`packages/web/api.ts`, part of the game master
+service) and the Studio under `/studio`. Agents never use these pages; people do.
+
+## What a page is held to
+
+- **No page asks a person for JSON**, and none shows it ([AGENTS.md](../../../AGENTS.md),
+  principle 10). A call's arguments are shown as lines to read (`apps/web/src/lib/readable.ts`,
+  tested in `packages/web/readable.test.ts`); structured content is a form.
+- **Every term a page uses is on "What the words mean"**, with an example.
+- **A page shows only what this server has** (principle 8): the API says what is switched on
+  (`actions`, a missing part) and the page hides the rest.
+- **A person's action goes through the same tools and guards as an agent's**, recorded as
+  `operator`. A page never changes the store behind the tools' backs.
+
+## The places a new page touches
+
+| # | Place | What to do |
+|---|---|---|
+| 1 | `apps/web/src/lib/words.ts`, `NAV` | The page's entry: its group (Write, In the game, Records, Setup), `to`, `label`, and `about`, one sentence a person reads in the menu and on the words page |
+| 2 | The same file, `WORDS` | Each new term: the word, what it means, an example. `KINDS` for a new kind of canon entry |
+| 3 | `apps/web/src/pages/<name>.tsx` | The page. Load with `useLoad` from `apps/web/src/lib/live.tsx`, so that it reads again when the live tick moves |
+| 4 | `apps/web/src/App.tsx` | The `<Route>` |
+| 5 | `apps/web/src/lib/api.ts` | The types of what the API returns, and a method on `api` |
+| 6 | `packages/web/api.ts` | The route: `GET /api/<things>` reads the store, a `POST` runs a tool or a store method. Check every query value with a pattern (`text`, `limit`, `NAME`, `ID`), and answer a problem with a sentence a person can act on |
+| 7 | `packages/web/api.test.ts` | The route's test, on a store in memory |
+| 8 | `apps/web/src/lib/<rule>.ts` and `packages/web/<rule>.test.ts` | Any rule the page uses (what to show, how to word it), in a file without React, with a test. `tickets.ts`, `modes.ts`, `agents.ts` are examples |
+| 9 | `docs/stack.md`, "The pages" | One line for the page; the README's status table when it is a new feature |
+
+## Forms from schemas
+
+- A form for a tool is drawn from the tool's JSON schema by
+  `apps/web/src/components/schema-form.tsx`, with the rules in `apps/web/src/lib/schema.ts`: which
+  fields show for the chosen `action` or `kind` (read from how each description opens), and what
+  is sent (`tidy`: nothing empty, nothing hidden). The Tools page uses it for every tool, so a
+  tool's description is also its form (skill `gm-add-a-tool`).
+- Do not build a second form for something a tool already takes. Fix the schema or the
+  description.
+- **The place picker.** Wherever a form's group has `planet`, `x` and `z`, `schema-form.tsx` adds
+  the picker (`apps/web/src/components/place-picker.tsx`): the planet, the kind of place, the
+  place, from the planets' own maps (`GET /api/places`). Under it, `PlaceCheck` says whether a
+  player can stand there (`GET /api/places/check`) and offers the nearest good point. Name the
+  three fields exactly so and a new form gets both. A planet that has not started is listed and
+  cannot be chosen.
+
+## Trying it in a browser
+
+The repository has no browser test runner. A page is tried by hand or with a headless browser
+kept outside the repository (Playwright with a browser the machine already has works). Without a
+game:
+
+1. `npm run build`, then start the service with a state folder and the data API open:
+   `SWG_MCP_TOKEN=<24 characters or more> SWG_MCP_WEB=open SWG_MCP_STATE_DIR=<an empty folder> node dist/swg-source-mcp.mjs`.
+   It listens on port 8080 (`SWG_MCP_PORT`) and keeps its store as a SQLite file in that
+   folder. `SWG_MCP_WEB=open` is for a machine nobody else reaches. With it, running tools from
+   the pages is off: add `SWG_MCP_WEB_ACTIONS=on` to try a form that runs one.
+2. `cd apps/web && bun install && bun dev`: the pages on port 5173, with `/api` proxied to
+   `GM_CORE_URL` (default `http://127.0.0.1:8080`) and `/studio` to `GM_STUDIO_URL`.
+3. Put made-up records in through the API or the tools; a call that needs the game fails, and the
+   page must say so in a sentence.
+4. Look at 1280 pixels wide, in the dark and the light theme, with an empty list and with a long
+   one. Wait for the page's own content before a screenshot: the data arrives after the first
+   paint.
+5. Say in the pull request what you looked at, and what you could not: with no game no tool call
+   succeeds.
+
+The whole stack as containers, with the Studio and PostgreSQL:
+[docs/stack.md](../../../docs/stack.md). `bun run build` must pass (skill `gm-checks`); it runs
+the type check of the pages.

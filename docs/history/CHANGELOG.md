@@ -1,7 +1,38 @@
 # Changelog
 
 Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions are tags
-`<plugin id>-v<version>`.
+`<plugin id>-v<version>`. A change that has merged and is not released yet is under "Unreleased";
+a release gives that heading its version and starts an empty one.
+
+## Unreleased
+
+### Skills and a knowledge base for agents who work on this repository
+
+Issue #156. Documents and one test; the service, the web application and the Studio are
+unchanged, and a running server needs nothing.
+
+- **Ten skills in `.agents/skills/`**, with pointers in `.claude/skills/`: the workflow from an
+  issue to a release, the checks and the made-up game, adding a tool, the store, a page, the
+  Studio, the SWG Source engine, a verb of the GM bridge, Core3 as far as its driver needs, and
+  trying a change in the real game. `AGENTS.md` lists them.
+- **`docs/knowledge/`**: one file for each finding about the game engines that was expensive to
+  learn, each with the fact, how it was found and what it means for this product. Eighteen to
+  start with, taken from this changelog, the proposals, the design document and the game's
+  source.
+- **`AGENTS.md` has a section "When you learn something"**: a fact about an engine goes to the
+  knowledge base, a way of working into a skill, a decision into the section it belongs to, in
+  the same pull request. A pull request template asks where it went. `CLAUDE.md` points at
+  `AGENTS.md`.
+- `AGENTS.md` is shorter: the detail of its rules moved to the skills, and the index of the
+  game's systems to the top of `docs/proposals/game-systems.md`. The README's status table names
+  each part in fewer words and keeps how far each was tried.
+- **A correction.** `docs/proposals/game-systems.md` said a script the bridge attaches runs after
+  the game's own. It runs first: `obj_id.attachScript` puts a new script at the front of the
+  list. The appendix of `docs/proposals/news-terminals.md` still describes the first design,
+  which listed the news script first in the terminal's template; the script that is in the game
+  is listed last.
+- `tests/skills.test.ts`: a skill's front matter and pointer, the knowledge base's index, and
+  that a path written in backticks in `AGENTS.md`, a skill or the knowledge base exists.
 
 ## Server 0.34.0
 
