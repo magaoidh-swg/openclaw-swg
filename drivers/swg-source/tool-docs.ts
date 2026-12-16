@@ -264,7 +264,8 @@ export const TOOL_DOCS: ToolDocs = {
       { ask: "Is a server-wide story running?", args: { action: "list" } },
       { ask: "What does the smuggler war arc say right now?", args: { action: "read", arc: "the-smuggler-war-k3f9" } },
       { ask: "The owner said: start the smuggler war tonight.", args: { action: "start", arc: "the-smuggler-war-k3f9", confirmed_by_owner: true } },
-      { ask: "Kira's group just cleared a raider camp of six.", args: { action: "count", arc: "the-smuggler-war-k3f9", n: 6, text: "kira's group, the camp north of Anchorhead" } },
+      { ask: "Kira just cleared a raider camp of six.", args: { action: "count", arc: "the-smuggler-war-k3f9", n: 6, player: "kira", text: "the camp north of Anchorhead" } },
+      { ask: "Tobin carried the warning to the farmers: he took part.", args: { action: "credit", arc: "the-smuggler-war-k3f9", player: "tobin", text: "carried the warning to the farms" } },
       { ask: "The players exposed Dravis: the raids phase is over.", args: { action: "advance", arc: "the-smuggler-war-k3f9", text: "Dravis was named in the cantina in front of a dozen players." } },
     ],
   },
@@ -276,6 +277,13 @@ export const TOOL_DOCS: ToolDocs = {
         ask: "The cache at the old well completes task 2 of her quest.",
         args: { player: "kira", name: "A buried cache", text: "Stims, still sealed. Someone meant to come back for these.", x: 3900, z: -4600, chronicle: "4398046511200", task: 2, minutes: 180, story: "the-well-at-dusk-k3f9" },
       },
+    ],
+  },
+  nge_history: {
+    when: "Before you write for a player you have met before: what they have already done with you is the best material for what comes next. Also when a player asks what they did, and when the owner asks who took part in an arc.",
+    examples: [
+      { ask: "What has kira done with us so far?", args: { player: "kira" } },
+      { ask: "Who took part in the smuggler war?", args: { arc: "the-smuggler-war-k3f9" } },
     ],
   },
   nge_chronicle: {

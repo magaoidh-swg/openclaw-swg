@@ -2,13 +2,14 @@
 // here it is started, watched, counted, advanced, suspended and cancelled. Every action is the
 // nge_arc tool, run as the operator.
 import { useState } from "react";
-import { Link, useParams } from "react-router";
+import { Link, useNavigate, useParams } from "react-router";
+import { toast } from "sonner";
 import { Empty, Loading, Page, Section, StateBadge } from "@/components/rows";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { api, type ArcView } from "@/lib/api";
+import { api, rewardText, type ArcReward, type ArcView } from "@/lib/api";
 import { ago, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
 import { cn } from "@/lib/utils";
@@ -58,8 +59,40 @@ const endsBy = (p: ArcView["phases"][number]) => {
   return `ends ${by.length ? by.join(", or ") : "when it is advanced"}`;
 };
 
+/** Who is in the ledger for one phase, with what each counted, most first. */
+function tookPart(a: ArcView, phase: number): Array<{ player: string; amount: number; notes: string[] }> {
+  const by = new Map<string, { player: string; amount: number; notes: string[] }>();
+  for (const row of a.ledger ?? []) {
+    if (row.phase !== phase) continue;
+    const one = by.get(row.player) ?? { player: row.player, amount: 0, notes: [] };
+    one.amount += row.amount;
+    if (row.text) one.notes.push(row.text);
+    by.set(row.player, one);
+  }
+  return [...by.values()].sort((x, y) => y.amount - x.amount || x.player.localeCompare(y.player));
+}
+
+const rewardsOf = (json: string): string => {
+  try {
+    return (JSON.parse(json) as ArcReward[]).map(rewardText).join(", ");
+  } catch {
+    return json;
+  }
+};
+
 export function ArcPage() {
   const { id = "" } = useParams();
+  const navigate = useNavigate();
+  const [player, setPlayer] = useState("");
+  const again = async () => {
+    try {
+      const copy = await api.copyContent(id);
+      toast.success("A new draft with the same words");
+      await navigate(`/canon/${copy.id}`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    }
+  };
   const detail = useLoad(() => api.get<ArcView>(`arcs/${id}`), [id]);
   const tools = useTools();
   const [busy, setBusy] = useState(false);
@@ -113,6 +146,7 @@ export function ArcPage() {
                         <span className="text-sm text-muted-foreground">{endsBy(p)}</span>
                       </div>
                       <p className="mt-1 text-sm whitespace-pre-wrap">{p.text}</p>
+                      {p.rewards?.length ? <p className="mt-1 text-sm text-muted-foreground">Pays everyone who took part: {p.rewards.map(rewardText).join(", ")}</p> : null}
                       {now && p.count ? (
                         <div className="mt-2">
                           <div className="h-2 overflow-hidden rounded-full bg-muted">
@@ -153,10 +187,15 @@ export function ArcPage() {
                   </CardContent>
                 </Card>
               ) : !live ? (
-                <p className="text-sm text-muted-foreground">
-                  The arc is {a.run.state}
-                  {a.run.ended ? ` (${when(a.run.ended)})` : ""}. To tell this story again, write a new arc.
-                </p>
+                <div className="flex flex-wrap items-center gap-3">
+                  <p className="text-sm text-muted-foreground">
+                    The arc is {a.run.state}
+                    {a.run.ended ? ` (${when(a.run.ended)})` : ""}. An arc runs once. To tell this story again, start from a copy.
+                  </p>
+                  <Button size="sm" variant="outline" onClick={again}>
+                    Write it again as a new draft
+                  </Button>
+                </div>
               ) : (
                 <Card>
                   <CardContent className="flex flex-col gap-3">
@@ -173,11 +212,22 @@ export function ArcPage() {
                           {phase?.count ? (
                             <span className="inline-flex items-center gap-2">
                               <Input aria-label="How many to count" className="w-20" type="number" min={1} max={1000} value={n} onChange={(e) => setN(e.target.value)} />
-                              <Button size="sm" variant="outline" disabled={busy || !(Number(n) >= 1)} onClick={() => run({ action: "count", n: Math.floor(Number(n)), ...(text.trim() ? { text: text.trim() } : {}) }, "Counted")}>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={busy || !(Number(n) >= 1)}
+                                onClick={() => run({ action: "count", n: Math.floor(Number(n)), ...(player.trim() ? { player: player.trim() } : {}), ...(text.trim() ? { text: text.trim() } : {}) }, "Counted")}
+                              >
                                 Count {phase.counts}
                               </Button>
                             </span>
                           ) : null}
+                          <span className="inline-flex items-center gap-2">
+                            <Input aria-label="Character who took part" className="w-44" placeholder="Character (first name)" value={player} onChange={(e) => setPlayer(e.target.value)} />
+                            <Button size="sm" variant="outline" disabled={busy || !player.trim()} onClick={() => run({ action: "credit", player: player.trim(), ...(text.trim() ? { text: text.trim() } : {}) }, `${player.trim()} is in the ledger`)}>
+                              Took part
+                            </Button>
+                          </span>
                           <Button size="sm" variant="outline" disabled={busy} onClick={() => run({ action: "suspend", ...(text.trim() ? { text: text.trim() } : {}) }, "Suspended")}>
                             Suspend
                           </Button>
@@ -198,6 +248,54 @@ export function ArcPage() {
                     </div>
                   </CardContent>
                 </Card>
+              )}
+            </Section>
+
+            <Section title="Who took part">
+              {a.ledger?.length ? (
+                <div className="flex flex-col gap-2">
+                  {a.phases.map((p, i) => {
+                    const people = tookPart(a, i);
+                    const owed = (a.payouts ?? []).filter((x) => x.phase === i);
+                    if (!people.length && !owed.length) return null;
+                    return (
+                      <div key={i} className="rounded-lg border p-3 text-sm">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Badge variant="secondary">{i + 1}</Badge>
+                          <span className="font-medium">{p.title}</span>
+                          <span className="text-muted-foreground">{people.length} character(s)</span>
+                        </div>
+                        <ul className="mt-2 flex flex-col gap-1">
+                          {people.map((who) => {
+                            const pay = owed.find((x) => x.player === who.player);
+                            return (
+                              <li key={who.player} className="flex flex-wrap items-baseline gap-2">
+                                <Link className="font-medium" to={`/characters/${who.player}`}>
+                                  {who.player}
+                                </Link>
+                                {who.amount ? <span className="tabular-nums">counted {who.amount}</span> : <span className="text-muted-foreground">took part</span>}
+                                {who.notes.length ? <span className="text-muted-foreground">{who.notes.slice(0, 3).join("; ")}</span> : null}
+                                {pay ? (
+                                  pay.paid ? (
+                                    <Badge variant="outline" title={`${when(pay.paid)}: ${pay.result ?? ""}`}>
+                                      {/NOT paid/.test(pay.result ?? "") ? "payout had a problem" : "paid"}
+                                    </Badge>
+                                  ) : (
+                                    <Badge variant="secondary" title={rewardsOf(pay.rewards)}>
+                                      paid at next login
+                                    </Badge>
+                                  )
+                                ) : null}
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <Empty>Nobody is in the ledger yet. A count made for a character, a quest written for the arc and "Took part" each add one.</Empty>
               )}
             </Section>
 

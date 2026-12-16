@@ -143,7 +143,7 @@ flowchart LR
 | The canon: content, its versions and its state | The store | Yes | Yes | Yes |
 | Conversations with the authoring agent | The store (the studio's own schema) | Yes | Yes | Yes |
 | What the AI did not write down | The agent's conversation on the host | Yes | Yes | Only if the host keeps that conversation |
-| Arcs, phases, cast, ledger (planned) | The same store | Yes | Yes | Yes |
+| An arc's run, its log, the ledger of who took part, and payouts owed | The store | Yes | Yes | Yes |
 
 One row is the weak point today: scenes do not outlast a restart or an absence. The story store
 remembers what was staged, so an agent can stage it again, but nothing does that by itself yet.
@@ -325,16 +325,44 @@ stateDiagram-v2
 | Question | Answer |
 |---|---|
 | Who is the clock? | The game master service. Every minute it ends each phase whose days are over. No agent has to be connected |
-| Where is the run kept? | In the game master's database (`arc_run`, `arc_log`). Nothing in the game |
+| Where is the run kept? | In the game master's database (`arc_run`, `arc_log`, `participation`, `payout`). Nothing in the game |
 | What survives a restart of the service? | Everything. After a long stop, the phase whose time passed ends at the first tick, and the next one starts then with its full length |
 | What survives a restart of the game? | Everything: the game holds none of it |
 | How does an in-game agent know? | `nge_situation` ("IN FORCE") and `nge_canon` ("ARCS") give the current phase's text on every read; `nge_arc` reads the whole arc |
 | What does a phase do in the game? | Nothing by itself. Agents stage scenes and quests that fit it, per player |
 | Who counts? | An agent that saw it happen (`nge_arc action=count`), or a person on the arc's page. The game does not report kills to the arc |
 | What is AI on the fly, and what is written once? | The arc and its phases are written once and approved. Which scene a player meets inside a phase is decided live |
+| Who took part? | The ledger: one line each time a count is made for a character, a quest written for the arc (`nge_chronicle` with `arc`) is completed, or an agent or a person names a character (`action=credit`). `nge_history` reads it |
+| What does taking part pay? | What the phase says (`rewards`: items, credits, experience, a buff), written with the arc and approved with it. When the phase ends, a payout is queued for everyone in its ledger |
+| When is a player paid? | At once when they are online. Otherwise at their next login: the game reports the login, and the service pays what is owed. The clock pays when a phase ends by time, and looks at what is still owed every ten minutes, so a missed login event costs nobody |
+| Can a payout be paid twice? | No. A payout is one row per character, arc and phase, and it is claimed in the database before anything is granted. If the service stops between the claim and the grant, that payout shows as "being paid" and is not retried: a person settles it by hand |
+| Can an arc run again? | Not the same arc: a run is kept as the record of what happened. The arc's page writes it again as a new draft with the same words, which is approved and started like any other |
 
-What an arc does not do yet: change towns, pay participants, or run a second time from a template
-([the proposal](../proposals/living-world.md), sections 5.3 and 5.5).
+### The ledger and payouts
+
+```mermaid
+sequenceDiagram
+    participant A as Agent or person
+    participant S as Game master service
+    participant D as Store
+    participant G as Game
+    A->>S: nge_arc count player=kira n=4
+    S->>D: participation (kira, phase 1, counted 4)
+    A->>S: nge_arc credit player=tobin
+    S->>D: participation (tobin, phase 1, credit)
+    Note over S: the count is reached, or the days are over, or someone advances
+    S->>D: payout for kira and for tobin (pending), then the next phase
+    S->>G: is kira online? yes: grant the phase's rewards
+    S->>D: kira's payout settled, with what was granted
+    Note over G: tobin logs in two days later
+    G->>S: event: login tobin
+    S->>D: claim tobin's payout
+    S->>G: grant the phase's rewards
+    S->>D: tobin's payout settled
+```
+
+What an arc does not do yet: change towns
+([the proposal](../proposals/living-world.md), section 5.3).
 
 ## 8. What happens when
 
@@ -433,7 +461,7 @@ Planned in the [proposal](../proposals/living-world.md), section 4, on top of th
 
 - a login is matched against open stories and wakes an agent, so the scene a returning player's
   task needs is staged again without anyone asking;
-- for arcs: world changes per phase, a participation ledger, and running an arc again from a template;
+- for arcs: world changes per phase;
 - world changes recorded with their undo and reapplied after a game restart.
 
 Until the first of these exists, the safe way to write a story that survives an absence is to make

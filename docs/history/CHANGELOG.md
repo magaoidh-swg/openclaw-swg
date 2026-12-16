@@ -3,6 +3,27 @@
 Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions are tags
 `<plugin id>-v<version>`.
 
+## Server 0.22.0
+
+Who took part in an arc, and what they are paid for it. Store migration 7.
+
+- **The ledger.** `nge_arc action=count` takes `player`, and `action=credit` names a character who
+  took part without a count. A quest written with `nge_chronicle arc=<id>` adds the player when
+  they complete it.
+- **A phase's rewards.** A phase of an arc can carry `rewards` (items, credits, experience, a
+  buff), written and approved with the arc. When the phase ends, everyone in its ledger is paid:
+  at once when online, otherwise at their next login. A payout is claimed in the database before
+  anything is granted, so it is never paid twice.
+- **`nge_history`** (director, storyteller, companion): what the game master knows a character has
+  done (stories, quests, finds, planets, arcs, payouts), or who took part in an arc.
+- **Web application:** the arc's page shows who took part in each phase and what each is owed,
+  names a character as having taken part, and writes an ended arc again as a new draft; the phase
+  editor sets a phase's rewards; a character's page lists their arcs.
+- **Fixed:** two processes starting together on an empty or older PostgreSQL store could both
+  apply a migration, and one failed. Migrations now run in one transaction under a lock.
+- `/api/arcs/<id>` and `/api/characters/<name>` return `ledger` and `payouts`;
+  `POST /api/content/<id>/copy` makes a new draft from any piece of the canon.
+
 ## Server 0.21.0
 
 Objectives in any order. Needs the GM bridge at swgsource-dsrc 7512827.

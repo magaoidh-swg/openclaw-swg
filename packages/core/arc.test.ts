@@ -1,6 +1,6 @@
 // Arcs: phases checked with the content, a run that moves by the clock and by count, on both stores.
 import { afterAll, describe, expect, it } from "vitest";
-import { advanceArc, checkPhases, phaseOver, phasesOf, standing, tickArcs } from "./arc.ts";
+import { advanceArc, checkPhases, phaseOver, phasesOf, queuePayouts, standing, tickArcs } from "./arc.ts";
 import { checkContent, ContentProblem } from "./content.ts";
 import { openStore, type Store } from "./store.ts";
 
@@ -34,6 +34,18 @@ describe("an arc's phases", () => {
     expect(bad([{ title: "A", text: "x", count: 1.5, counts: "things" }])).toThrow(/phase 1 count/);
     // a number sent as text is taken as the number
     expect(checkPhases({ phases: [{ title: "A", text: "x", days: "2", count: "40", counts: "crates" }] })).toEqual([{ title: "A", text: "x", days: 2, count: 40, counts: "crates" }]);
+    // what a phase pays those who took part
+    expect(checkPhases({ phases: [{ title: "A", text: "x", rewards: [{ kind: "credits", count: "500" }, { kind: "static_item", name: "item_stimpack_a_02_01" }, { kind: "buff", name: "burstRun", count: 3 }] }] })[0]?.rewards).toEqual([
+      { kind: "credits", count: 500 },
+      { kind: "static_item", name: "item_stimpack_a_02_01" },
+      { kind: "buff", name: "burstRun" },
+    ]);
+    expect(checkPhases({ phases: [{ title: "A", text: "x", rewards: [] }] })[0]?.rewards).toBeUndefined();
+    expect(bad([{ title: "A", text: "x", rewards: [{ kind: "gold", count: 5 }] }])).toThrow(/phase 1 reward 1 kind must be one of/);
+    expect(bad([{ title: "A", text: "x", rewards: [{ kind: "credits" }] }])).toThrow(/credits need count/);
+    expect(bad([{ title: "A", text: "x", rewards: [{ kind: "xp", name: "quest_combat" }] }])).toThrow(/xp needs count/);
+    expect(bad([{ title: "A", text: "x", rewards: [{ kind: "static_item" }] }])).toThrow(/reward 1 name/);
+    expect(bad([{ title: "A", text: "x", rewards: new Array(6).fill({ kind: "credits", count: 1 }) }])).toThrow(/up to 5 rewards/);
     // other kinds are not asked for phases
     expect(checkContent({ kind: "theme", title: "T", summary: "S", text: "X" }, "a-theme-0000").data).toBe("{}");
   });
@@ -107,6 +119,45 @@ function behaves(name: string, open: () => Promise<Store>) {
       const moves = (await tickArcs(s, T0 + 2000)).filter((m) => m.arc === gone);
       expect(moves).toMatchObject([{ what: "ended" }]);
       expect((await s.getArcRun(gone))?.state).toBe("ended");
+    });
+
+    it("keeps a ledger of who took part, and owes each of them the phase's rewards once when it ends", async () => {
+      const s = await get();
+      const paid = `paid-${run}`;
+      const arc = await approvedArc(s, paid, [
+        { title: "The raids", text: "x", count: 6, counts: "raiders defeated", rewards: [{ kind: "credits", count: 500 }] },
+        { title: "Aftermath", text: "x" },
+      ]);
+      const phases = phasesOf(arc);
+      const started = await s.startArcRun(paid, iso(T0));
+      await s.addParticipation({ ts: iso(T0 + 1000), player: "kira", arc: paid, phase: 0, what: "counted", amount: 4, text: "the north camp" });
+      await s.addParticipation({ ts: iso(T0 + 2000), player: "tobin", arc: paid, phase: 0, what: "credit", amount: 0, text: "carried the warning" });
+      await s.addParticipation({ ts: iso(T0 + 3000), player: "kira", arc: paid, phase: 0, what: "counted", amount: 2, text: "" });
+      expect((await s.participation({ arc: paid, phase: 0 })).map((p) => `${p.player} ${p.what} ${p.amount}`)).toEqual(["kira counted 2", "tobin credit 0", "kira counted 4"]);
+      expect(await s.participation({ arc: paid, phase: 1 })).toEqual([]);
+      expect((await s.participation({ player: "tobin" })).filter((p) => p.arc === paid)).toMatchObject([{ text: "carried the warning" }]);
+
+      await advanceArc(s, arc, started, phases, "the camps are gone", iso(T0 + DAY));
+      const owed = await s.payouts({ arc: paid });
+      expect(owed.map((x) => `${x.player} ${x.phase} ${x.rewards} ${x.paid ?? "pending"}`).sort()).toEqual(['kira 0 [{"kind":"credits","count":500}] pending', 'tobin 0 [{"kind":"credits","count":500}] pending']);
+      // asked again (a second process, a retry): nothing is queued twice
+      expect(await queuePayouts(s, arc, started, phases, iso(T0 + DAY))).toBe(0);
+      expect(await s.addPayout({ player: "kira", arc: paid, phase: 0, rewards: "[]" }, iso(T0 + DAY))).toBe(false);
+      expect((await s.arcLog(paid, 10)).map((l) => `${l.kind} ${l.text}`)).toContain("ledger phase 1: 2 took part; 2 payout(s) queued, paid to each when they are online");
+
+      const kira = owed.find((x) => x.player === "kira")!;
+      expect(await s.claimPayout(kira.n, iso(T0 + DAY + 1000))).toBe(true);
+      expect(await s.claimPayout(kira.n, iso(T0 + DAY + 2000))).toBe(false);
+      await s.markPayoutPaid(kira.n, "500 credits paid", iso(T0 + DAY + 3000));
+      expect((await s.payouts({ arc: paid, pending: true })).map((x) => x.player)).toEqual(["tobin"]);
+      expect(await s.payouts({ player: "kira", arc: paid, pending: false })).toMatchObject([{ paid: iso(T0 + DAY + 3000), result: "500 credits paid" }]);
+
+      // a phase that pays nothing still says who took part
+      const now = (await s.getArcRun(paid))!;
+      await s.addParticipation({ ts: iso(T0 + 2 * DAY), player: "kira", arc: paid, phase: 1, what: "credit", amount: 0, text: "" });
+      await advanceArc(s, arc, now, phases, "done", iso(T0 + 3 * DAY));
+      expect((await s.arcLog(paid, 10)).map((l) => l.text)).toContain("phase 2: 1 took part (kira); the phase pays nothing");
+      expect(await s.payouts({ arc: paid })).toHaveLength(2);
     });
 
     it("does not move a suspended run", async () => {

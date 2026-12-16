@@ -310,7 +310,7 @@ export const CHRONICLE_REWARD_KINDS = ["static_item", "credits", "xp", "buff"] a
 export const CHRONICLE_REWARDS_MAX = 5;
 /** Most chronicles in one chain (a quest, and the quests that follow it). */
 export const CHRONICLE_CHAIN_MAX = 5;
-export const ARC_ACTIONS = ["list", "read", "start", "count", "note", "advance", "suspend", "resume", "cancel"] as const;
+export const ARC_ACTIONS = ["list", "read", "start", "count", "credit", "note", "advance", "suspend", "resume", "cancel"] as const;
 export const ARC_NOTE_MAX = 600;
 /** Most tasks the game allows in one chronicle, and most chronicles a player can have active. */
 export const CHRONICLE_TASKS_MAX = 12;

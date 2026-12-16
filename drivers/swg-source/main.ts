@@ -28,7 +28,7 @@ import { REQUIRED_KEYS, type NgeServer } from "./server.js";
 import { createTools, resolveSettings } from "./tools.js";
 
 /** The repository's version (package.json); tests/version.test.ts holds them together. */
-export const VERSION = "0.21.0";
+export const VERSION = "0.22.0";
 
 function fail(message: string): never {
   console.error(`[swg-gamemaster] ${message}`);
@@ -176,12 +176,16 @@ async function main(): Promise<void> {
   game?.startIntake(3000);
   // The clock of the arcs: a phase ends on time whether or not an agent is connected.
   let clockWarned = false;
+  let ticks = 0;
   const tick = () =>
     sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings)
       .then((store) => tickArcs(store, Date.now()))
       .then((moves) => {
         clockWarned = false;
         for (const m of moves) console.error(`[swg-gamemaster] arc: ${m.text}`);
+        // A phase that just ended owes its rewards to whoever took part and is online now. Every ten
+        // minutes the rest are looked at again: a login event that was missed must not cost a player.
+        if (moves.length || ++ticks % 10 === 0) void game?.gm.payPending();
       })
       .catch((e) => {
         if (!clockWarned) console.error(`[swg-gamemaster] the arcs' clock cannot run: ${e instanceof Error ? e.message : String(e)}`);
