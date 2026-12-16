@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { Empty, Loading, Page, Section, StateBadge } from "@/components/rows";
+import { Group, Pairs } from "@/components/schema-form";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -12,6 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { api, CONTENT_KINDS, REWARD_KINDS, WORLD_KINDS, type ArcPhase, type ArcReward, type Content, type ContentHistory, type ContentKind, type ContentState, type WorldSpec } from "@/lib/api";
 import { ago, kindLabel, when } from "@/lib/format";
+import { isRecord, tidy, type FieldSpec } from "@/lib/schema";
 import { useLoad } from "@/lib/live";
 import { ActionsOff, act, useTools } from "@/pages/operate";
 
@@ -325,6 +327,97 @@ function PhasesEditor({ data, onChange }: { data: string; onChange: (data: strin
   );
 }
 
+/** The details a kind is known to carry, as fields. Every other detail is a name and a value. */
+const DETAILS: Partial<Record<ContentKind, Array<{ key: string; label: string; help: string; number?: boolean; placeholder?: string }>>> = {
+  cast: [
+    { key: "mobile", label: "Appears as", help: "The creature this character is when it is put into the world, by the game's name for it. Look one up in the Studio, or with the tool nge_catalog.", placeholder: "noble" },
+    { key: "mood", label: "Bearing", help: "How it stands or sits, by the game's name for it. Can be left empty.", placeholder: "npc_sitting_chair" },
+  ],
+  place: [
+    { key: "planet", label: "Planet", help: "The planet the spot is on.", placeholder: "tatooine" },
+    { key: "x", label: "X", help: "East to west, from -8000 to 8000.", number: true },
+    { key: "z", label: "Z", help: "North to south, from -8000 to 8000. In game, /loc shows both.", number: true },
+  ],
+};
+
+function readDetails(data: string): Record<string, unknown> {
+  try {
+    const value: unknown = JSON.parse(data || "{}");
+    return isRecord(value) ? value : {};
+  } catch {
+    return {};
+  }
+}
+
+/** A canon entry's details: fields for what its kind is known to carry, and a name with a value for anything else. */
+function DetailsEditor({ kind, data, onChange }: { kind: ContentKind; data: string; onChange: (data: string) => void }) {
+  const tools = useTools();
+  const held = readDetails(data);
+  const known = DETAILS[kind] ?? [];
+  const write = (next: Record<string, unknown>) => onChange(JSON.stringify(next));
+  const set = (key: string, value: unknown) => {
+    const next = { ...held };
+    if (value === undefined || value === "") delete next[key];
+    else next[key] = value;
+    write(next);
+  };
+  const planets = tools?.tools.find((t) => t.name === "nge_chronicle")?.parameters.properties?.tasks?.items?.properties?.planet?.enum ?? [];
+  const fixed = Object.fromEntries(Object.entries(held).filter(([key]) => known.some((k) => k.key === key)));
+  const others = Object.fromEntries(Object.entries(held).filter(([key]) => !known.some((k) => k.key === key)));
+  return (
+    <div className="flex flex-col gap-4">
+      {known.length ? (
+        <div className="flex flex-wrap gap-4">
+          {known.map((field) => (
+            <div key={field.key} className="flex min-w-40 flex-col gap-1.5">
+              <Label htmlFor={`detail-${field.key}`}>{field.label}</Label>
+              {field.number ? (
+                <Input id={`detail-${field.key}`} className="w-32" type="number" min={-8000} max={8000} step={1} value={typeof held[field.key] === "number" ? (held[field.key] as number) : ""} onChange={(e) => set(field.key, e.target.value === "" || Number.isNaN(Number(e.target.value)) ? undefined : Number(e.target.value))} />
+              ) : (
+                <Input id={`detail-${field.key}`} className="w-56" list={field.key === "planet" ? "detail-planets" : undefined} placeholder={field.placeholder} value={typeof held[field.key] === "string" ? (held[field.key] as string) : ""} onChange={(e) => set(field.key, e.target.value.trim().toLowerCase())} />
+              )}
+              <p className="max-w-64 text-xs text-muted-foreground">{field.help}</p>
+            </div>
+          ))}
+          <datalist id="detail-planets">
+            {planets.map((p) => (
+              <option key={p} value={p} />
+            ))}
+          </datalist>
+        </div>
+      ) : null}
+      <div className="flex flex-col gap-1.5">
+        <Label>Other details (optional)</Label>
+        <p className="text-xs text-muted-foreground">Facts an agent gets with this entry, each with a name: a faction, a price, a password.</p>
+        <Pairs id="detail" value={others} onChange={(more) => write({ ...fixed, ...more })} />
+      </div>
+    </div>
+  );
+}
+
+/** A story's quests and their steps, as the fields the Studio fills in. Closed until asked for: most stories are changed by telling the Studio. */
+function StoryEditor({ id, data, onChange }: { id?: string; data: string; onChange: (data: string) => void }) {
+  const tools = useTools();
+  const [open, setOpen] = useState(false);
+  const all = tools?.tools.find((t) => t.name === "nge_draft")?.parameters.properties?.data?.properties;
+  const spec: FieldSpec | undefined = all?.quests ? { type: "object", additionalProperties: false, required: ["quests"], properties: { quests: all.quests, ...(all.by ? { by: all.by } : {}), ...(all.for ? { for: all.for } : {}) } } : undefined;
+  return (
+    <div className="flex flex-col gap-3">
+      <p className="text-sm text-muted-foreground">
+        {id ? "The quests and steps are shown below. To change them, tell the Studio what should be different: it revises this same draft." : "A story's quests and steps are written by the Studio from your telling. Describe the story there."}
+      </p>
+      {spec ? (
+        <div>
+          <Button type="button" variant="outline" size="sm" onClick={() => setOpen(!open)}>
+            {open ? "Close the steps" : id ? "Change the steps by hand" : "Write the steps by hand"}
+          </Button>
+        </div>
+      ) : null}
+      {open && spec ? <Group id="story" spec={spec} value={readDetails(data)} onChange={(v) => onChange(JSON.stringify(isRecord(v) ? v : {}))} /> : null}
+    </div>
+  );
+}
+
 function Editor({ initial, id, onSaved }: { initial: Draft; id?: string; onSaved: (c: Content) => void }) {
   const [draft, setDraft] = useState(initial);
   const [saving, setSaving] = useState(false);
@@ -333,12 +426,7 @@ function Editor({ initial, id, onSaved }: { initial: Draft; id?: string; onSaved
   async function save() {
     setSaving(true);
     try {
-      let data: unknown;
-      try {
-        data = draft.data.trim() ? JSON.parse(draft.data) : undefined;
-      } catch {
-        throw new Error("Structured fields: not valid JSON");
-      }
+      const data = draft.kind === "arc" ? (draft.data.trim() ? (JSON.parse(draft.data) as unknown) : undefined) : tidy(readDetails(draft.data));
       const saved = await api.saveContent({ id, kind: draft.kind, title: draft.title, summary: draft.summary, text: draft.text, data, starts: fromLocal(draft.starts), ends: fromLocal(draft.ends) });
       toast.success(id ? "Saved as a new version" : "Draft created");
       onSaved(saved);
@@ -398,14 +486,9 @@ function Editor({ initial, id, onSaved }: { initial: Draft; id?: string; onSaved
         {draft.kind === "arc" ? (
           <PhasesEditor data={draft.data} onChange={(data) => set("data", data)} />
         ) : draft.kind === "story" ? (
-          <p className="text-sm text-muted-foreground">
-            {id ? "The quests and steps are shown below. To change them, tell the Studio what should be different: it revises this same draft." : "A story's quests and steps are written by the Studio from your telling. Describe the story there."}
-          </p>
+          <StoryEditor id={id} data={draft.data} onChange={(data) => set("data", data)} />
         ) : (
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor="data">Structured fields (JSON, optional)</Label>
-            <Textarea id="data" rows={4} className="font-mono text-xs" value={draft.data} onChange={(e) => set("data", e.target.value)} placeholder='{"planet": "tatooine", "x": 3900, "z": -4600}' />
-          </div>
+          <DetailsEditor kind={draft.kind} data={draft.data} onChange={(data) => set("data", data)} />
         )}
         <div>
           <Button onClick={save} disabled={saving}>

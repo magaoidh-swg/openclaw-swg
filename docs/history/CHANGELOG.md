@@ -3,6 +3,20 @@
 Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions are tags
 `<plugin id>-v<version>`.
 
+## Server 0.26.0
+
+No page asks a person to type JSON. No tool changed.
+
+- **Tools page**: a tool's form is drawn from the tool's own schema. A list (a quest's tasks, its
+  rewards) is rows with Add, Remove, Up and Down. A group is its fields. Named values are rows of a
+  name and a value. Only the fields of the chosen action or kind are shown, read from what each
+  field's description says it belongs to; the rest are one click away.
+- **Canon editor**: the box "Structured fields (JSON)" is gone. A place has Planet, X and Z. A
+  character has "Appears as" (its creature) and "Bearing". Any other detail is a name and a value
+  that is text, a number, or yes or no.
+- **A story's quests and steps can be changed by hand** in the canon editor, with the fields the
+  Studio fills in.
+
 ## Server 0.25.0
 
 Settings: where models come from, and which model does which job. No tool changed.
