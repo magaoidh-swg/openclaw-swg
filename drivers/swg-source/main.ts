@@ -274,6 +274,8 @@ async function main(): Promise<void> {
         changes: () => game?.gm.journalEntries() ?? [],
         verifyStory: async (plan) => (await game?.gm.checkStory(plan)) ?? [],
         verifyArc: async (phases) => (await game?.gm.checkArc(phases)) ?? [],
+        verifyEvent: async (data) => (await game?.gm.checkEvent(data)) ?? [],
+        holidays: async () => (game ? game.gm.holidaysView() : { missing: "this server has no game to ask", holidays: [], events: [] }),
         maps: async (refresh) => (await game?.gm.maps(refresh)) ?? [],
         budgets: () => ({ characterDay: settings.budgetCharacterDay, arc: settings.budgetArc, agentDay: settings.budgetAgentDay }),
         groundPlanets: CHRONICLE_PLANETS,
@@ -365,6 +367,8 @@ async function main(): Promise<void> {
         // What the world should hold is looked at every minute: a phase that just began or ended,
         // a game that came back up, a patrol's keeper that a planet's restart took.
         void game?.gm.syncWorld();
+        // A holiday an approved event names runs while the event is in force, and is stopped when none is (holidays.ts).
+        void game?.gm.syncHolidays().then((did) => did.forEach((line) => console.error(`[swg-gamemaster] holiday: ${line}`)));
         // The NewsNet terminals hold the edition in the game's memory: it is sent when it changed, and again after a restart.
         void game?.gm.syncNews();
         // While the News page's switch is on, a model writes each new rule-made headline again, for a person to publish.

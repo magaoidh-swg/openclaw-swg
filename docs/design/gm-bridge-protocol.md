@@ -1,6 +1,6 @@
 # GM bridge protocol (SWG Source)
 
-Protocol version **2**, bridge version **2** ([section 6](#6-versions) says what each number
+Protocol version **2**, bridge version **3** ([section 6](#6-versions) says what each number
 means, and which bridge first had each verb). The contract between the game-side endpoint
 `gm.gm_bridge` (Java, in the server's `dsrc` scripts) and any caller.
 
@@ -84,6 +84,7 @@ keeps it in its game log.
 | `map` | Bridge 1. `action` (`add`, `remove`, `check`), `scene`, `oid`, and for `add` `name`, `category`, `sub`; see below. No player | reply: `added=`, `removed=`, or `on=` |
 | `waypoint` | Bridge 1. `player`, `action` (`add`, `remove`, `list`); see below | event; `add` with `objects`: the waypoint |
 | `motd` | Bridge 1. `action` (`set`, `clear`, `get`), and for `set` `text`; see below. No player | reply: `set chars=<n>`, `cleared`, or `set=` |
+| `holiday` | Bridge 4 (specified, not in a game yet). `action` (`list`, `start`, `stop`), and `name` for the last two; see below. No player | reply: `running= keys=`, with `started=` or `stopped=` |
 | `resource` | Bridge 1. Read-only, no player. `action` (`density`, `richest`), `scene`, `type`, and `x`, `z`, `range`; see below | reply: `type= scene= x= z= density=`, with `step=` for `richest` |
 
 The verbs marked "Bridge 1" are merged in the game's scripts and were compiled there; they have
@@ -358,6 +359,32 @@ service takes the planets a type is on from its database, not from this verb. `r
 about one step. The service asks `richest` once for each type and planet and keeps the answer: a
 type's ground does not change while it lives.
 
+### `holiday` (a shipped holiday; specified, not in a game yet)
+
+No player; any game server. Specified on issue #154 for the game's side.
+
+```text
+game any runScript gm.gm_bridge holiday id=<id>&action=list
+game any runScript gm.gm_bridge holiday id=<id>&action=start&name=<holiday>
+game any runScript gm.gm_bridge holiday id=<id>&action=stop&name=<holiday>
+```
+
+`name` is one of `halloween`, `lifeday`, `loveday`, `empireday_ceremony`, the four the game's
+`holiday_controller` knows, checked against that list before any native. `start` calls
+`startUniverseWideEvent` and is refused with `ERROR <id> this game was not started with
+[GameServer] <name>=true` when the key is off; `stop` calls `stopUniverseWideEvent`. Every answer
+carries what runs after the call and the keys the game was started with:
+
+```text
+OK <id> running=<getCurrentUniverseWideEvents()> keys=halloween:0,lifeday:1,loveday:0,empireday_ceremony:0
+OK <id> started=lifeday running=lifeday keys=…
+OK <id> stopped=lifeday running= keys=…
+```
+
+The game does not save what runs: a restart empties it, and the game's own controller starts a
+holiday whose key is on about ten minutes later
+([two switches](../knowledge/holidays-two-switches.md)).
+
 ### `eval`
 
 Runs `public static String run(obj_id self, dictionary args)` of a freshly compiled class
@@ -401,7 +428,8 @@ Two numbers, both in `script/gm/gm_bridge.java`, and both in the `hello` reply.
 | 0 | Everything before the scripts carried a version: `ping` to `wake` in the table of section 3. It does not answer `hello` | |
 | 1 | `hello`, `ask`, `map`, `waypoint`, `motd`, `resource`; `news` is known to be there (it came just before the version did) | [swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) pull request 19 |
 | 2 | No new verb. `inspect` adds `adminLevel=` (issue #200); the `survey` event (issue #173); the names `support`, `writer` and `gm` are reserved, so no player can take one | [swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) pull request 20 |
-| 3 | `place`: the number the service gives it (`BRIDGE_SINCE`); specified on issue #138, not in the game's scripts yet | |
+| 3 | `place` (issue #138) and `weather`; a `report` event | [swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) pull request 21 |
+| 4 | `holiday`: the number the service gives it (`BRIDGE_SINCE`); specified on issue #154, not in the game's scripts yet | |
 
 **What a caller does with it.** The service asks `hello` once for each start of the game, and
 again when the game has restarted (a new image can bring new scripts). It keeps the table above

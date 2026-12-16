@@ -6,6 +6,23 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### The game's shipped holidays as events of the canon (issue #154)
+
+Nothing to do for a running server until an event names a holiday. No store migration. Needs
+the bridge verb `holiday` (bridge 4), specified on issue #154 and not in the game's scripts yet:
+until a game image has it, an event that names a holiday is refused when saved, with both bridge
+versions, and the clock sends nothing.
+
+- An event of the canon may name one of the game's four holidays (`data.holiday`: halloween,
+  lifeday, loveday, empireday_ceremony) and then needs an end. Every minute the service starts a
+  holiday an approved event in force names and stops it when none is; a holiday no event names is
+  left to the game. Each move is journaled.
+- Saving or approving an event that names a holiday this game was not started with the key for
+  (`[GameServer] <name>=true`), or on a game whose bridge lacks the verb, is refused with the
+  reason. A game that is not up lets it be saved.
+- Settings, Holidays: the keys this game was started with, what runs, and the events that name
+  each. The Canon's event editor has "One of the game's holidays". Data API: `GET /api/holidays`.
+
 ### Prompt versions for the Studio's jobs (issue #144, slice 2)
 
 **Read this before you update a running server.**

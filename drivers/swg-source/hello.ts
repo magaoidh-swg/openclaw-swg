@@ -52,6 +52,8 @@ export const BRIDGE_SINCE: Readonly<Record<BridgeMethod, number>> = {
   resource: 1,
   // the place check without eval, with a line of sight from an anchor (issue #138); the game side is specified on that issue
   place: 3,
+  // a shipped holiday started and stopped (issue #154); the game side is specified on that issue
+  holiday: 4,
 };
 
 /** The newest bridge this service knows verbs of. */
@@ -66,6 +68,7 @@ export const VERB_USE: Partial<Record<BridgeMethod, string>> = {
   motd: "the login message",
   resource: "how rich the ground is in a resource type (resources density and richest)",
   place: "the place check without eval, and a line of sight from a character",
+  holiday: "a shipped holiday started and stopped on an event's dates",
 };
 
 export interface BridgeInfo {

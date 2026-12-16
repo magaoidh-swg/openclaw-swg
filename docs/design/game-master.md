@@ -330,6 +330,7 @@ stateDiagram-v2
 | An arc's run, its log, the ledger of who took part, and payouts owed | The store | Yes | Yes | Yes |
 | An arc's place on the roadmap (armed by whom, why it waits, missed), the schedule's switch, how many at once, and the hold of Stop everything | The store (tables `arc_schedule`, `setting`) | Yes | Yes: what was due meanwhile is done at the first tick, late, or missed if its window closed | Yes: nothing starts by the schedule while the game does not answer |
 | A world change: what it is, where, which arc and phase it belongs to | The store | Yes | Yes | Yes |
+| Which of the game's holidays run | Game memory only (the list on Tatooine's planet object is not saved) | **No**: the game's own controller starts a holiday whose key is on about ten minutes after a start, and the service, within a minute, stops it again if no event that names it is in force, or starts it if one is | Yes: it is asked again each minute | Yes |
 | The characters and objects of a world change | Game memory only; not saved | **No**: the service places them again within a minute of the game being up | Yes | Yes |
 | A push on a region's war score | The game's database; it decays by itself | Yes | Yes | Yes |
 | Which zones are up, and when each last changed | The service's memory | Asked again at once | **No**: asked again at the first look, within a minute; what was placed is recognised by its zone's mark | Yes |
@@ -2207,6 +2208,44 @@ are. The query is *not run* against a real database yet; that top-level objects 
 | What does it cost? | `richest`: 4,666 density reads on the planet's game server, once for each type and planet. `density`: one. The structures: one sqlplus run for a planet every ten minutes at most, only when something is placed there |
 | Is it a change? | No. Neither the verb nor the query changes anything, and the tool is in `READ_TOOLS` |
 | A player's survey? | Bridge 2 writes a `survey` event when a player's survey tool finishes: the type, and the best point of the survey's grid. The intake keeps it in the game log, and `events` shows it. Nothing waits on it yet |
+
+### A holiday the game ships
+
+An event of the canon may name one of the game's four holidays (`data.holiday`). The game ships
+each complete, and switches it twice: a key of its configuration at start, which gates its gifts and
+quests, and a universe-wide event, which brings its decorations and vendors and is not saved
+([two switches](../knowledge/holidays-two-switches.md)). The service works the second, and only for
+a holiday whose key is on, through the bridge verb `holiday` (bridge 4, specified on issue #154;
+[protocol](gm-bridge-protocol.md#holiday-a-shipped-holiday-specified-not-in-a-game-yet)).
+
+| Layer | Where | What it does |
+|---|---|---|
+| The rules | `packages/core/holidays.ts`, no I/O | The four holidays and their names in game; an event's `data.holiday` checked (it needs an end); the verb's reply read; which approved events name a holiday and are in force; what to start, what to stop, what cannot start and why |
+| The work | `drivers/swg-source/holidays.ts`, made in `gm.ts` | `check` on saving and approving an event; `sync` every minute from the clock in `main.ts`; `view` for the Settings page. Every call after `verbs.has` or `verbs.need("holiday")` |
+| The pages | Settings ("Holidays"), the Canon's event editor ("One of the game's holidays"), `GET /api/holidays` | The keys this game was started with, what runs, the events that name each, and what this server does about each |
+
+```mermaid
+flowchart TD
+    tick["Every minute (main.ts)"] --> named{"Does an approved event name a holiday?"}
+    named -- no --> none["Nothing is asked: the game's holidays are its own"]
+    named -- yes --> verb{"Has the game's bridge the verb holiday?"}
+    verb -- "no, or the game is down" --> wait["Nothing is sent; Settings says why"]
+    verb -- yes --> list["holiday action=list: what runs, the keys"]
+    list --> each{"For each holiday an event names"}
+    each -- "an event is in force, it does not run, its key is on" --> start["holiday action=start: journaled"]
+    each -- "an event is in force, its key is off" --> blocked["Not started; the service log says why"]
+    each -- "no event is in force, it runs" --> stop["holiday action=stop: journaled"]
+    each -- "as it should be" --> ok["Nothing"]
+```
+
+| Question | Answer |
+|---|---|
+| When does it start and stop? | Within a minute of the event's start and end (`starts`, `ends`). An event that names a holiday needs both |
+| What is checked when an event is saved? | The holiday's name, and, from the game, its key. A key that is off, or a bridge without the verb, refuses the save (and the approval) with the reason. A game that is not up lets it be saved: the clock does not start a holiday whose key is off, and the service log says so |
+| What survives a restart of the service? | Everything: the events are in the canon, and what runs is asked of the game each minute |
+| What survives a restart of the game? | Nothing in the game: the list of what runs is not saved. The game's controller starts a holiday whose key is on about ten minutes after a start, and the service then stops it again if no event is in force. During those minutes the holiday's decorations may stand |
+| What about a holiday no event names? | It is left to the game: the service neither starts nor stops it |
+| Is it recorded? | Each start and stop is in the journal (Changes) and the service's log |
 
 ## 8. What happens when
 

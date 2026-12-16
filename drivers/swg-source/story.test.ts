@@ -82,7 +82,7 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
   // waypoints: the datapad's, by id; quests: how many quests were started (each gets an id of its own when manyQuests is set)
   // zones: the zones that run, each with the number the game gave its process. A test takes one down by deleting it,
   // and brings it back with a new number: the game never gives the same number twice in one start
-  const world = { next: 9000, gone: new Set<string>(), silent: false, lost: 0, tablesDown: false, lookups: 0, zones: { naboo: "10", tatooine: "13" } as Record<string, string>, made: new Set<string>(), map: new Map<string, { name: string; category: string }>(), motd: undefined as string | undefined, waypoints: new Map<string, string>(), quests: 0, manyQuests: false };
+  const world = { next: 9000, gone: new Set<string>(), silent: false, lost: 0, tablesDown: false, lookups: 0, zones: { naboo: "10", tatooine: "13" } as Record<string, string>, made: new Set<string>(), map: new Map<string, { name: string; category: string }>(), motd: undefined as string | undefined, waypoints: new Map<string, string>(), quests: 0, manyQuests: false, holidays: { keys: { halloween: false, lifeday: true, loveday: false, empireday_ceremony: false } as Record<string, boolean>, running: [] as string[] } };
   const planetOf = (pid: string | undefined) => Object.entries(world.zones).find(([, p]) => p === pid)?.[0] ?? "?";
   /** A character's level, when it is not 34. */
   const levels: Record<string, number> = {};
@@ -105,7 +105,26 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
         calls.push({ method: m[1] ?? "", params, target: line[1] });
         if (m[1] === "ping") return { code: 0, stdout: `OK ${params.id} pong\n` };
         // The verbs of bridge 1. A game from before the bridge carried a version has no such console handler: it answers nothing.
-        if (["hello", "ask", "map", "waypoint", "motd", "resource"].includes(m[1] ?? "") && more.bridge0 === true) return { code: 0, stdout: "" };
+        if (["hello", "ask", "map", "waypoint", "motd", "resource", "holiday"].includes(m[1] ?? "") && more.bridge0 === true) return { code: 0, stdout: "" };
+        // the verb holiday is bridge 4: a game without it has no such console handler
+        if (m[1] === "holiday" && more.holidayVerb !== true) return { code: 0, stdout: "" };
+        if (m[1] === "hello" && more.holidayVerb === true) return { code: 0, stdout: `OK ${params.id} protocol=2 bridge=4 verbs=${[...BRIDGE_ONE, "place", "holiday"].join(",")} eval=1 scene=tatooine\n` };
+        if (m[1] === "holiday") {
+          // the game's holidays: the keys it was started with, and the universe-wide events that run (Tatooine's planet object holds them)
+          const h = world.holidays;
+          const facts = () => `running=${h.running.join(",")} keys=${Object.entries(h.keys).map(([k, on]) => `${k}:${on ? 1 : 0}`).join(",")}`;
+          if (!["list", "start", "stop"].includes(params.action ?? "")) return { code: 0, stdout: `ERROR ${params.id} action: list, start or stop\n` };
+          if (params.action === "list") return { code: 0, stdout: `OK ${params.id} ${facts()}\n` };
+          const name = params.name ?? "";
+          if (!(name in h.keys)) return { code: 0, stdout: `ERROR ${params.id} name: halloween, lifeday, loveday or empireday_ceremony\n` };
+          if (params.action === "start") {
+            if (!h.keys[name]) return { code: 0, stdout: `ERROR ${params.id} this game was not started with [GameServer] ${name}=true\n` };
+            if (!h.running.includes(name)) h.running.push(name);
+            return { code: 0, stdout: `OK ${params.id} started=${name} ${facts()}\n` };
+          }
+          h.running = h.running.filter((e) => e !== name);
+          return { code: 0, stdout: `OK ${params.id} stopped=${name} ${facts()}\n` };
+        }
         if (m[1] === "hello") return { code: 0, stdout: more.placeVerb === true ? `OK ${params.id} protocol=2 bridge=3 verbs=${[...BRIDGE_ONE, "place"].join(",")} eval=0 scene=tatooine\n` : `OK ${params.id} protocol=2 bridge=1 verbs=${BRIDGE_ONE.join(",")} eval=1 scene=tatooine\n` };
         if (m[1] === "resource") {
           // the ground of the planet whose game server answers: the made-up types are those of GROUND, the density of a point is made up
@@ -3024,14 +3043,15 @@ describe("the bridge says what it is", () => {
     expect(await server.gm.bridgeInfo()).toMatchObject({ hello: true, bridge: 1, protocol: 2, eval: true, scene: "tatooine" });
     expect((await server.gm.bridgeInfo())?.verbs).toEqual(BRIDGE_ONE);
     expect(hellos()).toBe(1);
-    expect(await server.status()).toContain(`  bridge: bridge 1, protocol 2, ${BRIDGE_ONE.length} verbs, eval on\n`);
+    expect(await server.status()).toContain(`  bridge: bridge 1, protocol 2, ${BRIDGE_ONE.length} verbs, eval on; not in this game: a shipped holiday started and stopped on an event's dates (bridge 4 has it: update the game's scripts)\n`);
     expect(hellos()).toBe(1);
     // the game restarted, perhaps from a new image with other scripts: it is asked again
     cluster.startedAt = "2026-12-16T09:00:00.000000000Z";
     expect((await server.gm.bridgeInfo())?.boot).toBe("2026-12-16T09:00:00.000000000Z");
     await server.gm.bridgeInfo();
     expect(hellos()).toBe(2);
-    expect(await server.gm.bridgeView()).toMatchObject({ bridge: 1, hello: true, lacks: [] });
+    // bridge 1 lacks only what later bridges bring: the holiday verb of bridge 4
+    expect(await server.gm.bridgeView()).toMatchObject({ bridge: 1, hello: true, lacks: [{ verb: "holiday", since: 4 }] });
   });
 
   it("a game that does not answer hello is bridge 0, and every path that needs a later verb says so in one sentence, with nothing sent", async () => {
@@ -3044,8 +3064,8 @@ describe("the bridge says what it is", () => {
     expect((await server.gm.bridgeInfo())?.verbs).not.toContain("news");
     expect((await server.gm.bridgeInfo())?.verbs).toContain("world");
     expect(await server.status()).toContain("  bridge: bridge 0 (the game does not answer hello: its scripts are from before the bridge carried a version); not in this game: the news on NewsNet terminals; ");
-    expect(await server.status()).toContain("(bridge 1 has them: update the game's scripts)");
-    expect((await server.gm.bridgeView())?.lacks.map((l) => `${l.verb} ${l.since}`)).toEqual(["news 1", "hello 1", "ask 1", "map 1", "waypoint 1", "motd 1", "resource 1"]);
+    expect(await server.status()).toContain("(bridge 4 has them: update the game's scripts)");
+    expect((await server.gm.bridgeView())?.lacks.map((l) => `${l.verb} ${l.since}`)).toEqual(["news 1", "hello 1", "ask 1", "map 1", "waypoint 1", "motd 1", "resource 1", "holiday 4"]);
     await expect(server.gm.ask({ player: "kira", text: "Do you take the job?" })).rejects.toThrow(NEEDS_ONE);
     await expect(server.gm.player({ player: "kira", action: "waypoint", planet: "tatooine", x: 3900, z: -4600, name: "The old well" })).rejects.toThrow(NEEDS_ONE);
     await expect(server.gm.player({ player: "kira", action: "waypoints" })).rejects.toThrow(NEEDS_ONE);
@@ -3995,5 +4015,80 @@ describe("a phase that ends on a fact of the game, and an arc pattern (issue #17
     // said once, not at every reading
     await game.server.gm.draftFromPatterns();
     expect((await store.arcLog("rush-pattern", 5)).filter((l) => l.kind === "pattern")).toHaveLength(1);
+  });
+});
+
+describe("the game's shipped holidays as events of the canon (issue #154)", () => {
+  const event = (holiday: string, starts: string, ends: string) => ({ kind: "event", title: `${holiday} on the server`, summary: "The season.", text: "Lanterns everywhere.", starts, ends, data: { holiday } });
+  const DAY = 86_400_000;
+  const at = (ms: number) => new Date(ms).toISOString();
+  const holidayCalls = (calls: Awaited<ReturnType<typeof boot>>["calls"]) => calls.filter((c) => c.method === "holiday" && c.params.action !== "list").map((c) => `${c.params.action} ${c.params.name}`);
+
+  it("an event that names a holiday the game cannot start says so when it is saved", async () => {
+    // a game whose bridge has no verb holiday: bridge 4 is named
+    const old = await boot();
+    await expect(old.server.gm.draft(event("lifeday", at(NOW), at(NOW + DAY)))).rejects.toThrow(/Life Day cannot be started by this server: this needs bridge 4; the game runs bridge 1/);
+    const game = await boot(undefined, ["kira"], false, { holidayVerb: true });
+    // the key was not set when the game started
+    await expect(game.server.gm.draft(event("halloween", at(NOW), at(NOW + DAY)))).rejects.toThrow(/this game was not started with \[GameServer\] halloween=true, so Galactic Moon Festival cannot run here/);
+    expect(await game.server.gm.draft(event("lifeday", at(NOW), at(NOW + DAY)))).toContain("Life Day starts on its start and stops on its end, by this server's clock.");
+    // a name the game does not have, and a holiday with no end
+    await expect(game.server.gm.draft(event("xmas", at(NOW), at(NOW + DAY)))).rejects.toThrow(/data.holiday: one of the game's holidays/);
+    await expect(game.server.gm.draft({ ...event("lifeday", at(NOW), at(NOW + DAY)), ends: undefined, title: "No end" })).rejects.toThrow(/needs ends/);
+    expect(await game.server.gm.checkEvent(JSON.stringify({ holiday: "halloween" }))).toHaveLength(1);
+    expect(await game.server.gm.checkEvent(JSON.stringify({}))).toEqual([]);
+  });
+
+  it("starts the holiday while an approved event is in force, stops it when none is, and touches no holiday nobody named", async () => {
+    const game = await boot(undefined, ["kira"], false, { holidayVerb: true });
+    const store = await sharedStore({ file: undefined }, game.settings);
+    // the made-up clock has moved on in the tests before this one: dates are from where it stands now
+    const NOW = tick;
+    // nothing names a holiday: the game is not even asked
+    expect(await game.server.gm.syncHolidays()).toEqual([]);
+    expect(game.calls.filter((c) => c.method === "holiday")).toEqual([]);
+    const approve = async (id: string, e: ReturnType<typeof event>) => {
+      await store.saveContent({ id, kind: "event", title: e.title, summary: e.summary, text: e.text, data: JSON.stringify(e.data), author: "human", starts: e.starts, ends: e.ends }, "operator", at(NOW));
+      await store.setContentState(id, "approved", "operator", at(NOW));
+    };
+    // a draft does not count; an approved event that has not begun does not either
+    await approve("life-day-later", event("lifeday", at(NOW + 30 * DAY), at(NOW + 40 * DAY)));
+    await game.server.gm.syncHolidays();
+    expect(holidayCalls(game.calls)).toEqual([]);
+    // the game runs Love Day by itself (its own controller), and no event names it: it is left alone
+    game.world.holidays.running.push("loveday");
+    await approve("life-day", event("lifeday", at(NOW - DAY), at(NOW + DAY)));
+    expect(await game.server.gm.syncHolidays()).toEqual([`Life Day (lifeday) started for "lifeday on the server" (life-day)`]);
+    expect(game.world.holidays.running).toEqual(["loveday", "lifeday"]);
+    // a minute later nothing more is sent
+    await game.server.gm.syncHolidays();
+    expect(holidayCalls(game.calls)).toEqual(["start lifeday"]);
+    expect(game.server.gm.journalEntries().at(-1)).toMatchObject({ tool: "holiday", ok: true, detail: expect.stringContaining("Life Day (lifeday) started") });
+    // the event is taken out of the canon: Life Day is stopped
+    await store.setContentState("life-day", "archived", "operator", at(NOW));
+    expect(await game.server.gm.syncHolidays()).toEqual(["Life Day (lifeday) stopped: no event that names it is in force"]);
+    expect(game.world.holidays.running).toEqual(["loveday"]);
+    // the game was started again and its controller turned Life Day on again: with no event in force, it is stopped again
+    game.world.holidays.running.push("lifeday");
+    await game.server.gm.syncHolidays();
+    expect(holidayCalls(game.calls)).toEqual(["start lifeday", "stop lifeday", "stop lifeday"]);
+    // an event in force for a holiday whose key is off is not started, and says why
+    await approve("moon", event("halloween", at(NOW - DAY), at(NOW + DAY)));
+    expect((await game.server.gm.syncHolidays()).join("\n")).toContain("halloween not started: this game was not started with [GameServer] halloween=true");
+    const view = (await game.server.gm.holidaysView()) as { keys?: Record<string, boolean>; running?: string[]; events: Array<{ id: string; inForce: boolean }> };
+    expect(view.keys).toEqual({ halloween: false, lifeday: true, loveday: false, empireday_ceremony: false });
+    expect(view.running).toEqual(["loveday"]);
+    expect(view.events.map((e) => `${e.id} ${e.inForce}`).sort()).toEqual(["life-day-later false", "moon true"]);
+  });
+
+  it("on a game whose bridge has no verb, the clock sends nothing and the page says why", async () => {
+    const game = await boot();
+    const store = await sharedStore({ file: undefined }, game.settings);
+    const NOW = tick;
+    await store.saveContent({ id: "life-day", kind: "event", title: "Life Day", summary: "S", text: "T", data: JSON.stringify({ holiday: "lifeday" }), author: "human", starts: at(NOW - DAY), ends: at(NOW + DAY) }, "operator", at(NOW));
+    await store.setContentState("life-day", "approved", "operator", at(NOW));
+    expect(await game.server.gm.syncHolidays()).toEqual([]);
+    expect(game.calls.filter((c) => c.method === "holiday")).toEqual([]);
+    expect(((await game.server.gm.holidaysView()) as { missing?: string }).missing).toMatch(/this needs bridge 4; the game runs bridge 1/);
   });
 });
