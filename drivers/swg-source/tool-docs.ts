@@ -161,6 +161,37 @@ export const TOOL_DOCS: ToolDocs = {
       { ask: "Did my last grant arrive?", args: { types: ["result"], tail: 5 } },
     ],
   },
+  nge_scene: {
+    when: "To stage an encounter you will direct: NPCs that talk, react and fight on your cue, and that tell you what the player says and does. For creatures that should just be there, use nge_spawn.",
+    examples: [
+      { ask: "Set up a nervous informant who wants to talk to kira.", args: { player: "kira", scene: "informant", mobile: "commoner", name: "Vess Tarkin", radius: 4, minutes: 20 } },
+      { ask: "Three thugs close in on kira, ready to fight when I say.", args: { player: "kira", scene: "alley-ambush", mobile: "thug", count: 3, radius: 12, level: 10 } },
+    ],
+  },
+  nge_actor: {
+    when: "During a scene, for every line an actor speaks and every move it makes. Load reactions (do=react) right after nge_scene for anything that must happen at once, such as what an actor shouts at half health.",
+    examples: [
+      { ask: "The informant greets kira.", args: { actor: "4398046511104", do: "say", text: "You came. Good. Keep your voice down.", target: "kira" } },
+      { ask: "The thug attacks kira.", args: { actor: "4398046511105", do: "attack", target: "kira" } },
+      { ask: "At half health the thug gives up and runs.", args: { actor: "4398046511105", do: "react", when: "half", text: "Enough! I yield!", then: "flee" } },
+      { ask: "The informant walks ten metres north.", args: { actor: "4398046511104", do: "move", dz: 10 } },
+    ],
+  },
+  nge_scene_events: {
+    when: "While a scene is live, to learn what the player said to an actor, who came near, and how a fight is going. Not for the result of your own calls (they answer directly).",
+    examples: [
+      { ask: "What has happened in the ambush scene?", args: { scene: "alley-ambush" } },
+      { ask: "Anything new, without waiting?", args: { scene: "informant", wait_seconds: 0 } },
+    ],
+  },
+  nge_narrate: {
+    when: "To tell one player a piece of story: a line of narration, a pop-up, a comm call from a character, or a mail they keep. For a plain message from you as game master, use nge_tell.",
+    examples: [
+      { ask: "Narrate the end of the fight to kira.", args: { player: "kira", how: "message", text: "The last thug drops his blade and bolts into the dunes. The alley is quiet again." } },
+      { ask: "Send kira a mail from the informant.", args: { player: "kira", how: "mail", from: "Vess Tarkin", title: "What I could not say", text: "They were listening. Meet me at the old well outside Anchorhead after dark." } },
+      { ask: "A comm call from an Imperial officer.", args: { player: "kira", how: "comm", text: "Citizen. You were seen in the alley. Report to the garrison.", portrait: "object/mobile/dressed_imperial_officer_m.iff" } },
+    ],
+  },
   nge_qatool: {
     when: "Only when a staff character with god mode on asks for a QA tool function on their look-at target that no typed tool covers.",
     examples: [{ ask: "Run the QA tool's help for me.", args: { player: "dele", command: "help" } }],

@@ -25,6 +25,7 @@ description: The working loop for acting as a game master on a SWG Source (NGE) 
    | What a character carries | `nge_inventory` |
    | Start, finish, reset or list quests | `nge_quest` |
    | Creatures or NPCs for an event | `nge_spawn` |
+   | An encounter you direct, with NPCs that talk and react | `nge_scene` and skill `swg-source-scenes` |
    | A message in game | `nge_tell` (one player), `nge_broadcast` (an area; a planet or the galaxy with the owner's yes) |
 4. **Verify.** Read the result line the tool returns. For a change you care about, read the state
    again (`nge_inspect`, `nge_quest action=status`).

@@ -31,6 +31,7 @@ game any runScript gm.gm_bridge <method> <query>
 {"ts":"2026-12-15T12:00:00Z","type":"result","id":"g7","ok":true,"player":"name","detail":"granted static_item x","objects":["123"]}
 {"ts":"...","type":"login","player":"name","oid":"123","scene":"tatooine"}
 {"ts":"...","type":"logout","player":"name","oid":"123"}
+{"ts":"...","type":"scene","scene":"alley-ambush","actor":"456","kind":"heard","who":"Name","who_oid":"123","text":"who sent you?"}
 ```
 
 `detail` is at most 3,000 characters. `gm.gm_bridge_player` is attached to every player at login
@@ -58,6 +59,9 @@ and writes the `login` and `logout` events.
 | `tell` | `from`, `to`, `text` (split at 512 characters) | `OK <id> sent` |
 | `qatool` | `player` (in god mode, QA tool attached), `command` | event |
 | `eval` | `class` (`e_[A-Za-z0-9_]{1,40}`), optional `player` | reply (console context) or event (player) |
+| `scene` | `player`, `scene` (`[a-z0-9_-]{1,32}`), `mobile`, `count` (1–6), `radius` (0–60), `level`, `minutes` (1–180), `hold` (0/1), `name` | event with `objects`: the actors |
+| `actor` | `oid`, `do`, and per action `text`, `target` (player), `dx`, `dz`, `run`, `when`, `then`; see below | event |
+| `narrate` | `player`, `how` (`message`, `box`, `comm`, `mail`), `text`, and `title`, `portrait`, `seconds`, `from` | event |
 
 Player verbs answer `ERROR <id> no such player` or `ERROR <id> player offline` when they cannot be
 delivered.
@@ -75,6 +79,30 @@ delivered.
 A name is resolved with `questGetQuestId`, a lookup by checksum in a table loaded at start-up that
 returns 0 for an unknown name; an unknown name is refused before any other quest call. Space quests
 are a different system and are not covered.
+
+### `scene`, `actor` and scene events
+
+`scene` spawns creatures next to the player and attaches `gm.gm_actor` to each. An actor is not
+persisted, removes itself after `minutes`, and with `hold` stands still and cannot be attacked.
+
+`actor` is not a player verb: the bridge sends the action straight to the object `oid`, on
+whichever game server holds it. An `oid` that is not an actor gives no result event. `target` is
+resolved to an online player by the bridge and must be within 200 m of the actor.
+
+| `do` | Params | Behaviour |
+|---|---|---|
+| `say` | `text` (1–400), optional `target` to face | Spatial chat, through the game's text filter |
+| `emote`, `mood` | `text` = animation or mood name | |
+| `name` | `text` (1–40) | Display name |
+| `move` | `target`, or `dx`/`dz` in metres; `run` | Paths there |
+| `follow`, `face`, `attack` | `target` | `attack` makes the actor attackable |
+| `stay`, `calm`, `flee`, `leave` | | `calm` ends combat and makes it safe again; `flee` removes it after 20 s |
+| `react` | `when` (`near`, `attacked`, `half`, `low`, `defeated`), `text`, `then` (`attack`, `calm`, `flee`, `leave`) | Stored on the actor and run by it when the moment comes, with no call from outside |
+
+An actor writes `scene` events: `heard` (a player spoke in earshot; at most one a second), `near`
+and `left` (16 m), `attacked`, `half`, `low` (once each), `defeated`, `gift`, `emote` (only
+when the player is looking at the actor), `reacted`, `expired`, `left_scene`. Only players are
+reported.
 
 ### `eval`
 

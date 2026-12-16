@@ -37,6 +37,16 @@ import {
   type QuestAction,
   playerArg,
   SCENE,
+  SCENE_ID,
+  SCENE_ACTORS_MAX,
+  ACTOR_ACTIONS,
+  ACTOR_NEEDS_TARGET,
+  ACTOR_TEXT_MAX,
+  REACT_WHEN,
+  REACT_THEN,
+  NARRATE_HOW,
+  NARRATE_MAX,
+  OBJECT_ID,
   SKILL_PREFIX,
   SPAWN_MAX,
   splitTell,
@@ -142,6 +152,14 @@ function coord(v: unknown, what: string, fallback?: number): number {
 function oneOf<T extends string>(value: unknown, allowed: readonly T[], what: string): T {
   if (typeof value !== "string" || !(allowed as readonly string[]).includes(value)) throw new Refusal(`${what} must be one of ${allowed.join(", ")}`);
   return value as T;
+}
+
+/** One line of 1 to max characters. */
+function oneLine(value: unknown, what: string, max: number): string {
+  if (typeof value !== "string" || !value.trim() || value.trim().length > max || /[\r\n]/.test(value)) {
+    throw new Refusal(`${what}: one line of 1 to ${max} characters`);
+  }
+  return value.trim();
 }
 
 function nameArg(value: unknown, pattern: RegExp, what: string): string {
@@ -583,6 +601,72 @@ export function createGm(d: GmDeps) {
       if (/[\r\n]/.test(command)) throw new Refusal("command must be one line");
       if (command.length > 500) throw new Refusal("command is longer than 500 characters");
       return asyncVerb("qatool", { player, command }, { tool: "qatool", player, detail: `/qatool ${command}`, undoable: false }, signal);
+    },
+
+    /** nge_scene: spawn the actors of a scene next to a player. Journalled; undo removes them. */
+    async scene(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
+      const player = playerArg(p.player);
+      const scene = nameArg(p.scene, SCENE_ID, "scene: a short id of a-z, 0-9, _ and - (up to 32), e.g. cantina-ambush");
+      if (typeof p.mobile !== "string" || !ITEM_NAME.test(p.mobile.trim())) {
+        throw new Refusal("mobile: a creature name from creatures.tab (nge_catalog kind=creature)");
+      }
+      const mobile = p.mobile.trim();
+      const name = p.name === undefined || p.name === null ? undefined : oneLine(p.name, "name", 40);
+      const count = wholeIn(p.count, "count", 1, SCENE_ACTORS_MAX, 1);
+      const radius = wholeIn(p.radius, "radius (m)", 0, 60, 6);
+      const level = p.level === undefined || p.level === null ? undefined : wholeIn(p.level, "level", 1, 90);
+      const minutes = wholeIn(p.minutes, "minutes", 1, 180, 30);
+      const hold = p.hold === false ? 0 : 1;
+      guardProtected(player, p.confirmed_by_owner, `a scene at ${player}`);
+      const detail = `scene ${scene}: ${count} x ${mobile}${name ? ` named "${name}"` : ""} within ${radius} m of ${player}, ${minutes} min`;
+      return asyncVerb("scene", { player, scene, mobile, name, count, radius, level, minutes, hold }, { tool: "scene", player, detail, undoable: true }, signal);
+    },
+
+    /** nge_actor: one action for one actor. Not journalled: a scene is many small actions. */
+    async actor(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
+      const oid = nameArg(p.actor, OBJECT_ID, "actor: the actor's object id, from nge_scene's result");
+      const action = oneOf(p.do, ACTOR_ACTIONS, "do");
+      const target = p.target === undefined || p.target === null || p.target === "" ? undefined : playerArg(p.target, "target");
+      if (ACTOR_NEEDS_TARGET.includes(action) && !target) throw new Refusal(`do=${action} needs target (an online character near the actor)`);
+      if (action === "attack" && target) guardProtected(target, p.confirmed_by_owner, `an attack on ${target}`);
+      const params: Record<string, string | number | undefined> = { oid, do: action, target };
+      if (action === "say" || action === "name") params.text = oneLine(p.text, "text", action === "name" ? 40 : ACTOR_TEXT_MAX);
+      if (action === "emote" || action === "mood") params.text = nameArg(p.text, /^[a-z0-9_]{1,40}$/, `text: the ${action === "emote" ? "animation" : "mood"} name (a-z, 0-9, _)`);
+      if (action === "move") {
+        if (!target) {
+          params.dx = wholeIn(p.dx, "dx (m east)", -100, 100, 0);
+          params.dz = wholeIn(p.dz, "dz (m north)", -100, 100, 0);
+          if (params.dx === 0 && params.dz === 0) throw new Refusal("move needs target (walk to that character) or dx/dz (metres from where the actor stands)");
+        }
+        params.run = p.run === true ? 1 : 0;
+      }
+      if (action === "react") {
+        params.when = oneOf(p.when, REACT_WHEN, "when");
+        if (p.then !== undefined && p.then !== null && p.then !== "") params.then = oneOf(p.then, REACT_THEN, "then");
+        if (p.text !== undefined && p.text !== null && p.text !== "") params.text = oneLine(p.text, "text", ACTOR_TEXT_MAX);
+        if (!params.then && !params.text) throw new Refusal("react needs text (the line to say), then (the action to take), or both");
+        if (params.when === "defeated" && params.then) throw new Refusal("when=defeated takes only text: a defeated actor cannot act");
+      }
+      return readVerb("actor", params, signal);
+    },
+
+    /** nge_narrate: free text to one player. Journalled like a tell. */
+    async narrate(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
+      const player = playerArg(p.player);
+      const how = oneOf(p.how, NARRATE_HOW, "how");
+      if (typeof p.text !== "string" || !p.text.trim() || p.text.trim().length > NARRATE_MAX[how]) {
+        throw new Refusal(`text: 1 to ${NARRATE_MAX[how]} characters for how=${how}`);
+      }
+      const text = p.text.trim();
+      if (how === "message" && /[\r\n]/.test(text)) throw new Refusal("a system message is one line");
+      const title = p.title === undefined || p.title === null ? undefined : oneLine(p.title, "title", 60);
+      const params: Record<string, string | number | undefined> = { player, how, text, title };
+      if (how === "comm") {
+        if (p.portrait !== undefined && p.portrait !== null) params.portrait = nameArg(p.portrait, /^object\/[a-z0-9_/]{1,120}\.iff$/, "portrait: a server object template, object/….iff");
+        params.seconds = wholeIn(p.seconds, "seconds", 3, 60, 12);
+      }
+      if (how === "mail") params.from = nameArg(p.from ?? s.agentChatName, /^[A-Za-z][A-Za-z '-]{1,30}$/, "from: a sender name of letters, 2 to 31 characters");
+      return asyncVerb("narrate", params, { tool: "narrate", player, detail: `${how} to ${player}: ${text.length > 120 ? `${text.slice(0, 120)}…` : text}`, undoable: false }, signal);
     },
 
     /**

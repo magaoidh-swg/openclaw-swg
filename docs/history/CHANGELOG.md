@@ -3,6 +3,18 @@
 Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions are tags
 `<plugin id>-v<version>`.
 
+## Server 0.7.0
+
+- **Scenes (SWG Source).** Four tools for encounters an agent directs: `nge_scene` spawns actors,
+  `nge_actor` makes one speak, move, fight, stand down, flee, or loads a reaction that runs at
+  once, `nge_scene_events` waits for what the actors sense (speech, players coming and going,
+  combat, gifts, emotes), and `nge_narrate` shows a player free text as a message, pop-up, comm
+  call or mail. 33 tools.
+- GM bridge: verbs `scene`, `actor`, `narrate`, the actor script `gm.gm_actor`, and `scene`
+  events.
+- Skill `swg-source-scenes`.
+- First step of the living-world design (`docs/proposals/living-world.md`).
+
 ## Server 0.6.2
 
 Two `precu_find` examples used paths the tool does not search (it searches under `scripts/` only).

@@ -18,7 +18,7 @@ has its own.
 
 | Server | Driver | Tools | How the agent changes the game |
 |---|---|---|---|
-| **SWG Source** (NGE; C++ engine, Java scripts, Oracle) | `swg-source` | 29 `nge_*` tools: [reference](docs/tools/swg-source.md) | Typed tools (grant, quest, faction, spawn, …) over a small game-master endpoint in the game's scripts |
+| **SWG Source** (NGE; C++ engine, Java scripts, Oracle) | `swg-source` | 33 `nge_*` tools: [reference](docs/tools/swg-source.md) | Typed tools (grant, quest, faction, spawn, directed scenes, …) over a small game-master endpoint in the game's scripts |
 | **Core3** (SWGEmu Pre-CU; C++ engine, Lua scripts, MariaDB) | `core3` | 18 `precu_*` tools: [reference](docs/tools/core3.md) | Lua run on the live server, each change with its undo |
 
 A CU-hybrid server built on the SWG Source engine uses the `swg-source` driver with its own
