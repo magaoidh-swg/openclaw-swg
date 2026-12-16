@@ -1,4 +1,4 @@
-import { APPROVAL_HOURS_DEFAULT, APPROVAL_POLICIES, NeedsApproval, needsApproval, type ApprovalPolicy } from "../../packages/core/approvals.js";
+import { APPROVAL_HOURS_DEFAULT, APPROVAL_POLICIES, NeedsApproval, needsPerson, type ApprovalPolicy } from "../../packages/core/approvals.js";
 import { ERROR_PREFIX, textResult, type ToolDefinition } from "../../packages/core/tool.js";
 import { approvalTool } from "./approvals.js";
 import { ticketTool } from "./tickets.js";
@@ -1784,7 +1784,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
         },
       },
       (s, p, signal) => {
-        if (p.action === "stop" || p.action === "restart") needsApproval(`${p.action} stops the whole galaxy and disconnects everyone who is online`);
+        if (p.action === "stop" || p.action === "restart") needsPerson(`${p.action} stops the whole galaxy and disconnects everyone who is online`);
         return s.restart(p.action, signal);
       },
     ),

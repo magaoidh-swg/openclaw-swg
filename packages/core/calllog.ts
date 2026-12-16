@@ -8,7 +8,8 @@ import { sharedStore } from "./store.js";
 type Call = Parameters<NonNullable<McpOptions["onCall"]>>[0];
 
 /** What the log says before a call's result when a person stood behind it. */
-export function approvedNote(call: Pick<Call, "person" | "approval">): string {
+export function approvedNote(call: Pick<Call, "person" | "approval" | "unasked" | "role">): string {
+  if (call.unasked) return `[ran without asking, by the ${call.role} mode's autonomy] `;
   if (call.person === undefined) return "";
   return call.approval !== undefined ? `[approval ${call.approval}: approved by ${call.person}] ` : `[made by ${call.person}, a person: no approval was waited for] `;
 }

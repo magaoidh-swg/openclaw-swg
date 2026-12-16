@@ -578,6 +578,16 @@ describe("approvals in the data API", () => {
     expect((await get("approvals?state=waiting")).approvals).toHaveLength(1);
   });
 
+  it("lists what ran without asking apart from what a person decided", async () => {
+    const { get, store } = await startWith(true);
+    const base = { role: "gamemaster", client: "", tool: "world", args: '{"action":"place"}', reason: "inside the phase", expires: "2026-12-16T12:00:00.000Z" };
+    await store.addApproval(base, "2026-12-16T12:00:00.000Z", { state: "done", by: "the gamemaster mode's autonomy", result: "placed", how: "autonomy" });
+    await store.addApproval(base, "2026-12-16T12:01:00.000Z", { state: "done", by: "operator", result: "placed" });
+    expect((await get("approvals?state=unasked")).approvals).toMatchObject([{ how: "autonomy", decidedBy: "the gamemaster mode's autonomy" }]);
+    expect((await get("approvals?state=decided")).approvals).toMatchObject([{ decidedBy: "operator" }]);
+    expect((await get("approvals?state=decided")).approvals).toHaveLength(1);
+  });
+
   it("an approval nobody decided is shown as expired", async () => {
     const { get, store } = await startWith(true);
     await store.addApproval({ role: "gm", client: "", tool: "give", args: "{}", reason: "old", expires: "2026-12-16T12:59:59.000Z" }, "2026-12-15T12:59:59.000Z");
@@ -589,7 +599,7 @@ describe("approvals in the data API", () => {
 describe("modes", () => {
   const MODE: WebMode = {
     name: "support", title: "Support", summary: "Fixes.", purpose: "Players with a problem.", tools: ["read", "fix"], everyTool: false, only: [], limits: ["No credits."], acts: "anyone", actsText: "Any player.",
-    policy: "all", policyFrom: "built in", policyBuiltIn: "all", free: [], token: true, agents: 0, tokenVariable: "SWG_MCP_TOKEN_SUPPORT", was: [],
+    policy: "all", policyFrom: "built in", policyBuiltIn: "all", policies: ["risky", "all"], free: [], token: true, agents: 0, tokenVariable: "SWG_MCP_TOKEN_SUPPORT", was: [],
   };
 
   async function startWith(actions: boolean) {

@@ -364,6 +364,17 @@ export interface Approval {
    * (ticket action=act).
    */
   ticket?: number;
+  /** `autonomy`: nobody was asked; the call ran by its mode's autonomy (packages/core/autonomy.ts). Unset: a person decided, or it waits. */
+  how?: "autonomy";
+}
+
+/** Which approvals to list. `unasked`: true, only the calls that ran without asking; false, none of them. `since`: created at or after (ISO). */
+export interface ApprovalFilter {
+  states?: readonly ApprovalState[];
+  role?: string;
+  limit?: number;
+  unasked?: boolean;
+  since?: string;
 }
 
 /**
@@ -605,10 +616,10 @@ export interface Store {
    * Keep a call that needs a person. It is `waiting`, unless `decided` says a person already stood
    * behind it (the operator's own call): then it is recorded as it ended.
    */
-  addApproval(a: Pick<Approval, "role" | "client" | "agent" | "tool" | "args" | "reason" | "expires">, now: string, decided?: { state: "done" | "failed"; by: string; result: string }): Promise<Approval>;
+  addApproval(a: Pick<Approval, "role" | "client" | "agent" | "tool" | "args" | "reason" | "expires">, now: string, decided?: { state: "done" | "failed"; by: string; result: string; how?: "autonomy" }): Promise<Approval>;
   getApproval(id: number): Promise<Approval | undefined>;
   /** Newest first. */
-  approvals(filter?: { states?: readonly ApprovalState[]; role?: string; limit?: number }): Promise<Approval[]>;
+  approvals(filter?: ApprovalFilter): Promise<Approval[]>;
   /** A person's decision on a waiting approval. False when it was not waiting any more: then nothing changed. */
   decideApproval(id: number, state: "approved" | "refused", by: string, now: string, result?: string): Promise<boolean>;
   /** How an approved call ended. */
@@ -1171,6 +1182,13 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
     sqlite: [`alter table name add column level integer not null default 0`],
     postgres: [`alter table name add column level integer not null default 0`],
   },
+  // 23: how a call was decided: `autonomy` when it ran without asking, by its mode's autonomy
+  // (packages/core/autonomy.ts); null when a person decided it. It adds a column to the table of 9.
+  {
+    id: 23,
+    sqlite: [`alter table approval add column how text`, `create index approval_how on approval (how, role, created)`],
+    postgres: [`alter table approval add column how text`, `create index approval_how on approval (how, role, created)`],
+  },
 ];
 
 /** The numbers of every migration this build knows, lowest first. */
@@ -1300,9 +1318,9 @@ function toTicket(r: TicketRow): Ticket {
   };
 }
 
-const APPROVAL_COLUMNS = "p.n, p.created, p.role, p.client, p.agent, ag.name as agent_name, ag.revoked as agent_revoked, p.tool, p.args, p.reason, p.state, p.decided_by, p.decided_at, p.result, p.expires, p.updated";
+const APPROVAL_COLUMNS = "p.n, p.created, p.role, p.client, p.agent, ag.name as agent_name, ag.revoked as agent_revoked, p.tool, p.args, p.reason, p.state, p.decided_by, p.decided_at, p.result, p.expires, p.updated, p.how";
 const APPROVAL_FROM = "approval p left join agent ag on ag.id = p.agent";
-type ApprovalRow = { n: number | string; created: string; role: string; client: string; agent: string | null; agent_name: string | null; agent_revoked: string | null; tool: string; args: string; reason: string; state: string; decided_by: string | null; decided_at: string | null; result: string | null; expires: string; updated: string };
+type ApprovalRow = { n: number | string; created: string; role: string; client: string; agent: string | null; agent_name: string | null; agent_revoked: string | null; tool: string; args: string; reason: string; state: string; decided_by: string | null; decided_at: string | null; result: string | null; expires: string; updated: string; how: string | null };
 
 function toApproval(r: ApprovalRow): Approval {
   const plan = planKept(r.tool, r.args);
@@ -1322,6 +1340,7 @@ function toApproval(r: ApprovalRow): Approval {
     expires: r.expires,
     updated: r.updated,
     ...(plan ? { ticket: plan.ticket } : {}),
+    ...(r.how === "autonomy" ? { how: "autonomy" as const } : {}),
   };
 }
 
@@ -1954,8 +1973,8 @@ function build(db: Db, kind: string, where: string): Store {
     async addApproval(a, now, decided) {
       // The arguments are kept whole: an approved call must run with exactly what was asked.
       const rows = await db.all<{ n: number | string }>(
-        "insert into approval (created, role, client, agent, tool, args, reason, state, decided_by, decided_at, result, expires, updated) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) returning n",
-        [now, a.role, a.client, a.agent ?? null, a.tool, a.args, a.reason, decided ? decided.state : "waiting", decided ? decided.by : null, decided ? now : null, decided ? clip(decided.result) : null, a.expires, now],
+        "insert into approval (created, role, client, agent, tool, args, reason, state, decided_by, decided_at, result, expires, updated, how) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) returning n",
+        [now, a.role, a.client, a.agent ?? null, a.tool, a.args, a.reason, decided ? decided.state : "waiting", decided ? decided.by : null, decided ? now : null, decided ? clip(decided.result) : null, a.expires, now, decided?.how ?? null],
       );
       return (await this.getApproval(Number(rows[0]?.n))) as Approval;
     },
@@ -1975,6 +1994,11 @@ function build(db: Db, kind: string, where: string): Store {
       if (f.role) {
         where.push("p.role = ?");
         args.push(f.role);
+      }
+      if (f.unasked !== undefined) where.push(f.unasked ? "p.how = 'autonomy'" : "(p.how is null or p.how <> 'autonomy')");
+      if (f.since) {
+        where.push("p.created >= ?");
+        args.push(f.since);
       }
       args.push(Math.max(1, Math.min(500, f.limit ?? 100)));
       return (await db.all<ApprovalRow>(`select ${APPROVAL_COLUMNS} from ${APPROVAL_FROM}${where.length ? ` where ${where.join(" and ")}` : ""} order by p.n desc limit ?`, args)).map(toApproval);

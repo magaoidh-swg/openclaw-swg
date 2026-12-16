@@ -158,7 +158,27 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       },
       { word: "Plan", means: "The fix a ticket proposes, as the exact tool calls in order. You approve or refuse it as a whole, on the Approvals page or on the ticket's page. A plan that holds something the support mode may never do, such as credits, is refused when it is written and never reaches you." },
       { word: "Role", means: "The same thing as a mode, as the log names it: developer, qa, support, gamemaster, author, narrator. An agent holds one token, the token carries one role, and the agent is never told about tools outside it." },
-      { word: "Approval policy", means: "What of a mode's calls waits for a person: nothing, the risky ones, or every change. Chosen for each mode on the Modes page, and used from the next call on." },
+      { word: "Approval policy", means: "What of a mode's calls waits for a person: nothing (the developer and QA only), what is held and what is not on its list (acts alone inside its list), the risky and held ones, or every change. Chosen for each mode on the Modes page, and used from the next call on." },
+      {
+        word: "Held",
+        means:
+          "A reason to wait that no policy but the developer's and QA's \"nothing waits\" lets through: what touches the economy (a reward above the table, a budget, the cap), a protected character, or everyone (an arc's start, a broadcast, a headline, the login message, a change to the world outside a running phase, the stop switch, a restart). Example: the game master at \"acts alone inside its list\" writes a quest paying 50,000 credits to a level 10 character: it waits for you.",
+      },
+      {
+        word: "Acts alone inside its list",
+        means:
+          "The approval policy that lets a mode do what its own list says with nobody asked, up to its counts for the day. Everything held, and everything risky that is not on the list, still waits. The list is the mode's own, shown on the Modes page; only a mode with one is offered this. Example: during the second phase of an arc that places raiders on Tatooine, the game master adds a raider camp there by itself, at most three a day.",
+      },
+      {
+        word: "Ran without asking",
+        means:
+          "A call a mode made alone because it was on its list: it would have waited under \"risky actions wait\". Listed on the Approvals page with the reason it would have waited for, and marked in the activity log. Example: \"world: 2 tusken raiders on tatooine, inside phase 2 of The Raids\", made by the game master, let through by the gamemaster mode's autonomy.",
+      },
+      {
+        word: "Pause (a mode's autonomy)",
+        means:
+          "Stops a mode acting alone until a person clicks Resume: it then asks as under \"risky actions wait\". On the Modes page, with why; Stop everything pauses every mode. Example: you pause the game master after a camp was put in the wrong place, look at the Approvals page, and resume it the next morning.",
+      },
       { word: "Test character", means: "A character the QA mode may change, such as one made for trying a new quest. The list is on the Modes page. A change to anyone else is refused, not kept for approval, and a protected character cannot be on it." },
     ],
   },

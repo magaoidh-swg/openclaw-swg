@@ -38,7 +38,7 @@ export interface McpOptions {
    * Told about every tool call after it finishes. Must not throw. `person` is set when a person
    * stood behind a call that needed one (with `approval`, the number of the parked call they approved).
    */
-  onCall?: (call: { tool: string; args: Record<string, unknown>; result: string; isError: boolean; ms: number; role: string; client: string; agent?: AgentRef; person?: string; approval?: number; ticket?: number; turn?: number }) => void;
+  onCall?: (call: { tool: string; args: Record<string, unknown>; result: string; isError: boolean; ms: number; role: string; client: string; agent?: AgentRef; person?: string; approval?: number; ticket?: number; turn?: number; unasked?: true }) => void;
   /** Where a call that needs a person is kept until one decides. Unset: such a call is refused. */
   approvals?: ApprovalGate;
   /**
@@ -60,6 +60,13 @@ export interface ApprovalGate {
   park(call: ApprovalCall, reason: string): Promise<string>;
   /** A person made a risky call themselves; it ran. */
   ranByPerson(call: ApprovalCall, person: string, reasons: readonly string[], result: { text: string; isError: boolean }): Promise<void>;
+  /**
+   * Under the policy `autonomous`: may this call of the role pass its risky reasons with nobody
+   * asked (its list, its counts, its pause)? Unset, or throwing: it may not.
+   */
+  autonomy?(role: string, tool: string, args: Record<string, unknown>): Promise<{ ok: true } | { ok: false; why: string }>;
+  /** A call ran without asking, by its mode's autonomy. */
+  ranUnasked?(call: ApprovalCall, reasons: readonly string[], result: { text: string; isError: boolean }): Promise<void>;
 }
 
 export interface HttpOptions {
@@ -217,6 +224,10 @@ export async function runTool(
       if (refused !== undefined) throw new Error(refused);
       caller.policy = (await gate?.policy(role)) ?? "risky";
       if (caller.person === undefined && caller.policy === "all" && gate?.changes?.(name, args, role)) throw new NeedsApproval("it changes something, and a person approves every change this role makes");
+      // Decided before the call, from the store: a count or a pause that cannot be read makes the call wait.
+      if (caller.person === undefined && caller.policy === "autonomous") {
+        caller.autonomy = gate?.autonomy ? await gate.autonomy(role, name, args).catch(() => ({ ok: false as const, why: "what this mode may do alone cannot be read now" })) : { ok: false, why: "this server does not keep what a mode may do alone" };
+      }
       content = (await asCaller(caller, () => tool.execute(by.id, args, by.signal))).content;
     } catch (e) {
       let said: string;
@@ -235,9 +246,14 @@ export async function runTool(
   if (gate && by.person !== undefined && by.approval === undefined && caller.passed.length) {
     await gate.ranByPerson(asked, by.person, caller.passed, { text, isError }).catch((e: unknown) => console.error(`[mcp] cannot record what ${by.person} approved: ${e instanceof Error ? e.message : String(e)}`));
   }
+  // A call that passed a risky reason by its mode's autonomy is kept with the approvals: the page lists it, and the counts read it.
+  const unasked = caller.unasked?.length ? caller.unasked : undefined;
+  if (gate?.ranUnasked && unasked) {
+    await gate.ranUnasked(asked, unasked, { text, isError }).catch((e: unknown) => console.error(`[mcp] cannot record what ran without asking: ${e instanceof Error ? e.message : String(e)}`));
+  }
   const stoodBehind = by.person !== undefined && (by.approval !== undefined || caller.passed.length > 0);
   try {
-    o.onCall?.({ tool: name, args, result: text, isError, ms: Date.now() - started, role, client: by.client, ...(by.agent ? { agent: by.agent } : {}), ...(stoodBehind ? { person: by.person } : {}), ...(by.approval !== undefined ? { approval: by.approval } : {}), ...(by.ticket !== undefined ? { ticket: by.ticket } : {}), ...(by.turn !== undefined ? { turn: by.turn } : {}) });
+    o.onCall?.({ tool: name, args, result: text, isError, ms: Date.now() - started, role, client: by.client, ...(by.agent ? { agent: by.agent } : {}), ...(stoodBehind ? { person: by.person } : {}), ...(unasked ? { unasked: true } : {}), ...(by.approval !== undefined ? { approval: by.approval } : {}), ...(by.ticket !== undefined ? { ticket: by.ticket } : {}), ...(by.turn !== undefined ? { turn: by.turn } : {}) });
   } catch (e) {
     console.error(`[mcp] onCall failed: ${e instanceof Error ? e.message : String(e)}`);
   }

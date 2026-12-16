@@ -100,7 +100,7 @@ or an object with a value per role and `default` for the rest. The roles are the
 
 | Key | Default | |
 |---|---|---|
-| `approvalPolicy` | Each mode's own: `developer` and `qa` `"none"`, `support` `"all"`, the others `"risky"` | `"risky"`: large and bulk grants, changes to protected characters, wide broadcasts, starting or cancelling an arc, world changes, the stop switch, dangerous evals, stopping the server. `"all"`: every call that changes something in the game or reaches a player. `"none"`: nothing waits; for a developer alone on their own server. A value for one role wins over `default`, and `default` wins over a mode's own: a file that says `"risky"` for every role makes support `risky` too |
+| `approvalPolicy` | Each mode's own: `developer` and `qa` `"none"`, `support` `"all"`, the others `"risky"` | `"risky"`: large and bulk grants, changes to protected characters, wide broadcasts, starting or cancelling an arc, world changes, the stop switch, dangerous evals, stopping the server. `"all"`: every call that changes something in the game or reaches a player. `"autonomous"`: the held reasons, and the risky ones that are not on the mode's list of what it may do alone (the game master only). `"none"`: nothing waits; for the developer and QA only, and read as `"autonomous"` for the game master and `"risky"` for the other modes. A value for one role wins over `default`, and `default` wins over a mode's own: a file that says `"risky"` for every role makes support `risky` too |
 | `approvalHours` | `24` | How long a waiting approval can still be approved, in hours (0.1 to 744). After that it is expired and does not run |
 
 ```json

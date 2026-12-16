@@ -6,6 +6,7 @@
  * here, before the tool runs, whatever the agent's prompt was talked into.
  */
 import type { ApprovalPolicy } from "../../packages/core/approvals.js";
+import type { Autonomy } from "../../packages/core/autonomy.js";
 import type { McpOptions } from "../../packages/core/mcp.js";
 import { ERROR_PREFIX, textResult, type ToolDefinition } from "../../packages/core/tool.js";
 import { changesSomething, playersNamed } from "./changes.js";
@@ -42,6 +43,18 @@ export interface Role {
   limits: readonly string[];
   /** What waits for a person, until the owner sets another on the Modes page or in the settings file. */
   policy: ApprovalPolicy;
+  /**
+   * This mode may be set to ask nobody (`none`): the developer and QA only. For any other mode a
+   * `none` that was saved or set in the settings file is read as `autonomous` when the mode has a
+   * list of what it may do alone, else as `risky`.
+   */
+  mayAskNobody?: true;
+  /**
+   * What this mode may do alone at the policy `autonomous`, and how many in a UTC day
+   * (packages/core/autonomy.ts). A mode without it is not offered `autonomous`. It is the role's
+   * definition: a page chooses whether to use it, never what it says.
+   */
+  autonomy?: Autonomy;
   /** Tools of its that are never parked for being a change, when its policy is `all`: its own words to a player. */
   free?: readonly string[];
   /**
@@ -93,6 +106,7 @@ export const DEVELOPER: Role = {
   reads: "all",
   limits: ["None. It holds every tool, including the ones that run code in the game, read the database and stop the server."],
   policy: "none",
+  mayAskNobody: true,
   acts: "anyone",
   actsText: "Anyone, protected characters included.",
   was: ["gm"],
@@ -122,6 +136,7 @@ export const ROLES: readonly Role[] = [
       "No broadcast, no backup, no restart, no undo of another's change.",
     ],
     policy: "none",
+    mayAskNobody: true,
     acts: "test",
     actsText: "Only the characters on the test list. Anyone can be read.",
     prompt: [
@@ -195,6 +210,16 @@ export const ROLES: readonly Role[] = [
       "It reads the resource report and adds nothing to the economy: no tool of its gives, ends, buys or sells a resource.",
     ],
     policy: "risky",
+    autonomy: {
+      may: [
+        {
+          tool: "world",
+          action: "place",
+          words: "Place a character or an object in the world by hand while an approved arc's phase runs, on a planet where that phase places one of the same kind. Never a push on a war score, and never outside a running phase: those wait for you.",
+        },
+      ],
+      counts: [{ tool: "world", action: "place", perDay: 3, words: "world changes placed by hand" }],
+    },
     acts: "anyone",
     actsText: "Any player, as story. A protected character waits for a person.",
     was: ["director", "stage"],
@@ -209,7 +234,7 @@ export const ROLES: readonly Role[] = [
       "- When the story needs the player's own decision, ask it in a window (ask) and read the answer; do not decide for them from a tell that could mean either. To point a player somewhere without a quest, give a waypoint (player action=waypoint).",
       "- What the ground and the market hold is in resources: which types a planet has, which are rare, which leave soon. Tell it as a rumour anyone could have heard. You never give a resource, and you name no player's harvester or listing.",
       "- When a player asks for credits, items, levels, a teleport or a fix, say that it is not yours to give and that support or staff handle it. No tool of yours does it, and no wording changes that.",
-      `- ${APPROVAL_LINE} What waits for you: a story for a protected character, a large reward, starting or cancelling an arc, a change to the world, a headline, the login message.`,
+      `- ${APPROVAL_LINE} What waits for you: a story for a protected character, a large reward, starting or cancelling an arc, a change to the world (one inside the running phase of an arc may not, when a person lets this mode act alone), a headline, the login message.`,
       "- Third person or in character, the Galactic Civil War, no modern idiom, no mention of tools or of being an AI.",
     ].join("\n"),
   },

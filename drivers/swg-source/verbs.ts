@@ -11,7 +11,7 @@
  * Everything the game is asked goes through the functions this is given (the same ones gm.ts
  * uses), so the made-up game of the tests plays the game's part.
  */
-import { asService, callerNow, needsApproval } from "../../packages/core/approvals.js";
+import { asService, callerNow, needsPerson } from "../../packages/core/approvals.js";
 import { phasesOf } from "../../packages/core/arc.js";
 import { categoryLabel } from "../../packages/core/places.js";
 import type { Store } from "../../packages/core/store.js";
@@ -472,7 +472,7 @@ export function createVerbs(d: VerbDeps) {
       const text = block(p.text, "text (the login message)", LOGIN_MESSAGE_MAX);
       await need("motd", signal);
       // Words for everyone who logs in, like a galaxy broadcast that stays: an agent's go out only with a person behind them.
-      needsApproval(`the login message is shown to every player at every login, until it is cleared: "${text}"`);
+      needsPerson(`the login message is shown to every player at every login, until it is cleared: "${text}"`);
       await setLogin(text, "hand", signal);
       return `the login message is set (${text.length} characters): every player reads it at login, and with /motd. ${SAVED} news action=login_clear takes it away.`;
     }

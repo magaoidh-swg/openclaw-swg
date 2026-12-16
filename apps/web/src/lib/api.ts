@@ -645,6 +645,8 @@ export interface Approval {
   ticket?: number;
   /** With a ticket's plan: the ticket, what was verified, and each call. */
   plan?: ApprovalPlan;
+  /** `autonomy`: nobody was asked; it ran by its mode's autonomy. */
+  how?: "autonomy";
 }
 
 /** A read call kept with a verification. */
@@ -736,8 +738,14 @@ export interface Mode {
   /** anyone, test (the test characters only) or nobody. */
   acts: string;
   actsText: string;
-  /** none, risky or all. */
+  /** none, autonomous, risky or all. */
   policy: string;
+  /** The policy as saved or in the settings file, when the mode is held to another (a none this mode is not offered). */
+  policySaid?: string;
+  /** The policies a person may choose for it. */
+  policies: string[];
+  /** What it may do alone at `autonomous`, its counts with today's use, and its pause. */
+  autonomy?: { may: string[]; counts: Array<{ words: string; perDay: number; used: number }>; paused?: { by: string; at: string; why: string } };
   policyFrom: "saved" | "file" | "built in";
   policyBuiltIn: string;
   policySavedBy?: string;
@@ -814,9 +822,9 @@ export const api = {
   /** Every mode of this server: its tools, limits, approval policy, who it may act on, and whether a token is set. */
   modes: () => request<ModeList>("/api/modes"),
   /** Save a person's choice for one mode. policy null: back to the settings file's or the mode's own. testCharacters (QA): the whole list, or null for the settings file's. */
-  saveMode: (name: string, change: { policy?: string | null; testCharacters?: string[] | null }) => post<ModeList>(`/api/modes/${name}`, change),
+  saveMode: (name: string, change: { policy?: string | null; testCharacters?: string[] | null; paused?: boolean; why?: string }) => post<ModeList>(`/api/modes/${name}`, change),
   /** The calls that wait for a person ("waiting"), or the ones already decided ("decided"). */
-  approvals: (state: "waiting" | "decided") => request<ApprovalList>(`/api/approvals?state=${state}`),
+  approvals: (state: "waiting" | "decided" | "unasked") => request<ApprovalList>(`/api/approvals?state=${state}`),
   /** Say yes: the parked call runs now, with the arguments it was parked with. Returns how it ended. */
   approve: (id: number) => post<Approval>(`/api/approvals/${id}/approve`, {}),
   /** Say no: it never runs. */
