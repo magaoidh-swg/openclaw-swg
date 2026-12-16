@@ -6,6 +6,13 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### The Tools page names the modes it marks (issue #189)
+
+- The badges on a tool show each mode by its title (Game master, Support, QA, Author, Narrator)
+  instead of its id, and each opens that mode on the Modes page. A line above the tools says what
+  they are: the modes whose key can use the tool; the Developer's key can use every tool.
+- A tool's own page names the same modes by title.
+
 ### The agents are the product's own, one for each mode, each with a switch (issue #188)
 
 **Read this before you update a running server.** **Store migration 18**: columns `defined`,

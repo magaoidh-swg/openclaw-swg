@@ -2,7 +2,11 @@
 // comes from, and a typed list of test characters.
 import { describe, expect, it } from "vitest";
 import { APPROVAL_POLICIES } from "../core/approvals.ts";
-import { parseNames, POLICIES, POLICY_WORDS, policySource, policyWords, toolLabel } from "../../apps/web/src/lib/modes.ts";
+import { heldBy, modeTitle, parseNames, POLICIES, POLICY_WORDS, policySource, policyWords, toolLabel } from "../../apps/web/src/lib/modes.ts";
+import { DEVELOPER, MODES } from "../../drivers/swg-source/roles.ts";
+
+/** The modes as /api/modes names them. */
+const modes = MODES.map((m) => ({ name: m.name, title: m.title, everyTool: m === DEVELOPER }));
 
 describe("the Modes page", () => {
   it("offers exactly the policies the service knows, each in plain words", () => {
@@ -29,5 +33,19 @@ describe("the Modes page", () => {
     const labels = new Map<string, string | undefined>([["grant", "Grant to a player"], ["scene_events", undefined]]);
     expect(toolLabel("grant", labels)).toBe("Grant to a player");
     expect(toolLabel("scene_events", labels)).toBe("scene events");
+  });
+
+  it("names a mode by its title, as the Modes page does, and by its id when the server did not say", () => {
+    expect(modeTitle("gamemaster", modes)).toBe("Game master");
+    expect(modeTitle("qa", modes)).toBe("QA");
+    expect(modeTitle("unheard_of", modes)).toBe("unheard_of");
+    expect(modeTitle("support", undefined)).toBe("support");
+    for (const m of modes) expect(modeTitle(m.name, modes)).not.toBe(m.name);
+  });
+
+  it("says who can use a tool: the Developer always, then its modes by title", () => {
+    expect(heldBy(["support", "gamemaster"], modes)).toBe("Developer (every tool), Support, Game master");
+    expect(heldBy([], modes)).toBe("Developer (every tool)");
+    expect(heldBy(["qa"], undefined)).toBe("Developer (every tool), qa");
   });
 });
