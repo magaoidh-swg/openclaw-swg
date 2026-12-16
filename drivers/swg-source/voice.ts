@@ -7,7 +7,7 @@
  * the character say it.
  *
  *   player speaks → the game writes `heard` → the event intake → heard() here
- *     → who the character is (its cast entry), what is true now (the arc's phase), what was said
+ *     → who the character is (its cast entry), what is true now (the arc's phase, the news on its planet), what was said
  *     → the Studio's model answers one line, or nothing → the character says it
  *
  * The model is given no tools. All it can do is have this one character speak.
@@ -66,6 +66,8 @@ export interface VoiceDeps {
   store: () => Promise<Store>;
   now: () => number;
   ask: AskVoice;
+  /** The news on a planet as lines of text, newest first; empty when there is none. Unset: the character is told no news. */
+  news?: (planet: string | undefined) => Promise<string>;
   /** Have the character say the line to whoever spoke. False when the character is gone. */
   say: (actor: string, text: string, player: string) => Promise<boolean>;
 }
@@ -178,6 +180,9 @@ export function createVoice(d: VoiceDeps): Voice {
       const phase = arc && run ? phasesOf(arc)[run.phase] : undefined;
       if (arc) world = [`${arc.title}: ${arc.summary}`, phase ? `Now: ${phase.title}. ${phase.text}` : ""].filter(Boolean).join("\n");
     }
+    // what anyone in town might have heard: the edition of the planet it stands on
+    const news = d.news ? await d.news(spec.planet).catch(() => "") : "";
+    if (news) world = [world, `The news here lately, which you have heard like anyone else:\n${news}`].filter(Boolean).join("\n\n");
     return { character, about, world, place: `on the planet ${spec.planet}` };
   }
 

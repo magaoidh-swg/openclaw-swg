@@ -10,7 +10,7 @@
 import { Refusal } from "./parse.js";
 
 export const BRIDGE_SCRIPT = "gm.gm_bridge";
-export const BRIDGE_METHODS = ["ping", "whois", "inspect", "quest", "faction", "badge", "collection", "objvar", "inventory", "lots", "broadcast", "grant", "act", "spawn", "destroy", "tell", "qatool", "eval", "scene", "actor", "narrate", "chronicle", "situation", "prop", "world", "wake"] as const;
+export const BRIDGE_METHODS = ["ping", "whois", "inspect", "quest", "faction", "badge", "collection", "objvar", "inventory", "lots", "broadcast", "grant", "act", "spawn", "destroy", "tell", "qatool", "eval", "scene", "actor", "narrate", "chronicle", "situation", "prop", "world", "wake", "news"] as const;
 export type BridgeMethod = (typeof BRIDGE_METHODS)[number];
 
 /** §1: the query string is one line of at most 2000 bytes. */
@@ -320,6 +320,7 @@ export const SCENE_LIFE_MAX_MS = 180 * 60 * 1000;
 /** A returning player's open story wakes the agent at most this often. */
 export const STORY_WAKE_GAP_MS = 30 * 60 * 1000;
 export const WORLD_ACTIONS = ["list", "place", "remove", "sync"] as const;
+export const NEWS_ACTIONS = ["read", "add", "remove"] as const;
 /** A world change's id: w- and eight characters. */
 export const WORLD_ID = /^wv?-[a-z0-9]{8}$/;
 export const ARC_ACTIONS = ["list", "read", "start", "count", "credit", "note", "advance", "suspend", "resume", "cancel"] as const;

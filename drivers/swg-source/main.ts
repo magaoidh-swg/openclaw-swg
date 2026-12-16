@@ -183,6 +183,8 @@ async function main(): Promise<void> {
         maps: async (refresh) => (await game?.gm.maps(refresh)) ?? [],
         groundPlanets: CHRONICLE_PLANETS,
         checkPlace: async (planet, x, z) => (await game?.gm.checkPlace(planet, x, z)) ?? { state: "unchecked", x, z, why: "this server has no game to ask" },
+        newsNames: settings.newsNames,
+        newsChanged: () => void game?.gm.syncNews(),
       })
     : undefined;
   const http = await serveHttp(options, { port, host: env.SWG_MCP_HOST, token: readToken(env), roles, web });
@@ -196,7 +198,7 @@ async function main(): Promise<void> {
       .then(async (store) => {
         // An approval nobody decided in time is over, whether or not anyone looks.
         await approvals.sweep();
-        return tickArcs(store, Date.now());
+        return tickArcs(store, Date.now(), (await game?.gm.newsOptions()) ?? { names: settings.newsNames });
       })
       .then((moves) => {
         clockWarned = false;
@@ -207,6 +209,8 @@ async function main(): Promise<void> {
         // What the world should hold is looked at every minute: a phase that just began or ended,
         // a game that came back up, a patrol's keeper that a planet's restart took.
         void game?.gm.syncWorld();
+        // The NewsNet terminals hold the edition in the game's memory: it is sent when it changed, and again after a restart.
+        void game?.gm.syncNews();
       })
       .catch((e) => {
         if (!clockWarned) console.error(`[swg-gamemaster] the arcs' clock cannot run: ${e instanceof Error ? e.message : String(e)}`);

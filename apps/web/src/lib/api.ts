@@ -222,6 +222,39 @@ export interface WorldChange {
 }
 
 /** One phase of an arc: what is true while it runs, and what ends it. */
+/** One headline of the server's news. */
+export interface Headline {
+  id: string;
+  created: string;
+  updated: string;
+  text: string;
+  /** The planet it is news on; empty for everywhere. */
+  planet: string;
+  sourceKind: "arc" | "story" | "operator" | "agent";
+  sourceId: string;
+  /** The arc's or the story's title, when it came from one. */
+  sourceTitle?: string;
+  state: "published" | "waiting" | "removed";
+  expires: string;
+  /** Published and not yet expired: it can be in an edition. */
+  live: boolean;
+}
+
+/** What a player on one planet reads; planet empty: what every planet's edition carries. */
+export interface Edition {
+  planet: string;
+  title: string;
+  headlines: string[];
+  text: string;
+}
+
+export interface News {
+  /** Whether characters are named in headlines written by rule. */
+  names: boolean;
+  editions: Edition[];
+  headlines: Headline[];
+}
+
 export interface ArcPhase {
   title: string;
   text: string;
@@ -370,6 +403,11 @@ export const api = {
   setContentState: (id: string, state: ContentState) => post<Content>(`/api/content/${id}/state`, { state }),
   /** A new draft with the same words: to tell an arc again, or to start from a piece that worked. */
   copyContent: (id: string) => post<Content>(`/api/content/${id}/copy`, {}),
+  news: (all = false) => request<News>(`/api/news${all ? "?all=1" : ""}`),
+  addNews: (headline: { text: string; planet: string; days: number }) => post<Headline>("/api/news", headline),
+  editNews: (id: string, change: { text?: string; planet?: string; days?: number }) => post<Headline>(`/api/news/${id}`, change),
+  removeNews: (id: string) => post<Headline>(`/api/news/${id}/remove`, {}),
+  setNewsNames: (names: boolean) => post<{ names: boolean }>("/api/news/names", { names }),
   tools: () => request<{ actions: boolean; tools: Tool[] }>("/api/tools"),
   /** Run a tool as the operator: the same guards and the same activity log as an agent's call. */
   runTool: (name: string, args: Record<string, unknown>) => post<ToolRun>(`/api/tools/${name}`, { args }),

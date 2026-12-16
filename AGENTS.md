@@ -148,7 +148,7 @@ new one, add a row.
 | The Galactic Civil War score by region | An arc's push on the war | Bases, invasions |
 | Collections, badges, factions, experience, buffs, static items | Rewards; support fixes | Collections as a story's progress |
 | Message windows (SUI) | A letter that is found | Choices a player makes in a window |
-| NewsNet terminals in starports | | The server's own news (issue #131) |
+| NewsNet terminals in starports | | The server's own news. The service keeps it and sends each planet its edition (`nge_news`, the News page); the game's side, a script on the terminal and a bridge verb, is step 2 of issue #131 |
 | Mail | Narration worth keeping | |
 | Mission terminals, bounty and delivery missions | | Missions that belong to an arc |
 | Player cities, structures, vendors, the bazaar | | Read-only awareness of the economy for budgets |
@@ -162,4 +162,7 @@ into the section it belongs to.
 
 - Which model writes playable stories on the live server? A local 14B model could not hold a
   whole story (issue #112). A hosted model needs a key entered on the Settings page.
-- Should characters be named in the news, or described ("a smuggler")?
+- Should characters be named in the news, or described ("a smuggler")? Until this is answered they
+  are named, and the News page has the switch.
+- May an agent's words reach every player unread? A headline an agent writes waits for a person.
+  The outcome it gives when it advances a phase does not: it is printed in that phase's headline.

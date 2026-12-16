@@ -85,7 +85,7 @@ Settings in the JSON file:
 
 | Driver | Keys |
 |---|---|
-| `swg-source` | `protectedCharacters`, `staffCharacters`, `agentChatName`, `setting` (what is particular about this server's world, shown with every situation report), `storyFile` (the store as a SQLite file; `SWG_MCP_STATE_DIR` sets it to `stories.db` in that folder), `databaseUrl` (the store on PostgreSQL instead; `SWG_MCP_DATABASE_URL` sets it), `creditsCap`, `bulkCount`, `resultWaitMs`, `readRoots`, `evalKeep`, `approvalPolicy`, `approvalHours` (see Approvals below), `swgMainDir`, `eventsFile`, `inboxFile` (all of `resolveSettings` in `drivers/swg-source/tools.ts`) |
+| `swg-source` | `protectedCharacters`, `staffCharacters`, `agentChatName`, `setting` (what is particular about this server's world, shown with every situation report), `storyFile` (the store as a SQLite file; `SWG_MCP_STATE_DIR` sets it to `stories.db` in that folder), `databaseUrl` (the store on PostgreSQL instead; `SWG_MCP_DATABASE_URL` sets it), `newsNames` (false: the news describes characters instead of naming them, until the News page's switch is used; default true), `creditsCap`, `bulkCount`, `resultWaitMs`, `readRoots`, `evalKeep`, `approvalPolicy`, `approvalHours` (see Approvals below), `swgMainDir`, `eventsFile`, `inboxFile` (all of `resolveSettings` in `drivers/swg-source/tools.ts`) |
 | `core3` | `scriptsDir`, `consoleCommand`, `onlineFile`, `agentScriptsDir`, `backupsDir`, `defaultLuaModule`, `protectedCharacters`, `coreDir`, `databaseName`, `luaApiDir`, `docsDir` (all of `resolveSettings` in `drivers/core3/tools.ts`) |
 
 ### Approvals

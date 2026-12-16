@@ -76,6 +76,7 @@ application uses, with an example for each.
 | Now | Stories in play, who is online, the latest agent activity and game log lines, live | |
 | Approvals | What an agent asked for that waits for a person: who asked, the tool, its arguments as lines to read, and why it needs a person. Below, what was decided and how it ended. The number of waiting ones shows beside the page's name on every page | Approve (the call runs at once, with the arguments shown) or refuse (it never runs), with a reason the agent reads |
 | World | What the game master has put into the world for everyone, and what was last said with a character that answers by itself | Look now; take a hand-placed change out |
+| News | Each planet's edition as a player reads it, every headline with the arc or story it came from, and whether characters are named | Write a headline (its words, a planet or everywhere, for how many days); change or remove any; switch names on or off |
 | Stories in play, and one of them | One character's story as it is played: the brief and one timeline of its notes, the tool calls made for it and what the game reported | Add a note for the agent, rewrite the brief, close it as done, failed or abandoned, archive it |
 | Characters, and one character | Every player's character the game master has dealt with | Ask the game for the character's situation, sheet and journal quests; abandon a quest the game master wrote |
 

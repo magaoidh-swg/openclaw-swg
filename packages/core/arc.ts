@@ -6,6 +6,7 @@
  * has been counted. This server is the clock: a phase ends when its days are over or its count is
  * reached, whichever comes first, or when someone advances it. Nothing here touches the game.
  */
+import { arcPlanet, headlineFrom, newsPeople, postNews, type NewsFact, type NewsOptions } from "./news.js";
 import type { ArcRun, Content, Store } from "./store.js";
 import { checkWorld, type WorldSpec } from "./world.js";
 
@@ -189,12 +190,45 @@ export interface ArcMove {
   text: string;
 }
 
+/** How a phase came to its end, and what the news needs to know to report it. */
+export interface AdvanceOptions {
+  /** count: its count was reached; time: its days were over. Neither: `why` is the outcome someone gave. */
+  cause?: "count" | "time";
+  news?: NewsOptions;
+}
+
+/**
+ * The headline for a phase that ended: the outcome that was given (or the count, or the time), who
+ * took part, and what comes next. Never throws: the news is not worth an arc that cannot move on.
+ */
+async function phaseNews(store: Store, arc: Content, run: ArcRun, phases: readonly ArcPhase[], why: string, now: string, o: AdvanceOptions): Promise<void> {
+  try {
+    const phase = phases[run.phase];
+    if (!phase) return;
+    const players = [...new Set((await store.participation({ arc: arc.id, phase: run.phase, limit: 2000 })).map((p) => p.player))].reverse();
+    const fact: NewsFact = {
+      what: "phase_ended",
+      arc: arc.id,
+      title: arc.title,
+      index: run.phase,
+      phase: phase.title,
+      why: o.cause === "count" && phase.count !== undefined ? { by: "count", count: phase.count, counts: phase.counts ?? "counted" } : o.cause === "time" ? { by: "time" } : { by: "outcome", text: why },
+      next: phases[run.phase + 1]?.title,
+      who: await newsPeople(players, o.news),
+    };
+    await postNews(store, headlineFrom(fact, o.news?.names !== false), arcPlanet(phases), now);
+  } catch (e) {
+    console.error(`[swg-gamemaster] the news of arc ${arc.id} could not be written: ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
+
 /**
  * Move one run on from its current phase: to the next, or to its end after the last. The arc's
- * content is marked ended with it. `why` goes into the arc's log.
+ * content is marked ended with it. `why` goes into the arc's log, and the end of the phase is news.
  */
-export async function advanceArc(store: Store, arc: Content, run: ArcRun, phases: readonly ArcPhase[], why: string, now: string): Promise<ArcMove> {
+export async function advanceArc(store: Store, arc: Content, run: ArcRun, phases: readonly ArcPhase[], why: string, now: string, o: AdvanceOptions = {}): Promise<ArcMove> {
   await queuePayouts(store, arc, run, phases, now);
+  await phaseNews(store, arc, run, phases, why, now, o);
   const next = run.phase + 1;
   if (next >= phases.length) {
     await store.updateArcRun(run.arc, { state: "ended", ended: now }, now);
@@ -232,7 +266,7 @@ export async function queuePayouts(store: Store, arc: Content, run: ArcRun, phas
  * The clock's tick: every running arc whose phase is over moves on. An arc whose content is no
  * longer in the canon (ended or archived by a person, or gone) is ended with it. Returns what moved.
  */
-export async function tickArcs(store: Store, nowMs: number): Promise<ArcMove[]> {
+export async function tickArcs(store: Store, nowMs: number, news?: NewsOptions): Promise<ArcMove[]> {
   const now = new Date(nowMs).toISOString();
   const moves: ArcMove[] = [];
   for (const first of await store.listArcRuns(["running"])) {
@@ -252,7 +286,7 @@ export async function tickArcs(store: Store, nowMs: number): Promise<ArcMove[]> 
       if (!over) break;
       const phase = phases[run.phase];
       const why = over === "count" ? `${run.count} of ${phase?.count} ${phase?.counts ?? "counted"}` : `its ${phase?.days} day(s) were over`;
-      moves.push(await advanceArc(store, arc, run, phases, why, now));
+      moves.push(await advanceArc(store, arc, run, phases, why, now, { cause: over, news }));
     }
   }
   return moves;

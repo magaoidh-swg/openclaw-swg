@@ -3,6 +3,35 @@
 Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions are tags
 `<plugin id>-v<version>`.
 
+## Unreleased: the news
+
+The server has news (issue #131, step 1). Nothing in the game changes yet.
+
+- The service keeps **headlines**: one or two sentences, for a planet or for everywhere, news for
+  seven days. It writes one by rule when an arc starts, when a phase's count passes half, when a
+  phase ends (the outcome that was given, who took part, what comes next) and when a character
+  finishes a playable story. They are built from the titles and outcomes the author wrote.
+- An **edition** is the newest six for a planet with those for everywhere. Agents read it in
+  `nge_situation` under IN FORCE (`news:` lines). A character that answers by itself is told the
+  edition of its planet, so a player can ask it for news.
+- New tool `nge_news`: `read` (every role), `add` and `remove` (the director and the main
+  token). A headline an agent adds is read by every player there, so it waits for a person on
+  the Approvals page like a broadcast does; one a person writes on the News page is published at
+  once.
+- New page **News** under "In the game": each planet's edition as a player reads it, every
+  headline with the arc or story it came from, a form to write one, edit and remove. A switch
+  says whether characters are named ("Kira and Tobin") or described ("a smuggler and a pilot");
+  the setting `newsNames` is its starting value.
+- Data API: `GET /api/news`, `POST /api/news`, `POST /api/news/<id>`,
+  `POST /api/news/<id>/remove`, `POST /api/news/names`.
+- The service sends each running planet its edition with a new bridge verb, `news`, when it
+  changes and after a restart of the game. The game does not have the verb yet: the service
+  notices, says so once in its log, and asks again after the game's next start. The game's side
+  (a script on the NewsNet terminal, one line of its template, the verb) is written out in the
+  appendix of `docs/proposals/news-terminals.md` and is not applied.
+- Store migration 10 (a `news` table), after 9 (approvals). Migrations are applied by number,
+  and the schema version a server reports is the highest number it knows.
+
 ## Unreleased: places checked against the game
 
 A point is asked about on its planet's game server before anything is put there (part of issue

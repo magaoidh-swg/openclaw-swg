@@ -487,3 +487,49 @@ describe("approvals in the data API", () => {
     expect((await get("approvals?state=expired")).approvals).toMatchObject([{ state: "expired", reason: "old" }]);
   });
 });
+
+describe("the news in the web API", () => {
+  it("shows each planet's edition and every headline with its source; the operator writes, edits and removes one, and says whether characters are named", async () => {
+    const { base, store } = await start();
+    expect((await fetch(`${base}/api/news`)).status).toBe(401);
+    expect((await fetch(`${base}/api/news`, { method: "POST", body: JSON.stringify({ text: "No." }) })).status).toBe(401);
+    const cookie = await signIn(base);
+    const post = async (path: string, data: unknown) => fetch(`${base}/api/${path}`, { method: "POST", headers: { cookie }, body: JSON.stringify(data) });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const get = async (path: string): Promise<any> => (await fetch(`${base}/api/${path}`, { headers: { cookie } })).json();
+    expect(await get("news")).toEqual({ names: true, editions: [{ planet: "", title: "NewsNet", headlines: [], text: "" }], headlines: [] });
+
+    // a headline the rules wrote about a story, and one the operator writes
+    await store.addNews({ id: "n-story000", text: 'Kira finished "The Well".', planet: "tatooine", sourceKind: "story", sourceId: "the-well-0000", key: "story:the-well-0000:done", expires: "2026-12-23T12:00:00.000Z" }, "2026-12-16T12:30:00.000Z");
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const made: any = await (await post("news", { text: "The harvest fair opens\nin Theed.", planet: "Naboo", days: 3 })).json();
+    expect(made).toMatchObject({ text: "The harvest fair opens in Theed.", planet: "naboo", sourceKind: "operator", sourceId: "", state: "published", expires: "2026-12-19T13:00:00.000Z" });
+    expect(made.id).toMatch(/^n-[a-z0-9]{8}$/);
+    expect(await (await post("news", { text: "" })).json()).toEqual({ error: "text: the headline, one or two sentences of 1 to 200 characters (this is 0)" });
+    expect((await post("news", { text: "A headline.", planet: "the moon!" })).status).toBe(400);
+    expect((await post("news", { text: "A headline.", days: 100 })).status).toBe(400);
+
+    const all = await get("news");
+    expect(all.editions.map((e: { planet: string; title: string; text: string }) => `${e.title}: ${e.text}`)).toEqual(["NewsNet: ", "Naboo NewsNet: The harvest fair opens in Theed.", 'Tatooine NewsNet: Kira finished "The Well".']);
+    expect(all.headlines.map((h: { text: string; sourceTitle?: string; live: boolean }) => `${h.text} / ${h.sourceTitle ?? "-"} / ${h.live}`)).toEqual(["The harvest fair opens in Theed. / - / true", 'Kira finished "The Well". / The Well / true']);
+    expect((await get("news?planet=naboo")).editions).toEqual([{ planet: "naboo", title: "Naboo NewsNet", headlines: [made.id], text: "The harvest fair opens in Theed." }]);
+    expect((await get("news?planet=naboo")).headlines).toHaveLength(1);
+
+    // edit: the words, where it is news, and for how long from now
+    expect(await (await post(`news/${made.id}`, { text: "The harvest fair is open.", planet: "", days: 1 })).json()).toMatchObject({ text: "The harvest fair is open.", planet: "", expires: "2026-12-17T13:00:00.000Z" });
+    expect((await post(`news/${made.id}`, { text: "x".repeat(201) })).status).toBe(400);
+    expect((await post("news/n-00000000", { text: "x" })).status).toBe(404);
+    expect((await get("news?planet=tatooine")).editions[0].text).toBe('The harvest fair is open.\n\nKira finished "The Well".');
+
+    // remove: out of every edition, still listed with all=1
+    expect(await (await post("news/n-story000/remove", {})).json()).toMatchObject({ state: "removed" });
+    expect((await get("news")).headlines.map((h: { id: string }) => h.id)).toEqual([made.id]);
+    expect((await get("news?all=1")).headlines.map((h: { id: string; live: boolean }) => `${h.id} ${h.live}`)).toEqual([`${made.id} true`, "n-story000 false"]);
+
+    // the switch: named, or described
+    expect((await post("news/names", { names: "no" })).status).toBe(400);
+    expect(await (await post("news/names", { names: false })).json()).toEqual({ names: false });
+    expect((await get("news")).names).toBe(false);
+    expect((await get("overview")).heads.news).toBe("2026-12-16T13:00:00.000Z");
+  });
+});

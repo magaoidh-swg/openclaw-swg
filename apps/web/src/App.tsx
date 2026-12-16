@@ -13,6 +13,7 @@ import { WordsPage } from "@/pages/words";
 import { ArcPage, ArcsPage } from "@/pages/arcs";
 import { WorldPage } from "@/pages/world";
 import { ApprovalsPage, useWaitingApprovals } from "@/pages/approvals";
+import { NewsPage } from "@/pages/news";
 import { SettingsPage } from "@/pages/settings";
 import { CanonItemPage, CanonNewPage, CanonPage } from "@/pages/canon";
 import { ActivityPage, CharacterPage, CharactersPage, EventsPage, NowPage, StoriesPage, StoryPage } from "@/pages/records";
@@ -116,6 +117,7 @@ function Shell({ onSignOut }: { onSignOut?: () => void }) {
           <Route path="/arcs/:id" element={<ArcPage />} />
           <Route path="/approvals" element={<ApprovalsPage />} />
           <Route path="/world" element={<WorldPage />} />
+          <Route path="/news" element={<NewsPage />} />
           <Route path="/stories" element={<StoriesPage />} />
           <Route path="/stories/:id" element={<StoryPage />} />
           <Route path="/characters" element={<CharactersPage />} />

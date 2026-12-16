@@ -1,0 +1,307 @@
+// News: what the server's NewsNet says. Each planet's edition as a player reads it, every headline
+// with where it came from, and a form to write one. Most headlines are written by rule when an arc
+// or a playable story moves; a person can write, change or remove any of them.
+import { useState, type FormEvent } from "react";
+import { Link } from "react-router";
+import { toast } from "sonner";
+import { Empty, Loading, Page, Section } from "@/components/rows";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { Textarea } from "@/components/ui/textarea";
+import { api, type Headline, type News } from "@/lib/api";
+import { ago, when } from "@/lib/format";
+import { useLoad } from "@/lib/live";
+import { NEWS_PLANETS, planetLabel } from "@/lib/words";
+
+const TEXT_MAX = 200;
+/** The planet menu's entry for a headline that is news on every planet. */
+const EVERYWHERE = "everywhere";
+
+const says = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** The planet menu: everywhere, the game's planets, and a planet a headline already names that the list does not have. */
+function PlanetMenu({ id, value, onChange, also }: { id?: string; value: string; onChange: (planet: string) => void; also?: string }) {
+  const planets = also && !NEWS_PLANETS.includes(also) ? [...NEWS_PLANETS, also] : NEWS_PLANETS;
+  return (
+    <Select value={value || EVERYWHERE} onValueChange={(v) => onChange(v === EVERYWHERE ? "" : v)}>
+      <SelectTrigger id={id} className="w-44">
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value={EVERYWHERE}>Everywhere</SelectItem>
+        {planets.map((p) => (
+          <SelectItem key={p} value={p}>
+            {planetLabel(p)}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
+
+/** Where a headline came from, with a link to the arc or the story. */
+function Source({ h }: { h: Headline }) {
+  if (h.sourceKind === "arc") {
+    return (
+      <span>
+        the arc <Link className="underline underline-offset-4" to={`/arcs/${h.sourceId}`}>{h.sourceTitle ?? h.sourceId}</Link>
+      </span>
+    );
+  }
+  if (h.sourceKind === "story") {
+    return (
+      <span>
+        the story <Link className="underline underline-offset-4" to={`/stories/${h.sourceId}`}>{h.sourceTitle ?? h.sourceId}</Link>
+      </span>
+    );
+  }
+  return <span className="text-muted-foreground">{h.sourceKind === "operator" ? "written here by a person" : "written by an agent"}</span>;
+}
+
+function HeadlineState({ h }: { h: Headline }) {
+  if (h.state === "removed") return <Badge variant="outline">removed</Badge>;
+  if (h.state === "waiting") return <Badge variant="secondary">waiting for approval</Badge>;
+  return h.live ? <Badge>news</Badge> : <Badge variant="secondary">no longer news</Badge>;
+}
+
+/** One headline's row: read, or being edited. */
+function HeadlineRow({ h, onChanged }: { h: Headline; onChanged: () => void }) {
+  const [editing, setEditing] = useState(false);
+  const [text, setText] = useState(h.text);
+  const [planet, setPlanet] = useState(h.planet);
+  const [days, setDays] = useState("");
+  const [busy, setBusy] = useState(false);
+  const run = async (work: () => Promise<unknown>, done: string) => {
+    setBusy(true);
+    try {
+      await work();
+      toast.success(done);
+      setEditing(false);
+      onChanged();
+    } catch (e) {
+      toast.error(says(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const open = () => {
+    setText(h.text);
+    setPlanet(h.planet);
+    setDays("");
+    setEditing(true);
+  };
+  return (
+    <TableRow>
+      <TableCell>
+        <HeadlineState h={h} />
+      </TableCell>
+      <TableCell className="whitespace-normal">
+        {editing ? (
+          <div className="flex flex-col gap-2">
+            <Textarea aria-label="Headline" rows={2} maxLength={TEXT_MAX} value={text} onChange={(e) => setText(e.target.value)} />
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <PlanetMenu value={planet} onChange={setPlanet} also={h.planet} />
+              <Input aria-label="News for this many more days" className="w-56" type="number" min={1} max={60} placeholder="days from now (leave as it is)" value={days} onChange={(e) => setDays(e.target.value)} />
+              <Button size="sm" disabled={busy || !text.trim()} onClick={() => run(() => api.editNews(h.id, { text, planet, ...(days ? { days: Number(days) } : {}) }), "Headline changed")}>
+                Save
+              </Button>
+              <Button size="sm" variant="ghost" disabled={busy} onClick={() => setEditing(false)}>
+                Cancel
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <>
+            <div>{h.text}</div>
+            <div className="text-xs text-muted-foreground">
+              <Source h={h} />
+            </div>
+          </>
+        )}
+      </TableCell>
+      <TableCell>{planetLabel(h.planet)}</TableCell>
+      <TableCell className="text-muted-foreground tabular-nums" title={h.created}>
+        {when(h.created)} <span className="text-xs">({ago(h.created)})</span>
+      </TableCell>
+      <TableCell className="text-muted-foreground tabular-nums" title={h.expires}>
+        {when(h.expires)}
+      </TableCell>
+      <TableCell>
+        {h.state !== "removed" && !editing ? (
+          <div className="flex gap-2">
+            <Button size="sm" variant="outline" disabled={busy} onClick={open}>
+              Edit
+            </Button>
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => run(() => api.removeNews(h.id), "Headline removed")}>
+              Remove
+            </Button>
+          </div>
+        ) : null}
+      </TableCell>
+    </TableRow>
+  );
+}
+
+/** The form to write a headline: its words, where it is news, and for how long. */
+function WriteHeadline({ onWritten }: { onWritten: () => void }) {
+  const [text, setText] = useState("");
+  const [planet, setPlanet] = useState("");
+  const [days, setDays] = useState("7");
+  const [busy, setBusy] = useState(false);
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await api.addNews({ text, planet, days: Number(days) || 7 });
+      toast.success("Headline published");
+      setText("");
+      onWritten();
+    } catch (err) {
+      toast.error(says(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">Write a headline</CardTitle>
+        <CardDescription>One or two sentences, as a NewsNet bulletin would put it. It is published at once: characters that answer know it, agents read it, and a NewsNet terminal shows it where the game has the script.</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form className="flex flex-col gap-3" onSubmit={submit}>
+          <div className="flex flex-col gap-1">
+            <Label htmlFor="news-text">Headline</Label>
+            <Textarea id="news-text" rows={2} maxLength={TEXT_MAX} placeholder="The harvest fair opens on the palace plaza in Theed." value={text} onChange={(e) => setText(e.target.value)} />
+            <span className="text-xs text-muted-foreground tabular-nums">
+              {text.length} of {TEXT_MAX} characters
+            </span>
+          </div>
+          <div className="flex flex-wrap items-end gap-4">
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="news-planet">Where it is news</Label>
+              <PlanetMenu id="news-planet" value={planet} onChange={setPlanet} />
+            </div>
+            <div className="flex flex-col gap-1">
+              <Label htmlFor="news-days">News for how many days</Label>
+              <Input id="news-days" className="w-28" type="number" min={1} max={60} value={days} onChange={(e) => setDays(e.target.value)} />
+            </div>
+            <Button type="submit" disabled={busy || !text.trim()}>
+              Publish
+            </Button>
+          </div>
+        </form>
+      </CardContent>
+    </Card>
+  );
+}
+
+export function NewsPage() {
+  const [all, setAll] = useState(false);
+  const news = useLoad(() => api.news(all), [all]);
+  async function setNames(names: boolean) {
+    try {
+      await api.setNewsNames(names);
+      toast.success(names ? "Characters are named in the news" : "Characters are described, not named");
+      news.reload();
+    } catch (e) {
+      toast.error(says(e));
+    }
+  }
+  return (
+    <Page
+      title="News"
+      hint="What this server's NewsNet says. A headline is written by rule when an arc starts, a phase ends, a count passes half, or a character finishes a playable story; you can write one too, and change or remove any. An edition is the newest six for a planet, with those for everywhere."
+    >
+      <Loading of={news}>
+        {(data: News) => (
+          <>
+            <Section title="Editions: what a player reads">
+              <div className="grid gap-3 md:grid-cols-2">
+                {data.editions.map((e) => (
+                  <Card key={e.planet || EVERYWHERE}>
+                    <CardHeader>
+                      <CardTitle className="text-base">{e.planet ? e.title : "Everywhere"}</CardTitle>
+                      <CardDescription>{e.planet ? `The edition on ${planetLabel(e.planet)}: its own headlines and those for everywhere.` : "The headlines every planet's edition carries. A planet with none of its own reads exactly this."}</CardDescription>
+                    </CardHeader>
+                    <CardContent>
+                      {e.text ? (
+                        <div className="flex flex-col gap-2 rounded-md border bg-muted/40 p-3 text-sm" aria-label={`${e.title}, as a player reads it`}>
+                          {e.text.split("\n\n").map((line, n) => (
+                            <p key={n}>{line}</p>
+                          ))}
+                        </div>
+                      ) : (
+                        <Empty>No news. A NewsNet terminal shows the game&apos;s own war headline.</Empty>
+                      )}
+                    </CardContent>
+                  </Card>
+                ))}
+              </div>
+            </Section>
+            <Section title="Write">
+              <WriteHeadline onWritten={news.reload} />
+              <label className="flex items-start gap-2 text-sm">
+                <input className="mt-1" type="checkbox" checked={data.names} onChange={(e) => void setNames(e.target.checked)} />
+                <span>
+                  Name characters in the news.{" "}
+                  <span className="text-muted-foreground">
+                    On: &quot;Kira and Tobin took part.&quot; Off: &quot;A smuggler and a pilot took part.&quot; A character is only ever named for taking part in an arc or finishing a story. The switch applies to headlines written from now on; change or remove
+                    an older one below.
+                  </span>
+                </span>
+              </label>
+            </Section>
+            <Section title="Every headline">
+              <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} />
+                Show removed headlines too
+              </label>
+              {data.headlines.length ? (
+                <Card>
+                  <CardContent>
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>State</TableHead>
+                          <TableHead>Headline, and where it came from</TableHead>
+                          <TableHead>Where</TableHead>
+                          <TableHead>Written</TableHead>
+                          <TableHead>News until</TableHead>
+                          <TableHead />
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {data.headlines.map((h) => (
+                          <HeadlineRow key={h.id} h={h} onChanged={news.reload} />
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </CardContent>
+                </Card>
+              ) : (
+                <Empty>No headlines yet. One is written when an arc starts or a phase ends, and when a character finishes a playable story.</Empty>
+              )}
+            </Section>
+            <Section title="How it reaches players">
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-base">Told by characters, read by agents, shown on NewsNet terminals</CardTitle>
+                  <CardDescription>
+                    A character that answers by itself knows the edition of its planet, so a player can ask it for news. Agents read the edition in the situation report. The NewsNet terminals in the starports show it under Read Headline once the game has the news script;
+                    until then, and whenever there is no news, a terminal shows the game&apos;s own war headline. The game keeps an edition in memory only: it is sent again after a restart.
+                  </CardDescription>
+                </CardHeader>
+              </Card>
+            </Section>
+          </>
+        )}
+      </Loading>
+    </Page>
+  );
+}

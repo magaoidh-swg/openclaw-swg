@@ -148,6 +148,8 @@ flowchart LR
 | A world change: what it is, where, which arc and phase it belongs to | The store | Yes | Yes | Yes |
 | The characters and objects of a world change | Game memory only; not saved | **No**: the service places them again within a minute of the game being up | Yes | Yes |
 | A push on a region's war score | The game's database; it decays by itself | Yes | Yes | Yes |
+| The news: every headline, its planet, its source and when it stops being news | The store | Yes | Yes | Yes |
+| A planet's edition on its NewsNet terminals (once the game has the script) | Game memory only; not saved | **No**: the service sends it again within a minute of the game being up | Yes | Yes |
 
 One row is the weak point today: scenes do not outlast a restart or an absence. The story store
 remembers what was staged, and when a player with an open story comes back the agent is woken to
@@ -705,14 +707,103 @@ sequenceDiagram
 What an arc does not do: change what the game's own spawners spawn, create named regions, or set
 the weather (the game's own weather script sets it again within minutes).
 
+### The news
+
+The service keeps the news of the server: **headlines**, each one or two sentences (up to 200
+characters, one line) with the planet it is news on (or everywhere), where it came from, and when
+it stops being news (seven days unless said otherwise). An **edition** is what a player on one
+planet reads: the newest six headlines that are published and still news, the planet's own and
+those for everywhere together. As text it stays under 900 characters.
+
+```mermaid
+flowchart TD
+    subgraph rule["Written by rule, at once (packages/core/news.ts)"]
+        start["An arc starts:<br/>its title and its first phase's title"]
+        half["A phase's count passes half"]
+        phase["A phase ends: the outcome that was given<br/>(or its count, or its days), who took part,<br/>the next phase's title"]
+        story["A character finishes a playable story:<br/>who, and the story's title"]
+    end
+    subgraph hand["Written by hand"]
+        operator["A person, on the News page"]
+        agent["The director's agent: nge_news action=add"]
+    end
+    rule --> news[("news table<br/>text, planet, source, state, expires")]
+    hand --> news
+    news --> edition["An edition for each planet:<br/>the newest six, with those for everywhere"]
+    edition --> situation["nge_situation, under IN FORCE:<br/>news: lines for the planet the character is on"]
+    edition --> voice["A character that answers by itself:<br/>the edition of its planet, in what is true now"]
+    edition --> page["News page: every edition as a player reads it,<br/>every headline with its source; write, edit, remove"]
+    edition -->|"bridge verb news, to the planet's own game server"| terminals["NewsNet terminals (step 2 of issue 131):<br/>Read Headline shows the edition"]
+```
+
+**Where the words come from.** A rule-made headline is built from what the author wrote: the
+arc's title, the phases' titles, what a phase counts, a story's title, and the outcome given when
+someone advanced a phase. Nothing is taken from a phase's text, which is written for the game
+master and may hold what players should not know yet. So "The Smuggler War has begun: The raids.",
+"The Smuggler War: 16 of 30 raider camps cleared.", "Dravis was caught at the cantina. Kira and
+Tobin took part. Next in The Smuggler War: Aftermath.", and 'Kira finished "What Pell Owes".'
+The same fact is news once: a headline that was removed is not written again.
+
+**Where it is news.** An arc's headlines are for the one planet all its world changes are on;
+when they are on several planets, or it has none, they are for everywhere. A story's is for the
+one planet its steps are on.
+
+**Who is named.** A character is named by first name, and only for being in a phase's ledger or
+finishing a playable story. A switch on the News page turns names off: then they are described by
+profession ("a smuggler and two pilots"), and as "a traveller" when the game cannot say what they
+are (they are offline). Until the switch is used, the server's configuration decides (`newsNames`,
+on unless set to false). It applies to headlines written from then on.
+
+**Who decides.** Headlines made by rule are published at once, and so is one a person writes on
+the News page. One an agent writes with `nge_news action=add` (the director, or the main token)
+is words for every player there, like a broadcast: the call is parked and the headline is
+published when a person approves it on the Approvals page. A person can change or remove any
+headline. The other roles read the news and cannot write it. One thing still reaches players
+unread: the outcome an agent gives when it advances a phase is the first sentence of that
+phase's headline. The state `waiting`
+exists in the table for the step that is not built: a model that writes the news in a
+bulletin's voice, whose headlines wait for a person.
+
+**Into the game.** The game's side (a script on the terminal, and a bridge verb `news`) is step 2
+and is not in the game yet; its source is the appendix of
+[the assessment](../proposals/news-terminals.md). The service's side is built: every minute, and
+after anything that changes the news, it works out each running planet's edition and sends it to
+that planet's game server when it differs from what was sent in this start of the game, and again
+every ten minutes (a planet's game server can restart alone). A planet with no news left is told
+to clear it.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Unknown: the service starts, or the game restarts
+    Unknown --> Sent: the planet's game server took its edition
+    Unknown --> NoTerminals: the game did not answer the verb news
+    Sent --> Sent: the edition changed, or ten minutes passed: sent again
+    Sent --> Unknown: the game restarts (it kept nothing)
+    NoTerminals --> Unknown: the game restarts (a new build may have the script)
+    NoTerminals --> NoTerminals: not asked again in this start, logged once
+```
+
+| Question | Answer |
+|---|---|
+| What survives a restart of the service? | Every headline: they are in the store. What it had sent to each planet is forgotten, so each edition is sent once more; sending is harmless to repeat |
+| What survives a restart of the game? | Nothing in the game: an edition is kept in the game's memory. The service notices the new start and sends every planet its edition again within a minute |
+| What if the game has no news script? | It does not answer the verb. The service takes that as "no news terminals yet", writes one line in its log, and does not ask again until the game's next start. The news is still told by characters and to agents |
+| What if the service is down? | The terminals keep the last edition until the game restarts, then show the game's own war headline |
+| What does a terminal show with no news? | The game's own war headline, exactly as today |
+| When does a headline stop being news? | When its days are over (seven unless said otherwise). It stays in the table and on the News page; it leaves every edition |
+| Can the same thing be reported twice? | No. A rule-made headline carries what it is about (an arc's phase and whether it began, passed half or ended; a story) and is written once |
+| What is not news? | Anything players do outside an arc or a playable story: the game reports none of it to the service. A story an agent closes by hand is not news either; only one the server ran to its end |
+| Does it cost anything? | No model is asked. Describing characters instead of naming them asks the game for each one's profession, once, when the headline is written |
+
 ## 8. What happens when
 
 **The game server restarts.**
 Chronicles are untouched: they are saved game objects, and each player is on the task they were
 on. Scene actors are gone. A scene that was in progress has ended without an ending; nothing
 re-stages it by itself. What arcs put into the world is gone too, and is placed again by the
-service within a minute of the game being up. The MCP server keeps running and its tools work
-again once the game is up.
+service within a minute of the game being up. So is each planet's edition of the news, where the
+game has the news script. The MCP server keeps running and its tools work again once the game is
+up.
 
 **The MCP server restarts.**
 The game does not notice. Chronicles continue. Actors keep standing and reacting, because their
@@ -896,6 +987,7 @@ sequenceDiagram
 | A live scene waking the agent; chronicle events; rewards and chains | Played in game with a test character |
 | The ledger and payouts | Automated tests on SQLite and PostgreSQL; in game, a payout queued for an offline test character was paid 21 seconds after their login |
 | World changes | Automated tests of placing, a lost keeper, a restart, and removal; in game with a test character watching, see the note below the table |
+| The news | Automated tests: the rules, headlines from an arc and a finished story on SQLite and PostgreSQL, names off, an edition sent to a made-up game that takes the verb and to one that does not, the data API. Not run against a live game: the game has no news script yet, and the News page has not had a person's review |
 | The stop switch; waking the agent for a returning player | Automated tests; driven in a browser; in game, see the note below the table |
 | Approvals: a risky call parked, approved, refused, expired; the operator's own call; a role's policy | Automated tests of the rules, of the store on SQLite and PostgreSQL, of the data API, and of the tools against the made-up game. Not yet driven in a browser or in game |
 
@@ -942,7 +1034,9 @@ Not built, from the [proposal](../proposals/living-world.md):
 
 - changing what the game's own town spawners spawn, named regions with their own rules, weather;
 - a scene put back by rule after a restart (today an agent is woken to do it);
-- an arc run over days with players who are not its author.
+- an arc run over days with players who are not its author;
+- the news on the NewsNet terminals (the game's side, step 2 of issue #131), and a model that
+  writes the news in a bulletin's voice with a person's approval (step 3).
 
 The safe way to write a story that survives an absence is still to make every task something the
 game can finish alone, and to keep scenes as the optional live layer on top.

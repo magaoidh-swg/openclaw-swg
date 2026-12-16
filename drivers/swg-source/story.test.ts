@@ -98,10 +98,14 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
           return { code: 0, stdout: `OK ${params.id} scene=${planet} n=${points.length}\\n${lines.join("\\n")}\\n\n` };
         }
         if (m[1] === "whois") return { code: 0, stdout: `OK ${params.id} oid=1 online=${online.includes(params.player ?? "") ? 1 : 0}\n` };
+        // a planet's edition for its NewsNet terminals. A game built before the news has no such handler: its console answers nothing
+        if (m[1] === "news") return { code: 0, stdout: more.noNewsVerb ? "" : `OK ${params.id} ${params.action === "clear" ? "cleared" : "set"}\n` };
         // a story the server runs names its scenes st-… or sv-…: each of its actors gets an id of its own
         const cast = m[1] === "scene" && /^s[tv]-/.test(params.scene ?? "") ? Array.from({ length: Number(params.count ?? 1) }, () => String(++world.next)) : undefined;
         const objects = cast ?? (m[1] === "scene" ? ["501"] : m[1] === "prop" ? ["900"] : params.action === "start" ? ["700"] : undefined);
-        file = Buffer.concat([file, Buffer.from(`${JSON.stringify({ ts: new Date(NOW).toISOString(), type: "result", id: params.id, ok: true, detail: "done", objects })}\n`)]);
+        // what the game says of a character, and where one is: the little of each that the news reads
+        const detail = m[1] === "inspect" ? `profession=${params.player === "tobin" ? "medic_1a" : "smuggler_1a"} faction=neutral` : m[1] === "situation" ? "WHERE\nplanet: tatooine\nposition: 3470 -4850, day" : "done";
+        file = Buffer.concat([file, Buffer.from(`${JSON.stringify({ ts: new Date(NOW).toISOString(), type: "result", id: params.id, ok: true, detail, objects })}\n`)]);
         return { code: 0, stdout: `OK ${params.id} accepted\n` };
       }
       // a script written, compiled and tidied away in the container (nge_eval, and the reader of the planets' maps)
@@ -387,6 +391,158 @@ describe("nge_arc", () => {
   });
 });
 
+describe("the news", () => {
+  const arc = {
+    kind: "arc",
+    title: "The Smuggler War",
+    summary: "Someone is paying raiders to bleed the farms.",
+    text: "A rival smuggler, Dravis, wants the moisture farmers gone.",
+    data: {
+      phases: [
+        { title: "The raids", text: "Raider camps appear around Anchorhead.", count: 6, counts: "raider camps cleared", world: [{ kind: "npc", mobile: "tusken_raider", planet: "tatooine", x: 60, z: -5100, count: 3 }] },
+        { title: "The paymaster", text: "Dravis is known. He hides in Mos Eisley." },
+      ],
+    },
+  };
+  async function running(more: Record<string, unknown> = {}) {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-news-")), "stories.db");
+    const game = await boot(file, ["kira", "tobin"], false, more);
+    const store = await sharedStore({ file }, {});
+    const id = /draft (\S+) saved/.exec(await game.server.gm.draft(arc))?.[1] ?? "";
+    await store.setContentState(id, "approved", "operator", "2026-12-16T12:00:00.000Z");
+    await asPerson("operator", () => game.server.gm.arc({ action: "start", arc: id }));
+    return { ...game, store, id, gm: game.server.gm };
+  }
+  const texts = async (store: Awaited<ReturnType<typeof sharedStore>>) => (await store.listNews()).map((h) => h.text).reverse();
+
+  it("an arc's start, half its count and each phase's end are headlines; the situation report and nge_news tell them", async () => {
+    const { gm, store, id } = await running();
+    expect(await texts(store)).toEqual(["The Smuggler War has begun: The raids."]);
+    await gm.arc({ action: "count", arc: id, n: 2, player: "Kira" });
+    expect(await texts(store)).toHaveLength(1);
+    await gm.arc({ action: "count", arc: id, n: 1, player: "tobin" });
+    await gm.arc({ action: "count", arc: id, n: 1 });
+    expect((await texts(store)).slice(1)).toEqual(["The Smuggler War: 3 of 6 raider camps cleared."]);
+    // the count is reached: the phase ends, and those in its ledger are named
+    await gm.arc({ action: "count", arc: id, n: 2 });
+    expect((await texts(store)).slice(2)).toEqual(["The raids: all 6 raider camps cleared. Kira and Tobin took part. Next in The Smuggler War: The paymaster."]);
+    // an outcome ends the last phase: the words that were given are the news
+    await gm.arc({ action: "advance", arc: id, text: "dravis was caught at the cantina" });
+    expect((await texts(store)).slice(3)).toEqual(["Dravis was caught at the cantina. The Smuggler War is over."]);
+    expect((await store.listNews()).every((h) => h.planet === "tatooine" && h.sourceKind === "arc" && h.sourceId === id)).toBe(true);
+
+    // an agent that only looks at the situation sees the edition of the planet the character is on, newest first
+    const situation = await gm.situation({ player: "kira" });
+    expect(situation).toMatch(/IN FORCE \(nge_canon has the rest\)\nnews: Dravis was caught at the cantina\. The Smuggler War is over\.\nnews: The raids: all 6 raider camps cleared\./);
+    const read = await gm.news({ action: "read", planet: "tatooine" });
+    expect(read).toContain("Tatooine NewsNet: what a player on tatooine reads, newest first");
+    expect(read).toMatch(new RegExp(`n-[a-z0-9]{8}  The Smuggler War has begun: The raids\\.  \\(arc ${id}; news until 2026-12-\\d\\d\\)`));
+    expect(await gm.news({})).toContain("TATOOINE (only in this planet's edition)");
+  });
+
+  it("with names off, those who took part are described by what they are", async () => {
+    const { gm, store, id } = await running({ newsNames: false });
+    await gm.arc({ action: "count", arc: id, n: 1, player: "Kira" });
+    await gm.arc({ action: "credit", arc: id, player: "tobin", text: "carried the message" });
+    await gm.arc({ action: "advance", arc: id, text: "The camps are burnt out." });
+    expect((await texts(store)).at(-1)).toBe("The camps are burnt out. A smuggler and a medic took part. Next in The Smuggler War: The paymaster.");
+    // the switch on the News page wins over the configuration
+    await store.kvSet("news:names", "on");
+    await gm.arc({ action: "credit", arc: id, player: "kira" });
+    await gm.arc({ action: "advance", arc: id, text: "Dravis fled the planet." });
+    expect((await texts(store)).at(-1)).toBe("Dravis fled the planet. Kira took part. The Smuggler War is over.");
+  });
+
+  it("a headline is written for a planet or for everywhere, and taken out; it stops being news when its days are over", async () => {
+    const { server } = await boot();
+    const add = (p: Record<string, unknown>) => asPerson("operator", () => server.gm.news({ action: "add", ...p }));
+    expect(await server.gm.news({})).toBe("(no news: nothing an arc or a story did lately, and nothing written by hand)");
+    // an agent's own words do not reach every player unread
+    await expect(server.gm.news({ action: "add", text: "The fair is cancelled." })).rejects.toThrow(/needs a person's approval: a headline is read by every player on every planet, from characters and on NewsNet: "The fair is cancelled\."/);
+    expect(await server.gm.news({})).toContain("(no news");
+    const added = await add({ planet: "Naboo", text: "The lanterns of the harvest fair were lit\non the palace plaza.", days: 1 });
+    const id = /headline (n-[a-z0-9]{8}) is published on naboo, news for 1 day\(s\): The lanterns of the harvest fair were lit on the palace plaza\./.exec(added)?.[1] ?? "";
+    expect(id).not.toBe("");
+    const all = /headline (n-[a-z0-9]{8}) is published everywhere, news for 7 day/.exec(await add({ text: "Fuel is dear at every starport." }))?.[1] ?? "";
+    expect(await server.gm.news({ planet: "naboo" })).toMatch(/Fuel is dear at every starport\.  \(written by an agent; news until 2026-12-\d\d\)\nn-[a-z0-9]{8}  The lanterns/);
+    expect(await server.gm.news({ planet: "tatooine" })).not.toContain("lanterns");
+    // the report of a character on tatooine has the headline for everywhere only
+    const situation = await server.gm.situation({ player: "kira" });
+    expect(situation).toContain("news: Fuel is dear at every starport.");
+    expect(situation).not.toContain("lanterns");
+
+    await expect(add({ text: "x".repeat(201) })).rejects.toThrow(/1 to 200 characters/);
+    await expect(add({ text: "A headline.", planet: "the moon!" })).rejects.toThrow(/a planet's name/);
+    await expect(server.gm.news({ action: "remove", id: "n-00000000" })).rejects.toThrow(/no headline n-00000000/);
+    expect(await server.gm.news({ action: "remove", id: all })).toBe(`headline ${all} removed: Fuel is dear at every starport.`);
+    expect(await server.gm.news({ planet: "tatooine" })).toContain("(no news on tatooine");
+
+    // a day and more later the lanterns are no longer news
+    const before = tick;
+    tick += 25 * 60 * 60 * 1000;
+    expect(await server.gm.news({ planet: "naboo" })).toContain("(no news on naboo");
+    tick = before;
+  });
+
+  it("each planet's edition is sent to its game server once, again when it changes, and again after the game restarts", async () => {
+    const { server, calls, cluster } = await boot();
+    const sent = () => calls.filter((c) => c.method === "news").map((c) => `${c.target} ${c.params.action} ${c.params.scene}${c.params.text ? `: ${c.params.title} | ${c.params.text}` : ""}`);
+    // no news: the game is not asked at all
+    expect(await server.gm.syncNews()).toEqual([]);
+    expect(calls).toEqual([]);
+
+    const add = (p: Record<string, unknown>) => asPerson("operator", () => server.gm.news({ action: "add", ...p }));
+    const id = /headline (\S+) is published/.exec(await add({ planet: "naboo", text: "The fair opens in Theed." }))?.[1] ?? "";
+    await server.gm.syncNews();
+    expect(sent()).toEqual(["10 set naboo: Naboo NewsNet | The fair opens in Theed."]);
+    expect(await server.gm.syncNews()).toEqual([]);
+    expect(sent()).toHaveLength(1);
+
+    await add({ text: "Fuel is dear at every starport." });
+    await server.gm.syncNews();
+    expect(sent().slice(1)).toEqual(["10 set naboo: Naboo NewsNet | Fuel is dear at every starport.\n\nThe fair opens in Theed.", "13 set tatooine: Tatooine NewsNet | Fuel is dear at every starport."]);
+
+    // the game restarted: it kept nothing, so every planet is sent its edition again
+    cluster.startedAt = "2026-12-16T09:00:00.000000000Z";
+    expect(await server.gm.syncNews()).toEqual(["naboo: the edition was sent to its terminals", "tatooine: the edition was sent to its terminals"]);
+    expect(sent()).toHaveLength(5);
+
+    // a headline is taken out: the planet that has none left is told to show the game's own again
+    await server.gm.news({ action: "remove", id });
+    await server.gm.syncNews();
+    expect(sent().slice(5)).toEqual(["10 set naboo: Naboo NewsNet | Fuel is dear at every starport."]);
+    const last = (await server.gm.news({})).match(/n-[a-z0-9]{8}/)?.[0] ?? "";
+    await server.gm.news({ action: "remove", id: last });
+    await server.gm.syncNews();
+    expect(sent().slice(6)).toEqual(["10 clear naboo", "13 clear tatooine"]);
+    expect(await server.gm.syncNews()).toEqual([]);
+  });
+
+  it("a game without the news script is asked once for each of its starts, and the news is still told", async () => {
+    const { server, calls, cluster } = await boot(undefined, ["kira"], false, { noNewsVerb: true });
+    const errors: string[] = [];
+    const log = console.error;
+    console.error = (line: unknown) => void errors.push(String(line));
+    closers.push(async () => void (console.error = log));
+    const add = (p: Record<string, unknown>) => asPerson("operator", () => server.gm.news({ action: "add", ...p }));
+    await add({ text: "Fuel is dear at every starport." });
+    await server.gm.syncNews();
+    expect(await server.gm.syncNews()).toEqual([]);
+    await add({ planet: "naboo", text: "The fair opens in Theed." });
+    await server.gm.syncNews();
+    expect(calls.filter((c) => c.method === "news")).toHaveLength(1);
+    expect(errors.filter((e) => e.includes("no news terminals yet"))).toHaveLength(1);
+    expect(await server.gm.situation({ player: "kira" })).toContain("news: Fuel is dear at every starport.");
+
+    // a new start of the game may have the script: it is asked again, once
+    cluster.startedAt = "2026-12-16T09:00:00.000000000Z";
+    await server.gm.syncNews();
+    await server.gm.syncNews();
+    expect(calls.filter((c) => c.method === "news")).toHaveLength(2);
+    expect(errors.filter((e) => e.includes("no news terminals yet"))).toHaveLength(2);
+  });
+});
+
 describe("a playable story", () => {
   const story = {
     kind: "story",
@@ -580,6 +736,10 @@ describe("a playable story", () => {
     expect(end).toContain("RUN BY THE SERVER");
     expect(end).toContain("[closed] played to the end");
     expect(await server.gm.storyRuns()).toEqual([]);
+
+    // a story played to its end is news, on the one planet it was played on
+    expect(await server.gm.news({ planet: "tatooine" })).toContain(`Kira finished "What Pell Owes".  (story ${run}; news until `);
+    expect(await server.gm.news({ planet: "naboo" })).toContain("(no news on naboo");
   });
 
   it("waits for a character who is offline, sets the open step up again on request, and ends when the quest is abandoned", async () => {
@@ -1243,6 +1403,24 @@ describe("approvals: a risky action waits for a person", () => {
     expect((await agent("nge_approval", { action: "list", all: true })).text).toMatch(new RegExp(`${n} done by operator: nge_grant`));
   });
 
+  it("an agent's headline is parked, and is news once a person approves it; the operator's own is published at once", async () => {
+    const { agent, operator, approvals, id, store } = await service();
+    const parked = await agent("nge_news", { action: "add", planet: "naboo", text: "The fair opens in Theed." }, "director");
+    expect(parked.text).toMatch(/^waiting for approval \d+/);
+    expect(parked.text).toContain('Why: a headline is read by every player on naboo, from characters and on NewsNet: "The fair opens in Theed.".');
+    expect(await store.listNews()).toEqual([]);
+    // reading is never parked, and a role that only reads the news cannot ask for a headline at all
+    expect((await agent("nge_news", {}, "director")).text).toContain("(no news");
+    expect((await agent("nge_news", { action: "add", text: "A rumour." }, "companion")).text).toMatch(/^error: writing or removing a headline is not this role's/);
+    expect(await store.approvals({ states: ["waiting"] })).toHaveLength(1);
+
+    const done = await approvals.approve(id(parked.text), "operator");
+    expect(done.result).toMatch(/headline n-[a-z0-9]{8} is published on naboo, news for 7 day\(s\): The fair opens in Theed\./);
+    expect((await store.listNews()).map((h) => `${h.planet} ${h.sourceKind} ${h.state}: ${h.text}`)).toEqual(["naboo agent published: The fair opens in Theed."]);
+    expect((await operator("nge_news", { action: "add", text: "Fuel is dear at every starport." })).text).toContain("is published everywhere");
+    expect(await store.listNews()).toHaveLength(2);
+  });
+
   it("refusing never runs it, and neither does letting it expire", async () => {
     const { agent, approvals, id, calls } = await service();
     const n = id((await agent("nge_grant", { player: "kira", kind: "static_item", name: "item_x", count: 50 })).text);
@@ -1328,6 +1506,9 @@ describe("approvals: a risky action waits for a person", () => {
     expect(changesSomething("nge_lots", { player: "kira" })).toBe(false);
     expect(changesSomething("nge_lots", { player: "kira", delta: 1 })).toBe(true);
     expect(changesSomething("nge_world", {})).toBe(false);
+    expect(changesSomething("nge_news", {})).toBe(false);
+    expect(changesSomething("nge_news", { action: "read", planet: "naboo" })).toBe(false);
+    expect(changesSomething("nge_news", { action: "add", text: "x" })).toBe(true);
     expect(changesSomething("nge_quest", { action: "complete" })).toBe(true);
     expect(changesSomething("nge_some_new_tool", {})).toBe(true);
   });
