@@ -59,7 +59,7 @@ exactly what an agent reads: each tool's description, with its use case and exam
 **Server status**
 
 ```text
-Read-only. Report the SWG Source (NGE) cluster and Oracle containers: status, image, restarts; whether the cluster is ready for players (its last readiness line); CentralServer's run state with the planet and game server counts; who is online; and when the world was last saved to Oracle.
+Read-only. Report the SWG Source (NGE) cluster and Oracle containers: status, image, restarts; whether the cluster is ready for players (its last readiness line); CentralServer's run state with the planet and game server counts; which zones are up (a planet's ground, a space zone, a dungeon), which are not running now, and which a person switched off; who is online; and when the world was last saved to Oracle. A zone that is not running starts when a player travels there: what you place for it waits and is placed when it is up, and a tool that names it says so.
 Each part says `unknown (...)` with the reason when it cannot be read. Changes nothing.
 Use when: First call of a session, before a restart, and whenever something seems wrong with the server. Not for one character (inspect).
 Examples:
@@ -764,7 +764,7 @@ Examples:
 | `arc` | string |  | list: only this arc's changes. |
 | `all` | boolean |  | list: include what was taken out again. |
 | `kind` | `npc` / `object` / `gcw` |  | npc: characters kept at a place. object: one object. gcw: a push on a region's war score, which its guards, patrols and banners follow. |
-| `planet` | string |  | The planet, such as tatooine. It must have a game server running. |
+| `planet` | string |  | The planet, such as tatooine. On one that is not running now the change waits and is placed when it is up (status says which zones are up); one that is switched off on this server is refused. |
 | `x` | number |  | East-west position on the planet's ground. |
 | `z` | number |  | North-south position on the planet's ground. |
 | `yaw` | integer |  | npc, object: which way it faces, in degrees. |

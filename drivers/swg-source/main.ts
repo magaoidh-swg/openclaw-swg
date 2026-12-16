@@ -232,6 +232,12 @@ async function main(): Promise<void> {
         newsChanged: () => void game?.gm.syncNews(),
         // The Resources page: the newest reading of the game's database, as aggregates. Hidden when there is none to show.
         resources: { on: async () => (await game?.resources.on()) ?? false, view: async () => ({ ...(await game?.resources.view()) }) },
+        // Which zones are up; a game that is not configured answers that nothing is known.
+        zones: async (fresh) => {
+          if (!game) throw new Error("This server has no game to ask, so it is not known which zones are up. The switches are kept.");
+          return game.gm.zones(fresh);
+        },
+        zonesChanged: () => void game?.gm.zonesChanged(),
         // The Names and Tells pages: there when this service reads the game's inbox itself.
         names:
           settings.tellIntake === "off"
@@ -274,6 +280,9 @@ async function main(): Promise<void> {
         // A phase that just ended owes its rewards to whoever took part and is online now. Every ten
         // minutes the rest are looked at again: a login event that was missed must not cost a player.
         if (moves.length || ++ticks % 10 === 0) void game?.gm.payPending();
+        // Which zones are up is asked every minute, whether or not anything waits: a zone that came up, went away or
+        // was started again is told to the world changes, the news and the stories (packages/core/zones.ts).
+        void game?.gm.zones(true);
         // What the world should hold is looked at every minute: a phase that just began or ended,
         // a game that came back up, a patrol's keeper that a planet's restart took.
         void game?.gm.syncWorld();

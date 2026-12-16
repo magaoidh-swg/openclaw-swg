@@ -16,6 +16,7 @@ import { checkContent, ContentProblem } from "../core/content.js";
 import { ANSWERS_ID, checkWorldSpec, worldText } from "../core/world.js";
 import { checkDays, checkHeadline, checkPlanet, edition, editionText, editionTitle, expiresFrom, NEWS_ID, NEWS_NAMES_KEY, newsId, newsNames, newsPlanets, NewsProblem } from "../core/news.js";
 import { categoriesOf, categoryLabel, type PlanetMap } from "../core/places.js";
+import { isWaiting, parseOff, ZONE_NAME, ZONES_OFF_KEY, zoneTable, type ZoneView, type ZoneWaiting } from "../core/zones.js";
 import { checkPlan, planOutline, stepOfTask, type Plan } from "../core/plan.js";
 import { AGENT_ID, APPROVAL_STATES, CONTENT_ID, CONTENT_KINDS, CONTENT_STATES, SCHEMA_VERSION, storyId, type Agent, type Approval, type ApprovalState, type ContentKind, type ContentState, type Store, type WorldChange } from "../core/store.js";
 import { ApprovalProblem } from "../core/approvals.js";
@@ -49,7 +50,7 @@ async function runOf(store: Store, story: string): Promise<Record<string, unknow
   try {
     const raw = await store.kvGet(`run:${story}`);
     if (!raw) return undefined;
-    const run = JSON.parse(raw) as { content: string; version: number; player: string; plan: Plan; quest: number; task: number; state: string; staged?: { scene?: { played: boolean; fighters: string[] } } };
+    const run = JSON.parse(raw) as { content: string; version: number; player: string; plan: Plan; quest: number; task: number; state: string; staged?: { scene?: { played: boolean; fighters: string[] } }; waiting?: { task: number; zone: string; why: string; since: string } };
     const quest = run.plan.quests[run.quest];
     const at = quest && run.task ? stepOfTask(quest, run.task) : undefined;
     return {
@@ -66,6 +67,8 @@ async function runOf(store: Store, story: string): Promise<Record<string, unknow
       stepKind: at?.step.kind,
       onTheWay: at?.journey === true,
       scene: run.staged?.scene ? { played: run.staged.scene.played, toDefeat: run.staged.scene.fighters.length } : undefined,
+      // the open step's zone is not up, or is switched off: nothing is placed until it is
+      waiting: run.state === "running" && run.waiting && run.waiting.task === run.task ? { zone: run.waiting.zone, why: run.waiting.why, since: run.waiting.since } : undefined,
       outline: planOutline(run.plan),
     };
   } catch {
@@ -289,6 +292,10 @@ export interface WebOptions {
    * planet, as aggregates that name nobody. Unset: this server has no report.
    */
   resources?: { on: () => Promise<boolean>; view: () => Promise<Record<string, unknown>> };
+  /** Which zones of the game are up now (packages/core/zones.ts). Unset: this server has no game to ask. */
+  zones?: (fresh: boolean) => Promise<ZoneView>;
+  /** Called after the operator switched a zone off or on, so that what it changes is done now. */
+  zonesChanged?: () => void;
   /** Called after the operator changed the news, so the game's terminals are told without waiting for the next minute. */
   newsChanged?: () => void;
   now?: () => number;
@@ -425,6 +432,17 @@ export function createWeb(o: WebOptions): WebHandler {
       if (typeof body.state !== "string" || !(CONTENT_STATES as readonly string[]).includes(body.state)) return json(res, 400, { error: `state must be one of ${CONTENT_STATES.join(", ")}` });
       const held = await store.getContent(stateOf[1] ?? "");
       if (!held) return json(res, 404, { error: "no such content" });
+      // A story is checked again as it is approved: a zone it needs may have been switched off since it was saved.
+      if (held.kind === "story" && body.state === "approved" && o.verifyStory) {
+        let plan: Plan | undefined;
+        try {
+          plan = JSON.parse(held.data) as Plan;
+        } catch {
+          plan = undefined; // checkContent said what is wrong with it when it was saved
+        }
+        const problems = plan ? await o.verifyStory(plan) : [];
+        if (problems.length) return json(res, 400, { error: `The story cannot be played on this server as it is now, so it was not approved. ${problems.map((p, i) => `${i + 1}. ${p}`).join(" ")}` });
+      }
       // An arc's world changes are placed for everyone when it starts: their places are asked of the game again as it is approved.
       if (held.kind === "arc" && body.state === "approved" && o.verifyArc) {
         const problems = await o.verifyArc(arcPhases(held.data));
@@ -552,6 +570,18 @@ export function createWeb(o: WebOptions): WebHandler {
         if (e instanceof AgentProblem) return json(res, e.status, { error: e.message });
         throw e;
       }
+    }
+    // A zone's switch "do not use": a setting of this server, kept in the store.
+    if (path === "/api/zones/use" && req.method === "POST") {
+      const body = await readBody(req).catch(() => ({}) as Record<string, unknown>);
+      const zone = typeof body.zone === "string" ? body.zone.trim().toLowerCase() : "";
+      if (!ZONE_NAME.test(zone) || typeof body.use !== "boolean") return json(res, 400, { error: "zone: a zone's name as the game has it, and use: true to use it, false for \"do not use\"" });
+      const off = new Set(parseOff(await store.kvGet(ZONES_OFF_KEY)));
+      if (body.use) off.delete(zone);
+      else off.add(zone);
+      await store.kvSet(ZONES_OFF_KEY, JSON.stringify([...off].sort()));
+      o.zonesChanged?.();
+      return json(res, 200, { zone, use: body.use });
     }
     // A name players can tell: added or changed with a form, or removed.
     const nameGone = /^\/api\/names\/([A-Za-z][A-Za-z0-9'-]{1,39})\/remove$/.exec(path);
@@ -712,6 +742,48 @@ export function createWeb(o: WebOptions): WebHandler {
       }
       return json(res, 200, out);
     }
+    // Zones: which are up, and what waits for each.
+    if (path === "/api/zones") {
+      const off = parseOff(await store.kvGet(ZONES_OFF_KEY));
+      let view: ZoneView | undefined;
+      let problem: string | undefined;
+      try {
+        view = await o.zones?.(q.get("fresh") === "1");
+      } catch (e) {
+        problem = e instanceof Error ? e.message : String(e);
+      }
+      const waiting = new Map<string, ZoneWaiting>();
+      const at = (zone: string): ZoneWaiting => {
+        if (!waiting.has(zone)) waiting.set(zone, { changes: 0, arcs: [], stories: [] });
+        return waiting.get(zone) as ZoneWaiting;
+      };
+      for (const c of await store.worldChanges({ states: ["wanted"], limit: 500 })) {
+        if (!isWaiting(c.result)) continue;
+        let planet: unknown;
+        try {
+          planet = (JSON.parse(c.spec) as { planet?: unknown }).planet;
+        } catch {
+          planet = undefined;
+        }
+        if (typeof planet !== "string") continue;
+        const w = at(planet);
+        w.changes += 1;
+        if (c.arc && !w.arcs.includes(c.arc)) w.arcs.push(c.arc);
+      }
+      for (const id of JSON.parse((await store.kvGet("runs:active")) ?? "[]") as string[]) {
+        const run = await runOf(store, id);
+        const w = run?.waiting as { zone: string } | undefined;
+        if (w) at(w.zone).stories.push(id);
+      }
+      return json(res, 200, {
+        // whether the game could be asked: without it only the switches are known
+        known: view?.known === true,
+        game: view?.boot !== undefined,
+        asked: view ? new Date(view.at).toISOString() : undefined,
+        zones: zoneTable(view, off, o.groundPlanets ?? [], waiting),
+        problem: problem ?? (!o.zones ? "This server has no game to ask, so it is not known which zones are up. The switches are kept." : undefined),
+      });
+    }
     if (path === "/api/places") {
       // every planet's map, for a place picker: asked of the game the first time, then remembered
       if (!o.maps) return json(res, 200, { planets: [], categories: [], problem: "this server has no map to read" });
@@ -722,6 +794,8 @@ export function createWeb(o: WebOptions): WebHandler {
           categories: categoriesOf(maps),
           // The game starts some planets at boot and the others when a player first travels there; a map can only be read from a planet that runs.
           notStarted: (o.groundPlanets ?? []).filter((planet) => !maps.some((m) => m.planet === planet)).sort(),
+          // Planets a person switched off (Zones, on the World page): nothing is placed there, so none can be chosen.
+          off: parseOff(await store.kvGet(ZONES_OFF_KEY)),
         });
       } catch (e) {
         return json(res, 200, { planets: [], categories: [], problem: e instanceof Error ? e.message : String(e) });

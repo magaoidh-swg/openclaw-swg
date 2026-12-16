@@ -20,6 +20,10 @@ is an ordinary quest object that the game saves, with the player's progress.
 - The service's store is where such a thing is remembered: what was placed, where, and for which
   arc or story. After a restart of the game the service places it again within a minute, and
   checks the place again as the game is then.
+- A single zone's restart loses what was placed in that zone and nothing else. It is told by the
+  zone's process number
+  ([a zone's restart is told by its process number](a-zones-restart-is-a-new-process-number.md)),
+  and only that zone's things are put back.
 - A world change keeps the point that was asked for, not the point it was moved to.
 - A scene that was in progress at a restart has ended without an ending. Nothing stages it again
   by itself; an agent that picks the story up does.

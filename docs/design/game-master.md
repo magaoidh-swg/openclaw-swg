@@ -308,6 +308,8 @@ stateDiagram-v2
 | A world change: what it is, where, which arc and phase it belongs to | The store | Yes | Yes | Yes |
 | The characters and objects of a world change | Game memory only; not saved | **No**: the service places them again within a minute of the game being up | Yes | Yes |
 | A push on a region's war score | The game's database; it decays by itself | Yes | Yes | Yes |
+| Which zones are up, and when each last changed | The service's memory | Asked again at once | **No**: asked again at the first look, within a minute; what was placed is recognised by its zone's mark | Yes |
+| The zones a person switched to "do not use", and what waits for a zone (a world change, a story's step) | The store | Yes | Yes | Yes |
 | The news: every headline, its planet, its source and when it stops being news | The store | Yes | Yes | Yes |
 | A planet's edition on its NewsNet terminals (once the game has the script) | Game memory only; not saved | **No**: the service sends it again within a minute of the game being up | Yes | Yes |
 | The resource types, harvesters and market listings themselves | The game's own database. The service reads it and never writes it | Yes | Yes | Yes |
@@ -507,6 +509,112 @@ stateDiagram-v2
 | Can a payout be paid twice? | No. A payout is one row per character, arc and phase, and it is claimed in the database before anything is granted. If the service stops between the claim and the grant, that payout shows as "being paid" and is not retried: a person settles it by hand |
 | Can an arc run again? | Not the same arc: a run is kept as the record of what happened. The arc's page writes it again as a new draft with the same words, which is approved and started like any other |
 
+### Zones that come and go
+
+A game server is made of zones: a planet's ground, a space zone, a dungeon. Each is a process of
+its own (a busy planet has more than one). Some start with the game and the others when a player
+first travels there; one can crash and be started again alone; one can be left out for good.
+[Planets start when first visited](../knowledge/planets-start-when-first-visited.md), and
+[a zone's restart is told by its process number](../knowledge/a-zones-restart-is-a-new-process-number.md).
+
+**One place says which zones are up**: `packages/core/zones.ts`. It asks the game (the console's
+`game enumerate`, and the game's start), remembers each zone's state with the time it last
+changed, and tells the rest of the service what changed: a zone came up, a zone went away, a zone
+was started again between two looks, the whole game went down or came back. It is asked every
+minute by the service's clock, and on demand by whatever is about to act on a planet (an answer is
+kept for ten seconds). The states are kept in memory: after a restart of the service the first
+look fills them again, and a zone that is down then is "not seen up since this service started".
+
+**One rule holds for everything that acts on a planet: on a zone that is not up, nothing is tried,
+nothing fails, the thing waits, and a person can see that it is waiting and why.**
+
+```mermaid
+stateDiagram-v2
+    [*] --> NotSeen: the service starts, the zone is not listed
+    [*] --> Up: the service starts, the zone is listed
+    NotSeen --> Up: a player travels there and the game starts it
+    Up --> Down: its process is gone from the list (a crash, a stop)
+    Down --> Up: listed again, as a new process
+    Up --> Up: listed under another process number (started again between two looks)
+    Up --> Down: the whole game went down
+    state "Do not use" as Off
+    Up --> Off: a person switches it off (World page, Zones)
+    Down --> Off: a person switches it off
+    NotSeen --> Off: a person switches it off
+    Off --> Up: switched on again, and it runs
+    Off --> Down: switched on again, and it does not run
+```
+
+"Do not use" is a setting of the server, kept in the store (`zones:off`) and changed on the World
+page: the service treats such a zone as absent whether or not it runs. Entering "Up", by any
+arrow, is what puts back everything that belongs in the zone: nothing placed there is saved, so a
+zone that comes up, or is found under another process number, holds none of it.
+
+| What | On a zone that is not up | When the zone comes up, or was started again | On a zone switched to "do not use" |
+|---|---|---|---|
+| A world change (`syncWorld`) | It is not sent. Its state is "waiting to be placed" with "waiting for <planet>", written once to the store and once to its arc's log, and nothing is logged again | Placed at the next look, within a minute. A change that was in the game is put back when the zone's mark changed, without asking whether its objects are alive | What stood there is taken out, and the change waits with "waiting: <planet> is switched off". Placing one by hand is refused with the reason |
+| An arc's phase whose changes span planets | The phase runs, counts and ends on time. The changes on zones that are up are placed; the others wait. `arc action=read` lists them under WAITING, and the arc's page shows "waiting for <planet>" on each | The waiting changes are placed | The arc is refused when it is saved, when it is approved and when it is started, with the reason |
+| A playable story's step that places something (creatures to hunt, a thing to find, a scene) | The run waits: nothing is placed, the story's log says so once, `story action=read` and the story's page say "waiting for <planet>" and why | The step is set up: at the next look when the player is online, at their next login otherwise. A step whose things were in a zone that was started again is set up again the same way | The story is refused when it is saved, approved or started. A run already in play waits, and the player is told once |
+| The news edition of a planet | It is not sent. The planet's terminals do not exist while its zone is down | Sent at the next look: an edition is remembered as sent to one run of the zone, so a zone that was started again gets it at once | Not sent |
+| The planet's map | It is not read; the remembered map stays, with when it was read | Read again when the maps are next read (a day, or "Read the map again") | Not read |
+| A check of a place | "not checked", with the one sentence below; whoever asked goes on as before | Asked again when next needed | Checked as usual when the zone runs: reading is not placing |
+| A check of a name | Not affected: names are read from the game's tables, which need no zone | | |
+| A character that answers by itself | Nothing to do: it is part of a world change and is gone with its zone. Nobody can speak to it | Put back with its world change, and listens again | Taken out with its world change |
+| A scene, a prop or a quest an agent makes for a player | Not affected: they are made on the game server the player is on, which is up by definition | | |
+
+**What a player is told.** A story's step that waits is told to its player once, by a system
+message ("<place> on <planet> cannot be reached at the moment. … stays in your journal …"), and
+only when the place was there before: the zone was up and went away, or was switched off. It is a
+message and not the journal's text, because a quest's text is written with the quest and cannot be
+changed after. And a planet that has merely not started yet is not announced at all: travelling
+there is what starts it, and telling the player it cannot be reached would keep them from it. The
+game reports a login when a character arrives on a planet, and the service looks at the zones
+afresh then, so the step is set up as the player arrives.
+
+**What an agent is told.** `status` lists the zones that are up, those not running now and those
+switched off; `situation` has the same lines under ZONES. A tool that names a planet that is
+not up answers with one sentence everywhere: "<planet> is not running now; it starts when a player
+travels there. Nothing was placed; it will be placed when it is up", or for something that would
+have been read, "… It cannot be read now". For a zone a person switched off: "<planet> is switched
+off on this server (Zones, on the World page: "do not use"). Nothing is placed there". A story or
+an arc that names a planet which is only not up right now is saved, with a note that says so; one
+that names a switched-off planet is refused, and the refusal lists the planets this server uses.
+That is how the Studio's author learns which planets it may write for: its drafts go through the
+same check.
+
+```mermaid
+sequenceDiagram
+    participant K as The service's clock (every minute)
+    participant Z as Zones (packages/core/zones.ts)
+    participant G as Game (central server)
+    participant W as World changes, news, stories
+    K->>Z: look
+    Z->>G: which start of the game is this? game enumerate
+    G-->>Z: one row for each process: its number and its zone
+    Z->>Z: compare with the last look
+    alt naboo is listed for the first time, or again
+        Z->>W: naboo came up
+        W->>G: place what waited for naboo, send its edition, set up the steps on it
+    else naboo is listed under another number
+        Z->>W: naboo was started again
+        W->>G: put back what was in naboo (the old objects are not asked about)
+    else naboo is not listed any more
+        Z->>W: naboo went away
+        W->>W: what is for naboo waits, and nothing is sent
+    end
+```
+
+| Question | Answer |
+|---|---|
+| How is a single zone's restart told from the whole game's? | The whole game: the container's start time (`gameBoot`). One zone: the number the central server gave each of the zone's processes, which `game enumerate` lists. The numbers are given from a counter that only goes up, so a zone that runs again has a number it never had. The two together are the zone's mark, `<start of the game>#<numbers>`, kept with everything placed there |
+| What if a zone goes down and comes back between two looks? | Its number changed, so it is seen as "started again" and everything in it is put back |
+| What if the game is up and the console does not answer? | Nothing changes: the last known states stand until it answers. Unknown is never taken for down |
+| What survives a restart of the service? | The switches ("do not use"), every waiting world change and every waiting story step: they are in the store. The zones' states and times are asked again; what was placed is recognised by its mark, so nothing is placed twice |
+| What survives a restart of the game? | Nothing in the game. Every zone that comes up again is filled again; a zone that does not come up (its planet starts on a first visit) waits, as above |
+| What about records made before zones were told apart? | A world change that names the game's start only is taken to be of this start, and the game is asked whether its objects are alive, as before |
+| Is there a history of a zone's ups and downs? | No table. The last change of each zone is in memory and on the World page; the arc's and the story's logs say when something began to wait and when it was placed |
+| Can an agent switch a zone off? | No. It is a setting, changed by a person on the World page; no tool takes it |
+
 ### A world change
 
 Something the game master puts into the world for everyone: characters kept at a place (standing
@@ -517,9 +625,11 @@ arc lists them (`data.phases[].world`); one can be placed by hand with `world`.
 stateDiagram-v2
     [*] --> Wanted: its phase begins, or placed by hand
     Wanted --> InGame: the game took it
-    Wanted --> NotPlaced: the game refused (no such creature, the planet is not running)
+    Wanted --> Wanted: its planet's zone is not up, or is switched off (it waits, and says for which)
+    Wanted --> NotPlaced: the game refused (no such creature)
     NotPlaced --> InGame: tried again after ten minutes
-    InGame --> InGame: the game restarted, or its keeper was lost, and it was placed again
+    InGame --> InGame: the game or its zone was started again, or its keeper was lost, and it was placed again
+    InGame --> Wanted: its zone went away, or was switched off
     InGame --> Removed: its phase ended, the arc was cancelled, or it was removed by hand
     Wanted --> Removed
     NotPlaced --> Removed
@@ -529,10 +639,10 @@ stateDiagram-v2
 | Question | Answer |
 |---|---|
 | Who places it? | The game master service. Every minute, and at once when an arc moves, it compares what running arcs want with what it placed, and brings the game in line. No agent is involved |
-| Where does it run in the game? | On the game server of the planet, which the service looks up. A planet with no game server is refused, and tried again later |
+| Where does it run in the game? | On the game server of the planet, which the service looks up. On a planet whose zone is not up nothing is sent: the change waits ("waiting for <planet>"), and is placed within a minute of the zone coming up ([Zones that come and go](#zones-that-come-and-go)) |
 | How are characters kept? | By an unseen keeper object with its own script. It spawns them, and puts a defeated one back after the change's respawn time. The service only watches the keeper |
 | What survives a restart of the game? | Nothing in the game: characters and objects are not saved. The service notices the new start (the container's start time), and places every change again. A war score push is not repeated: the game saves the score |
-| What if only one planet's server restarts? | The service asks every minute which of its objects are still there, and places the missing ones again |
+| What if only one planet's server restarts? | The zone is listed under another process number, so its mark changed: every change on that planet is placed again, and no other planet's is touched. Besides that, the service asks every minute which of its objects are still there, and places the missing ones again |
 | What survives a restart of the service? | Everything: the changes and the object ids are in its database, and the game is not touched |
 | What happens when the phase ends? | Its changes are taken out: objects and keepers are destroyed (a keeper takes its characters with it), and a war score push is given back as the same points for the other side |
 | What if the service is down when the game restarts? | The town is as the game built it, until the service is back and places the changes again |
@@ -597,7 +707,7 @@ sequenceDiagram
 | Does the game need a change for this? | No. The reader is a method body compiled in the game's script folder and run through the bridge's `eval`, the way `eval` runs one. It only reads |
 | Where is a map kept? | In the service's database, one entry for each planet. A restart of the service or of the game loses nothing |
 | How fresh is it? | As of when it was read; the picker says when. It is read again after a day, and at once with "Read the map again" |
-| What if a planet has no game server running? | It is not asked, and keeps the map it had. The game starts some planets at boot and the others when a player first travels there. `GET /api/places` lists the game's ground planets that have no map as `notStarted`, and the picker shows them as "not started", not selectable |
+| What if a planet has no game server running? | It is not asked, and keeps the map it had. A planet switched to "do not use" is not asked either, and the picker says so. The game starts some planets at boot and the others when a player first travels there. `GET /api/places` lists the game's ground planets that have no map as `notStarted`, and the picker shows them as "not started", not selectable |
 | Who uses it? | A person, through the picker in every form that asks for a planet, an x and a z. An agent, through `catalog kind=place`, which searches the maps along with the game's region tables |
 
 ### A place is checked before anything is put there
@@ -1420,6 +1530,19 @@ service within a minute of the game being up. So is each planet's edition of the
 game has the news script. The MCP server keeps running and its tools work again once the game is
 up. The resource report keeps its readings; while the game is down its clock stands still, and so
 do the days each resource type has left.
+
+**One zone's server stops, or is started again alone.**
+The rest of the game goes on, and so does the service. What was placed in that zone is gone:
+world changes, a story's thing to find or creatures to hunt, the planet's news edition, a character
+that answers. While the zone is away, each of them waits and nothing is sent. When it is listed
+again, under a new process number, each is put back within a minute, and a story's step for a
+player who is online is set up again. Nothing on another zone is touched. The whole rule, and the
+table of what each feature does, is in [Zones that come and go](#zones-that-come-and-go).
+
+**A zone is switched off for good.**
+A person switches it to "do not use" on the World page. What stood there is taken out, nothing is
+placed there, a story or an arc that needs it is refused when it is saved, approved or started,
+and what was already waiting for it keeps waiting until the zone is used again.
 
 **The MCP server restarts.**
 The game does not notice. Chronicles continue. Actors keep standing and reacting, because their

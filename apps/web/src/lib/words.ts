@@ -151,6 +151,11 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       { word: "Scene", means: "A handful of characters the game master puts in front of a player and speaks through, live. It is gone when it is over." },
       { word: "Quest", means: "A quest in the player's journal, written by the game master with the game's own Chronicles system. The game runs it and counts its tasks." },
       { word: "World change", means: "Something put into the world for everyone, not for one player: a character in a town, a camp, a tent, a push on the war. It is put back after a restart, and taken out when its phase ends." },
+      {
+        word: "Zone",
+        means:
+          "One part of the game server that runs as a process of its own: a planet's ground, a space zone, a dungeon. Some start with the game, the others when a player first travels there, and one can stop and start again alone. Up: it runs. Not running now: nothing is tried there, and what is for it (a world change, a step of a story, the planet's news) waits and is placed when it is up. Do not use: you switched it off on the World page, nothing is placed there, and a story or an arc that needs it is refused. Example: Dantooine has not started, so the camp an arc puts there shows \"waiting for dantooine\" until a player travels to it.",
+      },
       { word: "A character that listens, or answers", means: "A character put into the world can be voiced. One that listens wakes the game master, who answers through it. One that answers speaks for itself: a fast model says one line back." },
       { word: "What a character knows", means: "Short facts a character that answers by itself is given: the rows under What it knows of its entry in the canon, or the lines after the first of a world change's description. It is told that it knows nothing else of the world, and asked for more it says so. For example: The well went dry nine days ago." },
       { word: "Six questions", means: "What Try it does for the job A character answering a player on the Settings page. A made-up character with five facts is asked six questions, three it can answer and three it cannot. A reply passes when it gives the fact, or says it does not know without making up a name, a number or a place." },

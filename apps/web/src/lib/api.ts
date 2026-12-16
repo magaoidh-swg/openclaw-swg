@@ -1,6 +1,7 @@
 // The game master service's data API (/api) and the studio service's API (/studio), typed.
 import type { FieldSpec } from "@/lib/schema";
 import type { ClosedAs, PlannedCall, TicketState } from "@/lib/tickets";
+import type { ZoneLine } from "@/lib/zones";
 
 export interface Story {
   id: string;
@@ -192,6 +193,8 @@ export interface StoryRun {
   stepKind?: string;
   onTheWay: boolean;
   scene?: { played: boolean; toDefeat: number };
+  /** The open step is on a zone that is not up ("down") or that was switched off ("off"): nothing is placed until it is. */
+  waiting?: { zone: string; why: string; since: string };
   outline?: string;
 }
 export type ContentKind = (typeof CONTENT_KINDS)[number];
@@ -321,6 +324,19 @@ export interface Places {
   categories: Array<{ id: string; label: string; count: number }>;
   /** The game's planets that have no map yet: the game starts them when a player first travels there. */
   notStarted?: string[];
+  /** Planets a person switched off (World, Zones): nothing is placed there. */
+  off?: string[];
+  problem?: string;
+}
+
+/** Which zones of the game are up, since when, and what waits for each (GET /api/zones). */
+export interface Zones {
+  /** Whether the game could be asked which zones run. */
+  known: boolean;
+  /** Whether the game is up. */
+  game: boolean;
+  asked?: string;
+  zones: ZoneLine[];
   problem?: string;
 }
 
@@ -708,6 +724,10 @@ export const api = {
   editNews: (id: string, change: { text?: string; planet?: string; days?: number }) => post<Headline>(`/api/news/${id}`, change),
   removeNews: (id: string) => post<Headline>(`/api/news/${id}/remove`, {}),
   setNewsNames: (names: boolean) => post<{ names: boolean }>("/api/news/names", { names }),
+  /** Which zones are up, and what waits for each. `fresh` asks the game again. */
+  zones: (fresh = false) => request<Zones>(`/api/zones${fresh ? "?fresh=1" : ""}`),
+  /** The switch "do not use": false makes the service treat the zone as absent. */
+  setZoneUse: (zone: string, use: boolean) => post<{ zone: string; use: boolean }>("/api/zones/use", { zone, use }),
   /** The tools, whether the pages may run them, and what this server has: its driver and its features. */
   tools: () => request<{ driver?: string; features?: string[]; actions: boolean; tools: Tool[] }>("/api/tools"),
   /** Run a tool as the operator: the same guards and the same activity log as an agent's call. */

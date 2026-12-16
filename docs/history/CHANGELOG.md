@@ -59,6 +59,53 @@ What is new:
   corrected against the schema: a listing's `active` is a set of flags, so a live one is
   `bitand(active, 1) = 1`.
 
+### Zones that come and go
+
+The service knows which zones of the game are up, and everything that acts on a planet waits for a
+zone that is not (issue #163).
+
+**Read this before you update a running server.**
+
+- **A story or an arc may now name a planet that is not running.** Saving one answered "no game
+  server runs <planet> on this server" and refused it. Now it is saved, with a note that the
+  planet is not running now: a zone starts when a player first travels there. To keep a planet out
+  of stories for good, switch it to "do not use" on the World page; that is what refuses it.
+- **No migration.** The zones a person switched off are one entry of the store's key-value table
+  (`zones:off`). A world change placed by an older version is recognised and is not placed again.
+- **One more console call a minute.** The service asks the game which zones are up every minute,
+  whether or not anything is placed.
+
+What changed:
+
+- **One place says which zones are up** (`packages/core/zones.ts`): asked every minute and on
+  demand, it remembers each zone's state and when it last changed, and tells the world changes, the
+  news and the stories when a zone came up, went away or was started again.
+- **One rule**: on a zone that is not up, nothing is tried, nothing fails, the thing waits, and a
+  person can see that it waits and why. A world change shows "waiting for <planet>" and is written
+  to the log once, where it was tried and reported every minute. An arc's phase runs with one of
+  its planets down. A playable story's step waits and is set up when the zone is up. A planet's
+  news edition is sent when its zone is.
+- **A single zone's restart is noticed**, by the number the game gives each of the zone's
+  processes: what was in that zone is put back, and nothing else is touched. The planet's news
+  edition is sent again at once, where it could take ten minutes.
+- **Zones on the World page**: every zone, whether it is up, since when, what waits for it, and a
+  switch "do not use". A zone switched off is treated as absent: what stood there is taken out,
+  nothing is placed, and a story or an arc that needs it is refused when it is saved, approved or
+  started. A story is now checked again when it is approved on the Canon page.
+- **Agents are told**: `status` and `situation` list the zones that are up, and every tool says
+  the same sentence about a planet that is not: "<planet> is not running now; it starts when a
+  player travels there. Nothing was placed; it will be placed when it is up".
+- **A player is told once**, by a system message, when the place of their story's open step was
+  there and went away. A planet that has only not started yet is not announced: travelling there
+  starts it.
+- The data API: `GET /api/zones`, `POST /api/zones/use`; `GET /api/runs` says when a step waits.
+
+What was learned: `game enumerate` gives no start time, and the first number of a row is the
+central server's own, never given twice
+([note](../knowledge/a-zones-restart-is-a-new-process-number.md)).
+
+Not tried on a live game: no zone was taken down for it.
+
 ### The service reads the tells, and routes them to names
 
 The game master service takes in the tells players send to the game's agent name, keeps each one

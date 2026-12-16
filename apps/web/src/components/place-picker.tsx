@@ -125,7 +125,7 @@ export function PlacePicker({ onPick, planet: startPlanet, label = "Pick from th
               ))}
               {(places.notStarted ?? []).map((p) => (
                 <SelectItem key={p} value={p} disabled>
-                  {title(p)} (not started: its map is read when someone first travels there)
+                  {title(p)} ({places.off?.includes(p) ? "switched off: nothing is placed there" : "not started: its map is read when someone first travels there"})
                 </SelectItem>
               ))}
             </SelectContent>

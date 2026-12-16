@@ -53,7 +53,10 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
   // what the world verb has made, and what a test says has since gone
   // silent: its checker of places answers nothing that can be read; lost: how many times it has lost the checker's class
   // tablesDown: the game's tables cannot be read; lookups: how many times a name was looked up in them
-  const world = { next: 9000, gone: new Set<string>(), silent: false, lost: 0, tablesDown: false, lookups: 0 };
+  // zones: the zones that run, each with the number the game gave its process. A test takes one down by deleting it,
+  // and brings it back with a new number: the game never gives the same number twice in one start
+  const world = { next: 9000, gone: new Set<string>(), silent: false, lost: 0, tablesDown: false, lookups: 0, zones: { naboo: "10", tatooine: "13" } as Record<string, string> };
+  const planetOf = (pid: string | undefined) => Object.entries(world.zones).find(([, p]) => p === pid)?.[0] ?? "?";
   /** A character's level, when it is not 34. */
   const levels: Record<string, number> = {};
   let file = Buffer.alloc(0);
@@ -65,10 +68,12 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
     logs: logFrames([{ ts: "2026-12-16T06:01:00.000000000Z", text: "Cluster swg is ready for players." }]),
     onExec(cmd): ExecReply | undefined {
       if (cmd[0] === "sh" && cmd[2]?.includes("ServerConsole")) {
-        if (cmd[5] === "game enumerate") return { code: 0, stdout: "4, 280, 10.0.0.3, database\n10, 297, 10.0.0.3, naboo\n13, 298, 10.0.0.3, tatooine\n" };
+        if (cmd[5] === "game enumerate") return { code: 0, stdout: `4, 280, 10.0.0.3, database\n${Object.entries(world.zones).map(([zone, pid]) => `${pid}, ${Number(pid) + 287}, 10.0.0.3, ${zone}\n`).join("")}` };
         const line = /^game (any|\d+) runScript gm\.gm_bridge (\w+) (.*)$/.exec(cmd[5] ?? "");
         const m = line ? [line[0], line[2], line[3]] : undefined;
         if (!m || !line) return { code: 0, stdout: "" };
+        // a process that no longer runs answers nothing
+        if (line[1] !== "any" && planetOf(line[1]) === "?") return { code: 0, stdout: "" };
         const params = Object.fromEntries(new URLSearchParams((m[2] ?? "").replace(/\+/g, "%2B")));
         calls.push({ method: m[1] ?? "", params, target: line[1] });
         if (m[1] === "ping") return { code: 0, stdout: `OK ${params.id} pong\n` };
@@ -83,7 +88,7 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
         }
         if (m[1] === "eval" && params.from !== undefined) {
           // a page of the planet's own map, from that planet's game server
-          const planet = line[1] === "10" ? "naboo" : line[1] === "13" ? "tatooine" : "?";
+          const planet = planetOf(line[1]);
           const rows = planet === "naboo" ? ["cantina||-5200|4150|Theed", "starport||-4860|4160|Theed", "trainer|trainer_medic|-5000|4100|@naboo_region_names:theed"] : ["cantina||3468|-4855|Mos Eisley", "bank||3499|-4944|Mos Eisley"];
           const from = Number(params.from);
           return { code: 0, stdout: `OK ${params.id} scene=${planet} total=${rows.length} from=${from}\\n${rows.slice(from, from + 18).join("\\n")}\\n\n` };
@@ -95,7 +100,7 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
             world.lost -= 1;
             return { code: 0, stdout: `ERROR ${params.id} cannot load script.gm.eval.${params.class} (not compiled?)\n` };
           }
-          const planet = line[1] === "10" ? "naboo" : line[1] === "13" ? "tatooine" : "?";
+          const planet = planetOf(line[1]);
           const points = params.pts.split(";");
           const lines = points.flatMap((pt) => {
             const [x, z] = pt.split(",").map(Number);
@@ -619,7 +624,6 @@ describe("a playable story", () => {
     broken.data.quests[0]!.rewards = [{ kind: "static_item", name: "item_made_up" } as never];
     const refused = await server.gm.draft(broken).catch((e: Error) => e.message);
     expect(refused).toContain("the story is not complete: it names things this game does not have. Nothing was saved.");
-    expect(refused).toContain("no game server runs dantooine on this server: a step there can never be played (running now: naboo, tatooine)");
     expect(refused).toContain('the game has no creature named "crime_lord". Names with "crime": criminal, crimelord_guard.');
     expect(refused).toContain('the game has no item named "item_made_up".');
     expect(await server.gm.canon({ kind: "story", drafts: true })).toBe("(no story in the canon or in draft)");
@@ -940,14 +944,15 @@ describe("world", () => {
 
     // a planet with no game server, and a creature the game does not know
     const far = await asPerson("operator", () => server.gm.world({ action: "place", ...tent, planet: "dantooine" }));
-    expect(far).toContain("NOT in the game: no game server runs dantooine now");
+    expect(far).toContain("dantooine is not running now; it starts when a player travels there. Nothing was placed; it will be placed when it is up");
     // refused before it is saved, before a person is asked, and before the game is
     await expect(server.gm.world({ action: "place", kind: "npc", mobile: "no_such_creature", planet: "naboo", x: 1, z: 2 })).rejects.toThrow(/the game has no creature named "no_such_creature"\..* Nothing was sent to the game\./);
     expect(await server.gm.world({ action: "list" })).not.toContain("no_such_creature");
-    // at the next look the planet is asked for again (its server may only be late)
+    // at the next look nothing is tried and nothing is said again: it waits
     const before = calls.filter((c) => c.method === "world" && c.params.action === "place").length;
-    expect((await server.gm.syncWorld()).join(" ")).toMatch(/could not place w-[a-z0-9]{8} .*dantooine.*: no game server runs dantooine now/);
+    expect(await server.gm.syncWorld()).toEqual([]);
     expect(calls.filter((c) => c.method === "world" && c.params.action === "place").length).toBe(before);
+    expect(await server.gm.world({ action: "list" })).toContain("waiting to be placed  placed by hand  object/static/structure/general/camp_tent_s01.iff on dantooine at 64 -5104  [waiting for dantooine]");
 
     await expect(server.gm.world({ action: "remove", change: id })).rejects.toThrow(/needs a person's approval/);
     expect(await asPerson("operator", () => server.gm.world({ action: "remove", change: id }))).toContain(`removed ${id}`);
@@ -1028,7 +1033,7 @@ describe("world", () => {
     await store.setContentState(id, "approved", "operator", "2026-12-16T12:00:00.000Z");
     await asPerson("operator", () => server.gm.arc({ action: "start", arc: id }));
     await server.gm.syncWorld();
-    expect(await server.gm.world({ action: "list", arc: id })).toContain("NOT placed");
+    expect(await server.gm.world({ action: "list", arc: id })).toContain("waiting to be placed");
     cluster.status = "exited";
     await asPerson("operator", () => server.gm.arc({ action: "cancel", arc: id }));
     // the cancel has already asked for a look; this one waits for it
@@ -1444,7 +1449,7 @@ describe("places checked against the game", () => {
   it("a point that cannot be checked is used as before, and the answer says it was not checked", async () => {
     const { server, calls, world } = await boot();
     // a planet with no game server
-    expect(await server.gm.placeLines("dantooine", 1, 2)).toBe("[place] dantooine 1, 2: not checked: no game server runs dantooine now");
+    expect(await server.gm.placeLines("dantooine", 1, 2)).toBe("[place] dantooine 1, 2: not checked: dantooine is not running now; it starts when a player travels there. It cannot be read now");
     // an agent's prop: the made-up game does not say which planet the character is on
     const prop = await server.gm.prop({ player: "kira", name: "A crate", x: -4900, z: 4100 });
     expect(prop).toContain("place not checked: the game did not say which planet the character is on");
@@ -2303,5 +2308,218 @@ describe("approvals: a risky action waits for a person", () => {
       expect((await agent("ticket", { action: "act", ticket: 2 }, "support")).text).toMatch(/^ticket 2: call 1 of 1 ran: player player=kira action=warp/);
       expect(sent("act").map((c) => c.params.action)).toEqual(["warp"]);
     });
+  });
+});
+
+describe("zones that come and go", () => {
+  const tentOn = (planet: string, x = 64, z = -5104) => ({ kind: "object", template: "object/static/structure/general/camp_tent_s01.iff", planet, x, z });
+  const placeCalls = (calls: Array<{ method: string; params: Record<string, string>; target?: string }>) => calls.filter((c) => c.method === "world" && c.params.action === "place").map((c) => `${c.target} ${c.params.scene} ${c.params.x} ${c.params.z}`);
+  const until = async (ok: () => Promise<boolean> | boolean) => {
+    for (let i = 0; i < 400 && !(await ok()); i++) await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(await ok()).toBe(true);
+  };
+  /** A story of one quest: a call, then something to find on a planet. */
+  const letter = (planet: string) => ({
+    kind: "story",
+    title: "The Letter at the Lake",
+    summary: "A call, and a letter to find.",
+    text: "Someone left a letter by the lake.",
+    data: {
+      by: "Dravis",
+      quests: [
+        {
+          title: "The Letter at the Lake",
+          text: "A letter waits by the lake.",
+          steps: [
+            { kind: "message", title: "Dravis calls", text: "Hear what Dravis wants.", message: "There is a letter by the lake. Fetch it." },
+            { kind: "find", title: "The letter", text: "Find the letter by the lake.", planet, x: -4860, z: 4160, place: "The lake", thing: { name: "A folded letter", text: "A letter, never sent." } },
+          ],
+          rewards: [],
+        },
+      ],
+    },
+  });
+  const quest = (kind: string, extra: Record<string, unknown> = {}) => {
+    const raw = { ts: "2026-12-16T12:10:00Z", type: "chronicle", player: "kira", oid: "700", kind, title: "The Letter at the Lake", tasks: 2, ...extra };
+    return { ...raw, raw: JSON.stringify(raw) };
+  };
+
+  it("a world change on a zone that is not up waits without a word, and is placed when the zone comes up", async () => {
+    const { server, calls, world } = await boot();
+    const errors: string[] = [];
+    const log = console.error;
+    console.error = (line: unknown) => void errors.push(String(line));
+    closers.push(async () => void (console.error = log));
+    delete world.zones.naboo;
+    const placed = await asPerson("operator", () => server.gm.world({ action: "place", ...tentOn("naboo") }));
+    const id = /world change (w-[a-z0-9]{8})/.exec(placed)?.[1] ?? "";
+    expect(placed).toContain("naboo is not running now; it starts when a player travels there. Nothing was placed; it will be placed when it is up");
+    // look after look: nothing is tried, nothing is said, nothing is logged
+    expect(await server.gm.syncWorld()).toEqual([]);
+    expect(await server.gm.syncWorld()).toEqual([]);
+    expect(calls.filter((c) => c.method === "world")).toEqual([]);
+    expect(errors).toEqual([]);
+    expect(await server.gm.world({ action: "list" })).toContain(`${id}  waiting to be placed  placed by hand`);
+    expect(await server.gm.world({ action: "list" })).toContain("[waiting for naboo]");
+    // a player travelled there: the zone runs as a new process, and the change is placed at the next look
+    world.zones.naboo = "21";
+    expect((await server.gm.syncWorld()).join("\n")).toMatch(new RegExp(`^placed ${id}: `));
+    expect(placeCalls(calls)).toEqual(["21 naboo 64 -5104"]);
+    expect(await server.gm.world({ action: "list" })).toContain(`${id}  in the game  placed by hand`);
+    expect(await server.gm.syncWorld()).toEqual([]);
+  });
+
+  it("a zone that was started again alone gets its own changes back, and no other zone's", async () => {
+    const { server, calls, world } = await boot();
+    const a = /world change (w-[a-z0-9]{8})/.exec(await asPerson("operator", () => server.gm.world({ action: "place", ...tentOn("naboo") })))?.[1] ?? "";
+    const b = /world change (w-[a-z0-9]{8})/.exec(await asPerson("operator", () => server.gm.world({ action: "place", ...tentOn("tatooine") })))?.[1] ?? "";
+    expect(placeCalls(calls)).toEqual(["10 naboo 64 -5104", "13 tatooine 64 -5104"]);
+    expect(await server.gm.syncWorld()).toEqual([]);
+    // between two looks naboo's process is another one: the game gave it a new number. Nothing asks whether the old
+    // objects are alive: a new process holds none of them
+    const checks = () => calls.filter((c) => c.method === "world" && c.params.action === "check").map((c) => c.target);
+    const before = checks().length;
+    world.zones.naboo = "21";
+    const did = await server.gm.syncWorld();
+    expect(did).toHaveLength(1);
+    expect(did[0]).toMatch(new RegExp(`^put back ${a}: `));
+    expect(placeCalls(calls)).toEqual(["10 naboo 64 -5104", "13 tatooine 64 -5104", "21 naboo 64 -5104"]);
+    expect(checks().slice(before)).toEqual(["13"]);
+    // it went away and the look saw it: the change waits; then it is back, and is placed
+    delete world.zones.naboo;
+    await server.gm.syncWorld();
+    expect(await server.gm.world({ action: "list" })).toContain(`${a}  waiting to be placed  placed by hand  object/static/structure/general/camp_tent_s01.iff on naboo at 64 -5104  [waiting for naboo]`);
+    expect(await server.gm.syncWorld()).toEqual([]);
+    world.zones.naboo = "22";
+    await server.gm.syncWorld();
+    expect(placeCalls(calls).at(-1)).toBe("22 naboo 64 -5104");
+    expect(placeCalls(calls).filter((c) => c.includes("tatooine"))).toHaveLength(1);
+    expect(await server.gm.world({ action: "list" })).toContain(`${b}  in the game`);
+  });
+
+  it("an arc's phase runs with one of its planets down: what is for that planet waits, and the arc says which", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-zones-")), "stories.db");
+    const { server, calls, world } = await boot(file);
+    const store = await sharedStore({ file }, {});
+    const id = /draft (\S+) saved/.exec(await server.gm.draft({ kind: "arc", title: "Two Camps", summary: "S", text: "X", data: { phases: [{ title: "The camps", text: "x", world: [tentOn("tatooine"), tentOn("naboo", -4860, 4160)] }] } }))?.[1] ?? "";
+    await store.setContentState(id, "approved", "operator", "2026-12-16T12:00:00.000Z");
+    delete world.zones.naboo;
+    await asPerson("operator", () => server.gm.arc({ action: "start", arc: id }));
+    await server.gm.syncWorld();
+    expect(placeCalls(calls)).toEqual(["13 tatooine 64 -5104"]);
+    const read = await server.gm.arc({ action: "read", arc: id });
+    expect(read).toContain('phase 1 of 1 "The camps"');
+    expect(read).toContain("WAITING: object/static/structure/general/camp_tent_s01.iff on naboo at -4860 4160: waiting for naboo. The phase runs; this is placed when the zone is up.");
+    expect(read).toContain("[world] in the game: object/static/structure/general/camp_tent_s01.iff on tatooine at 64 -5104");
+    // said once in the arc's log, however many looks pass
+    await server.gm.syncWorld();
+    await server.gm.syncWorld();
+    expect((await server.gm.arc({ action: "read", arc: id })).match(/\[world\] waiting for naboo/g)).toHaveLength(1);
+    world.zones.naboo = "21";
+    await server.gm.syncWorld();
+    expect(placeCalls(calls)).toEqual(["13 tatooine 64 -5104", "21 naboo -4860 4160"]);
+    expect(await server.gm.arc({ action: "read", arc: id })).not.toContain("WAITING:");
+  });
+
+  it("a story's step on a zone that is not up waits, says so, and is set up when the zone is up", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-zones-")), "stories.db");
+    const { server, calls, world } = await boot(file, ["kira"], true);
+    const store = await sharedStore({ file }, {});
+    delete world.zones.naboo;
+    // not up right now is allowed, and said
+    const saved = await server.gm.draft(letter("naboo"));
+    expect(saved).toContain("Not running now: naboo. A zone starts when a player travels there; what is for it waits and is placed when it is up.");
+    const id = /draft (\S+) saved/.exec(saved)?.[1] ?? "";
+    await store.setContentState(id, "approved", "operator", "2026-12-16T12:00:00.000Z");
+    const run = /as story (\S+):/.exec(await server.gm.story({ action: "start", plan: id, player: "kira" }))?.[1] ?? "";
+    await server.gm.gameEvents([quest("task", { task: 1 })]);
+    const props = () => calls.filter((c) => c.method === "prop");
+    expect(props()).toEqual([]);
+    expect((await server.gm.storyRun(run))?.waiting).toMatchObject({ task: 2, zone: "naboo", why: "down" });
+    const read = await server.gm.story({ action: "read", story: run });
+    expect(read).toContain("naboo is not running now; it starts when a player travels there. Nothing was placed; it will be placed when it is up. The step is set up when naboo is up; nothing is tried until then.");
+    expect(read).toContain('[run] step "The letter" waits: naboo is not running now');
+    // a planet that has only not started yet starts when the player travels there: they are not told to stay away
+    expect(calls.filter((c) => c.method === "narrate")).toEqual([]);
+    // look after look, the log says it once
+    await server.gm.zones(true);
+    await server.gm.zones(true);
+    expect((await server.gm.story({ action: "read", story: run })).match(/\[run\] step "The letter" waits/g)).toHaveLength(1);
+
+    // the player travelled there and the zone started: the next look sets the step up
+    world.zones.naboo = "21";
+    await server.gm.zones(true);
+    await until(() => props().length === 1);
+    expect(props()[0]?.params).toMatchObject({ player: "kira", name: "A folded letter", x: "-4860", z: "4160", task: "2" });
+    await until(async () => (await server.gm.storyRun(run))?.waiting === undefined && (await server.gm.storyRun(run))?.staged?.prop === "900");
+    expect(await server.gm.story({ action: "read", story: run })).not.toContain("WAITING since");
+
+    // the zone goes away with the letter in it: the run waits again, and this time the player is told, once
+    delete world.zones.naboo;
+    await server.gm.zones(true);
+    await until(async () => (await server.gm.storyRun(run))?.waiting?.told === true);
+    await server.gm.zones(true);
+    const told = calls.filter((c) => c.method === "narrate").map((c) => c.params.text);
+    expect(told).toEqual(['The lake on naboo cannot be reached at the moment. "The letter" stays in your journal, and what waits for you there is set out when the planet is back.']);
+    // back as a new process: the letter is set out again
+    world.zones.naboo = "22";
+    await server.gm.zones(true);
+    await until(() => props().length === 2);
+    expect(calls.filter((c) => c.method === "narrate")).toHaveLength(1);
+  });
+
+  it("a zone a person switched off is refused where a story or an arc would need it, with the reason", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-zones-")), "stories.db");
+    const { server, calls } = await boot(file);
+    const store = await sharedStore({ file }, {});
+    const off = 'naboo is switched off on this server (Zones, on the World page: "do not use"). Nothing is placed there';
+    // approved while naboo was in use
+    const storyId = /draft (\S+) saved/.exec(await server.gm.draft(letter("naboo")))?.[1] ?? "";
+    const arcId = /draft (\S+) saved/.exec(await server.gm.draft({ kind: "arc", title: "The Fair", summary: "S", text: "X", data: { phases: [{ title: "The fair", text: "x", world: [tentOn("naboo", -4860, 4160)] }] } }))?.[1] ?? "";
+    const tent = /world change (w-[a-z0-9]{8})/.exec(await asPerson("operator", () => server.gm.world({ action: "place", ...tentOn("naboo") })))?.[1] ?? "";
+    await store.setContentState(storyId, "approved", "operator", "2026-12-16T12:00:00.000Z");
+    await store.setContentState(arcId, "approved", "operator", "2026-12-16T12:00:00.000Z");
+
+    await store.kvSet("zones:off", JSON.stringify(["naboo"]));
+    await server.gm.zonesChanged();
+    // what stood there is taken away, and waits
+    await server.gm.syncWorld();
+    expect(calls.filter((c) => c.method === "world" && c.params.action === "remove").map((c) => `${c.target} ${c.params.oids}`)).toEqual(["10 9001"]);
+    expect(await server.gm.world({ action: "list" })).toContain(`${tent}  waiting to be placed  placed by hand  object/static/structure/general/camp_tent_s01.iff on naboo at 64 -5104  [waiting: naboo is switched off]`);
+    // the checks a save and an approval make
+    expect((await server.gm.checkStory(letter("naboo").data as never)).join("\n")).toContain(`${off}: a step there can never be played (planets this server uses: `);
+    expect((await server.gm.checkArc([{ title: "The fair", world: [tentOn("naboo") as never] }])).join("\n")).toContain(off);
+    await expect(server.gm.draft({ ...letter("naboo"), title: "Another Letter" })).rejects.toThrow(/naboo is switched off on this server/);
+    // and a start
+    await expect(server.gm.story({ action: "start", plan: storyId, player: "kira" })).rejects.toThrow(/cannot be started as the game is now:\n1\. naboo is switched off on this server/);
+    await expect(asPerson("operator", () => server.gm.arc({ action: "start", arc: arcId }))).rejects.toThrow(/cannot start: naboo is switched off on this server/);
+    await expect(asPerson("operator", () => server.gm.world({ action: "place", ...tentOn("naboo") }))).rejects.toThrow(/naboo is switched off on this server/);
+    expect(await server.status()).toContain("zones switched off (do not use): naboo");
+    // switched on again: the change that waited is placed
+    await store.kvSet("zones:off", "[]");
+    await server.gm.zonesChanged();
+    await server.gm.syncWorld();
+    expect(await server.gm.world({ action: "list" })).toContain(`${tent}  in the game  placed by hand`);
+    expect(await server.gm.checkStory(letter("naboo").data as never)).toEqual([]);
+  });
+
+  it("every tool says the same sentence about a zone that is not up, and status and situation say which are", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-zones-")), "stories.db");
+    const { server } = await boot(file, ["kira"], true);
+    const store = await sharedStore({ file }, {});
+    const same = "dantooine is not running now; it starts when a player travels there.";
+    const placed = await asPerson("operator", () => server.gm.world({ action: "place", ...tentOn("dantooine") }));
+    expect(placed).toContain(`${same} Nothing was placed; it will be placed when it is up`);
+    expect(await server.gm.placeLines("dantooine", 1, 2)).toBe(`[place] dantooine 1, 2: not checked: ${same} It cannot be read now`);
+    const id = /draft (\S+) saved/.exec(await server.gm.draft(letter("dantooine")))?.[1] ?? "";
+    await store.setContentState(id, "approved", "operator", "2026-12-16T12:00:00.000Z");
+    const run = /as story (\S+):/.exec(await server.gm.story({ action: "start", plan: id, player: "kira" }))?.[1] ?? "";
+    await server.gm.gameEvents([quest("task", { task: 1 })]);
+    expect(await server.gm.story({ action: "read", story: run })).toContain(`${same} Nothing was placed; it will be placed when it is up`);
+    const status = await server.status();
+    expect(status).toContain("zones up: naboo, tatooine");
+    expect(status).toMatch(/zones not running now: corellia, .*dantooine.* \(one starts when a player travels there; what is for it waits and is placed when it is up\)/);
+    const situation = await server.gm.situation({ player: "kira" });
+    expect(situation).toContain("ZONES\nup: naboo, tatooine\nnot running now: ");
   });
 });

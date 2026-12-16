@@ -140,6 +140,7 @@ import {
 import type { Headline } from "../../packages/core/store.js";
 import { ANSWERS_ID, checkWorldSpec, WorldProblem, worldId, worldText, type WorldSpec } from "../../packages/core/world.js";
 import type { WorldChange } from "../../packages/core/store.js";
+import { cannotReadNow, createZones, isWaiting, notPlacedYet, parseOff, placedIn, sameGame, switchedOff, waitingFor, zoneLines, ZONES_OFF_KEY, type ZoneRow, type ZoneView, type ZoneWait } from "../../packages/core/zones.js";
 import { appliesNow, checkContent, CONTENT_KIND_HELP, ContentProblem, formatContentFull, formatContentLine } from "../../packages/core/content.js";
 import { CANON_STATES, CONTENT_ID, CONTENT_KINDS, type ContentKind } from "../../packages/core/store.js";
 import { sharedStore, STORY_BRIEF_MAX, STORY_ID, STORY_NOTE_MAX, STORY_OPEN_MAX, STORY_RESULTS, storyId, type Store } from "../../packages/core/store.js";
@@ -196,6 +197,8 @@ export interface GmDeps {
   mainPath?: (relative: string) => string;
   /** The planets that have a game server now. */
   scenes?: (signal?: AbortSignal) => Promise<string[]>;
+  /** The processes of the zones that run now, each with the number the game gave it: how a zone's own restart is told. */
+  zoneRows?: (signal?: AbortSignal) => Promise<ZoneRow[]>;
   /** Waiting, so a test need not. */
   sleep?: (ms: number) => Promise<void>;
   /** An exec in the cluster container (argv, never a shell string with agent text); throws on a non-zero exit unless allowFail. */
@@ -370,15 +373,11 @@ export function createGm(d: GmDeps) {
   async function verifyPlan(plan: Plan): Promise<string[]> {
     const problems: string[] = [];
     const refs = planRefs(plan);
-    let running: string[] | undefined;
-    try {
-      running = await d.scenes?.();
-    } catch {
-      running = undefined; // the game is down: its planets are checked when the story is started
-    }
+    const view = await zones.look();
     for (const planet of refs.planets) {
       if (!(CHRONICLE_PLANETS as readonly string[]).includes(planet)) problems.push(`"${planet}" is not a planet a quest can send a player to (${CHRONICLE_PLANETS.join(", ")})`);
-      else if (running?.length && !running.includes(planet)) problems.push(`no game server runs ${planet} on this server: a step there can never be played (running now: ${running.filter((p) => (CHRONICLE_PLANETS as readonly string[]).includes(p)).join(", ")})`);
+      // Switched off by a person: refused. Not up right now: allowed, because a zone starts when a player first travels there.
+      else if (!view.usable(planet)) problems.push(`${switchedOff(planet)}: a step there can never be played (planets this server uses: ${CHRONICLE_PLANETS.filter((p) => view.usable(p)).join(", ")})`);
     }
     problems.push(
       ...(await names.problems([
@@ -391,7 +390,7 @@ export function createGm(d: GmDeps) {
     // A scene is played, and a thing to find is put, at the step's own point: a player must be able to stand there.
     const steps = plan.quests.flatMap((quest) => quest.steps.flatMap((step) => (step.kind === "scene" || step.kind === "find" ? [step] : [])));
     for (const planet of new Set(steps.map((step) => step.planet))) {
-      if (!running?.includes(planet)) continue; // not running, or the game is down: checked when the step is set up
+      if (!canAsk(view, planet)) continue; // not running, or the game is down: checked when the step is set up
       const here = steps.filter((step) => step.planet === planet);
       const verdicts = await checkPlaces(planet, here);
       here.forEach((step, i) => {
@@ -406,15 +405,17 @@ export function createGm(d: GmDeps) {
   /** What is wrong with an arc's phases as the game is now: names the game does not have, and the places of its world changes. */
   async function verifyWorld(phases: ReadonlyArray<{ title: string; world?: WorldSpec[]; rewards?: readonly unknown[] }>): Promise<string[]> {
     const problems: string[] = await names.problems(phaseRefs(phases));
-    let running: string[] | undefined;
-    try {
-      running = await d.scenes?.();
-    } catch {
-      running = undefined;
-    }
+    // an arc that puts nothing into the world asks the game nothing
+    if (!phases.some((phase) => phase.world?.length)) return problems;
+    const view = await zones.look();
     for (const [n, phase] of phases.entries()) {
       for (const [i, spec] of (phase.world ?? []).entries()) {
-        if (spec.kind === "gcw" || !spec.planet || spec.x === undefined || spec.z === undefined || !running?.includes(spec.planet)) continue;
+        const zone = zoneOf(spec);
+        if (zone && !view.usable(zone)) {
+          problems.push(`world change ${i + 1} of phase ${n + 1} "${phase.title}" (${worldText(spec)}): ${switchedOff(zone)}`);
+          continue;
+        }
+        if (spec.kind === "gcw" || !spec.planet || spec.x === undefined || spec.z === undefined || !canAsk(view, spec.planet)) continue;
         const [verdict] = await checkPlaces(spec.planet, [{ x: spec.x, z: spec.z }]);
         const problem = verdict ? draftProblem(`world change ${i + 1} of phase ${n + 1} "${phase.title}" (${worldText(spec)})`, spec.planet, verdict) : undefined;
         if (problem) problems.push(problem);
@@ -459,7 +460,7 @@ export function createGm(d: GmDeps) {
         await names.need(worldRefs({ mobile, template: spec.template }), signal);
         // What an earlier start of the game made is gone with it. What this start made is taken out first, so nothing is doubled.
         const old = objectsOf(c);
-        if (c.boot === boot && old.length) await worldCall(spec.planet, { action: "remove", oids: old.join(",") }, signal).catch(() => undefined);
+        if (sameGame(c.boot, boot) && old.length) await worldCall(spec.planet, { action: "remove", oids: old.join(",") }, signal).catch(() => undefined);
         // Can a player stand there? A bad point is moved to the good one the game offers nearby, or refused.
         const at = await placeFor(spec.planet ?? "", spec.x ?? 0, spec.z ?? 0, signal);
         if (at.action === "refused") throw new Refusal(`not placed: ${at.text}`);
@@ -495,7 +496,7 @@ export function createGm(d: GmDeps) {
       const actors = /actors=([0-9,]+)/.exec(reply.text)?.[1];
       const result = (spec.kind === "gcw" ? reply.text : actors ? `actors ${actors}` : "placed") + (placeNote ? `; ${placeNote}` : "");
       await store.updateWorldChange(c.id, { state: "applied", objects: JSON.stringify(objects), boot, result }, now);
-      const again = c.state !== "applied" ? "" : c.boot === boot ? "put back (it was gone from the game)" : "put back after the game restarted";
+      const again = c.state !== "applied" ? "" : placedIn(c.boot, boot) ? "put back (it was gone from the game)" : sameGame(c.boot, boot) ? `put back after ${spec.planet ?? "its zone"} was started again` : "put back after the game restarted";
       if (c.arc) await store.addArcLog(c.arc, "world", `${again || "in the game"}: ${worldText(spec)}`, now);
       return `${again ? "put back" : "placed"} ${c.id}: ${worldText(spec)}${placeNote ? ` (${placeNote})` : ""}`;
     } catch (e) {
@@ -519,7 +520,9 @@ export function createGm(d: GmDeps) {
         }
       } else {
         const oids = objectsOf(c);
-        if (spec && c.boot === boot && oids.length) {
+        // a zone that is down, or was started again since, took its objects with it
+        const view = boot && oids.length ? await zones.look(false, signal) : undefined;
+        if (spec && view && view.up(spec.planet ?? "") && placedIn(c.boot, markFor(view, boot, spec.planet)) && oids.length) {
           try {
             const reply = await worldCall(spec.planet, { action: "remove", oids: oids.join(",") }, signal);
             if (!reply.ok) throw new Refusal(reply.text);
@@ -547,6 +550,57 @@ export function createGm(d: GmDeps) {
       throw new Refusal(`the store cannot be opened: ${e instanceof Error ? e.message : String(e)}`, 5);
     }
   };
+
+  /** Which zones are up now (packages/core/zones.ts): everything that acts on a planet asks here first. */
+  const zones = createZones({
+    ask:
+      d.zoneRows && d.gameBoot
+        ? async (signal) => {
+            const boot = await d.gameBoot?.(signal);
+            return boot ? { boot, rows: (await d.zoneRows?.(signal)) ?? [] } : undefined;
+          }
+        : undefined,
+    off: async () => parseOff(await (await stories()).kvGet(ZONES_OFF_KEY)),
+    now: () => d.now?.() ?? Date.parse(d.iso()),
+  });
+  // A zone came up, went away or was started again: what waits for it is placed, its edition is sent, its stories' steps are set up.
+  zones.on((changes) => {
+    void api.syncWorld();
+    void api.syncNews();
+    void runner.onZones(changes);
+  });
+  /** The zone a world change is placed on; none for a war score that names its region. */
+  const zoneOf = (spec: WorldSpec | undefined): string | undefined => (spec?.kind === "gcw" && spec.region ? undefined : spec?.planet);
+  /** The run of a zone that what is placed now belongs to; the game's start where zones cannot be told apart. */
+  const markFor = (view: ZoneView, boot: string, zone?: string): string => (view.known && zone ? view.mark(zone) : boot);
+  /** Can the planet's game server be asked now? */
+  const canAsk = (view: ZoneView, planet: string): boolean => view.known && view.boot !== undefined && view.up(planet);
+  /** The planets with ground that are up and may be used. */
+  const upPlanets = async (signal?: AbortSignal): Promise<string[]> => {
+    const view = await zones.look(false, signal);
+    if (!view.known) return ((await d.scenes?.(signal)) ?? []).filter(hasMap);
+    return [...view.zones.values()].filter((z) => z.up && view.usable(z.zone) && hasMap(z.zone)).map((z) => z.zone);
+  };
+  /** Planets a piece names that are not up right now: allowed, and said, because a zone starts when a player first travels there. */
+  async function notUpNote(planets: Iterable<string | undefined>): Promise<string> {
+    const named = [...new Set([...planets].filter((p): p is string => !!p))].sort();
+    if (!named.length) return "";
+    const view = await zones.look();
+    const down = named.filter((p) => view.wait(p) === "down");
+    return down.length ? ` Not running now: ${down.join(", ")}. A zone starts when a player travels there; what is for it waits and is placed when it is up.` : "";
+  }
+  /** A change whose zone is not up, or is switched off: nothing is sent, it waits, and that is written down once. */
+  async function park(store: Store, c: WorldChange, spec: WorldSpec, why: ZoneWait, view: ZoneView, signal?: AbortSignal): Promise<string | undefined> {
+    const zone = zoneOf(spec) ?? "";
+    const result = waitingFor(zone, why);
+    if (c.state === "wanted" && c.result === result) return undefined;
+    // switched off while it runs: what stands there is taken away
+    const old = objectsOf(c);
+    if (why === "off" && view.up(zone) && old.length && sameGame(c.boot, view.mark(zone))) await worldCall(zone, { action: "remove", oids: old.join(",") }, signal).catch(() => undefined);
+    await store.updateWorldChange(c.id, { state: "wanted", objects: "[]", result }, d.iso());
+    if (c.arc) await store.addArcLog(c.arc, "world", `${result}: ${worldText(spec)}`, d.iso());
+    return `${c.id} ${result}: ${worldText(spec)}`;
+  }
 
   /** The open story with this id, or a refusal. */
   async function openStory(value: unknown) {
@@ -1046,6 +1100,7 @@ export function createGm(d: GmDeps) {
     if (ask.length) {
       if (!d.bridgeAt || !d.scenes) why = "this server cannot ask a planet's game server (no console)";
       else if (!hasMap(planet)) why = `${planet} is not a planet's ground`;
+      else if (!(await zones.look(false, signal)).up(planet)) why = cannotReadNow(planet);
     }
     for (let i = 0; i < ask.length && !why; i += PLACE_BATCH) {
       const batch = ask.slice(i, i + PLACE_BATCH);
@@ -1108,7 +1163,7 @@ export function createGm(d: GmDeps) {
     await readerClass(MAP_READER, signal);
     const store = await stories();
     const read = d.iso();
-    for (const scene of (await d.scenes(signal)).filter(hasMap)) {
+    for (const scene of await upPlanets(signal)) {
       try {
         const places: MapPlace[] = [];
         for (let from = 0, total = 1; from < total && from < 5000; from += MAP_PAGE) {
@@ -1122,7 +1177,7 @@ export function createGm(d: GmDeps) {
       }
     }
     const known = new Set((await storedMaps()).map((m) => m.planet));
-    for (const scene of (await d.scenes(signal)).filter(hasMap)) if (await store.kvGet(`map:${scene}`)) known.add(scene);
+    for (const scene of await upPlanets(signal)) if (await store.kvGet(`map:${scene}`)) known.add(scene);
     await store.kvSet(MAP_INDEX, JSON.stringify([...known].sort()));
     return storedMaps();
   }
@@ -1205,6 +1260,10 @@ export function createGm(d: GmDeps) {
       }
     },
     boot: async () => d.gameBoot?.(),
+    zone: async (planet, fresh) => {
+      const view = await zones.look(fresh === true);
+      return { wait: view.wait(planet), mark: view.known && view.boot ? view.mark(planet) : undefined, wasUp: view.zones.get(planet)?.lastUp !== undefined };
+    },
     verify: verifyPlan,
     openStory: async (player, title, brief) => {
       const store = await stories();
@@ -1598,7 +1657,7 @@ export function createGm(d: GmDeps) {
       if (input.kind === "story") {
         const problems = await verifyPlan(JSON.parse(input.data) as Plan);
         if (problems.length) throw new Refusal(`the story is not complete: it names things this game does not have. Nothing was saved.\n${problems.map((x, i) => `${i + 1}. ${x}`).join("\n")}\nFix these and save again${old ? ` with id=${id}` : ""}.`);
-        checked = " Every creature, item, relic and planet in it was checked against the game. So was the place of every scene and thing to find, on a planet that runs.";
+        checked = ` Every creature, item, relic and planet in it was checked against the game. So was the place of every scene and thing to find, on a planet that runs.${await notUpNote(planRefs(JSON.parse(input.data) as Plan).planets)}`;
       }
       if (input.kind === "arc") {
         let phases: ReturnType<typeof checkPhases> = [];
@@ -1610,6 +1669,7 @@ export function createGm(d: GmDeps) {
         const problems = await verifyWorld(phases);
         if (problems.length) throw new Refusal(`the arc names something this game does not have, or puts something where no player can stand. Nothing was saved.\n${problems.map((x, i) => `${i + 1}. ${x}`).join("\n")}\nFix these and save again${old ? ` with id=${id}` : ""}.`);
         if (phases.some((ph) => ph.world?.some((w) => w.kind !== "gcw"))) checked = " The place of each of its world changes on a planet that runs was checked against the game.";
+        checked += await notUpNote(phases.flatMap((ph) => (ph.world ?? []).map(zoneOf)));
       }
       if (input.kind === "cast") {
         const problems = await names.problems(worldRefs(JSON.parse(input.data || "{}")));
@@ -1782,6 +1842,7 @@ export function createGm(d: GmDeps) {
             const spent = await store.giftSum({ arc: id });
             return `BUDGET: ${fmt(spent)} of ${fmt(budgets.arc)} credits' worth given or promised by this arc; ${fmt(left(budgets.arc, spent))} left. ${arcBudgetLine(phases, budgets.arc) ?? "Its phases pay nothing."}`;
           })(),
+          ...(await store.worldChanges({ arc: id, states: ["wanted"] })).filter((c) => isWaiting(c.result)).map((c) => `WAITING: ${worldText(specOf(c) ?? { kind: "object" })}: ${c.result}. The phase runs; this is placed when the zone is up.`),
           `LOG (${log.length} newest)`,
           ...(log.length ? log.map((l) => `${l.ts} [${l.kind}] ${l.text}`) : ["(nothing yet)"]),
         ].join("\n");
@@ -1790,6 +1851,11 @@ export function createGm(d: GmDeps) {
         if (run) throw new Refusal(`arc ${id} was already started (${run.state}). An arc runs once: write a new arc to run the story again.`);
         if (arc.state !== "approved" && arc.state !== "active") throw new Refusal(`arc ${id} is ${arc.state}: a person approves it on the Canon page before it can start`);
         if (!phases.length) throw new Refusal(`arc ${id} has no phases that can run (data.phases)`);
+        // A zone a person switched off is never placed on: an arc that needs one is not started.
+        // Asked of the store, not of the game: nothing is sent to the game before a person said yes.
+        const offNow = parseOff(await store.kvGet(ZONES_OFF_KEY));
+        const off = [...new Set(phases.flatMap((ph) => (ph.world ?? []).map(zoneOf)))].filter((z): z is string => !!z && offNow.includes(z));
+        if (off.length) throw new Refusal(`arc ${id} cannot start: ${off.map(switchedOff).join(". ")}. Switch the zone on again (World page, Zones), or take those changes out of the arc.`);
         // An arc that could not pay even one character all it promises is started by nobody: lower its rewards, or raise the budget.
         if (arcCost(phases) > budgets.arc) {
           throw new Refusal(`arc ${id} cannot start: its phases pay ${fmt(arcCost(phases))} credits' worth to one character who takes part in all of them, which is more than the budget of an arc (${fmt(budgets.arc)}, the setting budgetArc)`);
@@ -2031,15 +2097,17 @@ export function createGm(d: GmDeps) {
           else all.push(c);
         }
         if (!all.length) return did;
-        const boot = await d.gameBoot?.(signal);
+        const view = await zones.look(true, signal);
+        const boot = view.known ? view.boot : await d.gameBoot?.(signal);
         if (!boot) return [...did, "the game is not up: nothing was placed or removed"];
+        const markOf = (spec: WorldSpec | undefined) => markFor(view, boot, zoneOf(spec));
         // 2. which of the things placed in this start of the game are still there: a planet's server can restart alone
         const alive = new Set<string>();
         const unknown = new Set<string>();
         const placed = new Map<string, string[]>();
         for (const c of all) {
           const spec = specOf(c);
-          if (c.state !== "applied" || c.boot !== boot || !spec?.planet || spec.kind === "gcw") continue;
+          if (c.state !== "applied" || !spec?.planet || spec.kind === "gcw" || view.wait(spec.planet) || !placedIn(c.boot, markOf(spec))) continue;
           placed.set(spec.planet, [...(placed.get(spec.planet) ?? []), ...objectsOf(c)]);
         }
         for (const [planet, oids] of placed) {
@@ -2060,14 +2128,19 @@ export function createGm(d: GmDeps) {
             did.push(await takeOut(store, c, spec, boot, signal));
             continue;
           }
-          if (c.state === "applied") {
-            if (spec.kind === "gcw") continue; // the game keeps the score over a restart
-            if (c.boot === boot && (unknown.has(spec.planet ?? "") || objectsOf(c).every((o) => alive.has(o)))) continue;
+          if (c.state === "applied" && spec.kind === "gcw") continue; // the game keeps the score over a restart
+          // Its zone is not up, or a person switched it off: nothing is tried and nothing fails. It waits, and says so once.
+          const wait = view.wait(zoneOf(spec));
+          if (wait) {
+            const line = await park(store, c, spec, wait, view, signal);
+            if (line) did.push(line);
+            continue;
           }
+          if (c.state === "applied" && placedIn(c.boot, markOf(spec)) && (unknown.has(spec.planet ?? "") || objectsOf(c).every((o) => alive.has(o)))) continue;
           // Refused by the game: tried again after ten minutes. A planet whose game server is not up
           // (yet, after a restart) is asked for again at every look.
-          if (c.state === "failed" && c.boot === boot && Date.parse(now) - Date.parse(c.updated) < WORLD_RETRY_MS && !/^no game server runs /.test(c.result ?? "")) continue;
-          did.push(await putIn(store, c, spec, boot, signal));
+          if (c.state === "failed" && placedIn(c.boot, markOf(spec)) && Date.parse(now) - Date.parse(c.updated) < WORLD_RETRY_MS && !/^no game server runs /.test(c.result ?? "")) continue;
+          did.push(await putIn(store, c, spec, markOf(spec), signal));
         }
       } catch (e) {
         console.error(`[swg-gamemaster] the world could not be brought in line: ${e instanceof Error ? e.message : String(e)}`);
@@ -2148,7 +2221,9 @@ export function createGm(d: GmDeps) {
         const all = (await (await stories()).listNews({ states: ["published"] })).filter((h) => Date.parse(h.expires) > now);
         // no news, and no planet holds an edition: the game is not asked at all
         if (!all.length && ![...newsSent.values()].some((sent) => sent.text)) return did;
-        const boot = await d.gameBoot?.(signal);
+        // asked afresh: a planet's server that was started again alone has lost its edition
+        const view = await zones.look(true, signal);
+        const boot = view.known ? view.boot : await d.gameBoot?.(signal);
         if (!boot || noNewsVerb === boot) return did;
         const none = (why: string) => {
           noNewsVerb = boot;
@@ -2156,10 +2231,12 @@ export function createGm(d: GmDeps) {
           did.push("this game has no news terminals yet: its bridge does not know the news verb");
           return did;
         };
-        for (const planet of (await d.scenes(signal)).filter(hasMap)) {
+        for (const planet of await upPlanets(signal)) {
           const text = editionForGame(planet, edition(all, planet, now));
           const last = newsSent.get(planet);
-          const held = last?.boot === boot ? last : undefined;
+          // held by this run of the planet's own server: one that was started again alone has lost its edition
+          const mark = markFor(view, boot, planet);
+          const held = last?.boot === mark ? last : undefined;
           // nothing to show and nothing there; or the same as it was sent a little while ago
           if (!text && !held?.text) continue;
           if (held && held.text === text && now - held.at < NEWS_RESEND_MS) continue;
@@ -2178,7 +2255,7 @@ export function createGm(d: GmDeps) {
             did.push(`${planet}: the game refused the edition (${reply.text})`);
             continue;
           }
-          newsSent.set(planet, { boot, text, at: now });
+          newsSent.set(planet, { boot: mark, text, at: now });
           did.push(text ? `${planet}: the edition was sent to its terminals` : `${planet}: no news any more, its terminals show the game's own headline`);
         }
       } catch (e) {
@@ -2228,12 +2305,16 @@ export function createGm(d: GmDeps) {
         if (e instanceof WorldProblem) throw new Refusal(e.message);
         throw e;
       }
+      const zone = zoneOf(spec);
+      // asked of the store, not of the game: nothing is sent to the game before a person said yes
+      if (zone && parseOff(await store.kvGet(ZONES_OFF_KEY)).includes(zone)) throw new Refusal(switchedOff(zone));
       needsApproval(`a world change is seen by every player there and stays until it is removed: ${worldText(spec)}`);
       const id = worldId(Math.random, spec.answers === true);
       await store.addWorldChange({ id, key: id, kind: spec.kind, spec: JSON.stringify(spec) }, d.iso());
       await api.syncWorld(signal);
       const c = await store.getWorldChange(id);
       if (c?.state === "applied") return `world change ${id}: ${worldText(spec)}\nin the game now${c.result && c.result !== "placed" ? ` (${c.result.replace(/^placed; /, "")})` : ""}. It is put back after a restart and stays until world action=remove change=${id}`;
+      if (zone && isWaiting(c?.result)) return `world change ${id}: ${worldText(spec)}\n${notPlacedYet(zone)}. world action=remove change=${id} gives it up`;
       return `world change ${id}: ${worldText(spec)}\nNOT in the game: ${c?.result ?? "the game is not up"}. It is tried again every few minutes; world action=remove change=${id} gives it up`;
     },
 
@@ -2326,7 +2407,10 @@ export function createGm(d: GmDeps) {
       // What is rare on the character's planet and what is about to leave it, from the resource report.
       const planet = /^planet: ([a-z][a-z0-9_]*)/m.exec(report)?.[1];
       const ground = planet && d.resourceLines ? await d.resourceLines(planet).catch(() => []) : [];
-      return [report, ...(world.length ? ["IN FORCE (canon has the rest)", ...world] : []), ...ground, ...(s.setting ? ["SETTING", s.setting] : [])].join("\n");
+      // Which zones are up: a story is not sent where nothing can be placed now.
+      const view = await zones.look(false, signal);
+      const up = view.known && view.boot !== undefined ? ["ZONES", ...zoneLines(view, CHRONICLE_PLANETS).map((l) => l.replace(/^zones /, ""))] : [];
+      return [report, ...(world.length ? ["IN FORCE (canon has the rest)", ...world] : []), ...up, ...ground, ...(s.setting ? ["SETTING", s.setting] : [])].join("\n");
     },
 
     /** scene: spawn the actors of a scene next to a player. Journalled; undo removes them. */
@@ -2646,6 +2730,17 @@ export function createGm(d: GmDeps) {
       await runner.onEvents(events);
     },
 
+    /** Which zones are up now, and which a person switched off. `fresh` asks the game again. */
+    zones: (fresh = false, signal?: AbortSignal): Promise<ZoneView> => zones.look(fresh, signal),
+    /** The same as lines for an agent (status, situation). */
+    zoneLines: async (signal?: AbortSignal): Promise<string[]> => zoneLines(await zones.look(false, signal), CHRONICLE_PLANETS),
+    /** A person switched a zone off or on: what that changes is done now, not at the next minute. */
+    async zonesChanged(): Promise<void> {
+      await zones.look(true);
+      void api.syncWorld();
+      void api.syncNews();
+      void runner.onZones([{ kind: "game_up" }]);
+    },
     /** The stories the server is running, for the pages. */
     storyRuns: () => runner.runs(),
     storyRun: (story: string) => runner.run(story),
