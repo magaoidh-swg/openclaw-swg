@@ -3,6 +3,36 @@
 Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions are tags
 `<plugin id>-v<version>`.
 
+## Unreleased: names checked
+
+Finding F6 of the design review (issue #139). Needs no change to the game and no migration.
+
+- **One checking layer for names.** Every tool that names game data looks the name up in the
+  game's own tables before anything is sent: `nge_scene` and `nge_spawn` (the creature),
+  `nge_grant` (item, object template, skill, xp type, buff), `nge_chronicle` (each task's relic
+  and target, each reward, in every quest of a chain), `nge_prop` and `nge_narrate` (the object
+  template), `nge_world` (the creature, a cast entry's too, or the object), `nge_quest`,
+  `nge_badge`, `nge_collection`. A name the game does not have is refused as the story check
+  refuses it: `the game has no creature named "crime_lord". Names with "crime": criminal,
+  crimelord_guard. Nothing was sent to the game.` The refusal comes before a call is parked for
+  a person's approval.
+- **Content too.** An arc is refused as a draft while a world change or a phase's reward names
+  what the game does not have, and so is a cast entry with an unknown creature. A playable story
+  was checked already; its xp rewards are now checked as well, and it uses the same layer.
+- **Never blocks.** When the game is down or a table cannot be read, the tool goes on and its
+  result says `name not checked`, as places do. Answers are kept for five minutes.
+- **A world change by hand with an unknown creature is refused** before it is saved. It used to
+  be saved, sent, refused by the game and tried again every ten minutes.
+- **What a character knows.** A cast entry has a detail `knows`: short facts, a row each on the
+  Canon page. A world change's `about` gives who the character is on its first line and one fact
+  on each line after it. A character that answers by itself is sent them as a block of their own
+  and told that it knows nothing else of the world, and to say so in character.
+- **"Try it" for a character's voice is six questions.** A made-up character with five facts is
+  asked three things it can answer and three it cannot. The Studio grades each reply by rule,
+  without a model, and the Settings page shows the six replies with passed or failed and the time.
+- The message for an arc that cannot be saved now reads "names something this game does not
+  have, or puts something where no player can stand".
+
 ## Server 0.33.0, plugin `swg-source-nge` 0.12.0
 
 ### Modes

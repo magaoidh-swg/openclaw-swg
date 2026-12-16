@@ -66,7 +66,7 @@ application uses, with an example for each.
 | Page | Shows | Can do |
 |---|---|---|
 | Studio | A chat with the authoring agent: it looks things up in the game and saves drafts | Tell it a story, or ask for a theme, a server event, an arc, a character, a place |
-| Canon | Everything written about the world, by kind and state. It is the script, not a record of what happened | Write, edit (each save is a version), approve, switch on, end, archive. Each kind has its own fields: a place its planet and coordinates, a character the creature it appears as, an arc who it is for and its phases, a playable story its quests and steps |
+| Canon | Everything written about the world, by kind and state. It is the script, not a record of what happened | Write, edit (each save is a version), approve, switch on, end, archive. Each kind has its own fields: a place its planet and coordinates, a character the creature it appears as and what it knows (short facts, a row each), an arc who it is for and its phases, a playable story its quests and steps |
 | Arcs, and one arc | Stories for many players at once: who each is for, its phases, which one runs, its count, who took part, the arc's budget with what it has given, the log | Start, count, advance, suspend, resume, cancel |
 
 **In the game**: what is in the game now, and who is playing what.
@@ -126,6 +126,16 @@ the next request. Nothing is restarted.
 | Writing a story | Turns a story you tell into a complete, playable one. The most demanding job: give it the strongest model you have |
 | Writing an arc | Writes a story for the whole server in phases |
 | A character answering a player | Says one line back, each time a player speaks to a character that answers by itself: one placed in the world (a world change with `answers`), or one in a scene of a story the server runs. Asked often and read at once: a fast, cheap model |
+
+**Try it** asks the job's model for one short sentence: does the key work, does the model answer,
+how fast. For "A character answering a player" it asks six questions instead. A made-up character
+(a moisture farmer with five facts) is asked three things it can answer from its facts and three
+it cannot: who pays the raiders, how many there were, where their camp is. The page shows each
+reply with passed or failed, the reason, and the time it took. A reply passes when it gives the
+fact, or when it says it does not know and names no faction, number or place. The grading is done
+by rule in the Studio service, not by a model, so the same reply always gets the same result. A
+model that fails the questions it cannot answer will have characters make things up in the game:
+choose another, or a higher effort, and try again. Nothing of it is stored.
 
 In the Studio you say what you are making (anything, a story, an arc), and that chooses the job.
 A job with nothing chosen follows Studio chat. Each job also takes an effort where the provider

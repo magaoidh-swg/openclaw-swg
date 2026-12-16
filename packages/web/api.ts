@@ -322,7 +322,7 @@ export function createWeb(o: WebOptions): WebHandler {
         }
         if (input.kind === "arc" && o.verifyArc) {
           const problems = await o.verifyArc(arcPhases(input.data));
-          if (problems.length) return json(res, 400, { error: `The arc puts something where no player can stand. ${problems.map((p, i) => `${i + 1}. ${p}`).join(" ")}` });
+          if (problems.length) return json(res, 400, { error: `The arc names something this game does not have, or puts something where no player can stand. ${problems.map((p, i) => `${i + 1}. ${p}`).join(" ")}` });
         }
         return json(res, 200, await store.saveContent({ ...input, author: old ? (old.author === "human" ? "human" : "both") : "human" }, "operator", new Date(now()).toISOString()));
       } catch (e) {
@@ -347,7 +347,7 @@ export function createWeb(o: WebOptions): WebHandler {
       // An arc's world changes are placed for everyone when it starts: their places are asked of the game again as it is approved.
       if (held.kind === "arc" && body.state === "approved" && o.verifyArc) {
         const problems = await o.verifyArc(arcPhases(held.data));
-        if (problems.length) return json(res, 400, { error: `The arc puts something where no player can stand, so it was not approved. ${problems.map((p, i) => `${i + 1}. ${p}`).join(" ")}` });
+        if (problems.length) return json(res, 400, { error: `The arc names something this game does not have, or puts something where no player can stand, so it was not approved. ${problems.map((p, i) => `${i + 1}. ${p}`).join(" ")}` });
       }
       // An arc that could not pay even one character all it promises is not approved: it could never run as written.
       if (held.kind === "arc" && body.state === "approved" && arcCost(phasesOf(held)) > budgets().arc) {

@@ -10,7 +10,8 @@ description: The working loop for acting as a game master on a SWG Source (NGE) 
 1. **Who and where.** `nge_inspect player=<name>`. It fails with "player offline" or "no such
    player" when you cannot act; say so and stop. Game-master tools need the character online.
 2. **Find the exact name.** Items, creatures, skills and buffs go by table names, not display
-   names: `nge_catalog query=<words>`. Quests: skill `swg-source-quests`.
+   names: `nge_catalog query=<words>`. Quests: skill `swg-source-quests`. A name the game does
+   not have is refused before anything is sent, with close names to choose from.
 3. **Act with the typed tool.** One change per call.
 
    | Asked for | Tool |

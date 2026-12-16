@@ -12,7 +12,7 @@ from studio.app import create_app
 from studio.config import Settings
 from studio.db import Database
 from studio.models import ModelChoice
-from studio.voice import LINE_MAX, VoiceLine, VoiceRequest, asked, clean, instructions
+from studio.voice import FACT_MAX, KNOWS_MAX, LINE_MAX, VoiceLine, VoiceRequest, asked, clean, instructions
 
 DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 TOKEN = "t" * 32
@@ -39,6 +39,24 @@ def test_the_model_is_told_who_it_is_and_what_is_true() -> None:
     bare = instructions(VoiceRequest(character="A guard", player="Pell", text="Hello"))
     assert "WHO YOU ARE" not in bare
     assert "WHAT IS TRUE NOW" not in bare
+
+
+def test_what_the_character_knows_is_a_block_of_its_own_and_the_rest_it_does_not_know() -> None:
+    knowing = REQUEST.model_copy(update={"knows": ["Dravis lent you 400 credits.", "  ", "The well is dry. "]})
+    system = instructions(knowing)
+    assert "WHAT YOU KNOW\n- Dravis lent you 400 credits.\n- The well is dry.\n\nWHERE YOU ARE" in system
+    # between who it is and where it is
+    assert system.index("WHO YOU ARE") < system.index("WHAT YOU KNOW") < system.index("WHERE YOU ARE")
+    rule = "Anything about the world beyond it, you do not know: say so in character, and do not guess"
+    assert rule in system
+    # the rule holds for a character that was given no facts; only the block is left out
+    assert rule in instructions(REQUEST)
+    assert "WHAT YOU KNOW" not in instructions(REQUEST)
+    # a fact is short, and there are not many
+    with pytest.raises(ValueError, match="knows"):
+        VoiceRequest(character="A guard", player="Pell", text="Hello", knows=["x" * (FACT_MAX + 1)])
+    with pytest.raises(ValueError, match="knows"):
+        VoiceRequest(character="A guard", player="Pell", text="Hello", knows=["a fact"] * (KNOWS_MAX + 1))
 
 
 def test_the_exchange_ends_on_what_was_just_said() -> None:
@@ -125,3 +143,22 @@ async def test_only_the_game_master_service_may_ask(
         headers={"authorization": f"Bearer {TOKEN}"},
     )
     assert failed.status_code == 502
+
+
+async def test_the_exam_is_for_a_signed_in_person_and_shows_each_reply_graded(
+    studio: tuple[httpx.AsyncClient, list[tuple[ModelChoice, str, str]]],
+) -> None:
+    client, seen = studio
+    client.cookies.set("gm_session", "a-session")
+    sat = await client.post("/studio/settings/jobs/voice/exam")
+    assert sat.status_code == 200
+    result = sat.json()
+    # the made-up model says the same line to everything: it answers nothing and admits nothing
+    assert (result["passed"], result["total"], result["ok"]) == (0, 6, False)
+    assert len(seen) == 6
+    assert all(choice.job == "voice" and "WHAT YOU KNOW" in system for choice, system, _ in seen)
+    first = result["answers"][0]
+    assert first["question"] == "How long has your vaporator been broken?"
+    assert first["reply"] == "Vess Tarkin: Not here. They have ears in every cantina."
+    assert first["passed"] is False
+    assert first["answerable"] is True
