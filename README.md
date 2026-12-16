@@ -155,9 +155,10 @@ The game-side endpoint for SWG Source lives with the game's scripts
 
 Not built; each is a design in [docs/proposals/](docs/README.md#proposals):
 
-- **The rest of the platform around the server**: actions in the web application (edit a brief,
-  abandon a quest, undo), more records (chronicles, scenes, situations), and one address for
-  people and agents.
+- **The rest of the platform around the server**: the web application in React, actions in it
+  (edit a brief, abandon a quest, undo), more records, and one address for people and agents.
+- **A studio**: admins write themes, server-wide events, characters and templates in a chat with
+  an authoring AI, approve them, and the in-game AI uses them.
 - **More of the game's own systems**: quest chains and rewards, things to find, a fuller picture
   of the player.
 - **A living world**: story arcs with phases, towns that change.

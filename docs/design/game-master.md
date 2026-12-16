@@ -303,7 +303,8 @@ the quest was written to meet a scene, or for a task the AI completes itself (`a
 ## 9. What is still open
 
 The rest of the supporting service (actions in the web application, more records, one address)
-is proposed in [platform.md](../proposals/platform.md).
+is proposed in [platform.md](../proposals/platform.md), and content written by people with an
+authoring AI in [studio.md](../proposals/studio.md).
 
 Planned in the [proposal](../proposals/living-world.md), section 4, on top of the story store:
 
