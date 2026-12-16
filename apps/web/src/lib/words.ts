@@ -164,6 +164,11 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
           "What an arc says about when it may start, when it must end and when it stands still, written and approved with it: not before, start by (else it is missed), end by, at most days, players online, the arcs it follows and with which outcome, arcs it does not run with, an event it runs during. Unknown is never taken for true: when nobody knows who is online, it waits. Example: \"The Reprisal\" starts not before 1 March, three days after \"Smugglers' Winter\" ended with \"Driven out\", when at least 3 characters have been online for 10 minutes.",
       },
       {
+        word: "Lesson (the server's memory)",
+        means:
+          "One line of how this server wants its agents to work, written on the Memory page, for every job of the Studio or one of them. The next run of its scope is given it after its prompt, under \"What this server has learned\". It is advice: what an agent may do is held by the service whatever a lesson says, and a lesson that names a character the server knows is refused. A fact about the world goes in the canon. Retire one and the next run no longer gets it; restore it and it does again. Example: \"Players here are new: say where the shuttleport is\", for the story job.",
+      },
+      {
         word: "Feedback",
         means:
           "What a person says about finished work: good, not good, or (on a call that ran without asking) should have asked, with a sentence. Given on a ticket's page, a story's page, a call on the Approvals page, or under the Studio's replies, and listed on the Feedback page. It keeps a copy of what it is about, made when it is written, so it outlives the record. One per person and thing: saying it again replaces it. No agent writes it. Example: on ticket 41 you say \"not good: it asked her the same question three times\".",

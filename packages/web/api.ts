@@ -14,6 +14,7 @@ import { audienceOf, checkPhases, correctOutcome, followersStarted, OutcomeProbl
 import { scheduleProblemsIn, scheduleRefusal, wouldRun } from "../core/schedule.js";
 import { approvalContext, checkFeedback, FEEDBACK_STATES, FeedbackProblem, pauseWhy, storyContext, studioContext, ticketContext, type FeedbackState } from "../core/feedback.js";
 import { pausedKey, pauseValue } from "../core/autonomy.js";
+import { checkLesson, LessonProblem, roomFor } from "../core/lessons.js";
 import { checkBase, checkPromptText, checkWhy, isSlot, liveKey, liveOf, PROMPT_SLOTS, PromptProblem } from "../core/prompts.js";
 import { ARCS_AT_ONCE_KEY, ARCS_AT_ONCE_MAX, disarmArc, roadmapState, SCHEDULE_ON_KEY, scheduleSettings } from "../core/arc-clock.js";
 import { placeSentence, unchecked, type PlaceVerdict } from "../core/placecheck.js";
@@ -717,6 +718,33 @@ export function createWeb(o: WebOptions): WebHandler {
       else if (f.state === "dismissed") await store.setFeedbackState(n, "open", new Date(now()).toISOString());
       return json(res, 200, { feedback: await store.getFeedback(n) });
     }
+    // Lessons, the server's memory (issue #144): a person writes one, retires it, restores it. The limits are here, not in a prompt.
+    if (path === "/api/lessons" && req.method === "POST") {
+      if (!o.runTool) return json(res, 403, { error: "this server does not let the web application change its memory (SWG_MCP_WEB_ACTIONS)" });
+      const body = await readBody(req).catch(() => ({}) as Record<string, unknown>);
+      try {
+        const known = (await store.characters()).map((c) => c.player);
+        const l = checkLesson(body.text, body.scope, known);
+        const full = roomFor(l.scope, await store.listLessons({ states: ["active"] }));
+        if (full) return json(res, 400, { error: full });
+        return json(res, 200, await store.addLesson({ ...l, source: "person", feedback: [], by: "operator" }, new Date(now()).toISOString()));
+      } catch (e) {
+        if (e instanceof LessonProblem) return json(res, 400, { error: e.message });
+        throw e;
+      }
+    }
+    const lessonDo = /^\/api\/lessons\/(\d{1,9})\/(retire|restore)$/.exec(path);
+    if (lessonDo && req.method === "POST") {
+      if (!o.runTool) return json(res, 403, { error: "this server does not let the web application change its memory (SWG_MCP_WEB_ACTIONS)" });
+      const l = await store.getLesson(Number(lessonDo[1]));
+      if (!l) return json(res, 404, { error: `no lesson ${lessonDo[1]}` });
+      if (lessonDo[2] === "restore" && l.state === "retired") {
+        const full = roomFor(l.scope, await store.listLessons({ states: ["active"] }));
+        if (full) return json(res, 400, { error: full });
+      }
+      await store.setLessonState(l.n, lessonDo[2] === "retire" ? "retired" : "active", "operator", new Date(now()).toISOString());
+      return json(res, 200, await store.getLesson(l.n));
+    }
     // Prompts on a page (issue #144): a new version of a slot's text, and which version is live. A person's, as approvals are.
     const promptOf = /^\/api\/prompts\/(job)\/([a-z]{1,20})(\/live)?$/.exec(path);
     if (promptOf && req.method === "POST") {
@@ -1137,6 +1165,7 @@ export function createWeb(o: WebOptions): WebHandler {
       const rows = (await store.worldChanges(all ? { states: ["wanted", "applied", "failed", "removed"], limit: 500 } : {})).map(worldRow);
       return json(res, 200, await Promise.all(rows.map((row) => withSaid(store, row))));
     }
+    if (path === "/api/lessons") return json(res, 200, { actions: o.runTool !== undefined, lessons: await store.listLessons() });
     if (path === "/api/feedback") {
       const state = q.get("state") ?? "open";
       const states = state === "all" ? undefined : (FEEDBACK_STATES as readonly string[]).includes(state) ? [state as FeedbackState] : ["open" as const];

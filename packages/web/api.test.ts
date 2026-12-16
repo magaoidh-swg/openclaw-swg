@@ -419,6 +419,31 @@ describe("the operator's actions", () => {
     expect((await act(t.feedback.n, "delete")).status).toBe(404);
   });
 
+  it("keeps the server's lessons: a person writes, retires and restores one, inside the limits, and none names a character", async () => {
+    const { base, store } = await startWith(true);
+    await store.openStory({ id: "the-well-0000", player: "kira", title: "The Well", brief: "x" }, "2026-12-16T12:00:00.000Z");
+    const add = (body: unknown, at = base) => fetch(`${at}/api/lessons`, { method: "POST", body: JSON.stringify(body) });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const got = async (r: Response): Promise<any> => r.json();
+    expect(await got(await fetch(`${base}/api/lessons`))).toEqual({ actions: true, lessons: [] });
+    const one = await got(await add({ text: "Keep scenes short.", scope: "job:story" }));
+    expect(one).toMatchObject({ n: 1, text: "Keep scenes short.", scope: "job:story", state: "active", source: "person", by: "operator" });
+    expect((await got(await add({ text: "Never give Kira more than she lost.", scope: "all" }))).error).toContain("it names kira, a character this server knows");
+    expect((await add({ text: "x", scope: "job:voice" })).status).toBe(400);
+    // ten for every job, then no more until one is retired
+    for (let i = 0; i < 10; i++) expect((await add({ text: `Lesson ${i}.`, scope: "all" })).status).toBe(200);
+    expect((await got(await add({ text: "One more.", scope: "all" }))).error).toBe("every job of the Studio has 10 active lessons, the most it may have: retire one to make room");
+    const act = (n: number, what: string) => fetch(`${base}/api/lessons/${n}/${what}`, { method: "POST", body: "{}" });
+    expect(await got(await act(2, "retire"))).toMatchObject({ n: 2, state: "retired", retiredBy: "operator" });
+    expect((await add({ text: "One more.", scope: "all" })).status).toBe(200);
+    // full again: the retired one cannot come back until there is room
+    expect((await got(await act(2, "restore"))).error).toMatch(/has 10 active lessons/);
+    expect((await act(99, "retire")).status).toBe(404);
+    expect((await got(await fetch(`${base}/api/lessons`))).lessons).toHaveLength(12);
+    const off = await startWith(false);
+    expect((await add({ text: "x.", scope: "all" }, off.base)).status).toBe(403);
+  });
+
   it("keeps the versions of a job's prompt, makes one live, and goes back to the built-in one, while actions are on", async () => {
     const { base, store } = await startWith(true);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any

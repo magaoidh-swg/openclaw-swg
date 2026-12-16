@@ -23,6 +23,13 @@ def prompt_hash(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()[:16]
 
 
+class Lesson(BaseModel):
+    """A lesson of the server's memory, as a run is given it."""
+
+    n: int
+    text: str
+
+
 class LivePrompt(BaseModel):
     """The text a run uses: a version's, or the built-in one (version None).
 
@@ -32,12 +39,17 @@ class LivePrompt(BaseModel):
     version: int | None = None
     text: str | None = None
     problem: str | None = None
+    # The active lessons of its scope, oldest first.
+    lessons: list[Lesson] = []
 
     def words(self) -> str:
-        """What a run's row says it ran with: "v3", "built-in", or "built-in (…)"."""
-        if self.version is not None:
-            return f"v{self.version}"
-        return f"built-in ({self.problem})" if self.problem else "built-in"
+        """What a run's row says it ran with: "v3; lessons 1, 4", "built-in", or "built-in (…)"."""
+        prompt = f"v{self.version}" if self.version is not None else "built-in"
+        if self.problem:
+            prompt = f"built-in ({self.problem})"
+        if self.lessons:
+            prompt += f"; lessons {', '.join(str(lesson.n) for lesson in self.lessons)}"
+        return prompt
 
 
 async def live_prompt(client: httpx.AsyncClient, core_url: str, key: str, slot: str) -> LivePrompt:
@@ -55,6 +67,12 @@ async def live_prompt(client: httpx.AsyncClient, core_url: str, key: str, slot: 
         return LivePrompt(problem=f"the live one could not be read: {type(error).__name__}")
     version = body.get("version")
     text = body.get("text")
+    raw = body.get("lessons")
+    lessons = [
+        Lesson.model_validate(item)
+        for item in (cast("list[Any]", raw) if isinstance(raw, list) else [])
+        if isinstance(item, dict) and isinstance(item.get("n"), int) and isinstance(item.get("text"), str)
+    ]
     if isinstance(version, int) and isinstance(text, str) and text.strip():
-        return LivePrompt(version=version, text=text)
-    return LivePrompt()
+        return LivePrompt(version=version, text=text, lessons=lessons)
+    return LivePrompt(lessons=lessons)

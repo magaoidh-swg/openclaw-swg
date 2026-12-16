@@ -1,6 +1,6 @@
 """The authoring agent's system prompt, and the guard that stops a turn going round in a circle."""
 
-from studio.agent import HEADER, REPEATS_MAX, Refusals, builtin_prompt, system_prompt
+from studio.agent import HEADER, LESSONS_HEADING, REPEATS_MAX, Refusals, builtin_prompt, system_prompt
 
 
 def test_the_system_prompt_is_the_services_header_then_the_live_text_or_the_built_in_one() -> None:
@@ -14,6 +14,14 @@ def test_the_system_prompt_is_the_services_header_then_the_live_text_or_the_buil
     assert builtin_prompt("Test Server") not in edited
     # an empty version is not sent: the built-in text stands
     assert system_prompt("Test Server", "   ").split("Now: ")[0] == built.split("Now: ")[0]
+
+
+def test_the_lessons_come_after_the_text_and_before_the_time() -> None:
+    built = system_prompt("Test Server", "Ballads.", ["Keep scenes short.", "Name the starport."])
+    assert built.startswith(
+        f"{HEADER}\n\nBallads.\n\n{LESSONS_HEADING}\n- Keep scenes short.\n- Name the starport.\n\nNow: "
+    )
+    assert LESSONS_HEADING not in system_prompt("Test Server", "Ballads.")
 
 
 def test_the_same_refusal_in_a_row_stops_the_turn() -> None:

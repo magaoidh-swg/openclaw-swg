@@ -28,6 +28,7 @@ import { runTool, serveHttp, serveStdio, type McpOptions } from "../../packages/
 import { createAgents, offText } from "../../packages/core/agents.js";
 import { clockArcs } from "../../packages/core/arc-clock.js";
 import { isSlot, liveText } from "../../packages/core/prompts.js";
+import { lessonsFor } from "../../packages/core/lessons.js";
 import { openStore, sharedStore } from "../../packages/core/store.js";
 import { createDockerClient } from "../../packages/docker-engine/docker.js";
 import { CHRONICLE_PLANETS } from "./bridge.js";
@@ -215,6 +216,13 @@ async function main(): Promise<void> {
   // The Studio's runner, and the live prompt of each of its jobs, read at the start of each run.
   const runner = runnerRoutes(desk, readRoleToken(env, "author"), {
     prompt: async (slot) => (isSlot(slot) ? liveText(await sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings), slot) : undefined),
+    lessons: async (slot) => {
+      if (!isSlot(slot)) return [];
+      const store = await sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings);
+      const given = await lessonsFor(store, slot);
+      await store.countGiven(given.map((l) => l.n));
+      return given.map((l) => ({ n: l.n, text: l.text }));
+    },
   });
   // Switching an agent off also ends the turns it runs, and those that wait for it.
   const setAgentOn = async (id: string, on: boolean) => {

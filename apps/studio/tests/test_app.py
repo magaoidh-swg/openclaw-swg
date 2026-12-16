@@ -42,16 +42,23 @@ class ScriptedRunner:
         self.models: list[tuple[str, str, str, str]] = []
         self.thinking: list[str] = []
         self.instructions: list[str | None] = []
+        self.lessons: list[list[str]] = []
         self.fail = False
 
     def info(self, choice: ModelChoice) -> RunnerInfo:
         return RunnerInfo(provider=choice.provider, model=choice.model, tools=["canon", "draft"], ready=True)
 
     async def run(
-        self, history: Sequence[Turn], prompt: str, choice: ModelChoice, instructions: str | None = None
+        self,
+        history: Sequence[Turn],
+        prompt: str,
+        choice: ModelChoice,
+        instructions: str | None = None,
+        lessons: Sequence[str] = (),
     ) -> AsyncIterator[ChatEvent]:
         self.seen.append((list(history), prompt))
         self.instructions.append(instructions)
+        self.lessons.append(list(lessons))
         self.models.append((choice.job, choice.provider, choice.model, choice.effort))
         self.thinking.append(choice.thinking)
         yield Thought("The canon first, then a draft.")
@@ -67,6 +74,8 @@ class ScriptedRunner:
 
 # The live prompt of each job, as the game master service keeps it: (version, text); a job not here is built-in.
 LIVE: dict[str, tuple[int, str]] = {}
+# The active lessons each job is given, as the game master service keeps them: (n, text), oldest first.
+LESSONS: dict[str, list[tuple[int, str]]] = {}
 # When set, the game master service does not answer the runner's question about prompts.
 PROMPTS_DOWN: list[bool] = []
 
@@ -81,7 +90,8 @@ def core_service() -> httpx.AsyncClient:
             job = request.url.path.rsplit("/", 1)[-1]
             live = LIVE.get(job)
             body = {"slot": f"job:{job}", "version": live[0], "text": live[1]} if live else {"slot": f"job:{job}"}
-            return httpx.Response(200, json=body | ({} if live else {"version": None}))
+            lessons = [{"n": n, "text": text} for n, text in LESSONS.get(job, [])]
+            return httpx.Response(200, json=body | ({} if live else {"version": None}) | {"lessons": lessons})
         signed_in = f"gm_session={GOOD_COOKIE}" in request.headers.get("cookie", "")
         return httpx.Response(200, json={"signedIn": signed_in})
 
@@ -215,6 +225,27 @@ async def test_a_run_uses_the_live_version_of_its_jobs_prompt_and_records_it(
         "v2",
         "built-in",
     ]
+
+
+async def test_a_run_is_given_the_lessons_of_its_job_and_records_them(
+    stack: tuple[httpx.AsyncClient, ScriptedRunner],
+) -> None:
+    client, runner = stack
+    signed_in(client)
+    conversation = (await client.post("/studio/conversations", json={"title": "Lessons"})).json()
+    LESSONS["story"] = [(1, "Players here are new: say where the shuttleport is."), (4, "Keep scenes short.")]
+    try:
+        body = {"conversation": conversation["id"], "job": "story", "messages": [{"role": "user", "content": "Go."}]}
+        assert (await client.post("/studio/chat", json=body)).status_code == 200
+        assert runner.lessons[-1] == ["Players here are new: say where the shuttleport is.", "Keep scenes short."]
+        # a lesson retired is no longer given: the next run has none
+        LESSONS["story"] = []
+        assert (await client.post("/studio/chat", json=body)).status_code == 200
+        assert runner.lessons[-1] == []
+    finally:
+        LESSONS.clear()
+    runs = next(p for p in (await client.get("/studio/prompts")).json() if p["job"] == "story")["runs"]
+    assert [r["prompt"] for r in runs[:2]] == ["built-in", "built-in; lessons 1, 4"]
 
 
 async def test_a_failing_agent_is_reported_and_the_turn_is_still_stored(

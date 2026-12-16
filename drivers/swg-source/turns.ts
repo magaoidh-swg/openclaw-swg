@@ -352,7 +352,7 @@ const digest = (s: string) => createHash("sha256").update(s).digest();
 export function runnerRoutes(
   desk: TurnDesk,
   secret: string | undefined,
-  more: { prompt?: (slot: string) => Promise<{ version: number; text: string } | undefined> } = {},
+  more: { prompt?: (slot: string) => Promise<{ version: number; text: string } | undefined>; lessons?: (slot: string) => Promise<Array<{ n: number; text: string }>> } = {},
 ): (req: IncomingMessage, res: ServerResponse, path: string) => Promise<boolean> {
   return async (req, res, path) => {
     if (path !== RUNNER_PATH && !path.startsWith(`${RUNNER_PATH}/`)) return false;
@@ -370,8 +370,11 @@ export function runnerRoutes(
     const slot = /^\/runner\/prompt\/(job)\/([a-z]{1,20})$/.exec(path);
     if (slot && req.method === "GET") {
       if (!more.prompt) return reply(res, 404, { error: "this service keeps no prompts" });
-      const live = await more.prompt(`${slot[1]}:${slot[2]}`);
-      return reply(res, 200, live ? { slot: `${slot[1]}:${slot[2]}`, version: live.version, text: live.text } : { slot: `${slot[1]}:${slot[2]}`, version: null });
+      const name = `${slot[1]}:${slot[2]}`;
+      const live = await more.prompt(name);
+      // and the lessons of its scope, oldest first: each counted as given to this run
+      const lessons = (await more.lessons?.(name)) ?? [];
+      return reply(res, 200, { slot: name, ...(live ? { version: live.version, text: live.text } : { version: null }), lessons });
     }
     const one = /^\/runner\/turns\/(\d{1,12})(\/end)?$/.exec(path);
     if (!one) return reply(res, 404, { error: "no such route of the runner" });
