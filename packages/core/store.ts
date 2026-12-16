@@ -239,6 +239,30 @@ export interface ArcRun {
   endCause?: string;
   /** The id of the outcome it ended with, when the arc names outcomes (migration 19). */
   outcome?: string;
+  /**
+   * Who paused a suspended run (migration 20): `person` (a person or an agent, by the tool), `stop`
+   * (Stop everything) or `rule` (the schedule's hold). A run suspended before it has none, and is
+   * treated as a person's pause: never resumed by a rule.
+   */
+  suspendedBy?: string;
+}
+
+export const ARC_SCHEDULE_STATES = ["armed", "started", "missed", "disarmed"] as const;
+export type ArcScheduleState = (typeof ARC_SCHEDULE_STATES)[number];
+
+/** An arc's place on the roadmap (migration 20): armed by a person, and what the schedule made of it. */
+export interface ArcSchedule {
+  arc: string;
+  state: ArcScheduleState;
+  armedBy?: string;
+  armedAt?: string;
+  /** The content's version when it was armed. */
+  armedVersion?: number;
+  /** One line: why it waits, why it was missed, or how it started. Written when it changes. */
+  status: string;
+  /** Since when each timed requirement has held (ms), by its key: JSON. */
+  metSince: string;
+  updated: string;
 }
 
 /** wanted: to be put in the game; applied: it is there; failed: the game refused it; removed: taken out again. */
@@ -588,7 +612,13 @@ export interface Store {
   getArcRun(arc: string): Promise<ArcRun | undefined>;
   /** Newest first; all states unless some are named. */
   listArcRuns(states?: readonly ArcState[]): Promise<ArcRun[]>;
-  updateArcRun(arc: string, change: Partial<Pick<ArcRun, "state" | "phase" | "phaseStarted" | "count" | "ended" | "endCause" | "outcome">> & { suspendedAt?: string | null }, now: string): Promise<void>;
+  updateArcRun(arc: string, change: Partial<Pick<ArcRun, "state" | "phase" | "phaseStarted" | "count" | "ended" | "endCause" | "outcome">> & { suspendedAt?: string | null; suspendedBy?: string | null }, now: string): Promise<void>;
+  /** An arc's place on the roadmap; undefined when it was never armed. */
+  getArcSchedule(arc: string): Promise<ArcSchedule | undefined>;
+  /** Every arc's place on the roadmap, or those in the states named; the earliest armed first. */
+  listArcSchedules(states?: readonly ArcScheduleState[]): Promise<ArcSchedule[]>;
+  /** Write an arc's place on the roadmap whole (one row per arc). */
+  putArcSchedule(row: ArcSchedule): Promise<void>;
   addArcLog(arc: string, kind: string, text: string, now: string): Promise<void>;
   /** The newest `last` entries, oldest first. */
   arcLog(arc: string, last: number): Promise<ArcLogEntry[]>;
@@ -1151,6 +1181,22 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
     sqlite: [`alter table arc_run add column outcome text`, `alter table arc_run add column end_cause text`],
     postgres: [`alter table arc_run add column outcome text`, `alter table arc_run add column end_cause text`],
   },
+  // 20: an arc's place on the roadmap (issue #191): armed by a person, started, missed or disarmed
+  // by the schedule, with why it waits; and who paused a run (`suspended_by`: person, stop, rule).
+  // It adds a column to the table of 6. Runs suspended before it have none: a person's pause.
+  {
+    id: 20,
+    sqlite: [
+      `create table arc_schedule (arc text primary key, state text not null, armed_by text, armed_at text, armed_version integer, status text not null, met_since text not null, updated text not null)`,
+      `create index arc_schedule_state on arc_schedule (state)`,
+      `alter table arc_run add column suspended_by text`,
+    ],
+    postgres: [
+      `create table arc_schedule (arc text primary key, state text not null, armed_by text, armed_at text, armed_version integer, status text not null, met_since text not null, updated text not null)`,
+      `create index arc_schedule_state on arc_schedule (state)`,
+      `alter table arc_run add column suspended_by text`,
+    ],
+  },
   // 21: the turns of this application's runner (packages/core/turns.ts): each an answer of a name to
   // one player, with its state, its token's hash while it runs, and what it used. A name gains
   // whether this application answers it and its limits (table of 16); a tool call, the turn it was
@@ -1393,6 +1439,31 @@ interface ArcRunRow {
   ended: string | null;
   end_cause?: string | null;
   outcome?: string | null;
+  suspended_by?: string | null;
+}
+
+interface ArcScheduleRow {
+  arc: string;
+  state: string;
+  armed_by: string | null;
+  armed_at: string | null;
+  armed_version: number | string | null;
+  status: string;
+  met_since: string;
+  updated: string;
+}
+
+function toArcSchedule(r: ArcScheduleRow): ArcSchedule {
+  return {
+    arc: r.arc,
+    state: r.state as ArcScheduleState,
+    ...(r.armed_by ? { armedBy: r.armed_by } : {}),
+    ...(r.armed_at ? { armedAt: r.armed_at } : {}),
+    ...(r.armed_version !== null && r.armed_version !== undefined ? { armedVersion: Number(r.armed_version) } : {}),
+    status: r.status,
+    metSince: r.met_since,
+    updated: r.updated,
+  };
 }
 
 function toArcRun(r: ArcRunRow): ArcRun {
@@ -1408,6 +1479,7 @@ function toArcRun(r: ArcRunRow): ArcRun {
     ...(r.ended ? { ended: r.ended } : {}),
     ...(r.end_cause ? { endCause: r.end_cause } : {}),
     ...(r.outcome ? { outcome: r.outcome } : {}),
+    ...(r.suspended_by ? { suspendedBy: r.suspended_by } : {}),
   };
 }
 
@@ -1774,13 +1846,30 @@ function build(db: Db, kind: string, where: string): Store {
     async updateArcRun(arc, change, now) {
       const set: string[] = ["updated = ?"];
       const args: unknown[] = [now];
-      const column = { state: "state", phase: "phase", phaseStarted: "phase_started", count: "count", ended: "ended", suspendedAt: "suspended_at", endCause: "end_cause", outcome: "outcome" } as const;
+      const column = { state: "state", phase: "phase", phaseStarted: "phase_started", count: "count", ended: "ended", suspendedAt: "suspended_at", suspendedBy: "suspended_by", endCause: "end_cause", outcome: "outcome" } as const;
       for (const key of Object.keys(column) as Array<keyof typeof column>) {
         if (change[key] === undefined) continue;
         set.push(`${column[key]} = ?`);
         args.push(change[key]);
       }
       await db.run(`update arc_run set ${set.join(", ")} where arc = ?`, [...args, arc]);
+    },
+
+    async getArcSchedule(arc) {
+      const row = (await db.all<ArcScheduleRow>("select * from arc_schedule where arc = ?", [arc]))[0];
+      return row ? toArcSchedule(row) : undefined;
+    },
+
+    async listArcSchedules(states) {
+      const rows = await db.all<ArcScheduleRow>(`select * from arc_schedule${states?.length ? ` where state in (${states.map(() => "?").join(", ")})` : ""} order by armed_at, arc limit 500`, states ? [...states] : []);
+      return rows.map(toArcSchedule);
+    },
+
+    async putArcSchedule(r) {
+      await db.run(
+        "insert into arc_schedule (arc, state, armed_by, armed_at, armed_version, status, met_since, updated) values (?, ?, ?, ?, ?, ?, ?, ?) on conflict (arc) do update set state = excluded.state, armed_by = excluded.armed_by, armed_at = excluded.armed_at, armed_version = excluded.armed_version, status = excluded.status, met_since = excluded.met_since, updated = excluded.updated",
+        [r.arc, r.state, r.armedBy ?? null, r.armedAt ?? null, r.armedVersion ?? null, r.status, r.metSince, r.updated],
+      );
     },
 
     async addArcLog(arc, kind, text, now) {

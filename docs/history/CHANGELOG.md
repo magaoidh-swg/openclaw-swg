@@ -6,6 +6,40 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### The schedule runs (issue #191, slice 3)
+
+**Read this before you update a running server.**
+
+- **Store migration 20** (the table `arc_schedule`, and `arc_run.suspended_by`) is applied at the
+  first start. Back up the game master's database first. Runs suspended before it count as paused
+  by a person: no rule resumes them.
+- **The schedule is switched on by default**, and nothing starts by itself until a person puts an
+  arc on the roadmap: approving an arc does not. An approved arc with a date on a running server
+  stays where it is.
+- **Stop everything now also holds the schedule**: after it, no arc on the roadmap starts, expires
+  or is missed until a person releases it (the Now page, the Settings page, or
+  `arc action=release`, which waits for a person).
+
+What it adds:
+
+- **The roadmap.** A person puts an approved arc on it from the arc's page ("Put on the roadmap");
+  an agent asks with `arc action=schedule`, which waits for a person. From then on the service's
+  one-minute clock, with no model and no agent connected, starts the arc when its schedule allows
+  (its window, the arcs it follows and their outcomes, the arcs it does not run with, its event),
+  ends it at its end by date, after its most days or with its event (**expired**: the phase in
+  progress is paid, a headline says its time ran out), and marks it **missed** when its window
+  closes first or the arc it follows ended another way: the branch not taken. `arc action=unschedule`
+  or "Take off the roadmap" asks nobody. Sending an arc back to draft takes it off.
+- The arc's page, the Arcs page, `arc action=list` and `arc action=read` say where an arc stands on
+  the roadmap (scheduled, waiting and why, started, missed and why). A start or an expiry whose
+  date fell while the schedule did not run says in the arc's log how late it was.
+- **The Settings page** has a section "Arcs": the switch "Arcs start and end by their schedules"
+  and **arcs at once** (2 unless changed; arcs started by hand count, and are never refused). The
+  Now page warns while the schedule is held, with Release.
+- A start by hand, by an agent and by the schedule are one function with the same checks
+  (`packages/core/arc-clock.ts`). Requirements on players online and holds are the next slice:
+  until then an arc that needs players online waits, saying it is not known who is online.
+
 ### A phase that ends on a fact of the game, and an arc pattern (issue #172)
 
 Nothing to do for a running server. No store migration. Arcs written before this have neither.

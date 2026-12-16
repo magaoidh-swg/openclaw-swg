@@ -1230,7 +1230,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
         label: "Server-wide story arcs",
         description: [
           "An arc is a story for the whole server in phases, over days or weeks. A person writes and approves it in the canon (kind arc, with its phases); this tool runs it. It changes nothing in the game by itself: each phase says what is true now and what to stage, and every agent reads the current phase in situation and canon. Actions:",
-          "- list: arcs that are running or suspended, and approved arcs waiting to start. all=true adds the ended ones.",
+          "- list: arcs that are running or suspended, and approved arcs waiting to start, with their place on the roadmap. all=true adds the ended ones.",
           "- read: the premise, every phase with the current one marked, and the arc's log.",
           `- start: begin an approved arc at its first phase. An arc runs once. It waits for a person's approval: ${PARKED}.`,
           "- count: add to what the current phase counts (n, default 1), when you saw it happen. Name the player who did it: that puts them in the ledger. The phase ends by itself when its count is reached.",
@@ -1241,7 +1241,10 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           "- advance: end the current phase now because of an outcome, with the reason in text. After the last phase the arc ends. When the arc names its outcomes (action=read shows them), the last phase needs outcome: the id of the one it ends with, which arcs that follow it read.",
           "- suspend / resume: stop and continue the arc's clock.",
           "- cancel: end the arc for good. It waits for a person's approval, as start does.",
-          "This server is the clock: a phase with days ends when they are over, also while no agent is connected, and across restarts. A phase with until ends at the first reading of the resource report that shows its fact true; with no reading it does not end on it. An arc that is a pattern is never started: start the draft it wrote.",
+          `- schedule: put an approved arc on the roadmap. From then on this server starts it by itself when its schedule allows (its dates, the arcs it follows, what it needs: action=read says them), ends it at its end by date or its most days, and marks it missed when its window closes first. It waits for a person's approval: ${PARKED}.`,
+          "- unschedule: take an arc off the roadmap: it no longer starts by itself. Nobody is asked.",
+          `- release: let the schedule run again after the stop switch held it. It waits for a person's approval: ${PARKED}.`,
+          "This server is the clock: a phase with days ends when they are over, and an arc on the roadmap starts, expires or is missed by its schedule, also while no agent is connected, and across restarts. A phase with until ends at the first reading of the resource report that shows its fact true; with no reading it does not end on it. An arc that is a pattern is never started nor put on the roadmap: start the draft it wrote.",
         ].join("\n"),
         parameters: {
           type: "object",
@@ -1249,7 +1252,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           required: ["action"],
           properties: {
             action: { type: "string", enum: [...ARC_ACTIONS] },
-            arc: { type: "string", description: "Every action but list: the arc's id." },
+            arc: { type: "string", description: "Every action but list and release: the arc's id." },
             n: { type: "integer", minimum: 1, maximum: 1000, description: "count: how many to add. Default 1." },
             player: { type: "string", description: "count, credit: the character who did it. They go into the ledger for the current phase." },
             text: { type: "string", description: `note: what happened. advance: the outcome that ends the phase. count, suspend, cancel: an optional reason. Up to ${ARC_NOTE_MAX} characters.` },
@@ -1267,6 +1270,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
         label: "Stop everything",
         description: [
           "The stop switch, for when something the game master is doing has gone wrong and the owner wants it quiet now. It suspends every running arc (their clocks stand still and agents are told so) and ends every live scene (its actors are removed).",
+          "It also holds the schedule: no arc on the roadmap starts, expires or is missed by itself until a person releases it (arc action=release, or the Now page).",
           "It leaves what arcs put into the world (see world), quests already in players' journals, and every story's memory. Nothing is lost: arc action=resume continues an arc.",
           `From an agent it waits for a person's approval: ${PARKED}. A person stops everything at once on the Now page of the web application. Stage nothing new until a person says so.`,
         ].join("\n"),

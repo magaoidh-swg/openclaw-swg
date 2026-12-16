@@ -119,6 +119,8 @@ import { everyQuest, planRefs, type Plan } from "../../packages/core/plan.js";
 import { advanceArc, audienceOf, checkPhases, outcomeLabel, outcomesOf, phasePlaces, phasesOf, standing, tickArcs, type ArcPhase, type ResourceFacts } from "../../packages/core/arc.js";
 import { pausedKey, pauseValue } from "../../packages/core/autonomy.js";
 import { scheduleProblemsIn, scheduleRefusal, wouldRun } from "../../packages/core/schedule.js";
+import { armArc, armProblem, clockArcs, disarmArc, heldValue, roadmapState, SCHEDULE_HELD_KEY, scheduleSettings, startArc, startProblem, type ScheduleMove } from "../../packages/core/arc-clock.js";
+import type { ArcMove } from "../../packages/core/arc.js";
 import { MODES } from "./roles.js";
 import {
   arcPlanet,
@@ -2000,17 +2002,63 @@ export function createGm(d: GmDeps) {
         const waiting = (await store.listContent({ kind: "arc", states: ["approved"] })).filter((c) => !runs.some((r) => r.arc === c.id));
         for (const c of waiting) {
           const pattern = patternOf(c);
-          lines.push(pattern ? `${c.id}  "${c.title}"  a pattern: ${patternText(pattern)}; it is never started itself` : `${c.id}  "${c.title}"  approved, not started (action=start, with the owner's yes)`);
+          const row = await store.getArcSchedule(c.id);
+          const place = roadmapState(row, c, now);
+          lines.push(
+            pattern
+              ? `${c.id}  "${c.title}"  a pattern: ${patternText(pattern)}; it is never started itself`
+              : place && row
+                ? `${c.id}  "${c.title}"  approved, ${place === "missed" ? `missed: ${row.status}` : `on the roadmap (${place}): ${row.status}`}`
+                : `${c.id}  "${c.title}"  approved, not started (action=start or action=schedule, with the owner's yes)`,
+          );
         }
         return lines.length ? lines.join("\n") : "(no arcs running, and none approved and waiting)";
+      }
+      if (action === "release") {
+        const held = scheduleSettings(await store.settings()).held;
+        if (!held) return "the schedule is not held: it starts, ends and misses arcs by their schedules";
+        needsPerson("releasing the schedule lets arcs start and end by themselves again, for the whole server");
+        await store.setSetting(SCHEDULE_HELD_KEY, undefined, callerNow()?.person ?? callerNow()?.agent?.name ?? callerNow()?.role ?? "the service", nowIso);
+        return `the schedule is released (it was held since ${held.since} by ${held.by}: ${held.why}). Within a minute what was due meanwhile starts, late, if its window is still open, and is missed if not.`;
       }
       const id = nameArg(p.arc, CONTENT_ID, "arc: an arc's id (arc action=list, or canon kind=arc)");
       const arc = await store.getContent(id);
       if (!arc || arc.kind !== "arc") throw new Refusal(`no arc ${id} (canon kind=arc lists them)`);
+      if (action === "schedule" || action === "unschedule") {
+        const by = callerNow()?.person ?? callerNow()?.agent?.name ?? callerNow()?.role ?? "the service";
+        if (action === "unschedule") {
+          // The safe direction: nobody is asked, and the log says who.
+          const was = await store.getArcSchedule(id);
+          if (was?.state !== "armed") throw new Refusal(`arc ${id} is not on the roadmap${was ? ` (${was.state}: ${was.status})` : ""}`);
+          await disarmArc(store, arc, by, nowIso);
+          return `arc ${id} is off the roadmap: it no longer starts by itself. A person can start it by hand, or put it on the roadmap again.`;
+        }
+        // The refusals first, so a request that could never be kept does not wait for a person.
+        const refused = await armProblem(store, arc);
+        if (refused) throw new Refusal(refused);
+        const problems = await scheduleProblemsIn(store, arc, true);
+        if (problems.length) throw new Refusal(scheduleRefusal(arc.title, problems));
+        needsPerson(`putting the arc "${arc.title}" on the roadmap lets the service start it by itself, for the whole server, when its schedule allows`);
+        await armArc(store, arc, by, nowIso);
+        const problem = await startProblem(store, arc, budgets.arc);
+        const when = await wouldRun(store, arc, now);
+        const settings = scheduleSettings(await store.settings());
+        return [
+          `arc ${id} is on the roadmap: the service starts it by itself when its schedule allows, within a minute.`,
+          when ? `It starts ${when.words.filter((w) => w.startsWith("starts ")).map((w) => w.slice("starts ".length)).join("; ") || "as soon as it can"}.` : "Its schedule says nothing: it starts as soon as it can.",
+          when?.would?.what === "wait" ? `Now it waits: ${when.would.why.join("; ")}.` : "",
+          when?.would?.what === "missed" ? `It is too late: ${when.would.why}, so the clock marks it missed within a minute. An arc runs once: take it off the roadmap now, or write it again with new dates.` : "",
+          problem ? `It cannot start yet: ${problem.replace(/^arc \S+ (cannot start: )?/, "")}.` : "",
+          !settings.on ? "The schedule is switched off on the Settings page: nothing starts by itself until it is on." : "",
+          settings.held ? `The schedule is held (${settings.held.why}): nothing starts by itself until a person releases it.` : "",
+        ]
+          .filter(Boolean)
+          .join(" ");
+      }
       const phases = phasesOf(arc);
       const run = await store.getArcRun(id);
       if (action === "read") {
-        const log = run ? await store.arcLog(id, 30) : [];
+        const log = await store.arcLog(id, 30);
         return [
           `arc ${arc.id}: "${arc.title}" (${arc.state}); ${run ? standing(run, phases, now) : "not started"}`,
           arc.summary,
@@ -2023,7 +2071,10 @@ export function createGm(d: GmDeps) {
           ...(run?.outcome ? [`ENDED WITH: ${outcomeLabel(outcomesOf(arc), run.outcome)} (${run.outcome})`] : []),
           ...(await (async () => {
             const when = await wouldRun(store, arc, now);
-            return when ? [`WHEN IT RUNS (written with the arc; it starts only when a person starts it): ${when.words.join("; ")}`] : [];
+            const row = await store.getArcSchedule(id);
+            const place = roadmapState(row, arc, now);
+            const where = place && row ? (place === "started" || place === "missed" ? `${place}: ${row.status}` : `on the roadmap, ${place}: ${row.status}`) : "not on the roadmap: it starts only when a person starts it, or puts it on the roadmap";
+            return when || place ? [`WHEN IT RUNS (written with the arc; ${where})${when ? `: ${when.words.join("; ")}` : ""}`] : [];
           })()),
           "PHASES",
           ...phases.map(
@@ -2041,28 +2092,17 @@ export function createGm(d: GmDeps) {
         ].join("\n");
       }
       if (action === "start") {
-        if (run) throw new Refusal(`arc ${id} was already started (${run.state}). An arc runs once: write a new arc to run the story again.`);
-        if (arc.state !== "approved" && arc.state !== "active") throw new Refusal(`arc ${id} is ${arc.state}: a person approves it on the Canon page before it can start`);
-        const pattern = patternOf(arc);
-        if (pattern) throw new Refusal(`arc ${id} is a pattern, and a pattern is never started itself: ${patternText(pattern)}, with its slots filled from the resource report. Approve and start that draft instead.`);
-        if (!phases.length) throw new Refusal(`arc ${id} has no phases that can run (data.phases)`);
-        // A zone a person switched off is never placed on: an arc that needs one is not started.
-        // Asked of the store, not of the game: nothing is sent to the game before a person said yes.
-        const offNow = parseOff(await store.kvGet(ZONES_OFF_KEY));
-        const off = [...new Set(phases.flatMap((ph) => (ph.world ?? []).map(zoneOf)))].filter((z): z is string => !!z && offNow.includes(z));
-        if (off.length) throw new Refusal(`arc ${id} cannot start: ${off.map(switchedOff).join(". ")}. Switch the zone on again (World page, Zones), or take those changes out of the arc.`);
-        // An arc that could not pay even one character all it promises is started by nobody: lower its rewards, or raise the budget.
-        if (arcCost(phases) > budgets.arc) {
-          throw new Refusal(`arc ${id} cannot start: its phases pay ${fmt(arcCost(phases))} credits' worth to one character who takes part in all of them, which is more than the budget of an arc (${fmt(budgets.arc)}, the setting budgetArc)`);
-        }
+        // It runs once, it is approved, it has phases, it needs no zone a person switched off (asked of
+        // the store, not of the game: nothing is sent before a person said yes), and it can pay one
+        // character all it promises. The same checks the schedule makes (packages/core/arc-clock.ts).
+        const problem = await startProblem(store, arc, budgets.arc);
+        if (problem) throw new Refusal(problem);
         needsPerson(`starting the arc "${arc.title}" changes the story for the whole server (its first phase is "${phases[0]?.title}")`);
-        await store.startArcRun(id, nowIso);
-        await store.addArcLog(id, "started", `the arc began with phase 1 of ${phases.length} "${phases[0]?.title}"`, nowIso);
-        if (arc.state !== "active") await store.setContentState(id, "active", "agent", nowIso);
-        await report(store, { what: "arc_started", arc: id, title: arc.title, phase: phases[0]?.title ?? "" }, arcPlanet(phases), true);
+        const pays = await startArc(store, arc, { now: nowIso, by: "agent", budgetArc: budgets.arc });
+        const row = await store.getArcSchedule(id);
+        if (row?.state === "armed") await store.putArcSchedule({ ...row, state: "started", status: `started by hand, ${nowIso.slice(0, 16).replace("T", " ")} UTC`, updated: nowIso });
+        void api.syncNews();
         void api.syncWorld();
-        const pays = arcBudgetLine(phases, budgets.arc);
-        if (pays) await store.addArcLog(id, "budget", pays, nowIso);
         return `arc ${id} started: phase 1 of ${phases.length} "${phases[0]?.title}". situation and canon now tell every agent what this phase says.${phases[0]?.world?.length ? ` Its ${phases[0].world.length} world change(s) are being placed (world action=list).` : ""}${pays ? ` ${pays}` : ""}`;
       }
       if (!run) throw new Refusal(`arc ${id} has not been started (action=start)`);
@@ -2071,7 +2111,7 @@ export function createGm(d: GmDeps) {
         if (run.state !== "suspended") throw new Refusal(`arc ${id} is not suspended`);
         // The time it stood still does not count against the phase.
         const stood = run.suspendedAt ? Math.max(0, now - Date.parse(run.suspendedAt)) : 0;
-        await store.updateArcRun(id, { state: "running", phaseStarted: new Date(Date.parse(run.phaseStarted) + stood).toISOString(), suspendedAt: null }, nowIso);
+        await store.updateArcRun(id, { state: "running", phaseStarted: new Date(Date.parse(run.phaseStarted) + stood).toISOString(), suspendedAt: null, suspendedBy: null }, nowIso);
         await store.addArcLog(id, "resumed", "the arc runs again", nowIso);
         return `arc ${id} runs again: ${standing({ ...run, state: "running", phaseStarted: new Date(Date.parse(run.phaseStarted) + stood).toISOString() }, phases, now)}`;
       }
@@ -2091,7 +2131,8 @@ export function createGm(d: GmDeps) {
       }
       if (run.state === "suspended") throw new Refusal(`arc ${id} is suspended: action=resume first`);
       if (action === "suspend") {
-        await store.updateArcRun(id, { state: "suspended", suspendedAt: nowIso }, nowIso);
+        // A person's pause (or an agent's): never resumed by a rule.
+        await store.updateArcRun(id, { state: "suspended", suspendedAt: nowIso, suspendedBy: "person" }, nowIso);
         await store.addArcLog(id, "suspended", typeof p.text === "string" && p.text.trim() ? `suspended: ${p.text.trim().slice(0, ARC_NOTE_MAX)}` : "suspended", nowIso);
         return `arc ${id} suspended: its clock stands still and agents are told so. action=resume continues it.`;
       }
@@ -2142,6 +2183,35 @@ export function createGm(d: GmDeps) {
       void api.syncWorld();
       void api.syncNews();
       return moved.text;
+    },
+
+    /**
+     * The arcs' part of the clock, every minute (packages/core/arc-clock.ts): what the schedule
+     * expires, the phases that end, what it starts and what it misses. An arc it starts has its world
+     * changes placed. Throws only when the store cannot be read.
+     */
+    async clock(nowMs?: number): Promise<{ moves: ArcMove[]; schedule: ScheduleMove[] }> {
+      const store = await stories();
+      const at = nowMs ?? Date.parse(d.iso());
+      const done = await clockArcs(store, at, {
+        budgetArc: budgets.arc,
+        news: await newsOptions(),
+        facts: await arcFacts(),
+        // Nothing starts while the game does not answer: there is nobody to tell, and the news could not be set.
+        gameUp: async () => {
+          const view = await zones.look(false);
+          return view.known ? view.boot !== undefined : (await d.gameBoot?.().catch(() => undefined)) !== undefined;
+        },
+        started: () => {
+          void api.syncWorld();
+          void api.syncNews();
+        },
+      });
+      if (done.schedule.some((m) => m.what === "expired")) {
+        void api.payPending();
+        void api.syncWorld();
+      }
+      return done;
     },
 
     /**
@@ -2234,10 +2304,14 @@ export function createGm(d: GmDeps) {
       const out: string[] = [];
       const runs = await store.listArcRuns(["running"]);
       for (const run of runs) {
-        await store.updateArcRun(run.arc, { state: "suspended", suspendedAt: now }, now);
+        await store.updateArcRun(run.arc, { state: "suspended", suspendedAt: now, suspendedBy: "stop" }, now);
         await store.addArcLog(run.arc, "suspended", `suspended: ${why}`, now);
       }
       out.push(runs.length ? `suspended ${runs.length} arc(s): ${runs.map((r) => r.arc).join(", ")}. arc action=resume continues each.` : "no arc was running");
+      // The schedule would start the next arc a minute later: it is held until a person releases it.
+      const holder = callerNow()?.person ?? callerNow()?.agent?.name ?? callerNow()?.role ?? "the service";
+      await store.setSetting(SCHEDULE_HELD_KEY, heldValue(`Stop everything: ${why}`), holder, now);
+      out.push("held the schedule: no arc starts, ends or is missed by its schedule until a person releases it (arc action=release, the Now page or the Settings page).");
       // Nothing more runs with nobody asked: every mode that may act alone is paused until a person resumes it.
       const alone = MODES.filter((r) => r.autonomy);
       const who = callerNow()?.person ?? callerNow()?.agent?.name ?? callerNow()?.role ?? "the service";

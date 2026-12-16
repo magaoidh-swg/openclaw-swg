@@ -11,6 +11,7 @@ import { createWeb, ModeProblem, type WebMode } from "./api.ts";
 import { createAgents, tokenHash } from "../core/agents.ts";
 import { createZones, parseOff, ZONES_OFF_KEY } from "../core/zones.ts";
 import { advanceArc, phasesOf } from "../core/arc.ts";
+import { armArc, scheduleSettings } from "../core/arc-clock.ts";
 import { checkContent } from "../core/content.ts";
 
 const TOKEN = "t".repeat(32);
@@ -350,6 +351,33 @@ describe("the operator's actions", () => {
     expect((await correct("held", off.base)).status).toBe(403);
   });
 
+  it("says where an arc stands on the roadmap, keeps the schedule's settings, and takes an arc sent back to draft off the roadmap", async () => {
+    const { base, store } = await startWith(true);
+    const input = checkContent({ kind: "arc", title: "Spring Market", summary: "S", text: "X", starts: "2027-04-01T00:00:00Z", data: { phases: [{ title: "Stalls", text: "x", days: 3 }] } }, "spring-market-0000");
+    await store.saveContent({ ...input, author: "human" }, "operator", "2026-12-16T12:00:00.000Z");
+    await store.setContentState("spring-market-0000", "approved", "operator", "2026-12-16T12:00:00.000Z");
+    await armArc(store, (await store.getContent("spring-market-0000"))!, "operator", "2026-12-16T12:01:00.000Z");
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const one = async (): Promise<any> => (await fetch(`${base}/api/arcs/spring-market-0000`)).json();
+    expect(await one()).toMatchObject({ place: "scheduled", armed: { state: "armed", armedBy: "operator" } });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect(((await (await fetch(`${base}/api/arcs`)).json()) as any[]).find((a) => a.arc.id === "spring-market-0000")).toMatchObject({ place: "scheduled" });
+    // the settings: on and two at once unless changed; a person changes them while actions are on
+    expect(await (await fetch(`${base}/api/schedule`)).json()).toMatchObject({ on: true, atOnce: 2, armed: 1, running: 0, actions: true });
+    const save = (body: unknown, at = base) => fetch(`${at}/api/schedule`, { method: "POST", body: JSON.stringify(body) });
+    expect((await save({ atOnce: 0 })).status).toBe(400);
+    expect((await save({ on: "no" })).status).toBe(400);
+    expect((await save({})).status).toBe(400);
+    expect(await (await save({ on: false, atOnce: 3 })).json()).toMatchObject({ on: false, atOnce: 3, onBy: "operator" });
+    expect(scheduleSettings(await store.settings())).toMatchObject({ on: false, atOnce: 3 });
+    const off = await startWith(false);
+    expect((await save({ on: true }, off.base)).status).toBe(403);
+    // sent back to draft: it leaves the roadmap with the canon, and its log says who
+    expect((await fetch(`${base}/api/content/spring-market-0000/state`, { method: "POST", body: JSON.stringify({ state: "draft" }) })).status).toBe(200);
+    expect(await one()).toMatchObject({ armed: { state: "disarmed", status: "taken off the roadmap by operator (it is draft now)" } });
+    expect((await one()).place).toBeUndefined();
+  });
+
   it("shows the change journal newest first, with what has been undone", async () => {
     const { base } = await startWith(true);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -394,7 +422,7 @@ describe("arcs in the web API", () => {
     const one = await get("arcs/the-reprisal-0000");
     expect(one.schedule.words).toEqual([
       "starts not before 2026-12-01 00:00 UTC",
-      "starts started by 2027-03-10 00:00 UTC, or it is missed",
+      "must start by 2027-03-10 00:00 UTC, or it is missed",
       "starts after Smugglers' Winter ended with driven-out, and 3 days more",
       "starts not while the-long-dark-0000 runs",
       "starts while the event Winter fete is in force",

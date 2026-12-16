@@ -14,6 +14,8 @@ import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { studio, type JobSetting, type ProviderSetting, type StudioSettings, type VoiceExam } from "@/lib/api";
+import { ScheduleSettings } from "@/components/arc-schedule";
+import { useHas } from "@/lib/server";
 
 const EFFORT_LABEL: Record<string, string> = { default: "the provider's default", low: "low: fastest, cheapest", medium: "medium", high: "high", xhigh: "extra high", max: "maximum: slowest, dearest" };
 const SOURCE_LABEL: Record<string, string> = { settings: "chosen here", inherited: "follows Studio chat", environment: "from the server's own configuration" };
@@ -290,13 +292,19 @@ function JobCard({ job, providers, onSaved }: { job: JobSetting; providers: Prov
 }
 
 export function SettingsPage() {
+  const there = useHas();
   const [settings, setSettings] = useState<StudioSettings>();
   const [problem, setProblem] = useState<string>();
   useEffect(() => {
     studio.settings().then(setSettings, (e: unknown) => setProblem(e instanceof Error ? e.message : String(e)));
   }, []);
   return (
-    <Page title="Settings" hint="Where the models come from, and which model does which job. Changes apply to the next request; nothing needs a restart.">
+    <Page title="Settings" hint="Where the models come from, which model does which job, and whether arcs start by their schedules. Changes apply to the next request; nothing needs a restart.">
+      {there("arcs") ? (
+        <Section title="Arcs">
+          <ScheduleSettings />
+        </Section>
+      ) : null}
       {problem ? <Empty>The studio service is not answering: {problem}</Empty> : null}
       {settings ? (
         <>

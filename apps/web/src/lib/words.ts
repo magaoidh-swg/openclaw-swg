@@ -164,6 +164,30 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
           "What an arc says about when it may start, when it must end and when it stands still, written and approved with it: not before, start by (else it is missed), end by, at most days, players online, the arcs it follows and with which outcome, arcs it does not run with, an event it runs during. Unknown is never taken for true: when nobody knows who is online, it waits. Example: \"The Reprisal\" starts not before 1 March, three days after \"Smugglers' Winter\" ended with \"Driven out\", when at least 3 characters have been online for 10 minutes.",
       },
       {
+        word: "Roadmap (put an arc on it)",
+        means:
+          "The arcs this server starts by itself. A person puts an approved arc on it on the arc's page; from then on the service's clock starts it the minute its schedule allows, with nobody connected, ends it at its end by date or after its most days, and marks it missed when its window closes first. An agent may ask to put one there: that waits for you. Taking one off asks nobody. Example: \"Spring Market\" is approved with not before 1 April; you put it on the roadmap in March, and it starts on 1 April at the first minute the game answers.",
+      },
+      {
+        word: "Scheduled, waiting (an arc on the roadmap)",
+        means:
+          "Scheduled: on the roadmap, and its window has not opened. Waiting: its window is open and something it needs is not true yet; the arc's page says what, in one line. Example: \"The Reprisal\" is waiting: \"Smugglers' Winter has not ended\".",
+      },
+      {
+        word: "Expired (an arc)",
+        means:
+          "An arc that ran until its end by date, its most days, or the end of the event it runs during, and was ended there in whatever phase. Those in the ledger of the phase it was in are paid as if it had ended on time. It has no outcome; an arc that follows it on \"expired\" may start. Example: \"The Long Dark\" ends with the winter holiday on 2 January, in its second phase.",
+      },
+      {
+        word: "Arcs at once",
+        means: "How many arcs may run before the schedule starts no more (2 unless changed on the Settings page). Arcs a person started by hand count, and are never refused. Example: two arcs run and a third is due: it waits, and its page says \"2 arcs are running, the most this server runs at once\".",
+      },
+      {
+        word: "The schedule is held",
+        means:
+          "What Stop everything does to the roadmap: until a person releases it, no arc starts, expires or is missed by its schedule. Released, what was due meanwhile starts late if its window is still open, and is missed if not; its log says how late. Release it on the Now page or the Settings page. Example: Stop everything on Friday night; on Saturday you release it, and \"Spring Market\", due on Saturday morning, starts at once, 9 h late.",
+      },
+      {
         word: "Missed (an arc)",
         means:
           "An arc whose window closed before everything it needs came true, or whose followed arc ended another way: the branch not taken. It is kept as what happened, never started late. Example: \"The Smugglers' Port\" follows \"Smugglers' Winter\" ending \"Entrenched\"; Winter ended \"Driven out\", so the Port is missed.",

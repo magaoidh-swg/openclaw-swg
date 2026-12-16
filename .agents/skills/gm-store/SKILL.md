@@ -53,6 +53,10 @@ server. The game's own database is read on request and never written.
 - **Without `TEST_DATABASE_URL` the PostgreSQL run is skipped** and the summary still looks green.
   CI sets it. Locally, start a throwaway `postgres:17-alpine` and set the variable (skill
   `gm-checks`). A statement that SQLite accepts and PostgreSQL refuses is the usual failure.
+- **A test that counts every row of a table** (the clock's limit of arcs at once counts every run)
+  cannot share the PostgreSQL database with the other test files, which run at the same time: it
+  opens its store in a schema of its own (`search_path` in the URL's `options`), as
+  `packages/core/arc-clock.test.ts` does.
 - The test "are applied once when several processes start on an empty database together" opens six
   stores at once on a fresh schema and compares `schema_migration` with `MIGRATION_IDS`.
 - A test that needs a service started again on the same store opens the store twice (the second

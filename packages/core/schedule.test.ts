@@ -114,7 +114,7 @@ describe("the schedule's fields", () => {
     expect(checkSchedule({}, undefined, undefined)).toEqual({});
     expect(scheduleWords(s, { titles })).toEqual([
       "starts not before 2027-03-01 00:00 UTC",
-      "starts started by 2027-03-10 00:00 UTC, or it is missed",
+      "must start by 2027-03-10 00:00 UTC, or it is missed",
       "starts after Smugglers' Winter ended with driven-out, and 3 days more",
       "starts after a-one or a-two ended",
       "starts not while the-long-dark runs",

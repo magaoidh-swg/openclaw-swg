@@ -33,7 +33,7 @@ exactly what an agent reads: each tool's description, with its use case and exam
 | [`draft`](#draft) | When a person asks you to write or revise content for their world (a theme, a server event, a character, a place, a template), or when a story you ran produced something worth keeping, such as a character players liked. It is a proposal: a person approves it. |
 | [`activity`](#activity) | To see what agents did and why something went wrong: which calls were made for a story, what a tool answered, what was refused. Not for changes to the game that can be undone (journal), and not for what the game reported (events). |
 | [`story`](#story) | At the start of every storytelling session (list), before the first change of a new story (open, with your brief), after each beat (note), and when it ends (close). It is how a story survives your conversation ending, a server restart, or the player being away for a week. |
-| [`arc`](#arc) | At the start of a storytelling session (list), before writing a story while an arc runs (read: your story belongs inside its current phase), when something the phase counts just happened (count), when an outcome ends a phase early (advance), and when the owner asks to start or stop an arc. |
+| [`arc`](#arc) | At the start of a storytelling session (list), before writing a story while an arc runs (read: your story belongs inside its current phase), when something the phase counts just happened (count), when an outcome ends a phase early (advance), and when the owner asks to start or stop an arc, or to put it on the roadmap to start by itself. |
 | [`stop`](#stop) | Only when the owner says to stop everything: a scene that got out of hand, an arc that misleads players, an agent that keeps staging things. It is the one call that quiets all of it at once. For one scene use undo; for one arc, arc action=suspend. |
 | [`world`](#world) | When the owner wants something to be in the world for everyone and to stay: a character standing in a town, a patrol on a road, a camp. Also to see what an arc has changed, and why a change is not in the game. For one player's encounter use scene; for something one player should find, prop. |
 | [`news`](#news) | Before a scene or a conversation, to know what people in town are talking about. When the owner asks what the news says, or to take a headline out. To report something that happened in a story and that the rules did not catch: such a headline waits for a person's approval. The news of an arc's phases and of finished stories is written without you. |
@@ -699,7 +699,7 @@ Examples:
 
 ```text
 An arc is a story for the whole server in phases, over days or weeks. A person writes and approves it in the canon (kind arc, with its phases); this tool runs it. It changes nothing in the game by itself: each phase says what is true now and what to stage, and every agent reads the current phase in situation and canon. Actions:
-- list: arcs that are running or suspended, and approved arcs waiting to start. all=true adds the ended ones.
+- list: arcs that are running or suspended, and approved arcs waiting to start, with their place on the roadmap. all=true adds the ended ones.
 - read: the premise, every phase with the current one marked, and the arc's log.
 - start: begin an approved arc at its first phase. An arc runs once. It waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and approval shows how it stands.
 - count: add to what the current phase counts (n, default 1), when you saw it happen. Name the player who did it: that puts them in the ledger. The phase ends by itself when its count is reached.
@@ -710,8 +710,11 @@ When a phase ends, everyone in its ledger is paid the phase's rewards, if the ar
 - advance: end the current phase now because of an outcome, with the reason in text. After the last phase the arc ends. When the arc names its outcomes (action=read shows them), the last phase needs outcome: the id of the one it ends with, which arcs that follow it read.
 - suspend / resume: stop and continue the arc's clock.
 - cancel: end the arc for good. It waits for a person's approval, as start does.
-This server is the clock: a phase with days ends when they are over, also while no agent is connected, and across restarts. A phase with until ends at the first reading of the resource report that shows its fact true; with no reading it does not end on it. An arc that is a pattern is never started: start the draft it wrote.
-Use when: At the start of a storytelling session (list), before writing a story while an arc runs (read: your story belongs inside its current phase), when something the phase counts just happened (count), when an outcome ends a phase early (advance), and when the owner asks to start or stop an arc.
+- schedule: put an approved arc on the roadmap. From then on this server starts it by itself when its schedule allows (its dates, the arcs it follows, what it needs: action=read says them), ends it at its end by date or its most days, and marks it missed when its window closes first. It waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and approval shows how it stands.
+- unschedule: take an arc off the roadmap: it no longer starts by itself. Nobody is asked.
+- release: let the schedule run again after the stop switch held it. It waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and approval shows how it stands.
+This server is the clock: a phase with days ends when they are over, and an arc on the roadmap starts, expires or is missed by its schedule, also while no agent is connected, and across restarts. A phase with until ends at the first reading of the resource report that shows its fact true; with no reading it does not end on it. An arc that is a pattern is never started nor put on the roadmap: start the draft it wrote.
+Use when: At the start of a storytelling session (list), before writing a story while an arc runs (read: your story belongs inside its current phase), when something the phase counts just happened (count), when an outcome ends a phase early (advance), and when the owner asks to start or stop an arc, or to put it on the roadmap to start by itself.
 Examples:
 - "Is a server-wide story running?" → {"action":"list"}
 - "What does the smuggler war arc say right now?" → {"action":"read","arc":"the-smuggler-war-k3f9"}
@@ -720,12 +723,14 @@ Examples:
 - "Tobin carried the warning to the farmers in a scene of yours: he took part. (Parked for a person when the game reported nothing he did in this phase.)" → {"action":"credit","arc":"the-smuggler-war-k3f9","player":"tobin","text":"carried the warning to the farms"}
 - "The players exposed Dravis: the raids phase is over." → {"action":"advance","arc":"the-smuggler-war-k3f9","text":"Dravis was named in the cantina in front of a dozen players."}
 - "The last stand at Anchorhead is over and the town held. (The arc names its outcomes: held or fell.)" → {"action":"advance","arc":"the-raids-on-anchorhead-p2x7","outcome":"held","text":"The militia broke the last raid at the south gate."}
+- "Let the Reprisal start by itself when the Smugglers' Winter ends. (It is parked until a person approves it.)" → {"action":"schedule","arc":"the-reprisal-m4t1"}
+- "Do not let the Long Dark start by itself after all." → {"action":"unschedule","arc":"the-long-dark-q8w2"}
 ```
 
 | Parameter | Type | Required | |
 |---|---|---|---|
-| `action` | `list` / `read` / `start` / `count` / `credit` / `note` / `advance` / `suspend` / `resume` / `cancel` | yes |  |
-| `arc` | string |  | Every action but list: the arc's id. |
+| `action` | `list` / `read` / `start` / `count` / `credit` / `note` / `advance` / `suspend` / `resume` / `cancel` / `schedule` / `unschedule` / `release` | yes |  |
+| `arc` | string |  | Every action but list and release: the arc's id. |
 | `n` | integer |  | count: how many to add. Default 1. |
 | `player` | string |  | count, credit: the character who did it. They go into the ledger for the current phase. |
 | `text` | string |  | note: what happened. advance: the outcome that ends the phase. count, suspend, cancel: an optional reason. Up to 600 characters. |
@@ -738,6 +743,7 @@ Examples:
 
 ```text
 The stop switch, for when something the game master is doing has gone wrong and the owner wants it quiet now. It suspends every running arc (their clocks stand still and agents are told so) and ends every live scene (its actors are removed).
+It also holds the schedule: no arc on the roadmap starts, expires or is missed by itself until a person releases it (arc action=release, or the Now page).
 It leaves what arcs put into the world (see world), quests already in players' journals, and every story's memory. Nothing is lost: arc action=resume continues an arc.
 From an agent it waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and approval shows how it stands. A person stops everything at once on the Now page of the web application. Stage nothing new until a person says so.
 Use when: Only when the owner says to stop everything: a scene that got out of hand, an arc that misleads players, an agent that keeps staging things. It is the one call that quiets all of it at once. For one scene use undo; for one arc, arc action=suspend.

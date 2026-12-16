@@ -12,6 +12,7 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { audienceOf, checkPhases, correctOutcome, followersStarted, OutcomeProblem, outcomesOf, phasesOf, standing, type ArcPhase } from "../core/arc.js";
 import { scheduleProblemsIn, scheduleRefusal, wouldRun } from "../core/schedule.js";
+import { ARCS_AT_ONCE_KEY, ARCS_AT_ONCE_MAX, disarmArc, roadmapState, SCHEDULE_ON_KEY, scheduleSettings } from "../core/arc-clock.js";
 import { placeSentence, unchecked, type PlaceVerdict } from "../core/placecheck.js";
 import { checkContent, ContentProblem } from "../core/content.js";
 import { SpotProblem, spotFrom } from "../core/spots.js";
@@ -376,6 +377,14 @@ function cookie(req: IncomingMessage, name: string): string | undefined {
   return undefined;
 }
 
+/** The schedule's settings and how many arcs are on the roadmap, as the Settings and Now pages show them. */
+async function scheduleView(store: Store) {
+  const settings = scheduleSettings(await store.settings());
+  const rows = await store.listArcSchedules(["armed"]);
+  const running = (await store.listArcRuns(["running", "suspended"])).length;
+  return { ...settings, armed: rows.length, running };
+}
+
 export function createWeb(o: WebOptions): WebHandler {
   if (o.password !== undefined && o.password.length < WEB_PASSWORD_MIN) throw new Error(`the web password must be at least ${WEB_PASSWORD_MIN} characters`);
   const password = o.password;
@@ -521,6 +530,10 @@ export function createWeb(o: WebOptions): WebHandler {
         return json(res, 400, { error: `This arc's phases pay ${fmt(arcCost(phasesOf(held)))} credits' worth to one character who takes part in all of them. That is more than the budget of an arc on this server (${fmt(budgets().arc)}). Lower its rewards, or raise the setting budgetArc.` });
       }
       await store.setContentState(stateOf[1] ?? "", body.state as ContentState, "operator", new Date(now()).toISOString());
+      // An arc sent back to draft or archived leaves the roadmap with the canon: it no longer starts by itself.
+      if (held.kind === "arc" && body.state !== "approved" && body.state !== "active" && (await store.getArcSchedule(held.id))?.state === "armed") {
+        await disarmArc(store, held, `operator (it is ${body.state} now)`, new Date(now()).toISOString());
+      }
       return json(res, 200, await store.getContent(stateOf[1] ?? ""));
     }
     // The news: the operator writes a headline, edits one, takes one out, and says whether characters are named.
@@ -626,6 +639,19 @@ export function createWeb(o: WebOptions): WebHandler {
         if (e instanceof TicketProblem) return json(res, /^no ticket/.test(e.message) ? 404 : 400, { error: e.message });
         throw e;
       }
+    }
+    // The schedule's settings: whether arcs start and end by their schedules, and how many it runs at once. A person's, on the Settings page.
+    if (path === "/api/schedule" && req.method === "POST") {
+      if (!o.runTool) return json(res, 403, { error: "this server does not let the web application change its settings (SWG_MCP_WEB_ACTIONS)" });
+      const body = await readBody(req).catch(() => ({}) as Record<string, unknown>);
+      const at = new Date(now()).toISOString();
+      if (body.on === undefined && body.atOnce === undefined) return json(res, 400, { error: "on: true or false; atOnce: how many arcs the schedule runs at once" });
+      if (body.on !== undefined && typeof body.on !== "boolean") return json(res, 400, { error: "on: true for arcs to start and end by their schedules, false to stop that" });
+      const many = body.atOnce;
+      if (many !== undefined && (typeof many !== "number" || !Number.isInteger(many) || many < 1 || many > ARCS_AT_ONCE_MAX)) return json(res, 400, { error: `atOnce: a whole number from 1 to ${ARCS_AT_ONCE_MAX}` });
+      if (typeof body.on === "boolean") await store.setSetting(SCHEDULE_ON_KEY, body.on ? "on" : "off", "operator", at);
+      if (typeof many === "number") await store.setSetting(ARCS_AT_ONCE_KEY, String(many), "operator", at);
+      return json(res, 200, await scheduleView(store));
     }
     // A person corrects the outcome an arc ended with, until an arc that follows it has started.
     const outcomeOf = /^\/api\/arcs\/([a-z0-9-]{1,80})\/outcome$/.exec(path);
@@ -1001,9 +1027,11 @@ export function createWeb(o: WebOptions): WebHandler {
       const rows = (await store.worldChanges(all ? { states: ["wanted", "applied", "failed", "removed"], limit: 500 } : {})).map(worldRow);
       return json(res, 200, await Promise.all(rows.map((row) => withSaid(store, row))));
     }
+    if (path === "/api/schedule") return json(res, 200, { ...(await scheduleView(store)), actions: o.runTool !== undefined });
     if (path === "/api/arcs") {
       const runs = await store.listArcRuns();
       const arcs = await store.listContent({ kind: "arc" });
+      const places = await store.listArcSchedules();
       return json(
         res,
         200,
@@ -1011,7 +1039,8 @@ export function createWeb(o: WebOptions): WebHandler {
           const run = runs.find((r) => r.arc === arc.id);
           const pattern = patternOf(arc);
           const phases = pattern ? patternPhases(arc) : phasesOf(arc);
-          return { arc, run, phases, outcomes: outcomesOf(arc), audience: audienceOf(arc), standing: run ? standing(run, phases, now()) : undefined, ...(pattern ? { pattern: patternText(pattern) } : {}) };
+          const armed = places.find((p) => p.arc === arc.id);
+          return { arc, run, phases, outcomes: outcomesOf(arc), audience: audienceOf(arc), standing: run ? standing(run, phases, now()) : undefined, ...(pattern ? { pattern: patternText(pattern) } : {}), armed, place: roadmapState(armed, arc, now()) };
         }),
       );
     }
@@ -1023,20 +1052,24 @@ export function createWeb(o: WebOptions): WebHandler {
       const pattern = patternOf(arc);
       // a pattern shows its phases as written, slots and all
       const phases = pattern ? patternPhases(arc) : phasesOf(arc);
+      const armed = await store.getArcSchedule(id);
       return json(res, 200, {
         arc,
         run,
+        // Its place on the roadmap: armed by whom, and what the schedule made of it.
+        armed,
+        place: roadmapState(armed, arc, now()),
         phases,
         outcomes: outcomesOf(arc),
         // An arc pattern (#172): never started; a draft is written from it for each new resource type that fits.
         ...(pattern ? { pattern: patternText(pattern) } : {}),
-        // When it runs, in sentences, and what its schedule would do now (nothing acts on it yet).
+        // When it runs, in sentences, and what its schedule would do now.
         schedule: await wouldRun(store, arc, now()),
         // An outcome can be corrected until an arc that follows this one has started.
         outcomeFixed: run?.outcome ? (await followersStarted(store, id)).length > 0 : undefined,
         audience: audienceOf(arc),
         standing: run ? standing(run, phases, now()) : undefined,
-        log: run ? await store.arcLog(id, 200) : [],
+        log: await store.arcLog(id, 200),
         ledger: await store.participation({ arc: id, limit: 1000 }),
         payouts: await store.payouts({ arc: id }),
         budget: await (async () => {

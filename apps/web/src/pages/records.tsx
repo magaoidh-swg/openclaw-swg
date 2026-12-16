@@ -18,6 +18,7 @@ import { useLoad } from "@/lib/live";
 import { stepWaits } from "@/lib/zones";
 import { useHas } from "@/lib/server";
 import { CharacterActions, StopSwitch, StoryActions } from "@/pages/operate";
+import { ScheduleLine } from "@/components/arc-schedule";
 import { BudgetCard, GiftsTable } from "@/pages/given";
 import type { BudgetLeft, Gift } from "@/lib/api";
 
@@ -123,6 +124,7 @@ export function NowPage() {
           <>
             <Warnings failing={failing.data ?? []} ceilings={o.voiceCeilings ?? []} />
             <AutonomyLines list={modes.data} onSaved={() => modes.reload()} />
+            {there("arcs") ? <ScheduleLine /> : null}
             <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
               {there("stories") ? <Stat value={o.last24h.openStories} label="open stories" /> : null}
               <Stat value={o.last24h.calls} label="tool calls, 24 h" />
