@@ -1,9 +1,9 @@
 ---
 name: gm-workflow
-description: How a change to swg-gamemaster goes from a GitHub issue to a merged, released pull request - the issue, the branch, tests, checks, trying it for real, documents, the changelog's Unreleased heading, store migration numbers, what was learned, and who releases. Use at the start of any task in this repository, and before opening an issue or a pull request.
+description: How a change to swg-gamemaster goes from a GitHub issue to a merged, released, deployed and verified change - the issue, the branch, tests, checks, trying it for real, documents, the changelog's Unreleased heading, store migration numbers, what was learned, who releases, and closing the issue only with evidence from the deployed server. Use at the start of any task in this repository, before opening an issue or a pull request, and before closing an issue.
 ---
 
-# From an issue to a merged change
+# From an issue to a verified change
 
 Read [AGENTS.md](../../../AGENTS.md) first: sections 1 and 2 say what every change is held to.
 This skill is section 4 as steps.
@@ -40,12 +40,26 @@ This skill is section 4 as steps.
    something"): a fact about an engine in `docs/knowledge/`, a way of working in a skill here, a
    decision in the section it belongs to.
 10. **The pull request.** `gh pr create -R magaoidh-swg/swg-gamemaster --base main`. The template
-    asks for why, what, how, what was checked and what was learned. End with `Closes #<n>`.
-    Title: `feat: …`, `fix: …`, `docs: …` or `chore: …`, with the issue number.
+    asks for why, what, how, what was checked and what was learned. End with `Refs #<n>`, never
+    `Closes #<n>`: GitHub would close the issue at the merge, before anyone saw the change
+    deployed (step 13). Title: `feat: …`, `fix: …`, `docs: …` or `chore: …`, with the issue
+    number.
 11. **Wait for CI.** If `main` moved and there is a conflict, merge `origin/main` into the branch
     and resolve; do not rebase a branch someone is reviewing.
 12. **Merge is a squash merge, and the owner's decision.** Do not merge your own pull request
     unless you were told to.
+13. **Verify it where it runs, then close the issue.** The issue stays open after the merge. It
+    is closed only after the change is released, deployed and seen working on a deployed server:
+    the page in a browser against the deployed web application, the game with a test character
+    (skill `gm-in-game-test`), or the service's and the game's logs. Post one closing comment:
+    - **Deployed:** the version the server runs (`v<version>`, the image tags), and the date.
+    - **What was done** and **what was seen**, as a person or a player would do and see it.
+    - **Pictures or log lines**, attached to the issue: screenshots of the page or the game, the
+      few log lines that prove it. The repository is public: no real player's name, no account,
+      no address or host name (crop the browser's address bar), no key; crop or blur, and look at
+      every picture again after.
+    - **Not verified:** what could not be checked, and why. If anything is listed here, the issue
+      stays open and the comment says what is missing.
 
 ## Releases
 
@@ -58,6 +72,8 @@ This skill is section 4 as steps.
 - After that merge, the tag `v<version>` publishes the three images (`.github/workflows/ci.yml`,
   job `image`). A plugin has its own version and tag, `<plugin id>-v<version>`.
 - A release is made when the owner asks for one.
+- After the images are published and deployed, each issue the release carries is verified on
+  the deployed server and closed by step 13, or left open with what is missing.
 
 ## Rules that are easy to break
 

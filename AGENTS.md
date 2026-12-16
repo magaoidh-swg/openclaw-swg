@@ -145,7 +145,8 @@ The steps, with their detail, are the skill [`gm-workflow`](.agents/skills/gm-wo
 1. **Work comes from a GitHub issue** in this repository that says why, what, and when it is
    done. If it does not, write that into it first.
 2. **A branch and a pull request for each issue.** The pull request follows the template: why,
-   what, how, what was checked, what was learned. It ends with `Closes #n`. Squash merge.
+   what, how, what was checked, what was learned. It ends with `Refs #n`, not `Closes #n`: the
+   merge does not close the issue (step 9). Squash merge.
 3. **Tests with the change.** Rules go in a file without React or I/O and get unit tests. The
    made-up game in `drivers/swg-source/story.test.ts` plays the game's part.
 4. **Every check passes before you ask for a merge**
@@ -160,6 +161,12 @@ The steps, with their detail, are the skill [`gm-workflow`](.agents/skills/gm-wo
 7. **What you learned, written down** (section 5).
 8. **A release** is a pull request of its own, made when the owner asks: the version, the
    changelog heading, then the tag `v<version>`.
+9. **Verified where it runs, then closed.** An issue is closed only after its change is
+   released, deployed, and seen working on a deployed server: the page in a browser, the game with
+   a test character, or the service's and the game's logs. The closing comment names the deployed
+   version and says what was done and what was seen, with the screenshots (page, game) or the log
+   lines attached to the issue. Tests, and a stack built from a branch, are not enough by
+   themselves. What could not be verified is said on the issue, and the issue stays open.
 
 ### Rules that have cost us before
 
@@ -236,7 +243,9 @@ Rules for all of it:
 
 ## 6. Done means
 
-- The issue's "done when" is true, and you watched it be true.
+- The issue's "done when" is true, and you watched it be true on a deployed server: released,
+  deployed and seen working, with the screenshots or log lines attached to the issue (section 4,
+  step 9). What could not be verified is said on the issue, and the issue stays open.
 - The checks pass, in CI too.
 - A person could use it without reading the code: the page explains itself, the tool's
   description is enough for an agent.

@@ -6,6 +6,15 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### An issue is closed when its change is seen working on a deployed server
+
+Nothing changes for a running server.
+
+- AGENTS.md (section 4, step 9, and section 6), the skill `gm-workflow` and the pull request
+  template: a pull request says `Refs #n`, and the merge no longer closes the issue. The issue is
+  closed after the change is released, deployed and seen working, with screenshots or log lines on
+  the issue; what could not be verified is said there, and the issue stays open.
+
 ### Names for the team: the staff mode, Writer and GM (issue #178)
 
 **Read this before you update a running server.**

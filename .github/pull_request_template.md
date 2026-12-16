@@ -26,4 +26,6 @@ AGENTS.md section 5. One line for each, with the file:
 "Nothing new" is allowed, and should be rare.
 -->
 
-Closes #
+Refs #
+
+<!-- Refs, not Closes: the issue is closed after the change is released, deployed and seen working (AGENTS.md section 4, step 9). -->
