@@ -82,3 +82,40 @@ export function callStandings(t: Pick<Standing, "state" | "step">, calls: readon
 export function lastEntry<E extends { kind: string }>(entries: readonly E[], ...kinds: string[]): E | undefined {
   return [...entries].reverse().find((e) => kinds.includes(e.kind));
 }
+
+/** A player's /report kept on its ticket: whom they reported and the chat the game attached (issue #210). */
+export interface AttachedReport {
+  ts: string;
+  text: string;
+  reported: string;
+  scene?: string;
+  lines: string[];
+  linesLeftOut: number;
+}
+
+/**
+ * The reports on a ticket, oldest first, from its "report" entries. A line the game wrote is
+ * `<time> [<channel>] <from>[ -> <to>]: <text>`; it is shown as it is.
+ */
+export function reportsOf(entries: ReadonlyArray<{ kind: string; ts: string; text: string; data: unknown }>): AttachedReport[] {
+  return entries
+    .filter((e) => e.kind === "report")
+    .map((e) => {
+      const d = (typeof e.data === "object" && e.data !== null ? e.data : {}) as { reported?: unknown; scene?: unknown; lines?: unknown; linesLeftOut?: unknown };
+      return {
+        ts: e.ts,
+        text: e.text,
+        reported: typeof d.reported === "string" ? d.reported : "?",
+        ...(typeof d.scene === "string" ? { scene: d.scene } : {}),
+        lines: Array.isArray(d.lines) ? d.lines.filter((l): l is string => typeof l === "string") : [],
+        linesLeftOut: typeof d.linesLeftOut === "number" ? d.linesLeftOut : 0,
+      };
+    });
+}
+
+/** Whether a chat line is the reported player's: the game names them `SWG.<galaxy>.<name>`, lower case. */
+export function saidBy(line: string, reported: string): boolean {
+  const from = /\] (\S+?)(?: -> \S+)?:/.exec(line)?.[1] ?? "";
+  const name = from.split(".").pop() ?? "";
+  return name !== "" && name.toLowerCase() === (reported.split(/\s+/)[0] ?? "").toLowerCase();
+}

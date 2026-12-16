@@ -17,6 +17,7 @@ import {
   nextStep,
   PLAN_CALLS_MAX,
   planOf,
+  REPORT_CLIENT,
   TICKET_OPEN_MAX,
   TICKET_TEXT_MAX,
   TICKET_WORDS_MAX,
@@ -31,6 +32,7 @@ import {
   type TicketEntry,
   type TicketMove,
 } from "../../packages/core/ticket.js";
+import { reportData, reportEntryText, reportKey, reportPairKey, reportWords, type GameReport } from "../../packages/core/report.js";
 import { ERROR_PREFIX, textResult, type ToolDefinition } from "../../packages/core/tool.js";
 import { changesSomething, playersNamed } from "./changes.js";
 import { ticketAskerOf } from "./ticketask.js";
@@ -62,6 +64,14 @@ export interface TicketDesk {
    * agent asks again or takes their tell.
    */
   answered(id: number, answer: "yes" | "no" | "closed" | "no_answer", player: string): Promise<void>;
+  /**
+   * The game's `report` event: a ticket for the reporter with the chat the game attached. The same
+   * event read twice opens nothing new; a second report of the same player while the first ticket
+   * is open is added to it. `fresh`: a new ticket (its reporter is asked for a reason when they gave none).
+   */
+  reported(r: GameReport): Promise<{ ticket: Ticket; fresh: boolean } | undefined>;
+  /** The reporter answered the question "what happened?", closed it, or never saw it. */
+  reason(id: number, answer: { said?: string; how: "answered" | "closed" | "no_answer" | "not_asked"; why?: string }, player: string): Promise<void>;
 }
 
 export interface DeskOptions {
@@ -361,6 +371,51 @@ export function openDesk(settings: object, o: DeskOptions): TicketDesk {
       } catch (e) {
         // an answer that comes when the ticket has moved on (asked again, closed) changes nothing
         if (!(e instanceof TicketProblem)) throw e;
+      }
+    },
+
+    async reported(r) {
+      const s = await o.store();
+      const at = iso();
+      // the same line read again (a restart re-reads the tail): nothing new
+      const seen = await s.kvGet(reportKey(r));
+      if (seen) {
+        const t = await s.getTicket(Number(seen));
+        return t ? { ticket: t, fresh: false } : undefined;
+      }
+      const data = reportData(r);
+      // a second report of the same player while the first ticket is open: added to it
+      const open = await s.kvGet(reportPairKey(r));
+      const earlier = open ? await s.getTicket(Number(open)) : undefined;
+      if (earlier && earlier.state !== "closed") {
+        await s.addTicketEntry(earlier.id, { kind: "report", who: "the game", text: `Again: ${reportEntryText(r)}${r.reason ? ` Their reason: "${r.reason}"` : ""}`, data: JSON.stringify(data) }, at);
+        await s.kvSet(reportKey(r), String(earlier.id));
+        return { ticket: (await s.getTicket(earlier.id)) as Ticket, fresh: false };
+      }
+      const words = reportWords(r).slice(0, TICKET_WORDS_MAX);
+      const t = await s.addTicket({ player: r.reporter, words, role: "game", client: REPORT_CLIENT }, at);
+      await s.addTicketEntry(t.id, { kind: "raised", who: r.reporter, text: words }, at);
+      await s.addTicketEntry(t.id, { kind: "report", who: "the game", text: reportEntryText(r), data: JSON.stringify(data) }, at);
+      await s.kvSet(reportKey(r), String(t.id));
+      await s.kvSet(reportPairKey(r), String(t.id));
+      return { ticket: (await s.getTicket(t.id)) as Ticket, fresh: true };
+    },
+
+    async reason(id, answer, player) {
+      const s = await o.store();
+      const t = await s.getTicket(id);
+      if (!t || t.state === "closed") return;
+      const at = iso();
+      if (answer.how === "answered" && answer.said?.trim()) {
+        await s.addTicketEntry(id, { kind: "reason", who: player, text: answer.said.trim().slice(0, TICKET_TEXT_MAX) }, at);
+      } else {
+        const why = {
+          answered: `${player} answered the question with nothing`,
+          closed: `${player} closed the question without saying what happened`,
+          no_answer: `${player} did not answer the question in time`,
+          not_asked: `${player} could not be asked what happened${answer.why ? ` (${answer.why})` : ""}`,
+        }[answer.how];
+        await s.addTicketEntry(id, { kind: "reason_asked", who: "the service", text: `${why}. The ticket stands on the chat the game attached.` }, at);
       }
     },
   };

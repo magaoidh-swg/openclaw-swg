@@ -112,6 +112,9 @@ import { createStoryRunner, SCENE_TARGET } from "./storyrun.js";
 import { WAYPOINT_ACTIONS } from "./bridge.js";
 import { hasVerb, missingVerb } from "./hello.js";
 import { createVerbs } from "./verbs.js";
+import { deskOf } from "./tickets.js";
+import { reasonAskerOf } from "./ticketask.js";
+import { reasonQuestion, reportOf } from "../../packages/core/report.js";
 import { createVoice, type AskVoice } from "./voice.js";
 import { createNames, guardNames } from "./names.js";
 import { phaseRefs, rewardRefs, worldRefs } from "../../packages/core/names.js";
@@ -1413,6 +1416,28 @@ export function createGm(d: GmDeps) {
     now: () => d.now?.() ?? Date.parse(d.iso()),
     iso: d.iso,
   });
+
+  /**
+   * A player's /report (the bridge's `report` event, bridge 3): a ticket for the reporter with the chat the game
+   * attached, opened whatever happens next; when they typed no reason they are asked once, in a text window. Nothing
+   * is done to the reported player: the ticket's plan can act on its own player only, and a person decides. Never throws.
+   */
+  async function reportTaken(ev: AgentEvent, signal?: AbortSignal): Promise<void> {
+    try {
+      const r = reportOf(ev.raw);
+      const desk = deskOf(s);
+      if (!r || !desk) return;
+      const opened = await desk.reported(r);
+      if (!opened?.fresh || r.reason) return;
+      const question = reasonQuestion(r.reported);
+      const asker = reasonAskerOf(s);
+      const asked = asker ? await asker(opened.ticket.id, r.reporter, question, signal) : { why: "this server cannot open a window" };
+      if (asked.id) await (await stories()).addTicketEntry(opened.ticket.id, { kind: "reason_asked", who: "the service", text: `${r.reporter} was asked in a window: "${question}"` }, d.iso());
+      else await desk.reason(opened.ticket.id, { how: "not_asked", ...(asked.why ? { why: asked.why } : {}) }, r.reporter);
+    } catch (e) {
+      console.error(`[swg-gamemaster] a report was not made a ticket: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
 
   /** Characters that answer by themselves: one line from a model for each line a player says near one. */
   const voice = d.voice
@@ -3080,6 +3105,10 @@ export function createGm(d: GmDeps) {
       for (const ev of events) {
         if (ev.type === "answer") {
           await verbs.answered(ev); // an agent's question or a ticket's; a story's choice is the runner's, below
+          continue;
+        }
+        if (ev.type === "report") {
+          await reportTaken(ev, signal);
           continue;
         }
         if (ev.type === "scene" && ev.kind === "heard") {

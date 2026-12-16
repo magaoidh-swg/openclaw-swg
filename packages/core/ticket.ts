@@ -9,6 +9,9 @@
  * done before the plan is approved, and it cannot be closed as fixed before the player was asked.
  */
 
+/** The client a ticket opened from a player's /report names (drivers/swg-source/tickets.ts). */
+export const REPORT_CLIENT = "report";
+
 export const TICKET_STATES = ["raised", "verified", "planned", "approved", "refused", "done", "confirmed", "closed"] as const;
 export type TicketState = (typeof TICKET_STATES)[number];
 
@@ -222,6 +225,9 @@ export function nextStep(t: Ticket): string {
   const id = `ticket=${t.id}`;
   switch (t.state) {
     case "raised":
+      if (t.client === REPORT_CLIENT) {
+        return `Next: this is a player's /report of another player. Read the chat the game attached (ticket action=read ${id}) and tell the reporter that a person reads it. No agent acts on the reported player: a person decides, on the ticket's page. Record what the chat shows: ticket action=verify ${id} unverified=true text=<what it shows>.`;
+      }
       return `Next: verify by reading (inspect, inventory, quest action=status, events, history), then ticket action=verify ${id} text=<what the tools showed>. If it cannot be verified, say so: unverified=true with why.`;
     case "verified":
       return `Next: if something is to be put right, write the plan: ticket action=plan ${id} text=<what and why> calls=[…]. If nothing is wrong or nothing can be done, close it (closed_as=not_a_fault or cannot_fix) with a summary.`;
@@ -298,6 +304,15 @@ function entryLines(e: TicketEntry): string[] {
       return [`${head}the player was asked by ${e.who}: "${e.text}"`];
     case "closed":
       return [`${head}closed as ${typeof d.as === "string" ? d.as.replace(/_/g, " ") : "?"} by ${e.who}: ${e.text}`];
+    case "report": {
+      // A player's /report: the chat the game attached is the evidence. Nothing is done to the reported player without a person.
+      const lines = Array.isArray(d.lines) ? d.lines.filter((l): l is string => typeof l === "string") : [];
+      return [`${head}${e.text}`, ...lines.map((l) => `      chat: ${l}`), "      Nothing is done to the reported player by an agent: a person decides."];
+    }
+    case "reason":
+      return [`${head}the reporter's reason, in their words: "${e.text}"`];
+    case "reason_asked":
+      return [`${head}${e.text}`];
     default:
       // approved, refused, expired, note
       return [`${head}${e.kind} by ${e.who}${e.text ? `: ${e.text}` : ""}`];

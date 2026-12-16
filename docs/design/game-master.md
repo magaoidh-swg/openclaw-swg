@@ -1783,12 +1783,55 @@ How a plan's approval differs from an approval of one call:
 | What does the support mode's approval policy still do? | It says whether the plan waits: with `all` (built in) or `risky` it does; with `none`, a choice a person makes on the Modes page, the plan is kept as approved and its timeline says that nobody was asked. Whatever the policy, the role changes the game only as a call of a ticket's plan |
 | May another mode use tickets? | The developer mode holds `ticket` too. Its plan waits or not by its own policy, and `act` makes a plan's calls with the limits of the role that calls it: support cannot run a developer's plan past its own limits |
 | What does a person do on a ticket? | Approve or refuse its plan (the same action as on the Approvals page), add a note, close it. A plan a person writes themselves (the Tools page) is approved as written and kept with the approvals |
-| How does the player take part? | `ask` puts "is it fixed?" to them. When the game's bridge can open a window (bridge 1) it is a window with yes and no, and their click is recorded on the ticket as their answer by the service itself. Otherwise, and for a player who is offline, it is a tell, and the answer is their next tell to the agent, which records it with their words ("A question in a window" above). A ticket opened by the game's own `/report` command is a later step (it needs a handler in the bridge's script) and is not built |
+| How does the player take part? | `ask` puts "is it fixed?" to them. When the game's bridge can open a window (bridge 1) it is a window with yes and no, and their click is recorded on the ticket as their answer by the service itself. Otherwise, and for a player who is offline, it is a tell, and the answer is their next tell to the agent, which records it with their words ("A question in a window" above). A ticket opened by the game's own `/report` is below |
 | What about a call that was parked for support before tickets? | It is refused when a person approves it, with "open a ticket". The agent opens one |
 
-Not here yet: a ticket's outcome sent by mail to a player who is offline, the window with buttons,
-`/report`, and a count of waiting tickets beside the page's name (a waiting plan is counted beside
-"Approvals").
+Not here yet: a ticket's outcome sent by mail to a player who is offline, and a count of waiting
+tickets beside the page's name (a waiting plan is counted beside "Approvals").
+
+#### A player's `/report`
+
+The game's own `/report <name>` (issue #210) reaches the service as a `report` event (bridge 3,
+[the protocol](gm-bridge-protocol.md#2-reply-and-events)): the reporter, the reported player, the
+reason when one was typed after a `|`, and the chat lines the game attached. The game writes it only
+for a report it accepted (the reported player said something in the reporter's chat log, and the
+ten-second throttle passed). The service opens a ticket for the **reporter**, with the chat as the
+ticket's evidence, whatever happens next. When the report carried no reason, the usual case (the
+command has none: [note](../knowledge/a-report-carries-no-reason.md)), the reporter is asked once,
+in a text window, what happened, and their answer is added in their words.
+
+```mermaid
+sequenceDiagram
+    participant P as Reporter
+    participant G as Game
+    participant S as Service
+    participant D as Store
+    participant O as A person (Tickets page)
+    P->>G: /report Bob
+    G->>G: the chat log, the throttle, report_success
+    G->>S: a report event, with the chat lines
+    S->>D: the event's key seen before? Then nothing
+    S->>D: a ticket for the reporter, raised, with the chat as a report entry
+    alt no reason was typed
+        S->>G: ask, a text window, "What happened?"
+        P->>G: types the answer
+        G->>S: an answer event
+        S->>D: the reason entry, in their words
+    end
+    O->>D: reads the ticket and the chat, decides
+```
+
+| Question | Answer |
+|---|---|
+| What is done to the reported player? | Nothing, by the service or an agent. The ticket is the reporter's: a plan's calls may act on the ticket's player only, so an agent cannot plan anything for the reported player. A person decides, with the game's own tools |
+| What if the same event is read twice (a restart re-reads the events file)? | Nothing new: the ticket is found by the event's time, the reporter's object id and the reported name (`report:<key>` in the store) |
+| A second report of the same player? | While the first ticket is open, the new chat is added to it as another report entry, and the reporter is not asked again. After it is closed, a new ticket |
+| What if the reporter cannot be asked (offline, a game without the `ask` verb)? | The ticket says so and stands on the chat. A question nobody answers in time, or a closed window, is noted the same way |
+| What survives a restart of the service? | The ticket and its entries, and the question while it is open (`ask:<id>`), like every question in a window |
+| What survives a restart of the game? | The ticket. An open window is gone: the clock records "no answer" when its time is over |
+| Where is it on the page? | The ticket's page shows "The chat the game attached to the report", the reported player's lines in bold, with how many lines the game left out |
+| What does the game not send? | The report's header with account names and station ids, and the client's voice chat details |
+
 
 ### The ledger and payouts
 

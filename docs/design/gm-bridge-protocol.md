@@ -37,6 +37,7 @@ game any runScript gm.gm_bridge <method> <query>
 {"ts":"...","type":"prop","player":"name","oid":"790","kind":"found","name":"A dusty crate","who":"Name","chronicle":"789"}
 {"ts":"...","type":"answer","id":"q7","player":"Name","oid":"123","kind":"yesno","answer":"yes"}
 {"ts":"...","type":"survey","player":"name","oid":"123","scene":"tatooine","resource":"Oxaxis","x":-1200,"z":340,"density":0.873,"points":25}
+{"ts":"...","type":"report","player":"Reporter","oid":"123","scene":"tatooine","reported":"Bob","reported_oid":"456","reason":"","lines":["<time> [tell] SWG.<galaxy>.bob -> SWG.<galaxy>.reporter: ..."],"lines_total":7,"lines_left_out":0}
 ```
 
 `detail` is at most 3,000 characters. `gm.gm_bridge_player` is attached to every player at login
@@ -48,6 +49,17 @@ the type the player picked (kept in a script variable from the survey tool, sinc
 `density` are the richest point of the survey's own grid, where the game also puts its "Resource
 Survey" waypoint, and `points` is how many points the grid read. Nothing is sent back. The service
 keeps it in its game log.
+
+A `report` event (bridge 3) is written by `gm.gm_bridge_player` on the trigger
+`OnPlayerReportedChat`, after the game accepted a player's `/report <name>`: `player`, `oid` and
+`scene` are the reporter, `reported` and `reported_oid` the reported player (`"0"` when the game had
+none), `reason` the text after the first `|` (at most 300 characters, `""` when there is none, the
+usual case), and `lines` the chat lines the game attached, oldest first, each
+`<time> [<channel>] <from>[ -> <to>]: <text>` and at most 300 characters; `lines_total` and
+`lines_left_out` say how many the game had and how many did not fit (at most 2,600 bytes of lines,
+the reported player's first). The report's header (account names, station ids) and the client's
+voice chat details are never written. The service opens a ticket for it
+([a player's report](game-master.md#a-players-report)).
 
 ## 3. Methods
 
