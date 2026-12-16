@@ -140,6 +140,12 @@ function ExamResult({ exam }: { exam: VoiceExam }) {
   );
 }
 
+/** Whether a job already runs the model this product recommends for it. */
+function isRecommended(job: JobSetting): boolean {
+  const r = job.recommended;
+  return Boolean(r && r.provider === job.provider && r.model === job.model && r.effort === job.effort);
+}
+
 /** One job: which provider, which of its models, how much effort; and a button that tries it. */
 function JobCard({ job, providers, onSaved }: { job: JobSetting; providers: ProviderSetting[]; onSaved: (s: StudioSettings) => void }) {
   const [provider, setProvider] = useState(job.provider);
@@ -192,6 +198,17 @@ function JobCard({ job, providers, onSaved }: { job: JobSetting; providers: Prov
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         {job.problem ? <p className="text-sm text-destructive">{job.problem}</p> : null}
+        {job.warning ? <p className="text-sm text-destructive">{job.warning} Choose a hosted model: the recommended one is below when its key is set.</p> : null}
+        {job.recommended && !isRecommended(job) ? (
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="text-muted-foreground">
+              Recommended: {job.recommended.model} ({providers.find((p) => p.id === job.recommended?.provider)?.label ?? job.recommended.provider}), effort {EFFORT_LABEL[job.recommended.effort] ?? job.recommended.effort}.
+            </span>
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => { const r = job.recommended; if (r) void act(() => studio.saveJob(job.job, { provider: r.provider, model: r.model, effort: r.effort }), "Saved"); }}>
+              Use it
+            </Button>
+          </div>
+        ) : null}
         <div className="grid gap-3 md:grid-cols-3">
           <div className="flex flex-col gap-1.5">
             <Label>Provider</Label>
@@ -387,7 +404,7 @@ export function SettingsPage() {
           </Section>
           <Section title="Providers">
             <p className="text-sm text-muted-foreground">
-              A key is stored on the server, encrypted, and is never shown again: this page only says whether one is set. Signing in with a consumer subscription (Claude, ChatGPT, Grok) is not possible: those providers allow other applications an API key only.
+              The recommended set-up is a hosted model with an API key: Claude first, xAI when only its key is set. A key is stored on the server, encrypted, and is never shown again: this page only says whether one is set. Signing in with a subscription (Claude, ChatGPT, Grok) instead of a key is not offered: Anthropic does not allow it for an application of your own, and xAI bills its API apart from its subscriptions. A model on your own machine can be used, and is marked on each job it is known to be too small for.
             </p>
             <div className="grid gap-3 lg:grid-cols-2">
               {settings.providers.map((provider) => (

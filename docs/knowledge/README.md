@@ -89,7 +89,8 @@ in `swgsource-src`.
 
 | Finding | In one line |
 |---|---|
-| [What small local models could not do](small-local-models.md) | A whole story, long structured tool calls, and stopping when refused |
+| [What small local models could not do](small-local-models.md) | A whole story, long structured tool calls, stopping when refused, and support: the models the Settings page warns about |
+| [The chat shows a box for typographic characters](the-chat-shows-a-box-for-typographic-characters.md) | A narrow no-break space and a non-breaking hyphen in a tell showed as boxes: the service sends plain characters |
 
 ## More of the same kind
 

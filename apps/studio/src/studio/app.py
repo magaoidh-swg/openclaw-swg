@@ -50,6 +50,7 @@ from studio.models import (
     ModelChoice,
     ProviderId,
     ProviderSaved,
+    Recommended,
     Vault,
     build_model,
     choose,
@@ -58,6 +59,8 @@ from studio.models import (
     list_models,
     picked,
     reach,
+    recommended,
+    too_small,
 )
 from studio.news import NewsReply, NewsRequest
 from studio.news import asked as news_asked
@@ -178,6 +181,10 @@ class JobView(BaseModel):
     source: str
     ready: bool
     problem: str | None = None
+    # Why the model is known to be too small for this job (models.TOO_SMALL), or None.
+    warning: str | None = None
+    # What this product recommends for the job with a key that is set, or None when no such key is set.
+    recommended: Recommended | None = None
 
 
 class SettingsView(BaseModel):
@@ -313,9 +320,12 @@ def settings_routes(api: APIRouter, settings: Settings) -> None:
         jobs, providers = await stored(_database(request))
         vault: Vault = request.app.state.vault
         shown: list[ProviderView] = []
+        keyed: set[ProviderId] = set()
         for pid, kind in PROVIDERS.items():
             # what the server's own variables give this provider counts as set, until the page sets its own
             base_url, key = reach(settings, vault, pid, providers)
+            if key is not None:
+                keyed.add(pid)
             shown.append(
                 ProviderView(
                     id=pid,
@@ -358,6 +368,8 @@ def settings_routes(api: APIRouter, settings: Settings) -> None:
                     source=source,
                     ready=problem is None,
                     problem=problem,
+                    warning=too_small(choice.model, job),
+                    recommended=recommended(job, keyed),
                 )
             )
         return SettingsView(providers=shown, jobs=rows, elsewhere=list(ELSEWHERE))

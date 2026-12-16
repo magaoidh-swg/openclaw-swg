@@ -166,12 +166,23 @@ export const promptWords = (live: { version: number } | undefined, problem?: str
  * What the runner's model is told before the mode's own prompt: who it answers, as which name, and
  * that its answer is the reply. The limits are the service's; this says them so the model can keep
  * inside them, not so that they hold.
+ *
+ * `where` is where the player is, read from the game as the turn started (issue #218): a question about places is
+ * answered from it, never from a guess. A string: what the game said. null: it could not be read. Unset: not asked.
  */
-export function turnHeader(o: { name: string; player: string; limits: TurnLimits }): string {
+export function turnHeader(o: { name: string; player: string; limits: TurnLimits; where?: string | null }): string {
+  const where =
+    o.where === undefined
+      ? []
+      : [
+          o.where ? `Where ${o.player} is now, read from the game as this turn started:\n${o.where}` : `Where ${o.player} is could not be read as this turn started: read it (situation) before you answer a question about places.`,
+          "A distance or a direction you give is one worked out from where they are and a place you looked up. Never guess one.",
+        ];
   return [
     `You answer tells in game as ${o.name}. This turn was started by ${o.player}: you act for ${o.player} and nobody else, and this server refuses a change to anyone else.`,
     `Your last message in this turn is sent to ${o.player} as tells from ${o.name}, split at 512 characters: write it for the player, short and plain, with no markup. Do not send it with the tell tool as well.`,
     `This turn may make ${o.limits.calls} tool calls and run ${o.limits.seconds} seconds; it is stopped when it reaches either. A person can stop it at any time.`,
+    ...where,
     "",
   ].join("\n");
 }

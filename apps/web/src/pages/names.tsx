@@ -13,7 +13,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { api, type NameList, type Tell, type TellName } from "@/lib/api";
+import { api, studio, type NameList, type Tell, type TellName } from "@/lib/api";
 import { when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
 import { ACCESS, ACCESS_WORDS, accessText, accessWords, answeredHere, decisionText, intakeText, LIMIT_WORDS, nameProblem } from "@/lib/names";
@@ -260,6 +260,25 @@ function NameRow({ name, list, onChanged }: { name: TellName; list: NameList; on
   );
 }
 
+/**
+ * The model that answers players, when it is known to be too small for it (the Studio's list): said here as well as on
+ * Settings, because a name answered here is where players meet it. Nothing is shown when the Studio does not answer.
+ */
+function AnswerModelWarning({ list }: { list: NameList }) {
+  const settings = useLoad(() => studio.settings().catch(() => undefined), []);
+  const job = settings.data?.jobs.find((j) => j.job === "answer");
+  if (!job?.warning || !list.names.some((n) => n.answers)) return null;
+  return (
+    <p className="rounded-lg border border-destructive p-3 text-sm text-destructive">
+      The names answered here are answered by {job.model}. {job.warning}{" "}
+      <Link className="underline underline-offset-4" to="/settings">
+        Choose another model on Settings
+      </Link>
+      .
+    </p>
+  );
+}
+
 export function NamesPage() {
   const loaded = useLoad(() => api.names(), []);
   return (
@@ -274,6 +293,7 @@ export function NamesPage() {
               </Link>
               .
             </p>
+            <AnswerModelWarning list={list} />
             <Section title="The names of this server">
               {list.names.length ? (
                 <ul className="flex flex-col divide-y rounded-lg border">

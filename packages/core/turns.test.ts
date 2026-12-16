@@ -93,5 +93,15 @@ describe("a turn's rules", () => {
     expect(header).toContain("This turn was started by kira: you act for kira and nobody else");
     expect(header).toContain("sent to kira as tells from Support");
     expect(header).toContain("may make 9 tool calls and run 180 seconds");
+    expect(header).not.toContain("Where kira");
+  });
+
+  it("gives the turn where the asker is, so a question about places is answered from it (#218)", () => {
+    const where = ["planet: tatooine", "position: 3470 -4850, day"].join("\n");
+    const at = turnHeader({ name: "Support", player: "kira", limits: TURN_LIMITS_DEFAULT, where });
+    expect(at).toContain(`Where kira is now, read from the game as this turn started:\n${where}`);
+    expect(at).toContain("Never guess one.");
+    const unknown = turnHeader({ name: "Support", player: "kira", limits: TURN_LIMITS_DEFAULT, where: null });
+    expect(unknown).toContain("could not be read as this turn started: read it (situation)");
   });
 });

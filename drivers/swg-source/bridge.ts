@@ -351,6 +351,52 @@ export const GRANT_ITEM_MAX = 100;
 /** §2: a tell is at most 512 characters. */
 export const TELL_MAX = 512;
 
+/** Typographic characters a model writes, and the plain ones the game's chat shows in their place. */
+const CHAT_PLAIN: Array<[RegExp, string]> = [
+  [/[\u200B-\u200D\u2060\uFEFF\u00AD]/g, ""],
+  [/[\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\t]/g, " "],
+  [/[\u2010-\u2013\u2212\uFE58\uFE63\uFF0D]/g, "-"],
+  [/ *[\u2014\u2015] */g, " - "],
+  [/[\u2018\u2019\u201A\u201B\u2032\u02BC]/g, "'"],
+  [/[\u201C-\u201F\u2033]/g, '"'],
+  [/[\u2022\u2023\u2043\u2219\u25AA\u25CF\u25E6]/g, "-"],
+  [/\u2192/g, "->"],
+  [/\u2190/g, "<-"],
+  [/\u00D7/g, "x"],
+];
+
+/**
+ * Text reduced to what the game's chat shows: a narrow no-break space or a non-breaking hyphen shows
+ * as a box there, so each typographic character becomes its plain one, and anything else outside
+ * printable ASCII and Latin-1 (an emoji, a symbol) is left out. Line breaks stay. For every text this
+ * service sends into the game's chat: tells, a character's spoken line, a question in a window.
+ */
+export function forGameChat(text: string): string {
+  let out = text.normalize("NFKC");
+  for (const [from, to] of CHAT_PLAIN) out = out.replace(from, to);
+  return out
+    .replace(/\r\n?/g, "\n")
+    .replace(/[^\n\x20-\x7E\u00A1-\u00FF]/gu, "")
+    .replace(/ {2,}/g, " ")
+    .replace(/ +\n/g, "\n");
+}
+
+/**
+ * The WHERE part of the game's situation report (planet, position, and what else the game says there), up to the next
+ * heading. Undefined when the report has none.
+ */
+export function whereLines(report: string): string | undefined {
+  const lines = report.split(/\r?\n/).map((l) => l.trim());
+  const at = lines.indexOf("WHERE");
+  if (at < 0) return undefined;
+  const out: string[] = [];
+  for (const line of lines.slice(at + 1)) {
+    if (/^[A-Z][A-Z ]+$/.test(line)) break;
+    if (line) out.push(line);
+  }
+  return out.length ? out.join("\n") : undefined;
+}
+
 /** Split text into tells of at most `limit` characters, on whitespace where possible. */
 export function splitTell(text: string, limit = TELL_MAX): string[] {
   const parts: string[] = [];

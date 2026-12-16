@@ -1,5 +1,6 @@
 """Which model does which job: the choice, the key at rest, and what reaches the provider."""
 
+import json
 from typing import Any, cast
 
 import pytest
@@ -22,6 +23,9 @@ from studio.models import (
     hint,
     list_models,
     picked,
+    recommended,
+    thinking_off,
+    too_small,
 )
 
 SETTINGS = Settings(
@@ -159,8 +163,70 @@ def test_thinking_reaches_claude_as_its_own_switch() -> None:
         return cast("Any", model).format_request([{"role": "user", "content": [{"text": "hi"}]}], None, "sys")
 
     assert sent("on")["thinking"] == {"type": "adaptive"}
-    assert sent("off")["thinking"] == {"type": "disabled"}
+    # left to the model, nothing is sent: thinking is adaptive, guided by the effort, and never a budget
     assert "thinking" not in sent("default")
+    assert "budget_tokens" not in json.dumps(sent("on"))
+    # Claude Opus 5.5 always thinks: "off" is refused before anything is sent, not sent and refused by the provider
+    with pytest.raises(ValueError, match="always thinks"):
+        sent("off")
+
+
+def test_thinking_off_is_sent_as_each_claude_model_takes_it() -> None:
+    assert thinking_off("claude-haiku-5-5", "low") == {"type": "disabled"}
+    assert thinking_off("claude-sonnet-5-5", "high") == {"type": "between_tools"}
+    assert thinking_off("claude-sonnet-5-5-20261101", "default") == {"type": "between_tools"}
+    assert thinking_off("claude-sonnet-4-6", "max") == {"type": "disabled"}
+    for model, effort in (("claude-haiku-5-5", "xhigh"), ("claude-sonnet-5-5", "max"), ("claude-opus-5", "max")):
+        with pytest.raises(ValueError, match="only at effort high or below"):
+            thinking_off(model, effort)
+    for model in ("claude-opus-5-5", "claude-fable-5-2", "claude-mythos-5-1"):
+        with pytest.raises(ValueError, match="always thinks"):
+            thinking_off(model, "low")
+
+
+def test_the_recommended_set_up_is_a_hosted_model_and_never_a_local_one() -> None:
+    claude: set[ProviderId] = {"anthropic", "ollama"}
+    answer = recommended("answer", claude)
+    assert answer is not None
+    assert (answer.provider, answer.model, answer.effort) == ("anthropic", "claude-haiku-5-5", "low")
+    story = recommended("story", claude)
+    assert story is not None
+    assert (story.model, story.effort) == ("claude-sonnet-5-5", "low")
+    grok = recommended("chat", {"xai"})
+    assert grok is not None
+    assert grok.provider == "xai"
+    # Claude first when both keys are set; nothing for a local provider alone
+    assert recommended("chat", {"xai", "anthropic"}) == recommended("chat", {"anthropic"})
+    assert recommended("answer", {"ollama", "compatible"}) is None
+    # with no model named, the server's variables give each job its recommended model; a local one gives none
+    bare = Settings(database_url="postgresql://unused", mcp_token=SecretStr("t" * 32))
+    assert (bare.model_provider, bare.model_id) == ("anthropic", "")
+    voice = from_environment(bare, "voice")
+    assert (voice.provider, voice.model, voice.effort) == ("anthropic", "claude-haiku-5-5", "low")
+    # the documented set-up: no key in the variables, the key entered on the Settings page, no job chosen there
+    vault = Vault(bare.mcp_token)
+    keyed: dict[ProviderId, ProviderSaved] = {
+        "anthropic": ProviderSaved(id="anthropic", key=vault.seal("sk-ant-" + "k" * 20))
+    }
+    ready = choose(bare, vault, "answer", {}, keyed)
+    assert (ready.model, ready.effort, ready.source) == ("claude-haiku-5-5", "low", "environment")
+    assert ready.api_key is not None
+    assert ready.api_key.get_secret_value() == "sk-ant-" + "k" * 20
+    local = Settings(database_url="postgresql://unused", mcp_token=SecretStr("t" * 32), model_provider="ollama")
+    with pytest.raises(ValueError, match="no model is chosen"):
+        build_model(from_environment(local, "answer").model_copy(update={"base_url": "http://ollama:11434"}))
+
+
+def test_a_model_known_to_be_too_small_is_named_for_the_jobs_it_failed() -> None:
+    for model in ("qwen3:14b", "QWEN3:8b", "qwen3:14b-q8_0", "qwen3"):
+        assert (too_small(model, "answer") or "").startswith("Known to be too small for this job: qwen3 14b")
+    assert too_small("qwen3:14b", "story") is not None
+    # a character's line and a headline call no tools
+    assert too_small("qwen3:14b", "voice") is None
+    assert too_small("gpt-oss:20b", "arc") is not None
+    assert too_small("gpt-oss:20b", "answer") is None
+    assert too_small("qwen3:32b", "answer") is None
+    assert too_small("claude-haiku-5-5", "answer") is None
 
 
 def test_a_choice_made_in_the_chat_is_checked_against_the_provider() -> None:
@@ -171,16 +237,19 @@ def test_a_choice_made_in_the_chat_is_checked_against_the_provider() -> None:
     made = picked(
         SETTINGS,
         vault,
-        ChatChoice(job="arc", provider="anthropic", model=" claude-opus-5-5 ", effort="xhigh", thinking="off"),
+        ChatChoice(job="arc", provider="anthropic", model=" claude-sonnet-5-5 ", effort="high", thinking="off"),
         providers,
     )
     assert (made.job, made.model, made.effort, made.thinking, made.source) == (
         "arc",
-        "claude-opus-5-5",
-        "xhigh",
+        "claude-sonnet-5-5",
+        "high",
         "off",
         "chat",
     )
+    # a model that cannot turn thinking off is refused in the chat with a sentence, before a request is made
+    with pytest.raises(ValueError, match="claude-opus-5-5 always thinks"):
+        picked(SETTINGS, vault, ChatChoice(provider="anthropic", model=" claude-opus-5-5 ", thinking="off"), providers)
     assert made.max_tokens == JOBS["arc"].max_tokens
     assert made.api_key is not None
     # the server's own Ollama is reached at the address its variables give

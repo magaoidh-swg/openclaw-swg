@@ -337,8 +337,22 @@ async def test_settings_keep_a_key_secret_and_give_each_job_its_model(
     await client.post("/studio/chat", json={"conversation": conversation, "messages": message, "job": "story"})
     await client.post("/studio/chat", json={"conversation": conversation, "messages": message})
     assert runner.models[-2] == ("story", "anthropic", "claude-sonnet-5-5", "high")
-    assert runner.models[-1][0] == "chat"
-    assert runner.models[-1][1] != "anthropic"
+    # with no model named in the server's variables, a job runs its recommended Claude model at low effort
+    assert runner.models[-1] == ("chat", "anthropic", "claude-sonnet-5-5", "low")
+
+    # with the key set, each job is offered its recommended model; a model known to be too small is marked
+    offered = {j["job"]: j for j in chosen["jobs"]}
+    assert offered["answer"]["recommended"] == {"provider": "anthropic", "model": "claude-haiku-5-5", "effort": "low"}
+    assert offered["arc"]["recommended"] == {"provider": "anthropic", "model": "claude-sonnet-5-5", "effort": "low"}
+    assert offered["answer"]["warning"] is None
+    small = (
+        await client.put(
+            "/studio/settings/jobs/answer", json={"provider": "ollama", "model": "qwen3:14b", "effort": "default"}
+        )
+    ).json()
+    answer = next(j for j in small["jobs"] if j["job"] == "answer")
+    assert answer["warning"].startswith("Known to be too small for this job: qwen3 14b")
+    await client.delete("/studio/settings/jobs/answer")
 
     await client.delete("/studio/settings/jobs/story")
     await client.put("/studio/settings/providers/anthropic", json={"clear_key": True})

@@ -5,7 +5,7 @@ from typing import Literal
 from pydantic import Field, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-type ModelProvider = Literal["anthropic", "openai", "ollama"]
+type ModelProvider = Literal["anthropic", "openai", "xai", "ollama"]
 
 
 class Settings(BaseSettings):
@@ -20,9 +20,13 @@ class Settings(BaseSettings):
     )
     mcp_token: SecretStr = Field(description="The bearer token of the game master's author role.")
 
-    model_provider: ModelProvider = "ollama"
-    model_id: str = "qwen3:14b"
-    model_api_key: SecretStr | None = Field(default=None, description="For anthropic and openai.")
+    model_provider: ModelProvider = "anthropic"
+    model_id: str = Field(
+        default="",
+        description="One model for every job. Empty: each job's recommended model of the provider (models.RECOMMENDED);"
+        " a local provider has none, so it needs one named.",
+    )
+    model_api_key: SecretStr | None = Field(default=None, description="For anthropic, openai and xai.")
     model_base_url: str | None = Field(default=None, description="For ollama, or an OpenAI-compatible server.")
     model_max_tokens: int = Field(default=16000, description="A story with every line of its scenes is long.")
 

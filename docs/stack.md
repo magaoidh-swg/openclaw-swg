@@ -132,6 +132,21 @@ a map can only be read from a planet that runs. The picker lists a planet that h
 The Settings page says where models come from and which model does which job. A change applies to
 the next request. Nothing is restarted.
 
+**The recommended set-up is a hosted model with an API key**, Claude first. With an Anthropic key
+set, each job shows its recommended model and a **Use it** button:
+
+| Job | Recommended with an Anthropic key | With only an xAI key (*unverified* in this product) |
+|---|---|---|
+| Answering a player in game, A character answering a player, Writing the news | `claude-haiku-5-5`, effort low | `grok-4.3`, the provider's effort |
+| Studio chat, Writing a story, Writing an arc | `claude-sonnet-5-5`, effort low | `grok-4.7`, the provider's effort |
+
+The list is `RECOMMENDED` in `apps/studio/src/studio/models.py`. Their prices are on the **Model
+use** page, from the price list and the day it was written. A model on your own machine (Ollama, or
+a compatible server) can still be chosen; it is never a default. A model this product has seen
+fail a job is marked on that job, on the Settings page and, for the job that answers players, on
+the Names page: `TOO_SMALL` in the same file, today `qwen3` 14b and smaller for every job that
+calls tools, and `gpt-oss:20b` for an arc ([what was seen](knowledge/small-local-models.md)).
+
 | Job | What the model does |
 |---|---|
 | Studio chat | Talks with you in the Studio: questions, themes, events, characters, places |
@@ -183,22 +198,32 @@ times in a row, and when a character that answers by itself has reached its ceil
 
 The model list of a job comes from the provider itself, with the key you saved.
 
+**Effort and thinking on Claude.** The effort is sent as `output_config.effort`. Thinking is left
+to the model: every current Claude model thinks adaptively, guided by the effort, and refuses a
+thinking budget (`budget_tokens`), which is never sent. The chat's thinking switch "off" is sent as
+each model takes it: `{"type": "disabled"}` on Claude Haiku 5.5 (at effort high or below),
+`{"type": "between_tools"}` on Claude Sonnet 5.5 (at effort high or below), and refused with a
+sentence on a model that always thinks (Claude Opus 5.5, Fable, Mythos): lower its effort instead.
+
 **Keys.** A key is encrypted before it is stored in the stack's database, and it is never sent
 back to the browser: the page says only that one is set and how it ends. The encryption key is
 derived from `GM_TOKEN_AUTHOR`. Change that token and the saved keys have to be entered again. A
 copy of the database alone does not give anyone the keys.
 
-**No sign-in with a subscription.** Anthropic, OpenAI and xAI let other applications use an API
-key only. A Claude, ChatGPT or Grok subscription cannot be used here.
+**No sign-in with a subscription.** A Claude, ChatGPT or Grok subscription cannot be used here: an
+API key is needed. What the providers' documents and terms say, with links:
+[signing in with a subscription](proposals/subscription-sign-in.md).
 
-**Before anything is set on the page**, the server uses the variables in `.env`, one model for
-every job:
+**Before anything is set on the page**, the server uses the variables in `.env`. With
+`GM_MODEL_ID` empty, each job uses its recommended model of the provider; with one named, that model
+does every job:
 
 | `GM_MODEL_PROVIDER` | Set |
 |---|---|
-| `ollama` | `GM_MODEL_BASE_URL` to the Ollama address and `GM_MODEL_ID` to a model that supports tools |
-| `anthropic` | `GM_MODEL_API_KEY` and `GM_MODEL_ID` |
+| `anthropic` (the default) | `GM_MODEL_API_KEY`, or the key on the Settings page; `GM_MODEL_ID` empty for the recommended models |
+| `xai` | `GM_MODEL_API_KEY`; `GM_MODEL_ID` empty for the recommended models |
 | `openai` | `GM_MODEL_API_KEY` and `GM_MODEL_ID`; `GM_MODEL_BASE_URL` for a compatible server |
+| `ollama` | `GM_MODEL_BASE_URL` to the Ollama address and `GM_MODEL_ID` to a model that supports tools: it has no recommended model |
 
 Not set on this page: the in-game game master. It is an agent on your agent host, and its model
 is set there. It also voices the characters of a live scene and placed characters that only

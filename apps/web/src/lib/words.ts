@@ -371,7 +371,15 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       },
       {
         word: "Thinking",
-        means: "Whether a model reasons to itself before it answers. Where a provider has a switch for it (Anthropic), the Studio's chat offers on, off, or the model's default; with the others the effort decides. What it thinks is shown in the chat as it happens, and not kept. Example: thinking on for a long story, off for a short question.",
+        means: "Whether a model reasons to itself before it answers. Where a provider has a switch for it (Anthropic), the Studio's chat offers on, off, or the model's default; with the others the effort decides. Some Claude models always think: off is refused for them, and a lower effort is the way to make them quicker. What it thinks is shown in the chat as it happens, and not kept. Example: thinking on for a long story, the model's default for a short question.",
+      },
+      {
+        word: "Recommended model",
+        means: "The model this application suggests for a job when a hosted provider's key is set, shown on the Settings page with a button that chooses it. Claude first, xAI when only its key is set; a model on your own machine is never recommended. Example: Claude Haiku 5.5 at low effort for answering a player in game, Claude Sonnet 5.5 at low effort for writing a story.",
+      },
+      {
+        word: "Too small for this job",
+        means: "A warning on the Settings page, and on the Names page for the model that answers players: this model has been seen to fail this job on a real server. Nothing is refused: it is a warning. Example: qwen3:14b answering players closed a ticket it had not verified.",
       },
       {
         word: "Tokens in, tokens out",

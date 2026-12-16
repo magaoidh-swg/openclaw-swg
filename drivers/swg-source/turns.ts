@@ -60,6 +60,11 @@ export interface TurnDeskDeps {
    * "sent" to an offline player too, so a reply is only sent to a player this does not call offline.
    */
   online?: (player: string) => Promise<boolean | undefined>;
+  /**
+   * Where a player is now (the WHERE lines of the game's situation report), read as a turn is claimed and given to
+   * the model before it answers. Undefined: it could not be read. Unset: not asked.
+   */
+  where?: (player: string) => Promise<string | undefined>;
   /** The working notices: after `ackAfterMs` with nothing sent, "On it"; then every `stillWorkingMs`, at most five. */
   notices?: { ackAfterMs: number; stillWorkingMs: number; setTimer?: (fn: () => void, ms: number) => unknown; clearTimer?: (h: unknown) => void };
   now?: () => number;
@@ -246,6 +251,7 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
       notices.set(t.n, stop);
       const agent = agents.get(t.mode);
       const ran = await ranWith(store, t);
+      const where = deps.where ? ((await deps.where(t.player).catch(() => undefined)) ?? null) : undefined;
       return {
         n: t.n,
         kind: t.kind,
@@ -254,7 +260,7 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
         player: t.player,
         text: t.text,
         history,
-        system: turnSystem({ header: turnHeader({ name: t.name, player: t.player, limits }), instructions: deps.view(t.mode)?.instructions, prompt: ran.text, lessons: ran.general }),
+        system: turnSystem({ header: turnHeader({ name: t.name, player: t.player, limits, ...(where === undefined ? {} : { where }) }), instructions: deps.view(t.mode)?.instructions, prompt: ran.text, lessons: ran.general }),
         prompt: ran.words,
         lessons: ran.given,
         toolLessons: ran.tools,

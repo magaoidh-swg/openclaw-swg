@@ -77,6 +77,8 @@ import {
   SKILL_PREFIX,
   SPAWN_MAX,
   splitTell,
+  forGameChat,
+  whereLines,
   undoTarget,
   UNDOABLE_GRANTS,
   type AgentEvent,
@@ -1344,7 +1346,7 @@ export function createGm(d: GmDeps) {
     const name = playerArg(to, "to");
     if (typeof text !== "string" || !text.trim()) throw new Refusal("text is required");
     const sender = from === undefined ? s.agentChatName : nameArg(from, /^[A-Za-z][A-Za-z0-9'-]{1,39}$/, "from: a name of one word, 2 to 40 letters");
-    const parts = splitTell(text);
+    const parts = splitTell(forGameChat(text));
     const ids: string[] = [];
     for (const part of parts) {
       const reply = await d.bridge("tell", { from: sender, to: name, text: part }, signal);
@@ -2828,6 +2830,18 @@ export function createGm(d: GmDeps) {
       const view = await zones.look(false, signal);
       const up = view.known && view.boot !== undefined ? ["ZONES", ...zoneLines(view, CHRONICLE_PLANETS).map((l) => l.replace(/^zones /, ""))] : [];
       return [report, ...(world.length ? ["IN FORCE (canon has the rest)", ...world] : []), ...up, ...ground, ...(s.setting ? ["SETTING", s.setting] : [])].join("\n");
+    },
+
+    /**
+     * Where a player is now: the WHERE lines of the game's situation report, for a turn of the runner before it answers
+     * (issue #218). Undefined when the game cannot say. Never throws.
+     */
+    async whereNow(player: string, signal?: AbortSignal): Promise<string | undefined> {
+      try {
+        return whereLines(await readVerb("situation", { player: playerArg(player) }, signal));
+      } catch {
+        return undefined;
+      }
     },
 
     /** scene: spawn the actors of a scene next to a player. Journalled; undo removes them. */

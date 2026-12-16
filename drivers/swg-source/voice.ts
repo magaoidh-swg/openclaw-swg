@@ -21,7 +21,7 @@ import { phasesOf } from "../../packages/core/arc.js";
 import type { WriteNews } from "../../packages/core/news.js";
 import type { Store } from "../../packages/core/store.js";
 import { ANSWERS_ID, type WorldSpec } from "../../packages/core/world.js";
-import type { AgentEvent } from "./bridge.js";
+import { forGameChat, type AgentEvent } from "./bridge.js";
 
 /** How much of a conversation the model is given: the last lines, not older than this. */
 export const VOICE_HISTORY_MAX = 12;
@@ -165,7 +165,7 @@ export function aboutParts(about: string | undefined): { who: string; knows: str
 
 /** One spoken line the game takes: one line, printable, not too long. */
 export function spoken(line: string): string {
-  return line
+  return forGameChat(line)
     .replace(/[\u0000-\u001f\u007f]+/g, " ")
     .replace(/\s+/g, " ")
     .trim()

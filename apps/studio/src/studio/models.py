@@ -77,7 +77,9 @@ PROVIDERS: dict[ProviderId, ProviderKind] = {
     ),
     "ollama": ProviderKind(
         label="Ollama (a model on your own machine)",
-        help="The address of the Ollama server, such as http://my-machine:11434. No key.",
+        help="The address of the Ollama server, such as http://my-machine:11434. No key. The models one machine can"
+        " run were not good enough for this server's jobs that use tools: a hosted model with a key is the"
+        " recommended set-up, and a model known to be too small is marked on its job.",
         needs_key=False,
         needs_url=True,
         efforts=("default",),
@@ -132,6 +134,126 @@ JOBS: dict[JobId, JobKind] = {
         max_tokens=2000,
     ),
 }
+
+
+class Recommended(BaseModel):
+    """The model this product recommends for a job when a provider's key is set."""
+
+    provider: ProviderId
+    model: str
+    effort: Effort
+
+
+# The recommended set-up is a hosted model with a key, Claude first (the owner's decision of 2026-12-16, issue #218):
+# a fast, cheap model at low effort where a player waits for the answer, a stronger one at low effort for the
+# Studio's writing. xAI is offered the same way when only its key is set; how its models take an effort and tools is
+# *unverified* in this product, so its effort is left to the provider. A local model is never recommended.
+RECOMMENDED: dict[ProviderId, dict[JobId, tuple[str, Effort]]] = {
+    "anthropic": {
+        "answer": ("claude-haiku-5-5", "low"),
+        "voice": ("claude-haiku-5-5", "low"),
+        "news": ("claude-haiku-5-5", "low"),
+        "chat": ("claude-sonnet-5-5", "low"),
+        "story": ("claude-sonnet-5-5", "low"),
+        "arc": ("claude-sonnet-5-5", "low"),
+    },
+    "xai": {
+        "answer": ("grok-4.3", "default"),
+        "voice": ("grok-4.3", "default"),
+        "news": ("grok-4.3", "default"),
+        "chat": ("grok-4.7", "default"),
+        "story": ("grok-4.7", "default"),
+        "arc": ("grok-4.7", "default"),
+    },
+}
+
+
+def recommended(job: JobId, keyed: set[ProviderId]) -> Recommended | None:
+    """The recommended model of a job from the first provider, in the order above, whose key is set."""
+    for provider, jobs in RECOMMENDED.items():
+        if provider in keyed and job in jobs:
+            model, effort = jobs[job]
+            return Recommended(provider=provider, model=model, effort=effort)
+    return None
+
+
+class TooSmall(BaseModel):
+    """Models this product has seen fail at some jobs. Matched by id, on any provider that serves them."""
+
+    models: tuple[str, ...]
+    jobs: tuple[JobId, ...]
+    why: str
+
+
+# The jobs whose model calls tools. A character's line and a headline are words only.
+WITH_TOOLS: tuple[JobId, ...] = ("chat", "story", "arc", "answer")
+
+# What was seen (docs/knowledge/small-local-models.md). Add a model here when it fails a job on a real server.
+TOO_SMALL: tuple[TooSmall, ...] = (
+    TooSmall(
+        models=("qwen3", "qwen3:latest", "qwen3:0.6b", "qwen3:1.7b", "qwen3:4b", "qwen3:8b", "qwen3:14b"),
+        jobs=WITH_TOOLS,
+        why="qwen3 14b answering players closed a ticket it had marked not verified, ran past its token cap and took a"
+        " made-up character from an example for a real one; it could not hold a whole story. A smaller one does less.",
+    ),
+    TooSmall(
+        models=("gpt-oss:20b",),
+        jobs=("arc",),
+        why="gpt-oss 20b failed the arc job twice with tool calls that were not valid JSON.",
+    ),
+)
+
+
+def too_small(model: str, job: JobId) -> str | None:
+    """Why a model is known to be too small for a job, or None. A tag after the size (qwen3:14b-q8_0) is the same."""
+    name = model.strip().lower()
+    for entry in TOO_SMALL:
+        if job in entry.jobs and any(name == m or name.startswith(f"{m}-") for m in entry.models):
+            return f"Known to be too small for this job: {entry.why}"
+    return None
+
+
+# How Claude models take "thinking off" (Anthropic's model documentation, read 2026-12-16). Every current Claude
+# model refuses budget_tokens: thinking is adaptive, and the effort guides it. Matched as model families (a snapshot
+# date at the end of an id is the same family).
+THINKING_NEVER_OFF: tuple[str, ...] = (
+    "claude-fable-5",
+    "claude-fable-5-1",
+    "claude-fable-5-2",
+    "claude-mythos-5",
+    "claude-mythos-5-1",
+    "claude-mythos-5-2",
+    "claude-opus-5-5",
+)
+# Off is {"type": "between_tools"} on these, and only at effort high or below.
+THINKING_BETWEEN_TOOLS: tuple[str, ...] = ("claude-sonnet-5-5",)
+# Off is {"type": "disabled"}, accepted only at effort high or below.
+THINKING_OFF_HIGH_OR_BELOW: tuple[str, ...] = ("claude-haiku-5-5", "claude-opus-5")
+DATE_SUFFIX = 8
+
+
+def _family(model: str, families: tuple[str, ...]) -> bool:
+    name = model.strip().lower()
+    return any(
+        name == f
+        or (name.startswith(f"{f}-") and name[len(f) + 1 :].isdigit() and len(name) - len(f) - 1 == DATE_SUFFIX)
+        for f in families
+    )
+
+
+def thinking_off(model: str, effort: Effort) -> dict[str, str]:
+    """What a Claude model takes as "thinking off". Raises ``ValueError`` with a sentence when it takes none."""
+    if _family(model, THINKING_NEVER_OFF):
+        raise ValueError(f"{model} always thinks: lower its effort instead of turning thinking off")
+    high_or_below = effort in {"default", "low", "medium", "high"}
+    if _family(model, THINKING_BETWEEN_TOOLS):
+        if not high_or_below:
+            raise ValueError(f"{model} turns thinking off only at effort high or below")
+        return {"type": "between_tools"}
+    if _family(model, THINKING_OFF_HIGH_OR_BELOW) and not high_or_below:
+        raise ValueError(f"{model} turns thinking off only at effort high or below")
+    return {"type": "disabled"}
+
 
 # Jobs the application does not do with a model of its own yet. Shown on the page so that nobody looks for them.
 ELSEWHERE: tuple[tuple[str, str], ...] = (
@@ -217,12 +339,20 @@ def hint(key: SecretStr | None) -> str | None:
 
 
 def from_environment(settings: Settings, job: JobId) -> ModelChoice:
-    """What the server's variables say: one model for every job."""
+    """What the server's variables say: one model for every job, or, with no model named, the job's recommended one.
+
+    A local provider has no recommended model: without a model named it cannot run, and says so.
+    """
     provider: ProviderId = settings.model_provider
+    model = settings.model_id.strip()
+    effort: Effort = "default"
+    if not model and job in RECOMMENDED.get(provider, {}):
+        model, effort = RECOMMENDED[provider][job]
     return ModelChoice(
         job=job,
         provider=provider,
-        model=settings.model_id,
+        model=model,
+        effort=effort,
         base_url=settings.model_base_url,
         api_key=settings.model_api_key,
         max_tokens=max(settings.model_max_tokens, JOBS[job].max_tokens),
@@ -237,10 +367,16 @@ def choose(
     jobs: dict[JobId, JobSaved],
     providers: dict[ProviderId, ProviderSaved],
 ) -> ModelChoice:
-    """The model for a job: what the page set for it, else what it set for chat, else the server's variables."""
+    """The model for a job: what the page set for it, else what it set for chat, else the server's variables.
+
+    The server's variables name the provider and the model; its key and address are what the page set for that
+    provider, else the variables': a key entered on the Settings page is used even before any job is chosen there.
+    """
     saved = jobs.get(job) or jobs.get("chat")
     if saved is None:
-        return from_environment(settings, job)
+        fallback = from_environment(settings, job)
+        base_url, api_key = reach(settings, vault, fallback.provider, providers)
+        return fallback.model_copy(update={"base_url": base_url, "api_key": api_key})
     kind = PROVIDERS[saved.provider]
     base_url, api_key = reach(settings, vault, saved.provider, providers)
     return ModelChoice(
@@ -267,6 +403,8 @@ def picked(
         raise ValueError(f"{kind.label} takes effort {', '.join(kind.efforts)}")
     if chosen.thinking != "default" and not kind.thinking:
         raise ValueError(f"{kind.label} has no switch for thinking: its effort decides how much it thinks")
+    if chosen.provider == "anthropic" and chosen.thinking == "off":
+        thinking_off(chosen.model.strip(), chosen.effort)
     base_url, api_key = reach(settings, vault, chosen.provider, providers)
     if kind.needs_key and api_key is None:
         raise ValueError(f"{kind.label} has no API key: add one on the Settings page")
@@ -319,9 +457,12 @@ def build_model(choice: ModelChoice) -> Model:
             params: dict[str, Any] = {}
             if choice.effort != "default":
                 params["output_config"] = {"effort": choice.effort}
-            if choice.thinking != "default":
-                # adaptive: the model decides how long to think, guided by the effort
-                params["thinking"] = {"type": "adaptive" if choice.thinking == "on" else "disabled"}
+            # Nothing is sent for "default": thinking is adaptive on every current Claude model, and the effort
+            # guides it. A thinking budget (budget_tokens) is never sent: these models refuse it.
+            if choice.thinking == "on":
+                params["thinking"] = {"type": "adaptive"}
+            elif choice.thinking == "off":
+                params["thinking"] = thinking_off(choice.model, choice.effort)
             # A turn of the authoring agent is many requests with the same long instructions and tool
             # definitions in front: cached, each request after the first pays a tenth for them. A character's
             # one line is a single short request, below what the provider caches.
