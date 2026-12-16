@@ -100,6 +100,12 @@ the planet's own map: the planet, the kind of place (bank, cantina, starport, tr
 interest, player city …) and the place. The map is read from each planet's game server the first
 time, remembered, and read again after a day or when asked.
 
+Under the same fields one line says what the planet's game server thinks of the point: "A player
+can stand here", or what is wrong with it (inside a building, under water, on a steep slope) and
+the nearest good point, with "Use it" to take that point. A place on the map is the middle of its
+building, so a scene or a thing to find set there is told to move beside it. "Not checked" means
+the planet has no game server running, or the game did not answer; the point is then used as it is.
+
 ## Models: the Settings page
 
 The Settings page says where models come from and which model does which job. A change applies to

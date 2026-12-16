@@ -47,6 +47,7 @@ import {
 } from "./bridge.js";
 import { EVAL_CODE_MAX, EVAL_KEEP_DEFAULT, EVAL_MODES } from "./eval.js";
 import { CONTENT_KIND_HELP } from "../../packages/core/content.js";
+import { pointQuery } from "../../packages/core/placecheck.js";
 import { CONTENT_KINDS, CONTENT_SUMMARY_MAX, CONTENT_TEXT_MAX, CONTENT_TITLE_MAX, STORY_BRIEF_MAX, STORY_NOTE_MAX, STORY_OPEN_MAX } from "../../packages/core/store.js";
 import { guideTool } from "./guides.js";
 import { docLines } from "./tool-docs.js";
@@ -370,6 +371,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           "Read-only. Search the game's datatables for names to use with nge_grant and nge_spawn (case-insensitive text match on the whole row).",
           ...Object.entries(CATALOG_KINDS).map(([k, v]) => `- ${k}: ${v.path.split("/").slice(-1)[0]} → ${v.use}`),
           "kind=place also searches the planets' own maps, as a player sees them in game: banks, cantinas, cloning and medical centers, starports, shuttleports, trainers, points of interest, player cities. Ask by a kind of place (cantina), a name (mos eisley), or both (cantina mos eisley).",
+          "kind=place with a point as the query (planet x z, such as `naboo -4860 4160`) asks that planet's game server whether a player can stand there, before you use the point in a story step, a quest task, a prop or a world change: it answers `a player can stand here`, or what is wrong (inside a building, under water, on a steep slope) and the nearest good point to use instead. A place on the map is the centre of its building: check it, and use the good point beside it for anything that is put into the world. \"Inside a building\" is an estimate from the building's bounds. A planet with no game server running cannot be checked, and the answer says so.",
           "Object templates (kind=template) are paths like object/tangible/…/x.iff; search them with nge_find.",
         ].join("\n"),
         parameters: {
@@ -384,6 +386,9 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
         },
       },
       async (s, p, signal) => {
+        // a point instead of a search: can a player stand there
+        const point = p.kind === "place" && typeof p.query === "string" ? pointQuery(p.query) : undefined;
+        if (point) return s.gm.placeLines(point.planet, point.x, point.z, signal);
         const tables = await s.catalog(p.query, p.kind, p.max, signal);
         if (p.kind !== "place" || typeof p.query !== "string") return tables;
         // a place is also looked for on the planets' own maps: banks, cantinas, starports, trainers, points of interest

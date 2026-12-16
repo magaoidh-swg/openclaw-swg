@@ -176,7 +176,9 @@ async function main(): Promise<void> {
         runTool: webActions ? (name, args, signal) => runTool(options, name, args, { id: `web-${++runs}`, client: "web", role: OPERATOR_ROLE, signal }) : undefined,
         changes: () => game?.gm.journalEntries() ?? [],
         verifyStory: async (plan) => (await game?.gm.checkStory(plan)) ?? [],
+        verifyArc: async (phases) => (await game?.gm.checkArc(phases)) ?? [],
         maps: async (refresh) => (await game?.gm.maps(refresh)) ?? [],
+        checkPlace: async (planet, x, z) => (await game?.gm.checkPlace(planet, x, z)) ?? { state: "unchecked", x, z, why: "this server has no game to ask" },
       })
     : undefined;
   const http = await serveHttp(options, { port, host: env.SWG_MCP_HOST, token: readToken(env), roles, web });

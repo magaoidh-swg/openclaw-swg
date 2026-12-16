@@ -1,0 +1,355 @@
+/**
+ * Is a point somewhere a player can stand? The game is asked, on the planet's own game server,
+ * the way the planets' maps are read (places.ts): a method body compiled in the game's script
+ * folder and run through the bridge's eval. Nothing in this file talks to the game: it holds the
+ * body, reads its reply, and decides what to do with a point.
+ *
+ * What the game can and cannot tell (read from its source, see docs/design/game-master.md):
+ * - terrain height, water and slope are exact;
+ * - "inside a building" is an estimate. The natives that sound like the answer do not work:
+ *   isValidLocation always says yes, getCollidesWithObject always says no. What is left is
+ *   (a) which buildings' bounds reach the point, with the distance to each one's centre and its
+ *   bounding radius, and (b) getCoverAtLocation, the one native that runs a real collision query,
+ *   with a fixed sphere of 4 m. So a point is called bad when it is in the inner half of a
+ *   building's bounds, or when something solid is within 4 m on every side of it and an object's
+ *   bounds reach it. A narrow street can be called bad; the middle of a very large hall can pass.
+ */
+
+/** Points asked in one call: the game cuts a reply at 1500 characters, and each point is two lines. */
+export const PLACE_BATCH = 6;
+/** A bad point is moved by itself to a good one this near, in metres. Further away, it is refused. */
+export const PLACE_MOVE_MAX = 15;
+/** How far around a bad point the game looks for a good one, in metres: eight directions at each distance. */
+export const PLACE_RINGS = [3, 6, 9, 12, 15, 20, 30, 40] as const;
+/** Water at least this deep is not a place to stand, in metres. */
+export const PLACE_WATER_DEPTH = 0.5;
+/** The ground may rise or fall this much within PLACE_PROBE metres; more is too steep. */
+export const PLACE_RISE_MAX = 2.5;
+/** How far from the point the ground and the collision are sampled, in metres (eight directions). */
+export const PLACE_PROBE = 3;
+/** A point nearer to a building's centre than this share of its bounding radius is inside it. */
+export const PLACE_INSIDE = 0.5;
+/** The game may spend this long looking for good points near bad ones in one call, in milliseconds. */
+export const PLACE_SEARCH_MS = 400;
+/** Every one of the nine collision samples hit something: the centre and eight around it. */
+export const PLACE_COVER_ALL = 511;
+
+/**
+ * The body of the method run on a planet's game server. Argument `pts`: "x,z;x,z;…" (at most
+ * PLACE_BATCH points). It only reads. Reply: "scene=<planet> n=<points>", then for each point
+ *   p|x|z|h=<terrain height>|w=<1 below water, 0 not>|d=<water depth>|r=<largest height difference PLACE_PROBE m away>|c=<collision samples that hit, bits 0-8>|n=<objects whose bounds reach the point>|b=<building>:<metres to its centre>:<its bounding radius>
+ * and, when the point is bad, the nearest good point it found in the same form starting with
+ * "s|", or "s|none", or "s|late" when it ran out of time. A question the game could not answer is "?".
+ */
+export const PLACE_EVAL_BODY = `
+String scene = getCurrentSceneName();
+String asked = args.getString("pts");
+String[] pts = asked == null ? new String[0] : asked.split(";");
+float[] DX = { 0f, 0.7071f, 1f, 0.7071f, 0f, -0.7071f, -1f, -0.7071f };
+float[] DZ = { 1f, 0.7071f, 0f, -0.7071f, -1f, -0.7071f, 0f, 0.7071f };
+float[] RINGS = { ${PLACE_RINGS.map((r) => `${r}f`).join(", ")} };
+long began = System.currentTimeMillis();
+StringBuilder sb = new StringBuilder();
+int count = 0;
+for (int i = 0; i < pts.length && count < ${PLACE_BATCH}; i++) {
+    String[] xz = pts[i].split(",");
+    if (xz.length != 2) continue;
+    float x0 = 0f;
+    float z0 = 0f;
+    try { x0 = Float.parseFloat(xz[0].trim()); z0 = Float.parseFloat(xz[1].trim()); } catch (Exception e) { continue; }
+    count++;
+    boolean firstBad = false;
+    String near = null;
+    for (int k = 0; k <= RINGS.length * 8; k++) {
+        float px = x0;
+        float pz = z0;
+        if (k > 0) {
+            if (System.currentTimeMillis() - began > ${PLACE_SEARCH_MS}L) { near = "s|late"; break; }
+            px = Math.round(x0 + DX[(k - 1) % 8] * RINGS[(k - 1) / 8]);
+            pz = Math.round(z0 + DZ[(k - 1) % 8] * RINGS[(k - 1) / 8]);
+            if (px < -8000f || px > 8000f || pz < -8000f || pz > 8000f) continue;
+        }
+        float h = Float.NaN;
+        try { h = getHeightAtLocation(px, pz); } catch (Throwable t) { }
+        location at = new location(px, Float.isNaN(h) ? 0f : h, pz, scene);
+        int w = -1;
+        try { w = isBelowWater(at) ? 1 : 0; } catch (Throwable t) { }
+        float d = Float.NaN;
+        if (w == 1) { try { d = getWaterTableHeight(at) - h; } catch (Throwable t) { } }
+        float rise = Float.NaN;
+        try {
+            float most = 0f;
+            for (int j = 0; j < 8; j++) {
+                float sh = getHeightAtLocation(px + DX[j] * ${PLACE_PROBE}f, pz + DZ[j] * ${PLACE_PROBE}f);
+                if (Math.abs(sh - h) > most) most = Math.abs(sh - h);
+            }
+            if (!Float.isNaN(h)) rise = most;
+        } catch (Throwable t) { }
+        int c = -1;
+        try {
+            int mask = 0;
+            for (int j = 0; j < 9; j++) {
+                float sx = j == 8 ? px : px + DX[j] * ${PLACE_PROBE}f;
+                float sz = j == 8 ? pz : pz + DZ[j] * ${PLACE_PROBE}f;
+                if (getCoverAtLocation(sx, sz) >= 99.5f) mask |= 1 << j;
+            }
+            c = mask;
+        } catch (Throwable t) { }
+        int n = -1;
+        String b = "";
+        float inside = Float.MAX_VALUE;
+        try {
+            obj_id[] close = getNonCreaturesInRange(at, 1f);
+            n = 0;
+            if (close != null) {
+                for (obj_id o : close) {
+                    try {
+                        if (!isIdValid(o)) continue;
+                        location ol = getLocation(o);
+                        if (ol == null || isIdValid(ol.cell)) continue;
+                        n++;
+                        String tpl = getTemplateName(o);
+                        if (tpl == null) tpl = "";
+                        if (!isGameObjectTypeOf(getGameObjectType(o), GOT_building) && !tpl.contains("/building/")) continue;
+                        float radius = getObjectCollisionRadius(o);
+                        float dist = (float)Math.sqrt((ol.x - px) * (ol.x - px) + (ol.z - pz) * (ol.z - pz));
+                        float share = radius > 0f ? dist / radius : Float.MAX_VALUE / 2f;
+                        if (share < inside) {
+                            inside = share;
+                            String name = tpl.replace("object/building/", "").replace(".iff", "").replace('|', ' ').replace(':', ' ');
+                            if (name.length() > 40) name = name.substring(name.length() - 40);
+                            b = name + ":" + (Math.round(dist * 10f) / 10f) + ":" + (Math.round(radius * 10f) / 10f);
+                        }
+                    } catch (Throwable t) { }
+                }
+            }
+        } catch (Throwable t) { }
+        boolean bad = (w == 1 && !(d < ${PLACE_WATER_DEPTH}f)) || rise > ${PLACE_RISE_MAX}f || (c == ${PLACE_COVER_ALL} && n > 0) || inside <= ${PLACE_INSIDE}f;
+        String line = (Math.round(px * 10f) / 10f) + "|" + (Math.round(pz * 10f) / 10f)
+            + "|h=" + (Float.isNaN(h) ? "?" : String.valueOf(Math.round(h * 10f) / 10f))
+            + "|w=" + (w < 0 ? "?" : String.valueOf(w))
+            + "|d=" + (Float.isNaN(d) ? "?" : String.valueOf(Math.round(d * 10f) / 10f))
+            + "|r=" + (Float.isNaN(rise) ? "?" : String.valueOf(Math.round(rise * 10f) / 10f))
+            + "|c=" + (c < 0 ? "?" : String.valueOf(c))
+            + "|n=" + (n < 0 ? "?" : String.valueOf(n))
+            + "|b=" + b;
+        if (k == 0) {
+            sb.append("p|").append(line).append("\\n");
+            firstBad = bad;
+            if (!bad) break;
+        } else if (!bad) {
+            near = "s|" + line;
+            break;
+        }
+    }
+    if (firstBad) sb.append(near == null ? "s|none" : near).append("\\n");
+}
+return "scene=" + scene + " n=" + count + "\\n" + sb.toString();
+`.trim();
+
+/** What the game said about one point. A field that is missing is a question the game could not answer. */
+export interface PlaceFacts {
+  x: number;
+  z: number;
+  /** The height of the ground. */
+  height?: number;
+  /** The ground is below the water table. */
+  water?: boolean;
+  /** How deep the water is, in metres. */
+  depth?: number;
+  /** The largest difference in the ground's height PLACE_PROBE metres away. */
+  rise?: number;
+  /** Which of the nine collision samples hit something solid within 4 m: bits 0-7 around, bit 8 the point itself. */
+  cover?: number;
+  /** How many objects' bounds reach the point (buildings, walls, lamps, terminals: not creatures). */
+  objects?: number;
+  /** The building whose centre is nearest for its size: its name, metres to its centre, and its bounding radius. */
+  building?: { name: string; distance: number; radius: number };
+}
+
+export interface PlaceAnswer {
+  facts: PlaceFacts;
+  /** For a bad point: the nearest good one the game found; "none" within reach; "late" when it ran out of time. */
+  near?: PlaceFacts | "none" | "late";
+}
+
+const num = (text: string | undefined): number | undefined => (text !== undefined && /^-?\d+(\.\d+)?(E-?\d+)?$/.test(text) ? Number(text) : undefined);
+
+function factsOf(cells: string[]): PlaceFacts | undefined {
+  const x = num(cells[0]);
+  const z = num(cells[1]);
+  if (x === undefined || z === undefined) return undefined;
+  const facts: PlaceFacts = { x, z };
+  for (const cell of cells.slice(2)) {
+    const at = cell.indexOf("=");
+    if (at < 1) continue;
+    const key = cell.slice(0, at);
+    const value = cell.slice(at + 1).trim();
+    if (key === "b") {
+      const m = /^(.*):(-?\d+(?:\.\d+)?):(-?\d+(?:\.\d+)?)$/.exec(value);
+      if (m) facts.building = { name: (m[1] ?? "").trim() || "a building", distance: Number(m[2]), radius: Number(m[3]) };
+      continue;
+    }
+    const n = num(value);
+    if (n === undefined) continue;
+    if (key === "h") facts.height = n;
+    else if (key === "w") facts.water = n === 1;
+    else if (key === "d") facts.depth = n;
+    else if (key === "r") facts.rise = n;
+    else if (key === "c") facts.cover = n;
+    else if (key === "n") facts.objects = n;
+  }
+  return facts;
+}
+
+/** The reply of PLACE_EVAL_BODY. Throws when the text is not one. */
+export function parsePlaceReply(text: string): { planet: string; answers: PlaceAnswer[] } {
+  const lines = text.split("\n").map((l) => l.trim());
+  const head = /^scene=([a-z0-9_]+) n=(\d+)$/.exec(lines[0] ?? "");
+  if (!head) throw new Error(`not an answer about places: ${(lines[0] ?? "").slice(0, 120)}`);
+  const answers: PlaceAnswer[] = [];
+  for (const line of lines.slice(1)) {
+    const cells = line.split("|");
+    const last = answers[answers.length - 1];
+    if (cells[0] === "p") {
+      const facts = factsOf(cells.slice(1));
+      if (facts) answers.push({ facts });
+    } else if (cells[0] === "s" && last && last.near === undefined) {
+      if (cells[1] === "none" || cells[1] === "late") last.near = cells[1];
+      else last.near = factsOf(cells.slice(1)) ?? "none";
+    }
+  }
+  return { planet: head[1] ?? "", answers };
+}
+
+/** The points of one call, as the body takes them. */
+export function pointsArg(points: ReadonlyArray<{ x: number; z: number }>): string {
+  return points.map((p) => `${p.x},${p.z}`).join(";");
+}
+
+/** A query that is a point, such as "naboo -4860 4160" or "naboo, -4860, 4160": its planet, x and z. Undefined for anything else (a search). */
+export function pointQuery(query: string): { planet: string; x: number; z: number } | undefined {
+  const m = /^\s*([a-z][a-z0-9_]{1,31})[\s,]+(-?\d{1,4}(?:\.\d+)?)[\s,]+(-?\d{1,4}(?:\.\d+)?)\s*$/.exec(query.toLowerCase());
+  if (!m) return undefined;
+  const x = Math.round(Number(m[2]));
+  const z = Math.round(Number(m[3]));
+  return Math.abs(x) <= 8000 && Math.abs(z) <= 8000 ? { planet: m[1] ?? "", x, z } : undefined;
+}
+
+const metres = (n: number) => `${Math.round(n * 10) / 10} m`;
+
+/** What is wrong with a point, in words. Empty: nothing the game can see. */
+export function placeProblems(f: PlaceFacts): string[] {
+  const out: string[] = [];
+  if (f.water === true && !(f.depth !== undefined && f.depth < PLACE_WATER_DEPTH)) out.push(f.depth === undefined ? "under water" : `under water (${metres(f.depth)} deep)`);
+  if (f.rise !== undefined && f.rise > PLACE_RISE_MAX) out.push(`on a steep slope (the ground changes by ${metres(f.rise)} within ${PLACE_PROBE} m)`);
+  const b = f.building;
+  if (b && b.radius > 0 && b.distance / b.radius <= PLACE_INSIDE) {
+    out.push(`inside a building (${b.name}: ${metres(b.distance)} from its centre, and its bounds reach ${metres(b.radius)}; an estimate from the building's bounds)`);
+  } else if (f.cover === PLACE_COVER_ALL && (f.objects ?? 0) > 0) {
+    out.push(`inside or against something solid (${b ? `at ${b.name}; ` : ""}the game finds something to collide with within 4 m on every side; an estimate, and a narrow street reads the same)`);
+  }
+  return out;
+}
+
+/** The questions the game could not answer for a point. */
+export function placeUnknowns(f: PlaceFacts): string[] {
+  const out: string[] = [];
+  if (f.height === undefined) out.push("the ground's height");
+  if (f.water === undefined) out.push("water");
+  if (f.rise === undefined) out.push("the slope");
+  if (f.cover === undefined || f.objects === undefined) out.push("buildings and objects");
+  return out;
+}
+
+const COMPASS = ["north", "north-east", "east", "south-east", "south", "south-west", "west", "north-west"] as const;
+
+/** Which way, for a person: x grows to the east and z to the north. */
+export function direction(dx: number, dz: number): string {
+  const turn = Math.round((Math.atan2(dx, dz) * 4) / Math.PI);
+  return COMPASS[((turn % 8) + 8) % 8] ?? "north";
+}
+
+export interface NearPlace {
+  x: number;
+  z: number;
+  /** How far from the point that was asked about, in whole metres. */
+  metres: number;
+  direction: string;
+}
+
+export type PlaceVerdict =
+  | { state: "ok"; x: number; z: number; height?: number; unknown: string[] }
+  | { state: "bad"; x: number; z: number; reasons: string[]; near?: NearPlace; searched: boolean }
+  | { state: "unchecked"; x: number; z: number; why: string };
+
+/** What an answer of the game means for a point. The same rule is applied to the point the game offers instead. */
+export function judgePlace(answer: PlaceAnswer): PlaceVerdict {
+  const f = answer.facts;
+  const reasons = placeProblems(f);
+  const unknown = placeUnknowns(f);
+  if (!reasons.length) {
+    if (unknown.length === 4) return { state: "unchecked", x: f.x, z: f.z, why: "the game answered none of the questions about this point" };
+    return { state: "ok", x: f.x, z: f.z, ...(f.height !== undefined ? { height: f.height } : {}), unknown };
+  }
+  const n = answer.near;
+  if (n !== undefined && n !== "none" && n !== "late" && !placeProblems(n).length) {
+    const dx = n.x - f.x;
+    const dz = n.z - f.z;
+    return { state: "bad", x: f.x, z: f.z, reasons, near: { x: Math.round(n.x), z: Math.round(n.z), metres: Math.max(1, Math.round(Math.hypot(dx, dz))), direction: direction(dx, dz) }, searched: true };
+  }
+  return { state: "bad", x: f.x, z: f.z, reasons, searched: n !== "late" && n !== undefined };
+}
+
+/** A point nobody could ask the game about. */
+export function unchecked(x: number, z: number, why: string): PlaceVerdict {
+  return { state: "unchecked", x, z, why };
+}
+
+const reach = PLACE_RINGS[PLACE_RINGS.length - 1] ?? 0;
+
+/** One line for a person or an agent: "a player can stand here", or what is wrong and where the nearest good point is. */
+export function placeSentence(v: PlaceVerdict): string {
+  if (v.state === "unchecked") return `not checked: ${v.why}`;
+  if (v.state === "ok") return `a player can stand here${v.unknown.length ? ` (the game could not say: ${v.unknown.join(", ")})` : ""}`;
+  const where = v.near
+    ? `nearest good point ${v.near.metres} m ${v.near.direction}: x ${v.near.x}, z ${v.near.z}`
+    : v.searched
+      ? `no good point within ${reach} m`
+      : "the game had no time to look for a good point nearby: ask again";
+  return `${v.reasons.join("; ")}; ${where}`;
+}
+
+export type PlaceDecision =
+  | { action: "ok"; x: number; z: number; text: string }
+  | { action: "moved"; x: number; z: number; from: { x: number; z: number }; text: string }
+  | { action: "refused"; x: number; z: number; text: string }
+  | { action: "unchecked"; x: number; z: number; text: string };
+
+/**
+ * What to do with a point before something is placed there: use it, use the good point the game
+ * offered when that is within PLACE_MOVE_MAX metres, or refuse. A point that could not be checked
+ * is used as it is, and the text says so.
+ */
+export function decidePlace(v: PlaceVerdict, planet = ""): PlaceDecision {
+  const on = planet ? ` on ${planet}` : "";
+  if (v.state === "unchecked") return { action: "unchecked", x: v.x, z: v.z, text: `place not checked: ${v.why}` };
+  if (v.state === "ok") return { action: "ok", x: v.x, z: v.z, text: "" };
+  const why = v.reasons.join("; ");
+  if (v.near && v.near.metres <= PLACE_MOVE_MAX) {
+    return { action: "moved", x: v.near.x, z: v.near.z, from: { x: v.x, z: v.z }, text: `moved from ${v.x}, ${v.z} to ${v.near.x}, ${v.near.z} (${v.near.metres} m ${v.near.direction}) because ${v.x}, ${v.z}${on} is ${why}` };
+  }
+  const instead = v.near
+    ? `The nearest good point the game found is ${v.near.metres} m ${v.near.direction}, further than the ${PLACE_MOVE_MAX} m a place is moved by itself: use x ${v.near.x}, z ${v.near.z}`
+    : v.searched
+      ? `The game found no good point within ${reach} m: pick another place (the planets' maps, or a point beside a character who stands in the open)`
+      : "The game had no time to look for a good point nearby: ask again, or pick another place";
+  return { action: "refused", x: v.x, z: v.z, text: `${v.x}, ${v.z}${on} is ${why}. ${instead}` };
+}
+
+/** What is wrong with a place of a draft, as one problem line; undefined when nothing is. A draft is never moved by itself. */
+export function draftProblem(what: string, planet: string, v: PlaceVerdict): string | undefined {
+  if (v.state !== "bad") return undefined;
+  const instead = v.near ? `Use x ${v.near.x}, z ${v.near.z} instead (${v.near.metres} m ${v.near.direction}), which the game finds good` : v.searched ? `The game found no good point within ${reach} m: pick another place` : "Save again to have the game look for a good point nearby, or pick another place";
+  return `${what} is at ${planet} ${v.x}, ${v.z}, which is ${v.reasons.join("; ")}. ${instead}.`;
+}

@@ -149,6 +149,7 @@ A working first version, run on one private server.
 | Towns that change with an arc: characters, patrols, objects and war score pushes that a phase places and takes out again; the stop switch; an agent woken when a player with an open story returns | Built as a first version; placed, lost, put back and removed in game with a test character, and put back after a restart of the whole game |
 | Settings: API keys for Anthropic, OpenAI, xAI, a compatible server or a local Ollama, and a model with an effort for each job | Built as a first version; tried in a browser against a local model |
 | Places picked from the planets' own maps (banks, cantinas, starports, trainers, points of interest), read from the running game | Built as a first version; read from a live game (four zones in 11 seconds) and used in a browser |
+| Places checked against the game before anything is put there: a world change, a prop, the waypoint of a find or a scene; a bad point moved to the good one within 15 m or refused with the reason; a draft story or arc with a bad place refused; the picker says whether a player can stand at a point | Built, not yet tried against a live game. Water, slope and height are exact; "inside a building" is an estimate from the buildings' bounds and the game's one working collision query (see the design document) |
 | A placed character that answers players by itself, with a model of your choice and no agent awake | Built as a first version; talked to in game with a test character |
 
 ## In-game tells (OpenClaw)

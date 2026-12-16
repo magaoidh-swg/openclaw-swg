@@ -23,12 +23,26 @@ afterEach(async () => {
 /** The names the made-up game's tables do not have; everything else exists. */
 const UNKNOWN = ["no_such_creature", "crime_lord", "item_made_up"];
 
+/**
+ * Where no player can stand in the made-up game: what its checker says about the point, and the good point it
+ * offers instead. Every other point is open ground.
+ */
+const BAD_PLACES: Record<string, [string, string?]> = {
+  // in the palace wall, a few metres from the plaza: open ground 3 m west
+  "naboo -4900 4100": ["h=12.0|w=0|d=?|r=0.2|c=511|n=2|b=naboo/palace_theed:40.5:60.0", "s|-4903.0|4100.0|h=12.0|w=0|d=?|r=0.2|c=14|n=0|b="],
+  // the middle of the cantina, as the planet's map gives it: the nearest open ground is 27 m away
+  "naboo -5200 4150": ["h=9.0|w=0|d=?|r=0.1|c=448|n=3|b=naboo/cantina_naboo:0.0:18.0", "s|-5219.0|4169.0|h=9.0|w=0|d=?|r=0.1|c=0|n=0|b="],
+  // a lake, with nothing good in reach
+  "tatooine 100 100": ["h=-3.0|w=1|d=1.4|r=0.6|c=0|n=0|b=", "s|none"],
+};
+
 async function boot(storyFile?: string, online: string[] = ["kira"], fast = false, more: Record<string, unknown> = {}) {
   const engine = await startFakeDocker();
   closers.push(() => engine.close());
   const calls: Array<{ method: string; params: Record<string, string>; target?: string }> = [];
   // what the world verb has made, and what a test says has since gone
-  const world = { next: 9000, gone: new Set<string>() };
+  // silent: its checker of places answers nothing that can be read; lost: how many times it has lost the checker's class
+  const world = { next: 9000, gone: new Set<string>(), silent: false, lost: 0 };
   let file = Buffer.alloc(0);
   const cluster: FakeContainer = {
     status: "running",
@@ -60,6 +74,22 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
           const rows = planet === "naboo" ? ["cantina||-5200|4150|Theed", "starport||-4860|4160|Theed", "trainer|trainer_medic|-5000|4100|@naboo_region_names:theed"] : ["cantina||3468|-4855|Mos Eisley", "bank||3499|-4944|Mos Eisley"];
           const from = Number(params.from);
           return { code: 0, stdout: `OK ${params.id} scene=${planet} total=${rows.length} from=${from}\\n${rows.slice(from, from + 18).join("\\n")}\\n\n` };
+        }
+        if (m[1] === "eval" && params.pts !== undefined) {
+          // is each point a place to stand, from that planet's game server: good, unless the made-up game says otherwise
+          if (world.silent) return { code: 0, stdout: `OK ${params.id} accepted\n` };
+          if (world.lost > 0) {
+            world.lost -= 1;
+            return { code: 0, stdout: `ERROR ${params.id} cannot load script.gm.eval.${params.class} (not compiled?)\n` };
+          }
+          const planet = line[1] === "10" ? "naboo" : line[1] === "13" ? "tatooine" : "?";
+          const points = params.pts.split(";");
+          const lines = points.flatMap((pt) => {
+            const [x, z] = pt.split(",").map(Number);
+            const bad = BAD_PLACES[`${planet} ${x} ${z}`];
+            return bad ? [`p|${x}.0|${z}.0|${bad[0]}`, bad[1] ?? ""].filter(Boolean) : [`p|${x}.0|${z}.0|h=5.0|w=0|d=?|r=0.3|c=0|n=0|b=`];
+          });
+          return { code: 0, stdout: `OK ${params.id} scene=${planet} n=${points.length}\\n${lines.join("\\n")}\\n\n` };
         }
         if (m[1] === "whois") return { code: 0, stdout: `OK ${params.id} oid=1 online=${online.includes(params.player ?? "") ? 1 : 0}\n` };
         // a story the server runs names its scenes st-… or sv-…: each of its actors gets an id of its own
@@ -985,5 +1015,154 @@ describe("objectives open together", () => {
     await expect(server.gm.chronicle({ ...base, tasks: [find(), find({ with_previous: "yes" })] })).rejects.toThrow(/with_previous: true or false/);
     // two journeys are fine when they are not open together
     expect(await server.gm.chronicle({ ...base, tasks: [goto("A", 1), goto("B", 2), find({ with_previous: true })] })).toContain("accepted");
+  });
+});
+
+describe("places checked against the game", () => {
+  const tent = (x: number, z: number, planet = "naboo") => ({ action: "place", kind: "object", template: "object/static/structure/general/camp_tent_s01.iff", planet, x, z, confirmed_by_owner: true });
+  const placedAt = (calls: Array<{ method: string; params: Record<string, string> }>) => calls.filter((c) => c.method === "world" && c.params.action === "place").map((c) => `${c.params.x} ${c.params.z}`);
+  const asked = (calls: Array<{ method: string; params: Record<string, string>; target?: string }>) => calls.filter((c) => c.method === "eval" && c.params.pts !== undefined);
+  const backRoom = (sceneAt: { x: number; z: number }, findAt: { x: number; z: number }) => ({
+    kind: "story",
+    title: "The Back Room",
+    summary: "A talk in Theed that ends with a note.",
+    text: "Vess waits in the cantina. She leaves a note behind.",
+    data: {
+      quests: [
+        {
+          title: "The Back Room",
+          text: "Vess has asked to meet in Theed.",
+          steps: [
+            { kind: "go", title: "To the cantina", text: "Walk in.", planet: "naboo", x: -5200, z: 4150, place: "The cantina" },
+            { kind: "scene", title: "Vess", text: "Hear her out.", planet: "naboo", ...sceneAt, place: "The cantina", cast: [{ id: "vess", creature: "noble", name: "Vess", fights: false }], beats: [{ actor: "vess", say: "You came." }] },
+            { kind: "find", title: "The note", text: "She left something.", planet: "naboo", ...findAt, place: "By the palace wall", thing: { name: "A folded note", text: "Midnight, the east gate." } },
+          ],
+          rewards: [{ kind: "credits", count: 500 }],
+        },
+      ],
+    },
+  });
+
+  it("a world change at a bad point is moved to the good point nearby, or refused with the reason", async () => {
+    const { server, calls } = await boot();
+    // the placement of the review: a tent a few metres to the side of the plaza, in the palace wall
+    const moved = await server.gm.world(tent(-4900, 4100));
+    expect(moved).toContain("in the game now (moved from -4900, 4100 to -4903, 4100 (3 m west) because -4900, 4100 on naboo is inside or against something solid (at naboo/palace_theed;");
+    expect(placedAt(calls)).toEqual(["-4903 4100"]);
+    expect(asked(calls)[0]).toMatchObject({ target: "10", params: { pts: "-4900,4100" } });
+    expect(await server.gm.world({ action: "list" })).toContain("[placed; moved from -4900, 4100 to -4903, 4100 (3 m west)");
+
+    // the middle of a building, with open ground only further than a place is moved by itself
+    const refused = await server.gm.world(tent(-5200, 4150));
+    expect(refused).toContain("NOT in the game: not placed: -5200, 4150 on naboo is inside a building (naboo/cantina_naboo: 0 m from its centre, and its bounds reach 18 m; an estimate from the building's bounds).");
+    expect(refused).toContain("The nearest good point the game found is 27 m north-west, further than the 15 m a place is moved by itself: use x -5219, z 4169");
+    const lake = await server.gm.world(tent(100, 100, "tatooine"));
+    expect(lake).toContain("NOT in the game: not placed: 100, 100 on tatooine is under water (1.4 m deep). The game found no good point within 40 m");
+    expect(placedAt(calls)).toEqual(["-4903 4100"]);
+
+    // open ground is placed where it was asked for, with nothing more said
+    expect(await server.gm.world(tent(-4895, 4106))).toContain("in the game now. It is put back after a restart");
+    expect(placedAt(calls)).toEqual(["-4903 4100", "-4895 4106"]);
+    // a push on the war score is not a place to stand
+    await server.gm.world({ action: "place", kind: "gcw", side: "imperial", points: 100, planet: "naboo", x: -5200, z: 4150, confirmed_by_owner: true });
+    expect(asked(calls).map((c) => c.params.pts)).toEqual(["-4900,4100", "-5200,4150", "100,100", "-4895,4106"]);
+  });
+
+  it("a story with a scene inside a building is refused as a draft, with the point to use instead", async () => {
+    const { server, calls } = await boot();
+    const refused = await server.gm.draft(backRoom({ x: -5200, z: 4150 }, { x: -4900, z: 4100 })).catch((e: Error) => e.message);
+    expect(refused).toContain("Nothing was saved.");
+    expect(refused).toContain('1. the place of the scene "Vess" (The cantina) is at naboo -5200, 4150, which is inside a building (naboo/cantina_naboo');
+    expect(refused).toContain("Use x -5219, z 4169 instead (27 m north-west), which the game finds good.");
+    expect(refused).toContain('2. the place of the thing to find "The note" (By the palace wall) is at naboo -4900, 4100, which is inside or against something solid');
+    expect(refused).toContain("Use x -4903, z 4100 instead (3 m west), which the game finds good.");
+    expect(await server.gm.canon({ kind: "story", drafts: true })).toBe("(no story in the canon or in draft)");
+    // both places were asked about in one call, on the planet's own game server; the way to the cantina's door was not
+    expect(asked(calls).map((c) => `${c.target} ${c.params.pts}`)).toEqual(["10 -5200,4150;-4900,4100"]);
+
+    const saved = await server.gm.draft(backRoom({ x: -5219, z: 4169 }, { x: -4903, z: 4100 }));
+    expect(saved).toContain("So was the place of every scene and thing to find, on a planet that runs.");
+    // the same check stands behind the web application's save
+    expect(await server.gm.checkStory(backRoom({ x: -5200, z: 4150 }, { x: -4903, z: 4100 }).data as never)).toHaveLength(1);
+  });
+
+  it("an arc that puts something inside a building is refused as a draft", async () => {
+    const { server } = await boot();
+    const arc = (x: number, z: number) => ({
+      kind: "arc",
+      title: "The Quiet Siege",
+      summary: "Theed is watched.",
+      text: "Someone has set up in the city.",
+      data: {
+        phases: [
+          { title: "The watchers", text: "A tent appears.", world: [{ kind: "gcw", side: "imperial", points: 100, planet: "naboo", x: -5200, z: 4150 }, { kind: "object", template: "object/static/structure/general/camp_tent_s01.iff", planet: "naboo", x, z }] },
+          { title: "The answer", text: "The city answers.", world: [{ kind: "npc", mobile: "noble", name: "a watcher", planet: "dantooine", x: -5200, z: 4150 }] },
+        ],
+      },
+    });
+    const refused = await server.gm.draft(arc(-5200, 4150)).catch((e: Error) => e.message);
+    expect(refused).toContain("the arc puts something where no player can stand. Nothing was saved.");
+    expect(refused).toContain('1. world change 2 of phase 1 "The watchers" (object/static/structure/general/camp_tent_s01.iff on naboo at -5200 4150) is at naboo -5200, 4150, which is inside a building');
+    expect(refused).not.toContain("2. ");
+    expect(await server.gm.checkArc(arc(-4900, 4100).data.phases as never)).toHaveLength(1);
+    expect(await server.gm.draft(arc(-4895, 4106))).toContain("The place of each of its world changes on a planet that runs was checked against the game.");
+  });
+
+  it("a quest's find task and a prop at a bad point are moved, or refused before anything is created", async () => {
+    const { server, calls } = await boot();
+    const base = { player: "kira", action: "create", title: "The East Gate", text: "A note was left for you." };
+    const goto = { relic: "relic_goto_global_generic", title: "To the wall", text: "Go.", planet: "naboo", x: -4900, z: 4100, place: "The palace wall" };
+    const find = (x: number, z: number, planet = "naboo") => ({ find: true, title: "The note", text: "Search.", planet, x, z, place: "The palace wall" });
+    const made = await server.gm.chronicle({ ...base, tasks: [goto, find(-4900, 4100)] });
+    expect(made).toContain('the waypoint of "The note" was moved from -4900, 4100 to -4903, 4100 (3 m west) because');
+    // the journey to the same point moves with it
+    expect(calls.filter((c) => c.method === "chronicle" && c.params.action === "task").map((c) => `${c.params.x} ${c.params.z}`)).toEqual(["-4903 4100", "-4903 4100"]);
+
+    const drafts = calls.filter((c) => c.method === "chronicle" && c.params.action === "draft").length;
+    await expect(server.gm.chronicle({ ...base, tasks: [find(100, 100, "tatooine")] })).rejects.toThrow(/task "The note" was refused, so nothing was created: 100, 100 on tatooine is under water/);
+    expect(calls.filter((c) => c.method === "chronicle" && c.params.action === "draft").length).toBe(drafts);
+    // a journey alone may end at a building's door: only what is put or played there is checked
+    expect(await server.gm.chronicle({ ...base, tasks: [{ ...goto, x: -5200, z: 4150 }] })).not.toContain("moved");
+
+    // a prop, as the story runner places one for a find step: it knows the planet
+    const prop = await server.gm.prop({ player: "kira", name: "A folded note", planet: "naboo", x: -4900, z: 4100 });
+    expect(prop).toContain("at -4903 4100");
+    expect(prop).toContain("moved from -4900, 4100 to -4903, 4100 (3 m west) because");
+    expect(calls.filter((c) => c.method === "prop").map((c) => `${c.params.x} ${c.params.z}`)).toEqual(["-4903 4100"]);
+    await expect(server.gm.prop({ player: "kira", name: "A folded note", planet: "naboo", x: -5200, z: 4150 })).rejects.toThrow(/the object was not placed: -5200, 4150 on naboo is inside a building/);
+    expect(calls.filter((c) => c.method === "prop")).toHaveLength(1);
+  });
+
+  it("a point that cannot be checked is used as before, and the answer says it was not checked", async () => {
+    const { server, calls, world } = await boot();
+    // a planet with no game server
+    expect(await server.gm.placeLines("dantooine", 1, 2)).toBe("[place] dantooine 1, 2: not checked: no game server runs dantooine now");
+    // an agent's prop: the made-up game does not say which planet the character is on
+    const prop = await server.gm.prop({ player: "kira", name: "A crate", x: -4900, z: 4100 });
+    expect(prop).toContain("place not checked: the game did not say which planet the character is on");
+    expect(calls.filter((c) => c.method === "prop").map((c) => `${c.params.x} ${c.params.z}`)).toEqual(["-4900 4100"]);
+    // a game whose checker answers nothing that can be read
+    world.silent = true;
+    const placed = await server.gm.world(tent(-4900, 4100));
+    expect(placed).toContain("in the game now (place not checked: not an answer about places: accepted)");
+    expect(placedAt(calls)).toEqual(["-4900 4100"]);
+    expect(await server.gm.checkPlace("naboo", -5200, 4150)).toMatchObject({ state: "unchecked", x: -5200, z: 4150 });
+    expect(await server.gm.draft(backRoom({ x: -5200, z: 4150 }, { x: -4900, z: 4100 }))).toContain("saved (story, version 1)");
+  });
+
+  it("answers about one point, remembers the answer, and compiles its checker once: again only when the game has lost it", async () => {
+    const { server, calls, world } = await boot();
+    expect(await server.gm.placeLines("naboo", -4895, 4106)).toBe("[place] naboo -4895, 4106: a player can stand here");
+    expect(await server.gm.placeLines("naboo", -4900, 4100)).toMatch(/^\[place\] naboo -4900, 4100: inside or against something solid .*; nearest good point 3 m west: x -4903, z 4100$/);
+    expect(await server.gm.checkPlace("naboo", -4900.2, 4100.4)).toMatchObject({ state: "bad", near: { x: -4903, z: 4100, metres: 3, direction: "west" } });
+    expect(asked(calls)).toHaveLength(2);
+    expect(new Set(asked(calls).map((c) => c.params.class)).size).toBe(1);
+    // the game tidied the class away with old nge_eval classes: it is compiled again, and the question asked again
+    world.lost = 1;
+    expect(await server.gm.checkPlace("naboo", 7, 8)).toMatchObject({ state: "ok", x: 7, z: 8 });
+    expect(new Set(asked(calls).map((c) => c.params.class)).size).toBe(2);
+    // the planets' maps are read by a class of their own, compiled the same way
+    await server.gm.maps(true);
+    expect(calls.filter((c) => c.method === "eval" && c.params.from !== undefined).every((c) => !asked(calls).some((a) => a.params.class === c.params.class))).toBe(true);
   });
 });

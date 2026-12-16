@@ -3,6 +3,34 @@
 Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions are tags
 `<plugin id>-v<version>`.
 
+## Unreleased: places checked against the game
+
+A point is asked about on its planet's game server before anything is put there (issue #138).
+Needs no change to the game.
+
+- **Before a world change, a prop, or the waypoint of a find task or a story's scene is placed**,
+  the game says whether a player can stand at the point: not under water, not on a steep slope,
+  not inside a building, not walled in. A bad point is moved to the nearest good point the game
+  finds within 15 m, and the result says `moved from … to … because …`. Further than that, it is
+  refused with the reason and the nearest good point.
+- **A draft with a bad place is refused**: a playable story's scene and find steps, and an arc's
+  world changes, when saved by an agent or in the web application; an arc again when approved.
+  The refusal names the place, the reason and the point to use instead.
+- **`nge_catalog kind=place` with a point as the query** (`naboo -4860 4160`) answers for one
+  point: `a player can stand here`, or what is wrong and the nearest good point.
+- **In the web application**, a line under every planet, x and z says the same, with "Use it" to
+  take the good point. `GET /api/places/check?planet=&x=&z=` serves it.
+- A planet with no game server running cannot be checked: everything works as before and the
+  answer says "not checked".
+- Water, slope and height are exact. "Inside a building" is an estimate from the buildings'
+  bounds and the game's one working collision query (a 4 m sphere): a street narrower than about
+  8 m can read as walled in. The design document says what each question rests on. The natives
+  `isValidLocation` and `getCollidesWithObject` are not used: in the game's source the first
+  always answers yes and the second always no.
+- The map reader and the place checker share one way of compiling a reading method once and
+  running it on a planet's game server.
+- Left out: a list of spots that were used and seen to work.
+
 ## Server 0.30.0, plugin `swg-source-nge` 0.11.0
 
 The characters of a story's scene answer for themselves.

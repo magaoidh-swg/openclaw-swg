@@ -189,6 +189,7 @@ Read-only. Search the game's datatables for names to use with nge_grant and nge_
 - place: region → a story step's or a world change's planet, x and z: the centre, or any point within the radius
 - relic: collection.tab → nge_chronicle tasks[].relic=<name> (UIType says the kind of task; the first relic_data number is its level)
 kind=place also searches the planets' own maps, as a player sees them in game: banks, cantinas, cloning and medical centers, starports, shuttleports, trainers, points of interest, player cities. Ask by a kind of place (cantina), a name (mos eisley), or both (cantina mos eisley).
+kind=place with a point as the query (planet x z, such as `naboo -4860 4160`) asks that planet's game server whether a player can stand there, before you use the point in a story step, a quest task, a prop or a world change: it answers `a player can stand here`, or what is wrong (inside a building, under water, on a steep slope) and the nearest good point to use instead. A place on the map is the centre of its building: check it, and use the good point beside it for anything that is put into the world. "Inside a building" is an estimate from the building's bounds. A planet with no game server running cannot be checked, and the answer says so.
 Object templates (kind=template) are paths like object/tangible/…/x.iff; search them with nge_find.
 Use when: To turn what a player asked for ("a good rifle", "a krayt") into the exact name nge_grant or nge_spawn needs. Always look the name up; do not guess it.
 Examples:

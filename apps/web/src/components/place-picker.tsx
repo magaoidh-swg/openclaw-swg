@@ -4,7 +4,7 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { api, type Places } from "@/lib/api";
+import { api, type PlaceCheck as Check, type Places } from "@/lib/api";
 import { ago } from "@/lib/format";
 
 export interface PickedPlace {
@@ -20,6 +20,49 @@ let loaded: Promise<Places> | undefined;
 const load = (refresh = false) => (loaded = !loaded || refresh ? api.places(refresh) : loaded);
 
 const title = (planet: string) => planet.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase());
+
+/**
+ * One small line under a planet, an x and a z: what the planet's game server says about the point. "A player can
+ * stand here", or what is wrong with it and the nearest good point, with a button that takes it. Nothing is shown
+ * until all three are filled in.
+ */
+export function PlaceCheck({ planet, x, z, onUse }: { planet: unknown; x: unknown; z: unknown; onUse?: (x: number, z: number) => void }) {
+  const [said, setSaid] = useState<{ key: string; check?: Check; problem?: string }>();
+  const filled = (v: unknown) => (typeof v === "number" && Number.isFinite(v)) || (typeof v === "string" && /^-?\d+(\.\d+)?$/.test(v.trim()));
+  const key = typeof planet === "string" && /^[a-z][a-z0-9_]{1,31}$/.test(planet) && filled(x) && filled(z) ? `${planet} ${Math.round(Number(x))} ${Math.round(Number(z))}` : "";
+  useEffect(() => {
+    if (!key) return;
+    let current = true;
+    // not at every keystroke
+    const wait = setTimeout(() => {
+      const [p = "", px = "0", pz = "0"] = key.split(" ");
+      api.placeCheck(p, Number(px), Number(pz)).then(
+        (check) => current && setSaid({ key, check }),
+        (e: unknown) => current && setSaid({ key, problem: e instanceof Error ? e.message : String(e) }),
+      );
+    }, 600);
+    return () => {
+      current = false;
+      clearTimeout(wait);
+    };
+  }, [key]);
+  if (!key) return null;
+  if (said?.key !== key) return <p className="text-xs text-muted-foreground">Asking the game about this point.</p>;
+  const check = said.check;
+  if (!check) return <p className="text-xs text-muted-foreground">The point was not checked: {said.problem}</p>;
+  const text = check.text.replace(/^./, (c) => c.toUpperCase());
+  const near = check.near;
+  return (
+    <p className={`text-xs ${check.state === "bad" ? "text-destructive" : "text-muted-foreground"}`} role={check.state === "bad" ? "alert" : undefined}>
+      {text}.
+      {near && onUse ? (
+        <Button type="button" variant="link" size="sm" className="ml-1 h-auto p-0 text-xs" onClick={() => onUse(near.x, near.z)}>
+          Use it
+        </Button>
+      ) : null}
+    </p>
+  );
+}
 
 export function PlacePicker({ onPick, planet: startPlanet, label = "Pick from the game's map" }: { onPick: (place: PickedPlace) => void; planet?: string; label?: string }) {
   const [open, setOpen] = useState(false);
