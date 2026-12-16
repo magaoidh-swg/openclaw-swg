@@ -62,8 +62,8 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
           return { code: 0, stdout: `OK ${params.id} scene=${planet} total=${rows.length} from=${from}\\n${rows.slice(from, from + 18).join("\\n")}\\n\n` };
         }
         if (m[1] === "whois") return { code: 0, stdout: `OK ${params.id} oid=1 online=${online.includes(params.player ?? "") ? 1 : 0}\n` };
-        // a story the server runs names its scenes st-…: each of its actors gets an id of its own
-        const cast = m[1] === "scene" && (params.scene ?? "").startsWith("st-") ? Array.from({ length: Number(params.count ?? 1) }, () => String(++world.next)) : undefined;
+        // a story the server runs names its scenes st-… or sv-…: each of its actors gets an id of its own
+        const cast = m[1] === "scene" && /^s[tv]-/.test(params.scene ?? "") ? Array.from({ length: Number(params.count ?? 1) }, () => String(++world.next)) : undefined;
         const objects = cast ?? (m[1] === "scene" ? ["501"] : m[1] === "prop" ? ["900"] : params.action === "start" ? ["700"] : undefined);
         file = Buffer.concat([file, Buffer.from(`${JSON.stringify({ ts: new Date(NOW).toISOString(), type: "result", id: params.id, ok: true, detail: "done", objects })}\n`)]);
         return { code: 0, stdout: `OK ${params.id} accepted\n` };
@@ -416,6 +416,51 @@ describe("a playable story", () => {
     const id = /draft (\S+) saved/.exec(saved)?.[1] ?? "";
     await expect(server.gm.draft(story)).rejects.toThrow(new RegExp(`a draft called "What Pell Owes" already exists: ${id}\\. To change it, send it again with id=${id}`));
     expect(await server.gm.draft({ ...story, id, summary: "A debt and a letter." })).toContain("version 2");
+  });
+
+  it("on a server with a model for it, the scene's characters answer the player by themselves", async () => {
+    const asked: Array<Record<string, unknown>> = [];
+    const studio = createHttpServer((req, res) => {
+      let raw = "";
+      req.on("data", (chunk) => (raw += String(chunk)));
+      req.on("end", () => {
+        asked.push(JSON.parse(raw) as Record<string, unknown>);
+        res.setHeader("content-type", "application/json");
+        res.end(JSON.stringify({ line: "I said I am sorry.", seconds: 0.8, model: "test model" }));
+      });
+    });
+    await new Promise<void>((resolve) => studio.listen(0, "127.0.0.1", resolve));
+    closers.push(() => new Promise<void>((resolve) => void studio.close(() => resolve())));
+    const file = join(mkdtempSync(join(tmpdir(), "swg-run-")), "stories.db");
+    const { server, calls } = await boot(file, ["kira"], true, { voiceUrl: `http://127.0.0.1:${(studio.address() as AddressInfo).port}/studio/voice` });
+    const store = await sharedStore({ file }, {});
+    const id = /draft (\S+) saved/.exec(await server.gm.draft(story))?.[1] ?? "";
+    await store.setContentState(id, "approved", "operator", "2026-12-16T12:00:00.000Z");
+    const run = /as story (\S+):/.exec(await server.gm.story({ action: "start", plan: id, player: "kira" }))?.[1] ?? "";
+    // the in-game agent is told it has no part in the talking
+    const brief = await server.gm.story({ action: "read", story: run });
+    expect(brief).toContain("Its characters answer the player by themselves");
+    expect(brief).not.toContain("answer in that character's voice with nge_actor");
+
+    await server.gm.gameEvents([quest("task", { task: 1 })]);
+    await server.gm.gameEvents([quest("task", { task: 2 })]);
+    await until(async () => (await server.gm.storyRun(run))?.staged?.scene?.played === true);
+    const scene = (await server.gm.storyRun(run))?.staged?.scene;
+    // the scene's id tells an agent's channel that these events are not for it
+    expect(scene?.id).toMatch(/^sv-/);
+
+    // every character in earshot reports the line; one answers: the one the scene's lines belong to
+    const before = calls.filter((c) => c.method === "actor" && c.params.do === "say").length;
+    const heard = (actor: string) => ({ ts: "t", type: "scene", scene: scene?.id, actor, kind: "heard", who: "kira", text: "Where is the money, Pell?", raw: "{}" });
+    await server.gm.gameEvents([heard("9001"), heard("9002"), heard("9003")]);
+    for (let i = 0; i < 300 && !asked.length; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toMatchObject({ character: "Pell", player: "Kira", text: "Where is the money, Pell?", place: "The cantina, on the planet tatooine" });
+    expect(String(asked[0]?.about)).toContain('This scene, "Pell at the cantina"');
+    expect(String(asked[0]?.about)).toContain('What you say in this scene: "You. Dravis sent you, did he?" "I am sorry. Truly."');
+    const said = calls.filter((c) => c.method === "actor" && c.params.do === "say").slice(before);
+    expect(said.map((c) => `${c.params.oid}: ${c.params.text}`)).toEqual(["9001: I said I am sorry."]);
   });
 
   it("is started for a character and played to the end by the game's own events, with nobody directing it", async () => {

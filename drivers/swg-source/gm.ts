@@ -104,7 +104,7 @@ import { createVoice, type AskVoice } from "./voice.js";
 import { hasMap, MAP_EVAL_BODY, MAP_PAGE, MAP_STALE_MS, parseMapPage, placeLine, searchMaps, type MapPlace, type PlanetMap } from "../../packages/core/places.js";
 import { planRefs, type Plan } from "../../packages/core/plan.js";
 import { advanceArc, audienceOf, phasesOf, standing, tickArcs } from "../../packages/core/arc.js";
-import { checkWorldSpec, WorldProblem, worldId, worldText, type WorldSpec } from "../../packages/core/world.js";
+import { ANSWERS_ID, checkWorldSpec, WorldProblem, worldId, worldText, type WorldSpec } from "../../packages/core/world.js";
 import type { WorldChange } from "../../packages/core/store.js";
 import { appliesNow, checkContent, CONTENT_KIND_HELP, ContentProblem, formatContentFull, formatContentLine } from "../../packages/core/content.js";
 import { CANON_STATES, CONTENT_ID, CONTENT_KINDS, type ContentKind } from "../../packages/core/store.js";
@@ -836,6 +836,7 @@ export function createGm(d: GmDeps) {
     : undefined;
 
   const runner = createStoryRunner({
+    speak: voice ? (ev, part) => voice.heardAs(ev, part) : undefined,
     store: () => stories(),
     iso: d.iso,
     agentName: s.agentChatName,
@@ -1966,8 +1967,9 @@ export function createGm(d: GmDeps) {
     async gameEvents(events: readonly AgentEvent[], signal?: AbortSignal): Promise<void> {
       for (const ev of events) {
         if (ev.type === "scene" && ev.kind === "heard") {
-          // not waited for: a model takes seconds, and the events behind this one are not held up by it
-          if (voice) void voice.heard(ev);
+          // not waited for: a model takes seconds, and the events behind this one are not held up by it.
+          // A placed character's is answered here; a story's scene is the runner's, below.
+          if (voice && ANSWERS_ID.test(ev.scene ?? "")) void voice.heard(ev);
           continue;
         }
         if (ev.type === "login" && ev.player) {

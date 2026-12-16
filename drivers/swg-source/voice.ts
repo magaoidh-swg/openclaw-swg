@@ -98,9 +98,19 @@ export function spoken(line: string): string {
     .slice(0, LINE_MAX);
 }
 
+/** Who a character is, when the caller knows (a character of a story's scene). A placed character's is read from its world change. */
+export interface VoicePart {
+  character: string;
+  about: string;
+  world: string;
+  place: string;
+}
+
 export interface Voice {
   /** A `heard` event of a character that answers by itself. Never throws; returns when the answer was said or given up. */
   heard(ev: AgentEvent): Promise<void>;
+  /** The same for a character the caller describes: a character of a scene the server runs. The conversation is kept under the event's scene. */
+  heardAs(ev: AgentEvent, part: VoicePart): Promise<void>;
   /** What was said with a character lately, oldest first. */
   said(change: string): Promise<Said[]>;
 }
@@ -151,13 +161,31 @@ export function createVoice(d: VoiceDeps): Voice {
     await (await d.store()).addEvents([{ ts, type: "scene", player: ev.who?.toLowerCase(), scene: ev.scene, actor: ev.actor, kind, raw }]).catch(() => undefined);
   }
 
-  async function answer(ev: AgentEvent): Promise<void> {
-    const change = ev.scene as string;
+  /** Who a placed character is: its cast entry or its own description, and the arc's phase now. Undefined when it is not one that answers. */
+  async function placed(change: string): Promise<VoicePart | undefined> {
     const store = await d.store();
     const held = await store.getWorldChange(change);
-    if (!held || held.state !== "applied") return;
+    if (!held || held.state !== "applied") return undefined;
     const spec = JSON.parse(held.spec) as WorldSpec;
-    if (!spec.answers) return;
+    if (!spec.answers) return undefined;
+    const cast = spec.cast ? await store.getContent(spec.cast) : undefined;
+    const character = spec.name ?? cast?.title ?? spec.mobile?.replaceAll("_", " ") ?? "someone";
+    const about = [cast ? [cast.summary, cast.text, details(cast.data)].filter(Boolean).join("\n") : "", spec.about ?? ""].filter(Boolean).join("\n");
+    let world = "";
+    if (held.arc) {
+      const arc = await store.getContent(held.arc);
+      const run = await store.getArcRun(held.arc);
+      const phase = arc && run ? phasesOf(arc)[run.phase] : undefined;
+      if (arc) world = [`${arc.title}: ${arc.summary}`, phase ? `Now: ${phase.title}. ${phase.text}` : ""].filter(Boolean).join("\n");
+    }
+    return { character, about, world, place: `on the planet ${spec.planet}` };
+  }
+
+  async function answer(ev: AgentEvent, given?: VoicePart): Promise<void> {
+    const change = ev.scene as string;
+    const part = given ?? (await placed(change));
+    if (!part) return;
+    const { character, about, world } = part;
 
     const now = d.now();
     const lately = (answers.get(change) ?? []).filter((t) => t > now - 3_600_000);
@@ -170,16 +198,6 @@ export function createVoice(d: VoiceDeps): Voice {
       return;
     }
 
-    const cast = spec.cast ? await store.getContent(spec.cast) : undefined;
-    const character = spec.name ?? cast?.title ?? spec.mobile?.replaceAll("_", " ") ?? "someone";
-    const about = [cast ? [cast.summary, cast.text, details(cast.data)].filter(Boolean).join("\n") : "", spec.about ?? ""].filter(Boolean).join("\n");
-    let world = "";
-    if (held.arc) {
-      const arc = await store.getContent(held.arc);
-      const run = await store.getArcRun(held.arc);
-      const phase = arc && run ? phasesOf(arc)[run.phase] : undefined;
-      if (arc) world = [`${arc.title}: ${arc.summary}`, phase ? `Now: ${phase.title}. ${phase.text}` : ""].filter(Boolean).join("\n");
-    }
     const lines = await history(change);
     // everything said lately but the line being answered (the last one this player said): what came after it too
     const upTo = lines.map((l) => l.who === ev.who && l.text === ev.text).lastIndexOf(true);
@@ -188,7 +206,7 @@ export function createVoice(d: VoiceDeps): Voice {
     let reply: VoiceAnswer;
     try {
       reply = await d.ask(
-        { character, about: about.slice(0, 6000), world: world.slice(0, 4000), place: `on the planet ${spec.planet}`, player: ev.who as string, text: (ev.text as string).slice(0, 500), said },
+        { character, about: about.slice(0, 6000), world: world.slice(0, 4000), place: part.place, player: ev.who as string, text: (ev.text as string).slice(0, 500), said },
         AbortSignal.timeout(VOICE_TIMEOUT_MS),
       );
     } catch (e) {
@@ -206,9 +224,10 @@ export function createVoice(d: VoiceDeps): Voice {
     await record(ev, "answered", `${line} (${[reply.model, `${reply.seconds} s`].filter(Boolean).join(", ")})`);
   }
 
-  return {
-    async heard(ev) {
-      if (ev.type !== "scene" || ev.kind !== "heard" || !ev.scene || !ANSWERS_ID.test(ev.scene) || !ev.actor || !ev.who || !ev.text?.trim()) return;
+  const heardFor = (given?: VoicePart) =>
+    async function heard(ev: AgentEvent): Promise<void> {
+      if (ev.type !== "scene" || ev.kind !== "heard" || !ev.scene || !ev.actor || !ev.who || !ev.text?.trim()) return;
+      if (!given && !ANSWERS_ID.test(ev.scene)) return;
       const change = ev.scene;
       ev = { ...ev, who: named(ev.who), text: ev.text.trim().slice(0, 500) };
       await remember(change, ev.who as string, ev.text as string);
@@ -221,14 +240,18 @@ export function createVoice(d: VoiceDeps): Voice {
       try {
         let next: AgentEvent | undefined = ev;
         while (next) {
-          await answer(next).catch((e: unknown) => console.error(`[swg-gamemaster] a character's answer failed: ${e instanceof Error ? e.message : String(e)}`));
+          await answer(next, given).catch((e: unknown) => console.error(`[swg-gamemaster] a character's answer failed: ${e instanceof Error ? e.message : String(e)}`));
           next = waiting.get(change);
           waiting.delete(change);
         }
       } finally {
         busy.delete(change);
       }
-    },
+    };
+
+  return {
+    heard: heardFor(),
+    heardAs: (ev, part) => heardFor(part)(ev),
     async said(change) {
       const now = d.now();
       return (await history(change)).filter((l) => l.t > now - VOICE_HISTORY_MS);

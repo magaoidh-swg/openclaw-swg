@@ -106,9 +106,10 @@ JOBS: dict[JobId, JobKind] = {
         max_tokens=16000,
     ),
     "voice": JobKind(
-        label="A placed character answering a player",
-        help="One spoken line, each time a player speaks to a character that answers by itself. Asked often and"
-        " read at once: use a fast, cheap model and a low effort.",
+        label="A character answering a player",
+        help="One spoken line, each time a player speaks to a character that answers by itself: one placed in the"
+        " world, or one in a scene of a story the server runs. Asked often and read at once: use a fast, cheap"
+        " model and a low effort.",
         max_tokens=2000,
     ),
 }
@@ -120,7 +121,7 @@ ELSEWHERE: tuple[tuple[str, str], ...] = (
         "Answers tells and runs live scenes. It is an agent on your agent host (OpenClaw), and its model is set there.",
     ),
     (
-        "A character of a live scene, or one that only listens",
+        "A character of a scene the game master stages live, or a placed one that only listens",
         "The in-game game master is woken and answers through it.",
     ),
 )
