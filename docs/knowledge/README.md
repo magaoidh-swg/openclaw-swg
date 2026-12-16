@@ -40,6 +40,7 @@ in `swgsource-src`.
 | [Script variables are memory, objvars are saved](script-variables-and-objvars.md) | Which of the two a value belongs in, and what a restart does to each |
 | [Bad input can stop a game server](bad-input-stops-the-process.md) | A native on bad input ends the process; a Java `try` does not help |
 | [A shipped holiday has two switches, and one of them is not saved](holidays-two-switches.md) | A key of the configuration at start gates its gifts and quests; a universe-wide event, not saved, brings its decorations |
+| [A timed spawn region spawns once; a lair respawns](timed-spawn-regions-spawn-once.md) | `createCircleRegionWithSpawn` creates its table once and ends; a lair is the game's hunting ground |
 | [A native can be a stub](natives-that-are-stubs.md) | `isValidLocation` always says yes, `getCollidesWithObject` always no |
 
 ## SWG Source: the console and the bridge

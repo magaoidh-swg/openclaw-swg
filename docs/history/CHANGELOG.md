@@ -6,6 +6,14 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### Hunting grounds the game runs: what was read (issue #155)
+
+Documents only. The game's timed spawn regions are not used: they spawn their table once and run
+dry, and the game ships two tables, a test and April Fools'. A theater is a camp's objects. The
+game's own hunting ground is a lair, and the bridge verb that would place one for a phase is
+specified on issue #155 for a later change. The findings, with file and line, are in
+`docs/knowledge/timed-spawn-regions-spawn-once.md` and `docs/proposals/game-systems.md`.
+
 ### The game's shipped holidays as events of the canon (issue #154)
 
 Nothing to do for a running server until an event names a holiday. No store migration. Needs
