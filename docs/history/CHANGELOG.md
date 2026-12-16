@@ -3,7 +3,9 @@
 Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions are tags
 `<plugin id>-v<version>`.
 
-## Unreleased: the news
+## Server 0.32.0
+
+### The news
 
 The server has news (issue #131, step 1). Nothing in the game changes yet.
 
@@ -32,7 +34,7 @@ The server has news (issue #131, step 1). Nothing in the game changes yet.
 - Store migration 10 (a `news` table), after 9 (approvals). Migrations are applied by number,
   and the schema version a server reports is the highest number it knows.
 
-## Unreleased: places checked against the game
+### Places checked against the game
 
 A point is asked about on its planet's game server before anything is put there (part of issue
 #138, which stays open). Needs no change to the game.
