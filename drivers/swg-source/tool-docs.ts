@@ -55,6 +55,7 @@ export const TOOL_DOCS: ToolDocs = {
     examples: [
       { ask: "What rifles can I hand out?", args: { query: "rifle", kind: "item" } },
       { ask: "What is the creature name for a krayt dragon?", args: { query: "krayt", kind: "creature", max: 20 } },
+      { ask: "Which chronicle relics send a comm call from a bounty hunter?", args: { query: "relic_comm", kind: "relic", max: 60 } },
     ],
   },
   nge_grant: {
@@ -161,6 +162,13 @@ export const TOOL_DOCS: ToolDocs = {
       { ask: "Did my last grant arrive?", args: { types: ["result"], tail: 5 } },
     ],
   },
+  nge_situation: {
+    when: "Before you stage a scene or write a quest for someone, and whenever you need to know what is around them: the place, who holds it in the war, who the character is, and who else is there. A story that ignores these reads as tone deaf. For a character's inventory or exact skills use nge_inspect and nge_inventory.",
+    examples: [
+      { ask: "What is going on around kira right now?", args: { player: "kira" } },
+      { ask: "Who and what is within earshot of kira?", args: { player: "kira", range: 24 } },
+    ],
+  },
   nge_scene: {
     when: "To stage an encounter you will direct: NPCs that talk, react and fight on your cue, and that tell you what the player says and does. For creatures that should just be there, use nge_spawn.",
     examples: [
@@ -191,6 +199,28 @@ export const TOOL_DOCS: ToolDocs = {
       { ask: "Narrate the end of the fight to kira.", args: { player: "kira", how: "message", text: "The last thug drops his blade and bolts into the dunes. The alley is quiet again." } },
       { ask: "Send kira a mail from the informant.", args: { player: "kira", how: "mail", from: "Vess Tarkin", title: "What I could not say", text: "They were listening. Meet me at the old well outside Anchorhead after dark." } },
       { ask: "A comm call from an Imperial officer.", args: { player: "kira", how: "comm", text: "Citizen. You were seen in the alley. Report to the garrison.", portrait: "object/mobile/dressed_imperial_officer_m.iff" } },
+    ],
+  },
+  nge_chronicle: {
+    when: "To give a player a quest of your own writing that shows in their journal with tasks, waypoints and the game's chronicle rewards: a journey, a hunt, a message from a character. Pair it with a scene: a travel task brings the player to the place, your scene plays there, and advance completes the task.",
+    examples: [
+      {
+        ask: "A short quest for kira: a comm call, a trip to an old well, then clear out some Tuskens.",
+        args: {
+          player: "kira",
+          action: "create",
+          title: "The Well at Dusk",
+          text: "A moisture farmer swears something has been taking water from the old well east of Mos Eisley. He is afraid to go himself.",
+          by: "Vess Tarkin",
+          tasks: [
+            { relic: "relic_comm_message_box", title: "A plea for help", text: "Read the farmer's message.", message: "They come at dusk. I can hear them from the house. Please, go and look. I will pay what I can." },
+            { relic: "relic_goto_global_generic", title: "Find the old well", text: "Travel to the well east of Mos Eisley.", planet: "tatooine", x: 3900, z: -4600, place: "The Old Well" },
+            { relic: "relic_destroy_tusken_raider", title: "Drive them off", text: "Defeat the raiders camped at the well.", count: 5, target: "tusken_raider", planet: "tatooine", x: 3910, z: -4600, place: "Raider Camp" },
+          ],
+        },
+      },
+      { ask: "Which chronicles does kira have running?", args: { player: "kira", action: "status" } },
+      { ask: "The scene at the well is over: complete that task.", args: { player: "kira", action: "advance", chronicle: "4398046511200" } },
     ],
   },
   nge_qatool: {

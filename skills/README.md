@@ -21,6 +21,8 @@ game's data is laid out, and what to do when things go wrong.
 | `swg-source-explore` | Where items, creatures, skills, scripts and configs live on disk |
 | `swg-source-incident` | A stopped game server, a silent bridge, a stuck character |
 | `swg-source-operations` | Status, backups, the restart rules |
+| `swg-source-storytelling` | Planning a story that fits: reading the situation, the brief, build-up and journey, who else is there, tone |
+| `swg-source-chronicles` | Writing a quest into the journal: relics, waypoints on every step, pairing tasks with scenes |
 | `swg-source-scenes` | Directing a role-play scene: casting actors, instant reactions, following events, speaking for NPCs, narration, cleanup |
 
 ## Core3 (`plugins/swg-emu-precu/skills/`)

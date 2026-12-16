@@ -3,6 +3,18 @@
 Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions are tags
 `<plugin id>-v<version>`.
 
+## Server 0.8.0
+
+- **`nge_situation`.** One read-only call tells a storyteller where a character is, how the
+  Galactic Civil War stands there, who the character is, and who and what is nearby. A `setting`
+  entry in the server configuration adds the owner's note on what is particular about the world.
+- **`nge_chronicle`.** Writes a quest into a player's journal with the game's Chronicles system:
+  kill, travel, comm message, craft and PvP tasks on existing relics, a waypoint on any task, a
+  chosen creature for a kill task, and status, advance and abandon for a running quest.
+  `nge_catalog kind=relic` searches the relics.
+- Skills `swg-source-storytelling` and `swg-source-chronicles`. 35 tools.
+- GM bridge: verbs `situation` and `chronicle`.
+
 ## Server 0.7.1
 
 From the first scene an agent ran by itself on a live server:

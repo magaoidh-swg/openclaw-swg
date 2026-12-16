@@ -83,6 +83,8 @@ export interface NgeSettings {
   inboxFile: string;
   /** The name tells to the agent are addressed to, and replies come from ([ChatServer] agentChatName). */
   agentChatName: string;
+  /** What is particular about this server's world, in the owner's words; shown with every situation report. */
+  setting: string;
   /** Characters the game master changes only with confirmed_by_owner. */
   protectedCharacters: string[];
   /** Characters nge_qatool may run /qatool as. Empty: nge_qatool is off. */
@@ -156,7 +158,7 @@ const GONE_ACTORS_MAX = 500;
 const ACTOR_GONE_KINDS: readonly string[] = ["defeated", "expired", "left_scene"];
 export const SCENE_WAIT_DEFAULT_S = 20;
 export const SCENE_WAIT_MAX_S = 50;
-const ASYNC_METHODS: readonly BridgeMethod[] = ["inspect", "quest", "faction", "badge", "collection", "objvar", "inventory", "lots", "broadcast", "grant", "act", "spawn", "destroy", "qatool", "eval", "scene", "actor", "narrate"];
+const ASYNC_METHODS: readonly BridgeMethod[] = ["inspect", "quest", "faction", "badge", "collection", "objvar", "inventory", "lots", "broadcast", "grant", "act", "spawn", "destroy", "qatool", "eval", "scene", "actor", "narrate", "chronicle", "situation"];
 
 export interface NgeBackup extends BackupRecordBase {
   /** expdp exited 0 and reported the job successfully completed. */
@@ -775,7 +777,7 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
         throw new Refusal("query: text to look for (one line, up to 100 characters), e.g. rifle, krayt, medic, stim");
       }
       let kinds: CatalogKind[];
-      if (kind === undefined || kind === "" || kind === "all") kinds = Object.keys(CATALOG_KINDS) as CatalogKind[];
+      if (kind === undefined || kind === "" || kind === "all") kinds = (Object.keys(CATALOG_KINDS) as CatalogKind[]).filter((k) => !("explicitOnly" in CATALOG_KINDS[k]));
       else if (typeof kind === "string" && kind in CATALOG_KINDS) kinds = [kind as CatalogKind];
       else throw new Refusal(`kind must be one of ${Object.keys(CATALOG_KINDS).join(", ")} (or omit it for all)`);
       const limit = max === undefined ? CATALOG_DEFAULT : max;
@@ -792,7 +794,7 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
             out.push(`[${k}] cannot read ${table.path}: ${clip(r.stderr, 200)}`);
             continue;
           }
-          const rows = formatCatalogRows(r.stdout);
+          const rows = "nameColumn" in table ? formatCatalogRows(r.stdout, 7, table.nameColumn, table.namePrefix) : formatCatalogRows(r.stdout);
           if (!rows.length) continue;
           hits += rows.length;
           const room = Math.max(0, limit - total);

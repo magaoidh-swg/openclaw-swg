@@ -61,6 +61,8 @@ and writes the `login` and `logout` events.
 | `eval` | `class` (`e_[A-Za-z0-9_]{1,40}`), optional `player` | reply (console context) or event (player) |
 | `scene` | `player`, `scene` (`[a-z0-9_-]{1,32}`), `mobile`, `count` (1–6), `radius` (0–60), `level` (default: the player's own), `toughness` (`normal`, `elite`, `boss`), `minutes` (1–180), `hold` (0/1), `name` | event with `objects`: the actors |
 | `actor` | `oid`, `do`, and per action `text`, `target` (player), `dx`, `dz`, `run`, `when`, `then`; see below | event |
+| `situation` | `player`, `range` (16–128 m) | event: lines under WHERE, WAR, CHARACTER and NEARBY. Read-only; each part is gathered separately, so one that fails is reported in place |
+| `chronicle` | `player`, `action`; see below | event; `start` and `status` with `objects` (the chronicles) |
 | `narrate` | `player`, `how` (`message`, `box`, `comm`, `mail`), `text`, and `title`, `portrait`, `seconds`, `from` | event |
 
 Player verbs answer `ERROR <id> no such player` or `ERROR <id> player offline` when they cannot be
@@ -108,6 +110,21 @@ when the player is looking at the actor), `reacted` (`text`: the line said and t
 `expired`, `left_scene`. For ten seconds after it appears an actor reports `near` once per player
 and no `left`. Only players are
 reported.
+
+### `chronicle` (Chronicles quests)
+
+A quest is too long for one console line, so it is built in steps kept on the player until `start`.
+
+| `action` | Params | Behaviour |
+|---|---|---|
+| `draft` | `title` (1–60), `text` (1–500), `by` (the chronicler's name) | Starts a draft, replacing any earlier one |
+| `task` | `relic`, `title` (1–60), `text` (1–300); by kind `count`, `message`, `drop`; optional waypoint `planet`, `x`, `z`, `place`; optional `target` on a kill task | Adds one task. The relic must be a slot of `saga_relic_book`; perform and retrieve relics are refused. `relic_goto_global_generic` needs the waypoint |
+| `start` | | The game's own shared-chronicle creation builds the quest (no relic cost, no builder window), then it is activated as its menu would. Refused at 4 active chronicles |
+| `status` | | Active chronicles: object id, title, chronicler, current task |
+| `advance` | `oid` | Completes the current task of that chronicle |
+| `abandon` | `oid` | Abandons it and destroys the holocron |
+
+The quest is credited to `by` with station id 0, so the player earns the normal completion rewards.
 
 ### `eval`
 

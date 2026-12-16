@@ -1,8 +1,10 @@
 # Living world: AI-directed scenes, quests and story arcs
 
-**Status: proposal, with step 1 built.** Scenes and narration (section 5.1) exist as the tools
-`nge_scene`, `nge_actor`, `nge_scene_events` and `nge_narrate`; see the
-[tool reference](../tools/swg-source.md). Everything else in this document is not built. It
+**Status: proposal, partly built.** Built: scenes and narration (section 5.1: `nge_scene`,
+`nge_actor`, `nge_scene_events`, `nge_narrate`), the situation report (section 5.0:
+`nge_situation`) and AI-written chronicles (section 5.2: `nge_chronicle`); see the
+[tool reference](../tools/swg-source.md). Not built: the arc store, phases, town changes, the
+ledger and roles. It
 records what the game already offers, what that makes possible, and a design to build on it. It
 covers SWG Source (NGE) first; Core3 differences are in the last section.
 
@@ -189,8 +191,10 @@ These shape the whole design.
   Game: arc master object, actor scripts, scene objects   (SWG Source scripts)
 ```
 
-**The arc store is outside the game** because of limit 2. It is a small database kept with the MCP
-server. The game holds only what it needs to put things back after a restart: on one persisted
+**The arc store is outside the game** because of limit 2. It is one embedded database file
+(SQLite) in the MCP server's state folder: no database service, backed up by copying a file, and
+the game's own Oracle database is never read or written by it. The server's HTTP interface stays
+stateless (no per-client session); the store is data behind it, like the change journal today. The game holds only what it needs to put things back after a restart: on one persisted
 "arc master" object, the id and phase of each active arc and the list of objects each arc owns.
 
 **The MCP server is the clock.** It knows the wall-clock time and when the game came back up, so it
@@ -232,6 +236,32 @@ next arc ("the smugglers you drove out of Anchorhead have regrouped").
 
 ## 5. The features, built from the blocks
 
+### 5.0 Eyes and ears
+
+Nothing above is worth much if the game master stages it blind. Before a scene or a quest it
+reads the situation of the player it is for, in one call (`nge_situation`, built):
+
+| Part | Holds | Why a story needs it |
+|---|---|---|
+| Where | Planet, position, the city or the nearest one, a player city, indoors or out, day or night | The stage, and what it allows |
+| War | The Galactic Civil War standing of this region, the planet and the galaxy | Who patrols here, who whispers, what can be done openly. City guards follow the region's score |
+| Character | Profession and level, species, faction and standing, whether a Jedi, guild, group, what they are doing now, weapon, time played | Who the story is for: what they can do and care about |
+| Nearby | Other players (profession, level, faction) and the kinds of NPCs, hostile first | Who would see it, who would join, who would interfere |
+| Setting | The owner's note on what is particular about this server's world | What the game's data cannot say: for example that Jedi are rare and hunted here |
+
+From it the game master writes a short **brief** before it changes anything: who the story is for,
+what the place and the war mean for it, the hook, the journey, the turn, two endings, and what
+bystanders will see. The skill `swg-source-storytelling` teaches this. Today the brief lives in
+the agent's own context; when the arc store exists it is saved with the scene, so that a smaller
+model running the beats works from the same plan.
+
+Stories build up. A hook reaches the player, a chronicle sends them on a journey with a waypoint
+on every step, the scene plays where they arrive, and the ending leaves a thread.
+
+What the game cannot report, and the store will have to keep: the weather, a player's chosen
+title, what they last killed and where they have been. A hidden game master (god mode) and
+stealthed players are left out of the nearby list.
+
 ### 5.1 Scenes and puppetry
 
 An actor is an NPC we spawn with one small script attached. The script reports what it senses
@@ -253,9 +283,12 @@ The director writes a chronicle as part of a phase; the server creates and start
 - a personal hook for one player, built from their history;
 - a wrapper around a scene: go to the place, the scene plays, the task completes.
 
-It needs a small script addition on the game side: one entry point that creates, credits and
-starts a chronicle and enforces the four-quest cap, and a way to complete a task when a scene
-resolves.
+Built as `nge_chronicle`. Two things learned by playing one:
+
+- The game shows a waypoint only for travel tasks. A hunt with no directions is a chore, so the
+  tool puts a waypoint on any task, and the skill makes one mandatory on every step.
+- A hunt task can count a creature the game master names, so the creatures a scene spawns at the
+  waypoint are the ones the task wants.
 
 ### 5.3 Towns that change
 
@@ -369,7 +402,7 @@ Each is small and answers one question.
 | # | Question | Done when | Result |
 |---|---|---|---|
 | 1 | Does the comm-window carrier string show our free text? | A comm call shows a sentence we wrote | **Yes.** The player read the sentence in the comm window. A chosen portrait was not tried |
-| 2 | Can the bridge author a chronicle? | A chronicle with our title and three tasks appears in the journal, credited to a persona, and completes | Open |
+| 2 | Can the bridge author a chronicle? | A chronicle with our title and three tasks appears in the journal, credited to a persona, and completes | **Yes.** A message, a travel task and a hunt, credited to a made-up chronicler, appeared in the journal and completed; the hunt counted three creatures spawned at its waypoint |
 | 3 | Does an actor hear and answer? | A spawned NPC answers what the player says nearby | **Yes.** Every actor in earshot reported the spoken line, with no setup call, and answered in spatial chat |
 | 4 | Does a pre-loaded reaction fire in a fight? | An actor speaks and flees at half health with no model call | **Yes.** The reaction ran in the same second as the hit. Thresholds fire in order even when one hit crosses several. Whether an actor survives to react depends on balance: see the note below |
 | 5 | Does a town change survive a restart when reapplied? | A swapped spawner and a persisted prop are both back after a restart | Open |
@@ -392,7 +425,7 @@ been tried.
    a directed encounter that reacts to speech and combat. **Built**, without a separate scene
    object: actors carry their scene id and expire by themselves, which has been enough so far.
 2. **Chronicles.** The entry point and tools. Result: AI-written quests in the journal, and scenes
-   wrapped in them.
+   wrapped in them. **Built**, together with the situation report of section 5.0.
 3. **Arc store and director.** Arcs, phases, cast, the clock, reapply on restart. Result: a
    multi-day arc with phases.
 4. **Towns.** World changes with undo. Result: a town that visibly changes with the arc.
