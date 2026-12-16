@@ -117,6 +117,10 @@ export interface Turn {
   model?: string;
   agent?: string;
   stoppedBy?: string;
+  /** What its name's prompt was when it started: "v2", or "built-in". */
+  prompt?: string;
+  /** The lessons it was given, by number. */
+  lessons?: number[];
 }
 
 export interface TurnList {
@@ -140,7 +144,8 @@ export interface NameList {
   /** The one name the game's chat server writes tells for today. */
   chatName: string;
   /** What a name can be bound to. everyTool: never for a name everyone may use. */
-  modes: Array<{ name: string; title: string; everyTool: boolean; inside?: boolean; forStaff?: boolean }>;
+  /** `prompt`: what a name of the mode works from until a version of its own is live; `tools`: the mode's tools, for a lesson about one. */
+  modes: Array<{ name: string; title: string; everyTool: boolean; inside?: boolean; forStaff?: boolean; prompt?: string; tools?: string[] }>;
   /** Every name the game's chat server writes tells for (the service's setting chatNames). */
   chatNames?: string[];
   names: TellName[];
@@ -561,7 +566,7 @@ export interface LessonList {
   lessons: Lesson[];
 }
 
-export type FeedbackKind = "ticket" | "story" | "approval" | "studio_turn";
+export type FeedbackKind = "ticket" | "story" | "approval" | "studio_turn" | "turn";
 export type FeedbackVerdict = "good" | "not_good" | "should_have_asked";
 
 /** A person's feedback on one subject, with the copy of the subject made when it was written. */
@@ -602,6 +607,17 @@ export interface PromptSlotView {
 export interface PromptsView {
   actions: boolean;
   slots: PromptSlotView[];
+  /** Each name answered here: its prompt's versions, its built-in text (its mode's), and its latest turns. */
+  names: NamePromptView[];
+}
+
+/** A name's prompt (issue #144): its versions, the mode's prompt it starts as, and what its latest turns ran with. */
+export interface NamePromptView extends PromptSlotView {
+  name: string;
+  mode: string;
+  text: string;
+  hash: string;
+  runs: Array<{ at: string; prompt: string; ok: boolean; turn: number }>;
 }
 
 /** A job's built-in prompt as the Studio has it, and what its newest runs used. */
@@ -958,12 +974,12 @@ export const api = {
   lessons: () => request<LessonList>("/api/lessons"),
   addLesson: (l: { text: string; scope: string }) => post<Lesson>("/api/lessons", l),
   lessonAction: (n: number, what: "retire" | "restore") => post<Lesson>(`/api/lessons/${n}/${what}`, {}),
-  /** The versions of each job's prompt, and which is live. */
+  /** The versions of each job's and each name's prompt, and which is live. */
   prompts: () => request<PromptsView>("/api/prompts"),
-  /** Keep an edit as a new version (not live yet). `base`: the hash of the built-in text it was written from. */
-  savePrompt: (job: string, version: { text: string; base: string; why?: string }) => post<PromptSlotView>(`/api/prompts/job/${job}`, version),
+  /** Keep an edit of a slot (`job:story`, `name:support`) as a new version, not live yet. `base`: the hash of the built-in text it was written from. */
+  savePrompt: (slot: string, version: { text: string; base: string; why?: string }) => post<PromptSlotView>(`/api/prompts/${slot.replace(":", "/")}`, version),
   /** Make a version live; null: back to the built-in one. */
-  setLivePrompt: (job: string, version: number | null) => post<PromptSlotView>(`/api/prompts/job/${job}/live`, { version }),
+  setLivePrompt: (slot: string, version: number | null) => post<PromptSlotView>(`/api/prompts/${slot.replace(":", "/")}/live`, { version }),
   news: (all = false) => request<News>(`/api/news${all ? "?all=1" : ""}`),
   addNews: (headline: { text: string; planet: string; days: number }) => post<Headline>("/api/news", headline),
   editNews: (id: string, change: { text?: string; planet?: string; days?: number }) => post<Headline>(`/api/news/${id}`, change),

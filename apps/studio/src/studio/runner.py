@@ -19,7 +19,7 @@ import contextlib
 import logging
 import threading
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from datetime import UTC, datetime
 from typing import Any, Literal, cast
 
@@ -27,6 +27,7 @@ import httpx
 from pydantic import BaseModel, Field
 from strands import Agent
 from strands.tools.mcp import MCPClient
+from strands.types.tools import AgentTool, ToolGenerator, ToolSpec, ToolUse
 
 from studio.agent import CLIENT_NAME, REPEATS_MAX, Refusals, _text_of, client_version
 from studio.models import ModelChoice, build_model
@@ -75,6 +76,15 @@ class ClaimedTurn(BaseModel):
     token: str
     limits: Limits = Field(default_factory=Limits)
     agent: str | None = None
+    # What the name's prompt was ("v2", "built-in") and the lessons it was given, by number (issue #144).
+    prompt: str = "built-in"
+    lessons: list[int] = Field(default_factory=list[int])
+    # Lessons for one tool, by the tool's name: added under that tool's description for this turn.
+    toolLessons: dict[str, list[str]] = Field(default_factory=dict[str, list[str]])
+
+    def ran_with(self) -> str:
+        """What its model-use row says it ran with: "v2; lessons 1, 4", or "built-in"."""
+        return f"{self.prompt}; lessons {', '.join(map(str, self.lessons))}" if self.lessons else self.prompt
 
 
 class TurnEnd(BaseModel):
@@ -152,7 +162,45 @@ class CoreLink:
 type Opened = tuple[list[Any], Callable[[], None]]
 type ToolSource = Callable[[str], Awaitable[Opened]]
 type ChoiceSource = Callable[[], Awaitable[ModelChoice]]
-type Recorder = Callable[[ModelChoice, float, Tokens | None, Exception | None, str, int], Awaitable[None]]
+type Recorder = Callable[[ModelChoice, float, Tokens | None, Exception | None, ClaimedTurn], Awaitable[None]]
+
+# The heading a tool's lessons are given under, below the tool's own description.
+TOOL_LESSONS_HEADING = "What this server has learned about this tool:"
+
+
+class WithLessons(AgentTool):
+    """A tool of the turn whose description carries the server's lessons for it. Everything else is the tool's own."""
+
+    def __init__(self, inner: AgentTool, lessons: Sequence[str]) -> None:
+        super().__init__()
+        self._inner = inner
+        self._lessons = list(lessons)
+
+    @property
+    def tool_name(self) -> str:
+        return self._inner.tool_name
+
+    @property
+    def tool_spec(self) -> ToolSpec:
+        spec = dict(self._inner.tool_spec)
+        lines = "\n".join(f"- {lesson}" for lesson in self._lessons)
+        spec["description"] = f"{spec.get('description', '')}\n\n{TOOL_LESSONS_HEADING}\n{lines}"
+        return cast("ToolSpec", spec)
+
+    @property
+    def tool_type(self) -> str:
+        return self._inner.tool_type
+
+    def stream(self, tool_use: ToolUse, invocation_state: dict[str, Any], **kwargs: Any) -> ToolGenerator:  # noqa: ANN401 - Strands' own signature
+        return self._inner.stream(tool_use, invocation_state, **kwargs)
+
+
+def with_lessons(tools: Sequence[Any], lessons: dict[str, list[str]]) -> list[Any]:
+    """The turn's tools, those with lessons of their own wrapped so that their description carries them."""
+    return [
+        WithLessons(t, lessons[t.tool_name]) if isinstance(t, AgentTool) and lessons.get(t.tool_name) else t
+        for t in tools
+    ]
 
 
 def mcp_tools(core_url: str) -> ToolSource:
@@ -262,7 +310,7 @@ class TurnRunner:
             end = TurnEnd(state="failed", why=explain(error))
         if choice is not None:
             end.model = f"{choice.provider} {choice.model}"
-            await self._record(choice, began, tokens, failure, turn.name, turn.n)
+            await self._record(choice, began, tokens, failure, turn)
         if tokens is not None:
             end.tokensIn, end.tokensOut = (
                 tokens.input + (tokens.cache_read or 0) + (tokens.cache_write or 0),
@@ -277,7 +325,7 @@ class TurnRunner:
         try:
             agent = Agent(
                 model=model,
-                tools=tools,
+                tools=with_lessons(tools, turn.toolLessons),
                 system_prompt=system_prompt(turn, self._server_name),
                 messages=cast(
                     "Any", [{"role": line.role, "content": [{"text": line.text}]} for line in turn.history if line.text]

@@ -12,10 +12,10 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { audienceOf, checkPhases, correctOutcome, followersStarted, OutcomeProblem, outcomesOf, phasesOf, standing, type ArcPhase } from "../core/arc.js";
 import { scheduleProblemsIn, scheduleRefusal, wouldRun } from "../core/schedule.js";
-import { approvalContext, checkFeedback, FEEDBACK_STATES, FeedbackProblem, pauseWhy, storyContext, studioContext, ticketContext, type FeedbackState } from "../core/feedback.js";
+import { approvalContext, checkFeedback, FEEDBACK_STATES, FeedbackProblem, pauseWhy, storyContext, studioContext, ticketContext, turnContext, type FeedbackState } from "../core/feedback.js";
 import { pausedKey, pauseValue } from "../core/autonomy.js";
-import { checkLesson, LessonProblem, roomFor } from "../core/lessons.js";
-import { checkBase, checkPromptText, checkWhy, isSlot, liveKey, liveOf, PROMPT_SLOTS, PromptProblem } from "../core/prompts.js";
+import { checkLesson, LessonProblem, nameScope, roomFor } from "../core/lessons.js";
+import { checkBase, checkPromptText, checkWhy, isSlot, liveKey, liveOf, nameSlot, PROMPT_SLOTS, PromptProblem, promptHash } from "../core/prompts.js";
 import { ARCS_AT_ONCE_KEY, ARCS_AT_ONCE_MAX, disarmArc, roadmapState, SCHEDULE_ON_KEY, scheduleSettings } from "../core/arc-clock.js";
 import { placeSentence, unchecked, type PlaceVerdict } from "../core/placecheck.js";
 import { checkContent, ContentProblem } from "../core/content.js";
@@ -295,7 +295,7 @@ export interface WebOptions {
    * `everyTool` marks a mode that is never bound to a name everyone may use. `actions` false: the
    * page only shows the names (the operator's actions are off).
    */
-  names?: { intake: string; chatName: string; chatNames?: string[]; actions: boolean; modes: Array<{ name: string; title: string; everyTool: boolean; inside?: boolean; forStaff?: boolean }> };
+  names?: { intake: string; chatName: string; chatNames?: string[]; actions: boolean; modes: Array<{ name: string; title: string; everyTool: boolean; inside?: boolean; forStaff?: boolean; prompt?: string; tools?: string[] }> };
   /**
    * The turns of this application's runner (drivers/swg-source/turns.ts). Unset: this server has no
    * Turns page. `stop` undefined: the page only shows them (the operator's actions are off).
@@ -383,6 +383,11 @@ function cookie(req: IncomingMessage, name: string): string | undefined {
     if (k === name) return v.join("=");
   }
   return undefined;
+}
+
+/** The names this server answers itself (Names page, "Answered here"): each has a prompt of its own. */
+async function answeredNames(store: Store) {
+  return (await store.tellNames()).filter((n) => n.answers);
 }
 
 /** One prompt's versions, newest first, and which is live (none: the built-in one). */
@@ -674,6 +679,7 @@ export function createWeb(o: WebOptions): WebHandler {
         let mode: string | undefined;
         let name: string | undefined;
         let call: Approval | undefined;
+        let ran: { promptVersion?: string; lessons?: string } = {};
         if (f.kind === "ticket") {
           const t = await store.getTicket(Number(f.subject));
           if (!t) return json(res, 404, { error: `no ticket ${f.subject}` });
@@ -691,12 +697,20 @@ export function createWeb(o: WebOptions): WebHandler {
           context = approvalContext(call);
           mode = call.role;
           name = call.agentName;
+        } else if (f.kind === "turn") {
+          const t = await store.getTurn(Number(f.subject));
+          if (!t) return json(res, 404, { error: `no turn ${f.subject}` });
+          if (t.state === "queued" || t.state === "running") return json(res, 400, { error: `turn ${t.n} has not ended: say what you think of it when it has` });
+          context = turnContext(t, await store.calls({ turn: t.n, limit: 60 }));
+          mode = t.mode;
+          name = t.name;
+          ran = { ...(t.prompt ? { promptVersion: t.prompt } : {}), ...(t.lessons?.length ? { lessons: t.lessons.join(", ") } : {}) };
         } else {
           context = studioContext(body.asked, body.answered);
           if (!context) return json(res, 400, { error: "asked and answered: the message and the Studio's reply it is about" });
           mode = "author";
         }
-        const saved = await store.saveFeedback({ kind: f.kind, subject: f.subject, verdict: f.verdict, text: f.text, context, by: "operator", ...(mode ? { mode } : {}), ...(name ? { name } : {}) }, at);
+        const saved = await store.saveFeedback({ kind: f.kind, subject: f.subject, verdict: f.verdict, text: f.text, context, by: "operator", ...(mode ? { mode } : {}), ...(name ? { name } : {}), ...ran }, at);
         let paused: string | undefined;
         if (f.verdict === "should_have_asked" && call) {
           await store.setSetting(pausedKey(call.role), pauseValue(pauseWhy(saved, call)), "operator", at);
@@ -725,6 +739,14 @@ export function createWeb(o: WebOptions): WebHandler {
       try {
         const known = (await store.characters()).map((c) => c.player);
         const l = checkLesson(body.text, body.scope, known);
+        // One name's lesson is for a name answered here, and one for a tool is for a tool its mode holds.
+        const one = nameScope(l.scope);
+        if (one) {
+          const name = (await answeredNames(store)).find((n) => nameSlot(n.name) === `name:${one.name}`);
+          if (!name) return json(res, 400, { error: `scope: no name ${one.name} is answered here. A name's lessons are for a name the Names page has "Answered here" on` });
+          const tools = o.names?.modes.find((m) => m.name === name.mode)?.tools ?? [];
+          if (one.tool && !tools.includes(one.tool)) return json(res, 400, { error: `scope: ${name.name} answers in the ${name.mode} mode, which has no tool ${one.tool}${tools.length ? ` (its tools: ${tools.join(", ")})` : ""}` });
+        }
         const full = roomFor(l.scope, await store.listLessons({ states: ["active"] }));
         if (full) return json(res, 400, { error: full });
         return json(res, 200, await store.addLesson({ ...l, source: "person", feedback: [], by: "operator" }, new Date(now()).toISOString()));
@@ -746,11 +768,14 @@ export function createWeb(o: WebOptions): WebHandler {
       return json(res, 200, await store.getLesson(l.n));
     }
     // Prompts on a page (issue #144): a new version of a slot's text, and which version is live. A person's, as approvals are.
-    const promptOf = /^\/api\/prompts\/(job)\/([a-z]{1,20})(\/live)?$/.exec(path);
+    const promptOf = /^\/api\/prompts\/(job|name)\/([a-z][a-z0-9'-]{0,39})(\/live)?$/.exec(path);
     if (promptOf && req.method === "POST") {
       if (!o.runTool) return json(res, 403, { error: "this server does not let the web application change its prompts (SWG_MCP_WEB_ACTIONS)" });
       const slot = `${promptOf[1]}:${promptOf[2]}`;
-      if (!isSlot(slot)) return json(res, 404, { error: `no prompt ${slot}: the prompts are ${PROMPT_SLOTS.join(", ")}` });
+      // A name's prompt is for a name this server answers here: the runner reads it for that name's turns.
+      if (promptOf[1] === "name") {
+        if (!(await answeredNames(store)).some((n) => nameSlot(n.name) === slot)) return json(res, 404, { error: `no name ${promptOf[2]} is answered here: a name's prompt is for a name the Names page has "Answered here" on` });
+      } else if (!isSlot(slot)) return json(res, 404, { error: `no prompt ${slot}: the prompts are ${PROMPT_SLOTS.join(", ")}` });
       const body = await readBody(req, CONTENT_BODY_MAX).catch(() => undefined);
       if (!body) return json(res, 400, { error: "the prompt is too long" });
       const at = new Date(now()).toISOString();
@@ -1173,7 +1198,24 @@ export function createWeb(o: WebOptions): WebHandler {
       const subject = text(q, "subject", /^[a-z0-9:-]{1,60}$/);
       return json(res, 200, await store.listFeedback({ ...(states ? { states } : {}), ...(kind ? { kind } : {}), ...(subject ? { subject } : {}), limit: limit(q, 200, 500) }));
     }
-    if (path === "/api/prompts") return json(res, 200, { actions: o.runTool !== undefined, slots: await Promise.all(PROMPT_SLOTS.map((slot) => promptsView(store, slot))) });
+    if (path === "/api/prompts") {
+      // The names this server answers here have a prompt each, starting as their mode's; its latest turns say what they ran with.
+      const names = await Promise.all(
+        (await answeredNames(store)).map(async (n) => {
+          const builtIn = o.names?.modes.find((m) => m.name === n.mode)?.prompt ?? "";
+          const turns = await store.turns({ name: n.name, limit: 8 });
+          return {
+            ...(await promptsView(store, nameSlot(n.name))),
+            name: n.name,
+            mode: n.mode,
+            text: builtIn,
+            hash: promptHash(builtIn),
+            runs: turns.filter((t) => t.state !== "queued").map((t) => ({ at: t.started ?? t.created, prompt: `${t.prompt ?? "not recorded"}${t.lessons?.length ? `; lessons ${t.lessons.join(", ")}` : ""}`, ok: t.state === "done" || t.state === "undelivered", turn: t.n })),
+          };
+        }),
+      );
+      return json(res, 200, { actions: o.runTool !== undefined, slots: await Promise.all(PROMPT_SLOTS.map((slot) => promptsView(store, slot))), names });
+    }
     if (path === "/api/schedule") return json(res, 200, { ...(await scheduleView(store)), actions: o.runTool !== undefined });
     if (path === "/api/arcs") {
       const runs = await store.listArcRuns();

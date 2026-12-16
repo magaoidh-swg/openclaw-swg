@@ -19,7 +19,7 @@ from strands import tool
 from strands.models import Model
 
 from studio.models import ModelChoice
-from studio.runner import ANSWER_NOW, ClaimedTurn, CoreLink, TurnEnd, TurnRunner, system_prompt
+from studio.runner import ANSWER_NOW, TOOL_LESSONS_HEADING, ClaimedTurn, CoreLink, TurnEnd, TurnRunner, system_prompt
 from studio.usage import Tokens
 
 USAGE = {"inputTokens": 1000, "outputTokens": 50, "totalTokens": 1050}
@@ -59,7 +59,11 @@ class ScriptedToolModel(Model):
 
     async def stream(self, messages: Any, *args: Any, **kwargs: Any) -> AsyncIterable[Any]:
         self.prompts.append(
-            {"messages": messages, "system": kwargs.get("system_prompt", args[1] if len(args) > 1 else None)}
+            {
+                "messages": messages,
+                "system": kwargs.get("system_prompt", args[1] if len(args) > 1 else None),
+                "specs": args[0] if args else kwargs.get("tool_specs", []),
+            }
         )
         step = self._script.pop(0) if self._script else Step(text="(the script ran out)")
         if step.fail is not None:
@@ -155,6 +159,7 @@ class Setup:
     recorded: list[tuple[str, int, Tokens | None, str | None]]
     opened: list[str]
     closed: list[str]
+    ran: list[str]
 
 
 def setup(
@@ -163,6 +168,7 @@ def setup(
     core = Core(turns)
     model = ScriptedToolModel(script)
     recorded: list[tuple[str, int, Tokens | None, str | None]] = []
+    ran: list[str] = []
     opened: list[str] = []
     closed: list[str] = []
 
@@ -174,16 +180,17 @@ def setup(
         return choice
 
     async def record(
-        chosen: ModelChoice, began: float, tokens: Tokens | None, error: Exception | None, name: str, turn: int
+        chosen: ModelChoice, began: float, tokens: Tokens | None, error: Exception | None, turn: ClaimedTurn
     ) -> None:
         del chosen, began
-        recorded.append((name, turn, tokens, type(error).__name__ if error else None))
+        recorded.append((turn.name, turn.n, tokens, type(error).__name__ if error else None))
+        ran.append(turn.ran_with())
 
     client = httpx.AsyncClient(transport=httpx.MockTransport(core.handle), base_url="http://core:8080")
     runner = TurnRunner(
         CoreLink(client, "http://core:8080", "the-studio-key"), tools, pick, record, "Made-up Galaxy", **timing
     )
-    return Setup(core, runner, model, recorded, opened, closed)
+    return Setup(core, runner, model, recorded, opened, closed, ran)
 
 
 def with_model(s: Setup, monkeypatch: Any) -> None:
@@ -216,6 +223,28 @@ async def test_a_turn_reads_the_game_through_its_tools_and_answers_the_player(mo
     assert "kira: level 34" in json.dumps(s.model.prompts[1]["messages"])
     # its use is recorded under the name and the turn
     assert s.recorded == [("Support", 7, Tokens(requests=2, input=2000, output=100), None)]
+
+
+async def test_a_names_tool_lessons_are_under_that_tools_description_and_the_run_records_what_it_ran_with(
+    monkeypatch: Any,
+) -> None:
+    s = setup([Step(text="Done.")])
+    with_model(s, monkeypatch)
+    turn = a_turn(prompt="v2", lessons=[1, 3], toolLessons={"ticket": ["Read the ticket before you plan."]})
+    end = await s.runner.run(ClaimedTurn.model_validate(turn))
+    assert end.state == "done"
+    # the model was offered the tools: ticket's description carries its lesson, inspect's is its own
+    specs = {spec["name"]: spec["description"] for spec in s.model.prompts[0]["specs"]}
+    assert specs["ticket"].startswith("A support ticket.")
+    assert specs["ticket"].endswith(f"{TOOL_LESSONS_HEADING}\n- Read the ticket before you plan.")
+    assert specs["inspect"] == "What the game says about a character."
+    # its model-use row says which prompt version and lessons it ran with
+    assert s.ran == ["v2; lessons 1, 3"]
+    # a turn with none of either says built-in
+    s2 = setup([Step(text="Done.")])
+    with_model(s2, monkeypatch)
+    await s2.runner.run(ClaimedTurn.model_validate(a_turn()))
+    assert s2.ran == ["built-in"]
 
 
 async def test_no_key_fails_the_turn_with_a_sentence_and_the_player_is_not_shown_it() -> None:

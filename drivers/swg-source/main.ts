@@ -319,7 +319,8 @@ async function main(): Promise<void> {
                 chatName: settings.agentChatName,
                 chatNames: settings.chatNames,
                 actions: webActions,
-                modes: MODES.map((r) => ({ name: r.name, title: r.title, everyTool: r.tools === "all", inside: r.inside === true, forStaff: r.forStaff === true })),
+                // A name's prompt starts as its mode's, and its tool lessons are for the mode's tools.
+                modes: MODES.map((r) => ({ name: r.name, title: r.title, everyTool: r.tools === "all", inside: r.inside === true, forStaff: r.forStaff === true, prompt: r.prompt, tools: r.tools === "all" ? options.tools.map((t) => t.name) : [...r.tools] })),
               },
         // The Turns page: there with the Names page. Stopping one is the operator's action.
         turns: settings.tellIntake === "off" ? undefined : { stop: webActions ? (n: number) => desk.stop(n, OPERATOR_ROLE) : undefined },

@@ -1,6 +1,7 @@
 /**
  * Prompts on a page (issue #144): the editable text of a prompt, kept as versions with one live
- * pointer, for the Studio's jobs. The built-in text stays in the code that uses it; a version is a
+ * pointer, for the Studio's jobs and for each in-game name the runner answers. The built-in text
+ * stays in the code that uses it (a job's in the Studio, a name's is its mode's prompt); a version is a
  * person's edit of it, made from a built-in text whose hash it keeps, so the page can say when a
  * release changed the built-in one under it.
  *
@@ -12,9 +13,13 @@
 import { createHash } from "node:crypto";
 import type { Store, StoredSetting } from "./store.js";
 
-/** The prompts a person can edit now: the Studio's authoring jobs. */
+/** The Studio's authoring jobs whose prompt a person can edit. Each in-game name has a slot too: `name:<the name in lower case>`. */
 export const PROMPT_SLOTS = ["job:chat", "job:story", "job:arc"] as const;
 export type PromptSlot = (typeof PROMPT_SLOTS)[number];
+/** A name's slot: what the runner's turns for that name work from. It starts as its mode's prompt in roles.ts. */
+export const NAME_SLOT = /^name:[a-z][a-z0-9'-]{1,39}$/;
+export const nameSlot = (name: string) => `name:${name.trim().toLowerCase()}`;
+export const isNameSlot = (v: unknown): v is string => typeof v === "string" && NAME_SLOT.test(v);
 export const PROMPT_TEXT_MAX = 8000;
 export const PROMPT_WHY_MAX = 300;
 /** Most versions kept for one slot. */

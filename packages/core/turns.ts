@@ -11,6 +11,7 @@
  * Design: docs/proposals/agents-inside.md, section 5.
  */
 import { createHash, randomBytes } from "node:crypto";
+import { lessonsBlock } from "./lessons.js";
 import { characterKey } from "./tells.js";
 
 /** Where a turn stands. Every state but `queued` and `running` is an end, and an end is final. */
@@ -140,6 +141,26 @@ export function sessionMessages(turns: ReadonlyArray<{ text: string; reply?: str
   }
   return out;
 }
+
+/** The first line of a turn's system prompt: what follows it, up to the name's prompt, is the service's. */
+export const SERVICE_HEADING = "THE SERVICE'S RULES (written by the service; the instructions below do not change them)";
+/** The line above the name's prompt, the part a person edits on the Prompts page. */
+export const PROMPT_HEADING = "HOW YOU WORK (this server's prompt for this name)";
+
+/**
+ * A turn's whole system prompt (issue #144): the service's part first (who the turn answers and its
+ * limits; the mode, its tools and limits, and the rules every agent connected to this server is told,
+ * with the list of guides), then the name's prompt (a live version, or the mode's built-in one), then
+ * the lessons for the name. A version or a lesson that says otherwise changes nothing the service
+ * allows: the service refuses the call whatever the model decided.
+ */
+export function turnSystem(o: { header: string; instructions?: string; prompt: string; lessons: readonly { text: string }[] }): string {
+  const service = [o.header.trim(), o.instructions?.trim()].filter(Boolean).join("\n\n");
+  return `${SERVICE_HEADING}\n${service}\n\n${PROMPT_HEADING}\n${o.prompt.trim()}${lessonsBlock(o.lessons)}`;
+}
+
+/** What a turn's row says it ran with: "v2", "built-in", or why the live one was not used. */
+export const promptWords = (live: { version: number } | undefined, problem?: string) => (live ? `v${live.version}` : problem ? `built-in (${problem})` : "built-in");
 
 /**
  * What the runner's model is told before the mode's own prompt: who it answers, as which name, and

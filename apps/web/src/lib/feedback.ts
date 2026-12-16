@@ -14,6 +14,8 @@ export function subjectWords(kind: string, subject: string): string {
       return `call ${subject}`;
     case "studio_turn":
       return "a reply of the Studio";
+    case "turn":
+      return `turn ${subject}`;
     default:
       return `${kind} ${subject}`;
   }
@@ -30,6 +32,8 @@ export function subjectLink(kind: string, subject: string): string | undefined {
       return "/approvals";
     case "studio_turn":
       return `/author/${subject.split(":")[0] ?? ""}`;
+    case "turn":
+      return `/turns#turn-${subject}`;
     default:
       return undefined;
   }

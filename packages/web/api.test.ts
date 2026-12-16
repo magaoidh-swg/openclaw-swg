@@ -12,7 +12,7 @@ import { createAgents, tokenHash } from "../core/agents.ts";
 import { createZones, parseOff, ZONES_OFF_KEY } from "../core/zones.ts";
 import { advanceArc, phasesOf } from "../core/arc.ts";
 import { armArc, scheduleSettings } from "../core/arc-clock.ts";
-import { liveText } from "../core/prompts.ts";
+import { liveText, promptHash } from "../core/prompts.ts";
 import { checkContent } from "../core/content.ts";
 
 const TOKEN = "t".repeat(32);
@@ -1090,6 +1090,51 @@ describe("names and tells in the data API", () => {
     // a filter that is not one is left out
     expect(await list("?decision=maybe&limit=1")).toEqual(["kira -> Nobody: refused"]);
     expect(((await get("overview")) as { last24h: { tells: number } }).last24h.tells).toBe(2);
+  });
+
+  it("a name answered here has a prompt and lessons of its own, and feedback on a turn keeps what it ran with", async () => {
+    const store = await openStore({});
+    closers.push(() => store.close());
+    const modes = [{ name: "support", title: "Support", everyTool: false, inside: true, prompt: "You are the support agent on <server name>.", tools: ["ticket", "inspect"] }];
+    const web = createWeb({ store: async () => store, info: async () => ({}), runTool: async () => ({ text: "", isError: false }), now: () => Date.parse("2026-12-16T13:00:00.000Z"), names: { intake: "record", chatName: "Support", actions: true, modes }, turns: {} });
+    const http = await serveHttp(OPTIONS, { port: 0, host: "127.0.0.1", token: TOKEN, web });
+    closers.push(() => new Promise((r) => http.close(r)));
+    const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+    const post = (path: string, body: unknown) => fetch(`${base}/api/${path}`, { method: "POST", body: JSON.stringify(body) });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const got = async (r: Response): Promise<any> => r.json();
+    // a name recorded only has no prompt here
+    await store.saveTellName({ name: "Support", mode: "support", access: "everyone", characters: [], on: true, greeting: "", answers: false, limits: TURN_LIMITS_DEFAULT }, "operator", "2026-12-16T12:00:00.000Z");
+    expect((await got(await fetch(`${base}/api/prompts`))).names).toEqual([]);
+    expect((await post("prompts/name/support", { text: "x", base: "0123456789abcdef" })).status).toBe(404);
+    expect((await got(await post("lessons", { text: "Say the ticket's number.", scope: "name:support" }))).error).toContain("no name support is answered here");
+    // answered here: its prompt starts as its mode's, with versions as a job's
+    await store.saveTellName({ name: "Support", mode: "support", access: "everyone", characters: [], on: true, greeting: "", answers: true, limits: TURN_LIMITS_DEFAULT }, "operator", "2026-12-16T12:00:00.000Z");
+    const listed = await got(await fetch(`${base}/api/prompts`));
+    expect(listed.names).toEqual([{ slot: "name:support", versions: [], name: "Support", mode: "support", text: "You are the support agent on <server name>.", hash: promptHash("You are the support agent on <server name>."), runs: [] }]);
+    expect((await post("prompts/name/support", { text: "Be brief with every player.", base: listed.names[0].hash })).status).toBe(200);
+    expect(await got(await post("prompts/name/support/live", { version: 1 }))).toMatchObject({ slot: "name:support", live: { version: 1 } });
+    expect(await liveText(store, "name:support")).toEqual({ version: 1, text: "Be brief with every player." });
+    // its lessons: its own, and one for a tool its mode holds; a tool it does not hold is refused
+    expect((await post("lessons", { text: "Say the ticket's number.", scope: "name:support" })).status).toBe(200);
+    expect((await post("lessons", { text: "Read the ticket before you plan.", scope: "name:support:ticket" })).status).toBe(200);
+    expect((await got(await post("lessons", { text: "Never.", scope: "name:support:eval" }))).error).toBe("scope: Support answers in the support mode, which has no tool eval (its tools: ticket, inspect)");
+    expect((await post("lessons", { text: "Greet a player first.", scope: "names" })).status).toBe(200);
+    // a turn that ran with them: feedback keeps a copy, with the prompt version and the lessons
+    const { turn } = await store.queueTurn({ kind: "tell", name: "Support", mode: "support", player: "kira", lane: "support:kira", tell: 1, text: "my datapad is gone" }, "2026-12-16T12:00:00.000Z");
+    expect((await post("feedback", { kind: "turn", subject: turn.n, verdict: "not_good", text: "x" })).status).toBe(400);
+    await store.claimTurn({ now: "2026-12-16T12:00:01.000Z", running: 4, tokenHash: "h", expires: () => "2026-12-16T12:10:00.000Z", agent: () => undefined, may: () => true });
+    await store.turnRanWith(turn.n, { prompt: "v1", lessons: [1, 2, 3] });
+    await store.recordCall({ ts: "2026-12-16T12:00:30.000Z", role: "support", client: "swg-gamemaster-studio", tool: "inspect", args: JSON.stringify({ player: "kira" }), result: "kira: online", isError: false, ms: 3, turn: turn.n });
+    await store.endTurn(turn.n, { state: "done", now: "2026-12-16T12:01:00.000Z", reply: "I have asked a person." });
+    const f = await got(await post("feedback", { kind: "turn", subject: turn.n, verdict: "not_good", text: "It did not open a ticket." }));
+    expect(f.feedback).toMatchObject({ kind: "turn", name: "Support", mode: "support", promptVersion: "v1", lessons: "1, 2, 3" });
+    expect(f.feedback.context).toContain(`TURN ${turn.n} of Support (the support mode), for kira, done`);
+    expect(f.feedback.context).toContain("Ran with prompt v1; lessons 1, 2, 3");
+    expect(f.feedback.context).toContain("THE TOOLS IT CALLED\n1. inspect player: kira: kira: online");
+    expect(f.feedback.context).toContain("ITS ANSWER\nI have asked a person.");
+    // the Prompts page lists the turn's run with what it ran with
+    expect((await got(await fetch(`${base}/api/prompts`))).names[0].runs).toEqual([{ at: "2026-12-16T12:00:01.000Z", prompt: "v1; lessons 1, 2, 3", ok: true, turn: turn.n }]);
   });
 
   it("lists the runner's turns, shows one with the calls the service recorded for it, and stops one as the operator", async () => {

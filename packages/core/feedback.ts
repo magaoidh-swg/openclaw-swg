@@ -1,18 +1,19 @@
 /**
  * Feedback (issue #144): a person's comment on finished work, kept as a row about a row, with a
  * copy of what it is about made when it is written, so that it outlives the subject's own record.
- * A ticket, a story, a call an agent asked for (decided, or one that ran without asking) and a reply
- * of the Studio. "Should have asked" on a call that ran without asking pauses its mode's autonomy.
+ * A ticket, a story, a call an agent asked for (decided, or one that ran without asking), a reply
+ * of the Studio and a turn of the runner. "Should have asked" on a call that ran without asking
+ * pauses its mode's autonomy.
  *
  * No agent writes or edits feedback: no tool does. A person can change theirs, dismiss it, or
  * delete it.
  *
  * No I/O here.
  */
-import type { Approval, Story, StoryNote } from "./store.js";
+import type { Approval, Story, StoryNote, ToolCall, Turn } from "./store.js";
 import type { PlannedCall, Ticket, TicketEntry } from "./ticket.js";
 
-export const FEEDBACK_KINDS = ["ticket", "story", "approval", "studio_turn"] as const;
+export const FEEDBACK_KINDS = ["ticket", "story", "approval", "studio_turn", "turn"] as const;
 export type FeedbackKind = (typeof FEEDBACK_KINDS)[number];
 export const VERDICTS = ["good", "not_good", "should_have_asked"] as const;
 export type Verdict = (typeof VERDICTS)[number];
@@ -49,6 +50,8 @@ export class FeedbackProblem extends Error {}
 const SUBJECT: Record<FeedbackKind, RegExp> = {
   ticket: /^\d{1,9}$/,
   approval: /^\d{1,9}$/,
+  // a turn of the runner (packages/core/turns.ts)
+  turn: /^\d{1,12}$/,
   story: /^[a-z0-9-]{3,48}$/,
   // a Studio conversation and the number of the reply in it
   studio_turn: /^[a-f0-9]{32}:\d{1,12}$/,
@@ -132,6 +135,28 @@ export function approvalContext(a: Approval): string {
     section("ITS ARGUMENTS", cut(argLines(a.args), 2500)),
     section(a.how === "autonomy" ? "WHAT WOULD HAVE MADE IT WAIT" : "WHY IT NEEDED A PERSON", cut(a.reason, 1000)),
     section("WHAT IT ANSWERED", a.result ? cut(a.result, 2000) : undefined),
+  );
+}
+
+/**
+ * A turn of the runner as feedback keeps it: what the player wrote, the answer, the tools it called
+ * by name with their results cut short (oldest first), how it ended, and the prompt and lessons it
+ * ran with. A turn is kept thirty days; this copy outlives it.
+ */
+export function turnContext(t: Turn, calls: readonly Pick<ToolCall, "tool" | "args" | "result" | "isError">[] = []): string {
+  const ran = [t.prompt ? `prompt ${t.prompt}` : "", t.lessons?.length ? `lessons ${t.lessons.join(", ")}` : ""].filter(Boolean).join("; ");
+  return join(
+    `TURN ${t.n} of ${t.name} (the ${t.mode} mode), for ${t.player}, ${t.state.replaceAll("_", " ")}${t.why ? `: ${cut(t.why, 200)}` : ""}${ran ? `. Ran with ${ran}` : ""}`,
+    section("WHAT THE PLAYER WROTE", cut(t.text, 1500)),
+    section(
+      "THE TOOLS IT CALLED",
+      // the log lists the newest first
+      [...calls]
+        .reverse()
+        .map((c, i) => `${i + 1}. ${c.tool} ${cut(argLines(c.args).replaceAll("\n", ", "), 200)}${c.isError ? " (refused or failed)" : ""}: ${cut(c.result.replace(/\s+/g, " "), 200)}`)
+        .join("\n"),
+    ),
+    section("ITS ANSWER", t.reply ? cut(t.reply, 2000) : undefined),
   );
 }
 
