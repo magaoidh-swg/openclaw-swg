@@ -12,7 +12,17 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { phasesOf, standing } from "../core/arc.js";
 import { checkContent, ContentProblem } from "../core/content.js";
-import { CONTENT_ID, CONTENT_KINDS, CONTENT_STATES, SCHEMA_VERSION, storyId, type ContentKind, type ContentState, type Store } from "../core/store.js";
+import { checkWorldSpec, worldText } from "../core/world.js";
+import { CONTENT_ID, CONTENT_KINDS, CONTENT_STATES, SCHEMA_VERSION, storyId, type ContentKind, type ContentState, type Store, type WorldChange } from "../core/store.js";
+
+/** A world change with one line a person can read. */
+function worldRow(c: WorldChange): WorldChange & { text: string } {
+  try {
+    return { ...c, text: worldText(checkWorldSpec(JSON.parse(c.spec))) };
+  } catch {
+    return { ...c, text: c.kind };
+  }
+}
 
 /** Shortest operator password the web application accepts. */
 export const WEB_PASSWORD_MIN = 12;
@@ -237,6 +247,10 @@ export function createWeb(o: WebOptions): WebHandler {
       return json(res, 200, { content, history: await store.contentHistory(id) });
     }
 
+    if (path === "/api/world") {
+      const all = q.get("all") === "1";
+      return json(res, 200, (await store.worldChanges(all ? { states: ["wanted", "applied", "failed", "removed"], limit: 500 } : {})).map(worldRow));
+    }
     if (path === "/api/arcs") {
       const runs = await store.listArcRuns();
       const arcs = await store.listContent({ kind: "arc" });
@@ -264,6 +278,7 @@ export function createWeb(o: WebOptions): WebHandler {
         log: run ? await store.arcLog(id, 200) : [],
         ledger: await store.participation({ arc: id, limit: 1000 }),
         payouts: await store.payouts({ arc: id }),
+        world: (await store.worldChanges({ arc: id, states: ["wanted", "applied", "failed", "removed"] })).map(worldRow),
       });
     }
 

@@ -144,10 +144,14 @@ flowchart LR
 | Conversations with the authoring agent | The store (the studio's own schema) | Yes | Yes | Yes |
 | What the AI did not write down | The agent's conversation on the host | Yes | Yes | Only if the host keeps that conversation |
 | An arc's run, its log, the ledger of who took part, and payouts owed | The store | Yes | Yes | Yes |
+| A world change: what it is, where, which arc and phase it belongs to | The store | Yes | Yes | Yes |
+| The characters and objects of a world change | Game memory only; not saved | **No**: the service places them again within a minute of the game being up | Yes | Yes |
+| A push on a region's war score | The game's database; it decays by itself | Yes | Yes | Yes |
 
 One row is the weak point today: scenes do not outlast a restart or an absence. The story store
-remembers what was staged, so an agent can stage it again, but nothing does that by itself yet.
-Section 8 says what that means in practice.
+remembers what was staged, and when a player with an open story comes back the agent is woken to
+stage it again (section 8), but that is a model's turn, not a guarantee. World changes are the
+opposite case: nothing in the game is saved, and the service puts them back by rule.
 
 ## 6. Flows
 
@@ -338,6 +342,62 @@ stateDiagram-v2
 | Can a payout be paid twice? | No. A payout is one row per character, arc and phase, and it is claimed in the database before anything is granted. If the service stops between the claim and the grant, that payout shows as "being paid" and is not retried: a person settles it by hand |
 | Can an arc run again? | Not the same arc: a run is kept as the record of what happened. The arc's page writes it again as a new draft with the same words, which is approved and started like any other |
 
+### A world change
+
+Something the game master puts into the world for everyone: characters kept at a place (standing
+or walking, named, attackable or not), an object, or a push on a region's war score. A phase of an
+arc lists them (`data.phases[].world`); one can be placed by hand with `nge_world`.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Wanted: its phase begins, or placed by hand
+    Wanted --> InGame: the game took it
+    Wanted --> NotPlaced: the game refused (no such creature, the planet is not running)
+    NotPlaced --> InGame: tried again after ten minutes
+    InGame --> InGame: the game restarted, or its keeper was lost, and it was placed again
+    InGame --> Removed: its phase ended, the arc was cancelled, or it was removed by hand
+    Wanted --> Removed
+    NotPlaced --> Removed
+    Removed --> [*]
+```
+
+| Question | Answer |
+|---|---|
+| Who places it? | The game master service. Every minute, and at once when an arc moves, it compares what running arcs want with what it placed, and brings the game in line. No agent is involved |
+| Where does it run in the game? | On the game server of the planet, which the service looks up. A planet with no game server is refused, and tried again later |
+| How are characters kept? | By an unseen keeper object with its own script. It spawns them, and puts a defeated one back after the change's respawn time. The service only watches the keeper |
+| What survives a restart of the game? | Nothing in the game: characters and objects are not saved. The service notices the new start (the container's start time), and places every change again. A war score push is not repeated: the game saves the score |
+| What if only one planet's server restarts? | The service asks every minute which of its objects are still there, and places the missing ones again |
+| What survives a restart of the service? | Everything: the changes and the object ids are in its database, and the game is not touched |
+| What happens when the phase ends? | Its changes are taken out: objects and keepers are destroyed (a keeper takes its characters with it), and a war score push is given back as the same points for the other side |
+| What if the service is down when the game restarts? | The town is as the game built it, until the service is back and places the changes again |
+| Can a change be left behind for good? | Not by a failure: nothing is saved in the game, so a restart always clears what the service placed. A change placed by hand stays until someone removes it |
+| What follows a war score? | The town guards' side is chosen by the score each time one spawns. Some towns have patrols that are replaced within about seven minutes of the region crossing from one side to the other; from an exact tie, where a new server's regions start, they do not move. Banners re-check hourly |
+| Can an agent speak through a placed character? | Yes, when the change says `listens`: the character is an actor of a scene named after the change, reports what players say near it, and is directed with `nge_actor` |
+
+```mermaid
+sequenceDiagram
+    participant O as Owner
+    participant S as Game master service
+    participant D as Store
+    participant G as Game (planet server)
+    O->>S: start the arc (phase 1 lists raiders and a tent)
+    S->>D: two changes wanted
+    S->>G: world place (raiders: a keeper) / world place (tent)
+    G-->>S: object ids
+    S->>D: in the game, with the ids and this start of the game
+    loop every minute
+        S->>G: world check (ids)
+        G-->>S: which are still there
+    end
+    Note over G: the game restarts: keepers, characters and tents are gone
+    S->>G: world place, for each change of the phase
+    S->>D: new ids, new start
+    O->>S: advance (the raiders were driven off)
+    S->>G: world remove (ids)
+    S->>D: removed
+```
+
 ### The ledger and payouts
 
 ```mermaid
@@ -361,15 +421,17 @@ sequenceDiagram
     S->>D: tobin's payout settled
 ```
 
-What an arc does not do yet: change towns
-([the proposal](../proposals/living-world.md), section 5.3).
+What an arc does not do: change what the game's own spawners spawn, create named regions, or set
+the weather (the game's own weather script sets it again within minutes).
 
 ## 8. What happens when
 
 **The game server restarts.**
 Chronicles are untouched: they are saved game objects, and each player is on the task they were
 on. Scene actors are gone. A scene that was in progress has ended without an ending; nothing
-re-stages it by itself. The MCP server keeps running and its tools work again once the game is up.
+re-stages it by itself. What arcs put into the world is gone too, and is placed again by the
+service within a minute of the game being up. The MCP server keeps running and its tools work
+again once the game is up.
 
 **The MCP server restarts.**
 The game does not notice. Chronicles continue. Actors keep standing and reacting, because their
@@ -383,8 +445,16 @@ needs from the game alone (travel, a hunt of creatures that live there, a craft,
 works with no AI present. What does not come back by itself is anything that needed the AI: the
 NPCs of a scene, and creatures the AI spawned for a hunt. An agent that picks the story up reads
 it from the story store (`nge_story list` shows open stories and whose player is online), sees
-what was staged and what the current task needs, and stages it again. That pick-up is still
-something an agent has to be asked or scheduled to do.
+what was staged and what the current task needs, and stages it again. The service asks for that
+pick-up itself: when the game reports the login of a player who has an open story, it has the
+game write a `story` event, and the agent's channel turns that into a message that wakes the
+agent with the story's id. This happens at most once per player in half an hour, and it is a
+model's turn: what the agent does with it is its judgement.
+
+**Something has gone wrong and the owner wants quiet.**
+`nge_stop`, or "Stop everything" on the first page of the web application: every running arc is
+suspended and every live scene is ended, in one call, with the owner's yes. World changes, quests
+in journals and every story's memory stay. An arc continues from its page.
 
 **Does the AI drive the whole quest?**
 No. It writes the quest once. The game then runs and saves it. The AI is needed again only where
@@ -451,19 +521,20 @@ holds no tool that changes the game, and it cannot rewrite approved content.
 | Things to find (`nge_prop`, find tasks) and the fuller picture of a character | Played in game with a test character: a crate opened in the client completed its task, and not before; a developer-strength weapon was marked, a normal one was not |
 | An in-game agent running a whole story from a plain request | Done in game with a test character: situation, brief, a quest with a journey, an actor that heard the player and answered, an ending with a thread left open |
 | A live scene waking the agent; chronicle events; rewards and chains | Played in game with a test character |
+| The ledger and payouts | Automated tests on SQLite and PostgreSQL; in game, a payout queued for an offline test character was paid 21 seconds after their login |
+| World changes | Automated tests of placing, a lost keeper, a restart, and removal; in game with a test character watching, see the note below the table |
+| The stop switch; waking the agent for a returning player | Automated tests; driven in a browser; the wake event written by a live game |
 
 ## 11. What is still open
 
 The thinking behind the supporting service is in [platform.md](../proposals/platform.md), and
 behind content written by people with an authoring AI in [studio.md](../proposals/studio.md).
 
-Planned in the [proposal](../proposals/living-world.md), section 4, on top of the story store:
+Not built, from the [proposal](../proposals/living-world.md):
 
-- a login is matched against open stories and wakes an agent, so the scene a returning player's
-  task needs is staged again without anyone asking;
-- for arcs: world changes per phase;
-- world changes recorded with their undo and reapplied after a game restart.
+- changing what the game's own town spawners spawn, named regions with their own rules, weather;
+- a scene put back by rule after a restart (today an agent is woken to do it);
+- an arc run over days with players who are not its author.
 
-Until the first of these exists, the safe way to write a story that survives an absence is to make
-every task something the game can finish alone, and to keep scenes as the optional live layer on
-top.
+The safe way to write a story that survives an absence is still to make every task something the
+game can finish alone, and to keep scenes as the optional live layer on top.

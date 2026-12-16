@@ -10,6 +10,8 @@ import { parseEventLine } from "../../../drivers/swg-source/bridge.js";
 export const SCENE_MESSAGE_PREFIX = "(scene ";
 /** How the message about a finished quest starts. Handled like a scene message. */
 export const QUEST_MESSAGE_PREFIX = "(quest ";
+/** How the message about a returning player's open story starts. Handled like a scene message. */
+export const STORY_MESSAGE_PREFIX = "(story ";
 
 /** The moments worth waking an agent for. Arrivals, departures and expiries are not. */
 const WAKING_KINDS = new Set(["heard", "attacked", "half", "low", "defeated", "gift"]);
@@ -20,12 +22,35 @@ const SPOKEN_MAX = 300;
 const MOMENTS_MAX = 6;
 
 export function isSceneMessage(text: string): boolean {
-  return text.startsWith(SCENE_MESSAGE_PREFIX) || text.startsWith(QUEST_MESSAGE_PREFIX);
+  return text.startsWith(SCENE_MESSAGE_PREFIX) || text.startsWith(QUEST_MESSAGE_PREFIX) || text.startsWith(STORY_MESSAGE_PREFIX);
 }
 
 /** A quest the game master wrote has ended, or something it placed was found: worth one message, so the story can go on. */
 function questMessage(line: string, agentName: string): string | undefined {
   const ev = parseEventLine(line);
+  if (ev && ev.type === "story" && ev.kind === "returned" && ev.player) {
+    // Written at the game master service's request: this player has an open story and is back.
+    let story = "";
+    let title = "";
+    try {
+      const raw = JSON.parse(ev.raw) as { story?: unknown; title?: unknown };
+      story = typeof raw.story === "string" && /^[a-z0-9-]{3,60}$/.test(raw.story) ? raw.story : "";
+      title = String(raw.title ?? "");
+    } catch {
+      // without its id the story cannot be named
+    }
+    if (!story) return undefined;
+    return JSON.stringify({
+      ts: ev.ts,
+      type: "tell",
+      from: ev.player.trim().toLowerCase(),
+      to: agentName,
+      text:
+        `${STORY_MESSAGE_PREFIX}${title.replace(/\s+/g, " ").slice(0, 60)}) This is not a tell. ${ev.player} is back in the game and has an open story of yours: ${story}. ` +
+        `Read it (nge_story action=read story=${story}) and look at where they are (nge_situation). If their next step needs something staged that is no longer there, stage it now; if the story is waiting on them, do nothing. ` +
+        `What you write as your answer is not shown to the player: speak to them through nge_narrate or an actor.`,
+    });
+  }
   if (ev && ev.type === "prop" && ev.kind === "found" && ev.player) {
     let name = "";
     try {

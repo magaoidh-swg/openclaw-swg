@@ -279,6 +279,27 @@ export const TOOL_DOCS: ToolDocs = {
       },
     ],
   },
+  nge_stop: {
+    when: "Only when the owner says to stop everything: a scene that got out of hand, an arc that misleads players, an agent that keeps staging things. It is the one call that quiets all of it at once. For one scene use nge_undo; for one arc, nge_arc action=suspend.",
+    examples: [{ ask: "Stop everything, now.", args: { confirmed_by_owner: true, text: "the owner asked for quiet" } }],
+  },
+  nge_world: {
+    when: "When the owner wants something to be in the world for everyone and to stay: a character standing in a town, a patrol on a road, a camp. Also to see what an arc has changed, and why a change is not in the game. For one player's encounter use nge_scene; for something one player should find, nge_prop.",
+    examples: [
+      { ask: "What have we changed in the world?", args: { action: "list" } },
+      {
+        ask: "Put Vess Tarkin by the fountain in Theed; she should hear people who talk to her.",
+        args: { action: "place", kind: "npc", cast: "vess-tarkin-k3f9", planet: "naboo", x: -4895, z: 4106, yaw: 180, listens: true, confirmed_by_owner: true },
+      },
+      {
+        ask: "Raiders on the road north of Anchorhead, six of them, until I say otherwise.",
+        args: { action: "place", kind: "npc", mobile: "tusken_raider", name: "a sand raider", count: 6, radius: 25, wander: true, attackable: true, respawn: 600, planet: "tatooine", x: 60, z: -5100, confirmed_by_owner: true },
+      },
+      { ask: "A tent beside them.", args: { action: "place", kind: "object", template: "object/static/structure/general/camp_tent_s01.iff", planet: "tatooine", x: 64, z: -5104, confirmed_by_owner: true } },
+      { ask: "Make Bestine lean Rebel.", args: { action: "place", kind: "gcw", region: "gcw_region_tatooine_9", side: "rebel", points: 5000, confirmed_by_owner: true } },
+      { ask: "Take the raiders away again.", args: { action: "remove", change: "w-k3f9a2bc", confirmed_by_owner: true } },
+    ],
+  },
   nge_history: {
     when: "Before you write for a player you have met before: what they have already done with you is the best material for what comes next. Also when a player asks what they did, and when the owner asks who took part in an arc.",
     examples: [

@@ -7,6 +7,7 @@
  * reached, whichever comes first, or when someone advances it. Nothing here touches the game.
  */
 import type { ArcRun, Content, Store } from "./store.js";
+import { checkWorld, type WorldSpec } from "./world.js";
 
 export const ARC_PHASES_MAX = 12;
 export const ARC_PHASE_TITLE_MAX = 80;
@@ -36,6 +37,8 @@ export interface ArcPhase {
   counts?: string;
   /** What everyone who took part in this phase is paid when it ends. */
   rewards?: ArcReward[];
+  /** What this phase puts into the world while it runs: characters, objects, a push on a war score. */
+  world?: WorldSpec[];
 }
 
 function checkRewards(value: unknown, n: number): ArcReward[] {
@@ -93,6 +96,15 @@ export function checkPhases(data: unknown): ArcPhase[] {
     if (p.rewards !== undefined && p.rewards !== null) {
       const rewards = checkRewards(p.rewards, n);
       if (rewards.length) phase.rewards = rewards;
+    }
+    if (p.world !== undefined && p.world !== null) {
+      let world: WorldSpec[];
+      try {
+        world = checkWorld(p.world, `phase ${n} world`);
+      } catch (e) {
+        throw new ArcProblem(e instanceof Error ? e.message : String(e));
+      }
+      if (world.length) phase.world = world;
     }
     return phase;
   });

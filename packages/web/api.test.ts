@@ -231,6 +231,14 @@ describe("arcs in the web API", () => {
     await store.addParticipation({ ts: "2026-12-16T12:30:00.000Z", player: "kira", arc: made.id, phase: 0, what: "credit", amount: 0, text: "heard the rumour" });
     await store.addPayout({ player: "kira", arc: made.id, phase: 0, rewards: '[{"kind":"credits","count":500}]' }, "2026-12-16T12:40:00.000Z");
     expect(await get(`arcs/${made.id}`)).toMatchObject({ ledger: [{ player: "kira", what: "credit" }], payouts: [{ player: "kira", phase: 0 }] });
+    // what the arc has in the world
+    expect(await get("world")).toEqual([]);
+    await store.addWorldChange({ id: "w-aaaa0001", key: `${made.id}:0:0`, arc: made.id, phase: 0, kind: "npc", spec: JSON.stringify({ kind: "npc", mobile: "noble", name: "Vess Tarkin", planet: "naboo", x: -4895, z: 4106 }) }, "2026-12-16T12:45:00.000Z");
+    await store.addWorldChange({ id: "w-aaaa0002", key: "w-aaaa0002", kind: "object", spec: JSON.stringify({ kind: "object", template: "object/static/x.iff", planet: "naboo", x: 1, z: 2 }) }, "2026-12-16T12:46:00.000Z");
+    await store.updateWorldChange("w-aaaa0002", { state: "removed" }, "2026-12-16T12:47:00.000Z");
+    expect(await get("world")).toMatchObject([{ id: "w-aaaa0001", state: "wanted", arc: made.id, phase: 0, text: 'noble "Vess Tarkin" on naboo at -4895 4106 (cannot be attacked, standing)' }]);
+    expect((await get("world?all=1")).map((c: { id: string }) => c.id)).toEqual(["w-aaaa0001", "w-aaaa0002"]);
+    expect((await get(`arcs/${made.id}`)).world).toMatchObject([{ id: "w-aaaa0001" }]);
     // told again: a new draft with the same words
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const copy: any = await (await post(`content/${made.id}/copy`, {})).json();

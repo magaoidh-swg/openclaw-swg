@@ -51,6 +51,10 @@ import {
   PROP_TEMPLATE_PATTERN,
   RELIC_FIND,
   ARC_ACTIONS,
+  WORLD_ACTIONS,
+  WORLD_ID,
+  SCENE_LIFE_MAX_MS,
+  STORY_WAKE_GAP_MS,
   ARC_NOTE_MAX,
   CHRONICLE_PLANETS,
   CHRONICLE_TASKS_MAX,
@@ -95,6 +99,8 @@ import {
 } from "./eval.js";
 import { Refusal } from "./parse.js";
 import { advanceArc, phasesOf, standing, tickArcs } from "../../packages/core/arc.js";
+import { checkWorldSpec, WorldProblem, worldId, worldText, type WorldSpec } from "../../packages/core/world.js";
+import type { WorldChange } from "../../packages/core/store.js";
 import { appliesNow, checkContent, CONTENT_KIND_HELP, ContentProblem, formatContentFull, formatContentLine } from "../../packages/core/content.js";
 import { CANON_STATES, CONTENT_ID, CONTENT_KINDS, type ContentKind } from "../../packages/core/store.js";
 import { sharedStore, STORY_BRIEF_MAX, STORY_ID, STORY_NOTE_MAX, STORY_OPEN_MAX, STORY_RESULTS, storyId, type Store } from "../../packages/core/store.js";
@@ -137,6 +143,10 @@ export interface GmDeps {
   newId: () => string;
   /** One bridge call: the request id and the parsed one-line reply (OK or ERROR). `params.id` sets the id. */
   bridge: (method: BridgeMethod, params: Record<string, string | number | undefined>, signal?: AbortSignal) => Promise<BridgeReply>;
+  /** The same, on the game server that runs this planet; throws when none does. Needed for world changes. */
+  bridgeAt?: (scene: string, method: BridgeMethod, params: Record<string, string | number | undefined>, signal?: AbortSignal) => Promise<BridgeReply>;
+  /** Which start of the game this is, once the bridge answers; undefined while the game is not up. */
+  gameBoot?: (signal?: AbortSignal) => Promise<string | undefined>;
   /** An exec in the cluster container (argv, never a shell string with agent text); throws on a non-zero exit unless allowFail. */
   exec: (cmd: string[], opts: { input?: string; allowFail?: boolean; timeoutMs?: number }, signal?: AbortSignal) => Promise<ExecOutcome>;
   /** A Data Pump backup: whether it completed, and its summary. */
@@ -234,6 +244,128 @@ export function createGm(d: GmDeps) {
   const s = d.settings;
   /** Payouts are paid one run at a time: a login and the clock can ask at the same moment. */
   let paying: Promise<number> = Promise.resolve(0);
+  /** The world is brought in line with the store one run at a time. */
+  let syncing: Promise<string[]> = Promise.resolve([]);
+  /** A change the game refused is tried again after this long. */
+  const WORLD_RETRY_MS = 10 * 60 * 1000;
+  const objectsOf = (c: WorldChange): string[] => {
+    try {
+      const list = JSON.parse(c.objects) as unknown;
+      return Array.isArray(list) ? list.filter((o): o is string => typeof o === "string" && /^[1-9][0-9]{0,18}$/.test(o)) : [];
+    } catch {
+      return [];
+    }
+  };
+  const specOf = (c: WorldChange): WorldSpec | undefined => {
+    try {
+      return checkWorldSpec(JSON.parse(c.spec), "change");
+    } catch {
+      return undefined;
+    }
+  };
+  /** A world call: to the planet's own game server when the change has a place, to any otherwise. */
+  const worldCall = (planet: string | undefined, params: Record<string, string | number | undefined>, signal?: AbortSignal): Promise<BridgeReply> => {
+    if (!planet) return d.bridge("world", params, signal);
+    if (!d.bridgeAt) throw new Refusal("this server cannot send a call to one planet's game server");
+    return d.bridgeAt(planet, "world", params, signal);
+  };
+
+  /** Put one change into the game, and remember what the game made for it. */
+  async function putIn(store: Store, c: WorldChange, spec: WorldSpec, boot: string, signal?: AbortSignal): Promise<string> {
+    const now = d.iso();
+    try {
+      let reply: BridgeReply;
+      if (spec.kind === "gcw") {
+        reply = await worldCall(spec.region ? undefined : spec.planet, { action: "gcw", side: spec.side, points: spec.points, region: spec.region, scene: spec.region ? undefined : spec.planet, x: spec.region ? undefined : spec.x, z: spec.region ? undefined : spec.z }, signal);
+      } else {
+        let { mobile, name, mood } = spec;
+        if (spec.cast) {
+          const cast = await store.getContent(spec.cast);
+          if (!cast || cast.kind !== "cast" || (cast.state !== "approved" && cast.state !== "active")) throw new Refusal(`${spec.cast} is not an approved cast entry of the canon`);
+          let data: { mobile?: unknown; mood?: unknown } = {};
+          try {
+            data = JSON.parse(cast.data) as typeof data;
+          } catch {
+            // no structured fields
+          }
+          if (typeof data.mobile !== "string" || !/^[a-z0-9_]{1,64}$/.test(data.mobile)) throw new Refusal(`the cast entry ${spec.cast} names no creature: give it the structured field mobile (a creature name from nge_catalog)`);
+          mobile = data.mobile;
+          name ??= cast.title.slice(0, 40);
+          if (!mood && typeof data.mood === "string" && /^[a-z0-9_]{1,40}$/.test(data.mood)) mood = data.mood;
+        }
+        // What an earlier start of the game made is gone with it. What this start made is taken out first, so nothing is doubled.
+        const old = objectsOf(c);
+        if (c.boot === boot && old.length) await worldCall(spec.planet, { action: "remove", oids: old.join(",") }, signal).catch(() => undefined);
+        reply = await worldCall(
+          spec.planet,
+          {
+            action: "place",
+            kind: spec.kind,
+            change: c.id,
+            scene: spec.planet,
+            x: spec.x,
+            z: spec.z,
+            yaw: spec.yaw,
+            name,
+            template: spec.template,
+            mobile,
+            count: spec.count,
+            radius: spec.radius,
+            level: spec.level,
+            respawn: spec.respawn,
+            mood,
+            attackable: spec.attackable ? 1 : undefined,
+            wander: spec.wander ? 1 : undefined,
+            listens: spec.listens ? 1 : undefined,
+          },
+          signal,
+        );
+      }
+      if (!reply.ok) throw new Refusal(reply.text);
+      const objects = /objects=([0-9,]+)/.exec(reply.text)?.[1]?.split(",").filter(Boolean) ?? [];
+      const actors = /actors=([0-9,]+)/.exec(reply.text)?.[1];
+      const result = spec.kind === "gcw" ? reply.text : actors ? `actors ${actors}` : "placed";
+      await store.updateWorldChange(c.id, { state: "applied", objects: JSON.stringify(objects), boot, result }, now);
+      if (c.arc) await store.addArcLog(c.arc, "world", `${c.state === "applied" ? "put back after the game restarted" : "in the game"}: ${worldText(spec)}`, now);
+      return `${c.state === "applied" ? "put back" : "placed"} ${c.id}: ${worldText(spec)}`;
+    } catch (e) {
+      const why = (e instanceof Error ? e.message : String(e)).slice(0, 300);
+      await store.updateWorldChange(c.id, { state: "failed", objects: "[]", boot, result: why }, now);
+      if (c.arc && c.state !== "failed") await store.addArcLog(c.arc, "world", `NOT placed: ${worldText(spec)}: ${why}`, now);
+      return `could not place ${c.id} (${worldText(spec)}): ${why}`;
+    }
+  }
+
+  /** Take one change out of the game again. Left as it is when the game cannot be reached: the next look tries again. */
+  async function takeOut(store: Store, c: WorldChange, spec: WorldSpec | undefined, boot: string, signal?: AbortSignal): Promise<string> {
+    const now = d.iso();
+    const what = spec ? worldText(spec) : c.kind;
+    try {
+      if (spec?.kind === "gcw") {
+        // the game keeps the score: taking it back is the same points for the other side
+        if (c.state === "applied") {
+          const reply = await worldCall(spec.region ? undefined : spec.planet, { action: "gcw", side: spec.side === "imperial" ? "rebel" : "imperial", points: spec.points, region: spec.region, scene: spec.region ? undefined : spec.planet, x: spec.region ? undefined : spec.x, z: spec.region ? undefined : spec.z }, signal);
+          if (!reply.ok) throw new Refusal(reply.text);
+        }
+      } else {
+        const oids = objectsOf(c);
+        if (spec && c.boot === boot && oids.length) {
+          try {
+            const reply = await worldCall(spec.planet, { action: "remove", oids: oids.join(",") }, signal);
+            if (!reply.ok) throw new Refusal(reply.text);
+          } catch (e) {
+            // a planet whose game server is gone took its objects with it
+            if (!(e instanceof Refusal && /^no game server runs /.test(e.message))) throw e;
+          }
+        }
+      }
+      await store.updateWorldChange(c.id, { state: "removed", objects: "[]", result: "taken out" }, now);
+      if (c.arc) await store.addArcLog(c.arc, "world", `taken out: ${what}`, now);
+      return `removed ${c.id}: ${what}`;
+    } catch (e) {
+      return `could not remove ${c.id} yet (${what}): ${e instanceof Error ? e.message : String(e)}`;
+    }
+  }
   const journal: JournalEntry[] = loadJournal(s.journalFile);
   const kept = s.journalFile ? "it is kept on disk" : "it lives in memory and starts empty when the server restarts";
 
@@ -998,7 +1130,7 @@ export function createGm(d: GmDeps) {
           "PHASES",
           ...phases.map(
             (ph, i) =>
-              `${run && run.phase === i && (run.state === "running" || run.state === "suspended") ? "NOW " : "    "}${i + 1}. ${ph.title}${ph.days ? `, ${ph.days} day(s)` : ""}${ph.count ? `, until ${ph.count} ${ph.counts}` : ""}${!ph.days && !ph.count ? ", until advanced" : ""}${ph.rewards?.length ? `; pays those who took part: ${ph.rewards.map(rewardText).join(", ")}` : ""}\n       ${ph.text}`,
+              `${run && run.phase === i && (run.state === "running" || run.state === "suspended") ? "NOW " : "    "}${i + 1}. ${ph.title}${ph.days ? `, ${ph.days} day(s)` : ""}${ph.count ? `, until ${ph.count} ${ph.counts}` : ""}${!ph.days && !ph.count ? ", until advanced" : ""}${ph.rewards?.length ? `; pays those who took part: ${ph.rewards.map(rewardText).join(", ")}` : ""}\n       ${ph.text}${ph.world?.length ? `\n       while it runs, the world holds: ${ph.world.map(worldText).join("; ")}` : ""}`,
           ),
           ...(run ? [`IN THE LEDGER FOR THIS PHASE: ${[...new Set((await store.participation({ arc: id, phase: run.phase })).map((r) => r.player))].join(", ") || "nobody yet"}`] : []),
           `LOG (${log.length} newest)`,
@@ -1013,7 +1145,8 @@ export function createGm(d: GmDeps) {
         await store.startArcRun(id, nowIso);
         await store.addArcLog(id, "started", `the arc began with phase 1 of ${phases.length} "${phases[0]?.title}"`, nowIso);
         if (arc.state !== "active") await store.setContentState(id, "active", "agent", nowIso);
-        return `arc ${id} started: phase 1 of ${phases.length} "${phases[0]?.title}". nge_situation and nge_canon now tell every agent what this phase says.`;
+        void api.syncWorld();
+        return `arc ${id} started: phase 1 of ${phases.length} "${phases[0]?.title}". nge_situation and nge_canon now tell every agent what this phase says.${phases[0]?.world?.length ? ` Its ${phases[0].world.length} world change(s) are being placed (nge_world action=list).` : ""}`;
       }
       if (!run) throw new Refusal(`arc ${id} has not been started (action=start)`);
       if (run.state === "ended" || run.state === "cancelled") throw new Refusal(`arc ${id} is ${run.state}`);
@@ -1031,7 +1164,8 @@ export function createGm(d: GmDeps) {
         await store.updateArcRun(id, { state: "cancelled", ended: nowIso }, nowIso);
         await store.addArcLog(id, "cancelled", `the arc was cancelled: ${why}`, nowIso);
         if (arc.state !== "ended") await store.setContentState(id, "ended", "agent", nowIso);
-        return `arc ${id} cancelled. What scenes and quests it left in the game are still there: end scenes with nge_undo, and abandon chronicles with nge_chronicle.`;
+        void api.syncWorld();
+        return `arc ${id} cancelled. What it put into the world is being taken out (nge_world action=list). What scenes and quests it left in the game are still there: end scenes with nge_undo, and abandon chronicles with nge_chronicle.`;
       }
       if (action === "note") {
         if (typeof p.text !== "string" || !p.text.trim() || p.text.trim().length > ARC_NOTE_MAX) throw new Refusal(`text: what happened, 1 to ${ARC_NOTE_MAX} characters`);
@@ -1062,12 +1196,14 @@ export function createGm(d: GmDeps) {
         await store.addArcLog(id, "count", `+${n} ${phase.counts} (${Math.min(total, phase.count)} of ${phase.count})${typeof p.text === "string" && p.text.trim() ? `: ${p.text.trim().slice(0, 200)}` : ""}`, nowIso);
         const moved = await tickArcs(store, now);
         if (moved.length) void api.payPending();
+        if (moved.length) void api.syncWorld();
         return moved.length ? `counted: ${total} of ${phase.count} ${phase.counts}. ${moved.map((m) => m.text).join(" ")}` : `counted: ${total} of ${phase.count} ${phase.counts}`;
       }
       // advance
       if (typeof p.text !== "string" || !p.text.trim() || p.text.trim().length > ARC_NOTE_MAX) throw new Refusal(`text: why the phase is over (the outcome), 1 to ${ARC_NOTE_MAX} characters`);
       const moved = await advanceArc(store, arc, run, phases, p.text.trim(), nowIso);
       void api.payPending();
+      void api.syncWorld();
       return moved.text;
     },
 
@@ -1113,6 +1249,197 @@ export function createGm(d: GmDeps) {
         console.error(`[swg-gamemaster] payouts could not be paid: ${e instanceof Error ? e.message : String(e)}`);
       }
       return paid;
+    },
+
+    /**
+     * A player is back in the game. When they have an open story, the game is asked to write a
+     * "story" event, which the agent's channel turns into a message: the agent wakes with no tell
+     * from the player and can stage what their story needs next. At most once per player in half
+     * an hour (the game reports a login on every planet change). Never throws.
+     */
+    async wakeFor(player: string, signal?: AbortSignal): Promise<boolean> {
+      try {
+        const store = await stories();
+        const open = await store.listStories({ player, status: "open" });
+        const story = open[0];
+        if (!story) return false;
+        const key = `wake:${player}`;
+        const last = await store.kvGet(key);
+        const now = d.iso();
+        if (last && Date.parse(now) - Date.parse(last) < STORY_WAKE_GAP_MS) return false;
+        await store.kvSet(key, now);
+        const reply = await d.bridge("wake", { player, story: story.id, title: story.title.slice(0, 80) }, signal);
+        return reply.ok;
+      } catch (e) {
+        console.error(`[swg-gamemaster] a returning player's story did not wake the agent: ${e instanceof Error ? e.message : String(e)}`);
+        return false;
+      }
+    },
+
+    /**
+     * nge_stop: the stop switch. Every running arc is suspended and every live scene is ended.
+     * What stays: world changes (they belong to the suspended arcs), quests in journals, stories.
+     */
+    async stop(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
+      if (p.confirmed_by_owner !== true) throw new Refusal("the stop switch suspends every arc and ends every live scene for every player: it needs confirmed_by_owner=true");
+      const why = typeof p.text === "string" && p.text.trim() ? p.text.trim().slice(0, ARC_NOTE_MAX) : "the stop switch";
+      const store = await stories();
+      const now = d.iso();
+      const out: string[] = [];
+      const runs = await store.listArcRuns(["running"]);
+      for (const run of runs) {
+        await store.updateArcRun(run.arc, { state: "suspended", suspendedAt: now }, now);
+        await store.addArcLog(run.arc, "suspended", `suspended: ${why}`, now);
+      }
+      out.push(runs.length ? `suspended ${runs.length} arc(s): ${runs.map((r) => r.arc).join(", ")}. nge_arc action=resume continues each.` : "no arc was running");
+      // every scene that can still be alive: staged in the last three hours, and not ended since
+      const ended = new Set(journal.filter((e) => e.tool === "undo" && e.ok !== false && e.undoes).map((e) => e.undoes));
+      const live = journal.filter((e) => e.tool === "scene" && e.undoable && e.ok !== false && !ended.has(e.id) && Date.parse(now) - Date.parse(e.t) < SCENE_LIFE_MAX_MS);
+      let actors = 0;
+      const failed: string[] = [];
+      for (const scene of live) {
+        if (!scene.objects?.length) applyResult(scene, await d.findResult(scene.id, signal));
+        if (!scene.objects?.length) continue;
+        try {
+          await asyncVerb("destroy", { oids: scene.objects.join(",") }, { tool: "undo", player: scene.player, detail: `destroy ${scene.objects.join(",")} (${scene.detail}; ${why})`, undoable: false, undoes: scene.id }, signal);
+          actors += scene.objects.length;
+        } catch (e) {
+          failed.push(`${scene.id} (${e instanceof Error ? e.message : String(e)})`);
+        }
+      }
+      out.push(live.length ? `ended ${live.length - failed.length} scene(s), ${actors} actor(s)${failed.length ? `; NOT ended: ${failed.join("; ")}` : ""}` : "no scene was live");
+      out.push("left as they are: what arcs put into the world (nge_world), quests in players' journals, and every story's memory.");
+      return out.join("\n");
+    },
+
+    /**
+     * Bring the game in line with what the store says the world should hold: place what a running
+     * arc's phase lists, put back what a restart took, and take out what belongs to a phase that is
+     * over. Called by the clock every minute and after anything that changes what is wanted. Never
+     * throws; answers one line for each thing it did.
+     */
+    syncWorld(signal?: AbortSignal): Promise<string[]> {
+      syncing = syncing.then(
+        () => api.syncWorldNow(signal),
+        () => api.syncWorldNow(signal),
+      );
+      return syncing;
+    },
+
+    async syncWorldNow(signal?: AbortSignal): Promise<string[]> {
+      const did: string[] = [];
+      try {
+        const store = await stories();
+        const now = d.iso();
+        // 1. what every arc that is running wants in the phase it is in
+        const wanted = new Set<string>();
+        for (const run of await store.listArcRuns(["running", "suspended"])) {
+          const arc = await store.getContent(run.arc);
+          const specs = arc ? (phasesOf(arc)[run.phase]?.world ?? []) : [];
+          for (const [i, spec] of specs.entries()) {
+            const key = `${run.arc}:${run.phase}:${i}`;
+            wanted.add(key);
+            await store.addWorldChange({ id: worldId(), key, arc: run.arc, phase: run.phase, kind: spec.kind, spec: JSON.stringify(spec) }, now);
+          }
+        }
+        const every = await store.worldChanges();
+        // What is over and never reached the game needs no game to be dropped.
+        const all: WorldChange[] = [];
+        for (const c of every) {
+          const over = c.arc !== undefined && !wanted.has(c.key);
+          if (over && c.state !== "applied") did.push(await takeOut(store, c, specOf(c), "", signal));
+          else all.push(c);
+        }
+        if (!all.length) return did;
+        const boot = await d.gameBoot?.(signal);
+        if (!boot) return [...did, "the game is not up: nothing was placed or removed"];
+        // 2. which of the things placed in this start of the game are still there: a planet's server can restart alone
+        const alive = new Set<string>();
+        const unknown = new Set<string>();
+        const placed = new Map<string, string[]>();
+        for (const c of all) {
+          const spec = specOf(c);
+          if (c.state !== "applied" || c.boot !== boot || !spec?.planet || spec.kind === "gcw") continue;
+          placed.set(spec.planet, [...(placed.get(spec.planet) ?? []), ...objectsOf(c)]);
+        }
+        for (const [planet, oids] of placed) {
+          try {
+            for (let i = 0; i < oids.length; i += 100) {
+              const reply = await worldCall(planet, { action: "check", oids: oids.slice(i, i + 100).join(",") }, signal);
+              if (!reply.ok) throw new Refusal(reply.text);
+              for (const oid of (/alive=([0-9,]*)/.exec(reply.text)?.[1] ?? "").split(",")) if (oid) alive.add(oid);
+            }
+          } catch {
+            unknown.add(planet); // not answered: left alone this time
+          }
+        }
+        // 3. each change
+        for (const c of all) {
+          const spec = specOf(c);
+          if (!spec || (c.arc !== undefined && !wanted.has(c.key))) {
+            did.push(await takeOut(store, c, spec, boot, signal));
+            continue;
+          }
+          if (c.state === "applied") {
+            if (spec.kind === "gcw") continue; // the game keeps the score over a restart
+            if (c.boot === boot && (unknown.has(spec.planet ?? "") || objectsOf(c).every((o) => alive.has(o)))) continue;
+          }
+          if (c.state === "failed" && c.boot === boot && Date.parse(now) - Date.parse(c.updated) < WORLD_RETRY_MS) continue;
+          did.push(await putIn(store, c, spec, boot, signal));
+        }
+      } catch (e) {
+        console.error(`[swg-gamemaster] the world could not be brought in line: ${e instanceof Error ? e.message : String(e)}`);
+      }
+      return did;
+    },
+
+    /** nge_world: what the game master has put into the world for everyone; place and remove by hand. */
+    async world(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
+      const store = await stories();
+      const action = oneOf(p.action ?? "list", WORLD_ACTIONS, "action");
+      if (action === "sync") {
+        const did = await api.syncWorld(signal);
+        return did.length ? did.join("\n") : "nothing to do: the game holds what the store says it should";
+      }
+      if (action === "list") {
+        const only = p.arc === undefined || p.arc === null || p.arc === "" ? undefined : nameArg(p.arc, CONTENT_ID, "arc: an arc's id");
+        const rows = (await store.worldChanges(p.all === true ? { states: ["wanted", "applied", "failed", "removed"], limit: 200 } : {})).filter((c) => !only || c.arc === only);
+        if (!rows.length) return only ? `(arc ${only} has nothing in the world${p.all === true ? "" : " now"})` : "(the game master has put nothing into the world; all=true lists what it took out again)";
+        const states = { wanted: "waiting to be placed", applied: "in the game", failed: "NOT placed", removed: "removed" } as const;
+        return rows
+          .map((c) => {
+            const spec = specOf(c);
+            return `${c.id}  ${states[c.state]}  ${c.arc ? `arc ${c.arc}, phase ${(c.phase ?? 0) + 1}` : "placed by hand"}  ${spec ? worldText(spec) : c.kind}${c.result && c.state !== "removed" ? `  [${c.result}]` : ""}`;
+          })
+          .join("\n");
+      }
+      if (action === "remove") {
+        const id = nameArg(p.change, WORLD_ID, "change: a change's id (action=list)");
+        const c = await store.getWorldChange(id);
+        if (!c || c.state === "removed") throw new Refusal(`no world change ${id} (action=list)`);
+        if (c.arc) throw new Refusal(`${id} belongs to arc ${c.arc}, phase ${(c.phase ?? 0) + 1}: it leaves when that phase ends (nge_arc action=advance, or cancel)`);
+        if (p.confirmed_by_owner !== true) throw new Refusal("removing a world change takes it away from every player there: it needs confirmed_by_owner=true");
+        const boot = await d.gameBoot?.(signal);
+        if (!boot) throw new Refusal("the game is not up: it cannot be removed now", 3);
+        const out = await takeOut(store, c, specOf(c), boot, signal);
+        if (out.startsWith("could not")) throw new Refusal(out, 4);
+        return out;
+      }
+      // place
+      if (p.confirmed_by_owner !== true) throw new Refusal("a world change is seen by every player there and stays until it is removed: it needs confirmed_by_owner=true (ask the owner first, and say what and where)");
+      let spec: WorldSpec;
+      try {
+        spec = checkWorldSpec(p, "the change");
+      } catch (e) {
+        if (e instanceof WorldProblem) throw new Refusal(e.message);
+        throw e;
+      }
+      const id = worldId();
+      await store.addWorldChange({ id, key: id, kind: spec.kind, spec: JSON.stringify(spec) }, d.iso());
+      await api.syncWorld(signal);
+      const c = await store.getWorldChange(id);
+      if (c?.state === "applied") return `world change ${id}: ${worldText(spec)}\nin the game now${c.result && c.result !== "placed" ? ` (${c.result})` : ""}. It is put back after a restart and stays until nge_world action=remove change=${id}`;
+      return `world change ${id}: ${worldText(spec)}\nNOT in the game: ${c?.result ?? "the game is not up"}. It is tried again every few minutes; nge_world action=remove change=${id} gives it up`;
     },
 
     /** nge_history: what the game master knows a player has done, or who took part in an arc. Read-only. */
@@ -1364,6 +1691,7 @@ export function createGm(d: GmDeps) {
       for (const ev of events) {
         if (ev.type === "login" && ev.player) {
           await api.payPending(ev.player.toLowerCase(), signal); // what an arc owes them from while they were away
+          await api.wakeFor(ev.player.toLowerCase(), signal);
           continue;
         }
         if (ev.type === "prop" && ev.oid && (ev.kind === "found" || ev.kind === "expired")) {

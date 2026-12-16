@@ -21,7 +21,9 @@ afterEach(async () => {
 async function boot(storyFile?: string, online: string[] = ["kira"]) {
   const engine = await startFakeDocker();
   closers.push(() => engine.close());
-  const calls: Array<{ method: string; params: Record<string, string> }> = [];
+  const calls: Array<{ method: string; params: Record<string, string>; target?: string }> = [];
+  // what the world verb has made, and what a test says has since gone
+  const world = { next: 9000, gone: new Set<string>() };
   let file = Buffer.alloc(0);
   const cluster: FakeContainer = {
     status: "running",
@@ -31,10 +33,22 @@ async function boot(storyFile?: string, online: string[] = ["kira"]) {
     logs: logFrames([{ ts: "2026-12-16T06:01:00.000000000Z", text: "Cluster swg is ready for players." }]),
     onExec(cmd): ExecReply | undefined {
       if (cmd[0] === "sh" && cmd[2]?.includes("ServerConsole")) {
-        const m = /^game any runScript gm\.gm_bridge (\w+) (.*)$/.exec(cmd[5] ?? "");
-        if (!m) return { code: 0, stdout: "" };
+        if (cmd[5] === "game enumerate") return { code: 0, stdout: "4, 280, 10.0.0.3, database\n10, 297, 10.0.0.3, naboo\n13, 298, 10.0.0.3, tatooine\n" };
+        const line = /^game (any|\d+) runScript gm\.gm_bridge (\w+) (.*)$/.exec(cmd[5] ?? "");
+        const m = line ? [line[0], line[2], line[3]] : undefined;
+        if (!m || !line) return { code: 0, stdout: "" };
         const params = Object.fromEntries(new URLSearchParams((m[2] ?? "").replace(/\+/g, "%2B")));
-        calls.push({ method: m[1] ?? "", params });
+        calls.push({ method: m[1] ?? "", params, target: line[1] });
+        if (m[1] === "ping") return { code: 0, stdout: `OK ${params.id} pong\n` };
+        if (m[1] === "world") {
+          const oids = (params.oids ?? "").split(",").filter(Boolean);
+          if (params.action === "check") return { code: 0, stdout: `OK ${params.id} alive=${oids.filter((o) => !world.gone.has(o)).join(",")}\n` };
+          if (params.action === "remove") return { code: 0, stdout: `OK ${params.id} removed=${oids.join(",")}\n` };
+          if (params.action === "gcw") return { code: 0, stdout: `OK ${params.id} region=${params.region ?? "gcw_region_naboo_1"} imperial=${params.side === "imperial" ? 62 : 41}\n` };
+          if (params.mobile === "no_such_creature") return { code: 0, stdout: `ERROR ${params.id} the character could not be created (unknown mobile?)\n` };
+          const made = ++world.next;
+          return { code: 0, stdout: `OK ${params.id} objects=${made}${params.kind === "npc" ? ` actors=${++world.next}` : ""}\n` };
+        }
         if (m[1] === "whois") return { code: 0, stdout: `OK ${params.id} oid=1 online=${online.includes(params.player ?? "") ? 1 : 0}\n` };
         const objects = m[1] === "scene" ? ["501"] : m[1] === "prop" ? ["900"] : params.action === "start" ? ["700"] : undefined;
         file = Buffer.concat([file, Buffer.from(`${JSON.stringify({ ts: new Date(NOW).toISOString(), type: "result", id: params.id, ok: true, detail: "done", objects })}\n`)]);
@@ -51,7 +65,7 @@ async function boot(storyFile?: string, online: string[] = ["kira"]) {
   engine.set("nge", cluster);
   const settings = resolveSettings({ serverContainer: "nge", socketPath: engine.socketPath, resultWaitMs: 2000, pollIntervalMs: 5, storyFile });
   const server = createServer(settings, createDockerClient({ socketPath: engine.socketPath, timeoutMs: 5000 }), { now: () => (tick += 100) });
-  return { server, calls };
+  return { server, calls, cluster, world };
 }
 
 const BRIEF = "For: kira, smuggler 34. Here: Mos Eisley, contested. Premise: a farmer is being bled by raiders.";
@@ -309,6 +323,170 @@ describe("nge_arc", () => {
     const theme = /draft (\S+) saved/.exec(await server.gm.draft({ kind: "theme", title: "Dust", summary: "Dust everywhere.", text: "Dust." }))?.[1] ?? "";
     await expect(server.gm.arc({ action: "read", arc: theme })).rejects.toThrow(/no arc/);
     await expect(server.gm.arc({ action: "read", arc: "missing-0000" })).rejects.toThrow(/no arc/);
+  });
+});
+
+describe("the stop switch, and a returning player's story", () => {
+  it("suspends every arc and ends every live scene, with the owner's yes", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-stop-")), "stories.db");
+    const { server, calls } = await boot(file);
+    const store = await sharedStore({ file }, {});
+    const id = /draft (\S+) saved/.exec(await server.gm.draft({ kind: "arc", title: "The Smuggler War", summary: "S", text: "X", data: { phases: [{ title: "The raids", text: "Raider camps." }] } }))?.[1] ?? "";
+    await store.setContentState(id, "approved", "operator", "2026-12-16T12:00:00.000Z");
+    await server.gm.arc({ action: "start", arc: id, confirmed_by_owner: true });
+    await server.gm.scene({ player: "kira", scene: "the-well", mobile: "tusken_raider", count: 2 });
+    await expect(server.gm.stop({})).rejects.toThrow(/needs confirmed_by_owner=true/);
+    const out = await server.gm.stop({ confirmed_by_owner: true, text: "a scene got out of hand" });
+    expect(out).toContain(`suspended 1 arc(s): ${id}`);
+    expect(out).toContain("ended 1 scene(s), 1 actor(s)");
+    expect((await store.getArcRun(id))?.state).toBe("suspended");
+    expect(await server.gm.arc({ action: "read", arc: id })).toContain("[suspended] suspended: a scene got out of hand");
+    expect(calls.filter((c) => c.method === "destroy").map((c) => c.params.oids)).toEqual(["501"]);
+    // again: nothing is left to stop
+    expect(await server.gm.stop({ confirmed_by_owner: true })).toBe("no arc was running\nno scene was live\nleft as they are: what arcs put into the world (nge_world), quests in players' journals, and every story's memory.");
+  });
+
+  it("wakes the agent once when a player with an open story is back, and not for anyone else", async () => {
+    const { server, calls } = await boot();
+    const login = (player: string) => {
+      const raw = { ts: "2026-12-16T13:00:00Z", type: "login", player, oid: "2", scene: "tatooine" };
+      return { ...raw, raw: JSON.stringify(raw) };
+    };
+    const wakes = () => calls.filter((c) => c.method === "wake").map((c) => `${c.params.player} ${c.params.story} ${c.params.title}`);
+    await server.gm.gameEvents([login("Kira")]);
+    expect(wakes()).toEqual([]);
+    const story = /story (\S+) opened/.exec(await server.gm.story({ action: "open", player: "kira", title: "The Well at Dusk", brief: BRIEF }))?.[1] ?? "";
+    await server.gm.gameEvents([login("Tobin"), login("Kira")]);
+    expect(wakes()).toEqual([`kira ${story} The Well at Dusk`]);
+    // the game reports a login on every planet change: not again within half an hour
+    await server.gm.gameEvents([login("Kira")]);
+    expect(wakes()).toHaveLength(1);
+    await server.gm.story({ action: "close", story, text: "She found the well.", result: "done" });
+    expect(await server.gm.wakeFor("kira")).toBe(false);
+  });
+});
+
+describe("nge_world", () => {
+  const tent = { kind: "object", template: "object/static/structure/general/camp_tent_s01.iff", planet: "tatooine", x: 64, z: -5104 };
+  const raiders = { kind: "npc", mobile: "tusken_raider", name: "a sand raider", count: 6, radius: 25, wander: true, attackable: true, planet: "tatooine", x: 60, z: -5100 };
+
+  it("places by hand with the owner's yes, on the planet's own game server, and takes it out again", async () => {
+    const { server, calls } = await boot();
+    expect(await server.gm.world({})).toContain("(the game master has put nothing into the world");
+    await expect(server.gm.world({ action: "place", ...tent })).rejects.toThrow(/needs confirmed_by_owner=true/);
+    await expect(server.gm.world({ action: "place", kind: "object", template: "object/building/x.iff", planet: "naboo", x: 1, z: 2, confirmed_by_owner: true })).rejects.toThrow(/under object\/static\/ or object\/tangible\//);
+    const placed = await server.gm.world({ action: "place", kind: "npc", mobile: "noble", name: "Vess Tarkin", listens: true, planet: "naboo", x: -4895, z: 4106, yaw: 180, confirmed_by_owner: true });
+    const id = /world change (w-[a-z0-9]{8})/.exec(placed)?.[1] ?? "";
+    expect(placed).toContain('noble "Vess Tarkin" on naboo at -4895 4106 (cannot be attacked, standing, listens)');
+    expect(placed).toContain("in the game now (actors 9002)");
+    const place = calls.find((c) => c.method === "world" && c.params.action === "place");
+    expect(place).toMatchObject({ target: "10", params: { kind: "npc", change: id, scene: "naboo", x: "-4895", z: "4106", yaw: "180", mobile: "noble", name: "Vess Tarkin", listens: "1" } });
+    expect(place?.params.attackable).toBeUndefined();
+    expect(await server.gm.world({ action: "list" })).toBe(`${id}  in the game  placed by hand  noble "Vess Tarkin" on naboo at -4895 4106 (cannot be attacked, standing, listens)  [actors 9002]`);
+
+    // a planet with no game server, and a creature the game does not know
+    const far = await server.gm.world({ action: "place", ...tent, planet: "dantooine", confirmed_by_owner: true });
+    expect(far).toContain("NOT in the game: no game server runs dantooine now");
+    const unknown = await server.gm.world({ action: "place", kind: "npc", mobile: "no_such_creature", planet: "naboo", x: 1, z: 2, confirmed_by_owner: true });
+    expect(unknown).toContain("NOT in the game: the character could not be created (unknown mobile?)");
+    expect(await server.gm.world({ action: "list" })).toMatch(/NOT placed {2}placed by hand {2}no_such_creature/);
+
+    await expect(server.gm.world({ action: "remove", change: id })).rejects.toThrow(/needs confirmed_by_owner=true/);
+    expect(await server.gm.world({ action: "remove", change: id, confirmed_by_owner: true })).toContain(`removed ${id}`);
+    expect(calls.filter((c) => c.method === "world" && c.params.action === "remove").map((c) => `${c.target} ${c.params.oids}`)).toEqual(["10 9001"]);
+    await expect(server.gm.world({ action: "remove", change: id, confirmed_by_owner: true })).rejects.toThrow(/no world change/);
+    expect(await server.gm.world({ action: "list", all: true })).toContain(`${id}  removed  placed by hand`);
+  });
+
+  it("places what a phase of an arc lists, puts it back after a restart and a loss, and takes it out when the phase ends", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-world-")), "stories.db");
+    const { server, calls, cluster, world } = await boot(file);
+    const store = await sharedStore({ file }, {});
+    const lean = { kind: "gcw", region: "gcw_region_tatooine_10", side: "imperial", points: 3000 };
+    const drafted = await server.gm.draft({
+      kind: "arc",
+      title: "The Smuggler War",
+      summary: "Someone is paying raiders to bleed the farms.",
+      text: "A rival smuggler wants the moisture farmers gone.",
+      data: { phases: [{ title: "The raids", text: "Raider camps ring Anchorhead.", world: [raiders, tent, lean] }, { title: "The paymaster", text: "Dravis is known." }] },
+    });
+    const id = /draft (\S+) saved/.exec(drafted)?.[1] ?? "";
+    await expect(server.gm.draft({ kind: "arc", title: "T", summary: "S", text: "X", data: { phases: [{ title: "A", text: "x", world: [{ kind: "npc", planet: "tatooine", x: 1, z: 2 }] }] } })).rejects.toThrow(/phase 1 world 1: give mobile/);
+    await store.setContentState(id, "approved", "operator", "2026-12-16T12:00:00.000Z");
+    expect(await server.gm.arc({ action: "start", arc: id, confirmed_by_owner: true })).toContain("Its 3 world change(s) are being placed");
+    const places = () => calls.filter((c) => c.method === "world" && (c.params.action === "place" || c.params.action === "gcw")).map((c) => `${c.target} ${c.params.action} ${c.params.kind ?? `${c.params.side} ${c.params.points}`}`);
+    expect(await server.gm.syncWorld()).toEqual([]);
+    expect(places()).toEqual(["13 place npc", "13 place object", "any gcw imperial 3000"]);
+    const listed = await server.gm.world({ action: "list", arc: id });
+    expect(listed.split("\n")).toHaveLength(3);
+    expect(listed).toContain(`in the game  arc ${id}, phase 1  6 x tusken_raider "a sand raider" on tatooine at 60 -5100`);
+    expect(listed).toContain("3000 war points for the Empire in gcw_region_tatooine_10  [region=gcw_region_tatooine_10 imperial=62]");
+    const read = await server.gm.arc({ action: "read", arc: id });
+    expect(read).toContain("while it runs, the world holds: 6 x tusken_raider");
+    expect(read).toContain('[world] in the game: 6 x tusken_raider "a sand raider" on tatooine at 60 -5100');
+    const mine = (await store.worldChanges({ arc: id }))[0];
+    await expect(server.gm.world({ action: "remove", change: mine?.id, confirmed_by_owner: true })).rejects.toThrow(/belongs to arc .* it leaves when that phase ends/);
+
+    // nothing changed: a look asks the game what is still there, and does nothing else
+    expect(await server.gm.syncWorld()).toEqual([]);
+    expect(calls.filter((c) => c.method === "world" && c.params.action === "check").at(-1)).toMatchObject({ target: "13", params: { oids: "9001,9003" } });
+    expect(places()).toHaveLength(3);
+
+    // the planet's game server restarted alone: the patrol's keeper is gone, the tent too
+    world.gone.add("9001").add("9003");
+    expect((await server.gm.syncWorld()).map((l) => l.slice(0, 8))).toEqual(["put back", "put back"]);
+    expect(places().slice(3)).toEqual(["13 place npc", "13 place object"]);
+    // whatever was left of each is taken out first, so nothing is doubled
+    const removes = () => calls.filter((c) => c.method === "world" && c.params.action === "remove").map((c) => `${c.target} ${c.params.oids}`);
+    expect(removes()).toEqual(["13 9001", "13 9003"]);
+
+    // the whole game restarted: characters and objects are put back, the war score is the game's to keep
+    cluster.startedAt = "2026-12-16T09:00:00.000000000Z";
+    const back = await server.gm.syncWorld();
+    expect(back).toHaveLength(2);
+    expect(places().slice(5)).toEqual(["13 place npc", "13 place object"]);
+    expect(await server.gm.arc({ action: "read", arc: id })).toContain("[world] put back after the game restarted: 6 x tusken_raider");
+    // nothing of the old start is asked to be removed: it went with it
+    expect(removes()).toHaveLength(2);
+
+    // the phase ends: everything it put there leaves, and the score is given back
+    expect(await server.gm.arc({ action: "advance", arc: id, text: "The raiders were driven off." })).toContain('phase 2 of 2 "The paymaster" began');
+    const out = await server.gm.syncWorld();
+    expect(await server.gm.world({ action: "list", arc: id })).toBe(`(arc ${id} has nothing in the world now)`);
+    expect(out).toEqual([]);
+    expect(removes().slice(2).map((r) => r.slice(0, 2))).toEqual(["13", "13"]);
+    expect(places().at(-1)).toBe("any gcw rebel 3000");
+    expect(await server.gm.arc({ action: "read", arc: id })).toContain("[world] taken out: 3000 war points for the Empire in gcw_region_tatooine_10");
+    expect((await store.worldChanges({ arc: id, states: ["removed"] })).length).toBe(3);
+  });
+
+  it("drops what never reached the game when its arc is cancelled, even with the game down", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-world-")), "stories.db");
+    const { server, cluster } = await boot(file);
+    const store = await sharedStore({ file }, {});
+    const id = /draft (\S+) saved/.exec(await server.gm.draft({ kind: "arc", title: "Far Away", summary: "S", text: "X", data: { phases: [{ title: "One", text: "x", world: [{ ...tent, planet: "dantooine" }] }] } }))?.[1] ?? "";
+    await store.setContentState(id, "approved", "operator", "2026-12-16T12:00:00.000Z");
+    await server.gm.arc({ action: "start", arc: id, confirmed_by_owner: true });
+    await server.gm.syncWorld();
+    expect(await server.gm.world({ action: "list", arc: id })).toContain("NOT placed");
+    cluster.status = "exited";
+    await server.gm.arc({ action: "cancel", arc: id, confirmed_by_owner: true });
+    // the cancel has already asked for a look; this one waits for it
+    await server.gm.syncWorld();
+    expect(await server.gm.world({ action: "list", arc: id })).toBe(`(arc ${id} has nothing in the world now)`);
+    expect(await server.gm.arc({ action: "read", arc: id })).toContain("[world] taken out: object/static/structure/general/camp_tent_s01.iff on dantooine at 64 -5104");
+  });
+
+  it("places a cast entry of the canon by its creature, under its title", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-world-")), "stories.db");
+    const { server, calls } = await boot(file);
+    const store = await sharedStore({ file }, {});
+    const cast = /draft (\S+) saved/.exec(await server.gm.draft({ kind: "cast", title: "Vess Tarkin", summary: "A moisture farmer who owes Dravis money.", text: "Nervous, proud.", data: { mobile: "noble", mood: "npc_sitting_chair" } }))?.[1] ?? "";
+    const draft = await server.gm.world({ action: "place", kind: "npc", cast, planet: "naboo", x: 1, z: 2, confirmed_by_owner: true });
+    expect(draft).toContain("is not an approved cast entry of the canon");
+    await store.setContentState(cast, "approved", "operator", "2026-12-16T12:00:00.000Z");
+    expect(await server.gm.world({ action: "place", kind: "npc", cast, planet: "naboo", x: 1, z: 2, confirmed_by_owner: true })).toContain("in the game now");
+    expect(calls.filter((c) => c.method === "world" && c.params.action === "place").at(-1)?.params).toMatchObject({ mobile: "noble", name: "Vess Tarkin", mood: "npc_sitting_chair" });
   });
 });
 

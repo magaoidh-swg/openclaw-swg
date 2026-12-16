@@ -35,6 +35,7 @@ import {
   lastReadiness,
   parseAvatars,
   parseEnumerate,
+  type GameServerRow,
   readOnlyQuery,
   Refusal,
   replayOnline,
@@ -192,6 +193,10 @@ export interface NgeServer extends ServerDriver<NgeBackup> {
   console(command: unknown, signal?: AbortSignal): Promise<string>;
   /** One bridge call (§1): the parsed reply, after checking its id. */
   bridge(method: BridgeMethod, params: Record<string, string | number | undefined>, signal?: AbortSignal): Promise<BridgeReply>;
+  /** The same, sent to the game server that runs this planet. Refuses when none does. */
+  bridgeAt(scene: string, method: BridgeMethod, params: Record<string, string | number | undefined>, signal?: AbortSignal): Promise<BridgeReply>;
+  /** Which start of the game this is (when its container started), once the bridge answers; undefined while it is not up. */
+  gameBoot(signal?: AbortSignal): Promise<string | undefined>;
   /** Wait for the `result` event with this id (default resultWaitMs). */
   waitForResult(id: string, timeoutMs?: number, signal?: AbortSignal): Promise<AgentEvent | undefined>;
   events(opts: NgeEventsOptions, signal?: AbortSignal): Promise<string>;
@@ -412,11 +417,35 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
   }
 
   /** `params.id`, when it is a valid request id, is used as the id (nge_eval names its class after it). */
-  async function bridge(method: BridgeMethod, params: Record<string, string | number | undefined>, signal?: AbortSignal): Promise<BridgeReply> {
+  // Which game server runs which planet. Asked again after half a minute, and after a miss.
+  let gameServers: { at: number; rows: GameServerRow[] } | undefined;
+
+  async function bridgeAt(scene: string, method: BridgeMethod, params: Record<string, string | number | undefined>, signal?: AbortSignal): Promise<BridgeReply> {
+    await requireRunning(signal);
+    if (!gameServers || clock.now() - gameServers.at > 30_000) gameServers = { at: clock.now(), rows: parseEnumerate(await consoleRaw("game enumerate", signal)) };
+    const pid = gameServers.rows.find((r) => r.scene === scene)?.pid;
+    if (!pid) {
+      gameServers = undefined;
+      throw new Refusal(`no game server runs ${scene} now`, 3);
+    }
+    return bridge(method, params, signal, pid);
+  }
+
+  async function gameBoot(signal?: AbortSignal): Promise<string | undefined> {
+    try {
+      const state = await docker.inspect(need("serverContainer"), call(signal));
+      if (state.status !== "running" || !state.startedAt) return undefined;
+      return (await bridge("ping", {}, signal)).ok ? state.startedAt : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  async function bridge(method: BridgeMethod, params: Record<string, string | number | undefined>, signal?: AbortSignal, target = "any"): Promise<BridgeReply> {
     await requireRunning(signal);
     const { id: wanted, ...rest } = params;
     const id = typeof wanted === "string" && REQUEST_ID.test(wanted) ? wanted : newId();
-    const line = bridgeLine(method, encodeQuery({ id, ...rest }));
+    const line = bridgeLine(method, encodeQuery({ id, ...rest }), target);
     // Start following the events file before the request goes out, so its
     // result cannot be written before the tailer's starting point.
     if (ASYNC_METHODS.includes(method) && !eventsTail.primed) {
@@ -500,6 +529,8 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
       iso: () => new Date(clock.now()).toISOString(),
       newId,
       bridge,
+      bridgeAt,
+      gameBoot,
       waitResult: (id, timeoutMs, signal) => waitForResult(id, timeoutMs, signal),
       actorGone: (oid) => goneActors.get(oid),
       findResult,
@@ -821,6 +852,8 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
     },
 
     bridge,
+    bridgeAt,
+    gameBoot,
     waitForResult,
     sceneEvents,
 

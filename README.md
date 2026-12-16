@@ -35,7 +35,7 @@ the game's database. Quests the AI writes are ordinary quests the game runs and 
 
 | Server | Driver | What is supported |
 |---|---|---|
-| **SWG Source** (NGE; C++ engine, Java scripts, Oracle) | `swg-source` | Everything: 42 `nge_*` tools ([reference](docs/tools/swg-source.md)), storytelling, the web application and the studio |
+| **SWG Source** (NGE; C++ engine, Java scripts, Oracle) | `swg-source` | Everything: 44 `nge_*` tools ([reference](docs/tools/swg-source.md)), storytelling, the web application and the studio |
 | **Core3** (SWGEmu Pre-CU; C++ engine, Lua scripts, MariaDB) | `core3` | Game-master support: 18 `precu_*` tools ([reference](docs/tools/core3.md)) that read the server and run Lua on it, each change with its undo |
 
 Core3 is an emulator of an earlier version of the game, and several systems the storytelling side
@@ -87,8 +87,9 @@ access: give the main token only to an agent you would give a shell on that host
 | Help a character | `nge_inspect`, `nge_inventory`, `nge_grant`, `nge_player`, `nge_quest`, `nge_faction`, `nge_badge`, `nge_collection`, `nge_lots`, `nge_objvar`, `nge_tell`, `nge_broadcast`, `nge_spawn` |
 | Know the world | `nge_canon` (what the owner wrote and approved), `nge_situation` (place, war standing, the character, who is near), `nge_history` (what a character has done with the game master; who took part in an arc) |
 | Tell a story | `nge_chronicle` (a quest in the journal, with objectives in order or open together, rewards, and the quest that follows), `nge_prop` (something to find), `nge_scene`, `nge_actor`, `nge_scene_events` (NPCs it directs), `nge_narrate`, `nge_story` (the plan and the log, kept between sessions), `nge_arc` (a story for the whole server, in phases, with a ledger of who took part and what each phase pays them) |
+| Change the world | `nge_world` (characters kept at a place, objects, a push on a region's war score: for everyone, put back after a restart, taken out when their phase ends) |
 | Write the world | `nge_draft` (a draft for the canon; a person approves it) |
-| Keep it safe | `nge_journal`, `nge_undo`, `nge_activity` (every call an agent made), `nge_backup`, `nge_restart` |
+| Keep it safe | `nge_stop` (the stop switch: every arc suspended, every live scene ended), `nge_journal`, `nge_undo`, `nge_activity` (every call an agent made), `nge_backup`, `nge_restart` |
 | Last resort | `nge_eval`, `nge_qatool` |
 
 ## Roles
@@ -144,7 +145,7 @@ A working first version, run on one private server.
 | The canon, the web application, the studio | Built as a first version; not yet used by people other than its author |
 | An agent running a whole story by itself from a plain request; quest events, rewards, chains, things to find and objectives open together; a scene that wakes the agent | Built; played in game with a test character |
 | Acting from the web application; arcs with phases, a clock, a ledger of who took part and payouts held until a player's next login | Built as a first version; tested, not yet run over days with players |
-| Towns that change with an arc | Designed, not built: [docs/proposals/](docs/README.md#proposals) |
+| Towns that change with an arc: characters, patrols, objects and war score pushes that a phase places and takes out again; the stop switch; an agent woken when a player with an open story returns | Built as a first version; placed, lost, put back and removed in game with a test character |
 
 ## In-game tells (OpenClaw)
 

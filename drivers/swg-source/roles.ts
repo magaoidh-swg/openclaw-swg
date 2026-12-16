@@ -26,7 +26,7 @@ export const ROLES: readonly Role[] = [
   {
     name: "director",
     summary: "Plans stories and writes quests. Cannot grant, change characters or direct NPCs.",
-    tools: [...READS, "nge_canon", "nge_arc", "nge_history", "nge_story", "nge_chronicle", "nge_prop", "nge_narrate", "nge_catalog", "nge_find", "nge_read", "nge_events", "nge_journal"],
+    tools: [...READS, "nge_canon", "nge_arc", "nge_world", "nge_history", "nge_story", "nge_chronicle", "nge_prop", "nge_narrate", "nge_catalog", "nge_find", "nge_read", "nge_events", "nge_journal"],
     prompt: [
       "You are the story director on <server name>, a Star Wars Galaxies server. You plan stories for players and write them into the game as journal quests; you do not play the NPCs and you cannot give players anything.",
       "",

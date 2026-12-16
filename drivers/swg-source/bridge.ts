@@ -10,7 +10,7 @@
 import { Refusal } from "./parse.js";
 
 export const BRIDGE_SCRIPT = "gm.gm_bridge";
-export const BRIDGE_METHODS = ["ping", "whois", "inspect", "quest", "faction", "badge", "collection", "objvar", "inventory", "lots", "broadcast", "grant", "act", "spawn", "destroy", "tell", "qatool", "eval", "scene", "actor", "narrate", "chronicle", "situation", "prop"] as const;
+export const BRIDGE_METHODS = ["ping", "whois", "inspect", "quest", "faction", "badge", "collection", "objvar", "inventory", "lots", "broadcast", "grant", "act", "spawn", "destroy", "tell", "qatool", "eval", "scene", "actor", "narrate", "chronicle", "situation", "prop", "world", "wake"] as const;
 export type BridgeMethod = (typeof BRIDGE_METHODS)[number];
 
 /** §1: the query string is one line of at most 2000 bytes. */
@@ -37,12 +37,17 @@ export function encodeQuery(params: Record<string, string | number | undefined>)
   return parts.join("&");
 }
 
-/** The console line for one bridge call. Refuses a query over the contract's size. */
-export function bridgeLine(method: BridgeMethod, query: string): string {
+/**
+ * The console line for one bridge call. Refuses a query over the contract's size. `target` is
+ * "any" (whichever game server takes it) or the process id of one game server, for a call that
+ * must run on the server of a planet.
+ */
+export function bridgeLine(method: BridgeMethod, query: string, target = "any"): string {
+  if (target !== "any" && !/^[0-9]{1,9}$/.test(target)) throw new Refusal(`bad game server id ${target}`);
   if (Buffer.byteLength(query, "utf8") > QUERY_MAX_BYTES) {
     throw new Refusal(`the request is longer than the bridge's ${QUERY_MAX_BYTES}-byte limit; shorten the text or names`);
   }
-  return `game any runScript ${BRIDGE_SCRIPT} ${method} ${query}`;
+  return `game ${target} runScript ${BRIDGE_SCRIPT} ${method} ${query}`;
 }
 
 export interface BridgeReply {
@@ -310,6 +315,13 @@ export const CHRONICLE_REWARD_KINDS = ["static_item", "credits", "xp", "buff"] a
 export const CHRONICLE_REWARDS_MAX = 5;
 /** Most chronicles in one chain (a quest, and the quests that follow it). */
 export const CHRONICLE_CHAIN_MAX = 5;
+/** A scene lives at most this long (the bridge's limit): older ones need no ending. */
+export const SCENE_LIFE_MAX_MS = 180 * 60 * 1000;
+/** A returning player's open story wakes the agent at most this often. */
+export const STORY_WAKE_GAP_MS = 30 * 60 * 1000;
+export const WORLD_ACTIONS = ["list", "place", "remove", "sync"] as const;
+/** A world change's id: w- and eight characters. */
+export const WORLD_ID = /^w-[a-z0-9]{8}$/;
 export const ARC_ACTIONS = ["list", "read", "start", "count", "credit", "note", "advance", "suspend", "resume", "cancel"] as const;
 export const ARC_NOTE_MAX = 600;
 /** Most tasks the game allows in one chronicle, and most chronicles a player can have active. */
