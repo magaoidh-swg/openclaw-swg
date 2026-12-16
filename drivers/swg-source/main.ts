@@ -45,7 +45,7 @@ import { createTellIntake } from "./tells.js";
 import { createTurnDesk, runnerRoutes, type TurnDesk } from "./turns.js";
 
 /** The repository's version (package.json); tests/version.test.ts holds them together. */
-export const VERSION = "0.37.0";
+export const VERSION = "0.38.0";
 
 function fail(message: string): never {
   console.error(`[swg-gamemaster] ${message}`);
