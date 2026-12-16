@@ -8,6 +8,8 @@ import { Toaster } from "@/components/ui/sonner";
 import { api } from "@/lib/api";
 import { LiveProvider, useLive } from "@/lib/live";
 import { cn } from "@/lib/utils";
+import { NAV } from "@/lib/words";
+import { WordsPage } from "@/pages/words";
 import { ArcPage, ArcsPage } from "@/pages/arcs";
 import { WorldPage } from "@/pages/world";
 import { SettingsPage } from "@/pages/settings";
@@ -15,21 +17,6 @@ import { CanonItemPage, CanonNewPage, CanonPage } from "@/pages/canon";
 import { ActivityPage, CharacterPage, CharactersPage, EventsPage, NowPage, StoriesPage, StoryPage } from "@/pages/records";
 import { ChangesPage, ToolPage, ToolsPage } from "@/pages/operate";
 import { StudioPage } from "@/pages/studio";
-
-const NAV = [
-  { to: "/", label: "Now" },
-  { to: "/author", label: "Studio" },
-  { to: "/canon", label: "Canon" },
-  { to: "/arcs", label: "Arcs" },
-  { to: "/world", label: "World" },
-  { to: "/stories", label: "Stories" },
-  { to: "/characters", label: "Characters" },
-  { to: "/activity", label: "Activity" },
-  { to: "/events", label: "Events" },
-  { to: "/changes", label: "Changes" },
-  { to: "/tools", label: "Tools" },
-  { to: "/settings", label: "Settings" },
-];
 
 function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
   const [password, setPassword] = useState("");
@@ -69,26 +56,47 @@ function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
 function Shell({ onSignOut }: { onSignOut?: () => void }) {
   const { connected } = useLive();
   return (
-    <div className="flex min-h-svh flex-col">
-      <header className="sticky top-0 z-10 flex flex-wrap items-center gap-x-6 gap-y-2 border-b bg-background/95 px-4 py-2 backdrop-blur">
-        <span className="font-semibold tracking-tight">swg-gamemaster</span>
-        <nav className="flex flex-1 flex-wrap gap-x-4 gap-y-1 text-sm">
-          {NAV.map((n) => (
-            <NavLink key={n.to} to={n.to} end={n.to === "/"} className={({ isActive }) => cn("text-muted-foreground transition-colors hover:text-foreground", isActive && "font-medium text-foreground")}>
-              {n.label}
-            </NavLink>
+    <div className="flex min-h-svh flex-col md:flex-row">
+      <aside className="z-10 flex shrink-0 flex-col gap-3 border-b bg-background px-4 py-3 md:sticky md:top-0 md:h-svh md:w-52 md:overflow-y-auto md:border-r md:border-b-0">
+        <div className="flex items-center justify-between gap-2">
+          <NavLink to="/" className="font-semibold tracking-tight">
+            swg-gamemaster
+          </NavLink>
+          <span className={cn("text-xs", connected ? "text-emerald-600" : "text-muted-foreground")} title={connected ? "Live: the pages update by themselves" : "Not connected"}>
+            ● {connected ? "live" : "offline"}
+          </span>
+        </div>
+        <nav className="flex flex-wrap gap-x-8 gap-y-3 text-sm md:flex-col md:gap-4" aria-label="Pages">
+          {NAV.map((group) => (
+            <div key={group.group} className="flex flex-col gap-1">
+              <span className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase" title={group.about}>
+                {group.group}
+              </span>
+              <div className="flex flex-wrap gap-x-3 gap-y-1 md:flex-col md:gap-0.5">
+                {group.items.map((item) => (
+                  <NavLink
+                    key={item.to}
+                    to={item.to}
+                    end={item.to === "/"}
+                    title={item.about}
+                    className={({ isActive }) => cn("rounded-md py-1 text-muted-foreground transition-colors hover:text-foreground md:-mx-2 md:px-2", isActive && "font-medium text-foreground md:bg-muted")}
+                  >
+                    {item.label}
+                  </NavLink>
+                ))}
+              </div>
+            </div>
           ))}
         </nav>
-        <span className={cn("text-xs", connected ? "text-emerald-600" : "text-muted-foreground")} title={connected ? "Live" : "Not connected"}>
-          ● {connected ? "live" : "offline"}
-        </span>
         {onSignOut ? (
-          <Button variant="outline" size="sm" onClick={onSignOut}>
-            Sign out
-          </Button>
+          <div className="md:mt-auto">
+            <Button variant="outline" size="sm" onClick={onSignOut}>
+              Sign out
+            </Button>
+          </div>
         ) : null}
-      </header>
-      <main className="flex min-h-0 flex-1 flex-col">
+      </aside>
+      <main className="flex min-h-0 min-w-0 flex-1 flex-col">
         <Routes>
           <Route path="/" element={<NowPage />} />
           <Route path="/author" element={<StudioPage />} />
@@ -108,6 +116,7 @@ function Shell({ onSignOut }: { onSignOut?: () => void }) {
           <Route path="/changes" element={<ChangesPage />} />
           <Route path="/tools" element={<ToolsPage />} />
           <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/words" element={<WordsPage />} />
           <Route path="/tools/:name" element={<ToolPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

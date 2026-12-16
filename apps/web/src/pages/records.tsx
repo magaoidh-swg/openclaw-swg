@@ -53,14 +53,14 @@ export function NowPage() {
           </>
         )}
       </Loading>
-      <Section title="Open stories">
+      <Section title="Stories in play">
         <Loading of={stories}>{(s) => <StoriesTable stories={s} empty="No open stories." />}</Loading>
       </Section>
       <StopSwitch />
-      <Section title="Latest tool calls">
+      <Section title="Latest agent activity">
         <Loading of={calls}>{(c) => <CallsTable calls={c} />}</Loading>
       </Section>
-      <Section title="Latest game events">
+      <Section title="Latest from the game log">
         <Loading of={events}>{(e) => <EventsTable events={e} />}</Loading>
       </Section>
     </Page>
@@ -73,8 +73,8 @@ export function StoriesPage() {
   const stories = useLoad(() => api.get<Story[]>(status === "archived" ? "stories?archived=only" : `stories?status=${status}`), [status]);
   return (
     <Page
-      title="Stories"
-      hint="Each story is an agent's plan for one character, and the log of what happened."
+      title="Stories in play"
+      hint="One character's story as it is being played: the game master's plan for them, and what has happened so far. A playable story from the canon shows here once it is started for a character; so does a story an agent begins for a player."
       actions={
         <Select value={status} onValueChange={(v) => setParams({ status: v })}>
           <SelectTrigger className="w-32">
@@ -342,7 +342,7 @@ export function ActivityPage() {
   query.set("limit", "200");
   const calls = useLoad(() => api.get<ToolCall[]>(`calls?${query}`), [params.toString()]);
   return (
-    <Page title="Activity" hint="Every tool call an agent made, newest first, with its arguments and what came back.">
+    <Page title="Agent activity" hint="Every tool call an AI agent or an operator made, newest first, with what was asked and what came back. A record: nothing here is written by a person.">
       <div className="flex flex-wrap items-center gap-2">
         <Filter name="tool" placeholder="tool, e.g. nge_actor" params={params} setParams={setParams} />
         <Filter name="role" placeholder="role" params={params} setParams={setParams} />
@@ -373,7 +373,7 @@ export function EventsPage() {
   query.set("limit", "300");
   const events = useLoad(() => api.get<GameEvent[]>(`events?${query}`), [params.toString()]);
   return (
-    <Page title="Events" hint="What the game reported through the bridge: logins, results of calls, what scene actors sensed.">
+    <Page title="Game log" hint="What the game server reported: logins, finished quests, results of calls, what a scene's characters heard and said. Not the server events you plan: those are written in the canon.">
       <div className="flex flex-wrap items-center gap-2">
         <Filter name="type" placeholder="type: login, scene, result" params={params} setParams={setParams} />
         <Filter name="player" placeholder="character" params={params} setParams={setParams} />

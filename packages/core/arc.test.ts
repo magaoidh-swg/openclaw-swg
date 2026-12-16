@@ -1,6 +1,6 @@
 // Arcs: phases checked with the content, a run that moves by the clock and by count, on both stores.
 import { afterAll, describe, expect, it } from "vitest";
-import { advanceArc, checkPhases, phaseOver, phasesOf, queuePayouts, standing, tickArcs } from "./arc.ts";
+import { advanceArc, audienceOf, checkAudience, checkPhases, phaseOver, phasesOf, queuePayouts, standing, tickArcs } from "./arc.ts";
 import { checkContent, ContentProblem } from "./content.ts";
 import { openStore, type Store } from "./store.ts";
 
@@ -23,6 +23,17 @@ async function approvedArc(store: Store, id: string, phases: unknown = PHASES) {
 }
 
 describe("an arc's phases", () => {
+  it("an arc is for everyone, or for those it names in one line", () => {
+    const arc = (audience: unknown) => checkContent({ kind: "arc", title: "T", summary: "S", text: "X", data: { audience, phases: PHASES } }, "an-arc-0000");
+    expect(checkAudience({ phases: PHASES })).toBeUndefined();
+    expect(checkAudience({ audience: "  Rebel characters on Tatooine " })).toBe("Rebel characters on Tatooine");
+    expect(JSON.parse(arc("the guild Black Sun").data).audience).toBe("the guild Black Sun");
+    expect(audienceOf({ ...arc("anyone on Naboo or Rori"), state: "approved", author: "human", version: 1, created: "", updated: "" })).toBe("anyone on Naboo or Rori");
+    expect(() => arc("x".repeat(201))).toThrow(/data.audience: who the arc is for, in one line/);
+    expect(() => arc(["rebel"])).toThrow(ContentProblem);
+    expect(() => arc("two\nlines")).toThrow(ContentProblem);
+  });
+
   it("are checked when the arc is written", () => {
     expect(checkPhases({ phases: PHASES })).toHaveLength(3);
     const bad = (phases: unknown) => () => checkContent({ kind: "arc", title: "T", summary: "S", text: "X", data: { phases } }, "an-arc-0000");

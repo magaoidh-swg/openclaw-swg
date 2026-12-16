@@ -438,7 +438,7 @@ sequenceDiagram
 | What bounds the cost? | At most 120 answers an hour for a character; one short request each, with no tools |
 | What survives a restart of the service? | The conversation (it is in the database). A restart of the game: the character is put back like any world change, and goes on answering |
 | What if the server has no Studio service? | `SWG_MCP_VOICE_URL` is unset, and a change that says `answers` is refused with the reason: use `listens` |
-| Where can a person see it? | The World page shows the last lines said with each such character; the Events page has `heard`, `answered` and `unanswered` |
+| Where can a person see it? | The World page shows the last lines said with each such character; the Game log page has `heard`, `answered` and `unanswered` |
 
 ### The ledger and payouts
 
@@ -684,6 +684,12 @@ Played on a live server with a test character on 2026-12-16 (0.23.0 and 0.23.1):
 
 - **A restart of the whole game.** With nobody online the game was restarted. It answered again
   after its start, and 58 seconds later the service had placed the world changes again.
+- **A character that answers by itself.** A named character was placed in Theed with a few
+  sentences about who he is. The test character spoke to him three times in ordinary chat. Each
+  time he answered in a speech bubble and in the chat window, 7 to 10 seconds later, in keeping
+  with his description and with what had been said before; the model was a small one on the
+  server's own graphics card. No agent was woken: the activity log has no call between the lines.
+  The World page showed the conversation.
 
 ## 11. What is still open
 

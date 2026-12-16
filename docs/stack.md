@@ -58,19 +58,41 @@ One stack serves one game server; a second game server gets a second stack and i
 
 ## The pages
 
+The pages are grouped by what they are for. The page "What the words mean" explains every term the
+application uses, with an example for each.
+
+**Write**: what is written for this server's world, by a person and by the authoring AI.
+
 | Page | Shows | Can do |
 |---|---|---|
-| Now | Open stories, who is online, the latest tool calls and game events, live | |
-| Studio | A chat with the authoring agent: it looks things up in the game and saves drafts | Ask for a theme, a server event, a character, a place, a template |
-| Canon | Everything written about the world, by kind and state | Write, edit (each save is a version), approve, switch on, end, archive. Each kind has its own fields: a place its planet and coordinates, a character the creature it appears as, an arc its phases, a story its quests and steps |
-| Arcs, and one arc | Server-wide stories: the phases, which one runs, its count, the log | Start (with the owner's yes), count, advance, suspend, resume, cancel |
-| Stories, and one story | Each in-game story's brief and one timeline of its notes, the tool calls made for it and what the game reported | Add a note for the agent, rewrite the brief, close it as done, failed or abandoned, archive it |
-| Characters, and one character | Everyone the game master has dealt with | Ask the game for the character's situation, sheet and journal quests; abandon a quest the game master wrote |
+| Studio | A chat with the authoring agent: it looks things up in the game and saves drafts | Tell it a story, or ask for a theme, a server event, an arc, a character, a place |
+| Canon | Everything written about the world, by kind and state. It is the script, not a record of what happened | Write, edit (each save is a version), approve, switch on, end, archive. Each kind has its own fields: a place its planet and coordinates, a character the creature it appears as, an arc who it is for and its phases, a playable story its quests and steps |
+| Arcs, and one arc | Stories for many players at once: who each is for, its phases, which one runs, its count, who took part, the log | Start (with the owner's yes), count, advance, suspend, resume, cancel |
+
+**In the game**: what is in the game now, and who is playing what.
+
+| Page | Shows | Can do |
+|---|---|---|
+| Now | Stories in play, who is online, the latest agent activity and game log lines, live | |
+| World | What the game master has put into the world for everyone, and what was last said with a character that answers by itself | Look now; take a hand-placed change out |
+| Stories in play, and one of them | One character's story as it is played: the brief and one timeline of its notes, the tool calls made for it and what the game reported | Add a note for the agent, rewrite the brief, close it as done, failed or abandoned, archive it |
+| Characters, and one character | Every player's character the game master has dealt with | Ask the game for the character's situation, sheet and journal quests; abandon a quest the game master wrote |
+
+**Records**: who did what, for looking back. Nothing here is written by a person.
+
+| Page | Shows | Can do |
+|---|---|---|
+| Agent activity | Every tool call an agent or an operator made, with arguments and result | Filter by tool, role, character, story, failed |
+| Game log | What the game server reported: logins, finished quests, what a scene's characters heard and said | Filter |
 | Changes | What the game master changed in the game: scenes, quests, grants, spawns | End a scene, undo a change |
+
+**Setup**
+
+| Page | Shows | Can do |
+|---|---|---|
 | Tools, and one tool | Every tool, what an agent is told about it, and which roles hold it | Run it with a form drawn from the tool's own description of its arguments: a list is rows, a group is its fields, and only the fields of the chosen action show |
 | Settings | Where models come from, and which model does which job | Save a provider's API key or address; choose a provider, a model and an effort for each job; try it |
-| Activity | Every tool call an agent made, with arguments and result | Filter by tool, role, character, story, failed |
-| Events | The game's events as stored | Filter |
+| What the words mean | Every term, and the ten kinds of canon entry, each with an example | |
 
 No page asks a person to type JSON.
 

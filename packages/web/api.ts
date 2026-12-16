@@ -10,7 +10,7 @@
  */
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { phasesOf, standing } from "../core/arc.js";
+import { audienceOf, phasesOf, standing } from "../core/arc.js";
 import { checkContent, ContentProblem } from "../core/content.js";
 import { ANSWERS_ID, checkWorldSpec, worldText } from "../core/world.js";
 import { checkPlan, planOutline, stepOfTask, type Plan } from "../core/plan.js";
@@ -328,7 +328,7 @@ export function createWeb(o: WebOptions): WebHandler {
         arcs.map((arc) => {
           const run = runs.find((r) => r.arc === arc.id);
           const phases = phasesOf(arc);
-          return { arc, run, phases, standing: run ? standing(run, phases, now()) : undefined };
+          return { arc, run, phases, audience: audienceOf(arc), standing: run ? standing(run, phases, now()) : undefined };
         }),
       );
     }
@@ -342,6 +342,7 @@ export function createWeb(o: WebOptions): WebHandler {
         arc,
         run,
         phases,
+        audience: audienceOf(arc),
         standing: run ? standing(run, phases, now()) : undefined,
         log: run ? await store.arcLog(id, 200) : [],
         ledger: await store.participation({ arc: id, limit: 1000 }),

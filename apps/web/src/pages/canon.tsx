@@ -4,6 +4,8 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { Empty, Loading, Page, Section, StateBadge } from "@/components/rows";
 import { Group, Pairs } from "@/components/schema-form";
+import { KindsTable } from "@/pages/words";
+import { KINDS } from "@/lib/words";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -16,19 +18,6 @@ import { ago, kindLabel, when } from "@/lib/format";
 import { isRecord, tidy, type FieldSpec } from "@/lib/schema";
 import { useLoad } from "@/lib/live";
 import { ActionsOff, act, useTools } from "@/pages/operate";
-
-const KIND_HELP: Record<ContentKind, string> = {
-  setting: "What is true of this server's world.",
-  theme: "A tone or subject running for a while; colours every story.",
-  event: "Something happening to the whole server, with dates.",
-  cast: "A recurring character: name, voice, what they want and know.",
-  place: "A named spot with coordinates.",
-  story: "A complete, playable story: quests made of steps. Tell it to the Studio; once you approve it here, start it for a character.",
-  story_template: "A story's shape with the names left open.",
-  scene_template: "A cast, their lines and reactions, and a place.",
-  chronicle_template: "A quest's tasks with the places and targets left open.",
-  arc: "A story for the whole server in phases over days or weeks. Start it on the Arcs page once it is approved.",
-};
 
 /** What a person can do with a piece of content in each state. */
 const NEXT: Record<ContentState, Array<{ to: ContentState; label: string }>> = {
@@ -46,7 +35,7 @@ export function CanonPage() {
   return (
     <Page
       title="Canon"
-      hint="What the people who run this server, and the authoring AI, have written about its world. In-game agents see what is approved or active."
+      hint="Everything written about this server's world: what is true in it, who lives there, and the stories and arcs to play. It is the script, not a record of what happened in the game (that is under Records). You and the authoring AI write it; in-game agents see what you have approved."
       actions={
         <div className="flex items-center gap-2">
           <Select value={state} onValueChange={(v) => setParams({ state: v })}>
@@ -67,11 +56,17 @@ export function CanonPage() {
         </div>
       }
     >
+      <details className="rounded-lg border px-4 py-3 text-sm">
+        <summary className="cursor-pointer font-medium">The ten kinds of entry, each with an example</summary>
+        <div className="mt-3">
+          <KindsTable />
+        </div>
+      </details>
       <Loading of={content}>
         {(rows) =>
           rows.length ? (
             CONTENT_KINDS.filter((k) => rows.some((c) => c.kind === k)).map((kind) => (
-              <Section key={kind} title={`${kindLabel(kind)} — ${KIND_HELP[kind]}`}>
+              <Section key={kind} title={`${kindLabel(kind)}: ${KINDS[kind].what}`}>
                 <div className="grid gap-3 md:grid-cols-2">
                   {rows
                     .filter((c) => c.kind === kind)
@@ -456,7 +451,9 @@ function Editor({ initial, id, onSaved }: { initial: Draft; id?: string; onSaved
                 ))}
               </SelectContent>
             </Select>
-            <p className="text-xs text-muted-foreground">{KIND_HELP[draft.kind]}</p>
+            <p className="text-xs text-muted-foreground">
+              {KINDS[draft.kind].what} For example: {KINDS[draft.kind].example}
+            </p>
           </div>
         )}
         <div className="flex flex-col gap-1.5">
@@ -486,7 +483,26 @@ function Editor({ initial, id, onSaved }: { initial: Draft; id?: string; onSaved
           </div>
         ) : null}
         {draft.kind === "arc" ? (
-          <PhasesEditor data={draft.data} onChange={(data) => set("data", data)} />
+          <>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="audience">Who it is for</Label>
+              <Input
+                id="audience"
+                maxLength={200}
+                placeholder="Everyone on the server"
+                value={typeof readDetails(draft.data).audience === "string" ? (readDetails(draft.data).audience as string) : ""}
+                onChange={(e) => {
+                  const { audience: _, ...rest } = readDetails(draft.data);
+                  set("data", JSON.stringify(e.target.value ? { ...rest, audience: e.target.value } : rest));
+                }}
+              />
+              <p className="text-xs text-muted-foreground">
+                Leave it empty for an arc that everyone lives in. Or name who it concerns: one faction ("Rebel characters"), one planet ("anyone on Tatooine"), several planets, a guild, a few named characters. The game master then stages it only for
+                them. For a single character, a playable story is the better fit.
+              </p>
+            </div>
+            <PhasesEditor data={draft.data} onChange={(data) => set("data", data)} />
+          </>
         ) : draft.kind === "story" ? (
           <StoryEditor id={id} data={draft.data} onChange={(data) => set("data", data)} />
         ) : (

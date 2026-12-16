@@ -105,6 +105,9 @@ export interface Voice {
   said(change: string): Promise<Said[]>;
 }
 
+/** The game reports a first name in lower case; a model reads and writes names better as they are spelled. */
+const named = (who: string) => who.charAt(0).toUpperCase() + who.slice(1);
+
 export function createVoice(d: VoiceDeps): Voice {
   const loaded = new Map<string, Promise<Said[]>>();
   const busy = new Set<string>();
@@ -207,7 +210,7 @@ export function createVoice(d: VoiceDeps): Voice {
     async heard(ev) {
       if (ev.type !== "scene" || ev.kind !== "heard" || !ev.scene || !ANSWERS_ID.test(ev.scene) || !ev.actor || !ev.who || !ev.text?.trim()) return;
       const change = ev.scene;
-      ev = { ...ev, text: ev.text.trim().slice(0, 500) };
+      ev = { ...ev, who: named(ev.who), text: ev.text.trim().slice(0, 500) };
       await remember(change, ev.who as string, ev.text as string);
       // One answer at a time for a character. Of what is said meanwhile, the last line is answered next; the model is given all of it.
       if (busy.has(change)) {

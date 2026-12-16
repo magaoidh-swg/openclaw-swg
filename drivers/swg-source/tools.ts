@@ -911,6 +911,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
                     },
                   },
                 },
+                audience: { type: "string", description: "An arc: who it is for, in one line, when it is not for everyone on the server: a faction, a planet or several, a guild, named characters. Up to 200 characters. Agents stage the arc only for characters it fits." },
                 phases: {
                   type: "array",
                   description: "An arc's phases, in order.",
