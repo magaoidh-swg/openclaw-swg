@@ -1,4 +1,4 @@
-# swg-mcp
+# swg-gamemaster
 
 An MCP server that lets an AI agent act as game master on a Star Wars Galaxies server. Any MCP
 client can connect: OpenClaw, Claude, Codex, or your own.
@@ -27,15 +27,15 @@ configuration.
 ## Run it
 
 ```bash
-docker run -d --name swg-mcp \
+docker run -d --name swg-gamemaster \
   -v /var/run/docker.sock:/var/run/docker.sock \
-  -v swg-mcp-state:/state \
+  -v swg-gamemaster-state:/state \
   -e SWG_MCP_DRIVER=swg-source \
   -e SWG_MCP_TOKEN=<a long random token> \
   -e SWG_MCP_SERVER_CONTAINER=<game server container> \
   -e SWG_MCP_DATABASE_CONTAINER=<database container> \
   -e SWG_MCP_DB_CONNECT='<user>/<password>@localhost/FREEPDB1' \
-  -p 8080:8080 ghcr.io/magaoidh-swg/swg-mcp:latest
+  -p 8080:8080 ghcr.io/magaoidh-swg/swg-gamemaster:latest
 ```
 
 Then point a client at `http://<host>:8080/mcp` with `Authorization: Bearer <token>`. One instance
@@ -110,7 +110,7 @@ npm run build     # dist/<driver>-mcp.mjs and each plugin's dist/
 Tests keep the documentation honest: every tool must have a use case and examples that fit its
 schema, and the pages in `docs/tools/` are generated from the tools (`UPDATE_DOCS=1 npm test`).
 
-Releases: a tag `v<version>` publishes the image `ghcr.io/magaoidh-swg/swg-mcp:<version>`; a tag
+Releases: a tag `v<version>` publishes the image `ghcr.io/magaoidh-swg/swg-gamemaster:<version>`; a tag
 `<plugin id>-v<version>` publishes that plugin's tarball.
 
 ## License

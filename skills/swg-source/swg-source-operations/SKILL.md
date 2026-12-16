@@ -1,6 +1,6 @@
 ---
 name: swg-source-operations
-description: Running a SWG Source (NGE) server through the swg-mcp tools - reading status, taking Oracle backups, and the rules for stopping, starting and restarting the galaxy. Use when asked about server health, backups, saves, or a restart.
+description: Running a SWG Source (NGE) server through the swg-gamemaster tools - reading status, taking Oracle backups, and the rules for stopping, starting and restarting the galaxy. Use when asked about server health, backups, saves, or a restart.
 ---
 
 # Operations

@@ -1,6 +1,6 @@
 ---
 name: swg-source-game-master
-description: The working loop for acting as a game master on a SWG Source (NGE) server through the swg-mcp tools - look first, pick the typed tool, verify, report - plus the guards, confirmation rules and undo. Use at the start of any request to help, fix, equip, move or change a character.
+description: The working loop for acting as a game master on a SWG Source (NGE) server through the swg-gamemaster tools - look first, pick the typed tool, verify, report - plus the guards, confirmation rules and undo. Use at the start of any request to help, fix, equip, move or change a character.
 ---
 
 # Game master on SWG Source

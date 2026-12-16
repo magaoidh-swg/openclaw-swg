@@ -215,7 +215,7 @@ export function createGm(d: GmDeps) {
     try {
       stories().note(id, kind, text.slice(0, STORY_NOTE_MAX), d.iso());
     } catch (e) {
-      console.error(`[swg-mcp] cannot log to story ${id}: ${e instanceof Error ? e.message : String(e)}`);
+      console.error(`[swg-gamemaster] cannot log to story ${id}: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
 
@@ -227,7 +227,7 @@ export function createGm(d: GmDeps) {
       writeFileSync(`${s.journalFile}.tmp`, journal.map((e) => JSON.stringify(e)).join("\n") + (journal.length ? "\n" : ""));
       renameSync(`${s.journalFile}.tmp`, s.journalFile);
     } catch (e) {
-      console.error(`[swg-mcp] cannot write the journal ${s.journalFile}: ${e instanceof Error ? e.message : String(e)}`);
+      console.error(`[swg-gamemaster] cannot write the journal ${s.journalFile}: ${e instanceof Error ? e.message : String(e)}`);
     }
   }
 

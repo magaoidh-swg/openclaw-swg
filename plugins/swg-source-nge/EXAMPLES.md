@@ -1,6 +1,6 @@
 # What you can ask Holocron: SWG Source NGE
 
-Staff talk to the dungeon master with an in-game `/tell Holocron …` (the name is the
+Staff talk to the game master with an in-game `/tell Holocron …` (the name is the
 `agentChatName` setting). The server's ChatServer hands the tell to the agent and tells you it
 was delivered; the answer comes back as tells from `Holocron`. Only characters on the
 channel's `allowFrom` list reach it, and each one has their own conversation, so "undo that"

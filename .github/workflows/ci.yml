@@ -23,7 +23,7 @@ jobs:
       - run: npm test
       - run: npm run build
       - name: The MCP server image builds
-        run: docker build -t swg-mcp:ci .
+        run: docker build -t swg-gamemaster:ci .
       - name: Pack every plugin
         run: |
           set -euo pipefail

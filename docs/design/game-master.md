@@ -1,4 +1,4 @@
-# How the dungeon master works
+# How the game master works
 
 The storytelling side of this server on SWG Source: what the parts are, which technology each
 uses, where every piece of state lives, and what happens across a restart or a long absence.
@@ -27,7 +27,7 @@ flowchart TB
         agent["AI agent<br/>plans, writes, decides"]
         guides["Guides it loads:<br/>storytelling, chronicles, scenes"]
     end
-    subgraph mcp["swg-mcp server (this repository)"]
+    subgraph mcp["swg-gamemaster server (this repository)"]
         tools["Tools: nge_situation, nge_chronicle,<br/>nge_scene, nge_actor, nge_scene_events, nge_narrate"]
         guard["Checks: input, protected characters,<br/>owner confirmation"]
         journal[("Change journal<br/>file on disk")]

@@ -1,6 +1,6 @@
 # What you can ask Holocron: SWGEmu Pre-CU
 
-Staff talk to the dungeon master with an in-game `/tell` to its character name (`Holocron`
+Staff talk to the game master with an in-game `/tell` to its character name (`Holocron`
 in these examples). It answers in tells: short, plain text. Only characters on the channel's
 `allowFrom` list reach it, and each one has their own conversation, so "undo that" or "now
 make them attack" refer to what you asked last.

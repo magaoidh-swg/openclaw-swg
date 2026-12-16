@@ -3,6 +3,16 @@
 Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions are tags
 `<plugin id>-v<version>`.
 
+## Server 0.11.0
+
+- **The repository is `swg-gamemaster`** (it was `swg-mcp`), and the image is
+  `ghcr.io/magaoidh-swg/swg-gamemaster`. GitHub redirects the old repository address; the old image
+  name stops at 0.10.0.
+- "Game master" everywhere, in place of "dungeon master". `docs/design/dungeon-master.md` is now
+  `docs/design/game-master.md`. The Core3 fork's Lua module keeps its name `DungeonMaster` until
+  that server changes it.
+- No change to tools, settings or environment variable names (`SWG_MCP_*` name the MCP endpoint).
+
 ## Server 0.10.0
 
 - **Roles (SWG Source).** A second kind of token: `SWG_MCP_TOKEN_DIRECTOR`, `_STAGE`,

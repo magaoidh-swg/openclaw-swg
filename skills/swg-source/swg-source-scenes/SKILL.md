@@ -1,6 +1,6 @@
 ---
 name: swg-source-scenes
-description: Running a directed role-play scene on a SWG Source (NGE) server through the swg-mcp tools - spawn actors, load instant reactions, follow what the player says and does, speak and act for the NPCs, start and stop a fight on cue, narrate the ending, clean up. Use when asked to stage an encounter, play an NPC, or tell a player a piece of story.
+description: Running a directed role-play scene on a SWG Source (NGE) server through the swg-gamemaster tools - spawn actors, load instant reactions, follow what the player says and does, speak and act for the NPCs, start and stop a fight on cue, narrate the ending, clean up. Use when asked to stage an encounter, play an NPC, or tell a player a piece of story.
 ---
 
 # Running a scene

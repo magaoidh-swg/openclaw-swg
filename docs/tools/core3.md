@@ -8,7 +8,7 @@ exactly what an agent reads: each tool's description, with its use case and exam
 | [`precu_status`](#precu_status) | First call of a session, before a restart, and whenever something seems wrong with the server. Not for one character (precu_eval mode=read). |
 | [`precu_find`](#precu_find) | To explore the server's scripts: mobile and object templates, screenplays, manager settings, and how existing Lua calls a function. This is how you find a name before you write Lua. The Lua API reference is not under scripts/: read it with precu_read. |
 | [`precu_online`](#precu_online) | To see who is in the world and where, before acting on someone and before a restart (it must be empty). |
-| [`precu_lua`](#precu_lua) | To call one named Lua function that already exists on the server, such as the dungeon-master module's spawn and sweep. For anything that needs your own code use precu_eval. |
+| [`precu_lua`](#precu_lua) | To call one named Lua function that already exists on the server, such as the game-master module's spawn and sweep. For anything that needs your own code use precu_eval. |
 | [`precu_console`](#precu_console) | For a server console command that is not Lua, such as `info`. For Lua use precu_lua or precu_eval; to stop the server use precu_restart. |
 | [`precu_logs`](#precu_logs) | To find out why something failed: a Lua error, a crash, a screenplay that did not load. Not for the result of your own eval (that comes back from precu_eval). |
 | [`precu_script`](#precu_script) | To manage the agent's own Lua modules on the server: list them, read one, install or remove one. Not for a one-off change (precu_eval) and not for the game's own scripts (precu_override). |
@@ -86,10 +86,10 @@ Limits:
 - returns lines matching runLuaFunction, Lua, lua, ERROR, or error; if none match, returns every log line since the call; if nothing arrived, says so
 - lines containing Failed to runLuaFunction, Exception in runLuaFunction, or ERROR mean the call failed
 Does not install scripts, run SQL, save, back up, or start/stop/restart the server; those are separate precu_* tools.
-Use when: To call one named Lua function that already exists on the server, such as the dungeon-master module's spawn and sweep. For anything that needs your own code use precu_eval.
+Use when: To call one named Lua function that already exists on the server, such as the game-master module's spawn and sweep. For anything that needs your own code use precu_eval.
 Examples:
 - "Clean up everything spawned for the pit event." → {"name":"DungeonMaster:sweep","args":["pit"]}
-- "What has the dungeon master spawned?" → {"name":"DungeonMaster:list"}
+- "What has the game master spawned?" → {"name":"DungeonMaster:list"}
 ```
 
 | Parameter | Type | Required | |
@@ -150,7 +150,7 @@ Names: letters, digits, _ and -, ending .lua. init.lua is generated and cannot b
 Use when: To manage the agent's own Lua modules on the server: list them, read one, install or remove one. Not for a one-off change (precu_eval) and not for the game's own scripts (precu_override).
 Examples:
 - "Which agent scripts are installed?" → {"action":"list"}
-- "Show the dungeon-master module." → {"action":"cat","name":"DungeonMaster.lua"}
+- "Show the game-master module." → {"action":"cat","name":"DungeonMaster.lua"}
 ```
 
 | Parameter | Type | Required | |
