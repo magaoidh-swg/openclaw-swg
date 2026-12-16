@@ -20,6 +20,7 @@ import { ago, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
 import { byState, callStandings, CLOSED_AS, lastEntry, stateLabel, type CallStanding } from "@/lib/tickets";
 import { ActionsOff, useTools } from "@/pages/operate";
+import { FeedbackBox } from "@/components/feedback";
 
 const stateVariant = (t: Pick<Ticket, "state" | "closedAs">): "default" | "secondary" | "destructive" | "outline" =>
   t.state === "planned" ? "default" : t.state === "refused" ? "destructive" : t.state === "closed" ? "outline" : "secondary";
@@ -401,6 +402,9 @@ export function TicketPage() {
             ) : null}
             <Section title="What you can do">
               <TicketActions d={d} onChanged={detail.reload} />
+            </Section>
+            <Section title="Your feedback">
+              <FeedbackBox kind="ticket" subject={String(t.id)} />
             </Section>
             <Section title={`Timeline (${d.entries.length})`}>
               <Card>

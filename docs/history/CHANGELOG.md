@@ -6,6 +6,24 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### Feedback (issue #144, slice 3)
+
+**Read this before you update a running server.**
+
+- **Store migration 25** (the table `feedback`) is applied at the first start. Back up the
+  database first.
+- **"Should have asked" pauses a mode**: on a call that ran without asking it pauses what that mode
+  may do alone, until a person resumes it on the Modes or the Now page.
+
+What it adds:
+
+- **Feedback** on a ticket's page, a story's page, every decided call and every call that ran
+  without asking on the Approvals page, and under the Studio's replies: good, not good (with a
+  sentence) or, on a call that ran without asking, should have asked. One per person and thing;
+  saying it again replaces it. The service keeps a copy of what it is about.
+- **The Feedback page** (Records): open, used, dismissed or all, each with its copy; dismiss,
+  reopen, delete. No agent writes or reads it yet: the review job is a later slice.
+
 ## Server 0.38.0
 
 A mode that acts alone inside its list, and prompt versions for the Studio's jobs (issue #144,

@@ -15,6 +15,7 @@ import { studio, type Conversation, type StudioInfo, type StudioSettings } from 
 import { EFFORT_WORDS, MAKING, THINKING_WORDS, missing, starting, switchJob, switchProvider, usable, type ChatChoice, type Thinking } from "@/lib/chat-choice";
 import { ago } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { FeedbackBox } from "@/components/feedback";
 
 interface StoredPart {
   type: string;
@@ -51,6 +52,40 @@ function toThread(messages: StoredMessage[]): ThreadMessageLike[] {
       }));
     return { role: "assistant", id: String(m.n), content: [...calls, { type: "text" as const, text: m.text }] };
   });
+}
+
+/** Feedback on the Studio's replies in this conversation, newest first: what was asked and answered is kept with it. */
+function RepliesFeedback({ conversation, turns }: { conversation: string; turns: number }) {
+  const [messages, setMessages] = useState<StoredMessage[]>([]);
+  useEffect(() => {
+    let current = true;
+    fetch(`/studio/conversations/${conversation}`, { credentials: "same-origin" })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error("gone"))))
+      .then((d: { messages: StoredMessage[] }) => current && setMessages(d.messages))
+      .catch(() => undefined);
+    return () => {
+      current = false;
+    };
+  }, [conversation, turns]);
+  const replies = messages
+    .map((m, i) => ({ m, asked: [...messages.slice(0, i)].reverse().find((x) => x.role === "user")?.text ?? "" }))
+    .filter((r) => r.m.role === "assistant")
+    .reverse()
+    .slice(0, 5);
+  if (!replies.length) return null;
+  return (
+    <details className="border-t px-3 py-2 text-sm">
+      <summary className="cursor-pointer text-muted-foreground">Say what you think of a reply ({replies.length === 1 ? "the last one" : `the last ${replies.length}`})</summary>
+      <div className="mt-2 flex max-h-72 flex-col gap-3 overflow-auto">
+        {replies.map(({ m, asked }) => (
+          <div key={m.n} className="flex flex-col gap-1 rounded-md border p-2">
+            <p className="line-clamp-2 text-muted-foreground">{m.text || "(no words)"}</p>
+            <FeedbackBox kind="studio_turn" subject={`${conversation}:${m.n}`} asked={asked} answered={m.text} />
+          </div>
+        ))}
+      </div>
+    </details>
+  );
 }
 
 /** The model's list from its provider; a box to type an id in when the provider cannot list them. */
@@ -215,6 +250,8 @@ export function StudioPage() {
   const [problem, setProblem] = useState<string>();
   const [list, setList] = useState<Conversation[]>([]);
   const [initial, setInitial] = useState<{ id: string; messages: ThreadMessageLike[]; choice: unknown }>();
+  // counted up when a turn ends, so the replies to give feedback on are read again
+  const [turns, setTurns] = useState(0);
 
   const refresh = () => studio.conversations().then(setList, (e: unknown) => setProblem(e instanceof Error ? e.message : String(e)));
   const [settings, setSettings] = useState<StudioSettings>();
@@ -258,6 +295,10 @@ export function StudioPage() {
     if (id === conversation) navigate("/author");
   }
 
+  const turnEnded = () => {
+    void refresh();
+    setTurns((n) => n + 1);
+  };
   const ready = initial && initial.id === conversation;
   return (
     <div className="grid min-h-0 flex-1 md:grid-cols-[18rem_1fr]">
@@ -302,7 +343,10 @@ export function StudioPage() {
       <section className="flex min-h-[70svh] min-w-0 flex-col md:h-svh">
         {conversation ? (
           ready ? (
-            <Chat key={initial.id} conversation={initial.id} initial={initial.messages} stored={initial.choice} onTurn={() => void refresh()} settings={settings} />
+            <>
+              <Chat key={initial.id} conversation={initial.id} initial={initial.messages} stored={initial.choice} onTurn={turnEnded} settings={settings} />
+              <RepliesFeedback conversation={initial.id} turns={turns} />
+            </>
           ) : (
             <p className="p-6 text-sm text-muted-foreground">Loading…</p>
           )

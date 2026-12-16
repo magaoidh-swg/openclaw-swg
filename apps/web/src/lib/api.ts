@@ -540,6 +540,25 @@ export interface ArcRun {
   suspendedBy?: string;
 }
 
+export type FeedbackKind = "ticket" | "story" | "approval" | "studio_turn";
+export type FeedbackVerdict = "good" | "not_good" | "should_have_asked";
+
+/** A person's feedback on one subject, with the copy of the subject made when it was written. */
+export interface Feedback {
+  n: number;
+  kind: FeedbackKind;
+  subject: string;
+  name?: string;
+  mode?: string;
+  verdict: FeedbackVerdict;
+  text: string;
+  context: string;
+  by: string;
+  ts: string;
+  updated: string;
+  state: "open" | "used" | "dismissed";
+}
+
 /** One version of a job's prompt, kept by the game master service. */
 export interface PromptVersion {
   slot: string;
@@ -908,6 +927,12 @@ export const api = {
   /** The schedule's settings: whether arcs start and end by their schedules, how many at once, and whether Stop everything holds it. */
   schedule: () => request<ScheduleView>("/api/schedule"),
   saveSchedule: (change: { on?: boolean; atOnce?: number }) => post<ScheduleView>("/api/schedule", change),
+  /** Feedback, newest first: open unless a state (or all) is asked; one subject's when it is named. */
+  feedback: (f: { state?: string; kind?: string; subject?: string } = {}) =>
+    request<Feedback[]>(`/api/feedback?${new URLSearchParams(Object.entries(f).filter((e): e is [string, string] => typeof e[1] === "string")).toString()}`),
+  /** Keep a person's feedback; `paused` names the mode a "should have asked" paused. */
+  sendFeedback: (f: { kind: FeedbackKind; subject: string; verdict: FeedbackVerdict; text: string; asked?: string; answered?: string }) => post<{ feedback: Feedback; paused?: string }>("/api/feedback", f),
+  feedbackAction: (n: number, what: "dismiss" | "reopen" | "delete") => post<unknown>(`/api/feedback/${n}/${what}`, {}),
   /** The versions of each job's prompt, and which is live. */
   prompts: () => request<PromptsView>("/api/prompts"),
   /** Keep an edit as a new version (not live yet). `base`: the hash of the built-in text it was written from. */

@@ -12,6 +12,8 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { audienceOf, checkPhases, correctOutcome, followersStarted, OutcomeProblem, outcomesOf, phasesOf, standing, type ArcPhase } from "../core/arc.js";
 import { scheduleProblemsIn, scheduleRefusal, wouldRun } from "../core/schedule.js";
+import { approvalContext, checkFeedback, FEEDBACK_STATES, FeedbackProblem, pauseWhy, storyContext, studioContext, ticketContext, type FeedbackState } from "../core/feedback.js";
+import { pausedKey, pauseValue } from "../core/autonomy.js";
 import { checkBase, checkPromptText, checkWhy, isSlot, liveKey, liveOf, PROMPT_SLOTS, PromptProblem } from "../core/prompts.js";
 import { ARCS_AT_ONCE_KEY, ARCS_AT_ONCE_MAX, disarmArc, roadmapState, SCHEDULE_ON_KEY, scheduleSettings } from "../core/arc-clock.js";
 import { placeSentence, unchecked, type PlaceVerdict } from "../core/placecheck.js";
@@ -659,6 +661,62 @@ export function createWeb(o: WebOptions): WebHandler {
         throw e;
       }
     }
+    // Feedback (issue #144): a person's comment on a ticket, a story, a call or a Studio reply, with a copy of it.
+    // "Should have asked" on a call that ran without asking pauses its mode's autonomy until a person resumes it.
+    if (path === "/api/feedback" && req.method === "POST") {
+      const body = await readBody(req, CONTENT_BODY_MAX).catch(() => undefined);
+      if (!body) return json(res, 400, { error: "the feedback is too long" });
+      const at = new Date(now()).toISOString();
+      try {
+        const f = checkFeedback(body);
+        let context = "";
+        let mode: string | undefined;
+        let name: string | undefined;
+        let call: Approval | undefined;
+        if (f.kind === "ticket") {
+          const t = await store.getTicket(Number(f.subject));
+          if (!t) return json(res, 404, { error: `no ticket ${f.subject}` });
+          context = ticketContext(t, await store.ticketEntries(t.id));
+          mode = t.role;
+        } else if (f.kind === "story") {
+          const s = await store.getStory(f.subject);
+          if (!s) return json(res, 404, { error: `no story ${f.subject}` });
+          context = storyContext(s, await store.notes(s.id, 50));
+        } else if (f.kind === "approval") {
+          call = await store.getApproval(Number(f.subject));
+          if (!call) return json(res, 404, { error: `no call ${f.subject}` });
+          if (call.state === "waiting") return json(res, 400, { error: `call ${call.id} still waits for a person: approve or refuse it, and say what you think of it after` });
+          if (f.verdict === "should_have_asked" && call.how !== "autonomy") return json(res, 400, { error: `call ${call.id} did not run without asking: a person decided it` });
+          context = approvalContext(call);
+          mode = call.role;
+          name = call.agentName;
+        } else {
+          context = studioContext(body.asked, body.answered);
+          if (!context) return json(res, 400, { error: "asked and answered: the message and the Studio's reply it is about" });
+          mode = "author";
+        }
+        const saved = await store.saveFeedback({ kind: f.kind, subject: f.subject, verdict: f.verdict, text: f.text, context, by: "operator", ...(mode ? { mode } : {}), ...(name ? { name } : {}) }, at);
+        let paused: string | undefined;
+        if (f.verdict === "should_have_asked" && call) {
+          await store.setSetting(pausedKey(call.role), pauseValue(pauseWhy(saved, call)), "operator", at);
+          paused = call.role;
+        }
+        return json(res, 200, { feedback: saved, ...(paused ? { paused } : {}) });
+      } catch (e) {
+        if (e instanceof FeedbackProblem) return json(res, 400, { error: e.message });
+        throw e;
+      }
+    }
+    const feedbackDo = /^\/api\/feedback\/(\d{1,9})\/(dismiss|reopen|delete)$/.exec(path);
+    if (feedbackDo && req.method === "POST") {
+      const n = Number(feedbackDo[1]);
+      const f = await store.getFeedback(n);
+      if (!f) return json(res, 404, { error: `no feedback ${n}` });
+      if (feedbackDo[2] === "delete") return json(res, 200, { deleted: await store.deleteFeedback(n) });
+      if (feedbackDo[2] === "dismiss") await store.setFeedbackState(n, "dismissed", new Date(now()).toISOString());
+      else if (f.state === "dismissed") await store.setFeedbackState(n, "open", new Date(now()).toISOString());
+      return json(res, 200, { feedback: await store.getFeedback(n) });
+    }
     // Prompts on a page (issue #144): a new version of a slot's text, and which version is live. A person's, as approvals are.
     const promptOf = /^\/api\/prompts\/(job)\/([a-z]{1,20})(\/live)?$/.exec(path);
     if (promptOf && req.method === "POST") {
@@ -1078,6 +1136,13 @@ export function createWeb(o: WebOptions): WebHandler {
       const all = q.get("all") === "1";
       const rows = (await store.worldChanges(all ? { states: ["wanted", "applied", "failed", "removed"], limit: 500 } : {})).map(worldRow);
       return json(res, 200, await Promise.all(rows.map((row) => withSaid(store, row))));
+    }
+    if (path === "/api/feedback") {
+      const state = q.get("state") ?? "open";
+      const states = state === "all" ? undefined : (FEEDBACK_STATES as readonly string[]).includes(state) ? [state as FeedbackState] : ["open" as const];
+      const kind = text(q, "kind", /^[a-z_]{1,20}$/);
+      const subject = text(q, "subject", /^[a-z0-9:-]{1,60}$/);
+      return json(res, 200, await store.listFeedback({ ...(states ? { states } : {}), ...(kind ? { kind } : {}), ...(subject ? { subject } : {}), limit: limit(q, 200, 500) }));
     }
     if (path === "/api/prompts") return json(res, 200, { actions: o.runTool !== undefined, slots: await Promise.all(PROMPT_SLOTS.map((slot) => promptsView(store, slot))) });
     if (path === "/api/schedule") return json(res, 200, { ...(await scheduleView(store)), actions: o.runTool !== undefined });

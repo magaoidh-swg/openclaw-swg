@@ -236,6 +236,22 @@ function behaves(name: string, open: () => Promise<Store>, reopen?: () => Promis
       expect(await s.promptVersions(`job:arc-${run}`)).toEqual([]);
     });
 
+    it("keeps one person's feedback on one subject: written again, it keeps its number and its state", async () => {
+      const s = await get();
+      const subject = `the-well-${run}`.slice(0, 48);
+      const first = await s.saveFeedback({ kind: "story", subject, verdict: "not_good", text: "Too long.", context: "STORY", by: "operator" }, "2026-12-16T12:00:00.000Z");
+      expect(first).toMatchObject({ kind: "story", subject, verdict: "not_good", text: "Too long.", state: "open", ts: "2026-12-16T12:00:00.000Z" });
+      await s.setFeedbackState(first.n, "dismissed", "2026-12-16T12:01:00.000Z");
+      const again = await s.saveFeedback({ kind: "story", subject, verdict: "good", text: "", context: "STORY", by: "operator" }, "2026-12-16T12:02:00.000Z");
+      expect(again).toMatchObject({ n: first.n, verdict: "good", state: "dismissed", ts: "2026-12-16T12:00:00.000Z", updated: "2026-12-16T12:02:00.000Z" });
+      const other = await s.saveFeedback({ kind: "story", subject, verdict: "good", text: "", context: "STORY", by: "another person" }, "2026-12-16T12:03:00.000Z");
+      expect(other.n).not.toBe(first.n);
+      expect((await s.listFeedback({ subject, kind: "story" })).map((f) => f.by)).toEqual(["another person", "operator"]);
+      expect((await s.listFeedback({ subject, states: ["dismissed"] })).map((f) => f.n)).toEqual([first.n]);
+      expect(await s.deleteFeedback(other.n)).toBe(true);
+      expect(await s.deleteFeedback(other.n)).toBe(false);
+    });
+
     it("keeps a story, its notes and its state", async () => {
       const s = await get();
       const made = await s.openStory({ id, player, title: "The Well", brief: BRIEF }, "2026-12-16T12:00:00.000Z");
@@ -303,6 +319,8 @@ function behaves(name: string, open: () => Promise<Store>, reopen?: () => Promis
         expect((await s.getStory(id))?.status).toBe("closed");
         expect(await s.notes(id, 10)).toHaveLength(2);
         expect(await s.calls({ player })).toHaveLength(3);
+        // feedback survives a restart, with its copy of the subject
+        expect((await s.listFeedback({ kind: "story", subject: `the-well-${run}`.slice(0, 48) })).map((f) => [f.by, f.verdict, f.context])).toEqual([["operator", "good", "STORY"]]);
       });
     }
   });

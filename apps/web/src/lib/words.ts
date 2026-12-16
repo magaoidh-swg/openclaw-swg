@@ -164,6 +164,16 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
           "What an arc says about when it may start, when it must end and when it stands still, written and approved with it: not before, start by (else it is missed), end by, at most days, players online, the arcs it follows and with which outcome, arcs it does not run with, an event it runs during. Unknown is never taken for true: when nobody knows who is online, it waits. Example: \"The Reprisal\" starts not before 1 March, three days after \"Smugglers' Winter\" ended with \"Driven out\", when at least 3 characters have been online for 10 minutes.",
       },
       {
+        word: "Feedback",
+        means:
+          "What a person says about finished work: good, not good, or (on a call that ran without asking) should have asked, with a sentence. Given on a ticket's page, a story's page, a call on the Approvals page, or under the Studio's replies, and listed on the Feedback page. It keeps a copy of what it is about, made when it is written, so it outlives the record. One per person and thing: saying it again replaces it. No agent writes it. Example: on ticket 41 you say \"not good: it asked her the same question three times\".",
+      },
+      {
+        word: "Should have asked",
+        means:
+          "Feedback on a call that ran without asking, saying it should have waited for you. It also pauses what that mode may do alone, until a person resumes it on the Modes or the Now page, where the pause says why. Example: the game master placed a camp on the road to the starport by itself; you mark it \"should have asked\", and its next placement waits for you.",
+      },
+      {
         word: "Prompt (of a job)",
         means:
           "The text one of the Studio's jobs works from: how it writes, in what order it works, what it looks up first. Edited on the Prompts page. Below a header the service writes, which no edit changes: what the job may do is held by its tools, not by its prompt. Example: the story job's prompt says to keep every line a person gave a character in their own words.",

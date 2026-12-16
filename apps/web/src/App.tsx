@@ -20,6 +20,7 @@ import { NewsPage } from "@/pages/news";
 import { ResourcesPage } from "@/pages/resources";
 import { SettingsPage } from "@/pages/settings";
 import { PromptsPage } from "@/pages/prompts";
+import { FeedbackPage } from "@/pages/feedback";
 import { ModesPage } from "@/pages/modes";
 import { CanonItemPage, CanonNewPage, CanonPage } from "@/pages/canon";
 import { TicketPage, TicketsPage } from "@/pages/tickets";
@@ -171,6 +172,7 @@ function Shell({ onSignOut }: { onSignOut?: () => void }) {
           <Route path="/tools" element={<ToolsPage />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/prompts" element={<PromptsPage />} />
+          <Route path="/feedback" element={<FeedbackPage />} />
           <Route path="/words" element={<WordsPage />} />
           <Route path="/tools/:name" element={<ToolPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
