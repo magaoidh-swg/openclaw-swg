@@ -15,7 +15,8 @@ jobs:
     services:
       # The store's tests run against a real PostgreSQL as well as SQLite.
       postgres:
-        image: postgres:17-alpine
+        # Docker Hub refuses pulls from shared runners at times (429): its images through Google's mirror of it
+        image: mirror.gcr.io/library/postgres:17-alpine
         env:
           POSTGRES_PASSWORD: test
           POSTGRES_DB: gm
@@ -39,7 +40,12 @@ jobs:
       - run: npm test
       - run: npm run build
       - name: The MCP server image builds
-        run: docker build -t swg-gamemaster:ci .
+        run: |
+          set -euo pipefail
+          # the base image through the mirror, so the build needs no pull from Docker Hub
+          docker pull mirror.gcr.io/library/node:22-alpine
+          docker tag mirror.gcr.io/library/node:22-alpine node:22-alpine
+          docker build --pull=false -t swg-gamemaster:ci .
       - name: Pack every plugin
         run: |
           set -euo pipefail
@@ -66,7 +72,7 @@ jobs:
         working-directory: apps/studio
     services:
       postgres:
-        image: postgres:18-alpine
+        image: mirror.gcr.io/library/postgres:18-alpine
         env:
           POSTGRES_PASSWORD: test
           POSTGRES_DB: gm
