@@ -26,8 +26,15 @@ services:
         condition: service_healthy
     environment:
       SWG_MCP_DRIVER: swg-source
-      # The main token: every tool. Give it only to an agent you would give a shell on this host.
+      # The developer's token (the main token): every tool, and nobody is asked. Give it only to an
+      # agent you would give a shell on this host, and never to one a player's message can reach.
       SWG_MCP_TOKEN: ${GM_TOKEN:?set GM_TOKEN in .env}
+      # The other modes, each switched on by its token (docs/mcp-server.md, "Modes"). The agent that
+      # answers players in game gets the game master's or the support token, not the one above.
+      SWG_MCP_TOKEN_GAMEMASTER: ${GM_TOKEN_GAMEMASTER:-}
+      SWG_MCP_TOKEN_SUPPORT: ${GM_TOKEN_SUPPORT:-}
+      SWG_MCP_TOKEN_QA: ${GM_TOKEN_QA:-}
+      SWG_MCP_TOKEN_NARRATOR: ${GM_TOKEN_NARRATOR:-}
       # The authoring agent's token: it can read the game and write drafts, nothing else.
       SWG_MCP_TOKEN_AUTHOR: ${GM_TOKEN_AUTHOR:?set GM_TOKEN_AUTHOR in .env}
       # A character that answers players by itself asks the studio for its line (the model: Settings, "A placed character answering a player").

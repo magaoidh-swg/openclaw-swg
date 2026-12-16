@@ -3,6 +3,78 @@
 Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions are tags
 `<plugin id>-v<version>`.
 
+## Unreleased: modes
+
+Developer, QA, support and game master as roles with limits and an approval policy (issue #135).
+Not released yet: no version, no tag.
+
+**Read this before you update a running server.**
+
+- **The main token is the developer mode, and it asks nobody.** Its risky calls used to wait for
+  a person; now they run. Developer mode is for the owner alone: a player's message must never
+  reach an agent that holds the main token. If your in-game agent holds it and players can write
+  to it, either set up a second agent for them first (below), or keep the old behaviour with
+  `"approvalPolicy": { "developer": "risky" }` in the settings file, or by choosing "Risky actions
+  wait" for Developer on the Modes page.
+- **Old role names work for this release only.** `director` and `stage` are now `gamemaster`;
+  `storyteller` and `companion` are now `narrator`. A token set as `SWG_MCP_TOKEN_DIRECTOR`,
+  `_STAGE`, `_STORYTELLER` or `_COMPANION` opens the new role, and the server says so in its log
+  at start and on the Modes page. A `stage` token therefore opens more than it did (the game
+  master's tools). `approvalPolicy` and `approvalHours` entries under an old name apply to the new
+  role, and a call parked under an old name still runs. Rename the variables to
+  `SWG_MCP_TOKEN_GAMEMASTER` and `SWG_MCP_TOKEN_NARRATOR`: the old names stop working in the
+  release after this one.
+- **The log says `developer`, not `gm`**, for the main token's calls and approvals. Rows written
+  before keep `gm`; `nge_approval` and the run of an approval read both.
+
+What is new:
+
+- **A role is four things the service enforces**: its tools, its limits, its approval policy, and
+  who it may act on. A call outside a role's limits is refused before the tool runs. It is not
+  parked, and a person's approval cannot get it through: an approved call is checked again when
+  it runs.
+- **Six modes**, each with a token of its own: `developer` (the main token: everything, nobody
+  asked), `qa`, `support`, `gamemaster`, `author`, `narrator`.
+- **QA** (`SWG_MCP_TOKEN_QA`) reads everything and changes only the characters on a test list.
+  A change to anyone else, or one that names no character, is refused. `nge_eval` in the read and
+  change modes only. A protected character cannot be a test character.
+- **Support** (`SWG_MCP_TOKEN_SUPPORT`) reads a player's state and has a short list of fixes:
+  move, heal, revive or unfreeze a character; grant, complete or clear a quest; advance a step of
+  a game master's quest; give back one quest item (an item the game's own quest tables name).
+  Every change waits for a person; its `nge_tell` to the player does not. It can never give
+  credits, skills, experience, buffs or any other item.
+- **Game master** (`SWG_MCP_TOKEN_GAMEMASTER`) is the director and the stage manager as one, for
+  a single in-game agent: stories, scenes, actors, chronicles, props, narration, arcs, the world.
+  No `grant`, `sql`, `eval`, `console`, `restart`, `backup`, `player`, `objvar` or `qatool`.
+- **Who a role may act on is one rule**, checked for every call before the tool runs, from the
+  arguments that name a character (`player`, `to`, `target`): anyone, the test characters only,
+  or nobody.
+- **Each mode has a prompt written for its job**, served as `system_prompt` to an agent that
+  connects with its token. `prompts/swg-source.md` is now the developer mode's.
+- **The Modes page** of the web application (Setup): each mode as a card, with what it is for,
+  its tools, its limits, what waits for a person, who it may act on, and whether a token is set.
+  The approval policy of each mode and the test characters are chosen there, kept in the
+  database, used from the agent's next call on, and kept across a restart. The settings file's
+  values (`approvalPolicy`, and the new `testCharacters`) are the defaults until something is
+  saved. Saving is one of the operator's actions (`SWG_MCP_WEB_ACTIONS`).
+- A mode's own policy applies when the settings file gives none for it: developer and QA `none`,
+  support `all`, the others `risky`. A `default` in the file still wins over a mode's own.
+- Data API: `GET /api/modes`, `POST /api/modes/:role`.
+- Store migration 12 (table `setting`). Numbers 10 and 11 are taken by other branches; migrations
+  are now applied by number, each when its number is missing, so the order in which the branches
+  merge does not matter.
+- **Plugin `swg-source-nge` 0.12.0: two agents behind one in-game name.** New channel settings
+  `ownerAgentId` and `owners`: a tell that the host routes to the owner's agent is dispatched only
+  when its sender is one of the owner's characters. The plugin cannot choose an agent's token;
+  the host's bindings choose the agent, and the channel refuses a wrong choice. The set-up, with
+  the host's `mcp.servers`, tool allow lists and `bindings`, is in the plugin's README ("Two
+  agents") and in docs/stack.md ("Modes, and which message reaches which").
+
+Left for later: support tickets (issue #136), a token for each agent (issue #141), an undo for QA.
+The day's budget of an agent is counted under its role's name, so on the day of the update what
+the main token gave as `gm` is not counted against `developer`.
+
+
 ## Unreleased: budgets
 
 What the game master may give is counted over time (issue #137).

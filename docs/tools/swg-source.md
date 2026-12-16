@@ -615,13 +615,13 @@ Use when: To see what agents did and why something went wrong: which calls were 
 Examples:
 - "What went wrong in the last hour?" → {"errors_only":true,"since":"1h"}
 - "Everything that was done for this story." → {"story":"the-well-at-dusk-k3f9","limit":100}
-- "What did the stage manager tell that actor to say?" → {"tool":"nge_actor","role":"stage","full":true,"limit":10}
+- "What did the game master tell that actor to say?" → {"tool":"nge_actor","role":"gamemaster","full":true,"limit":10}
 ```
 
 | Parameter | Type | Required | |
 |---|---|---|---|
 | `tool` | string |  | Only this tool, e.g. nge_actor. |
-| `role` | string |  | Only this role: gm (the main token), operator (a person in the web application), author, director, stage, storyteller, companion. |
+| `role` | string |  | Only this role: developer (the main token), operator (a person in the web application), qa, support, gamemaster, author, narrator. Rows from before the modes carry the old names: gm, director, stage, storyteller, companion. |
 | `story` | string |  | Only calls that named this story id. |
 | `player` | string |  | Only calls that named this character. |
 | `errors_only` | boolean |  | Only calls that failed or were refused. |
@@ -786,7 +786,7 @@ Most headlines are written by the service, by rule, from what the author wrote: 
 - read (the default): with planet, the edition a player there reads: the newest six of that planet's and of those for everywhere. Without planet: every headline that is news now, by planet, each with its id and where it came from.
 - add: a headline of your own: text (one or two sentences, up to 200 characters, written as news and true of what happened), planet (leave out for everywhere), days. Every player can come to read it, so it waits for a person's approval and is published when they approve (nge_approval shows how it stands). Report what happened in a story or an arc, name a character only for what they did in one, and never write a rumour that the canon does not hold.
 - remove: take a headline out (id). For one that is wrong or unkind, whoever wrote it.
-In a role other than the director's this tool only reads.
+In a role other than the game master's and the developer's this tool only reads.
 Use when: Before a scene or a conversation, to know what people in town are talking about. When the owner asks what the news says, or to take a headline out. To report something that happened in a story and that the rules did not catch: such a headline waits for a person's approval. The news of an arc's phases and of finished stories is written without you.
 Examples:
 - "What is the news on Naboo?" → {"action":"read","planet":"naboo"}

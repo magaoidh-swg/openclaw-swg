@@ -147,7 +147,7 @@ if (url) {
         there.searchParams.set("options", `-c search_path=${schema}`);
         const stores = await Promise.all(Array.from({ length: 6 }, () => openStore({ databaseUrl: there.toString() })));
         const applied = await admin.query(`select id from ${schema}.schema_migration order by id`);
-        expect(applied.rows.map((r: { id: number }) => Number(r.id))).toEqual([...MIGRATION_IDS].sort((x, y) => x - y));
+        expect(applied.rows.map((r: { id: number }) => Number(r.id))).toEqual([...MIGRATION_IDS]);
         await Promise.all(stores.map((s) => s.close()));
       } finally {
         await admin.query(`drop schema ${schema} cascade`);

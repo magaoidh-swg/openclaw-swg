@@ -368,7 +368,7 @@ export function ToolsPage() {
   return (
     <Page
       title="Tools"
-      hint="Everything an agent can do on this server. Each role's token opens the tools marked with it; the main token opens them all. You can run a tool here: it is guarded and recorded exactly as an agent's call."
+      hint="Everything an agent can do on this server. Each role's token opens the tools marked with it; the developer (the main token) holds them all. What each role may do with them is on the Modes page. You can run a tool here: it is guarded and recorded exactly as an agent's call."
       actions={<Input className="w-56" placeholder="Search tools" value={search} onChange={(e) => setSearch(e.target.value)} />}
     >
       {tools.actions ? null : <ActionsOff />}
@@ -459,7 +459,7 @@ export function ToolPage() {
       }
       hint={
         <>
-          <Link to="/tools">All tools</Link> · held by: the main token{tool.roles.length ? `, ${tool.roles.join(", ")}` : ""}
+          <Link to="/tools">All tools</Link> · held by: developer (the main token){tool.roles.length ? `, ${tool.roles.join(", ")}` : ""}
         </>
       }
     >

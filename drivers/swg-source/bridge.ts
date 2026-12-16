@@ -404,6 +404,9 @@ export function formatJournalEntry(e: JournalEntry): string {
 
 // ---------------------------------------------------------------- catalog
 
+/** The game's own quest tables: a quest's rewards, and the items its tasks ask for or hand out. */
+export const QUEST_TABLES = ["dsrc/sku.0/sys.shared/compiled/game/datatables/questlist", "dsrc/sku.0/sys.shared/compiled/game/datatables/questtask"] as const;
+
 export const CATALOG_KINDS = {
   item: {
     path: "dsrc/sku.0/sys.server/compiled/game/datatables/item/master_item/master_item.tab",

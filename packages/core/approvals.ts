@@ -111,8 +111,8 @@ export interface ApprovalCall {
 
 export interface ApprovalsOptions {
   store: () => Promise<Store>;
-  /** A role's policy. */
-  policy: (role: string) => ApprovalPolicy;
+  /** A role's policy, as it stands now. */
+  policy: (role: string) => ApprovalPolicy | Promise<ApprovalPolicy>;
   /** How many hours a role's waiting approval can still be approved. */
   hours: (role: string) => number;
   /**
@@ -124,7 +124,7 @@ export interface ApprovalsOptions {
 }
 
 export interface Approvals {
-  policy(role: string): ApprovalPolicy;
+  policy(role: string): ApprovalPolicy | Promise<ApprovalPolicy>;
   /** Keep a call for a person. Returns what the agent reads. */
   park(call: ApprovalCall, reason: string): Promise<string>;
   /** Record a risky call a person made themselves: it ran at once. */

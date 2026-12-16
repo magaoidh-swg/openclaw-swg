@@ -31,6 +31,8 @@ export type NgeChannelConfig = {
   accessDeniedText?: string;
   pollIntervalMs?: number;
   agentId?: string;
+  ownerAgentId?: string;
+  owners?: Array<string | number>;
   ackAfterMs?: number;
   ackText?: string;
   stillWorkingMs?: number;
@@ -50,6 +52,10 @@ export type ResolvedNgeAccount = {
   accessDeniedText: string;
   pollIntervalMs: number;
   agentId?: string;
+  /** The agent that holds the developer's tools. Only a tell from one of `owners` may reach it. */
+  ownerAgentId?: string;
+  /** Lower-cased character names whose tells may reach `ownerAgentId`. */
+  owners: string[];
   ackAfterMs: number;
   ackText: string;
   stillWorkingMs: number;
@@ -107,6 +113,12 @@ export function resolveNgeAccount(cfg: ConfigLike, accountId?: string | null): R
   const poll = typeof section.pollIntervalMs === "number" && Number.isFinite(section.pollIntervalMs) ? section.pollIntervalMs : DEFAULT_POLL_MS;
   const ms = (v: unknown, d: number) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : d);
   const txt = (v: unknown, d: string) => (typeof v === "string" && v.trim() ? v.trim().slice(0, 200) : d);
+  const agent = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim().toLowerCase() : undefined);
+  // "*" would make every player an owner: it is not a name, and it is dropped.
+  const owners = normalizeAllowFrom(section.owners).filter((n) => n !== "*");
+  const ownerAgentId = agent(section.ownerAgentId);
+  if (ownerAgentId && !owners.length) problems.push(`channels.${NGE_CHANNEL_ID}.ownerAgentId is set and owners is empty: no tell can reach agent ${ownerAgentId}`);
+  if (ownerAgentId && ownerAgentId === agent(section.agentId)) problems.push(`channels.${NGE_CHANNEL_ID}.ownerAgentId and agentId name the same agent: the owner's agent must not be the one players reach`);
   return {
     accountId: accountId?.trim() || DEFAULT_ACCOUNT_ID,
     enabled: section.enabled !== false,
@@ -116,7 +128,9 @@ export function resolveNgeAccount(cfg: ConfigLike, accountId?: string | null): R
     access: parseAccessMode(section.access),
     accessDeniedText: txt(section.accessDeniedText, DEFAULT_DENIED_TEXT),
     pollIntervalMs: Math.max(MIN_POLL_MS, poll),
-    agentId: typeof section.agentId === "string" && section.agentId.trim() ? section.agentId.trim().toLowerCase() : undefined,
+    agentId: agent(section.agentId),
+    ownerAgentId,
+    owners,
     ackAfterMs: ms(section.ackAfterMs, DEFAULT_ACK_AFTER_MS),
     ackText: txt(section.ackText, DEFAULT_ACK_TEXT),
     stillWorkingMs: ms(section.stillWorkingMs, DEFAULT_STILL_WORKING_MS),
@@ -142,11 +156,35 @@ export function agentIdFromSessionKey(sessionKey: string): string | undefined {
   return match ? match[1]?.toLowerCase() : undefined;
 }
 
-/** Same lock as swg-emu-precu: with agentId set, only that agent's sessions (or no session) may send. */
-export function checkSendAllowed(agentId: string | undefined, sessionKey: string | undefined | null): string | undefined {
+/**
+ * May a tell from this character be given to the agent the host routed it to? Undefined when it
+ * may; else why not. The host's bindings choose the agent; this is the check that a mistake in
+ * them cannot hand a player's words to the agent that holds the developer's tools:
+ *  - the owner's agent (`ownerAgentId`) gets a tell only from a character in `owners`;
+ *  - with `agentId` set, every other tell must be routed to that agent.
+ * A wrong setting (the same agent under both names, or an owner's agent with no owners) refuses
+ * every tell to the owner's agent.
+ */
+export function checkRoute(account: Pick<ResolvedNgeAccount, "agentId" | "ownerAgentId" | "owners">, sender: string, routedAgentId: string | undefined | null): string | undefined {
+  const routed = routedAgentId?.trim().toLowerCase() ?? "";
+  const from = normalizeCharacterName(sender);
+  if (account.ownerAgentId && routed === account.ownerAgentId) {
+    if (account.ownerAgentId === account.agentId) return `agent ${routed} is both ownerAgentId and agentId of channels.${NGE_CHANNEL_ID}: no tell is given to it until they differ`;
+    if (from !== "" && account.owners.includes(from)) return undefined;
+    return `routed to agent ${routed}, the owner's agent, and ${sender} is not in channels.${NGE_CHANNEL_ID}.owners: a player's tell never reaches it. Check the bindings for channel ${NGE_CHANNEL_ID}`;
+  }
+  if (account.agentId && routed !== account.agentId) return `routed to agent ${routed || "(none)"}, not ${account.agentId}. Check the bindings for channel ${NGE_CHANNEL_ID}`;
+  return undefined;
+}
+
+/**
+ * Same lock as swg-emu-precu: with agentId set, only that agent's sessions (or no session) may
+ * send; the owner's agent may too.
+ */
+export function checkSendAllowed(agentId: string | undefined, sessionKey: string | undefined | null, ownerAgentId?: string): string | undefined {
   if (!agentId) return undefined;
   if (sessionKey === undefined || sessionKey === null || sessionKey.trim() === "") return undefined;
   const from = agentIdFromSessionKey(sessionKey);
-  if (from === agentId) return undefined;
+  if (from === agentId || (ownerAgentId !== undefined && from === ownerAgentId)) return undefined;
   return `channels.${NGE_CHANNEL_ID} belongs to agent ${agentId}; refused a send from ${from ? `agent ${from}` : "an unrecognised session"}`;
 }

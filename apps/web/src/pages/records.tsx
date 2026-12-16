@@ -47,7 +47,12 @@ export function NowPage() {
                 </CardDescription>
               </CardHeader>
               <CardContent className="flex flex-col gap-2 text-sm">
-                <div className="text-muted-foreground">Roles with a token: {o.roles?.length ? o.roles.join(", ") : "none"}</div>
+                <div className="text-muted-foreground">
+                  <Link className="underline-offset-4 hover:underline" to="/modes">
+                    Modes
+                  </Link>{" "}
+                  with a token: developer{o.roles?.length ? `, ${o.roles.join(", ")}` : ""}
+                </div>
                 {o.online ? <Code>{o.online}</Code> : null}
                 {o.error ? <div className="text-muted-foreground">Server details unavailable: {o.error}</div> : null}
               </CardContent>
