@@ -1,0 +1,569 @@
+/**
+ * Running a playable story (packages/core/plan.ts) for a character.
+ *
+ * A started story is a story record (the same kind an agent opens) plus a run: which quest and
+ * which journal task the player is on, and what was put into the game for the step that is open.
+ * The game's own events drive it: a task is done, the next one opens, and whatever that step
+ * needs is placed. No model is asked anything. The in-game agent only answers when a player
+ * speaks to one of a scene's characters.
+ *
+ *   step      journal task                         when it opens                    done when
+ *   message   a comm call or a window              -                                the game shows it
+ *   go        travel to a waypoint                 -                                the player arrives
+ *   hunt      defeat N of a creature               the creatures are kept there     the game has counted N
+ *   find      something to find at a waypoint      the thing is placed there        the player opens it
+ *   scene     travel there, then the scene         cast placed, lines said in order its fighters are defeated,
+ *                                                                                   or the last line is said
+ *
+ * Everything here goes through the functions it is given, so it can be run against a made-up game.
+ */
+import { planOutline, stepOfTask, PLAN_EMOTES, type Plan, type PlanCast, type PlanQuest, type PlanStep } from "../../packages/core/plan.js";
+import type { Store } from "../../packages/core/store.js";
+import { FIND_TARGET, RELIC_FIND, RELIC_GOTO_ANYWHERE, type AgentEvent } from "./bridge.js";
+import { Refusal } from "./parse.js";
+
+/** A comm relic that is a plain window: a message with no speaker's face. */
+export const RELIC_MESSAGE_BOX = "relic_comm_message_box";
+/** The target of a scene's journal task: no creature has this name, so only this server completes the task. */
+export const SCENE_TARGET = "gm_scene";
+/** Most creatures a hunt keeps standing at once; the rest come as these are defeated. */
+export const HUNT_STANDING_MAX = 8;
+/** A scene's cast stays this long without being played out before it leaves. */
+export const SCENE_MINUTES = 45;
+/** The game's limit of actors in one scene call. */
+const SCENE_CALL_MAX = 6;
+
+export interface RunState {
+  story: string;
+  /** The content it was started from, and the plan as it was then: a later edit does not change a story in play. */
+  content: string;
+  version: number;
+  player: string;
+  plan: Plan;
+  /** Which quest (from 0) and which of its journal tasks (from 1; 0 before the first opens). */
+  quest: number;
+  task: number;
+  /** The game's object id of the current quest. */
+  chronicle?: string;
+  state: "running" | "done" | "abandoned";
+  /** What is in the game for the task that is open. */
+  staged?: {
+    task: number;
+    boot?: string;
+    world?: string;
+    prop?: string;
+    scene?: { id: string; actors: Record<string, string[]>; fighters: string[]; defeated: number; played: boolean };
+  };
+}
+
+export interface StoryRunDeps {
+  store: () => Promise<Store>;
+  iso: () => string;
+  /** Whose name quests carry in the journal when the plan names nobody. */
+  agentName: string;
+  sleep: (ms: number) => Promise<void>;
+  online: (player: string) => Promise<boolean>;
+  /** The character's level, for creatures a step leaves at the character's level; undefined when it cannot be read. */
+  level: (player: string) => Promise<number | undefined>;
+  boot: () => Promise<string | undefined>;
+  /** Problems with a plan against the game as it is now: names that do not exist, planets that are not running. */
+  verify: (plan: Plan) => Promise<string[]>;
+  openStory: (player: string, title: string, brief: string) => Promise<string>;
+  closeStory: (story: string, result: "done" | "abandoned", text: string) => Promise<void>;
+  note: (story: string, kind: string, text: string) => Promise<void>;
+  /** nge_chronicle, nge_prop and nge_scene as the service calls them; each answers the tool's text. */
+  chronicle: (p: Record<string, unknown>) => Promise<string>;
+  prop: (p: Record<string, unknown>) => Promise<string>;
+  scene: (p: Record<string, unknown>) => Promise<string>;
+  /** One action of one actor. False when the actor did not answer. */
+  actor: (oid: string, action: string, extra?: { text?: string; target?: string }) => Promise<boolean>;
+  narrate: (player: string, how: "message" | "box", text: string, title?: string) => Promise<void>;
+  destroy: (oids: string[]) => Promise<void>;
+  /** Keep something in the world under a key until it is dropped (packages/core/world.ts). */
+  worldKeep: (key: string, spec: Record<string, unknown>) => Promise<void>;
+  worldDrop: (key: string) => Promise<void>;
+}
+
+const RUN = (story: string) => `run:${story}`;
+const RUN_OF = (chronicle: string) => `runof:${chronicle}`;
+const QUEUE = (player: string) => `runqueue:${player}`;
+const ACTIVE = "runs:active";
+
+const oidsIn = (text: string): string[] => /objects=([0-9,]+)/.exec(text)?.[1]?.split(",").filter(Boolean) ?? [];
+const says = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+
+/** The journal tasks of one quest, as nge_chronicle takes them. A scene is two: the way there, and the scene. */
+export function questTasks(quest: PlanQuest): Record<string, unknown>[] {
+  const tasks: Record<string, unknown>[] = [];
+  for (const step of quest.steps) {
+    const head = { title: step.title, text: step.text };
+    if (step.kind === "message") {
+      tasks.push({ relic: step.speaker ?? RELIC_MESSAGE_BOX, ...head, message: step.message });
+      continue;
+    }
+    const where = { planet: step.planet, x: step.x, z: step.z, place: step.place };
+    if (step.kind === "go") tasks.push({ relic: RELIC_GOTO_ANYWHERE, ...head, ...where });
+    else if (step.kind === "hunt") tasks.push({ relic: RELIC_FIND, ...head, count: step.count, target: step.creature, ...where });
+    else if (step.kind === "find") tasks.push({ find: true, ...head, ...where });
+    else {
+      tasks.push({ relic: RELIC_GOTO_ANYWHERE, title: `To ${step.place}`.slice(0, 60), text: `Go to ${step.place}.`, ...where });
+      tasks.push({ relic: RELIC_FIND, ...head, count: 1, target: SCENE_TARGET, ...where });
+    }
+  }
+  return tasks;
+}
+
+/** What the in-game agent is told about a story the service runs: its part is small and exact. */
+export function runBrief(title: string, player: string, plan: Plan): string {
+  const head = [
+    `THIS STORY IS RUN BY THE SERVER for ${player}: "${title}". Its quests, creatures, things to find and scenes are placed and completed by rule as the player goes.`,
+    "Your part: when the player speaks to one of its characters, answer in that character's voice with nge_actor, in keeping with what follows. Stage nothing, grant nothing, complete nothing, and do not start another quest for this story. If the player is stuck, say so to the owner; nge_story action=restage places the open step again.",
+    "",
+  ].join("\n");
+  const outline = planOutline(plan);
+  const room = 3900 - head.length;
+  return head + (outline.length > room ? `${outline.slice(0, room - 40)}\n… (the rest is in the canon)` : outline);
+}
+
+export function createStoryRunner(d: StoryRunDeps) {
+  /** One thing at a time for one story: events and scenes would otherwise overtake each other. */
+  const chains = new Map<string, Promise<unknown>>();
+  const inTurn = <T>(story: string, work: () => Promise<T>): Promise<T> => {
+    const next = (chains.get(story) ?? Promise.resolve()).then(work, work);
+    chains.set(
+      story,
+      next.catch(() => undefined),
+    );
+    return next;
+  };
+  /** Events for a quest whose run is not saved yet (a first task can complete while the quest is still being written). */
+  const early = new Map<string, AgentEvent[]>();
+
+  const load = async (story: string): Promise<RunState | undefined> => {
+    const raw = await (await d.store()).kvGet(RUN(story));
+    if (!raw) return undefined;
+    try {
+      return JSON.parse(raw) as RunState;
+    } catch {
+      return undefined;
+    }
+  };
+  const save = async (run: RunState): Promise<void> => {
+    await (await d.store()).kvSet(RUN(run.story), JSON.stringify(run));
+  };
+  const active = async (): Promise<string[]> => {
+    try {
+      const list = JSON.parse((await (await d.store()).kvGet(ACTIVE)) ?? "[]") as unknown;
+      return Array.isArray(list) ? list.filter((x): x is string => typeof x === "string") : [];
+    } catch {
+      return [];
+    }
+  };
+  const setActive = async (story: string, on: boolean): Promise<void> => {
+    const now = (await active()).filter((s) => s !== story);
+    await (await d.store()).kvSet(ACTIVE, JSON.stringify(on ? [...now, story] : now));
+  };
+  const worldKey = (run: RunState, task: number) => `story:${run.story}:${run.quest}:${task}`;
+  const questOf = (run: RunState): PlanQuest | undefined => run.plan.quests[run.quest];
+
+  /** Take out whatever the open task put into the game. */
+  async function clear(run: RunState): Promise<void> {
+    const staged = run.staged;
+    if (!staged) return;
+    run.staged = undefined;
+    try {
+      if (staged.world) await d.worldDrop(staged.world);
+      if (staged.prop) await d.destroy([staged.prop]);
+      const actors = staged.scene ? Object.values(staged.scene.actors).flat() : [];
+      if (actors.length) await d.destroy(actors);
+    } catch (e) {
+      await d.note(run.story, "run", `could not clear everything of task ${staged.task}: ${says(e)}`);
+    }
+  }
+
+  /** Spawn one cast group next to the player; the game takes six at a time. */
+  async function enter(run: RunState, sceneId: string, group: PlanCast, hold: boolean): Promise<string[]> {
+    const made: string[] = [];
+    for (let left = group.count; left > 0; left -= SCENE_CALL_MAX) {
+      const text = await d.scene({
+        player: run.player,
+        scene: sceneId,
+        mobile: group.creature,
+        name: group.name,
+        count: Math.min(left, SCENE_CALL_MAX),
+        radius: group.count > 1 ? 8 : 4,
+        level: group.level,
+        toughness: group.toughness,
+        minutes: SCENE_MINUTES,
+        hold,
+        story: run.story,
+        confirmed_by_owner: true,
+      });
+      made.push(...oidsIn(text));
+    }
+    return made;
+  }
+
+  /** Play a scene: the cast that is there from the start, each beat in order, then the fight if it has one. */
+  async function playScene(story: string, task: number): Promise<void> {
+    const mine = async (): Promise<RunState | undefined> => {
+      const run = await load(story);
+      return run && run.state === "running" && run.task === task && run.staged?.task === task ? run : undefined;
+    };
+    let run = await mine();
+    const at = run ? stepOfTask(questOf(run) as PlanQuest, task) : undefined;
+    if (!run || !at || at.step.kind !== "scene" || at.journey) return;
+    const step = at.step;
+    const sceneId = `st-${story.slice(-4)}-${run.quest + 1}-${task}`.replace(/[^a-z0-9_-]/g, "x");
+    const scene: NonNullable<NonNullable<RunState["staged"]>["scene"]> = { id: sceneId, actors: {}, fighters: [], defeated: 0, played: false };
+    try {
+      for (const group of step.cast.filter((c) => c.enters === "start")) scene.actors[group.id] = await enter(run, sceneId, group, true);
+      run.staged = { ...(run.staged ?? { task }), task, boot: await d.boot(), scene };
+      await save(run);
+      if (!Object.values(scene.actors).flat().length && step.cast.some((c) => c.enters === "start")) throw new Refusal("the game placed none of the scene's characters");
+      await d.sleep(3000);
+      for (const beat of step.beats) {
+        if (!(await mine())) return; // abandoned, restaged or moved on while it played
+        if ("wait" in beat) {
+          await d.sleep(beat.wait * 1000);
+          continue;
+        }
+        if ("narrate" in beat) await d.narrate(run.player, "message", beat.narrate);
+        else if ("ambush" in beat) {
+          const group = step.cast.find((c) => c.id === beat.ambush);
+          if (group) {
+            scene.actors[group.id] = await enter(run, sceneId, group, false);
+            for (const oid of scene.actors[group.id] ?? []) await d.actor(oid, "attack", { target: run.player });
+          }
+        } else {
+          const speaker = scene.actors[beat.actor]?.[0];
+          if (speaker) await ("say" in beat ? d.actor(speaker, "say", { text: beat.say, target: run.player }) : d.actor(speaker, "emote", { text: PLAN_EMOTES[beat.emote] }));
+        }
+        // a line needs a moment to be read before the next one
+        if (!("ambush" in beat)) await d.sleep("say" in beat ? Math.min(6000, 1500 + beat.say.length * 40) : 1500);
+      }
+      run = await mine();
+      if (!run) return;
+      // The talking is over: whoever was to ambush and has not, does; everyone who fights, attacks.
+      for (const group of step.cast.filter((c) => c.enters === "ambush" && !scene.actors[c.id])) scene.actors[group.id] = await enter(run, sceneId, group, false);
+      for (const group of step.cast.filter((c) => c.fights)) {
+        for (const oid of scene.actors[group.id] ?? []) {
+          await d.actor(oid, "attack", { target: run.player });
+          scene.fighters.push(oid);
+        }
+      }
+      scene.played = true;
+      run = await mine();
+      if (!run) return;
+      run.staged = { ...(run.staged ?? { task }), task, scene };
+      await save(run);
+      await d.note(story, "run", `scene "${step.title}" played${scene.fighters.length ? `; ${scene.fighters.length} to defeat` : ""}`);
+      if (!scene.fighters.length) await advance(run, task);
+    } catch (e) {
+      await d.note(story, "run", `scene "${step.title}" could not be played: ${says(e)}. nge_story action=restage story=${story} tries again.`);
+    }
+  }
+
+  /** Complete a task that only this server can complete. */
+  async function advance(run: RunState, task: number): Promise<void> {
+    if (!run.chronicle) return;
+    try {
+      await d.chronicle({ player: run.player, action: "advance", chronicle: run.chronicle, task, confirmed_by_owner: true });
+    } catch (e) {
+      await d.note(run.story, "run", `task ${task} could not be completed for the player: ${says(e)}. nge_story action=restage story=${run.story} tries again.`);
+    }
+  }
+
+  /** A task has opened: put into the game what its step needs. */
+  async function open(run: RunState, task: number): Promise<void> {
+    const quest = questOf(run);
+    const at = quest ? stepOfTask(quest, task) : undefined;
+    run.task = task;
+    run.staged = undefined;
+    await save(run);
+    if (!at || at.journey) return;
+    const step: PlanStep = at.step;
+    try {
+      if (step.kind === "hunt" && step.spawn) {
+        const key = worldKey(run, task);
+        const level = step.level ?? (await d.level(run.player));
+        await d.worldKeep(key, { kind: "npc", mobile: step.creature, name: step.name, count: Math.min(step.count, HUNT_STANDING_MAX), radius: 14, wander: true, attackable: true, respawn: 30, level, planet: step.planet, x: step.x, z: step.z });
+        run.staged = { task, world: key };
+        await save(run);
+      } else if (step.kind === "find") {
+        const text = await d.prop({ player: run.player, name: step.thing.name, text: step.thing.text, template: step.thing.template, x: step.x, z: step.z, chronicle: run.chronicle, task, minutes: 720, story: run.story, confirmed_by_owner: true });
+        run.staged = { task, boot: await d.boot(), prop: oidsIn(text)[0] };
+        await save(run);
+      } else if (step.kind === "scene") {
+        run.staged = { task };
+        await save(run);
+        // long: it must not hold up the events that follow
+        void playScene(run.story, task);
+      }
+    } catch (e) {
+      await d.note(run.story, "run", `step "${step.title}" could not be set up: ${says(e)}. nge_story action=restage story=${run.story} tries again.`);
+    }
+  }
+
+  /** Write the quest into the player's journal and open its first task. */
+  async function startQuest(run: RunState): Promise<void> {
+    const quest = questOf(run);
+    if (!quest) return;
+    const text = await d.chronicle({
+      player: run.player,
+      action: "create",
+      story: run.story,
+      title: quest.title,
+      text: quest.text,
+      by: run.plan.by ?? d.agentName,
+      tasks: questTasks(quest),
+      rewards: quest.rewards,
+      confirmed_by_owner: true,
+    });
+    const oid = oidsIn(text)[0];
+    if (!oid) throw new Refusal(`the quest "${quest.title}" was sent but the game gave no id for it: ${text.split("\n")[0] ?? ""}`);
+    run.chronicle = oid;
+    run.task = 0;
+    run.staged = undefined;
+    await save(run);
+    await (await d.store()).kvSet(RUN_OF(oid), run.story);
+    await open(run, 1);
+    // what the game reported while the quest was being written
+    const waiting = early.get(oid) ?? [];
+    early.delete(oid);
+    for (const ev of waiting) await questEvent(run.story, ev);
+  }
+
+  async function finish(run: RunState, how: "done" | "abandoned", text: string): Promise<void> {
+    await clear(run);
+    run.state = how;
+    await save(run);
+    await setActive(run.story, false);
+    try {
+      await d.closeStory(run.story, how, text);
+    } catch (e) {
+      await d.note(run.story, "run", `the story could not be closed: ${says(e)}`);
+    }
+  }
+
+  /** One event of the game about a quest of a run. Called in the story's turn. */
+  async function questEvent(story: string, ev: AgentEvent): Promise<void> {
+    const run = await load(story);
+    if (!run || run.state !== "running" || ev.oid !== run.chronicle) return;
+    const quest = questOf(run);
+    if (!quest) return;
+    if (ev.kind === "abandoned" || ev.kind === "destroyed") {
+      await finish(run, "abandoned", `the player abandoned "${quest.title}"`);
+      return;
+    }
+    if (ev.kind === "task") {
+      let done = 0;
+      try {
+        done = Number((JSON.parse(ev.raw) as { task?: unknown }).task ?? 0);
+      } catch {
+        // without its number the task cannot be told from another
+      }
+      if (!Number.isInteger(done) || done < 1 || done < run.task) return; // told twice
+      await clear(run);
+      if (done < questTasks(quest).length) await open(run, done + 1);
+      else await save(run);
+      return;
+    }
+    if (ev.kind !== "complete") return;
+    await clear(run);
+    if (run.quest + 1 < run.plan.quests.length) {
+      run.quest += 1;
+      run.chronicle = undefined;
+      await save(run);
+      try {
+        await startQuest(run);
+      } catch (e) {
+        await d.note(run.story, "run", `the next quest could not be started: ${says(e)}. nge_story action=restage story=${run.story} tries again.`);
+      }
+      return;
+    }
+    await finish(run, "done", `played to the end: ${run.plan.quests.map((q) => `"${q.title}"`).join(", ")}`);
+  }
+
+  /** Start an approved story for a character who is online. */
+  async function begin(contentId: string, player: string): Promise<string> {
+    const store = await d.store();
+    const content = await store.getContent(contentId);
+    if (!content || content.kind !== "story") throw new Refusal(`no story ${contentId} in the canon (nge_canon kind=story)`);
+    if (content.state !== "approved" && content.state !== "active") throw new Refusal(`${contentId} is ${content.state}: a person approves a story on the Canon page before it can be started`);
+    const plan = JSON.parse(content.data) as Plan;
+    const problems = await d.verify(plan);
+    if (problems.length) throw new Refusal(`"${content.title}" cannot be started as the game is now:\n${problems.map((p, i) => `${i + 1}. ${p}`).join("\n")}`);
+    const story = await d.openStory(player, content.title.slice(0, 60), runBrief(content.title, player, plan));
+    const run: RunState = { story, content: content.id, version: content.version, player, plan, quest: 0, task: 0, state: "running" };
+    await save(run);
+    await setActive(story, true);
+    await d.note(story, "run", `started from ${content.id} (version ${content.version}) for ${player}: ${plan.quests.length} quest(s)`);
+    try {
+      await inTurn(story, () => startQuest(run));
+    } catch (e) {
+      await inTurn(story, () => finish(run, "abandoned", `it could not be started: ${says(e)}`));
+      throw e;
+    }
+    return story;
+  }
+
+  return {
+    /** nge_story action=start: start an approved story for a character; at their next login when they are offline. */
+    async start(contentId: string, wanted: string | undefined): Promise<string> {
+      const store = await d.store();
+      const content = await store.getContent(contentId);
+      if (!content || content.kind !== "story") throw new Refusal(`no story ${contentId} in the canon (nge_canon kind=story)`);
+      if (content.state !== "approved" && content.state !== "active") throw new Refusal(`${contentId} is ${content.state}: a person approves a story on the Canon page before it can be started`);
+      const plan = JSON.parse(content.data) as Plan;
+      const player = wanted ?? plan.for;
+      if (!player) throw new Refusal("player: the character to start it for (the story names none)");
+      for (const id of await active()) {
+        const other = await load(id);
+        if (other?.state === "running" && other.player === player && other.content === contentId) throw new Refusal(`${player} is already playing "${content.title}" (story ${id})`);
+      }
+      if (!(await d.online(player))) {
+        const problems = await d.verify(plan);
+        if (problems.length) throw new Refusal(`"${content.title}" cannot be started as the game is now:\n${problems.map((p, i) => `${i + 1}. ${p}`).join("\n")}`);
+        const key = QUEUE(player);
+        const queue = new Set<string>(JSON.parse((await store.kvGet(key)) ?? "[]") as string[]);
+        queue.add(contentId);
+        await store.kvSet(key, JSON.stringify([...queue]));
+        return `${player} is not online: "${content.title}" starts when they next log in.`;
+      }
+      const story = await begin(contentId, player);
+      return `"${content.title}" started for ${player} as story ${story}: the first quest is in their journal. The server runs it from here; nge_story action=read story=${story} shows how far they are.`;
+    },
+
+    /** nge_story action=restage: put the open step of a story into the game again. */
+    async restage(story: string): Promise<string> {
+      return inTurn(story, async () => {
+        const run = await load(story);
+        if (!run) throw new Refusal(`story ${story} is not one the server runs`);
+        if (run.state !== "running") throw new Refusal(`story ${story} is ${run.state}`);
+        if (!(await d.online(run.player))) throw new Refusal(`${run.player} is not online: the step is placed again by itself when they log in`);
+        if (!run.chronicle) {
+          await startQuest(run);
+          return `the quest "${questOf(run)?.title}" was started again for ${run.player}`;
+        }
+        const task = Math.max(1, run.task);
+        await clear(run);
+        await open(run, task);
+        const at = stepOfTask(questOf(run) as PlanQuest, task);
+        return `task ${task} of "${questOf(run)?.title}" (${at ? `${at.step.kind}${at.journey ? ", the way there" : ""}: ${at.step.title}` : "?"}) was set up again for ${run.player}`;
+      });
+    },
+
+    /** Where a story the server runs stands, as lines for a person or an agent. Empty for a story it does not run. */
+    async status(story: string): Promise<string[]> {
+      const run = await load(story);
+      if (!run) return [];
+      const quest = questOf(run);
+      const at = quest && run.task ? stepOfTask(quest, run.task) : undefined;
+      const out = [`RUN BY THE SERVER from ${run.content} (version ${run.version}): ${run.state}`];
+      if (run.state === "running" && quest) {
+        out.push(`quest ${run.quest + 1} of ${run.plan.quests.length} "${quest.title}", journal task ${run.task} of ${questTasks(quest).length}${at ? `: [${at.step.kind}] ${at.step.title}${at.journey ? " (on the way there)" : ""}` : ""}`);
+        const scene = run.staged?.scene;
+        if (scene) out.push(scene.played ? `the scene is played; ${scene.fighters.length} still to defeat` : "the scene is being played");
+      }
+      return out;
+    },
+
+    /** Every run the server knows that is not over, for the pages. */
+    async runs(): Promise<RunState[]> {
+      const out: RunState[] = [];
+      for (const id of await active()) {
+        const run = await load(id);
+        if (run) out.push(run);
+      }
+      return out;
+    },
+
+    run: load,
+
+    /** What the game reported. Never throws. */
+    async onEvents(events: readonly AgentEvent[]): Promise<void> {
+      for (const ev of events) {
+        try {
+          if (ev.type === "chronicle" && ev.oid && ev.kind) {
+            const story = await (await d.store()).kvGet(RUN_OF(ev.oid));
+            if (story) await inTurn(story, () => questEvent(story, ev));
+            else if (ev.kind === "task" || ev.kind === "complete") {
+              // perhaps a quest that is being written this moment: kept for a minute's worth of events
+              early.set(ev.oid, [...(early.get(ev.oid) ?? []), ev].slice(-20));
+              if (early.size > 50) early.delete(early.keys().next().value as string);
+            }
+          } else if (ev.type === "scene" && ev.actor && (ev.kind === "defeated" || ev.kind === "expired")) {
+            for (const id of await active()) {
+              await inTurn(id, async () => {
+                const run = await load(id);
+                const scene = run?.staged?.scene;
+                if (!run || run.state !== "running" || !scene || scene.id !== ev.scene || !scene.fighters.includes(ev.actor as string)) return;
+                scene.fighters = scene.fighters.filter((o) => o !== ev.actor);
+                if (ev.kind === "defeated") scene.defeated += 1;
+                await save(run);
+                if (scene.played && !scene.fighters.length) {
+                  // all gone: won when any was defeated; left alone too long otherwise, and staged again at the next login
+                  if (scene.defeated > 0) await advance(run, run.task);
+                  else {
+                    run.staged = { task: run.task };
+                    await save(run);
+                    await d.note(run.story, "run", "the scene's characters left before the fight was fought; it is staged again when the player next logs in");
+                  }
+                }
+              });
+            }
+          } else if (ev.type === "prop" && ev.oid && (ev.kind === "found" || ev.kind === "expired")) {
+            for (const id of await active()) {
+              await inTurn(id, async () => {
+                const run = await load(id);
+                if (!run || run.state !== "running" || run.staged?.prop !== ev.oid) return;
+                const at = stepOfTask(questOf(run) as PlanQuest, run.task);
+                run.staged = { task: run.task };
+                await save(run);
+                if (ev.kind === "found" && at?.step.kind === "find" && at.step.thing.letter) await d.narrate(run.player, "box", at.step.thing.letter, at.step.thing.name);
+              });
+            }
+          } else if (ev.type === "login" && ev.player) {
+            const player = ev.player.toLowerCase();
+            const store = await d.store();
+            // 1. stories that were waiting for this player
+            const key = QUEUE(player);
+            const queue = JSON.parse((await store.kvGet(key)) ?? "[]") as string[];
+            if (queue.length) {
+              await store.kvSet(key, "[]");
+              for (const contentId of queue) {
+                try {
+                  await begin(contentId, player);
+                } catch (e) {
+                  console.error(`[swg-gamemaster] a story queued for ${player} could not be started: ${says(e)}`);
+                }
+              }
+            }
+            // 2. stories in play: what the open step needs may be gone (a restart, a day away)
+            const boot = await d.boot();
+            for (const id of await active()) {
+              await inTurn(id, async () => {
+                const run = await load(id);
+                if (!run || run.state !== "running" || run.player !== player || !run.chronicle || !run.task) return;
+                const at = stepOfTask(questOf(run) as PlanQuest, run.task);
+                if (!at || at.journey) return;
+                const staged = run.staged;
+                const gone = !staged || (staged.boot !== undefined && staged.boot !== boot);
+                const needs = (at.step.kind === "find" && (gone || !staged?.prop)) || (at.step.kind === "scene" && (gone || !staged?.scene || (staged.scene.played && !staged.scene.fighters.length)));
+                if (!needs) return;
+                await clear(run);
+                await open(run, run.task);
+                await d.note(run.story, "run", `"${at.step.title}" was set up again for the returning player`);
+              });
+            }
+          }
+        } catch (e) {
+          console.error(`[swg-gamemaster] a story's event was not handled: ${says(e)}`);
+        }
+      }
+    },
+  };
+}
+
+export type StoryRunner = ReturnType<typeof createStoryRunner>;

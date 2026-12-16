@@ -1,0 +1,415 @@
+// A playable story: what a person described, written down so completely that the game can run
+// it. One or more quests, each a list of steps the player sees in the journal: a message, a
+// journey, a hunt, something to find, a scene with its cast and its lines in order.
+//
+// This file is the part that knows no game: what a plan may say, how it reads, and which names in
+// it must exist in a game. A driver checks those names and runs the plan
+// (drivers/swg-source/storyrun.ts).
+
+export const PLAN_QUESTS_MAX = 5;
+/** Steps in one quest. A scene takes two journal tasks (the way there, and the scene), so ten steps always fit the game's twelve. */
+export const PLAN_STEPS_MAX = 10;
+export const PLAN_TASKS_MAX = 12;
+export const PLAN_STEP_KINDS = ["message", "go", "hunt", "find", "scene"] as const;
+export type PlanStepKind = (typeof PLAN_STEP_KINDS)[number];
+export const PLAN_HUNT_MAX = 30;
+export const PLAN_CAST_MAX = 6;
+/** Most characters of one cast entry. A dozen fills a square. */
+export const PLAN_CAST_COUNT_MAX = 12;
+export const PLAN_BEATS_MAX = 40;
+export const PLAN_WAIT_MAX = 30;
+export const PLAN_REWARDS_MAX = 5;
+export const PLAN_REWARD_KINDS = ["static_item", "credits", "xp", "buff"] as const;
+export const PLAN_TOUGHNESS = ["normal", "elite", "boss"] as const;
+/** The gestures an actor can make in a beat, and the animation each one plays. */
+export const PLAN_EMOTES = { laugh: "laugh", nod: "nod_head_once", shake_head: "shake_head_no", shrug: "shrug_shoulders", bow: "bow", wave: "wave1", point: "point_accusingly" } as const;
+export type PlanEmote = keyof typeof PLAN_EMOTES;
+
+const TITLE_MAX = 60;
+const QUEST_TEXT_MAX = 500;
+const STEP_TEXT_MAX = 300;
+const MESSAGE_MAX = 500;
+const PLACE_MAX = 40;
+const NAME_MAX = 40;
+const LINE_MAX = 400;
+const THING_TEXT_MAX = 300;
+const LETTER_MAX = 1000;
+const CREATURE = /^[a-z0-9_]{1,64}$/;
+const RELIC = /^relic_[a-z0-9_]{1,74}$/;
+const PLANET = /^[a-z0-9_]{2,32}$/;
+const PERSON = /^[A-Za-z][A-Za-z '-]{1,30}$/;
+const CAST_ID = /^[a-z][a-z0-9_]{0,19}$/;
+const TEMPLATE = /^object\/[a-z0-9_/]{1,150}\.iff$/;
+const ITEM = /^[A-Za-z0-9_./:-]{1,200}$/;
+
+export interface PlanReward {
+  kind: (typeof PLAN_REWARD_KINDS)[number];
+  name?: string;
+  count?: number;
+}
+
+export interface PlanPlace {
+  planet: string;
+  x: number;
+  z: number;
+  /** The waypoint's name in the journal. */
+  place: string;
+}
+
+/** One group of characters in a scene. */
+export interface PlanCast {
+  /** What the beats call it. */
+  id: string;
+  creature: string;
+  name?: string;
+  count: number;
+  level?: number;
+  toughness?: (typeof PLAN_TOUGHNESS)[number];
+  /** Attacks the player when the talking is over. A scene with fighters ends when all of them are defeated. */
+  fights: boolean;
+  /** start: there when the player arrives. ambush: appears at the beat that says so, or when the talking is over. */
+  enters: "start" | "ambush";
+}
+
+/** One moment of a scene, in order. */
+export type PlanBeat =
+  | { actor: string; say: string }
+  | { actor: string; emote: PlanEmote }
+  | { narrate: string }
+  | { wait: number }
+  | { ambush: string };
+
+interface StepBase {
+  /** The objective's title in the journal. */
+  title: string;
+  /** What the journal says about it. */
+  text: string;
+}
+
+export type PlanStep =
+  | (StepBase & { kind: "message"; message: string; speaker?: string })
+  | (StepBase & PlanPlace & { kind: "go" })
+  | (StepBase & PlanPlace & { kind: "hunt"; creature: string; count: number; name?: string; level?: number; spawn: boolean })
+  | (StepBase & PlanPlace & { kind: "find"; thing: { name: string; text: string; letter?: string; template?: string } })
+  | (StepBase & PlanPlace & { kind: "scene"; cast: PlanCast[]; beats: PlanBeat[] });
+
+export interface PlanQuest {
+  title: string;
+  text: string;
+  steps: PlanStep[];
+  rewards: PlanReward[];
+}
+
+export interface Plan {
+  /** The character it was written for, when it was written for one. */
+  for?: string;
+  /** Whose name the quests carry in the journal. */
+  by?: string;
+  quests: PlanQuest[];
+}
+
+export class PlanProblem extends Error {
+  constructor(readonly problems: string[]) {
+    super(problems.length === 1 ? (problems[0] ?? "") : `${problems.length} things are wrong:\n${problems.map((p, i) => `${i + 1}. ${p}`).join("\n")}`);
+  }
+}
+
+/**
+ * A plan, checked. Every problem is collected, so whoever wrote it can fix them all at once.
+ * Throws PlanProblem listing them.
+ */
+export function checkPlan(data: unknown): Plan {
+  const problems: string[] = [];
+  const bad = (what: string): undefined => {
+    problems.push(what);
+    return undefined;
+  };
+  const obj = (v: unknown): Record<string, unknown> | undefined => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined);
+  const given = (v: unknown): boolean => v !== undefined && v !== null && v !== "";
+  const line = (v: unknown, what: string, max: number): string => {
+    if (typeof v !== "string" || !v.trim() || v.trim().length > max || /[\r\n]/.test(v)) {
+      bad(`${what}: one line of 1 to ${max} characters${typeof v === "string" && v.trim().length > max ? ` (it has ${v.trim().length})` : ""}`);
+      return "";
+    }
+    return v.trim();
+  };
+  const block = (v: unknown, what: string, max: number): string => {
+    if (typeof v !== "string" || !v.trim() || v.trim().length > max) {
+      bad(`${what}: 1 to ${max} characters${typeof v === "string" && v.trim().length > max ? ` (it has ${v.trim().length})` : ""}`);
+      return "";
+    }
+    return v.trim();
+  };
+  const whole = (v: unknown, what: string, min: number, max: number, fallback?: number): number => {
+    if (!given(v) && fallback !== undefined) return fallback;
+    const n = typeof v === "string" && /^-?[0-9]+([.][0-9]+)?$/.test(v.trim()) ? Number(v) : v;
+    if (typeof n !== "number" || !Number.isFinite(n) || Math.round(n) < min || Math.round(n) > max) {
+      bad(`${what}: a whole number from ${min} to ${max}`);
+      return fallback ?? min;
+    }
+    return Math.round(n);
+  };
+  const flag = (v: unknown, what: string, fallback: boolean): boolean => {
+    if (!given(v)) return fallback;
+    if (v === true || v === false) return v;
+    bad(`${what}: true or false`);
+    return fallback;
+  };
+  const named = (v: unknown, what: string, pattern: RegExp, hint: string): string => {
+    if (typeof v !== "string" || !pattern.test(v.trim())) {
+      bad(`${what}: ${hint}`);
+      return "";
+    }
+    return v.trim();
+  };
+  const place = (r: Record<string, unknown>, what: string): PlanPlace => ({
+    planet: named(typeof r.planet === "string" ? r.planet.toLowerCase() : r.planet, `${what} planet`, PLANET, "the planet's name, such as corellia"),
+    x: whole(r.x, `${what} x`, -8000, 8000),
+    z: whole(r.z, `${what} z`, -8000, 8000),
+    place: line(r.place, `${what} place (the waypoint's name in the journal)`, PLACE_MAX),
+  });
+
+  const root = obj(data);
+  if (!root) throw new PlanProblem(["a story needs data: {quests: [{title, text, steps: [...], rewards: [...]}]}"]);
+  const plan: Plan = { quests: [] };
+  if (given(root.for)) plan.for = named(typeof root.for === "string" ? root.for.toLowerCase() : root.for, "for", /^[a-z'-]{2,40}$/, "the first name of the character the story is for");
+  if (given(root.by)) plan.by = named(root.by, "by", PERSON, "whose name the quests carry in the journal: letters, 2 to 31 characters");
+  if (!Array.isArray(root.quests) || root.quests.length < 1 || root.quests.length > PLAN_QUESTS_MAX) {
+    throw new PlanProblem([...problems, `quests: a list of 1 to ${PLAN_QUESTS_MAX} quests, played one after the other`]);
+  }
+  root.quests.forEach((rawQuest, qi) => {
+    const q = `quest ${qi + 1}`;
+    const quest = obj(rawQuest);
+    if (!quest) return bad(`${q}: an object with title, text and steps`);
+    const out: PlanQuest = { title: line(quest.title, `${q} title`, TITLE_MAX), text: block(quest.text, `${q} text (what the journal says the quest is)`, QUEST_TEXT_MAX), steps: [], rewards: [] };
+    if (!Array.isArray(quest.steps) || quest.steps.length < 1 || quest.steps.length > PLAN_STEPS_MAX) {
+      bad(`${q} steps: a list of 1 to ${PLAN_STEPS_MAX} steps, played in order`);
+    } else {
+      quest.steps.forEach((rawStep, si) => {
+        const s = `${q} step ${si + 1}`;
+        const step = obj(rawStep);
+        if (!step) return bad(`${s}: an object with kind, title and text`);
+        if (typeof step.kind !== "string" || !(PLAN_STEP_KINDS as readonly string[]).includes(step.kind)) return bad(`${s} kind must be one of ${PLAN_STEP_KINDS.join(", ")}`);
+        const base = { title: line(step.title, `${s} title`, TITLE_MAX), text: block(step.text, `${s} text (what the journal says to do)`, STEP_TEXT_MAX) };
+        switch (step.kind as PlanStepKind) {
+          case "message": {
+            const message = block(step.message, `${s} message (what is said to the player)`, MESSAGE_MAX);
+            const speaker = given(step.speaker) ? named(step.speaker, `${s} speaker`, RELIC, "a comm relic, such as relic_comm_trandoshan_male (leave it out for a plain window)") : undefined;
+            out.steps.push({ kind: "message", ...base, message, ...(speaker ? { speaker } : {}) });
+            break;
+          }
+          case "go":
+            out.steps.push({ kind: "go", ...base, ...place(step, s) });
+            break;
+          case "hunt": {
+            const creature = named(step.creature, `${s} creature`, CREATURE, "a creature name of lower-case letters, digits and _");
+            const hunt: PlanStep = { kind: "hunt", ...base, ...place(step, s), creature, count: whole(step.count, `${s} count`, 1, PLAN_HUNT_MAX), spawn: flag(step.spawn, `${s} spawn`, true) };
+            if (given(step.name)) hunt.name = line(step.name, `${s} name`, NAME_MAX);
+            if (given(step.level)) hunt.level = whole(step.level, `${s} level`, 1, 90);
+            out.steps.push(hunt);
+            break;
+          }
+          case "find": {
+            const thing = obj(step.thing);
+            if (!thing) {
+              bad(`${s} thing: what is found there, {name, text} (text is what the player reads when they open it)`);
+              break;
+            }
+            const found: { name: string; text: string; letter?: string; template?: string } = { name: line(thing.name, `${s} thing name`, NAME_MAX), text: block(thing.text, `${s} thing text (shown when it is opened)`, THING_TEXT_MAX) };
+            if (given(thing.letter)) found.letter = block(thing.letter, `${s} thing letter (a longer text shown in a window after it is opened)`, LETTER_MAX);
+            if (given(thing.template)) found.template = named(thing.template, `${s} thing template`, TEMPLATE, "a server object template, object/….iff");
+            out.steps.push({ kind: "find", ...base, ...place(step, s), thing: found });
+            break;
+          }
+          case "scene": {
+            const cast: PlanCast[] = [];
+            if (!Array.isArray(step.cast) || step.cast.length < 1 || step.cast.length > PLAN_CAST_MAX) {
+              bad(`${s} cast: a list of 1 to ${PLAN_CAST_MAX} groups of characters, each {id, creature, name, count}`);
+            } else {
+              step.cast.forEach((rawCast, ci) => {
+                const c = `${s} cast ${ci + 1}`;
+                const one = obj(rawCast);
+                if (!one) return bad(`${c}: an object with id and creature`);
+                const fights = flag(one.fights, `${c} fights`, false);
+                const entry: PlanCast = {
+                  id: named(one.id, `${c} id`, CAST_ID, "a short name the beats use for it, lower-case letters, digits and _, starting with a letter"),
+                  creature: named(one.creature, `${c} creature`, CREATURE, "a creature name of lower-case letters, digits and _"),
+                  count: whole(one.count, `${c} count`, 1, PLAN_CAST_COUNT_MAX, 1),
+                  fights,
+                  enters: "start",
+                };
+                if (given(one.enters)) {
+                  if (one.enters === "start" || one.enters === "ambush") entry.enters = one.enters;
+                  else bad(`${c} enters: start (there when the player arrives) or ambush (appears later)`);
+                }
+                if (entry.enters === "ambush" && !fights) bad(`${c}: a group that enters as an ambush fights (fights: true)`);
+                if (given(one.name)) entry.name = line(one.name, `${c} name`, NAME_MAX);
+                if (given(one.level)) entry.level = whole(one.level, `${c} level`, 1, 90);
+                if (given(one.toughness)) {
+                  if ((PLAN_TOUGHNESS as readonly unknown[]).includes(one.toughness)) entry.toughness = one.toughness as PlanCast["toughness"];
+                  else bad(`${c} toughness: normal, elite or boss`);
+                }
+                if (cast.some((x) => x.id === entry.id && entry.id)) bad(`${c} id: "${entry.id}" is used twice in this scene`);
+                cast.push(entry);
+              });
+            }
+            const ids = new Set(cast.map((c) => c.id));
+            const speakers = new Set(cast.filter((c) => c.enters === "start").map((c) => c.id));
+            const beats: PlanBeat[] = [];
+            if (given(step.beats) && !Array.isArray(step.beats)) bad(`${s} beats: a list of moments in order`);
+            const rawBeats = Array.isArray(step.beats) ? step.beats : [];
+            if (rawBeats.length > PLAN_BEATS_MAX) bad(`${s} beats: at most ${PLAN_BEATS_MAX}`);
+            rawBeats.slice(0, PLAN_BEATS_MAX).forEach((rawBeat, bi) => {
+              const b = `${s} beat ${bi + 1}`;
+              const beat = obj(rawBeat);
+              if (!beat) return bad(`${b}: one of {actor, say}, {actor, emote}, {narrate}, {wait}, {ambush}`);
+              const kinds = ["say", "emote", "narrate", "wait", "ambush"].filter((k) => given(beat[k]));
+              if (kinds.length !== 1) return bad(`${b}: exactly one of say, emote, narrate, wait, ambush`);
+              if (kinds[0] === "say" || kinds[0] === "emote") {
+                const actor = typeof beat.actor === "string" ? beat.actor.trim() : "";
+                if (!ids.has(actor)) return bad(`${b} actor: one of the cast ids of this scene (${[...ids].join(", ") || "none"})`);
+                if (!speakers.has(actor) && !beats.some((x) => "ambush" in x && x.ambush === actor)) return bad(`${b}: "${actor}" has not entered yet: it enters as an ambush, so put its line after the {ambush: "${actor}"} beat`);
+                if (kinds[0] === "say") beats.push({ actor, say: block(beat.say, `${b} say`, LINE_MAX) });
+                else if (typeof beat.emote === "string" && beat.emote in PLAN_EMOTES) beats.push({ actor, emote: beat.emote as PlanEmote });
+                else bad(`${b} emote: one of ${Object.keys(PLAN_EMOTES).join(", ")} (say anything else with narrate)`);
+              } else if (kinds[0] === "narrate") {
+                beats.push({ narrate: block(beat.narrate, `${b} narrate`, LINE_MAX) });
+              } else if (kinds[0] === "wait") {
+                beats.push({ wait: whole(beat.wait, `${b} wait (seconds)`, 1, PLAN_WAIT_MAX) });
+              } else {
+                const who = typeof beat.ambush === "string" ? beat.ambush.trim() : "";
+                const group = cast.find((c) => c.id === who);
+                if (!group || group.enters !== "ambush") return bad(`${b} ambush: the id of a cast group that enters as an ambush`);
+                if (beats.some((x) => "ambush" in x && x.ambush === who)) return bad(`${b}: "${who}" has already entered`);
+                beats.push({ ambush: who });
+              }
+            });
+            out.steps.push({ kind: "scene", ...base, ...place(step, s), cast, beats });
+            break;
+          }
+        }
+      });
+    }
+    const tasks = out.steps.reduce((n, step) => n + (step.kind === "scene" ? 2 : 1), 0);
+    if (tasks > PLAN_TASKS_MAX) bad(`${q}: its steps need ${tasks} journal tasks and the game allows ${PLAN_TASKS_MAX} (a scene takes two): move some steps to another quest`);
+    if (given(quest.rewards)) {
+      if (!Array.isArray(quest.rewards) || quest.rewards.length > PLAN_REWARDS_MAX) bad(`${q} rewards: a list of up to ${PLAN_REWARDS_MAX}, each {kind, name, count}`);
+      else {
+        quest.rewards.forEach((rawReward, ri) => {
+          const r = `${q} reward ${ri + 1}`;
+          const reward = obj(rawReward);
+          if (!reward) return bad(`${r}: an object with kind, and name or count`);
+          if (typeof reward.kind !== "string" || !(PLAN_REWARD_KINDS as readonly string[]).includes(reward.kind)) return bad(`${r} kind must be one of ${PLAN_REWARD_KINDS.join(", ")}`);
+          const kind = reward.kind as PlanReward["kind"];
+          if (kind === "credits") return out.rewards.push({ kind, count: whole(reward.count, `${r} count (the amount)`, 1, 2_000_000_000) });
+          const name = named(reward.name, `${r} name`, ITEM, kind === "static_item" ? "the item's name" : kind === "xp" ? "the xp type" : "the buff's name");
+          if (kind === "xp") return out.rewards.push({ kind, name, count: whole(reward.count, `${r} count (the amount)`, 1, 2_000_000_000) });
+          return out.rewards.push({ kind, name, ...(kind === "static_item" && given(reward.count) ? { count: whole(reward.count, `${r} count`, 1, 1000) } : {}) });
+        });
+      }
+    }
+    plan.quests.push(out);
+  });
+  if (problems.length) throw new PlanProblem(problems);
+  return plan;
+}
+
+/** What a plan names that must exist in the game: a driver looks each one up. */
+export interface PlanRefs {
+  planets: string[];
+  creatures: string[];
+  items: string[];
+  buffs: string[];
+  relics: string[];
+  templates: string[];
+}
+
+export function planRefs(plan: Plan): PlanRefs {
+  const sets = { planets: new Set<string>(), creatures: new Set<string>(), items: new Set<string>(), buffs: new Set<string>(), relics: new Set<string>(), templates: new Set<string>() };
+  for (const quest of plan.quests) {
+    for (const step of quest.steps) {
+      if (step.kind !== "message") sets.planets.add(step.planet);
+      if (step.kind === "message" && step.speaker) sets.relics.add(step.speaker);
+      if (step.kind === "hunt") sets.creatures.add(step.creature);
+      if (step.kind === "find" && step.thing.template) sets.templates.add(step.thing.template);
+      if (step.kind === "scene") for (const c of step.cast) sets.creatures.add(c.creature);
+    }
+    for (const r of quest.rewards) {
+      if (r.kind === "static_item" && r.name) sets.items.add(r.name);
+      if (r.kind === "buff" && r.name) sets.buffs.add(r.name);
+    }
+  }
+  return { planets: [...sets.planets], creatures: [...sets.creatures], items: [...sets.items], buffs: [...sets.buffs], relics: [...sets.relics], templates: [...sets.templates] };
+}
+
+const rewardLine = (r: PlanReward) => (r.kind === "credits" ? `${r.count} credits` : r.kind === "xp" ? `${r.count} ${r.name} xp` : `${r.kind === "buff" ? "buff " : ""}${r.name}${r.count && r.count > 1 ? ` x${r.count}` : ""}`);
+
+/** What happens in one step, in a sentence or a few lines a person can read. */
+export function stepOutline(step: PlanStep): string[] {
+  const at = step.kind === "message" ? "" : ` at ${step.place} (${step.planet} ${step.x}, ${step.z})`;
+  switch (step.kind) {
+    case "message":
+      return [`A message${step.speaker ? ` from ${step.speaker}` : ""}: "${step.message}"`];
+    case "go":
+      return [`Travel${at}.`];
+    case "hunt":
+      return [`Defeat ${step.count} x ${step.creature}${step.name ? ` ("${step.name}")` : ""}${at}${step.spawn ? "; they are put there when the step opens" : "; they live there already"}.`];
+    case "find":
+      return [`Find "${step.thing.name}"${at}. Opened, it reads: "${step.thing.text}"${step.thing.letter ? `, then a window with: "${step.thing.letter}"` : ""}`];
+    case "scene": {
+      const lines = [`A scene${at}. The player travels there; then:`];
+      const label = (id: string) => {
+        const c = step.cast.find((x) => x.id === id);
+        return c ? (c.name ?? c.creature) : id;
+      };
+      lines.push(`  Cast: ${step.cast.map((c) => `${c.count > 1 ? `${c.count} x ` : ""}${c.name ?? c.creature} [${c.creature}${c.level ? `, level ${c.level}` : ""}${c.toughness && c.toughness !== "normal" ? `, ${c.toughness}` : ""}]${c.enters === "ambush" ? " (ambush)" : ""}${c.fights ? " (fights)" : ""}`).join("; ")}`);
+      for (const beat of step.beats) {
+        if ("say" in beat) lines.push(`  ${label(beat.actor)}: "${beat.say}"`);
+        else if ("emote" in beat) lines.push(`  ${label(beat.actor)} [${beat.emote}]`);
+        else if ("narrate" in beat) lines.push(`  (${beat.narrate})`);
+        else if ("wait" in beat) lines.push(`  … ${beat.wait} s`);
+        else lines.push(`  ${label(beat.ambush)} appear${(step.cast.find((c) => c.id === beat.ambush)?.count ?? 1) > 1 ? "" : "s"} and attack${(step.cast.find((c) => c.id === beat.ambush)?.count ?? 1) > 1 ? "" : "s"}.`);
+      }
+      const fighters = step.cast.filter((c) => c.fights);
+      lines.push(fighters.length ? `  Then ${fighters.map((c) => c.name ?? c.creature).join(" and ")} attack. The step is done when all of them are defeated.` : "  The step is done when the last line has been said.");
+      return lines;
+    }
+  }
+}
+
+/** The whole plan as an outline a person can read and approve. */
+export function planOutline(plan: Plan): string {
+  const out: string[] = [];
+  if (plan.for) out.push(`Written for ${plan.for}.`);
+  plan.quests.forEach((quest, qi) => {
+    out.push(`QUEST ${qi + 1} of ${plan.quests.length}: ${quest.title}`, `  ${quest.text}`);
+    quest.steps.forEach((step, si) => {
+      const [first, ...rest] = stepOutline(step);
+      out.push(`  ${si + 1}. [${step.kind}] ${step.title}: ${first ?? ""}`, ...rest.map((l) => `   ${l}`));
+    });
+    out.push(quest.rewards.length ? `  Pays: ${quest.rewards.map(rewardLine).join(", ")}` : "  Pays nothing.");
+  });
+  return out.join("\n");
+}
+
+/** Which journal task (from 1) a step of a quest is; a scene's is the task after its journey. */
+export function taskOfStep(quest: PlanQuest, stepIndex: number): number {
+  let task = 0;
+  for (let i = 0; i <= stepIndex; i++) task += quest.steps[i]?.kind === "scene" ? 2 : 1;
+  return task;
+}
+
+/** The step a journal task (from 1) belongs to, and whether the task is a scene's journey. */
+export function stepOfTask(quest: PlanQuest, task: number): { index: number; step: PlanStep; journey: boolean } | undefined {
+  let n = 0;
+  for (const [index, step] of quest.steps.entries()) {
+    if (step.kind === "scene") {
+      if (task === n + 1) return { index, step, journey: true };
+      n += 2;
+    } else {
+      n += 1;
+    }
+    if (task === n) return { index, step, journey: false };
+  }
+  return undefined;
+}

@@ -3,6 +3,26 @@
 Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions are tags
 `<plugin id>-v<version>`.
 
+## Server 0.24.0
+
+A complete, playable story from one description. Needs no new bridge verbs.
+
+- **Kind `story`**: quests made of steps (`message`, `go`, `hunt`, `find`, `scene` with its cast and
+  its beats in order). `nge_draft` refuses one that is malformed or that names a creature, item,
+  relic, object or planet the game does not have, with every reason and close matches listed.
+- **`nge_story action=start`**: starts an approved story for a character (at their next login when
+  they are offline). The service runs it from the game's events: it keeps a hunt's creatures
+  standing, places the thing to find, places a scene's cast and plays its lines, and completes a
+  scene when its fighters are defeated. `action=restage` sets the open step up again.
+- **`nge_catalog kind=place`**: city centres and named spots with their planet and coordinates.
+- A second draft with the title of an existing one is refused: a revision is the same draft. A
+  place of the canon needs a planet and coordinates on the map.
+- **Studio**: its instructions say how to write a story to the end; a turn that would end without
+  a word is asked for its closing message, and failing that the person is told what was saved; a
+  later turn is told which drafts exist. The reply limit is 16,000 tokens (was 4,096).
+- **Web application**: a story's page shows what happens step by step and starts it for a
+  character; a started story shows which quest and step the player is on.
+
 ## Server 0.23.1
 
 Found when 0.23.0 ran against a live game.

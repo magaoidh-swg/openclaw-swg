@@ -296,7 +296,7 @@ export const OBJECT_ID = /^[1-9][0-9]{0,18}$/;
 /** What an actor reports, for the tool descriptions. */
 export const SCENE_EVENT_KINDS = "heard (a player spoke nearby; text is what they said), near and left (a player came within 16 m or went), attacked, half and low (first hit, half health, a quarter; text gives the hit's damage and the actor's health, and says lethal when that hit killed it: no reaction runs then), defeated, gift, emote, reacted (a pre-loaded reaction ran; text is the line it said and what it did), expired, left_scene";
 
-export const STORY_ACTIONS = ["open", "note", "read", "list", "brief", "close", "archive"] as const;
+export const STORY_ACTIONS = ["open", "note", "read", "list", "brief", "close", "archive", "start", "restage"] as const;
 export const CHRONICLE_ACTIONS = ["create", "status", "advance", "abandon"] as const;
 /**
  * A find task rides on a hunt for a creature that does not exist: the game never completes it by
@@ -419,6 +419,12 @@ export const CATALOG_KINDS = {
   buff: {
     path: "dsrc/sku.0/sys.shared/compiled/game/datatables/buff/buff.tab",
     use: "nge_grant kind=buff name=<name>",
+  },
+  place: {
+    // every planet's region table: city centres, named areas and the spots missions deliver to
+    path: "dsrc/sku.0/sys.server/compiled/game/datatables/region",
+    use: "a story step's or a world change's planet, x and z: the centre, or any point within the radius",
+    explicitOnly: true,
   },
   relic: {
     path: "dsrc/sku.0/sys.shared/compiled/game/datatables/collection/collection.tab",

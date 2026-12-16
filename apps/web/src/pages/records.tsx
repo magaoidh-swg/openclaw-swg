@@ -7,7 +7,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { api, type Character, type GameEvent, type Overview, type Participation, type Payout, type Story, type StoryNote, type ToolCall } from "@/lib/api";
+import { api, type Character, type GameEvent, type Overview, type Participation, type Payout, type Story, type StoryNote, type StoryRun, type ToolCall } from "@/lib/api";
 import { ago, eventText, pretty, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
 import { CharacterActions, StopSwitch, StoryActions } from "@/pages/operate";
@@ -96,6 +96,7 @@ export function StoriesPage() {
 
 interface StoryDetail {
   story: Story;
+  run?: StoryRun;
   notes: StoryNote[];
   calls: ToolCall[];
   events: GameEvent[];
@@ -143,6 +144,37 @@ export function StoryPage() {
               </>
             }
           >
+            {d.run ? (
+              <Section title="Run by the server">
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-base">
+                      {d.run.state === "running"
+                        ? `Quest ${d.run.quest} of ${d.run.quests}${d.run.questTitle ? `: ${d.run.questTitle}` : ""}`
+                        : d.run.state === "done"
+                          ? "Played to the end"
+                          : "Abandoned by the player"}
+                    </CardTitle>
+                    <CardDescription>
+                      From <Link to={`/canon/${d.run.content}`}>{d.run.content}</Link>, version {d.run.version}. The server places what each step needs and completes it by rule; the in-game agent only answers when the player speaks to a character.
+                    </CardDescription>
+                  </CardHeader>
+                  {d.run.state === "running" ? (
+                    <CardContent className="flex flex-col gap-2 text-sm">
+                      <div className="h-2 overflow-hidden rounded-full bg-muted">
+                        <div className="h-full bg-primary" style={{ width: `${d.run.steps ? Math.round((Math.max(0, d.run.step - 1) / d.run.steps) * 100) : 0}%` }} />
+                      </div>
+                      <p>
+                        Step {d.run.step} of {d.run.steps}
+                        {d.run.stepTitle ? `: ${d.run.stepTitle}` : ""} <Badge variant="secondary">{d.run.stepKind}</Badge>
+                        {d.run.onTheWay ? " The player is on the way there." : ""}
+                        {d.run.scene ? (d.run.scene.played ? ` The scene has been played; ${d.run.scene.toDefeat} still to defeat.` : " The scene is being played.") : ""}
+                      </p>
+                    </CardContent>
+                  ) : null}
+                </Card>
+              </Section>
+            ) : null}
             <Section title="Brief">
               <Card>
                 <CardContent className="text-sm whitespace-pre-wrap">{d.story.brief}</CardContent>

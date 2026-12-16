@@ -9,10 +9,19 @@ from collections.abc import AsyncGenerator, AsyncIterator, Sequence
 
 import httpx
 import pytest
-from pydantic import SecretStr
+from pydantic import JsonValue, SecretStr
 
 from studio.agent import ChatEvent, RunnerInfo, TextDelta, ToolFinished, ToolStarted, Turn
-from studio.app import ChatMessage, Part, create_app, explain, last_user_text
+from studio.app import (
+    ChatMessage,
+    Part,
+    closing_words,
+    create_app,
+    drafts_saved,
+    explain,
+    last_user_text,
+    remembered,
+)
 from studio.config import Settings
 from studio.db import Database
 
@@ -175,6 +184,30 @@ def test_a_model_failure_is_explained_for_a_person() -> None:
     assert "raw=" not in unreadable
     assert explain(ValueError("no such model")) == "ValueError: no such model"
     assert len(explain(RuntimeError("x" * 5000))) < 340
+
+
+def test_a_turn_is_remembered_with_the_drafts_it_saved() -> None:
+    saved = 'draft what-pell-owes-k3f9 saved (story, version 2): "What Pell Owes". Every creature was checked.'
+    parts: list[JsonValue] = [
+        {"type": "tool-call", "id": "a", "name": "nge_draft", "args": {}},
+        {"type": "tool-result", "id": "a", "result": "error: the story is not complete", "isError": True},
+        {"type": "tool-result", "id": "b", "result": saved, "isError": False},
+    ]
+    assert drafts_saved(parts) == ['story "What Pell Owes", id what-pell-owes-k3f9, version 2']
+    again = remembered("Saved.", parts)
+    assert again.startswith("Saved.\n\n(Drafts saved in that turn: story")
+    assert "save it again with its id" in again
+    assert remembered("Nothing to save.", []) == "Nothing to save."
+
+
+def test_a_turn_without_words_still_tells_the_person_what_happened() -> None:
+    saved = 'draft what-pell-owes-k3f9 saved (story, version 1): "What Pell Owes".'
+    assert "It saved: story" in closing_words([{"type": "tool-result", "id": "b", "result": saved, "isError": False}])
+    refused: list[JsonValue] = [
+        {"type": "tool-result", "id": "b", "result": "error: no such creature", "isError": True}
+    ]
+    assert closing_words(refused).endswith("Its last tool said: error: no such creature")
+    assert "did nothing" in closing_words([])
 
 
 def test_last_user_text_reads_text_parts_only() -> None:

@@ -51,6 +51,7 @@ import {
   PROP_TEMPLATE_PATTERN,
   RELIC_FIND,
   ARC_ACTIONS,
+  CATALOG_KINDS,
   WORLD_ACTIONS,
   WORLD_ID,
   SCENE_LIFE_MAX_MS,
@@ -98,6 +99,8 @@ import {
   type EvalMode,
 } from "./eval.js";
 import { Refusal } from "./parse.js";
+import { createStoryRunner } from "./storyrun.js";
+import { planRefs, type Plan } from "../../packages/core/plan.js";
 import { advanceArc, phasesOf, standing, tickArcs } from "../../packages/core/arc.js";
 import { checkWorldSpec, WorldProblem, worldId, worldText, type WorldSpec } from "../../packages/core/world.js";
 import type { WorldChange } from "../../packages/core/store.js";
@@ -147,6 +150,12 @@ export interface GmDeps {
   bridgeAt?: (scene: string, method: BridgeMethod, params: Record<string, string | number | undefined>, signal?: AbortSignal) => Promise<BridgeReply>;
   /** Which start of the game this is, once the bridge answers; undefined while the game is not up. */
   gameBoot?: (signal?: AbortSignal) => Promise<string | undefined>;
+  /** A path under the game's main folder, as the cluster container sees it. Needed to check names against the game's tables. */
+  mainPath?: (relative: string) => string;
+  /** The planets that have a game server now. */
+  scenes?: (signal?: AbortSignal) => Promise<string[]>;
+  /** Waiting, so a test need not. */
+  sleep?: (ms: number) => Promise<void>;
   /** An exec in the cluster container (argv, never a shell string with agent text); throws on a non-zero exit unless allowFail. */
   exec: (cmd: string[], opts: { input?: string; allowFail?: boolean; timeoutMs?: number }, signal?: AbortSignal) => Promise<ExecOutcome>;
   /** A Data Pump backup: whether it completed, and its summary. */
@@ -263,6 +272,63 @@ export function createGm(d: GmDeps) {
       return undefined;
     }
   };
+  /** Whether a name is in one of the game's tables; undefined when it cannot be looked up here. */
+  async function inTable(kind: "creature" | "item" | "buff" | "relic", name: string): Promise<boolean | undefined> {
+    if (!d.mainPath) return undefined;
+    const table = CATALOG_KINDS[kind];
+    const column = ("nameColumn" in table ? table.nameColumn : 0) + 1;
+    const r = await d.exec(["awk", "-F", "\t", "-v", `n=${name}`, "-v", `c=${column}`, "BEGIN{f=1} $c==n{f=0; exit} END{exit f}", d.mainPath(table.path)], { allowFail: true });
+    return r.code === 0 ? true : r.code === 1 ? false : undefined;
+  }
+
+  /** Names in that table that share the longest word of a name nobody found: something to choose from. */
+  async function alike(kind: "creature" | "item" | "buff" | "relic", name: string): Promise<string> {
+    if (!d.mainPath) return "";
+    const word = name
+      .toLowerCase()
+      .split(/[^a-z0-9]+/)
+      .filter((w) => w.length > 2 && w !== "relic" && w !== "item")
+      .sort((a, b) => b.length - a.length)[0];
+    if (!word) return "";
+    const table = CATALOG_KINDS[kind];
+    const column = ("nameColumn" in table ? table.nameColumn : 0) + 1;
+    const r = await d.exec(["awk", "-F", "\t", "-v", `w=${word}`, "-v", `c=${column}`, "index(tolower($c), w) && n < 8 { print $c; n++ }", d.mainPath(table.path)], { allowFail: true });
+    const names = r.stdout.split("\n").map((l) => l.trim()).filter(Boolean);
+    return names.length ? ` Names with "${word}": ${names.join(", ")}.` : ` Nothing in the game has "${word}" in its name: look with nge_catalog kind=${kind}.`;
+  }
+
+  /** What is wrong with a story's plan as the game is now: names that do not exist, planets that are not running. */
+  async function verifyPlan(plan: Plan): Promise<string[]> {
+    const problems: string[] = [];
+    const refs = planRefs(plan);
+    let running: string[] | undefined;
+    try {
+      running = await d.scenes?.();
+    } catch {
+      running = undefined; // the game is down: its planets are checked when the story is started
+    }
+    for (const planet of refs.planets) {
+      if (!(CHRONICLE_PLANETS as readonly string[]).includes(planet)) problems.push(`"${planet}" is not a planet a quest can send a player to (${CHRONICLE_PLANETS.join(", ")})`);
+      else if (running?.length && !running.includes(planet)) problems.push(`no game server runs ${planet} on this server: a step there can never be played (running now: ${running.filter((p) => (CHRONICLE_PLANETS as readonly string[]).includes(p)).join(", ")})`);
+    }
+    for (const [kind, names, what] of [
+      ["creature", refs.creatures, "creature"],
+      ["item", refs.items, "item"],
+      ["buff", refs.buffs, "buff"],
+      ["relic", refs.relics, "comm relic"],
+    ] as const) {
+      for (const name of names) {
+        if ((await inTable(kind, name)) === false) problems.push(`the game has no ${what} named "${name}".${await alike(kind, name)}`);
+      }
+    }
+    for (const template of refs.templates) {
+      if (!d.mainPath) break;
+      const r = await d.exec(["test", "-f", d.mainPath(`dsrc/sku.0/sys.server/compiled/game/${template.replace(/\.iff$/, ".tpf")}`)], { allowFail: true });
+      if (r.code === 1) problems.push(`the game has no object template "${template}" (nge_find looks for one)`);
+    }
+    return problems;
+  }
+
   /** A world call: to the planet's own game server when the change has a place, to any otherwise. */
   const worldCall = (planet: string | undefined, params: Record<string, string | number | undefined>, signal?: AbortSignal): Promise<BridgeReply> => {
     if (!planet) return d.bridge("world", params, signal);
@@ -664,6 +730,64 @@ export function createGm(d: GmDeps) {
     return { to: name, parts, ids };
   }
 
+  const runner = createStoryRunner({
+    store: () => stories(),
+    iso: d.iso,
+    agentName: s.agentChatName,
+    sleep: d.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
+    online: async (player) => {
+      const reply = await d.bridge("whois", { player }).catch(() => undefined);
+      return reply?.ok === true && /online=1/.test(reply.text);
+    },
+    level: async (player) => {
+      try {
+        const n = Number(/\blevel=(\d+)/.exec(await readVerb("inspect", { player }))?.[1]);
+        return Number.isInteger(n) && n > 0 ? n : undefined;
+      } catch {
+        return undefined;
+      }
+    },
+    boot: async () => d.gameBoot?.(),
+    verify: verifyPlan,
+    openStory: async (player, title, brief) => {
+      const store = await stories();
+      if ((await store.countOpen(player)) >= STORY_OPEN_MAX) throw new Refusal(`${player} already has ${STORY_OPEN_MAX} open stories: close one first (nge_story action=list player=${player})`);
+      return (await store.openStory({ id: storyId(title, Math.random()), player, title, brief: brief.slice(0, STORY_BRIEF_MAX) }, d.iso())).id;
+    },
+    closeStory: async (story, result, text) => {
+      const store = await stories();
+      await store.addNote(story, "closed", text.slice(0, STORY_NOTE_MAX), d.iso());
+      await store.closeStory(story, d.iso(), result);
+    },
+    note: (story, kind, text) => logToStory(story, kind, text),
+    chronicle: (p) => api.chronicle(p),
+    prop: (p) => api.prop(p),
+    scene: (p) => api.scene(p),
+    actor: async (oid, action, extra) => {
+      try {
+        await readVerb("actor", { oid, do: action, text: extra?.text, target: extra?.target });
+        return true;
+      } catch {
+        return false; // defeated, expired or removed: the scene goes on without it
+      }
+    },
+    narrate: async (player, how, text, title) => {
+      await api.narrate({ player, how, text, ...(title ? { title } : {}) });
+    },
+    destroy: async (oids) => {
+      if (oids.length) await d.bridge("destroy", { oids: oids.join(",") });
+    },
+    worldKeep: async (key, spec) => {
+      await (await stories()).addWorldChange({ id: worldId(), key, kind: String(spec.kind), spec: JSON.stringify(checkWorldSpec(spec, "the step's creatures")) }, d.iso());
+      await api.syncWorld();
+    },
+    worldDrop: async (key) => {
+      const store = await stories();
+      const boot = (await d.gameBoot?.()) ?? "";
+      for (const c of await store.worldChanges()) if (c.key === key) await takeOut(store, c, specOf(c), boot);
+    },
+  });
+
   const api = {
     journalEntries: (): readonly JournalEntry[] => journal,
 
@@ -993,8 +1117,19 @@ export function createGm(d: GmDeps) {
         if (e instanceof ContentProblem) throw new Refusal(e.message);
         throw e;
       }
+      if (!old) {
+        // one piece, one draft: writing it again makes a copy nobody asked for
+        const twin = (await store.listContent({ kind: input.kind, states: ["draft"] })).find((c) => c.title.trim().toLowerCase() === input.title.toLowerCase());
+        if (twin) throw new Refusal(`a draft called "${twin.title}" already exists: ${twin.id}. To change it, send it again with id=${twin.id}; for a different piece, give it a different title.`);
+      }
+      let checked = "";
+      if (input.kind === "story") {
+        const problems = await verifyPlan(JSON.parse(input.data) as Plan);
+        if (problems.length) throw new Refusal(`the story is not complete: it names things this game does not have. Nothing was saved.\n${problems.map((x, i) => `${i + 1}. ${x}`).join("\n")}\nFix these and save again${old ? ` with id=${id}` : ""}.`);
+        checked = " Every creature, item, relic and planet in it was checked against the game.";
+      }
       const saved = await store.saveContent({ ...input, author: old && old.author !== "ai" ? "both" : "ai" }, "agent", d.iso());
-      return `draft ${saved.id} saved (${saved.kind}, version ${saved.version}): "${saved.title}". It is not canon: in-game agents see it only after a person approves it.`;
+      return `draft ${saved.id} saved (${saved.kind}, version ${saved.version}): "${saved.title}".${checked} It is not canon: ${saved.kind === "story" ? "a person approves it on the Canon page, and then it can be started for a character" : "in-game agents see it only after a person approves it"}.`;
     },
 
     /** nge_activity: the tool calls agents have made through this server, newest first. Read-only. */
@@ -1036,6 +1171,13 @@ export function createGm(d: GmDeps) {
         const story = await store.openStory({ id: storyId(title, Math.random()), player, title, brief: p.brief.trim() }, d.iso());
         return `story ${story.id} opened for ${player}: "${title}". Pass story=${story.id} to nge_scene and nge_chronicle, and note what happens.`;
       }
+      if (action === "start") {
+        const plan = nameArg(p.plan, CONTENT_ID, "plan: the id of an approved story of the canon (nge_canon kind=story)");
+        const player = p.player === undefined || p.player === null || p.player === "" ? undefined : playerArg(p.player);
+        if (player) guardProtected(player, p.confirmed_by_owner, `a story for ${player}`);
+        return runner.start(plan, player);
+      }
+      if (action === "restage") return runner.restage(nameArg(p.story, STORY_ID, "story: a story id from nge_story"));
       if (action === "list") {
         const player = p.player === undefined || p.player === null || p.player === "" ? undefined : playerArg(p.player);
         const status = p.status === undefined || p.status === null ? "open" : oneOf(p.status, ["open", "closed", "all", "archived"] as const, "status");
@@ -1062,6 +1204,7 @@ export function createGm(d: GmDeps) {
         return [
           `story ${story.id} (${story.status}${story.result ? `, ${story.result}` : ""}${story.archived ? ", archived" : ""}) for ${story.player}: "${story.title}"`,
           `opened ${story.created}, last activity ${story.updated}`,
+          ...(await runner.status(id)),
           "BRIEF",
           story.brief,
           `LOG (${notes.length} newest)`,
@@ -1415,7 +1558,7 @@ export function createGm(d: GmDeps) {
         return rows
           .map((c) => {
             const spec = specOf(c);
-            return `${c.id}  ${states[c.state]}  ${c.arc ? `arc ${c.arc}, phase ${(c.phase ?? 0) + 1}` : "placed by hand"}  ${spec ? worldText(spec) : c.kind}${c.result && c.state !== "removed" ? `  [${c.result}]` : ""}`;
+            return `${c.id}  ${states[c.state]}  ${c.arc ? `arc ${c.arc}, phase ${(c.phase ?? 0) + 1}` : c.key.startsWith("story:") ? `story ${c.key.split(":")[1]}` : "placed by hand"}  ${spec ? worldText(spec) : c.kind}${c.result && c.state !== "removed" ? `  [${c.result}]` : ""}`;
           })
           .join("\n");
       }
@@ -1424,6 +1567,7 @@ export function createGm(d: GmDeps) {
         const c = await store.getWorldChange(id);
         if (!c || c.state === "removed") throw new Refusal(`no world change ${id} (action=list)`);
         if (c.arc) throw new Refusal(`${id} belongs to arc ${c.arc}, phase ${(c.phase ?? 0) + 1}: it leaves when that phase ends (nge_arc action=advance, or cancel)`);
+        if (c.key.startsWith("story:")) throw new Refusal(`${id} belongs to story ${c.key.split(":")[1]}: it leaves when that step is done`);
         if (p.confirmed_by_owner !== true) throw new Refusal("removing a world change takes it away from every player there: it needs confirmed_by_owner=true");
         const boot = await d.gameBoot?.(signal);
         if (!boot) throw new Refusal("the game is not up: it cannot be removed now", 3);
@@ -1763,7 +1907,15 @@ export function createGm(d: GmDeps) {
           console.error(`[swg-gamemaster] a chronicle event was not handled: ${e instanceof Error ? e.message : String(e)}`);
         }
       }
+      // After the rewards are paid: stories the server runs move on (the next step, the next quest, the end).
+      await runner.onEvents(events);
     },
+
+    /** The stories the server is running, for the pages. */
+    storyRuns: () => runner.runs(),
+    storyRun: (story: string) => runner.run(story),
+    /** What is wrong with a story's plan against the game as it is now. */
+    checkStory: (plan: Plan) => verifyPlan(plan),
 
     /**
      * nge_eval: compile and run a Java method body on the live server. Modes and

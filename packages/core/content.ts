@@ -4,9 +4,12 @@
  * checks apply whoever writes it: an agent's draft tool, or the web application.
  */
 import { ArcProblem, checkPhases } from "./arc.js";
+import { checkPlan, PlanProblem } from "./plan.js";
 import { CONTENT_ID, CONTENT_KINDS, CONTENT_SUMMARY_MAX, CONTENT_TEXT_MAX, CONTENT_TITLE_MAX, type Content, type ContentKind } from "./store.js";
 
 export const CONTENT_DATA_MAX = 8000;
+/** A playable story carries every line of its scenes: it may be longer. */
+export const STORY_DATA_MAX = 60000;
 /** How far ahead an approved server event is announced before it starts. */
 export const EVENT_LOOKAHEAD_MS = 14 * 24 * 60 * 60 * 1000;
 
@@ -16,7 +19,8 @@ export const CONTENT_KIND_HELP: Readonly<Record<ContentKind, string>> = {
   theme: "a tone or subject running for a while; colours every story",
   event: "something happening to the whole server, with dates",
   cast: "a recurring character: name, voice, what they want and know",
-  place: "a named spot with coordinates",
+  place: "a named spot with coordinates; data: planet, x, z",
+  story: "a complete, playable story: data.quests lists its quests and their steps (message, go, hunt, find, scene); started for a character once approved",
   story_template: "a story's shape with the names left open: hook, journey, turn, endings",
   scene_template: "a cast, their lines and reactions, and a place",
   chronicle_template: "a quest's tasks with the places and targets left open",
@@ -56,7 +60,8 @@ export function checkContent(raw: Record<string, unknown>, id: string): ContentI
     const value = typeof raw.data === "string" ? safeParse(raw.data) : raw.data;
     if (typeof value !== "object" || value === null || Array.isArray(value)) throw new ContentProblem("data: an object of structured fields for this kind");
     data = JSON.stringify(value);
-    if (data.length > CONTENT_DATA_MAX) throw new ContentProblem(`data is longer than ${CONTENT_DATA_MAX} characters`);
+    const most = kind === "story" ? STORY_DATA_MAX : CONTENT_DATA_MAX;
+    if (data.length > most) throw new ContentProblem(`data is longer than ${most} characters`);
   }
   const starts = when(raw.starts, "starts");
   const ends = when(raw.ends, "ends");
@@ -68,6 +73,23 @@ export function checkContent(raw: Record<string, unknown>, id: string): ContentI
     } catch (e) {
       if (e instanceof ArcProblem) throw new ContentProblem(e.message);
       throw e;
+    }
+  }
+  if (kind === "story") {
+    try {
+      // stored as checked: defaults filled in, numbers as numbers
+      data = JSON.stringify(checkPlan(JSON.parse(data)));
+    } catch (e) {
+      if (e instanceof PlanProblem) throw new ContentProblem(`the story is not complete. ${e.message}`);
+      throw e;
+    }
+  }
+  if (kind === "place") {
+    // A place is a spot on a planet: one that is off the map helps nobody.
+    const spot = JSON.parse(data) as { planet?: unknown; x?: unknown; z?: unknown };
+    const on = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v >= -8000 && v <= 8000;
+    if (typeof spot.planet !== "string" || !/^[a-z0-9_]{2,32}$/.test(spot.planet) || !on(spot.x) || !on(spot.z)) {
+      throw new ContentProblem("a place needs data: planet (such as corellia), and x and z from -8000 to 8000, looked up in the game (nge_catalog kind=place)");
     }
   }
   return { id, kind, title, summary, text: raw.text.trim(), data, starts, ends };

@@ -186,6 +186,7 @@ Read-only. Search the game's datatables for names to use with nge_grant and nge_
 - creature: creatures.tab → nge_spawn mobile=<name>
 - skill: skills.tab → nge_grant kind=skill name=<name>
 - buff: buff.tab → nge_grant kind=buff name=<name>
+- place: region → a story step's or a world change's planet, x and z: the centre, or any point within the radius
 - relic: collection.tab → nge_chronicle tasks[].relic=<name> (UIType says the kind of task; the first relic_data number is its level)
 Object templates (kind=template) are paths like object/tangible/…/x.iff; search them with nge_find.
 Use when: To turn what a player asked for ("a good rifle", "a krayt") into the exact name nge_grant or nge_spawn needs. Always look the name up; do not guess it.
@@ -198,7 +199,7 @@ Examples:
 | Parameter | Type | Required | |
 |---|---|---|---|
 | `query` | string | yes | Text to find, e.g. rifle, krayt, medic, stimpack. |
-| `kind` | `item` / `creature` / `skill` / `buff` / `relic` |  | Which table. Omit to search items, creatures, skills and buffs; relic (chronicle relics for nge_chronicle) is searched only when named. |
+| `kind` | `item` / `creature` / `skill` / `buff` / `place` / `relic` |  | Which table. Omit to search items, creatures, skills and buffs; relic (chronicle relics for nge_chronicle) and place (cities, named areas and spots, with planet and coordinates: query a city's name such as coronet) are searched only when named. |
 | `max` | integer |  | Most rows to return. Default 30. |
 
 ## nge_grant
@@ -556,7 +557,7 @@ Examples:
 Read-only. What the server's owner and admins have written and approved about this world, for you to work from: the setting, the themes in force, server events that are running or near, recurring characters, named places, and templates for stories, scenes and quests.
 Without arguments: the setting, active themes and current server events, and how much else there is. kind=<kind>: that kind, one line each. id=<id>: one piece in full.
 Read it before you invent. Use a character who exists before making a new one, and do not contradict a theme or an event in force.
-Kinds: setting (what is true of this server's world); theme (a tone or subject running for a while; colours every story); event (something happening to the whole server, with dates); cast (a recurring character: name, voice, what they want and know); place (a named spot with coordinates); story_template (a story's shape with the names left open: hook, journey, turn, endings); scene_template (a cast, their lines and reactions, and a place); chronicle_template (a quest's tasks with the places and targets left open); arc (a story for the whole server in phases over days or weeks; data.phases lists them).
+Kinds: setting (what is true of this server's world); theme (a tone or subject running for a while; colours every story); event (something happening to the whole server, with dates); cast (a recurring character: name, voice, what they want and know); place (a named spot with coordinates; data: planet, x, z); story (a complete, playable story: data.quests lists its quests and their steps (message, go, hunt, find, scene); started for a character once approved); story_template (a story's shape with the names left open: hook, journey, turn, endings); scene_template (a cast, their lines and reactions, and a place); chronicle_template (a quest's tasks with the places and targets left open); arc (a story for the whole server in phases over days or weeks; data.phases lists them).
 Use when: Before you plan a story, stage a scene or write a quest: it is what the people who run this server have decided about its world. Also to find a recurring character, a named place or a template to work from.
 Examples:
 - "What is going on in this world right now?" → {}
@@ -567,7 +568,7 @@ Examples:
 
 | Parameter | Type | Required | |
 |---|---|---|---|
-| `kind` | `setting` / `theme` / `event` / `cast` / `place` / `story_template` / `scene_template` / `chronicle_template` / `arc` |  | List one kind. |
+| `kind` | `setting` / `theme` / `event` / `cast` / `place` / `story` / `story_template` / `scene_template` / `chronicle_template` / `arc` |  | List one kind. |
 | `id` | string |  | Read one piece in full. |
 | `drafts` | boolean |  | Include drafts that are not approved yet (for an author checking its own work). |
 
@@ -578,11 +579,18 @@ Examples:
 ```text
 Write a piece of content for the canon as a draft, or a new version of a draft (pass its id). It changes nothing in the game, and in-game agents do not see it until a person approves it in the web application.
 Give title, a summary an agent can skim (one or two sentences), and text: the content itself, written for a game master who has not met you. data takes structured fields for the kind, as an object (a place: planet, x, z; a cast member: creature, home, faction; a template: its tasks or lines).
+A STORY (kind=story) is a complete, playable story: once a person approves it, the server starts it for a character and runs every step by rule, with no model. Put the person's telling in text, in full. data.quests is a list of 1 to 5 quests played one after the other; each has title, text, steps (1 to 10, in order) and rewards. A step is one of:
+- message: {kind, title, text, message}: a comm call or window that says message. speaker is a comm relic (nge_catalog kind=relic query=relic_comm) for a face; leave it out for a plain window.
+- go: {kind, title, text, planet, x, z, place}: travel there.
+- hunt: {kind, title, text, planet, x, z, place, creature, count}: defeat count of that creature there. The server keeps them standing there while the step is open. level and name are optional.
+- find: {kind, title, text, planet, x, z, place, thing: {name, text, letter}}: something to find there; text is shown when it is opened, letter (up to 1000 characters) in a window after it. Use it for a note, a body's belongings, proof.
+- scene: {kind, title, text, planet, x, z, place, cast, beats}: the player travels there, then the cast is placed next to them and the beats play in order. cast is up to six groups {id, creature, name, count (up to 12), level, toughness, fights, enters}; enters is start (there on arrival) or ambush (appears later, and fights). beats are, in order: {actor, say}, {actor, emote} (laugh, nod, shake_head, shrug, bow, wave, point), {narrate} (a line of narration the player reads), {wait} (seconds), {ambush} (a cast id). When the beats are done every group with fights=true attacks, and the step ends when all of them are defeated; with no fighters it ends after the last beat.
+Every creature, item, relic and planet in a story is checked against the game when you save it. A save that names something the game does not have is REFUSED with the list of what to fix: look each one up (nge_catalog kind=creature, kind=item, kind=relic, kind=place), fix all of them, and save again. Keep every beat and every line the person gave you; do not add endings they did not ask for. A draft is revised by sending it again with its id, never by saving a second one.
 A phase of an arc can change the world while it runs: world, a list of up to eight changes (characters kept at a place, objects, a push on a region's war score). Use real places: coordinates from nge_situation of a character who stood there, creature names from nge_catalog.
 A phase of an arc can pay those who took part in it: rewards, a list of up to five {kind, name, count} (static_item, credits, xp, buff), given to everyone in the phase's ledger when it ends.
 An arc needs data.phases: a list of phases in order, each {title, text, days?, count?, counts?}. text says what is true in that phase and what the game master should stage; days ends the phase by the clock; count with counts ("raiders defeated by anyone") ends it when that many are counted; with neither, it ends when someone advances it.
 A server event needs starts (and ends when known). Approved content cannot be rewritten by a draft: write a new one and say what it replaces.
-Kinds: setting, theme, event, cast, place, story_template, scene_template, chronicle_template, arc.
+Kinds: setting, theme, event, cast, place, story, story_template, scene_template, chronicle_template, arc.
 Use when: When a person asks you to write or revise content for their world (a theme, a server event, a character, a place, a template), or when a story you ran produced something worth keeping, such as a character players liked. It is a proposal: a person approves it.
 Examples:
 - "Draft a weekend event around the Boonta Eve races." → {"kind":"event","title":"Boonta Eve Races","summary":"Three days of podracing fever in Mos Espa: bets, sabotage and a missing champion.","text":"From Friday evening to Sunday night Mos Espa fills with racing crews, gamblers and Hutt enforcers. Game masters: point players at the arena, colour every scene with the races, and use the missing champion as a hook for smugglers and bounty hunters.","starts":"2026-12-19T18:00:00Z","ends":"2026-12-21T23:00:00Z","data":{"planet":"tatooine","city":"mos_espa"}}
@@ -592,11 +600,11 @@ Examples:
 | Parameter | Type | Required | |
 |---|---|---|---|
 | `id` | string |  | The id of a draft to rewrite. Leave out for a new draft. |
-| `kind` | `setting` / `theme` / `event` / `cast` / `place` / `story_template` / `scene_template` / `chronicle_template` / `arc` |  | Required for a new draft. |
+| `kind` | `setting` / `theme` / `event` / `cast` / `place` / `story` / `story_template` / `scene_template` / `chronicle_template` / `arc` |  | Required for a new draft. |
 | `title` | string | yes | Up to 80 characters. |
 | `summary` | string | yes | One or two sentences, up to 300 characters. |
 | `text` | string | yes | The content, up to 8000 characters. |
-| `data` | object |  | Structured fields for the kind. An arc: phases. |
+| `data` | object |  | Structured fields for the kind. An arc: phases. A story: quests (and for, by). A place: planet, x, z. A cast member: mobile (a creature name). |
 | `starts` | string |  | Events and arcs: when it begins, e.g. 2026-12-19T18:00:00Z. |
 | `ends` | string |  | Events and arcs: when it ends. |
 
@@ -639,10 +647,14 @@ Your memory of a story, kept by this server so that it outlasts this conversatio
 - brief: replace the brief when the plan changes.
 - close: end a story with its outcome in `text`, and `result`: done (default), failed (it broke down or went wrong) or abandoned (the player walked away).
 - archive: put a closed story away, out of the lists. It is kept. restore=true brings it back.
+- start: start an approved story of the canon (kind story; plan=<its id>) for a character. The server writes its quests into the journal and runs every step by rule: it places what a step needs, plays a scene's lines, and completes the step. For a character who is offline it starts at their next login. Your part in such a story is to answer in character when the player speaks to one of its characters; stage and complete nothing.
+- restage: set the open step of a story the server runs up again (story=<id>), when its characters or the thing to find are gone and the player is stuck.
 Pass story=<id> to nge_scene and nge_chronicle and what they create is logged for you.
 A character can have 5 open stories. No state folder is configured: stories are kept in memory and are lost when this server restarts.
 Use when: At the start of every storytelling session (list), before the first change of a new story (open, with your brief), after each beat (note), and when it ends (close). It is how a story survives your conversation ending, a server restart, or the player being away for a week.
 Examples:
+- "Start the story about Pell's debt for kira." → {"action":"start","plan":"what-pell-owes-k3f9","player":"kira"}
+- "Kira says the men at the cantina are gone and her quest will not move." → {"action":"restage","story":"what-pell-owes-x2b7"}
 - "What stories are in progress?" → {"action":"list"}
 - "Start a story for kira." → {"action":"open","player":"kira","title":"The Well at Dusk","brief":"For: kira, smuggler 34, neutral, Twi'lek. Here: Mos Eisley, contested, night. Premise: a farmer who once hid her cargo is being bled by raiders. Hook: his comm call. Journey: the old well, then the raider camp. Turn: the raiders are paid by a rival smuggler. Ending A: she drives them off and learns the name. Ending B: she walks away; the farmer sells her out. Witnesses: none expected. Limits: no rewards beyond the chronicle's own."}
 - "Record what just happened." → {"action":"note","story":"the-well-at-dusk-k3f9","text":"Kira spared the last raider. He named Dravis as the one paying them. Next: Dravis sends a warning by mail."}
@@ -651,11 +663,13 @@ Examples:
 
 | Parameter | Type | Required | |
 |---|---|---|---|
-| `action` | `open` / `note` / `read` / `list` / `brief` / `close` / `archive` | yes |  |
-| `player` | string |  | open: the character the story is for. list: only this character's stories. |
+| `action` | `open` / `note` / `read` / `list` / `brief` / `close` / `archive` / `start` / `restage` | yes |  |
+| `player` | string |  | open, start: the character the story is for. list: only this character's stories. |
+| `plan` | string |  | start: the id of an approved story of the canon (nge_canon kind=story). |
+| `confirmed_by_owner` | boolean |  | start: needed for a protected character; true only when the owner asked for it. |
 | `title` | string |  | open: a short name for the story, up to 60 characters. |
 | `brief` | string |  | open, brief: the plan (the brief of the storytelling guide), up to 4000 characters. |
-| `story` | string |  | note, read, brief, close, archive: the story id. |
+| `story` | string |  | note, read, brief, close, archive, restage: the story id. |
 | `result` | `done` / `failed` / `abandoned` |  | close: how it ended. Default done. |
 | `restore` | boolean |  | archive: true brings an archived story back into the lists. |
 | `text` | string |  | note: what happened or what comes next. close: the outcome. Up to 1000 characters. |
