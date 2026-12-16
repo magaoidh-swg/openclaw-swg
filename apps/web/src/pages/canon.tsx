@@ -3,7 +3,7 @@ import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { Empty, Loading, Page, Section, StateBadge } from "@/components/rows";
-import { PlacePicker } from "@/components/place-picker";
+import { PlaceCheck, PlacePicker } from "@/components/place-picker";
 import { Group, Pairs } from "@/components/schema-form";
 import { KindsTable } from "@/pages/words";
 import { KINDS } from "@/lib/words";
@@ -308,6 +308,7 @@ function PhasesEditor({ data, onChange }: { data: string; onChange: (data: strin
                   {w.kind === "gcw" ? null : (
                     <div className="basis-full">
                       <PlacePicker label="Pick the place from the game's map" planet={w.planet} onPick={(place) => world(i, n, { planet: place.planet, x: place.x, z: place.z })} />
+                      <PlaceCheck planet={w.planet} x={w.x} z={w.z} onUse={(x, z) => world(i, n, { x, z })} />
                     </div>
                   )}
                 </div>
@@ -370,6 +371,7 @@ function DetailsEditor({ kind, data, onChange }: { kind: ContentKind; data: stri
   return (
     <div className="flex flex-col gap-4">
       {kind === "place" ? <PlacePicker planet={typeof held.planet === "string" ? held.planet : undefined} onPick={(p) => write({ ...held, planet: p.planet, x: p.x, z: p.z })} /> : null}
+      {kind === "place" ? <PlaceCheck planet={held.planet} x={held.x} z={held.z} onUse={(x, z) => write({ ...held, x, z })} /> : null}
       {known.length ? (
         <div className="flex flex-wrap gap-4">
           {known.map((field) => (

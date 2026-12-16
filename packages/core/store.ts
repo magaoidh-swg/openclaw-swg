@@ -197,6 +197,31 @@ export interface Payout {
   result?: string;
 }
 
+export const NEWS_SOURCES = ["arc", "story", "operator", "agent"] as const;
+export type NewsSource = (typeof NEWS_SOURCES)[number];
+/** published: in the edition until it expires. waiting: written, not yet approved by a person. removed: taken out by a person or an agent. */
+export const NEWS_STATES = ["published", "waiting", "removed"] as const;
+export type NewsState = (typeof NEWS_STATES)[number];
+
+/** One headline of the server's news: a sentence or two about something that happened. */
+export interface Headline {
+  id: string;
+  created: string;
+  updated: string;
+  /** One line of up to 200 characters. */
+  text: string;
+  /** The planet it is news on; empty for everywhere. */
+  planet: string;
+  sourceKind: NewsSource;
+  /** The arc's or the story's id; empty for a headline a person or an agent wrote. */
+  sourceId: string;
+  /** What a rule-made headline is about (`<arc>:<phase>:end`): the same thing is never news twice. Empty otherwise. */
+  key: string;
+  state: NewsState;
+  /** When it stops being news (ISO). */
+  expires: string;
+}
+
 export interface ArcLogEntry {
   ts: string;
   kind: string;
@@ -365,6 +390,12 @@ export interface Store {
   /** Take a pending payout to pay it. False when someone else already has: then leave it alone. */
   claimPayout(n: number, now: string): Promise<boolean>;
   markPayoutPaid(n: number, result: string, now: string): Promise<void>;
+  /** Add a headline. False when it has a key and a headline with that key was already written (whatever became of it). */
+  addNews(h: Pick<Headline, "id" | "text" | "planet" | "sourceKind" | "sourceId" | "expires"> & { key?: string; state?: NewsState }, now: string): Promise<boolean>;
+  getNews(id: string): Promise<Headline | undefined>;
+  /** Newest first. Without states: every headline that is not removed. */
+  listNews(filter?: { states?: readonly NewsState[]; limit?: number }): Promise<Headline[]>;
+  updateNews(id: string, change: Partial<Pick<Headline, "text" | "planet" | "expires" | "state">>, now: string): Promise<void>;
   addEvents(events: ReadonlyArray<Omit<GameEvent, "n">>): Promise<void>;
   events(filter: EventFilter): Promise<GameEvent[]>;
   /**
@@ -397,7 +428,7 @@ export interface Store {
   kvSet(key: string, value: string): Promise<void>;
   characters(): Promise<CharacterSummary[]>;
   /** The newest call and event numbers and the latest story and arc change: what a live view compares to know something happened. */
-  heads(): Promise<{ call: number; event: number; story: string; arc: string; world: string; approval: string; gift: string }>;
+  heads(): Promise<{ call: number; event: number; story: string; arc: string; world: string; approval: string; news: string; gift: string }>;
   /** Stories, calls and events counted, for an overview. `since` bounds the calls and events. */
   counts(since: string): Promise<{ openStories: number; closedStories: number; calls: number; failedCalls: number; events: number }>;
   /** Everything, oldest first: for moving to another store. */
@@ -424,7 +455,12 @@ interface Db {
 /** The PostgreSQL advisory lock that migrations hold. Any number; this one is the store's. */
 const MIGRATION_LOCK = 736_600_1;
 
-/** Schema changes, applied once each, in order. Never edit one that has shipped: add the next. */
+/**
+ * Schema changes, applied once each, in the order of this list. Never edit one that has shipped: add
+ * the next. Which ones a database has is kept by number, not by position: two branches that each
+ * add one can merge in either order, and a database that already has the later one still gets the
+ * earlier.
+ */
 const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string[] }> = [
   {
     id: 1,
@@ -585,9 +621,26 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
       `create index approval_state on approval (state, n)`,
     ],
   },
-  // 10 is the news' (issue #131), on a branch of its own. The two touch different tables, and a
-  // migration is applied when its number is not in schema_migration yet, not when it is the next
-  // one: whichever of the two merges second is applied to a store that already has the other.
+  {
+    id: 10,
+    sqlite: [
+      `create table news (
+         id text primary key, created text not null, updated text not null, text text not null, planet text not null,
+         source_kind text not null, source_id text not null, key text not null, state text not null, expires text not null)`,
+      `create index news_state on news (state, created)`,
+      `create index news_key on news (key)`,
+    ],
+    postgres: [
+      `create table news (
+         id text primary key, created text not null, updated text not null, text text not null, planet text not null,
+         source_kind text not null, source_id text not null, key text not null, state text not null, expires text not null)`,
+      `create index news_state on news (state, created)`,
+      `create index news_key on news (key)`,
+    ],
+  },
+  // 10 (the news) and 11 were written on two branches at the same time. A migration is applied
+  // when its number is not in schema_migration yet, not when it is the next one, so a store made
+  // by either branch alone gets the other's table when it meets this code.
   {
     id: 11,
     sqlite: [
@@ -615,7 +668,7 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
   },
 ];
 
-/** The numbers of every migration this code has, in the order they are applied to a new store. */
+/** The numbers of the migrations this build knows, in the order they are applied. */
 export const MIGRATION_IDS: readonly number[] = MIGRATIONS.map((m) => m.id);
 
 async function migrate(whole: Db, dialect: "sqlite" | "postgres"): Promise<void> {
@@ -682,6 +735,13 @@ function giftWhere(f: GiftFilter): { where: string; args: unknown[] } {
   where.push(`state in (${states.map(() => "?").join(", ")})`);
   args.push(...states);
   return { where: ` where ${where.join(" and ")}`, args };
+}
+
+const NEWS_COLUMNS = "id, created, updated, text, planet, source_kind, source_id, key, state, expires";
+type NewsRow = { id: string; created: string; updated: string; text: string; planet: string; source_kind: string; source_id: string; key: string; state: string; expires: string };
+
+function toHeadline(r: NewsRow): Headline {
+  return { id: r.id, created: r.created, updated: r.updated, text: r.text, planet: r.planet, sourceKind: r.source_kind as NewsSource, sourceId: r.source_id, key: r.key, state: r.state as NewsState, expires: r.expires };
 }
 
 const WORLD_COLUMNS = "id, key, arc, phase, kind, spec, state, objects, boot, result, created, updated";
@@ -1158,6 +1218,46 @@ function build(db: Db, kind: string, where: string): Store {
       await db.run("update payout set paid = ?, result = ? where n = ?", [now, result, n]);
     },
 
+    async addNews(h, now) {
+      if (h.key && (await db.all("select id from news where key = ?", [h.key])).length) return false;
+      await db.run("insert into news (id, created, updated, text, planet, source_kind, source_id, key, state, expires) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [
+        h.id,
+        now,
+        now,
+        h.text,
+        h.planet,
+        h.sourceKind,
+        h.sourceId,
+        h.key ?? "",
+        h.state ?? "published",
+        h.expires,
+      ]);
+      return true;
+    },
+
+    async getNews(id) {
+      return (await db.all<NewsRow>(`select ${NEWS_COLUMNS} from news where id = ?`, [id])).map(toHeadline)[0];
+    },
+
+    async listNews(f = {}) {
+      const args: unknown[] = f.states?.length ? [...f.states] : [];
+      const where = f.states?.length ? `state in (${f.states.map(() => "?").join(", ")})` : "state <> 'removed'";
+      args.push(Math.max(1, Math.min(1000, f.limit ?? 300)));
+      return (await db.all<NewsRow>(`select ${NEWS_COLUMNS} from news where ${where} order by created desc, id desc limit ?`, args)).map(toHeadline);
+    },
+
+    async updateNews(id, change, now) {
+      const sets = ["updated = ?"];
+      const args: unknown[] = [now];
+      for (const key of ["text", "planet", "expires", "state"] as const) {
+        if (change[key] === undefined) continue;
+        sets.push(`${key} = ?`);
+        args.push(change[key]);
+      }
+      args.push(id);
+      await db.run(`update news set ${sets.join(", ")} where id = ?`, args);
+    },
+
     async addEvents(events) {
       for (const e of events) {
         await db.run("insert into game_event (ts, type, player, scene, actor, kind, raw) values (?, ?, ?, ?, ?, ?, ?)", [e.ts, e.type, e.player ?? null, e.scene ?? null, e.actor ?? null, e.kind ?? null, clip(e.raw)]);
@@ -1303,6 +1403,7 @@ function build(db: Db, kind: string, where: string): Store {
         world: String((await one("select max(updated) as v from world_change")) ?? ""),
         approval: String((await one("select max(updated) as v from approval")) ?? ""),
         gift: String((await one("select max(updated) as v from gift")) ?? ""),
+        news: String((await one("select max(updated) as v from news")) ?? ""),
       };
     },
 

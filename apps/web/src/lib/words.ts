@@ -20,6 +20,7 @@ export const NAV: Array<{ group: string; about: string; items: Array<{ to: strin
       { to: "/", label: "Now", about: "Who is online, which stories are open, what just happened." },
       { to: "/approvals", label: "Approvals", about: "What an agent asked for that waits for a person: approve it and it runs, refuse it and it never does." },
       { to: "/world", label: "World", about: "What the game master has put into the world for everyone: characters, objects, pushes on the war." },
+      { to: "/news", label: "News", about: "What the server's NewsNet says: each planet's edition, every headline and where it came from. Write, change or remove one." },
       { to: "/stories", label: "Stories in play", about: "One character's story as it is being played: the plan for them and what has happened so far." },
       { to: "/characters", label: "Characters", about: "The players' characters the game master has dealt with." },
     ],
@@ -44,6 +45,16 @@ export const NAV: Array<{ group: string; about: string; items: Array<{ to: strin
     ],
   },
 ];
+
+/** The planets a headline can be news on, as the game names them. */
+export const NEWS_PLANETS = ["tatooine", "naboo", "corellia", "rori", "talus", "dantooine", "lok", "yavin4", "endor", "dathomir", "kashyyyk_main", "mustafar"];
+
+/** A planet's name for people: "Yavin 4", "Kashyyyk"; "Everywhere" for none. */
+export function planetLabel(planet: string): string {
+  if (!planet) return "Everywhere";
+  const name = planet.replace(/_main$/, "").replace(/_/g, " ").replace(/([a-z])([0-9])/g, "$1 $2");
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
 
 /** Each kind of canon entry: what to call it, what it is, an example, and what is done with it. */
 export const KINDS: Record<ContentKind, { label: string; what: string; example: string; use: string }> = {
@@ -162,6 +173,8 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
           "The most one quest should pay a character of a level, from the game's own tables: in credits, what three missions from a terminal pay at that level; in experience, what one of the game's quests pays. Example: at level 34 that is 10,137 credits and 14,850 experience. A reward above it waits for an approval.",
       },
       { word: "Promised", means: "The reward of a quest that is in a character's journal and not finished yet. It counts against the budgets from the moment the quest is written, and is dropped if the quest is abandoned." },
+      { word: "Headline", means: "One or two sentences of news about what happened in an arc or a story, for one planet or for everywhere. For example: The raiders at the river mouth are beaten. Kira and Tobin took part. It is news for seven days unless you say otherwise." },
+      { word: "Edition", means: "What a player on one planet reads: the newest six headlines for that planet and for everywhere. Characters that answer know it, agents read it, and a NewsNet terminal in a starport shows it." },
     ],
   },
   {

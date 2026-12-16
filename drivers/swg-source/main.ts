@@ -21,6 +21,7 @@ import { runTool, serveHttp, serveStdio, type McpOptions } from "../../packages/
 import { tickArcs } from "../../packages/core/arc.js";
 import { openStore, sharedStore } from "../../packages/core/store.js";
 import { createDockerClient } from "../../packages/docker-engine/docker.js";
+import { CHRONICLE_PLANETS } from "./bridge.js";
 import { guidePrompts, guideResources } from "./guides.js";
 import { instructions } from "./instructions.js";
 import { createWeb, WEB_PASSWORD_MIN } from "../../packages/web/api.js";
@@ -31,7 +32,7 @@ import { withApprovals } from "./approvals.js";
 import { callLog } from "./calllog.js";
 
 /** The repository's version (package.json); tests/version.test.ts holds them together. */
-export const VERSION = "0.31.0";
+export const VERSION = "0.32.0";
 
 function fail(message: string): never {
   console.error(`[swg-gamemaster] ${message}`);
@@ -178,8 +179,13 @@ async function main(): Promise<void> {
         approvals: webActions ? { approve: (id) => approvals.approve(id, OPERATOR_ROLE), refuse: (id, why) => approvals.refuse(id, OPERATOR_ROLE, why) } : undefined,
         changes: () => game?.gm.journalEntries() ?? [],
         verifyStory: async (plan) => (await game?.gm.checkStory(plan)) ?? [],
+        verifyArc: async (phases) => (await game?.gm.checkArc(phases)) ?? [],
         maps: async (refresh) => (await game?.gm.maps(refresh)) ?? [],
         budgets: () => ({ characterDay: settings.budgetCharacterDay, arc: settings.budgetArc, agentDay: settings.budgetAgentDay }),
+        groundPlanets: CHRONICLE_PLANETS,
+        checkPlace: async (planet, x, z) => (await game?.gm.checkPlace(planet, x, z)) ?? { state: "unchecked", x, z, why: "this server has no game to ask" },
+        newsNames: settings.newsNames,
+        newsChanged: () => void game?.gm.syncNews(),
       })
     : undefined;
   const http = await serveHttp(options, { port, host: env.SWG_MCP_HOST, token: readToken(env), roles, web });
@@ -193,7 +199,7 @@ async function main(): Promise<void> {
       .then(async (store) => {
         // An approval nobody decided in time is over, whether or not anyone looks.
         await approvals.sweep();
-        return tickArcs(store, Date.now());
+        return tickArcs(store, Date.now(), (await game?.gm.newsOptions()) ?? { names: settings.newsNames });
       })
       .then((moves) => {
         clockWarned = false;
@@ -204,6 +210,8 @@ async function main(): Promise<void> {
         // What the world should hold is looked at every minute: a phase that just began or ended,
         // a game that came back up, a patrol's keeper that a planet's restart took.
         void game?.gm.syncWorld();
+        // The NewsNet terminals hold the edition in the game's memory: it is sent when it changed, and again after a restart.
+        void game?.gm.syncNews();
       })
       .catch((e) => {
         if (!clockWarned) console.error(`[swg-gamemaster] the arcs' clock cannot run: ${e instanceof Error ? e.message : String(e)}`);

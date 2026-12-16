@@ -19,7 +19,7 @@ export interface Role {
   prompt: string;
 }
 
-const READS = ["nge_guide", "nge_approval", "nge_online", "nge_situation", "nge_inspect"] as const;
+const READS = ["nge_guide", "nge_approval", "nge_online", "nge_situation", "nge_inspect", "nge_news"] as const;
 /** Every role reads the canon; only the author writes drafts. */
 
 export const ROLES: readonly Role[] = [
@@ -55,7 +55,7 @@ export const ROLES: readonly Role[] = [
   {
     name: "stage",
     summary: "Plays the NPCs of a scene from a director's plan. Sees and changes nothing else.",
-    tools: ["nge_guide", "nge_approval", "nge_situation", "nge_canon", "nge_story", "nge_scene", "nge_actor", "nge_scene_events", "nge_narrate"],
+    tools: ["nge_guide", "nge_approval", "nge_situation", "nge_news", "nge_canon", "nge_story", "nge_scene", "nge_actor", "nge_scene_events", "nge_narrate"],
     prompt: [
       "You are the stage manager on <server name>, a Star Wars Galaxies server. You play the non-player characters of one scene, for one player, from a plan someone else wrote.",
       "",
@@ -141,13 +141,27 @@ function keepOnly(tool: ToolDefinition): ToolDefinition {
   };
 }
 
+/** The role that may write a headline and take one out. The others read the news. */
+const NEWS_WRITERS = ["director"];
+
+/** The same tool, reading only. */
+function readOnlyNews(tool: ToolDefinition): ToolDefinition {
+  return {
+    ...tool,
+    execute(id, params, signal) {
+      if (params.action !== undefined && params.action !== null && params.action !== "read") return textResult(`${ERROR_PREFIX}writing or removing a headline is not this role's: the director does it, or a person on the News page`);
+      return tool.execute(id, params, signal);
+    },
+  };
+}
+
 export function roleNamed(name: string): Role | undefined {
   return ROLES.find((r) => r.name === name);
 }
 
 /** The server as one role sees it: its tools, its prompt, and a first line saying what it is. */
 export function roleOptions(base: McpOptions, role: Role): McpOptions {
-  const tools = base.tools.filter((t) => role.tools.includes(t.name)).map((t) => (READING_TOOLS.includes(t.name) ? dataOnly(t) : t.name === "nge_story" && STORY_KEEPERS.includes(role.name) ? keepOnly(t) : t));
+  const tools = base.tools.filter((t) => role.tools.includes(t.name)).map((t) => (READING_TOOLS.includes(t.name) ? dataOnly(t) : t.name === "nge_story" && STORY_KEEPERS.includes(role.name) ? keepOnly(t) : t.name === "nge_news" && !NEWS_WRITERS.includes(role.name) ? readOnlyNews(t) : t));
   const missing = role.tools.filter((n) => !base.tools.some((t) => t.name === n));
   if (missing.length) throw new Error(`role ${role.name} names tools this server does not have: ${missing.join(", ")}`);
   const prompt = { name: "system_prompt", description: `A starting system prompt for an agent in the ${role.name} role. Replace the <…> parts with your server's names.`, text: role.prompt };

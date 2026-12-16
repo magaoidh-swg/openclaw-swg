@@ -41,6 +41,73 @@ What the game master may give is counted over time (issue #137).
 - Not changed: every credit is still paid from the game's `betaTest` money account. Paying story
   rewards and support compensation from accounts of their own is a change to the bridge script in
   the game's scripts.
+## Server 0.32.0
+
+### The news
+
+The server has news (issue #131, step 1). Nothing in the game changes yet.
+
+- The service keeps **headlines**: one or two sentences, for a planet or for everywhere, news for
+  seven days. It writes one by rule when an arc starts, when a phase's count passes half, when a
+  phase ends (the outcome that was given, who took part, what comes next) and when a character
+  finishes a playable story. They are built from the titles and outcomes the author wrote.
+- An **edition** is the newest six for a planet with those for everywhere. Agents read it in
+  `nge_situation` under IN FORCE (`news:` lines). A character that answers by itself is told the
+  edition of its planet, so a player can ask it for news.
+- New tool `nge_news`: `read` (every role), `add` and `remove` (the director and the main
+  token). A headline an agent adds is read by every player there, so it waits for a person on
+  the Approvals page like a broadcast does; one a person writes on the News page is published at
+  once.
+- New page **News** under "In the game": each planet's edition as a player reads it, every
+  headline with the arc or story it came from, a form to write one, edit and remove. A switch
+  says whether characters are named ("Kira and Tobin") or described ("a smuggler and a pilot");
+  the setting `newsNames` is its starting value.
+- Data API: `GET /api/news`, `POST /api/news`, `POST /api/news/<id>`,
+  `POST /api/news/<id>/remove`, `POST /api/news/names`.
+- The service sends each running planet its edition with a new bridge verb, `news`, when it
+  changes and after a restart of the game. The game does not have the verb yet: the service
+  notices, says so once in its log, and asks again after the game's next start. The game's side
+  (a script on the NewsNet terminal, one line of its template, the verb) is written out in the
+  appendix of `docs/proposals/news-terminals.md` and is not applied.
+- Store migration 10 (a `news` table), after 9 (approvals). Migrations are applied by number,
+  and the schema version a server reports is the highest number it knows.
+
+### Places checked against the game
+
+A point is asked about on its planet's game server before anything is put there (part of issue
+#138, which stays open). Needs no change to the game.
+
+- **Before a world change, a prop, or the waypoint of a find task or a story's scene is placed**,
+  the game says whether a player can stand at the point: not under water, not on a steep slope,
+  not inside a building, not walled in. A bad point is moved to the nearest good point the game
+  finds within 15 m, and the result says `moved from … to … because …`. Further than that, it is
+  refused with the reason and the nearest good point.
+- **A draft with a bad place is refused**: a playable story's scene and find steps, and an arc's
+  world changes, when saved by an agent or in the web application; an arc again when approved.
+  The refusal names the place, the reason and the point to use instead.
+- **`nge_catalog kind=place` with a point as the query** (`naboo -4860 4160`) answers for one
+  point: `a player can stand here`, or what is wrong and the nearest good point.
+- **In the web application**, a line under every planet, x and z says the same, with "Use it" to
+  take the good point. `GET /api/places/check?planet=&x=&z=` serves it.
+- A planet with no game server running cannot be checked: everything works as before and the
+  answer says "not checked".
+- Water, slope and height are exact. "Inside a building" is an estimate from the buildings'
+  bounds and the game's one working collision query (a 4 m sphere): a street narrower than about
+  8 m can read as walled in. The design document says what each question rests on. The natives
+  `isValidLocation` and `getCollidesWithObject` are not used: in the game's source the first
+  always answers yes and the second always no.
+- **Tried once against a live game** (six points in Theed, read-only). It tells a building from
+  open ground, passes a cantina's own point on the map, and refuses a point below the edge of the
+  city's platform. **It does not detect the case that began this**: the two points believed to
+  be inside the palace wall read exactly like the open plaza. World geometry that is not an
+  object is not seen. Issue #138 stays open until that wall is detected, or shown in game not to
+  have been one.
+- **The place picker says which planets have not started.** The game starts some planets at boot
+  and the others when a player first travels there, and a map can only be read from a planet that
+  runs. `GET /api/places` lists them as `notStarted`, and the picker shows them, not selectable.
+- The map reader and the place checker share one way of compiling a reading method once and
+  running it on a planet's game server.
+- Left out: a list of spots that were used and seen to work.
 
 ## Server 0.31.0
 

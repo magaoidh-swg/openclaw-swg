@@ -148,3 +148,197 @@ Build it, in that order. Step 1 gives players the news through characters they c
 to, and gives the owner a page to see and steer it. Step 2 puts it where the issue asks for it.
 The terminals are in every starport of three planets and do nothing else of interest today, so
 the change makes an existing piece of the world come alive instead of adding a new one.
+
+## 7. Where it stands
+
+Step 1 is built (issue #131): the news is kept by the service, written by rule, shown on the News
+page, told to characters that answer and to agents. It is described in
+`docs/design/game-master.md`, "The news". Two things differ from section 3:
+
+- The tool is `nge_news` with `read`, `add` and `remove`. There is no `publish`: a headline an
+  agent adds waits for a person as any risky call does (the Approvals page), and is published
+  when it is approved.
+- The service's half of step 2 is built too. It sends each running planet its edition with the
+  bridge verb `news`. A game without that verb does not answer it; the service takes that as "no
+  news terminals yet", says so once in its log, and asks again after the game's next restart.
+
+Steps 2 (the game's side) and 3 are not built. The appendix is step 2, ready to apply.
+
+## Appendix: the change to the game (step 2)
+
+Three files in the game's script repository (`dsrc/sku.0/sys.server/compiled/game`). None of it
+was compiled or run: it was written against the scripts quoted below. It needs a build of the
+game image, and a restart with nobody online and after a backup.
+
+### What it relies on
+
+Paths are relative to `dsrc/sku.0/sys.server/compiled/game` unless they start with `src/`.
+
+| Fact | Where |
+|---|---|
+| An object's scripts get a trigger in the order of its script list, and the first that does not answer `SCRIPT_CONTINUE` ends it | `script/script_entry.java:621-627` (and `632-641`): `result = runScript(script, method, params); if (result != base_class.SCRIPT_CONTINUE) break;` |
+| `SCRIPT_OVERRIDE = 0`, `SCRIPT_CONTINUE = 1` | `script/base_class.java:79` and `:81` |
+| A template's scripts are attached in the order the template lists them | `src/engine/server/library/serverGame/src/shared/object/ServerObject.cpp:2599-2602`: `getScriptObject()->attachScript(newTemplate->getScripts(i), true)` in a loop from 0; `GameScriptObject::attachScript` appends (`m_scriptList.push_back`, `GameScriptObject.cpp:282`) |
+| The terminal's scripts come from its template | `object/tangible/terminal/terminal_newsnet.tpf:23`. Of the 23 rows in `datatables/buildout/`, 20 have an empty `scripts` column. Three (in `naboo/naboo_2_7.tab` and `tatooine/tatooine_6_2.tab`) name the game's two scripts again; a script that is already attached is not attached a second time (`GameScriptObject.cpp:271-276`) |
+| "Read Headline" is the menu item `menu_info_types.ITEM_USE`, added and answered by the game's script | `script/systems/gcw/newsnet_terminal.java:52` and `:55-57` |
+| The game's window: `sui.msgbox(player, player, <text>, sui.OK_ONLY, <title>, "noHandler")` | `script/systems/gcw/newsnet_terminal.java:80`; the overload `msgbox(obj_id owner, obj_id target, String prompt, int buttons, String box_title, String suiHandler)` at `script/library/sui.java:680`; `OK_ONLY` at `:128` |
+| The planet object of a zone | `public static obj_id getPlanetByName(String name)` at `script/base_class.java:5312`; `public static native String getCurrentSceneName()` at `:5309` |
+| Script variables: in memory, on the game server that set them | `utils.setScriptVar(obj_id target, String path, String val)` at `script/library/utils.java:3064`, `hasScriptVar` at `:3394`, `removeScriptVar` at `:3420`, `getStringScriptVar` at `:3479`. They live in the `obj_id`'s `deltadictionary` (`script/obj_id.java:202`) |
+| The game already keeps script variables on a planet object | `script/faction_perk/hq/planetary_base_register.java:35`: `utils.setScriptVar(getPlanetByName(getLocation(self).area), gcw.GCW_BASE_MANAGER, self)` |
+| A bridge verb is a public method that calls `handle`, and a `case` in its `switch` | `script/gm/gm_bridge.java:22-23` (`world`, `wake`) and `:69-72` |
+| A console handler has no `self` | `script/gm/gm_bridge.java:48`. The verb below uses only static calls that take their object as an argument |
+
+### 1. New file: `script/gm/gm_news.java`
+
+```java
+package script.gm;
+
+import script.*;
+import script.library.sui;
+import script.library.utils;
+
+/**
+ * The server's news on a NewsNet terminal. Listed first in the terminal template's scripts, so it
+ * gets "Read Headline" before systems.gcw.newsnet_terminal does. When the game master has sent this
+ * planet an edition (the bridge verb "news"), it shows that and the trigger ends here. When there is
+ * none, the game's own war headline is shown as before. The edition is kept in script variables on
+ * the planet object: in memory, on this game server, gone with a restart. The game master sends it
+ * again. Contract: swg-gamemaster docs/design/gm-bridge-protocol.md.
+ */
+public class gm_news extends script.base_script
+{
+    public gm_news()
+    {
+    }
+
+    /** Script variables on the planet object: the edition's text, and the window's title. */
+    public static final String VAR_TEXT = "gm_news.text";
+    public static final String VAR_TITLE = "gm_news.title";
+    public static final String DEFAULT_TITLE = "NewsNet";
+
+    public int OnObjectMenuSelect(obj_id self, obj_id player, int item) throws InterruptedException
+    {
+        if (item != menu_info_types.ITEM_USE)
+        {
+            return SCRIPT_CONTINUE;
+        }
+        obj_id planet = getPlanetByName(getCurrentSceneName());
+        if (!isIdValid(planet) || !utils.hasScriptVar(planet, VAR_TEXT))
+        {
+            return SCRIPT_CONTINUE;
+        }
+        String text = utils.getStringScriptVar(planet, VAR_TEXT);
+        if (text == null || text.isEmpty())
+        {
+            return SCRIPT_CONTINUE;
+        }
+        String title = utils.hasScriptVar(planet, VAR_TITLE) ? utils.getStringScriptVar(planet, VAR_TITLE) : null;
+        sui.msgbox(player, player, text, sui.OK_ONLY, title == null || title.isEmpty() ? DEFAULT_TITLE : title, "noHandler");
+        // the game's own script would open a second window with its war headline
+        return SCRIPT_OVERRIDE;
+    }
+}
+```
+
+The script has no `OnObjectMenuRequest`: the game's script adds "Read Headline", and this one
+only answers it. It has no `OnInitialize` either, so the terminal still calls out as it does today.
+
+### 2. One line: `object/tangible/terminal/terminal_newsnet.tpf`
+
+```diff
+-scripts = +["systems.gcw.newsnet_terminal", "systems.gcw.gcw_data_updater"]
++scripts = +["gm.gm_news", "systems.gcw.newsnet_terminal", "systems.gcw.gcw_data_updater"]
+```
+
+The template is compiled with the game's data, so this needs the build to compile templates, not
+only scripts.
+
+### 3. The verb `news`: `script/gm/gm_bridge.java`
+
+A method beside the others (after line 23):
+
+```java
+    public String news(String q) throws InterruptedException { return handle("news", q); }
+```
+
+A case in `handle`'s `switch` (after the `wake` case, line 72):
+
+```java
+                case "news":
+                    return doNews(id, q);
+```
+
+And the handler, beside `doWake`:
+
+```java
+    /**
+     * The edition the NewsNet terminals of this planet show (gm.gm_news). No player. It runs on the
+     * game server the request was sent to, which must be the one that runs the scene. Kept in script
+     * variables on the planet object: nothing is saved, so the caller sends it again after a restart.
+     *   set:   scene, title (up to 60 characters), text (1 to 1000 characters, line breaks allowed);
+     *          answers "set scene=<scene> chars=<n>"
+     *   clear: scene; the terminals show the game's own headline again; answers "cleared scene=<scene>"
+     */
+    private static String doNews(String id, dictionary q) throws InterruptedException
+    {
+        String action = gm_bridge_lib.str(q, "action");
+        String scene = gm_bridge_lib.str(q, "scene");
+        if (!scene.equals(getCurrentSceneName()))
+        {
+            return err(id, "this game server runs " + getCurrentSceneName() + ", not " + scene);
+        }
+        obj_id planet = getPlanetByName(scene);
+        if (!isIdValid(planet))
+        {
+            return err(id, "no planet object for " + scene);
+        }
+        if (action.equals("clear"))
+        {
+            utils.removeScriptVar(planet, gm_news.VAR_TEXT);
+            utils.removeScriptVar(planet, gm_news.VAR_TITLE);
+            return ok(id, "cleared scene=" + scene);
+        }
+        if (!action.equals("set"))
+        {
+            return err(id, "action: set or clear");
+        }
+        String text = gm_bridge_lib.str(q, "text");
+        if (text.isEmpty() || text.length() > 1000)
+        {
+            return err(id, "text: 1 to 1000 characters");
+        }
+        String title = gm_bridge_lib.str(q, "title");
+        if (title.length() > 60)
+        {
+            return err(id, "title: up to 60 characters");
+        }
+        utils.setScriptVar(planet, gm_news.VAR_TEXT, text);
+        utils.setScriptVar(planet, gm_news.VAR_TITLE, title);
+        return ok(id, "set scene=" + scene + " chars=" + text.length());
+    }
+```
+
+`gm_bridge.java` already imports `script.library.*`, which has `utils`.
+
+### What the service sends
+
+`game <pid of the planet's game server> runScript gm.gm_bridge news id=…&action=set&scene=naboo&title=Naboo%20NewsNet&text=…`,
+and `action=clear&scene=naboo` when a planet has no news left. The text is the planet's edition,
+newest first, a blank line between headlines, cut to what fits the bridge's 2000 bytes.
+
+### To check when it is applied
+
+- The three terminals whose buildout rows name scripts (two tables, above). If the game
+  attaches a row's scripts before the template's, `gm.gm_news` comes after the game's script on
+  those three and both windows open. Then empty the `scripts` column of those rows: the template
+  already gives them the same scripts.
+- That the window shows line breaks as paragraphs, and what a backslash in a headline does (the
+  client reads `\#` as a colour code). If it must not, the service drops backslashes from
+  headlines.
+- A planet served by more than one game server: the service sends the edition to the first
+  process `game enumerate` lists for the planet. The others would show the game's own headline.
+  The servers this was written for run one process for each planet.
+- That a terminal placed by an arc (a world change of kind `object` with the terminal's
+  template) answers the same way: it gets its scripts from the same template.
+- The issue's "done when": an arc's phase ends with an outcome, and a test character who uses a
+  NewsNet terminal on that planet reads it; with no news the terminal shows what it shows today.

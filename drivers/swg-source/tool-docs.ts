@@ -310,6 +310,15 @@ export const TOOL_DOCS: ToolDocs = {
       { ask: "Take the raiders away again.", args: { action: "remove", change: "w-k3f9a2bc" } },
     ],
   },
+  nge_news: {
+    when: "Before a scene or a conversation, to know what people in town are talking about. When the owner asks what the news says, or to take a headline out. To report something that happened in a story and that the rules did not catch: such a headline waits for a person's approval. The news of an arc's phases and of finished stories is written without you.",
+    examples: [
+      { ask: "What is the news on Naboo?", args: { action: "read", planet: "naboo" } },
+      { ask: "Show me every headline.", args: {} },
+      { ask: "The fair's lanterns were lit last night; put that in the news on Naboo for three days.", args: { action: "add", planet: "naboo", text: "The lanterns of the harvest fair were lit on the palace plaza in Theed last night.", days: 3 } },
+      { ask: "Take that headline about the raid out again.", args: { action: "remove", id: "n-k3f9a2bc" } },
+    ],
+  },
   nge_history: {
     when: "Before you write for a player you have met before: what they have already done with you is the best material for what comes next. Before you plan a reward: it ends with what the character was given and what is left of their budget for today. Also when a player asks what they did, and when the owner asks who took part in an arc.",
     examples: [

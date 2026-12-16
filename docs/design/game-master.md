@@ -149,6 +149,8 @@ flowchart LR
 | A world change: what it is, where, which arc and phase it belongs to | The store | Yes | Yes | Yes |
 | The characters and objects of a world change | Game memory only; not saved | **No**: the service places them again within a minute of the game being up | Yes | Yes |
 | A push on a region's war score | The game's database; it decays by itself | Yes | Yes | Yes |
+| The news: every headline, its planet, its source and when it stops being news | The store | Yes | Yes | Yes |
+| A planet's edition on its NewsNet terminals (once the game has the script) | Game memory only; not saved | **No**: the service sends it again within a minute of the game being up | Yes | Yes |
 
 One row is the weak point today: scenes do not outlast a restart or an absence. The story store
 remembers what was staged, and when a player with an open story comes back the agent is woken to
@@ -434,8 +436,106 @@ sequenceDiagram
 | Does the game need a change for this? | No. The reader is a method body compiled in the game's script folder and run through the bridge's `eval`, the way `nge_eval` runs one. It only reads |
 | Where is a map kept? | In the service's database, one entry for each planet. A restart of the service or of the game loses nothing |
 | How fresh is it? | As of when it was read; the picker says when. It is read again after a day, and at once with "Read the map again" |
-| What if a planet has no game server running? | It is not asked, and keeps the map it had |
+| What if a planet has no game server running? | It is not asked, and keeps the map it had. The game starts some planets at boot and the others when a player first travels there. `GET /api/places` lists the game's ground planets that have no map as `notStarted`, and the picker shows them as "not started", not selectable |
 | Who uses it? | A person, through the picker in every form that asks for a planet, an x and a z. An agent, through `nge_catalog kind=place`, which searches the maps along with the game's region tables |
+
+### A place is checked before anything is put there
+
+A coordinate that is on the planet can still be somewhere nobody can stand or see: under water,
+on a cliff, inside a building. So the planet's game server is asked about a point before it is used, the same
+way its map is read: a method body (`PLACE_EVAL_BODY` in `packages/core/placecheck.ts`) is
+compiled once in the game's script folder and run through the bridge's `eval`. It only reads. The
+game answers with facts; the service decides what they mean, so the rule can change without the
+game being touched.
+
+```mermaid
+flowchart TD
+    A["A point: planet, x, z"] --> B{"Does a game server<br/>run this planet?"}
+    B -- "no, or the game<br/>does not answer" --> U["Not checked:<br/>used as it is,<br/>and the answer says so"]
+    B -- yes --> C["The planet's game server:<br/>height, water, slope,<br/>collision around the point,<br/>buildings whose bounds reach it"]
+    C --> D{"Under water, too steep,<br/>inside a building, or<br/>solid on every side?"}
+    D -- no --> OK["A player can stand here"]
+    D -- yes --> E["The game looks for a good point:<br/>8 directions at 3, 6, 9, 12, 15,<br/>20, 30 and 40 m, nearest first"]
+    E --> F{"What is being done?"}
+    F -- "a draft is saved<br/>or approved" --> R1["Refused, with the reason<br/>and the point to use instead"]
+    F -- "something is placed" --> G{"A good point<br/>within 15 m?"}
+    G -- yes --> M["Placed there: moved from …<br/>to … because …"]
+    G -- no --> R2["Refused, with the reason and<br/>the nearest good point, if any"]
+```
+
+| What is checked | When | A bad point |
+|---|---|---|
+| A world change (`nge_world`, an arc's phase, the creatures of a story's hunt) | Each time it is put into the game, also after a restart | Moved within 15 m, else not placed: the change is "NOT placed" with the reason, and tried again later |
+| A prop given an x and a z (`nge_prop`, a story's thing to find) | When it is placed | Moved within 15 m, else refused |
+| The waypoint of a quest's find task, and of a story's scene (`nge_chronicle`) | Before the quest is written | Moved within 15 m, together with the journey that leads to it; else the quest is refused and nothing is created |
+| A playable story's scene and find steps | When the draft is saved (by an agent or in the web application), and when the story is started | The draft is refused with the reason and the point to use |
+| An arc's world changes | When the draft is saved, and when it is approved in the web application | The same |
+| One point, for a person or an agent | `GET /api/places/check?planet=&x=&z=` (the line under a form's planet, x and z) and `nge_catalog kind=place` with the point as the query | Nothing is changed: the answer names the nearest good point |
+
+A journey that only leads somewhere (a `go` step, a travel task) is not checked: a waypoint may
+be the door of a cantina. A push on a war score is not a place to stand. Of a group spread over a
+radius, the centre is checked.
+
+**What the game can tell, and what is an estimate.** Read from the game's scripts and its C++:
+
+| Question | Asked with | How good |
+|---|---|---|
+| The ground's height | `getHeightAtLocation(x, z)` | Exact |
+| Under water | `isBelowWater(location)`, and `getWaterTableHeight(location)` minus the height for the depth. Bad from 0.5 m | Exact |
+| Too steep | The height 3 m away in eight directions. Bad when it differs by more than 2.5 m | Exact, coarse |
+| Something solid around the point | `getCoverAtLocation(x, z)` at the point and 3 m away in eight directions. It is the one script native that runs a real collision query: a sphere of 4 m at ground level, against the collision shapes of buildings, walls and objects, and of creatures and players standing there. Its size cannot be chosen | An estimate. A straight wall within 1 m of the point makes all nine hit. So do the two sides of a street narrower than 8 m |
+| Which building's bounds reach the point | `getNonCreaturesInRange(location, 1)` (objects whose bounding sphere reaches the point), then `getGameObjectType` with `GOT_building`, `getTemplateName`, `getLocation` and `getObjectCollisionRadius` for the distance to the building's centre and its bounding radius | An estimate. A bounding sphere is larger than the building: the plaza in front of a palace is inside the palace's sphere |
+| Inside a building's footprint | No native tells. `isValidLocation` ("not underwater, not inside a building") always answers yes, `getCollidesWithObject` always answers no (it passes no list to the query, which then tests nothing), and `getValidLocation` rests on the same call | Not available |
+| A no-build zone | `getGoodLocation` and its kin know them, but they are about where a house may stand: every point within a town building's no-build radius fails | Not used |
+
+So "inside a building" is said in two cases, and the message says which and that it is an
+estimate:
+
+1. The point is in the inner quarter of a building's bounds (nearer to its centre than a quarter
+   of its bounding radius): "inside a building (name: n m from its centre …)".
+2. All nine collision samples hit, and at least one object's bounds reach the point: "inside or
+   against something solid". With open ground on any side within 3 m the point passes.
+
+**What was tried against a live game, and what it does not catch.** The checker was run once,
+read-only, on a live game: six points in Theed on Naboo, 0.7 s for the call. The replies are
+fixtures in `packages/core/placecheck.test.ts`.
+
+| Point | The game said | Verdict |
+|---|---|---|
+| The open plaza, and where the test character stood | No collision, no building in reach | A player can stand here |
+| The two points of the test that began this (a character and a tent believed to be inside the palace wall) | The same as the open plaza: no collision, no building in reach | A player can stand here. **The check does not detect this case** |
+| A cantina's own point on the planet's map | Solid on five of nine samples; the cantina's centre 51.6 m away, its bounds 73.4 m | A player can stand here: it is the point players are sent to, beside the building |
+| A point below the edge of the city's platform (height -32 m) | The ground changes by 14.5 m within 3 m | Too steep; the nearest good point is 16 m away, so it is refused with that point |
+
+So the game does hold collision shapes for buildings (the cantina), and the checker tells a
+building from open ground. It does not see the palace wall. Either that wall is part of the
+world's own geometry (terrain or scenery that is no object, which none of these natives can be
+asked about), or the two points were never inside it: the test was at night and nobody proved
+it. Issue #138 stays open until one of the two is shown in game.
+
+Known gaps:
+
+- **World geometry that is not an object** is not seen: no collision, no bounds. A point inside
+  it passes.
+- A point in a street narrower than about 8 m between two buildings reads as solid on every
+  side, and is moved to open ground or refused.
+- A point inside a building but outside the inner quarter of its bounds, and with one sample of
+  nine clear, passes. The bounds the game reports are far wider than the walls (73 m for a
+  cantina, 149 m for a hangar), which is why only the inner quarter counts.
+- The rule for buildings rests on two buildings read live. It is not calibrated.
+
+The numbers are constants
+in `packages/core/placecheck.ts` (`PLACE_INSIDE`, `PLACE_PROBE`, `PLACE_RISE_MAX`,
+`PLACE_WATER_DEPTH`, `PLACE_MOVE_MAX`) and are compiled into the body, which uses them only to
+look for a good point; the service judges that point again by the same rule.
+
+| Question | Answer |
+|---|---|
+| Does the game need a change for this? | No. The checker is compiled in the game's script folder like an `nge_eval` body and only reads. It is compiled once while the service runs, and again when the game no longer has the class |
+| What if the planet has no game server running, or the game does not answer? | The point is not checked and is used as it was before this existed. The answer says "not checked" and why. A world change for such a planet fails as before, and is tried again |
+| What does it cost the game? | One console call for up to six points. For a bad point the game samples up to 64 points nearby, and stops looking after 400 ms |
+| Is anything kept? | An answer is remembered in memory for five minutes, so a form asking about the same point does not ask the game again. Nothing is stored: a restart of the service loses nothing. A point that was checked good is not kept as a "verified spot"; a list of those is not built |
+| What survives a restart of the game? | A world change keeps the point that was asked for, not the point it was moved to: when it is put back it is checked again, as the game is then |
 
 ### A character that answers by itself
 
@@ -680,6 +780,93 @@ abandoned.
 | What does an agent see? | The reason, with the numbers, when a call is parked; `nge_history player=…` with what a character was given and what is left of their day; `nge_arc action=read` with what is left of the arc |
 | Where does a person see it? | The Given page (Records): totals by day, by agent and by character, each gift with its story, arc and approval, and today's budgets. A character's page and an arc's page show their own budget |
 | What does it not do? | It does not know what an item is worth, it does not see the game's economy (the bazaar, what players hold), and it does not undo a gift. Every credit is still paid from the game's `betaTest` money account, as before: telling story rewards from support compensation in the game's own economy log needs a change to the bridge script |
+### The news
+
+The service keeps the news of the server: **headlines**, each one or two sentences (up to 200
+characters, one line) with the planet it is news on (or everywhere), where it came from, and when
+it stops being news (seven days unless said otherwise). An **edition** is what a player on one
+planet reads: the newest six headlines that are published and still news, the planet's own and
+those for everywhere together. As text it stays under 900 characters.
+
+```mermaid
+flowchart TD
+    subgraph rule["Written by rule, at once (packages/core/news.ts)"]
+        start["An arc starts:<br/>its title and its first phase's title"]
+        half["A phase's count passes half"]
+        phase["A phase ends: the outcome that was given<br/>(or its count, or its days), who took part,<br/>the next phase's title"]
+        story["A character finishes a playable story:<br/>who, and the story's title"]
+    end
+    subgraph hand["Written by hand"]
+        operator["A person, on the News page"]
+        agent["The director's agent: nge_news action=add"]
+    end
+    rule --> news[("news table<br/>text, planet, source, state, expires")]
+    hand --> news
+    news --> edition["An edition for each planet:<br/>the newest six, with those for everywhere"]
+    edition --> situation["nge_situation, under IN FORCE:<br/>news: lines for the planet the character is on"]
+    edition --> voice["A character that answers by itself:<br/>the edition of its planet, in what is true now"]
+    edition --> page["News page: every edition as a player reads it,<br/>every headline with its source; write, edit, remove"]
+    edition -->|"bridge verb news, to the planet's own game server"| terminals["NewsNet terminals (step 2 of issue 131):<br/>Read Headline shows the edition"]
+```
+
+**Where the words come from.** A rule-made headline is built from what the author wrote: the
+arc's title, the phases' titles, what a phase counts, a story's title, and the outcome given when
+someone advanced a phase. Nothing is taken from a phase's text, which is written for the game
+master and may hold what players should not know yet. So "The Smuggler War has begun: The raids.",
+"The Smuggler War: 16 of 30 raider camps cleared.", "Dravis was caught at the cantina. Kira and
+Tobin took part. Next in The Smuggler War: Aftermath.", and 'Kira finished "What Pell Owes".'
+The same fact is news once: a headline that was removed is not written again.
+
+**Where it is news.** An arc's headlines are for the one planet all its world changes are on;
+when they are on several planets, or it has none, they are for everywhere. A story's is for the
+one planet its steps are on.
+
+**Who is named.** A character is named by first name, and only for being in a phase's ledger or
+finishing a playable story. A switch on the News page turns names off: then they are described by
+profession ("a smuggler and two pilots"), and as "a traveller" when the game cannot say what they
+are (they are offline). Until the switch is used, the server's configuration decides (`newsNames`,
+on unless set to false). It applies to headlines written from then on.
+
+**Who decides.** Headlines made by rule are published at once, and so is one a person writes on
+the News page. One an agent writes with `nge_news action=add` (the director, or the main token)
+is words for every player there, like a broadcast: the call is parked and the headline is
+published when a person approves it on the Approvals page. A person can change or remove any
+headline. The other roles read the news and cannot write it. One thing still reaches players
+unread: the outcome an agent gives when it advances a phase is the first sentence of that
+phase's headline. The state `waiting`
+exists in the table for the step that is not built: a model that writes the news in a
+bulletin's voice, whose headlines wait for a person.
+
+**Into the game.** The game's side (a script on the terminal, and a bridge verb `news`) is step 2
+and is not in the game yet; its source is the appendix of
+[the assessment](../proposals/news-terminals.md). The service's side is built: every minute, and
+after anything that changes the news, it works out each running planet's edition and sends it to
+that planet's game server when it differs from what was sent in this start of the game, and again
+every ten minutes (a planet's game server can restart alone). A planet with no news left is told
+to clear it.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Unknown: the service starts, or the game restarts
+    Unknown --> Sent: the planet's game server took its edition
+    Unknown --> NoTerminals: the game did not answer the verb news
+    Sent --> Sent: the edition changed, or ten minutes passed: sent again
+    Sent --> Unknown: the game restarts (it kept nothing)
+    NoTerminals --> Unknown: the game restarts (a new build may have the script)
+    NoTerminals --> NoTerminals: not asked again in this start, logged once
+```
+
+| Question | Answer |
+|---|---|
+| What survives a restart of the service? | Every headline: they are in the store. What it had sent to each planet is forgotten, so each edition is sent once more; sending is harmless to repeat |
+| What survives a restart of the game? | Nothing in the game: an edition is kept in the game's memory. The service notices the new start and sends every planet its edition again within a minute |
+| What if the game has no news script? | It does not answer the verb. The service takes that as "no news terminals yet", writes one line in its log, and does not ask again until the game's next start. The news is still told by characters and to agents |
+| What if the service is down? | The terminals keep the last edition until the game restarts, then show the game's own war headline |
+| What does a terminal show with no news? | The game's own war headline, exactly as today |
+| When does a headline stop being news? | When its days are over (seven unless said otherwise). It stays in the table and on the News page; it leaves every edition |
+| Can the same thing be reported twice? | No. A rule-made headline carries what it is about (an arc's phase and whether it began, passed half or ended; a story) and is written once |
+| What is not news? | Anything players do outside an arc or a playable story: the game reports none of it to the service. A story an agent closes by hand is not news either; only one the server ran to its end |
+| Does it cost anything? | No model is asked. Describing characters instead of naming them asks the game for each one's profession, once, when the headline is written |
 
 ## 8. What happens when
 
@@ -687,8 +874,9 @@ abandoned.
 Chronicles are untouched: they are saved game objects, and each player is on the task they were
 on. Scene actors are gone. A scene that was in progress has ended without an ending; nothing
 re-stages it by itself. What arcs put into the world is gone too, and is placed again by the
-service within a minute of the game being up. The MCP server keeps running and its tools work
-again once the game is up.
+service within a minute of the game being up. So is each planet's edition of the news, where the
+game has the news script. The MCP server keeps running and its tools work again once the game is
+up.
 
 **The MCP server restarts.**
 The game does not notice. Chronicles continue. Actors keep standing and reacting, because their
@@ -872,6 +1060,7 @@ sequenceDiagram
 | A live scene waking the agent; chronicle events; rewards and chains | Played in game with a test character |
 | The ledger and payouts | Automated tests on SQLite and PostgreSQL; in game, a payout queued for an offline test character was paid 21 seconds after their login |
 | World changes | Automated tests of placing, a lost keeper, a restart, and removal; in game with a test character watching, see the note below the table |
+| The news | Automated tests: the rules, headlines from an arc and a finished story on SQLite and PostgreSQL, names off, an edition sent to a made-up game that takes the verb and to one that does not, the data API. Not run against a live game: the game has no news script yet, and the News page has not had a person's review |
 | The stop switch; waking the agent for a returning player | Automated tests; driven in a browser; in game, see the note below the table |
 | Approvals: a risky call parked, approved, refused, expired; the operator's own call; a role's policy | Automated tests of the rules, of the store on SQLite and PostgreSQL, of the data API, and of the tools against the made-up game. Not yet driven in a browser or in game |
 
@@ -918,7 +1107,9 @@ Not built, from the [proposal](../proposals/living-world.md):
 
 - changing what the game's own town spawners spawn, named regions with their own rules, weather;
 - a scene put back by rule after a restart (today an agent is woken to do it);
-- an arc run over days with players who are not its author.
+- an arc run over days with players who are not its author;
+- the news on the NewsNet terminals (the game's side, step 2 of issue #131), and a model that
+  writes the news in a bulletin's voice with a person's approval (step 3).
 
 The safe way to write a story that survives an absence is still to make every task something the
 game can finish alone, and to keep scenes as the optional live layer on top.

@@ -35,6 +35,7 @@ import {
   PROP_TEMPLATE,
   ARC_ACTIONS,
   WORLD_ACTIONS,
+  NEWS_ACTIONS,
   ARC_NOTE_MAX,
   CHRONICLE_ACTIVE_MAX,
   CHRONICLE_PLANETS,
@@ -47,6 +48,7 @@ import {
 import { EVAL_CODE_MAX, EVAL_KEEP_DEFAULT, EVAL_MODES } from "./eval.js";
 import { BUDGET_DEFAULTS, BULK_COUNT_DEFAULT, CREDITS_CAP_DEFAULT, fmt, rewardTable } from "../../packages/core/budget.js";
 import { CONTENT_KIND_HELP } from "../../packages/core/content.js";
+import { pointQuery } from "../../packages/core/placecheck.js";
 import { CONTENT_KINDS, CONTENT_SUMMARY_MAX, CONTENT_TEXT_MAX, CONTENT_TITLE_MAX, STORY_BRIEF_MAX, STORY_NOTE_MAX, STORY_OPEN_MAX } from "../../packages/core/store.js";
 import { guideTool } from "./guides.js";
 import { docLines } from "./tool-docs.js";
@@ -84,6 +86,7 @@ type PluginCfg = {
   agentChatName?: unknown;
   voiceUrl?: unknown;
   voiceToken?: unknown;
+  newsNames?: unknown;
   setting?: unknown;
   protectedCharacters?: unknown;
   staffCharacters?: unknown;
@@ -192,6 +195,7 @@ export function resolveSettings(raw: unknown): NgeSettings {
     evalKeep: Math.floor(num(cfg.evalKeep, EVAL_KEEP_DEFAULT)),
     approvalPolicy: perRole(cfg.approvalPolicy, isPolicy, APPROVAL_POLICY_DEFAULT),
     approvalHours: perRole(cfg.approvalHours, isHours, APPROVAL_HOURS_DEFAULT),
+    newsNames: cfg.newsNames !== false && cfg.newsNames !== "off",
   };
   const serverContainer = opt(cfg.serverContainer);
   const databaseContainer = opt(cfg.databaseContainer);
@@ -402,6 +406,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           "Read-only. Search the game's datatables for names to use with nge_grant and nge_spawn (case-insensitive text match on the whole row).",
           ...Object.entries(CATALOG_KINDS).map(([k, v]) => `- ${k}: ${v.path.split("/").slice(-1)[0]} → ${v.use}`),
           "kind=place also searches the planets' own maps, as a player sees them in game: banks, cantinas, cloning and medical centers, starports, shuttleports, trainers, points of interest, player cities. Ask by a kind of place (cantina), a name (mos eisley), or both (cantina mos eisley).",
+          "kind=place with a point as the query (planet x z, such as `naboo -4860 4160`) asks that planet's game server whether a player can stand there, before you use the point in a story step, a quest task, a prop or a world change: it answers `a player can stand here`, or what is wrong (inside a building, under water, on a steep slope) and the nearest good point to use instead. \"Inside a building\" is an estimate from the building's bounds, and the game sees only objects, water and ground: a wall that is part of the world's own scenery is not seen, so `a player can stand here` beside a palace or a cliff face is not proof. A planet with no game server running cannot be checked, and the answer says so.",
           "Object templates (kind=template) are paths like object/tangible/…/x.iff; search them with nge_find.",
         ].join("\n"),
         parameters: {
@@ -416,6 +421,9 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
         },
       },
       async (s, p, signal) => {
+        // a point instead of a search: can a player stand there
+        const point = p.kind === "place" && typeof p.query === "string" ? pointQuery(p.query) : undefined;
+        if (point) return s.gm.placeLines(point.planet, point.x, point.z, signal);
         const tables = await s.catalog(p.query, p.kind, p.max, signal);
         if (p.kind !== "place" || typeof p.query !== "string") return tables;
         // a place is also looked for on the planets' own maps: banks, cantinas, starports, trainers, points of interest
@@ -1184,6 +1192,33 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
         },
       },
       (s, p, signal) => s.gm.world(p, signal),
+    ),
+    tool(
+      server,
+      {
+        name: "nge_news",
+        label: "The server's news",
+        description: [
+          "The news of this server: short headlines about what happened in its arcs and stories, as a NewsNet bulletin would put it. Players hear it from characters that answer by themselves, agents read it under IN FORCE in nge_situation, and where the game has the script a NewsNet terminal in a starport shows it under Read Headline.",
+          "Most headlines are written by the service, by rule, from what the author wrote: an arc begins, a phase ends (with the outcome given to nge_arc action=advance, so write that outcome as a sentence players may read), a count passes half, a character finishes a playable story. A headline is news for seven days.",
+          "- read (the default): with planet, the edition a player there reads: the newest six of that planet's and of those for everywhere. Without planet: every headline that is news now, by planet, each with its id and where it came from.",
+          "- add: a headline of your own: text (one or two sentences, up to 200 characters, written as news and true of what happened), planet (leave out for everywhere), days. Every player can come to read it, so it waits for a person's approval and is published when they approve (nge_approval shows how it stands). Report what happened in a story or an arc, name a character only for what they did in one, and never write a rumour that the canon does not hold.",
+          "- remove: take a headline out (id). For one that is wrong or unkind, whoever wrote it.",
+          "In a role other than the director's this tool only reads.",
+        ].join("\n"),
+        parameters: {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            action: { type: "string", enum: [...NEWS_ACTIONS], description: "Default read." },
+            planet: { type: "string", description: "read: whose edition. add: the planet it is news on, such as naboo; leave out for everywhere." },
+            text: { type: "string", description: "add: the headline, one or two sentences, up to 200 characters." },
+            days: { type: "number", minimum: 1, maximum: 60, description: "add: how many days it is news. Default 7." },
+            id: { type: "string", description: "remove: the headline's id, as read shows it (n-…)." },
+          },
+        },
+      },
+      (s, p) => s.gm.news(p),
     ),
     tool(
       server,

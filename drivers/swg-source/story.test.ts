@@ -28,12 +28,27 @@ afterEach(async () => {
 /** The names the made-up game's tables do not have; everything else exists. */
 const UNKNOWN = ["no_such_creature", "crime_lord", "item_made_up"];
 
+/**
+ * Where no player can stand in the made-up game: what its checker says about the point, and the good point it
+ * offers instead. Every other point is open ground.
+ */
+const BAD_PLACES: Record<string, [string, string?]> = {
+  // against a wall that is an object, solid on every side: open ground 3 m west. Made up: on a live game the palace
+  // wall of the review was not seen at all (packages/core/placecheck.test.ts has those replies)
+  "naboo -4900 4100": ["h=12.0|w=0|d=?|r=0.2|c=511|n=2|b=naboo/palace_theed:40.5:60.0", "s|-4903.0|4100.0|h=12.0|w=0|d=?|r=0.2|c=14|n=0|b="],
+  // the middle of a cantina: the nearest open ground is 27 m away
+  "naboo -5200 4150": ["h=9.0|w=0|d=?|r=0.1|c=448|n=3|b=naboo/cantina_naboo:0.0:18.0", "s|-5219.0|4169.0|h=9.0|w=0|d=?|r=0.1|c=0|n=0|b="],
+  // a lake, with nothing good in reach
+  "tatooine 100 100": ["h=-3.0|w=1|d=1.4|r=0.6|c=0|n=0|b=", "s|none"],
+};
+
 async function boot(storyFile?: string, online: string[] = ["kira"], fast = false, more: Record<string, unknown> = {}) {
   const engine = await startFakeDocker();
   closers.push(() => engine.close());
   const calls: Array<{ method: string; params: Record<string, string>; target?: string }> = [];
   // what the world verb has made, and what a test says has since gone
-  const world = { next: 9000, gone: new Set<string>() };
+  // silent: its checker of places answers nothing that can be read; lost: how many times it has lost the checker's class
+  const world = { next: 9000, gone: new Set<string>(), silent: false, lost: 0 };
   /** A character's level, when it is not 34. */
   const levels: Record<string, number> = {};
   let file = Buffer.alloc(0);
@@ -68,12 +83,31 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
           const from = Number(params.from);
           return { code: 0, stdout: `OK ${params.id} scene=${planet} total=${rows.length} from=${from}\\n${rows.slice(from, from + 18).join("\\n")}\\n\n` };
         }
+        if (m[1] === "eval" && params.pts !== undefined) {
+          // is each point a place to stand, from that planet's game server: good, unless the made-up game says otherwise
+          if (world.silent) return { code: 0, stdout: `OK ${params.id} accepted\n` };
+          if (world.lost > 0) {
+            world.lost -= 1;
+            return { code: 0, stdout: `ERROR ${params.id} cannot load script.gm.eval.${params.class} (not compiled?)\n` };
+          }
+          const planet = line[1] === "10" ? "naboo" : line[1] === "13" ? "tatooine" : "?";
+          const points = params.pts.split(";");
+          const lines = points.flatMap((pt) => {
+            const [x, z] = pt.split(",").map(Number);
+            const bad = BAD_PLACES[`${planet} ${x} ${z}`];
+            return bad ? [`p|${x}.0|${z}.0|${bad[0]}`, bad[1] ?? ""].filter(Boolean) : [`p|${x}.0|${z}.0|h=5.0|w=0|d=?|r=0.3|c=0|n=0|b=`];
+          });
+          return { code: 0, stdout: `OK ${params.id} scene=${planet} n=${points.length}\\n${lines.join("\\n")}\\n\n` };
+        }
         if (m[1] === "whois") return { code: 0, stdout: `OK ${params.id} oid=1 online=${online.includes(params.player ?? "") ? 1 : 0}\n` };
+        // a planet's edition for its NewsNet terminals. A game built before the news has no such handler: its console answers nothing
+        if (m[1] === "news") return { code: 0, stdout: more.noNewsVerb ? "" : `OK ${params.id} ${params.action === "clear" ? "cleared" : "set"}\n` };
         // a story the server runs names its scenes st-… or sv-…: each of its actors gets an id of its own
         const cast = m[1] === "scene" && /^s[tv]-/.test(params.scene ?? "") ? Array.from({ length: Number(params.count ?? 1) }, () => String(++world.next)) : undefined;
         const objects = cast ?? (m[1] === "scene" ? ["501"] : m[1] === "prop" ? ["900"] : params.action === "start" ? ["700"] : undefined);
+        // what the game says of a character, and where one is: the little of each that the news reads
         // every character of the made-up game is level 34, unless a test says otherwise
-        const detail = m[1] === "inspect" ? `level=${levels[params.player ?? ""] ?? 34} profession=smuggler_1a faction=Rebel` : "done";
+        const detail = m[1] === "inspect" ? `level=${levels[params.player ?? ""] ?? 34} profession=${params.player === "tobin" ? "medic_1a" : "smuggler_1a"} faction=neutral` : m[1] === "situation" ? "WHERE\nplanet: tatooine\nposition: 3470 -4850, day" : "done";
         file = Buffer.concat([file, Buffer.from(`${JSON.stringify({ ts: new Date(NOW).toISOString(), type: "result", id: params.id, ok: true, detail, objects })}\n`)]);
         return { code: 0, stdout: `OK ${params.id} accepted\n` };
       }
@@ -367,6 +401,158 @@ describe("nge_arc", () => {
   });
 });
 
+describe("the news", () => {
+  const arc = {
+    kind: "arc",
+    title: "The Smuggler War",
+    summary: "Someone is paying raiders to bleed the farms.",
+    text: "A rival smuggler, Dravis, wants the moisture farmers gone.",
+    data: {
+      phases: [
+        { title: "The raids", text: "Raider camps appear around Anchorhead.", count: 6, counts: "raider camps cleared", world: [{ kind: "npc", mobile: "tusken_raider", planet: "tatooine", x: 60, z: -5100, count: 3 }] },
+        { title: "The paymaster", text: "Dravis is known. He hides in Mos Eisley." },
+      ],
+    },
+  };
+  async function running(more: Record<string, unknown> = {}) {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-news-")), "stories.db");
+    const game = await boot(file, ["kira", "tobin"], false, more);
+    const store = await sharedStore({ file }, {});
+    const id = /draft (\S+) saved/.exec(await game.server.gm.draft(arc))?.[1] ?? "";
+    await store.setContentState(id, "approved", "operator", "2026-12-16T12:00:00.000Z");
+    await asPerson("operator", () => game.server.gm.arc({ action: "start", arc: id }));
+    return { ...game, store, id, gm: game.server.gm };
+  }
+  const texts = async (store: Awaited<ReturnType<typeof sharedStore>>) => (await store.listNews()).map((h) => h.text).reverse();
+
+  it("an arc's start, half its count and each phase's end are headlines; the situation report and nge_news tell them", async () => {
+    const { gm, store, id } = await running();
+    expect(await texts(store)).toEqual(["The Smuggler War has begun: The raids."]);
+    await asPerson("operator", () => gm.arc({ action: "count", arc: id, n: 2, player: "Kira" }));
+    expect(await texts(store)).toHaveLength(1);
+    await asPerson("operator", () => gm.arc({ action: "count", arc: id, n: 1, player: "tobin" }));
+    await gm.arc({ action: "count", arc: id, n: 1 });
+    expect((await texts(store)).slice(1)).toEqual(["The Smuggler War: 3 of 6 raider camps cleared."]);
+    // the count is reached: the phase ends, and those in its ledger are named
+    await gm.arc({ action: "count", arc: id, n: 2 });
+    expect((await texts(store)).slice(2)).toEqual(["The raids: all 6 raider camps cleared. Kira and Tobin took part. Next in The Smuggler War: The paymaster."]);
+    // an outcome ends the last phase: the words that were given are the news
+    await gm.arc({ action: "advance", arc: id, text: "dravis was caught at the cantina" });
+    expect((await texts(store)).slice(3)).toEqual(["Dravis was caught at the cantina. The Smuggler War is over."]);
+    expect((await store.listNews()).every((h) => h.planet === "tatooine" && h.sourceKind === "arc" && h.sourceId === id)).toBe(true);
+
+    // an agent that only looks at the situation sees the edition of the planet the character is on, newest first
+    const situation = await gm.situation({ player: "kira" });
+    expect(situation).toMatch(/IN FORCE \(nge_canon has the rest\)\nnews: Dravis was caught at the cantina\. The Smuggler War is over\.\nnews: The raids: all 6 raider camps cleared\./);
+    const read = await gm.news({ action: "read", planet: "tatooine" });
+    expect(read).toContain("Tatooine NewsNet: what a player on tatooine reads, newest first");
+    expect(read).toMatch(new RegExp(`n-[a-z0-9]{8}  The Smuggler War has begun: The raids\\.  \\(arc ${id}; news until 2026-12-\\d\\d\\)`));
+    expect(await gm.news({})).toContain("TATOOINE (only in this planet's edition)");
+  });
+
+  it("with names off, those who took part are described by what they are", async () => {
+    const { gm, store, id } = await running({ newsNames: false });
+    await asPerson("operator", () => gm.arc({ action: "count", arc: id, n: 1, player: "Kira" }));
+    await asPerson("operator", () => gm.arc({ action: "credit", arc: id, player: "tobin", text: "carried the message" }));
+    await gm.arc({ action: "advance", arc: id, text: "The camps are burnt out." });
+    expect((await texts(store)).at(-1)).toBe("The camps are burnt out. A smuggler and a medic took part. Next in The Smuggler War: The paymaster.");
+    // the switch on the News page wins over the configuration
+    await store.kvSet("news:names", "on");
+    await asPerson("operator", () => gm.arc({ action: "credit", arc: id, player: "kira" }));
+    await gm.arc({ action: "advance", arc: id, text: "Dravis fled the planet." });
+    expect((await texts(store)).at(-1)).toBe("Dravis fled the planet. Kira took part. The Smuggler War is over.");
+  });
+
+  it("a headline is written for a planet or for everywhere, and taken out; it stops being news when its days are over", async () => {
+    const { server } = await boot();
+    const add = (p: Record<string, unknown>) => asPerson("operator", () => server.gm.news({ action: "add", ...p }));
+    expect(await server.gm.news({})).toBe("(no news: nothing an arc or a story did lately, and nothing written by hand)");
+    // an agent's own words do not reach every player unread
+    await expect(server.gm.news({ action: "add", text: "The fair is cancelled." })).rejects.toThrow(/needs a person's approval: a headline is read by every player on every planet, from characters and on NewsNet: "The fair is cancelled\."/);
+    expect(await server.gm.news({})).toContain("(no news");
+    const added = await add({ planet: "Naboo", text: "The lanterns of the harvest fair were lit\non the palace plaza.", days: 1 });
+    const id = /headline (n-[a-z0-9]{8}) is published on naboo, news for 1 day\(s\): The lanterns of the harvest fair were lit on the palace plaza\./.exec(added)?.[1] ?? "";
+    expect(id).not.toBe("");
+    const all = /headline (n-[a-z0-9]{8}) is published everywhere, news for 7 day/.exec(await add({ text: "Fuel is dear at every starport." }))?.[1] ?? "";
+    expect(await server.gm.news({ planet: "naboo" })).toMatch(/Fuel is dear at every starport\.  \(written by an agent; news until 2026-12-\d\d\)\nn-[a-z0-9]{8}  The lanterns/);
+    expect(await server.gm.news({ planet: "tatooine" })).not.toContain("lanterns");
+    // the report of a character on tatooine has the headline for everywhere only
+    const situation = await server.gm.situation({ player: "kira" });
+    expect(situation).toContain("news: Fuel is dear at every starport.");
+    expect(situation).not.toContain("lanterns");
+
+    await expect(add({ text: "x".repeat(201) })).rejects.toThrow(/1 to 200 characters/);
+    await expect(add({ text: "A headline.", planet: "the moon!" })).rejects.toThrow(/a planet's name/);
+    await expect(server.gm.news({ action: "remove", id: "n-00000000" })).rejects.toThrow(/no headline n-00000000/);
+    expect(await server.gm.news({ action: "remove", id: all })).toBe(`headline ${all} removed: Fuel is dear at every starport.`);
+    expect(await server.gm.news({ planet: "tatooine" })).toContain("(no news on tatooine");
+
+    // a day and more later the lanterns are no longer news
+    const before = tick;
+    tick += 25 * 60 * 60 * 1000;
+    expect(await server.gm.news({ planet: "naboo" })).toContain("(no news on naboo");
+    tick = before;
+  });
+
+  it("each planet's edition is sent to its game server once, again when it changes, and again after the game restarts", async () => {
+    const { server, calls, cluster } = await boot();
+    const sent = () => calls.filter((c) => c.method === "news").map((c) => `${c.target} ${c.params.action} ${c.params.scene}${c.params.text ? `: ${c.params.title} | ${c.params.text}` : ""}`);
+    // no news: the game is not asked at all
+    expect(await server.gm.syncNews()).toEqual([]);
+    expect(calls).toEqual([]);
+
+    const add = (p: Record<string, unknown>) => asPerson("operator", () => server.gm.news({ action: "add", ...p }));
+    const id = /headline (\S+) is published/.exec(await add({ planet: "naboo", text: "The fair opens in Theed." }))?.[1] ?? "";
+    await server.gm.syncNews();
+    expect(sent()).toEqual(["10 set naboo: Naboo NewsNet | The fair opens in Theed."]);
+    expect(await server.gm.syncNews()).toEqual([]);
+    expect(sent()).toHaveLength(1);
+
+    await add({ text: "Fuel is dear at every starport." });
+    await server.gm.syncNews();
+    expect(sent().slice(1)).toEqual(["10 set naboo: Naboo NewsNet | Fuel is dear at every starport.\n\nThe fair opens in Theed.", "13 set tatooine: Tatooine NewsNet | Fuel is dear at every starport."]);
+
+    // the game restarted: it kept nothing, so every planet is sent its edition again
+    cluster.startedAt = "2026-12-16T09:00:00.000000000Z";
+    expect(await server.gm.syncNews()).toEqual(["naboo: the edition was sent to its terminals", "tatooine: the edition was sent to its terminals"]);
+    expect(sent()).toHaveLength(5);
+
+    // a headline is taken out: the planet that has none left is told to show the game's own again
+    await server.gm.news({ action: "remove", id });
+    await server.gm.syncNews();
+    expect(sent().slice(5)).toEqual(["10 set naboo: Naboo NewsNet | Fuel is dear at every starport."]);
+    const last = (await server.gm.news({})).match(/n-[a-z0-9]{8}/)?.[0] ?? "";
+    await server.gm.news({ action: "remove", id: last });
+    await server.gm.syncNews();
+    expect(sent().slice(6)).toEqual(["10 clear naboo", "13 clear tatooine"]);
+    expect(await server.gm.syncNews()).toEqual([]);
+  });
+
+  it("a game without the news script is asked once for each of its starts, and the news is still told", async () => {
+    const { server, calls, cluster } = await boot(undefined, ["kira"], false, { noNewsVerb: true });
+    const errors: string[] = [];
+    const log = console.error;
+    console.error = (line: unknown) => void errors.push(String(line));
+    closers.push(async () => void (console.error = log));
+    const add = (p: Record<string, unknown>) => asPerson("operator", () => server.gm.news({ action: "add", ...p }));
+    await add({ text: "Fuel is dear at every starport." });
+    await server.gm.syncNews();
+    expect(await server.gm.syncNews()).toEqual([]);
+    await add({ planet: "naboo", text: "The fair opens in Theed." });
+    await server.gm.syncNews();
+    expect(calls.filter((c) => c.method === "news")).toHaveLength(1);
+    expect(errors.filter((e) => e.includes("no news terminals yet"))).toHaveLength(1);
+    expect(await server.gm.situation({ player: "kira" })).toContain("news: Fuel is dear at every starport.");
+
+    // a new start of the game may have the script: it is asked again, once
+    cluster.startedAt = "2026-12-16T09:00:00.000000000Z";
+    await server.gm.syncNews();
+    await server.gm.syncNews();
+    expect(calls.filter((c) => c.method === "news")).toHaveLength(2);
+    expect(errors.filter((e) => e.includes("no news terminals yet"))).toHaveLength(2);
+  });
+});
+
 describe("a playable story", () => {
   const story = {
     kind: "story",
@@ -560,6 +746,10 @@ describe("a playable story", () => {
     expect(end).toContain("RUN BY THE SERVER");
     expect(end).toContain("[closed] played to the end");
     expect(await server.gm.storyRuns()).toEqual([]);
+
+    // a story played to its end is news, on the one planet it was played on
+    expect(await server.gm.news({ planet: "tatooine" })).toContain(`Kira finished "What Pell Owes".  (story ${run}; news until `);
+    expect(await server.gm.news({ planet: "naboo" })).toContain("(no news on naboo");
   });
 
   it("waits for a character who is offline, sets the open step up again on request, and ends when the quest is abandoned", async () => {
@@ -1005,6 +1195,157 @@ describe("objectives open together", () => {
   });
 });
 
+describe("places checked against the game", () => {
+  const tent = (x: number, z: number, planet = "naboo") => ({ action: "place", kind: "object", template: "object/static/structure/general/camp_tent_s01.iff", planet, x, z });
+  // placed by a person: an agent's world change waits for approval first
+  const place = (server: { gm: { world: (p: Record<string, unknown>) => Promise<string> } }, spec: Record<string, unknown>) => asPerson("operator", () => server.gm.world(spec));
+  const placedAt = (calls: Array<{ method: string; params: Record<string, string> }>) => calls.filter((c) => c.method === "world" && c.params.action === "place").map((c) => `${c.params.x} ${c.params.z}`);
+  const asked = (calls: Array<{ method: string; params: Record<string, string>; target?: string }>) => calls.filter((c) => c.method === "eval" && c.params.pts !== undefined);
+  const backRoom = (sceneAt: { x: number; z: number }, findAt: { x: number; z: number }) => ({
+    kind: "story",
+    title: "The Back Room",
+    summary: "A talk in Theed that ends with a note.",
+    text: "Vess waits in the cantina. She leaves a note behind.",
+    data: {
+      quests: [
+        {
+          title: "The Back Room",
+          text: "Vess has asked to meet in Theed.",
+          steps: [
+            { kind: "go", title: "To the cantina", text: "Walk in.", planet: "naboo", x: -5200, z: 4150, place: "The cantina" },
+            { kind: "scene", title: "Vess", text: "Hear her out.", planet: "naboo", ...sceneAt, place: "The cantina", cast: [{ id: "vess", creature: "noble", name: "Vess", fights: false }], beats: [{ actor: "vess", say: "You came." }] },
+            { kind: "find", title: "The note", text: "She left something.", planet: "naboo", ...findAt, place: "By the palace wall", thing: { name: "A folded note", text: "Midnight, the east gate." } },
+          ],
+          rewards: [{ kind: "credits", count: 500 }],
+        },
+      ],
+    },
+  });
+
+  it("a world change at a bad point is moved to the good point nearby, or refused with the reason", async () => {
+    const { server, calls } = await boot();
+    // a tent at a point the game calls solid on every side
+    const moved = await place(server, tent(-4900, 4100));
+    expect(moved).toContain("in the game now (moved from -4900, 4100 to -4903, 4100 (3 m west) because -4900, 4100 on naboo is inside or against something solid (at naboo/palace_theed;");
+    expect(placedAt(calls)).toEqual(["-4903 4100"]);
+    expect(asked(calls)[0]).toMatchObject({ target: "10", params: { pts: "-4900,4100" } });
+    expect(await server.gm.world({ action: "list" })).toContain("[placed; moved from -4900, 4100 to -4903, 4100 (3 m west)");
+
+    // the middle of a building, with open ground only further than a place is moved by itself
+    const refused = await place(server, tent(-5200, 4150));
+    expect(refused).toContain("NOT in the game: not placed: -5200, 4150 on naboo is inside a building (naboo/cantina_naboo: 0 m from its centre, and its bounds reach 18 m; an estimate from the building's bounds).");
+    expect(refused).toContain("The nearest good point the game found is 27 m north-west, further than the 15 m a place is moved by itself: use x -5219, z 4169");
+    const lake = await place(server, tent(100, 100, "tatooine"));
+    expect(lake).toContain("NOT in the game: not placed: 100, 100 on tatooine is under water (1.4 m deep). The game found no good point within 40 m");
+    expect(placedAt(calls)).toEqual(["-4903 4100"]);
+
+    // open ground is placed where it was asked for, with nothing more said
+    expect(await place(server, tent(-4895, 4106))).toContain("in the game now. It is put back after a restart");
+    expect(placedAt(calls)).toEqual(["-4903 4100", "-4895 4106"]);
+    // a push on the war score is not a place to stand
+    await place(server, { action: "place", kind: "gcw", side: "imperial", points: 100, planet: "naboo", x: -5200, z: 4150 });
+    expect(asked(calls).map((c) => c.params.pts)).toEqual(["-4900,4100", "-5200,4150", "100,100", "-4895,4106"]);
+  });
+
+  it("a story with a scene inside a building is refused as a draft, with the point to use instead", async () => {
+    const { server, calls } = await boot();
+    const refused = await server.gm.draft(backRoom({ x: -5200, z: 4150 }, { x: -4900, z: 4100 })).catch((e: Error) => e.message);
+    expect(refused).toContain("Nothing was saved.");
+    expect(refused).toContain('1. the place of the scene "Vess" (The cantina) is at naboo -5200, 4150, which is inside a building (naboo/cantina_naboo');
+    expect(refused).toContain("Use x -5219, z 4169 instead (27 m north-west), which the game finds good.");
+    expect(refused).toContain('2. the place of the thing to find "The note" (By the palace wall) is at naboo -4900, 4100, which is inside or against something solid');
+    expect(refused).toContain("Use x -4903, z 4100 instead (3 m west), which the game finds good.");
+    expect(await server.gm.canon({ kind: "story", drafts: true })).toBe("(no story in the canon or in draft)");
+    // both places were asked about in one call, on the planet's own game server; the way to the cantina's door was not
+    expect(asked(calls).map((c) => `${c.target} ${c.params.pts}`)).toEqual(["10 -5200,4150;-4900,4100"]);
+
+    const saved = await server.gm.draft(backRoom({ x: -5219, z: 4169 }, { x: -4903, z: 4100 }));
+    expect(saved).toContain("So was the place of every scene and thing to find, on a planet that runs.");
+    // the same check stands behind the web application's save
+    expect(await server.gm.checkStory(backRoom({ x: -5200, z: 4150 }, { x: -4903, z: 4100 }).data as never)).toHaveLength(1);
+  });
+
+  it("an arc that puts something inside a building is refused as a draft", async () => {
+    const { server } = await boot();
+    const arc = (x: number, z: number) => ({
+      kind: "arc",
+      title: "The Quiet Siege",
+      summary: "Theed is watched.",
+      text: "Someone has set up in the city.",
+      data: {
+        phases: [
+          { title: "The watchers", text: "A tent appears.", world: [{ kind: "gcw", side: "imperial", points: 100, planet: "naboo", x: -5200, z: 4150 }, { kind: "object", template: "object/static/structure/general/camp_tent_s01.iff", planet: "naboo", x, z }] },
+          { title: "The answer", text: "The city answers.", world: [{ kind: "npc", mobile: "noble", name: "a watcher", planet: "dantooine", x: -5200, z: 4150 }] },
+        ],
+      },
+    });
+    const refused = await server.gm.draft(arc(-5200, 4150)).catch((e: Error) => e.message);
+    expect(refused).toContain("the arc puts something where no player can stand. Nothing was saved.");
+    expect(refused).toContain('1. world change 2 of phase 1 "The watchers" (object/static/structure/general/camp_tent_s01.iff on naboo at -5200 4150) is at naboo -5200, 4150, which is inside a building');
+    expect(refused).not.toContain("2. ");
+    expect(await server.gm.checkArc(arc(-4900, 4100).data.phases as never)).toHaveLength(1);
+    expect(await server.gm.draft(arc(-4895, 4106))).toContain("The place of each of its world changes on a planet that runs was checked against the game.");
+  });
+
+  it("a quest's find task and a prop at a bad point are moved, or refused before anything is created", async () => {
+    const { server, calls } = await boot();
+    const base = { player: "kira", action: "create", title: "The East Gate", text: "A note was left for you." };
+    const goto = { relic: "relic_goto_global_generic", title: "To the wall", text: "Go.", planet: "naboo", x: -4900, z: 4100, place: "The palace wall" };
+    const find = (x: number, z: number, planet = "naboo") => ({ find: true, title: "The note", text: "Search.", planet, x, z, place: "The palace wall" });
+    const made = await server.gm.chronicle({ ...base, tasks: [goto, find(-4900, 4100)] });
+    expect(made).toContain('the waypoint of "The note" was moved from -4900, 4100 to -4903, 4100 (3 m west) because');
+    // the journey to the same point moves with it
+    expect(calls.filter((c) => c.method === "chronicle" && c.params.action === "task").map((c) => `${c.params.x} ${c.params.z}`)).toEqual(["-4903 4100", "-4903 4100"]);
+
+    const drafts = calls.filter((c) => c.method === "chronicle" && c.params.action === "draft").length;
+    await expect(server.gm.chronicle({ ...base, tasks: [find(100, 100, "tatooine")] })).rejects.toThrow(/task "The note" was refused, so nothing was created: 100, 100 on tatooine is under water/);
+    expect(calls.filter((c) => c.method === "chronicle" && c.params.action === "draft").length).toBe(drafts);
+    // a journey alone may end at a building's door: only what is put or played there is checked
+    expect(await server.gm.chronicle({ ...base, tasks: [{ ...goto, x: -5200, z: 4150 }] })).not.toContain("moved");
+
+    // a prop, as the story runner places one for a find step: it knows the planet
+    const prop = await server.gm.prop({ player: "kira", name: "A folded note", planet: "naboo", x: -4900, z: 4100 });
+    expect(prop).toContain("at -4903 4100");
+    expect(prop).toContain("moved from -4900, 4100 to -4903, 4100 (3 m west) because");
+    expect(calls.filter((c) => c.method === "prop").map((c) => `${c.params.x} ${c.params.z}`)).toEqual(["-4903 4100"]);
+    await expect(server.gm.prop({ player: "kira", name: "A folded note", planet: "naboo", x: -5200, z: 4150 })).rejects.toThrow(/the object was not placed: -5200, 4150 on naboo is inside a building/);
+    expect(calls.filter((c) => c.method === "prop")).toHaveLength(1);
+  });
+
+  it("a point that cannot be checked is used as before, and the answer says it was not checked", async () => {
+    const { server, calls, world } = await boot();
+    // a planet with no game server
+    expect(await server.gm.placeLines("dantooine", 1, 2)).toBe("[place] dantooine 1, 2: not checked: no game server runs dantooine now");
+    // an agent's prop: the made-up game does not say which planet the character is on
+    const prop = await server.gm.prop({ player: "kira", name: "A crate", x: -4900, z: 4100 });
+    expect(prop).toContain("place not checked: the game did not say which planet the character is on");
+    expect(calls.filter((c) => c.method === "prop").map((c) => `${c.params.x} ${c.params.z}`)).toEqual(["-4900 4100"]);
+    // a game whose checker answers nothing that can be read
+    world.silent = true;
+    const placed = await place(server, tent(-4900, 4100));
+    expect(placed).toContain("in the game now (place not checked: not an answer about places: accepted)");
+    expect(placedAt(calls)).toEqual(["-4900 4100"]);
+    expect(await server.gm.checkPlace("naboo", -5200, 4150)).toMatchObject({ state: "unchecked", x: -5200, z: 4150 });
+    expect(await server.gm.draft(backRoom({ x: -5200, z: 4150 }, { x: -4900, z: 4100 }))).toContain("saved (story, version 1)");
+  });
+
+  it("answers about one point, remembers the answer, and compiles its checker once: again only when the game has lost it", async () => {
+    const { server, calls, world } = await boot();
+    expect(await server.gm.placeLines("naboo", -4895, 4106)).toBe("[place] naboo -4895, 4106: a player can stand here");
+    expect(await server.gm.placeLines("naboo", -4900, 4100)).toMatch(/^\[place\] naboo -4900, 4100: inside or against something solid .*; nearest good point 3 m west: x -4903, z 4100$/);
+    expect(await server.gm.checkPlace("naboo", -4900.2, 4100.4)).toMatchObject({ state: "bad", near: { x: -4903, z: 4100, metres: 3, direction: "west" } });
+    expect(asked(calls)).toHaveLength(2);
+    expect(new Set(asked(calls).map((c) => c.params.class)).size).toBe(1);
+    // the game tidied the class away with old nge_eval classes: it is compiled again, and the question asked again
+    world.lost = 1;
+    expect(await server.gm.checkPlace("naboo", 7, 8)).toMatchObject({ state: "ok", x: 7, z: 8 });
+    expect(new Set(asked(calls).map((c) => c.params.class)).size).toBe(2);
+    // the planets' maps are read by a class of their own, compiled the same way
+    await server.gm.maps(true);
+    expect(calls.filter((c) => c.method === "eval" && c.params.from !== undefined).every((c) => !asked(calls).some((a) => a.params.class === c.params.class))).toBe(true);
+  });
+});
+
 describe("approvals: a risky action waits for a person", () => {
   /** The whole service over the made-up game: every tool, the approvals, the activity log. */
   async function service(storyFile?: string, more: Record<string, unknown> = {}) {
@@ -1070,6 +1411,24 @@ describe("approvals: a risky action waits for a person", () => {
     expect(ran?.result.startsWith(`[approval ${n}: approved by operator] `)).toBe(true);
     expect((await agent("nge_approval", { action: "read", id: n })).text).toContain("Approved by operator");
     expect((await agent("nge_approval", { action: "list", all: true })).text).toMatch(new RegExp(`${n} done by operator: nge_grant`));
+  });
+
+  it("an agent's headline is parked, and is news once a person approves it; the operator's own is published at once", async () => {
+    const { agent, operator, approvals, id, store } = await service();
+    const parked = await agent("nge_news", { action: "add", planet: "naboo", text: "The fair opens in Theed." }, "director");
+    expect(parked.text).toMatch(/^waiting for approval \d+/);
+    expect(parked.text).toContain('Why: a headline is read by every player on naboo, from characters and on NewsNet: "The fair opens in Theed.".');
+    expect(await store.listNews()).toEqual([]);
+    // reading is never parked, and a role that only reads the news cannot ask for a headline at all
+    expect((await agent("nge_news", {}, "director")).text).toContain("(no news");
+    expect((await agent("nge_news", { action: "add", text: "A rumour." }, "companion")).text).toMatch(/^error: writing or removing a headline is not this role's/);
+    expect(await store.approvals({ states: ["waiting"] })).toHaveLength(1);
+
+    const done = await approvals.approve(id(parked.text), "operator");
+    expect(done.result).toMatch(/headline n-[a-z0-9]{8} is published on naboo, news for 7 day\(s\): The fair opens in Theed\./);
+    expect((await store.listNews()).map((h) => `${h.planet} ${h.sourceKind} ${h.state}: ${h.text}`)).toEqual(["naboo agent published: The fair opens in Theed."]);
+    expect((await operator("nge_news", { action: "add", text: "Fuel is dear at every starport." })).text).toContain("is published everywhere");
+    expect(await store.listNews()).toHaveLength(2);
   });
 
   it("refusing never runs it, and neither does letting it expire", async () => {
@@ -1157,6 +1516,9 @@ describe("approvals: a risky action waits for a person", () => {
     expect(changesSomething("nge_lots", { player: "kira" })).toBe(false);
     expect(changesSomething("nge_lots", { player: "kira", delta: 1 })).toBe(true);
     expect(changesSomething("nge_world", {})).toBe(false);
+    expect(changesSomething("nge_news", {})).toBe(false);
+    expect(changesSomething("nge_news", { action: "read", planet: "naboo" })).toBe(false);
+    expect(changesSomething("nge_news", { action: "add", text: "x" })).toBe(true);
     expect(changesSomething("nge_quest", { action: "complete" })).toBe(true);
     expect(changesSomething("nge_some_new_tool", {})).toBe(true);
   });
