@@ -142,7 +142,7 @@ Then open `http://<host>:8080/`:
 
 ### 6. Connect an agent of your own (optional)
 
-On the Agents page, add an agent with a name and a mode, and copy its token: it is shown once.
+On the Agents page, choose an agent, **Connect a program**, and copy its key: it is shown once.
 For a first try choose **QA**, and put your test character on the test list on the Modes page:
 that agent can change only that character.
 
@@ -239,7 +239,7 @@ STEP 3: CHECK
 - docker compose ps: four services, all running, the database healthy.
 - curl http://localhost:8080/healthz and http://localhost:8080/studio/health.
 - Ask me to open http://<host>:8080/ and run "status" on the Tools page, or connect yourself
-  over MCP if I give you a QA token from the Agents page (not the main token), and call status.
+  over MCP if I give you a QA key from the Agents page (not the main token), and call status.
   Read every line of the answer: a part that says unknown has a reason; fix what it names.
 - If the bridge is there: ask me to log in with my test character, then run "inspect" for it.
   An answer with its level and place has been through the bridge.

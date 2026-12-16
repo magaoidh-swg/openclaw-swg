@@ -31,3 +31,32 @@ export function costWords(line: { cost: number | null; priced: Priced; calls: nu
   if (line.priced === "part") return `about ${dollars(line.cost)}, and ${line.unpriced_calls} call(s) with no known price`;
   return `about ${dollars(line.cost)}`;
 }
+
+/** What the Agents page needs to know of an agent. */
+export interface AgentLike {
+  name: string;
+  role: string;
+  /** The mode of an agent the product defines; absent for one made by hand. */
+  defined?: string;
+  /** It has a connection key made on the Agents page. */
+  keyed: boolean;
+  off?: string;
+  revoked?: string;
+  runs?: "here" | "outside";
+}
+
+/** On, off, or withdrawn (an agent made by hand whose key was taken back for good). */
+export function agentState(a: AgentLike): "on" | "off" | "withdrawn" {
+  if (a.revoked) return "withdrawn";
+  return a.off ? "off" : "on";
+}
+
+/** How an agent connects, in a sentence: a key made here, its mode's key in the server's configuration, both, or nothing yet. */
+export function connectsWith(a: AgentLike, fixed: ReadonlyArray<{ role: string; variable: string }>): string {
+  if (a.revoked) return "Withdrawn: its key is refused, and its calls stay in the log under its name.";
+  const configured = a.defined ? fixed.find((f) => f.role === a.defined) : undefined;
+  if (a.runs === "here") return configured ? `It runs in this application. It connects with the key ${configured.variable} of the server's configuration, which the Studio holds: there is nothing to set up.` : "It runs in this application. The server's configuration has no key for it, so it cannot connect.";
+  const ways = [...(a.keyed ? ["a connection key made here"] : []), ...(configured ? [`the key ${configured.variable} of the server's configuration`] : [])];
+  if (!ways.length) return "No program connects as it yet. Connect a program to give it a key.";
+  return `A program connects as it with ${ways.join(", or with ")}.`;
+}

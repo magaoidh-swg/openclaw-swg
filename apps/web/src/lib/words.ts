@@ -88,7 +88,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Agent",
         means:
-          "One AI with a job and a set of tools. The in-game game master is an agent. So is the authoring AI in the Studio. On the Agents page an agent is also a record: a name, such as Holocron for players, one mode, and a token of its own. The activity log, the approvals and the budgets then name that agent, so two agents in one mode are two lines, not one.",
+          "One AI with a job and the tools of one mode. This server has one for each mode, made by the product, on the Agents page: the Game master, Support, the Narrator, the Studio author, QA and the Developer. Each can be switched off, and the activity log, the approvals and the budgets name it. Example: the Game master runs on your agent host and answers players' tells; the Studio author runs in this application, behind the Studio chat.",
       },
       {
         word: "Name",
@@ -96,19 +96,23 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
           "What a player types after /tell to reach this server's AI: Support, for example. On the Names page a name is bound to one mode and says who may use it: everyone, the server's team (the game's own admins), or the characters you list. Example: Support is bound to the support mode for everyone, and Writer to the author mode for the server's team. The service decides where a tell goes from this, never from what the tell says. A mode that holds every tool can never be bound to a name everyone may use.",
       },
       {
-        word: "Token",
+        word: "Connection key",
         means:
-          "The secret an agent connects with. It is made on the Agents page and shown once: the server keeps only a hash of it, so nobody can read it back, not even here. Example: you add the agent Holocron for players in the support mode, copy its token into that agent's MCP client configuration, and close the box. If the token is lost or leaked, withdraw it and add the agent again.",
+          "The secret a program outside this application uses to act as one of its agents: your agent host, or a coding tool. Connect a program on the Agents page and the key is shown once, with the configuration to paste into the program; the server keeps only a fingerprint of it, so nobody can read it back, not even here. Example: you connect a program as Support, paste the configuration into OpenClaw, and hide the key. If it is lost or leaked, make a new one: the old one stops working. Also called a token.",
+      },
+      {
+        word: "Switched off",
+        means: "An agent that may not act. Every request it makes is refused with a sentence, whatever key it connects with, until a person switches it on again on the Agents page. Nothing else is touched. Example: switch the Game master off while you change its instructions.",
       },
       {
         word: "Withdraw",
         means:
-          "Take an agent's token away. Its next request is refused, and no other agent is touched. The agent stays in the list, so the log still says who made its old calls. What it asked for and still waits on the Approvals page stays there, marked as from a withdrawn agent, and can only be refused.",
+          "Take the key of an agent made by hand away for good. Its next request is refused, and no other agent is touched. The agent stays in the list, so the log still says who made its old calls. What it asked for and still waits on the Approvals page stays there, marked as from a withdrawn agent, and can only be refused.",
       },
       {
         word: "Set in the server's configuration",
         means:
-          "A token given to the service as an environment variable when it starts, such as SWG_MCP_TOKEN. It still works, it names a mode and no agent, and the Agents page cannot withdraw it: remove the variable and restart the service instead.",
+          "A key given to the service as an environment variable when it starts, such as SWG_MCP_TOKEN for the Developer or SWG_MCP_TOKEN_SUPPORT for Support. It belongs to its mode's agent: what connects with it is recorded under that agent and refused while the agent is off. It is changed by changing the variable and restarting the service.",
       },
       { word: "Operator", means: "You: a person using this web application. What you do here goes through the same tools as an agent's work, and is recorded the same way." },
       { word: "Owner", means: "The person who runs the server. Nothing an agent is told, by a player or by anyone, counts as the owner's yes: a risky action waits for an approval instead." },

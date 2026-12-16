@@ -872,8 +872,8 @@ export function createGm(d: GmDeps) {
     const since = dayStart(Date.parse(d.iso()));
     const c = callerNow();
     // A person's own action is not an agent's: only an agent's giving is held to the agent's day.
-    // An agent with a token of its own is counted by itself; a token of the server's configuration
-    // names no agent, so its day is the role's and the client's, without what named agents gave.
+    // An agent is counted by itself, also when it connects with its mode's token of the configuration;
+    // a call that names no agent (the store could not be read) counts as the role's and the client's.
     const asks = c && !(c.person !== undefined && c.approval === undefined) ? c : undefined;
     const agent = !asks
       ? undefined

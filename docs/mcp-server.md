@@ -234,9 +234,9 @@ role `operator`. `eval`, `qatool` and `restart` are refused
 there. `POST /api/modes/<role>` saves a mode's approval policy (`{"policy": "none" | "risky" | "all"}`,
 or `null` to go back to the file's or the mode's own) and, for `qa`, the test characters
 (`{"testCharacters": ["<first name>"]}`, or `null` for the file's list); it is one of the
-operator's actions too. So are an agent's token: `POST /api/agents` with `{"name": "...", "mode":
-"<role>"}` makes an agent and answers with its token, once; `POST /api/agents/<id>/withdraw`
-withdraws it ([Agents](#agents-a-token-for-each)). `/mcp` keeps its bearer tokens whatever these
+operator's actions too. So are the changes to an agent: `POST /api/agents/<id>/on` and `/off` switch it,
+`/connect` makes it a new key and answers with it, once, `/disconnect` takes its key away, and
+`/withdraw` withdraws an agent made by hand ([Agents](#agents-one-for-each-mode)). `/mcp` keeps its bearer tokens whatever these
 are set to.
 
 Running the web application, the studio and their database with this server:
@@ -259,8 +259,8 @@ prompt was talked into and whatever a person approves. `swg-source` driver.
 | `author` | `SWG_MCP_TOKEN_AUTHOR` | canon, draft, story, situation, inspect, online, catalog, find, read, guide, approval | Drafts only. Does not start a story | The risky actions (it has none) | Nobody |
 | `narrator` | `SWG_MCP_TOKEN_NARRATOR` | canon, catalog, history, events, story, narrate, situation, inspect, online, guide, approval | Words only: narration, a comm call, a mail. Does not start a story | The risky actions | Any player, with words |
 
-A token for a mode comes from one of two places: an agent made on the Agents page (below), or the
-mode's variable (or `<variable>_FILE`) in the server's configuration, where each token must be its
+A token for a mode comes from one of two places: a key made for the mode's agent on the Agents page
+(below), or the mode's variable (or `<variable>_FILE`) in the server's configuration, where each token must be its
 own, at least 24 characters. The main token is always needed. An agent in a mode receives instructions that begin
 with what the mode is, which tools it has and what its limits are, and the MCP prompt
 `system_prompt` is a starting prompt written for it (`drivers/swg-source/roles.ts`). The modes
@@ -298,25 +298,30 @@ with.
 What a mode does not limit: `narrate` can message any online player, and `story` in any
 mode that holds it can add a note to any story.
 
-## Agents: a token for each
+## Agents: one for each mode
 
-An agent is a name, one mode and a token of its own. A person makes it on the Agents page of the
-web application (or with `POST /api/agents`); the token is shown once and the server keeps only
-its SHA-256, in the store's `agent` table. `swg-source` driver, and a store that outlives the
-process: with the store in memory the agents are gone at the next start.
+The product defines one agent for each mode the server has (`DEFINED_AGENTS` in
+`packages/core/agents.ts`): Game master, Support, Narrator, Studio author, QA, Developer. They are
+made in the store's `agent` table when the service starts; nobody adds one. Each has a switch: an
+agent that is off is refused (`403`, with a sentence) whatever key it comes with. A program outside
+the application connects as one with a key made on the Agents page (or with
+`POST /api/agents/<id>/connect`); the key is shown once and the server keeps only its SHA-256.
+`swg-source` driver, and a store that outlives the process.
 
 | | |
 |---|---|
-| The token | `swgm_` and 43 characters (32 random bytes). It cannot be read back: if it is lost, withdraw the agent and add it again |
+| The key | `swgm_` and 43 characters (32 random bytes). It cannot be read back: if it is lost, make a new one, and the old one stops working. An agent has at most one key made here |
 | What it opens | The agent's mode, exactly as that mode's variable would: its tools, its limits, its approval policy, who it may act on |
 | What it adds | Every call is recorded with the agent: the activity log (`activity`, the Agent activity page), "who asked" of an approval, and what was given. The agent's budget for a day is counted by agent |
-| Withdrawing | `POST /api/agents/<id>/withdraw`, or the page. The next request with that token gets `401`. No other agent is touched. What the agent asked for and still waits cannot be approved any more, only refused |
-| How a token is checked | The tokens of the configuration first, as before. Any other token that begins with `swgm_` is hashed and compared, in constant time, with every agent that is not withdrawn. The agents are remembered in memory and read again after one is added or withdrawn |
-| When the store cannot be read | An agent's token is refused. The tokens of the configuration still work |
+| Switching off | `POST /api/agents/<id>/off`, or the page. The next request of the agent gets `403` and the sentence "the agent … is switched off", with its key made here and with its mode's key of the configuration. `/on` lets it in again. No other agent is touched |
+| Disconnecting | `POST /api/agents/<id>/disconnect`. The next request with that key gets `401`; the agent stays, and can be connected again |
+| Withdrawing | Only an agent made by hand on an earlier version: `POST /api/agents/<id>/withdraw`. The next request with its key gets `401`. What it asked for and still waits cannot be approved any more, only refused |
+| How a token is checked | The tokens of the configuration first. Any other token that begins with `swgm_` is hashed and compared, in constant time, with every agent that is not withdrawn and has a key. The agents are remembered in memory and read again after any change |
+| When the store cannot be read | A key made here is refused. The tokens of the configuration still work, naming no agent |
 
-`SWG_MCP_TOKEN` and `SWG_MCP_TOKEN_<ROLE>` keep working as they did. A call with one of them names
-a mode and no agent: the log shows the mode and what the client calls itself. The Agents page
-lists them as set in the server's configuration, by variable, and cannot withdraw them.
+`SWG_MCP_TOKEN` and `SWG_MCP_TOKEN_<ROLE>` are the keys of their mode's agent: a call with one is
+recorded under that agent, and refused while it is off. The Agents page names them by variable,
+never by value, and cannot change them: that is done in the configuration.
 
 ## Connect a client
 
@@ -326,8 +331,8 @@ Any MCP client that speaks Streamable HTTP with a header:
 { "url": "http://<host>:8080/mcp", "headers": { "Authorization": "Bearer <token>" } }
 ```
 
-The token is the agent's own, from the Agents page, which also prints this entry with the token
-filled in. A token of the server's configuration works here too.
+The token is a key from the Agents page ("Connect a program"), which also prints this entry with
+the key filled in. A token of the server's configuration works here too.
 
 - **OpenClaw**: an entry under `mcp.servers` with `"transport": "streamable-http"`; allow the tools
   per agent as `<server name>__*`, and deny that pattern for every other agent.

@@ -1,7 +1,7 @@
 // The rules behind the Agents and Model use pages (apps/web/src/lib/agents.ts): the line for an MCP
 // client's configuration, and tokens and cost as a person reads them.
 import { describe, expect, it } from "vitest";
-import { clientConfig, costWords, dollars, tokenCount } from "../../apps/web/src/lib/agents.ts";
+import { agentState, clientConfig, connectsWith, costWords, dollars, tokenCount } from "../../apps/web/src/lib/agents.ts";
 
 describe("the Agents page's words", () => {
   it("writes the entry for an MCP client's configuration from this server's address and the token", () => {
@@ -29,5 +29,31 @@ describe("the Model use page's words", () => {
     expect(costWords({ ...line, priced: "known", cost: null })).toBe("unknown");
     expect(costWords({ ...line, priced: "free", cost: 0 })).toBe("nothing (your own machine)");
     expect(costWords({ ...line, calls: 0, priced: "known", cost: null })).toBe("");
+  });
+});
+
+describe("how the Agents page says an agent connects", () => {
+  const fixed = [
+    { role: "developer", variable: "SWG_MCP_TOKEN" },
+    { role: "author", variable: "SWG_MCP_TOKEN_AUTHOR" },
+  ];
+  it("names the key made here and the configuration's key of its mode", () => {
+    expect(connectsWith({ name: "Developer", role: "developer", defined: "developer", keyed: true, runs: "outside" }, fixed)).toBe("A program connects as it with a connection key made here, or with the key SWG_MCP_TOKEN of the server's configuration.");
+    expect(connectsWith({ name: "Support", role: "support", defined: "support", keyed: false, runs: "outside" }, fixed)).toBe("No program connects as it yet. Connect a program to give it a key.");
+    expect(connectsWith({ name: "Support", role: "support", defined: "support", keyed: true, runs: "outside" }, fixed)).toBe("A program connects as it with a connection key made here.");
+    // an agent made by hand is not its mode's: the configuration's key is not its
+    expect(connectsWith({ name: "Holocron", role: "developer", keyed: true }, fixed)).toBe("A program connects as it with a connection key made here.");
+  });
+
+  it("says that an agent inside needs nothing, and that a withdrawn one is refused", () => {
+    expect(connectsWith({ name: "Studio author", role: "author", defined: "author", keyed: false, runs: "here" }, fixed)).toContain("nothing to set up");
+    expect(connectsWith({ name: "Studio author", role: "author", defined: "author", keyed: false, runs: "here" }, [])).toContain("cannot connect");
+    expect(connectsWith({ name: "Old", role: "qa", keyed: true, revoked: "2026-12-16T12:00:00.000Z" }, fixed)).toMatch(/^Withdrawn/);
+  });
+
+  it("puts an agent in one of three states", () => {
+    expect(agentState({ name: "a", role: "qa", keyed: false })).toBe("on");
+    expect(agentState({ name: "a", role: "qa", keyed: false, off: "2026-12-16T12:00:00.000Z" })).toBe("off");
+    expect(agentState({ name: "a", role: "qa", keyed: true, off: "2026-12-16T12:00:00.000Z", revoked: "2026-12-16T13:00:00.000Z" })).toBe("withdrawn");
   });
 });

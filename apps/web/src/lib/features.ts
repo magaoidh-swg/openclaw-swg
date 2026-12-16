@@ -22,7 +22,7 @@ export const FEATURE_WORDS: Record<Feature, string> = {
   changes: "a journal of changes the application can read",
   budgets: "a record of what was given",
   modes: "modes",
-  agents: "agents with a token of their own",
+  agents: "agents of its own, one for each mode",
   map: "maps of the planets",
   tells: "a record of the tells players send",
   names: "names players can tell",

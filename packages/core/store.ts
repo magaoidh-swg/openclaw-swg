@@ -378,16 +378,25 @@ export interface GiftFilter {
 }
 
 /**
- * An agent: a named holder of one token for one role. The token itself is never kept, only its
- * SHA-256 (`AgentToken.tokenHash`), so nothing read from the store can be used to connect.
+ * An agent: a name, one role, and at most one connection key (a token). The product defines one
+ * agent for each mode (`defined`, agents.ts); others are agents a person made by hand. The key
+ * itself is never kept, only its SHA-256 (`AgentToken.tokenHash`), so nothing read from the
+ * store can be used to connect.
  */
 export interface Agent {
   /** `a-` and eight characters: what the log, the approvals and the gifts name it by. */
   id: string;
-  /** What a person called it, such as "Holocron for players". */
+  /** Its name, such as "Support", or what a person called one they made, such as "Holocron for players". */
   name: string;
   role: string;
   created: string;
+  /** The mode of an agent the product defines; absent for one made by hand. */
+  defined?: string;
+  /** Whether it has a connection key made on the Agents page. */
+  keyed: boolean;
+  /** When it was switched off, and by whom. An agent that is off is refused, whatever key it comes with. */
+  off?: string;
+  offBy?: string;
   /** The last time a request came with its token, to the minute. */
   lastUsed?: string;
   /** When its token was withdrawn. A withdrawn agent stays, so that the log can still name it. */
@@ -400,7 +409,11 @@ export interface AgentToken {
   name: string;
   role: string;
   tokenHash: string;
+  off?: string;
 }
+
+/** What `token_hash` holds for an agent with no connection key: it is no hash, so no token matches it. */
+export const NO_KEY = "none:";
 
 export const AGENT_ID = /^a-[a-z0-9]{8}$/;
 
@@ -580,12 +593,16 @@ export interface Store {
   gifts(filter?: GiftFilter): Promise<Gift[]>;
   /** The credits' worth of what the filter matches: what a budget has used. */
   giftSum(filter?: GiftFilter): Promise<number>;
-  /** Add an agent with the hash of its token. */
-  addAgent(a: Pick<Agent, "id" | "name" | "role"> & { tokenHash: string }, now: string): Promise<Agent>;
+  /** Add an agent with the hash of its token, or `NO_KEY` and its id for one with no key yet. */
+  addAgent(a: Pick<Agent, "id" | "name" | "role" | "defined"> & { tokenHash: string }, now: string): Promise<Agent>;
+  /** Give an agent a new key (the hash of it), or none (`NO_KEY` and its id). False when there is no such agent or it was withdrawn. */
+  setAgentKey(id: string, tokenHash: string, now: string): Promise<boolean>;
+  /** Switch an agent off (`off` is the time) or on (`off` null). False when there is no such agent or it was withdrawn. */
+  setAgentOff(id: string, off: string | null, by: string, now: string): Promise<boolean>;
   /** Every agent, withdrawn ones too, newest first. Never the hash. */
   agents(): Promise<Agent[]>;
   getAgent(id: string): Promise<Agent | undefined>;
-  /** The agents that are not withdrawn, each with the hash of its token: what a request's token is compared with. */
+  /** The agents that are not withdrawn and have a key, each with the hash of it: what a request's token is compared with. */
   agentTokens(): Promise<AgentToken[]>;
   /** Withdraw an agent's token. False when there is no such agent or it was withdrawn before. */
   revokeAgent(id: string, now: string): Promise<boolean>;
@@ -1009,6 +1026,24 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
       `create index resource_change_ts on resource_change (ts)`,
     ],
   },
+  // 18: the agents the product defines, one for each mode, and a switch for every agent. An agent
+  // with no connection key keeps `none:<its id>` as its token_hash, which no token matches. It adds
+  // columns to the table of 14.
+  {
+    id: 18,
+    sqlite: [
+      `alter table agent add column defined text`,
+      `alter table agent add column off text`,
+      `alter table agent add column off_by text`,
+      `create unique index agent_defined on agent (defined) where defined is not null`,
+    ],
+    postgres: [
+      `alter table agent add column defined text`,
+      `alter table agent add column off text`,
+      `alter table agent add column off_by text`,
+      `create unique index agent_defined on agent (defined) where defined is not null`,
+    ],
+  },
 ];
 
 /** The numbers of every migration this build knows, lowest first. */
@@ -1163,11 +1198,22 @@ function toApproval(r: ApprovalRow): Approval {
   };
 }
 
-const AGENT_COLUMNS = "id, name, role, created, last_used, revoked";
-type AgentRow = { id: string; name: string; role: string; created: string; last_used: string | null; revoked: string | null };
+// Never the hash itself: only whether there is one.
+const AGENT_COLUMNS = `id, name, role, created, last_used, revoked, defined, off, off_by, case when token_hash like '${NO_KEY}%' then 0 else 1 end as keyed`;
+type AgentRow = { id: string; name: string; role: string; created: string; last_used: string | null; revoked: string | null; defined: string | null; off: string | null; off_by: string | null; keyed: number | string };
 
 function toAgent(r: AgentRow): Agent {
-  return { id: r.id, name: r.name, role: r.role, created: r.created, ...(r.last_used ? { lastUsed: r.last_used } : {}), ...(r.revoked ? { revoked: r.revoked } : {}) };
+  return {
+    id: r.id,
+    name: r.name,
+    role: r.role,
+    created: r.created,
+    ...(r.defined ? { defined: r.defined } : {}),
+    keyed: Number(r.keyed) === 1,
+    ...(r.off ? { off: r.off, ...(r.off_by ? { offBy: r.off_by } : {}) } : {}),
+    ...(r.last_used ? { lastUsed: r.last_used } : {}),
+    ...(r.revoked ? { revoked: r.revoked } : {}),
+  };
 }
 
 const STORY_COLUMNS = "s.id, s.player, s.title, s.status, s.result, s.archived, s.brief, s.created, s.updated";
@@ -1870,8 +1916,16 @@ function build(db: Db, kind: string, where: string): Store {
     },
 
     async addAgent(a, now) {
-      await db.run("insert into agent (id, name, role, token_hash, created, updated) values (?, ?, ?, ?, ?, ?)", [a.id, a.name, a.role, a.tokenHash, now, now]);
+      await db.run("insert into agent (id, name, role, token_hash, created, updated, defined) values (?, ?, ?, ?, ?, ?, ?)", [a.id, a.name, a.role, a.tokenHash, now, now, a.defined ?? null]);
       return (await this.getAgent(a.id)) as Agent;
+    },
+
+    async setAgentKey(id, hash, now) {
+      return (await db.all("update agent set token_hash = ?, updated = ? where id = ? and revoked is null returning id", [hash, now, id])).length === 1;
+    },
+
+    async setAgentOff(id, off, by, now) {
+      return (await db.all("update agent set off = ?, off_by = ?, updated = ? where id = ? and revoked is null returning id", [off, off === null ? null : by, now, id])).length === 1;
     },
 
     async agents() {
@@ -1883,8 +1937,8 @@ function build(db: Db, kind: string, where: string): Store {
     },
 
     async agentTokens() {
-      const rows = await db.all<{ id: string; name: string; role: string; token_hash: string }>("select id, name, role, token_hash from agent where revoked is null");
-      return rows.map((r) => ({ id: r.id, name: r.name, role: r.role, tokenHash: r.token_hash }));
+      const rows = await db.all<{ id: string; name: string; role: string; token_hash: string; off: string | null }>(`select id, name, role, token_hash, off from agent where revoked is null and token_hash not like '${NO_KEY}%'`);
+      return rows.map((r) => ({ id: r.id, name: r.name, role: r.role, tokenHash: r.token_hash, ...(r.off ? { off: r.off } : {}) }));
     },
 
     async revokeAgent(id, now) {

@@ -15,8 +15,9 @@
  * a password, off when open.
  * Approvals: approvalPolicy and approvalHours in the settings file (docs/mcp-server.md).
  * Support tickets (tickets.ts): kept in the store; a ticket's plan is one approval, decided like any other.
- * Agents (packages/core/agents.ts): a person makes an agent on the Agents page of the web application and gives its
- * token to one MCP client; the service keeps the token's hash. The tokens below still work, and name no agent.
+ * Agents (packages/core/agents.ts): one for each mode, made at the start. A person switches one on or off and
+ * connects a program as one on the Agents page; the service keeps the key's hash. The tokens below are the keys of
+ * their mode's agent: recorded under it, and refused while it is off.
  * Modes (roles.ts): SWG_MCP_TOKEN is the developer's token: every tool. SWG_MCP_TOKEN_<ROLE> or
  * SWG_MCP_TOKEN_<ROLE>_FILE gives another role (QA, SUPPORT, GAMEMASTER, AUTHOR, NARRATOR) its own.
  * A token under a role's old name (DIRECTOR, STAGE, STORYTELLER, COMPANION) opens the role that
@@ -24,7 +25,7 @@
  */
 import { readFileSync } from "node:fs";
 import { runTool, serveHttp, serveStdio, type McpOptions } from "../../packages/core/mcp.js";
-import { createAgents } from "../../packages/core/agents.js";
+import { createAgents, offText } from "../../packages/core/agents.js";
 import { tickArcs } from "../../packages/core/arc.js";
 import { openStore, sharedStore } from "../../packages/core/store.js";
 import { createDockerClient } from "../../packages/docker-engine/docker.js";
@@ -163,7 +164,7 @@ async function main(): Promise<void> {
     tokens[role.name] = as ? (tokens[role.name] ?? { as }) : {};
     return { name: role.name, token, options: roleOptions(options, role, context) };
   });
-  // An agent's own token (made on the Agents page) opens the view of the agent's role, and names the agent in every record.
+  // An agent's own key (made on the Agents page) opens the view of the agent's role, and names the agent in every record.
   const views = new Map<string, McpOptions>([[DEVELOPER.name, options]]);
   const viewOf = (name: string): McpOptions | undefined => {
     const role = MODES.find((r) => r.name === name);
@@ -173,9 +174,18 @@ async function main(): Promise<void> {
   const agents = createAgents({ store: () => sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings), role: (name) => MODES.some((r) => r.name === name) });
   const agentOf = async (token: string) => {
     const agent = await agents.find(token);
+    if (agent?.off) return { refused: offText(agent.name) };
     const view = agent ? viewOf(agent.role) : undefined;
     return agent && view ? { agent: { id: agent.id, name: agent.name }, options: view } : undefined;
   };
+  // A token of the configuration is its mode's own agent: recorded under it, and refused while it is off.
+  const roleAgent = async (role: string) => {
+    const agent = await agents.ofMode(role);
+    if (!agent) return undefined;
+    return agent.off ? { refused: offText(agent.name) } : { agent: { id: agent.id, name: agent.name } };
+  };
+  // Made at the start, so the Agents page and the log have them from the first request.
+  void agents.define().catch((e: unknown) => console.error(`[swg-gamemaster] the defined agents were not made yet: ${e instanceof Error ? e.message : String(e)}`));
   // The web application: the same store, read by a signed-in operator.
   const { on: webOn, password: webPassword, actions: webActions } = webEnv(env, (file) => readFileSync(file, "utf8"));
   let runs = 0;
@@ -217,11 +227,11 @@ async function main(): Promise<void> {
           list: async () => modesView(settings, tokens, options.tools.map((t) => t.name), await agents.list().catch(() => [])),
           save: webActions ? (role, change) => saveMode(settings, role, change, OPERATOR_ROLE, new Date().toISOString()) : undefined,
         },
-        // The Agents page: who holds a token. Making one and withdrawing one are the operator's actions.
+        // The Agents page: the server's agents. Switching one, connecting one and withdrawing one are the operator's actions.
         agents: {
           list: agents.list,
           fixed: () => Object.entries(tokens).map(([role, t]) => ({ role, variable: t.as ?? tokenVariable(role) })),
-          ...(webActions ? { create: agents.create, withdraw: agents.withdraw } : {}),
+          ...(webActions ? { connect: agents.connect, disconnect: agents.disconnect, setOn: (id: string, on: boolean) => agents.setOn(id, on, OPERATOR_ROLE), withdraw: agents.withdraw } : {}),
         },
         changes: () => game?.gm.journalEntries() ?? [],
         verifyStory: async (plan) => (await game?.gm.checkStory(plan)) ?? [],
@@ -257,7 +267,7 @@ async function main(): Promise<void> {
             : { intake: settings.tellIntake, chatName: settings.agentChatName, actions: webActions, modes: MODES.map((r) => ({ name: r.name, title: r.title, everyTool: r.tools === "all" })) },
       })
     : undefined;
-  const http = await serveHttp(options, { port, host: env.SWG_MCP_HOST, token: readToken(env), roles, agent: agentOf, web });
+  const http = await serveHttp(options, { port, host: env.SWG_MCP_HOST, token: readToken(env), roles, agent: agentOf, roleAgent, web });
   // Read the game's events into the store whether or not an agent is waiting for them.
   game?.startIntake(3000);
   // The tells players send to a name in game: kept and routed by the names table, whether or not an external host reads them too.

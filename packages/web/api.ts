@@ -20,7 +20,7 @@ import { isWaiting, parseOff, ZONE_NAME, ZONES_OFF_KEY, zoneTable, type ZoneView
 import { branchQuest, checkPlan, choiceOf, planOutline, stepOfTask, type Plan } from "../core/plan.js";
 import { AGENT_ID, APPROVAL_STATES, CONTENT_ID, CONTENT_KINDS, CONTENT_STATES, SCHEMA_VERSION, storyId, type Agent, type Approval, type ApprovalState, type ContentKind, type ContentState, type Store, type WorldChange } from "../core/store.js";
 import { ApprovalProblem } from "../core/approvals.js";
-import { AgentProblem } from "../core/agents.js";
+import { AgentProblem, type AgentView } from "../core/agents.js";
 import { entryData, planOf, TICKET_STATES, TicketProblem, type Ticket, type TicketEntry, type TicketState } from "../core/ticket.js";
 import { featuresOf } from "./features.js";
 import { checkName, findName, NameProblem, NAMES_MAX, TELL_DECISIONS, type TellDecision } from "../core/route.js";
@@ -195,7 +195,7 @@ export interface WebMode {
   throughTickets?: boolean;
   /** A token is set for it in the server's configuration, so an agent can connect in this mode with that token. */
   token: boolean;
-  /** How many agents with a token of their own (made on the Agents page, not withdrawn) work in this mode. */
+  /** How many connection keys made on the Agents page (not withdrawn) work in this mode. */
   agents: number;
   /** The old variable the token was set under, when it was. */
   tokenAs?: string;
@@ -255,15 +255,18 @@ export interface WebOptions {
    */
   modes?: { list: () => Promise<WebMode[]>; save?: (role: string, change: { policy?: unknown; testCharacters?: unknown }) => Promise<void> };
   /**
-   * The agents of this server: who holds a token. `fixed`: the roles whose token is set in the
-   * server's configuration, with the variable; they are shown and cannot be withdrawn here.
-   * `create` and `withdraw` are undefined when the operator's actions are off. `create` is the only
-   * thing in this API that ever returns a token, and it returns it once.
+   * The agents of this server: the ones the product defines, one for each mode, and any made by
+   * hand (agents.ts). `fixed`: the modes whose key is set in the server's configuration, with the
+   * variable: that key is the defined agent's of the mode. The changes are undefined when the
+   * operator's actions are off. `connect` is the only thing in this API that ever returns a key,
+   * and it returns it once.
    */
   agents?: {
-    list: () => Promise<Agent[]>;
+    list: () => Promise<AgentView[]>;
     fixed?: () => Array<{ role: string; variable: string }>;
-    create?: (name: unknown, role: unknown) => Promise<{ agent: Agent; token: string }>;
+    connect?: (id: string) => Promise<{ agent: AgentView; token: string }>;
+    disconnect?: (id: string) => Promise<AgentView>;
+    setOn?: (id: string, on: boolean) => Promise<AgentView>;
     withdraw?: (id: string) => Promise<Agent>;
   };
   /**
@@ -580,19 +583,29 @@ export function createWeb(o: WebOptions): WebHandler {
         throw e;
       }
     }
-    // An agent and its token: made here and shown once, or withdrawn.
-    const withdrawn = /^\/api\/agents\/([a-z0-9-]{1,20})\/withdraw$/.exec(path);
-    if ((path === "/api/agents" || withdrawn) && req.method === "POST") {
+    // An agent: switched on or off, a connection key made (shown once) or taken away, or one made by hand withdrawn.
+    const agentAction = /^\/api\/agents\/([a-z0-9-]{1,20})\/(on|off|connect|disconnect|withdraw)$/.exec(path);
+    if ((path === "/api/agents" || agentAction) && req.method === "POST") {
       if (!o.agents) return json(res, 404, { error: "this server keeps no agents" });
-      if (!o.agents.create || !o.agents.withdraw) return json(res, 403, { error: "this server does not let the web application make or withdraw an agent's token (SWG_MCP_WEB_ACTIONS)" });
+      const a = o.agents;
+      if (!agentAction) return json(res, 404, { error: "this server's agents are its own, one for each mode: nothing is added. Connect a program as one of them on the Agents page" });
+      if (!a.setOn || !a.connect || !a.disconnect || !a.withdraw) return json(res, 403, { error: "this server does not let the web application change its agents (SWG_MCP_WEB_ACTIONS)" });
+      const id = agentAction[1] ?? "";
+      if (!AGENT_ID.test(id)) return json(res, 404, { error: "no such agent" });
       try {
-        if (withdrawn) {
-          if (!AGENT_ID.test(withdrawn[1] ?? "")) return json(res, 404, { error: "no such agent" });
-          return json(res, 200, { agent: await o.agents.withdraw(withdrawn[1] ?? "") });
+        switch (agentAction[2]) {
+          case "on":
+            return json(res, 200, { agent: await a.setOn(id, true) });
+          case "off":
+            return json(res, 200, { agent: await a.setOn(id, false) });
+          case "connect":
+            // The one answer that holds a key. It is not kept: the page shows it once.
+            return json(res, 200, await a.connect(id));
+          case "disconnect":
+            return json(res, 200, { agent: await a.disconnect(id) });
+          default:
+            return json(res, 200, { agent: await a.withdraw(id) });
         }
-        const body = await readBody(req).catch(() => ({}) as Record<string, unknown>);
-        // The one answer that holds a token. It is not kept: the page shows it once.
-        return json(res, 200, await o.agents.create(body.name, body.mode ?? body.role));
       } catch (e) {
         if (e instanceof AgentProblem) return json(res, e.status, { error: e.message });
         throw e;
@@ -654,7 +667,7 @@ export function createWeb(o: WebOptions): WebHandler {
     if (path === "/api/agents") {
       const waiting = await store.approvals({ states: ["waiting"], limit: 500 });
       const agents = ((await o.agents?.list()) ?? []).map((a) => ({ ...a, waiting: waiting.filter((w) => w.agent === a.id).length }));
-      return json(res, 200, { actions: o.agents?.create !== undefined, agents, fixed: o.agents?.fixed?.() ?? [] });
+      return json(res, 200, { actions: o.agents?.setOn !== undefined, agents, fixed: o.agents?.fixed?.() ?? [] });
     }
 
     if (path === "/api/modes") return json(res, 200, { actions: o.modes?.save !== undefined, modes: (await o.modes?.list()) ?? [] });
