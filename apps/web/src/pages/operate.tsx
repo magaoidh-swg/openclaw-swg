@@ -1,6 +1,6 @@
 // What the operator does from the web application: run a tool, undo a change, act on a story or a
 // character. Every action is a tool call: the same guards, and the same activity log, as an agent's.
-import { useEffect, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router";
 import { toast } from "sonner";
 import { Code, Empty, Loading, Page, PlayerLink, Section, StateBadge } from "@/components/rows";
@@ -8,11 +8,12 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
-import { api, type Change, type Story, type Tool, type ToolParameter, type ToolRun } from "@/lib/api";
+import { Group } from "@/components/schema-form";
+import { api, type Change, type Story, type Tool, type ToolRun } from "@/lib/api";
+import { isRecord, tidy, type FieldSpec } from "@/lib/schema";
 import { when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
 
@@ -407,63 +408,19 @@ export function ToolsPage() {
   );
 }
 
-const LONG = new Set(["text", "brief", "code", "undo", "query", "sql", "message"]);
+/** The fields of a quest. A quest that follows another has them too: the schema leaves that open, the form does not. */
+const QUEST_FIELDS = ["title", "text", "by", "tasks", "rewards"];
 
-function Field({ name, spec, required, value, onChange }: { name: string; spec: ToolParameter; required: boolean; value: unknown; onChange: (v: unknown) => void }) {
-  const id = `arg-${name}`;
-  let control: ReactNode;
-  if (name === "confirmed_by_owner" || spec.type === "boolean") {
-    control = (
-      <label className="flex items-center gap-2 text-sm">
-        <input id={id} type="checkbox" checked={value === true} onChange={(e) => onChange(e.target.checked ? true : undefined)} />
-        {name === "confirmed_by_owner" ? "I am the owner and I confirm exactly this" : "yes"}
-      </label>
-    );
-  } else if (spec.enum) {
-    control = (
-      <Select value={typeof value === "string" ? value : ""} onValueChange={(v) => onChange(v === "__none" ? undefined : v)}>
-        <SelectTrigger id={id} className="w-full md:w-72">
-          <SelectValue placeholder={required ? "choose" : "(not set)"} />
-        </SelectTrigger>
-        <SelectContent>
-          {required ? null : <SelectItem value="__none">(not set)</SelectItem>}
-          {spec.enum.map((v) => (
-            <SelectItem key={v} value={v}>
-              {v}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
-    );
-  } else if (spec.type === "integer" || spec.type === "number") {
-    control = (
-      <Input
-        id={id}
-        className="md:w-40"
-        type="number"
-        min={spec.minimum}
-        max={spec.maximum}
-        value={typeof value === "number" ? value : ""}
-        onChange={(e) => onChange(e.target.value === "" ? undefined : Number(e.target.value))}
-      />
-    );
-  } else if (spec.type === "object" || spec.type === "array") {
-    control = <Textarea id={id} rows={6} className="font-mono text-xs" placeholder={spec.type === "array" ? "[ … ]  (JSON)" : "{ … }  (JSON)"} value={typeof value === "string" ? value : ""} onChange={(e) => onChange(e.target.value || undefined)} />;
-  } else if (LONG.has(name)) {
-    control = <Textarea id={id} rows={4} value={typeof value === "string" ? value : ""} onChange={(e) => onChange(e.target.value || undefined)} />;
-  } else {
-    control = <Input id={id} value={typeof value === "string" ? value : ""} onChange={(e) => onChange(e.target.value || undefined)} />;
+/** A tool's arguments as one group. */
+function formOf(tool: Tool): FieldSpec {
+  const properties = { ...tool.parameters.properties };
+  const then = properties.then;
+  if (tool.name === "nge_chronicle" && then?.type === "object" && !then.properties) {
+    const quest: FieldSpec = { type: "object", description: then.description, additionalProperties: false, required: ["title", "text", "tasks"] };
+    quest.properties = { ...Object.fromEntries(QUEST_FIELDS.flatMap((name) => (properties[name] ? [[name, { ...properties[name], description: properties[name]?.description?.replace(/^create: /, "") }]] : []))), then: quest };
+    properties.then = quest;
   }
-  return (
-    <div className="flex flex-col gap-1">
-      <Label htmlFor={id}>
-        <span className="font-mono text-xs">{name}</span>
-        {required ? <span className="text-destructive">required</span> : null}
-      </Label>
-      {control}
-      {spec.description ? <p className="text-xs text-muted-foreground">{spec.description}</p> : null}
-    </div>
-  );
+  return { type: "object", additionalProperties: false, properties, required: tool.parameters.required ?? [] };
 }
 
 export function ToolPage() {
@@ -487,23 +444,11 @@ export function ToolPage() {
       </Page>
     );
   }
-  const properties = tool.parameters.properties ?? {};
-  const required = new Set(tool.parameters.required ?? []);
+  const form = formOf(tool);
   const submit = async () => {
     setProblem("");
-    const args: Record<string, unknown> = {};
-    for (const [key, value] of Object.entries(values)) {
-      if (value === undefined || value === "") continue;
-      const type = properties[key]?.type;
-      if ((type === "object" || type === "array") && typeof value === "string") {
-        try {
-          args[key] = JSON.parse(value);
-        } catch {
-          setProblem(`${key} is not valid JSON`);
-          return;
-        }
-      } else args[key] = value;
-    }
+    const sent = tidy(values);
+    const args = isRecord(sent) ? sent : {};
     setBusy(true);
     const started = performance.now();
     try {
@@ -540,8 +485,8 @@ export function ToolPage() {
         ) : (
           <Card>
             <CardContent className="flex flex-col gap-4">
-              {Object.keys(properties).length ? (
-                Object.entries(properties).map(([key, spec]) => <Field key={key} name={key} spec={spec} required={required.has(key)} value={values[key]} onChange={(v) => setValues((old) => ({ ...old, [key]: v }))} />)
+              {Object.keys(form.properties ?? {}).length ? (
+                <Group key={tool.name} id="arg" spec={form} value={values} onChange={(v) => setValues(isRecord(v) ? v : {})} />
               ) : (
                 <p className="text-sm text-muted-foreground">It takes no arguments.</p>
               )}

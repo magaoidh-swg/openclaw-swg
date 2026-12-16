@@ -1,4 +1,5 @@
 // The game master service's data API (/api) and the studio service's API (/studio), typed.
+import type { FieldSpec } from "@/lib/schema";
 
 export interface Story {
   id: string;
@@ -254,13 +255,7 @@ export interface Tool {
   blocked?: string;
 }
 
-export interface ToolParameter {
-  type?: string;
-  description?: string;
-  enum?: string[];
-  minimum?: number;
-  maximum?: number;
-}
+export type ToolParameter = FieldSpec;
 
 /** One entry of the change journal: something a tool changed in the game. */
 export interface Change {

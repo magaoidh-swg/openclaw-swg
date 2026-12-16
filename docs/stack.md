@@ -62,15 +62,17 @@ One stack serves one game server; a second game server gets a second stack and i
 |---|---|---|
 | Now | Open stories, who is online, the latest tool calls and game events, live | |
 | Studio | A chat with the authoring agent: it looks things up in the game and saves drafts | Ask for a theme, a server event, a character, a place, a template |
-| Canon | Everything written about the world, by kind and state | Write, edit (each save is a version), approve, switch on, end, archive |
+| Canon | Everything written about the world, by kind and state | Write, edit (each save is a version), approve, switch on, end, archive. Each kind has its own fields: a place its planet and coordinates, a character the creature it appears as, an arc its phases, a story its quests and steps |
 | Arcs, and one arc | Server-wide stories: the phases, which one runs, its count, the log | Start (with the owner's yes), count, advance, suspend, resume, cancel |
 | Stories, and one story | Each in-game story's brief and one timeline of its notes, the tool calls made for it and what the game reported | Add a note for the agent, rewrite the brief, close it as done, failed or abandoned, archive it |
 | Characters, and one character | Everyone the game master has dealt with | Ask the game for the character's situation, sheet and journal quests; abandon a quest the game master wrote |
 | Changes | What the game master changed in the game: scenes, quests, grants, spawns | End a scene, undo a change |
-| Tools, and one tool | Every tool, what an agent is told about it, and which roles hold it | Run it with a form |
+| Tools, and one tool | Every tool, what an agent is told about it, and which roles hold it | Run it with a form drawn from the tool's own description of its arguments: a list is rows, a group is its fields, and only the fields of the chosen action show |
 | Settings | Where models come from, and which model does which job | Save a provider's API key or address; choose a provider, a model and an effort for each job; try it |
 | Activity | Every tool call an agent made, with arguments and result | Filter by tool, role, character, story, failed |
 | Events | The game's events as stored | Filter |
+
+No page asks a person to type JSON.
 
 ## Models: the Settings page
 
