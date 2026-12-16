@@ -20,6 +20,7 @@ export function instructions(o: { protectedCharacters: readonly string[] }): str
     "- nge_sql is read-only and answers what is stored, not what is happening now.",
     "",
     "Scenes",
+    "- Remember: nge_story keeps your plan and a log of each story on this server. Start a storytelling session with nge_story action=list, open a story before its first change, and note each beat. Your conversation will end; the story should not.",
     "- Look first: nge_situation tells you where the character is, who holds the place in the war, who they are and who is around. A story must fit all of it. Read the swg-source-storytelling guide before you plan one.",
     "- nge_scene, nge_actor, nge_scene_events and nge_narrate stage an encounter you direct: NPCs that speak, react and fight on your cue (guide: swg-source-scenes). nge_chronicle writes a quest into the player's journal, with waypoints (guide: swg-source-chronicles). Only for a player who asked for role-play, or when the owner asks.",
     "",

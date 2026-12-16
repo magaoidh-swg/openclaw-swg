@@ -107,6 +107,8 @@ export interface NgeSettings {
   evalKeep: number;
   /** Where the journal is kept between restarts. Unset: in memory only. */
   journalFile?: string;
+  /** The story store (SQLite). Unset: stories are kept in memory. */
+  storyFile?: string;
 }
 
 export const REQUIRED_KEYS = {

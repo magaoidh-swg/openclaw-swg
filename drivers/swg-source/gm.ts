@@ -39,6 +39,7 @@ import {
   SCENE,
   SCENE_ID,
   SCENE_ACTORS_MAX,
+  STORY_ACTIONS,
   CHRONICLE_ACTIONS,
   CHRONICLE_PLANETS,
   CHRONICLE_TASKS_MAX,
@@ -82,6 +83,7 @@ import {
   type EvalMode,
 } from "./eval.js";
 import { Refusal } from "./parse.js";
+import { createStoryStore, STORY_BRIEF_MAX, STORY_ID, STORY_NOTE_MAX, STORY_OPEN_MAX, storyId, type StoryStore } from "../../packages/core/story-store.js";
 
 /** Entries kept in memory; the oldest go first. */
 export const JOURNAL_MAX = 500;
@@ -104,6 +106,7 @@ export interface GmSettings {
   evalKeep: number;
   /** Where the journal is kept between restarts (JSON lines). Unset: in memory only. */
   journalFile?: string;
+  storyFile?: string;
 }
 
 export interface ExecOutcome {
@@ -186,6 +189,35 @@ export function createGm(d: GmDeps) {
   const s = d.settings;
   const journal: JournalEntry[] = loadJournal(s.journalFile);
   const kept = s.journalFile ? "it is kept on disk" : "it lives in memory and starts empty when the server restarts";
+
+  let storeInstance: StoryStore | undefined;
+  /** The story store, opened on first use. */
+  const stories = (): StoryStore => {
+    try {
+      return (storeInstance ??= createStoryStore(s.storyFile));
+    } catch (e) {
+      throw new Refusal(`the story store cannot be opened (${s.storyFile ?? "memory"}): ${e instanceof Error ? e.message : String(e)}`, 5);
+    }
+  };
+
+  /** The open story with this id, or a refusal. */
+  function openStory(value: unknown) {
+    const id = nameArg(value, STORY_ID, "story: a story id from nge_story");
+    const story = stories().get(id);
+    if (!story) throw new Refusal(`no story ${id} (nge_story action=list shows them)`);
+    if (story.status !== "open") throw new Refusal(`story ${id} is closed`);
+    return story;
+  }
+
+  /** Log what a tool did in the story it was given; never fails the call that did it. */
+  function logToStory(id: string | undefined, kind: string, text: string): void {
+    if (!id) return;
+    try {
+      stories().note(id, kind, text.slice(0, STORY_NOTE_MAX), d.iso());
+    } catch (e) {
+      console.error(`[swg-mcp] cannot log to story ${id}: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
 
   /** Write the journal whole (at most JOURNAL_MAX entries); a failure is logged, never thrown at the agent. */
   function save(): void {
@@ -621,6 +653,67 @@ export function createGm(d: GmDeps) {
       return asyncVerb("qatool", { player, command }, { tool: "qatool", player, detail: `/qatool ${command}`, undoable: false }, signal);
     },
 
+    /** nge_story: the plan and the log of a story, kept by this server. Changes nothing in the game. */
+    async story(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
+      const action = oneOf(p.action, STORY_ACTIONS, "action");
+      const store = stories();
+      if (action === "open") {
+        const player = playerArg(p.player);
+        const title = oneLine(p.title, "title", 60);
+        if (typeof p.brief !== "string" || !p.brief.trim() || p.brief.trim().length > STORY_BRIEF_MAX) throw new Refusal(`brief: your plan for the story, 1 to ${STORY_BRIEF_MAX} characters`);
+        if (store.countOpen(player) >= STORY_OPEN_MAX) throw new Refusal(`${player} already has ${STORY_OPEN_MAX} open stories: close one first (nge_story action=list player=${player})`);
+        const story = store.open({ id: storyId(title, Math.random()), player, title, brief: p.brief.trim() }, d.iso());
+        return `story ${story.id} opened for ${player}: "${title}". Pass story=${story.id} to nge_scene and nge_chronicle, and note what happens.`;
+      }
+      if (action === "list") {
+        const player = p.player === undefined || p.player === null || p.player === "" ? undefined : playerArg(p.player);
+        const status = p.status === undefined || p.status === null ? "open" : oneOf(p.status, ["open", "closed", "all"] as const, "status");
+        const rows = store.list({ player, status: status === "all" ? undefined : status });
+        if (!rows.length) return `(no ${status === "all" ? "" : `${status} `}stories${player ? ` for ${player}` : ""})`;
+        const online = new Map<string, string>();
+        for (const name of new Set(rows.filter((r) => r.status === "open").map((r) => r.player))) {
+          try {
+            const reply = await d.bridge("whois", { player: name }, signal);
+            online.set(name, reply.ok ? (/online=1/.test(reply.text) ? "online now" : "offline") : "unknown");
+          } catch {
+            online.set(name, "unknown");
+          }
+        }
+        return rows
+          .map((r) => `${r.id}  ${r.status}  ${r.player}${online.has(r.player) && r.status === "open" ? ` (${online.get(r.player)})` : ""}  "${r.title}"  ${r.notes} note(s), last activity ${r.lastNote ?? r.updated}`)
+          .join("\n");
+      }
+      if (action === "read") {
+        const id = nameArg(p.story, STORY_ID, "story: a story id from nge_story");
+        const story = store.get(id);
+        if (!story) throw new Refusal(`no story ${id} (nge_story action=list status=all shows them)`);
+        const notes = store.notes(id, 40);
+        return [
+          `story ${story.id} (${story.status}) for ${story.player}: "${story.title}"`,
+          `opened ${story.created}, last activity ${story.updated}`,
+          "BRIEF",
+          story.brief,
+          `LOG (${notes.length} newest)`,
+          ...(notes.length ? notes.map((n) => `${n.ts} [${n.kind}] ${n.text}`) : ["(nothing logged yet)"]),
+        ].join("\n");
+      }
+      const story = openStory(p.story);
+      if (action === "brief") {
+        if (typeof p.brief !== "string" || !p.brief.trim() || p.brief.trim().length > STORY_BRIEF_MAX) throw new Refusal(`brief: 1 to ${STORY_BRIEF_MAX} characters`);
+        store.setBrief(story.id, p.brief.trim(), d.iso());
+        store.note(story.id, "plan", "the brief was rewritten", d.iso());
+        return `brief of ${story.id} replaced`;
+      }
+      if (typeof p.text !== "string" || !p.text.trim() || p.text.trim().length > STORY_NOTE_MAX) throw new Refusal(`text: 1 to ${STORY_NOTE_MAX} characters`);
+      if (action === "note") {
+        store.note(story.id, "note", p.text.trim(), d.iso());
+        return `noted in ${story.id}`;
+      }
+      store.note(story.id, "outcome", p.text.trim(), d.iso());
+      store.close(story.id, d.iso());
+      return `story ${story.id} closed`;
+    },
+
     /** nge_situation: where a player is, the war there, who they are and who is near, with the server's setting note. */
     async situation(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
       const player = playerArg(p.player);
@@ -644,9 +737,12 @@ export function createGm(d: GmDeps) {
       const minutes = wholeIn(p.minutes, "minutes", 1, 180, 30);
       const hold = p.hold === false ? 0 : 1;
       const toughness = p.toughness === undefined || p.toughness === null ? undefined : oneOf(p.toughness, TOUGHNESS, "toughness");
+      const story = p.story === undefined || p.story === null || p.story === "" ? undefined : openStory(p.story).id;
       guardProtected(player, p.confirmed_by_owner, `a scene at ${player}`);
       const detail = `scene ${scene}: ${count} x ${mobile}${name ? ` named "${name}"` : ""} within ${radius} m of ${player}, ${level ? `level ${level}` : "at the character's level"}${toughness ? ` ${toughness}` : ""}, ${minutes} min`;
-      return asyncVerb("scene", { player, scene, mobile, name, count, radius, level, toughness, minutes, hold }, { tool: "scene", player, detail, undoable: true }, signal);
+      const cast = await asyncVerb("scene", { player, scene, mobile, name, count, radius, level, toughness, minutes, hold }, { tool: "scene", player, detail, undoable: true }, signal);
+      logToStory(story, "scene", `cast ${detail}; ${cast.split("\n").find((l) => l.startsWith("result:")) ?? "no result yet"}`);
+      return cast;
     },
 
     /** nge_actor: one action for one actor. Not journalled: a scene is many small actions. */
@@ -745,6 +841,7 @@ export function createGm(d: GmDeps) {
         if (t.target !== undefined && t.target !== null) out.target = nameArg(t.target, RELIC_NAME, `task ${n} target: a creature name (nge_catalog kind=creature)`);
         return out;
       });
+      const story = p.story === undefined || p.story === null || p.story === "" ? undefined : openStory(p.story).id;
       guardProtected(player, p.confirmed_by_owner, `a chronicle for ${player}`);
       await readVerb("chronicle", { player, action: "draft", title, text, by }, signal);
       for (const [i, t] of tasks.entries()) {
@@ -755,7 +852,9 @@ export function createGm(d: GmDeps) {
         }
       }
       const detail = `chronicle "${title}" by ${by} for ${player}, ${tasks.length} task(s)`;
-      return asyncVerb("chronicle", { player, action: "start" }, { tool: "chronicle", player, detail, undoable: false }, signal);
+      const started = await asyncVerb("chronicle", { player, action: "start" }, { tool: "chronicle", player, detail, undoable: false }, signal);
+      logToStory(story, "chronicle", `${detail}: ${tasks.map((t, i) => `${i + 1}. ${t.title}`).join("; ")}; ${started.split("\n").find((l) => l.startsWith("result:")) ?? "no result yet"}`);
+      return started;
     },
 
     /**

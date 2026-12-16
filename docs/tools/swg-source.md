@@ -29,6 +29,7 @@ exactly what an agent reads: each tool's description, with its use case and exam
 | [`nge_journal`](#nge_journal) | To see what has been changed through this server, by whom it was asked and whether it can be undone. Use it before nge_undo with an id, and when reporting what you did. |
 | [`nge_tell`](#nge_tell) | To say something to a character in game as the game master. In a host that already delivers your replies as tells, use this only to message someone else. |
 | [`nge_events`](#nge_events) | To see logins and logouts, or to find the result of a call that answered "no result within N s". |
+| [`nge_story`](#nge_story) | At the start of every storytelling session (list), before the first change of a new story (open, with your brief), after each beat (note), and when it ends (close). It is how a story survives your conversation ending, a server restart, or the player being away for a week. |
 | [`nge_situation`](#nge_situation) | Before you stage a scene or write a quest for someone, and whenever you need to know what is around them: the place, who holds it in the war, who the character is, and who else is there. A story that ignores these reads as tone deaf. For a character's inventory or exact skills use nge_inspect and nge_inventory. |
 | [`nge_scene`](#nge_scene) | To stage an encounter you will direct: NPCs that talk, react and fight on your cue, and that tell you what the player says and does. For creatures that should just be there, use nge_spawn. |
 | [`nge_actor`](#nge_actor) | During a scene, for every line an actor speaks and every move it makes. Load reactions (do=react) right after nge_scene for anything that must happen at once, such as what an actor shouts at half health. |
@@ -539,6 +540,38 @@ Examples:
 | `types` | array |  | Keep only these types, e.g. ["login", "logout"]. |
 | `tail` | integer |  | Last N events. Default 50. |
 
+## nge_story
+
+**Story memory**
+
+```text
+Your memory of a story, kept by this server so that it outlasts this conversation: the brief you planned from, and a log of what has happened. Any agent, on any day, can read it and carry on. It changes nothing in the game. Actions:
+- open: start a story for a character with a title and your brief. Returns the story id.
+- note: add one line to a story's log: a beat that happened, a promise an NPC made, a name, what should come next.
+- read: the brief and the log of one story.
+- list: open stories (all, or one character's), newest first, with who is online now. Start every session here.
+- brief: replace the brief when the plan changes.
+- close: end a story with its outcome.
+Pass story=<id> to nge_scene and nge_chronicle and what they create is logged for you.
+A character can have 5 open stories. No state folder is configured: stories are kept in memory and are lost when this server restarts.
+Use when: At the start of every storytelling session (list), before the first change of a new story (open, with your brief), after each beat (note), and when it ends (close). It is how a story survives your conversation ending, a server restart, or the player being away for a week.
+Examples:
+- "What stories are in progress?" → {"action":"list"}
+- "Start a story for kira." → {"action":"open","player":"kira","title":"The Well at Dusk","brief":"For: kira, smuggler 34, neutral, Twi'lek. Here: Mos Eisley, contested, night. Premise: a farmer who once hid her cargo is being bled by raiders. Hook: his comm call. Journey: the old well, then the raider camp. Turn: the raiders are paid by a rival smuggler. Ending A: she drives them off and learns the name. Ending B: she walks away; the farmer sells her out. Witnesses: none expected. Limits: no rewards beyond the chronicle's own."}
+- "Record what just happened." → {"action":"note","story":"the-well-at-dusk-k3f9","text":"Kira spared the last raider. He named Dravis as the one paying them. Next: Dravis sends a warning by mail."}
+- "Pick the story up again." → {"action":"read","story":"the-well-at-dusk-k3f9"}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `action` | `open` / `note` / `read` / `list` / `brief` / `close` | yes |  |
+| `player` | string |  | open: the character the story is for. list: only this character's stories. |
+| `title` | string |  | open: a short name for the story, up to 60 characters. |
+| `brief` | string |  | open, brief: the plan (the brief of the storytelling guide), up to 4000 characters. |
+| `story` | string |  | note, read, brief, close: the story id. |
+| `text` | string |  | note: what happened or what comes next. close: the outcome. Up to 1000 characters. |
+| `status` | `open` / `closed` / `all` |  | list: which stories. Default open. |
+
 ## nge_situation
 
 **Situation around a character**
@@ -592,6 +625,7 @@ Examples:
 | `toughness` | `normal` / `elite` / `boss` |  | Health and damage class for the level. Default: the creature's own (normal for most). Use elite for an actor one player is meant to fight. |
 | `minutes` | integer |  | Lifetime. Default 30. |
 | `hold` | boolean |  | Default true: stand still and be safe from attack until told to attack. |
+| `story` | string |  | A story id from nge_story: the cast is logged there. |
 | `confirmed_by_owner` | boolean |  | true only when the owner asked for exactly this in this conversation. Needed for protected characters and bulk grants. |
 
 ## nge_actor
@@ -686,15 +720,12 @@ Write a quest into an online character's journal with the game's own Chronicles 
 - create: title, text (the description), by (the chronicler named in the journal) and 1-12 tasks, done strictly in order. The quest starts at once. A player can have 4 chronicles active.
 - status: the character's active chronicles, with their object ids and the task each is on.
 - advance: complete the current task of one chronicle (for a task your own scene resolves). abandon: remove one.
-Each task is built on a relic (nge_catalog kind=relic), which fixes what the player must do. The relic's UIType says the kind:
-- Kill: defeat count of the relic's creature or group (count, 1-50).
-- Kill with a message field: the same, each kill has drop percent chance to count, and message is shown on a find.
-- Location: travel to the relic's place. The relic relic_goto_global_generic goes anywhere: give planet, x, z and place (the waypoint's name).
-- Message: a comm call from the relic's speaker saying message; it completes by itself. relic_comm_message_box shows a plain window.
-- Craft: craft count of the relic's item. PvP: count kills in the war.
-A task shows the player a waypoint only if its relic has one or you give planet, x, z and place: always give them for a hunt or a craft, or the player does not know where to go.
-A Kill task counts the relic's creature; target makes it count a creature you name instead, such as the one your scene spawns at the waypoint.
-Titles and texts are yours to write; they pass the game's text filter. The player progresses only while online. Completing a chronicle pays the game's normal chronicle rewards.
+Each task is built on a relic (nge_catalog kind=relic); its UIType is the kind of task:
+- Kill: defeat count of the relic's creature, or of target if you name one. With message and drop, each kill has that percent chance to count.
+- Location: travel to the relic's place; relic_goto_global_generic goes to the planet, x, z, place you give.
+- Message: a comm call from the relic's speaker saying message; completes by itself. Craft: craft count of the relic's item. PvP: count kills.
+Give planet, x, z and place on every hunt and craft task: without them the player gets no waypoint.
+Texts pass the game's text filter. Progress needs the player online. Read the swg-source-chronicles guide first.
 Characters in config protectedCharacters are refused unless confirmed_by_owner=true. Journalled. Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
 Use when: To give a player a quest of your own writing that shows in their journal with tasks, waypoints and the game's chronicle rewards: a journey, a hunt, a message from a character. Pair it with a scene: a travel task brings the player to the place, your scene plays there, and advance completes the task.
 Examples:
@@ -712,6 +743,7 @@ Examples:
 | `by` | string |  | create: the chronicler's name shown in the journal. Default Holocron. |
 | `tasks` | array |  | create: the tasks, in the order the player does them. |
 | `chronicle` | string |  | advance, abandon: the chronicle's object id, from action=status. |
+| `story` | string |  | create: a story id from nge_story: the quest is logged there. |
 | `confirmed_by_owner` | boolean |  | true only when the owner asked for exactly this in this conversation. Needed for protected characters and bulk grants. |
 
 ## nge_qatool

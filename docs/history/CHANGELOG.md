@@ -3,6 +3,16 @@
 Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions are tags
 `<plugin id>-v<version>`.
 
+## Server 0.9.0
+
+- **`nge_story`: story memory.** The storyteller's brief and a log of each story are kept by the
+  server in one SQLite file in its state folder (`stories.db`), so a story outlasts the agent's
+  conversation, a restart, and a player's absence. Actions: open, note, read, list (with who is
+  online), brief, close. `nge_scene` and `nge_chronicle` take `story=<id>` and log what they
+  create. 36 tools.
+- `nge_catalog kind=relic` rows no longer show the collection table's slot numbers.
+- The `nge_chronicle` description is shorter: a host had cut it off.
+
 ## Server 0.8.1
 
 No code change. Adds `docs/design/dungeon-master.md`: the solution design of the storytelling

@@ -2,9 +2,10 @@
 
 **Status: proposal, partly built.** Built: scenes and narration (section 5.1: `nge_scene`,
 `nge_actor`, `nge_scene_events`, `nge_narrate`), the situation report (section 5.0:
-`nge_situation`) and AI-written chronicles (section 5.2: `nge_chronicle`); see the
-[tool reference](../tools/swg-source.md). Not built: the arc store, phases, town changes, the
-ledger and roles. It
+`nge_situation`), AI-written chronicles (section 5.2: `nge_chronicle`) and the first part of the
+store (section 4: `nge_story`, the brief and log of a story); see the
+[tool reference](../tools/swg-source.md) and [how it fits together](../design/dungeon-master.md).
+Not built: arcs and phases, town changes, the ledger and roles. It
 records what the game already offers, what that makes possible, and a design to build on it. It
 covers SWG Source (NGE) first; Core3 differences are in the last section.
 
