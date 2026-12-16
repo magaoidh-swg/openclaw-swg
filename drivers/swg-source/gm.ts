@@ -151,6 +151,7 @@ import type { Headline } from "../../packages/core/store.js";
 import { canonPlaceLines } from "../../packages/core/spots.js";
 import { ANSWERS_ID, checkWorldSpec, WorldProblem, worldId, worldText, type WorldSpec } from "../../packages/core/world.js";
 import type { WorldChange } from "../../packages/core/store.js";
+import { createGround, type LiveType } from "./ground.js";
 import { cannotReadNow, createZones, isWaiting, notPlacedYet, parseOff, placedIn, sameGame, switchedOff, waitingFor, zoneLines, ZONES_OFF_KEY, type ZoneRow, type ZoneView, type ZoneWait } from "../../packages/core/zones.js";
 import { appliesNow, checkContent, CONTENT_KIND_HELP, ContentProblem, formatContentFull, formatContentLine } from "../../packages/core/content.js";
 import { CANON_STATES, CONTENT_ID, CONTENT_KINDS, type ContentKind } from "../../packages/core/store.js";
@@ -236,6 +237,12 @@ export interface GmDeps {
   resourceLines?: (planet: string) => Promise<string[]>;
   /** What a character that answers by itself is told of the resource report on its planet, with what a player asked about (resources.ts); none when there is no report. */
   resourceVoice?: (planet: string, asked: string) => Promise<string[]>;
+  /** What the resource report's newest reading says of a type (resources.ts): `null` when it has a reading without it, undefined when there is none. */
+  liveType?: (name: string) => Promise<LiveType>;
+  /** Why the game's database cannot be asked (a setting is missing); undefined when it can. Unset: it cannot. */
+  dbUnset?: () => string | undefined;
+  /** One sqlplus run in the database container with this script on stdin: the service's own constant queries. */
+  sqlplus?: (script: string, signal?: AbortSignal) => Promise<{ code: number; out: string }>;
 }
 
 function num(v: unknown): number | undefined {
@@ -497,9 +504,19 @@ export function createGm(d: GmDeps) {
         const old = objectsOf(c);
         if (sameGame(c.boot, boot) && old.length) await worldCall(spec.planet, { action: "remove", oids: old.join(",") }, signal).catch(() => undefined);
         // Can a player stand there? A bad point is moved to the good one the game offers nearby, or refused.
-        const at = await placeFor(spec.planet ?? "", spec.x ?? 0, spec.z ?? 0, signal);
+        let at = await placeFor(spec.planet ?? "", spec.x ?? 0, spec.z ?? 0, signal);
         if (at.action === "refused") throw new Refusal(`not placed: ${at.text}`);
-        placeNote = at.text;
+        // Not beside a player's structure: the richest ground is where players put harvesters. Moved to the nearest point that keeps clear, which the place check is asked about again.
+        const kind = spec.kind === "npc" ? "npc" : "object";
+        const free = await ground.clear(spec.planet ?? "", kind, at.x, at.z, signal);
+        const notes = [at.text];
+        if (!free.same) {
+          at = await placeFor(spec.planet ?? "", free.x, free.z, signal);
+          if (at.action === "refused") throw new Refusal(`not placed: ${free.text}, and there ${at.text}`);
+          if (!ground.keepsClear(spec.planet ?? "", kind, at.x, at.z)) throw new Refusal(`not placed: ${free.text}, and the place check moved it back towards them (${at.text})`);
+        }
+        notes.push(free.text, free.same ? "" : at.text);
+        placeNote = notes.filter(Boolean).join("; ");
         const { x, z } = at;
         reply = await worldCall(
           spec.planet,
@@ -1328,6 +1345,23 @@ export function createGm(d: GmDeps) {
     guardProtected,
   });
 
+  /** The ground: the bridge verb resource, and players' structures a world change keeps clear of (ground.ts). */
+  const ground = createGround({
+    bridgeAt: d.bridgeAt,
+    need: verbs.need,
+    notUp: async (planet, signal) => {
+      if (!hasMap(planet)) return `${planet} is not a planet's ground`;
+      const view = await zones.look(false, signal);
+      return view.known && !view.up(planet) ? cannotReadNow(planet) : undefined;
+    },
+    liveType: async (name) => (d.liveType ? d.liveType(name) : undefined),
+    dbUnset: () => (d.dbUnset ? d.dbUnset() : "this server does not read the game's database"),
+    sqlplus: d.sqlplus,
+    store: () => stories(),
+    now: () => d.now?.() ?? Date.parse(d.iso()),
+    iso: d.iso,
+  });
+
   /** Characters that answer by themselves: one line from a model for each line a player says near one. */
   const voice = d.voice
     ? createVoice({
@@ -1418,6 +1452,12 @@ export function createGm(d: GmDeps) {
     journalEntries: (): readonly JournalEntry[] => journal,
 
     questItem,
+
+    /** The tool resources, actions density and richest: the bridge verb resource, read only (ground.ts). */
+    ground: (p: Record<string, unknown>, signal?: AbortSignal): Promise<string> => ground.tool(p, signal),
+
+    /** The richest point of a type on a planet, found once and kept (ground.ts): what an arc's pattern fills its place from. */
+    richest: (planet: string, type: string, signal?: AbortSignal) => ground.richest(planet, type, signal),
 
     /**
      * grant, and every other way something is given: a quest's reward and a phase's payout

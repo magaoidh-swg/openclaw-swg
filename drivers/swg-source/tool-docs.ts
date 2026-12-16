@@ -266,8 +266,10 @@ export const TOOL_DOCS: ToolDocs = {
     ],
   },
   resources: {
-    when: "Before a story touches what players dig up, craft from or trade: to learn which resource types a planet has now, which are rare, which leave within days, how many harvesters work them and what they are offered for. Also when a player asks what is worth surveying or what something goes for. It reads this server's own report of the game's database; it names no player, and it cannot give, end or sell a resource. Not for where on a planet a type is richest: the report does not know that.",
+    when: "Before a story touches what players dig up, craft from or trade: to learn which resource types a planet has now, which are rare, which leave within days, how many harvesters work them and what they are offered for. Also when a player asks what is worth surveying or what something goes for. It reads this server's own report of the game's database; it names no player, and it cannot give, end or sell a resource. richest asks the planet's own game server where a type is richest (for a waypoint, a travel task or a camp), and density how rich one point is; both need the planet to be running.",
     examples: [
+      { ask: "Where on Tatooine is Oxaxis richest? I want to send surveyors there.", args: { action: "richest", planet: "tatooine", name: "Oxaxis" } },
+      { ask: "How good is the Oxaxis ground where kira's camp stands, at 1200, -800?", args: { action: "density", planet: "tatooine", name: "Oxaxis", x: 1200, z: -800 } },
       { ask: "What is in the ground on Naboo right now?", args: { planet: "naboo" } },
       { ask: "Is there a good iron on Tatooine?", args: { action: "report", planet: "tatooine", filter: "iron" } },
       { ask: "Tell me everything about Oxaxis.", args: { action: "type", name: "Oxaxis" } },

@@ -48,6 +48,8 @@ export const BRIDGE_SINCE: Readonly<Record<BridgeMethod, number>> = {
   map: 1,
   waypoint: 1,
   motd: 1,
+  // read only: how rich the ground is in a resource type, on the planet's own game server (issue #173)
+  resource: 1,
   // the place check without eval, with a line of sight from an anchor (issue #138); the game side is specified on that issue
   place: 3,
 };
@@ -62,6 +64,7 @@ export const VERB_USE: Partial<Record<BridgeMethod, string>> = {
   map: "a world change's place on the planetary map",
   waypoint: "a waypoint given to a character",
   motd: "the login message",
+  resource: "how rich the ground is in a resource type (resources density and richest)",
   place: "the place check without eval, and a line of sight from a character",
 };
 

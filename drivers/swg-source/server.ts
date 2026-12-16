@@ -622,6 +622,9 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
       pump: (signal) => pump(signal),
       resourceLines: (planet) => resources.situation(planet),
       resourceVoice: (planet, asked) => resources.voice(planet, asked),
+      liveType: (name) => resources.liveType(name),
+      dbUnset: () => resources.off(),
+      sqlplus,
     }));
 
   // ── backup and restart ─────────────────────────────────────────────────────

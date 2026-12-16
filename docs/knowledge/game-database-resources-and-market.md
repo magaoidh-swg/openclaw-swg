@@ -19,3 +19,12 @@ keeps what is specific to this product.
 - A query for a person, with the `sql` tool, uses `bitand(active, 1) = 1` too.
 - The `sql` tool's script is for a person: it prints headings every 200 rows and wraps at 400
   characters. Rows a program parses are asked for as the shared note says.
+- Players' structures for one planet are the top-level objects (`contained_by` 0, `deleted` 0)
+  with a row in `building_objects` or `installation_objects` (a harvester has both) and a non-zero
+  `tangible_objects.owner_id`. The service selects only their points
+  (`structureQuery` in `packages/core/ground.ts`) and uses them to keep a world change clear;
+  it never tells where one stands. Read from the schema files; *not run* against a real database.
+- With `spawnAllResources` on (the shipped configuration), `getResourceEfficiency`, and so the
+  bridge verb `resource`, answers a density for any type on any planet. Which planets a type is
+  on comes from `resource_types.fractal_seeds`, and the service refuses `richest` for a planet the
+  report does not list the type on.

@@ -39,7 +39,7 @@ exactly what an agent reads: each tool's description, with its use case and exam
 | [`news`](#news) | Before a scene or a conversation, to know what people in town are talking about. When the owner asks what the news says, or to take a headline out. To report something that happened in a story and that the rules did not catch: such a headline waits for a person's approval. The news of an arc's phases and of finished stories is written without you. |
 | [`history`](#history) | Before you write for a player you have met before: what they have already done with you is the best material for what comes next. Before you plan a reward: it ends with what the character was given and what is left of their budget for today. Also when a player asks what they did, and when the owner asks who took part in an arc. |
 | [`situation`](#situation) | Before you stage a scene or write a quest for someone, and whenever you need to know what is around them: the place, who holds it in the war, who the character is, and who else is there. A story that ignores these reads as tone deaf. For a character's inventory or exact skills use inspect and inventory. |
-| [`resources`](#resources) | Before a story touches what players dig up, craft from or trade: to learn which resource types a planet has now, which are rare, which leave within days, how many harvesters work them and what they are offered for. Also when a player asks what is worth surveying or what something goes for. It reads this server's own report of the game's database; it names no player, and it cannot give, end or sell a resource. Not for where on a planet a type is richest: the report does not know that. |
+| [`resources`](#resources) | Before a story touches what players dig up, craft from or trade: to learn which resource types a planet has now, which are rare, which leave within days, how many harvesters work them and what they are offered for. Also when a player asks what is worth surveying or what something goes for. It reads this server's own report of the game's database; it names no player, and it cannot give, end or sell a resource. richest asks the planet's own game server where a type is richest (for a waypoint, a travel task or a camp), and density how rich one point is; both need the planet to be running. |
 | [`scene`](#scene) | To stage an encounter you will direct: NPCs that talk, react and fight on your cue, and that tell you what the player says and does. For creatures that should just be there, use spawn. |
 | [`actor`](#actor) | During a scene, for every line an actor speaks and every move it makes. Load reactions (do=react) right after scene for anything that must happen at once, such as what an actor shouts at half health. |
 | [`scene_events`](#scene_events) | While a scene is live, to learn what the player said to an actor, who came near, and how a fight is going. Not for the result of your own calls (they answer directly). |
@@ -550,7 +550,7 @@ Examples:
 **Bridge events**
 
 ```text
-Read-only. Recent events the bridge wrote to exe/linux/logs/gm-bridge-events.jsonl: result (outcome of a grant/act/spawn/destroy/qatool, with object ids), login, logout, chronicle (a quest of yours activated, a task done, complete, abandoned), prop (something you placed was found, or expired), scene (what a scene's actors sensed; scene_events is the way to follow a live scene).
+Read-only. Recent events the bridge wrote to exe/linux/logs/gm-bridge-events.jsonl: result (outcome of a grant/act/spawn/destroy/qatool, with object ids), login, logout, chronicle (a quest of yours activated, a task done, complete, abandoned), prop (something you placed was found, or expired), scene (what a scene's actors sensed; scene_events is the way to follow a live scene), survey (a player's survey tool finished: the resource type they surveyed, and the density and point of the best spot of its grid; bridge 2 and later).
 Use when: To see logins and logouts, or to find the result of a call that answered "no result within N s".
 Examples:
 - "Who logged in during the last hour?" → {"since":"1h","types":["login","logout"]}
@@ -893,13 +893,18 @@ This server reads the game's database every 15 minutes and keeps the readings; y
 - type: one type in full: every attribute, the planets it is on, harvesters by planet, what it is offered for, and how its lowest asking price moved.
 - changes: what the readings saw change: a type arrived, a type ended and what followed it in its class, a lowest asking price that moved by more than a third.
 - refresh: read the game's database now, at most once a minute.
+- density: how rich the ground is in one type at a point of a planet, asked of that planet's own game server: 0 to 1, the number a survey tool shows (0: the type has ended, has no pool there, or the point is indoors).
+- richest: where a type is richest on a planet. The game reads a grid over the whole planet and a finer one around its best point; the answer is kept, since a type's ground does not change while it lives. Use it for the waypoint of a rush, a trader's travel task, or the camp of a gang that holds the ground.
+density and richest need the planet's game server to be running and the game's bridge to have the verb resource (bridge 1). A type the report lists on other planets only is refused: with the game's spawnAllResources on, the game answers a density for any type on any planet. A world change placed near the richest point is kept 150 m (characters) or 40 m (objects) from players' structures, and moved when it is not; where players' structures stand is never told.
 Days left are an estimate. A type ends on a moment of the game's own clock, fixed when it spawned: harvesting does not use it up. That clock stands still while the game is down, and the report knows it as of the game's last save. LEAVING marks a type with 2 days or fewer.
 RARE means one of two things, both computed from the game's tables, since the game has no flag for it: the type rolled an attribute in the top tenth of its class's range, or its class exists on one planet only. Attributes run from 1 to 1000.
 Harvesters and listings are counts of every player together and name nobody. A count that fewer than 3 different owners stand behind is given as "a few", and then no price is given either. Prices are asking prices for a unit, across the whole galaxy: the game keeps no record of what anything sold for.
 You read the market and the ground; you never add to them. No tool of yours gives, ends, buys or sells a resource, and grant refuses a resource crate for every mode but the developer's ("the game master does not add resources to the economy"). Tell players what a survey tool or a bazaar terminal would tell anyone, and never more about one player's harvester or listing than the report holds.
 When the database container is not set or cannot be read, the answer says so, and nothing else fails.
-Use when: Before a story touches what players dig up, craft from or trade: to learn which resource types a planet has now, which are rare, which leave within days, how many harvesters work them and what they are offered for. Also when a player asks what is worth surveying or what something goes for. It reads this server's own report of the game's database; it names no player, and it cannot give, end or sell a resource. Not for where on a planet a type is richest: the report does not know that.
+Use when: Before a story touches what players dig up, craft from or trade: to learn which resource types a planet has now, which are rare, which leave within days, how many harvesters work them and what they are offered for. Also when a player asks what is worth surveying or what something goes for. It reads this server's own report of the game's database; it names no player, and it cannot give, end or sell a resource. richest asks the planet's own game server where a type is richest (for a waypoint, a travel task or a camp), and density how rich one point is; both need the planet to be running.
 Examples:
+- "Where on Tatooine is Oxaxis richest? I want to send surveyors there." → {"action":"richest","planet":"tatooine","name":"Oxaxis"}
+- "How good is the Oxaxis ground where kira's camp stands, at 1200, -800?" → {"action":"density","planet":"tatooine","name":"Oxaxis","x":1200,"z":-800}
 - "What is in the ground on Naboo right now?" → {"planet":"naboo"}
 - "Is there a good iron on Tatooine?" → {"action":"report","planet":"tatooine","filter":"iron"}
 - "Tell me everything about Oxaxis." → {"action":"type","name":"Oxaxis"}
@@ -909,10 +914,12 @@ Examples:
 
 | Parameter | Type | Required | |
 |---|---|---|---|
-| `action` | `report` / `type` / `changes` / `refresh` |  | report (the default), type, changes or refresh. |
-| `planet` | string |  | report: the planet as the game names it, such as naboo, tatooine, yavin4 or kashyyyk_main (required). changes: only what changed on this planet. |
+| `action` | `report` / `type` / `changes` / `refresh` / `density` / `richest` |  | report (the default), type, changes, refresh, density or richest. |
+| `planet` | string |  | report, density, richest: the planet as the game names it, such as naboo, tatooine, yavin4 or kashyyyk_main (required). changes: only what changed on this planet. |
 | `filter` | string |  | report: only the types whose name or class holds this word, such as iron or fiberplast. |
-| `name` | string |  | type: the type's name as the report gives it, such as Oxaxis. |
+| `name` | string |  | type, density, richest: the type's name as the report gives it, such as Oxaxis. |
+| `x` | number |  | density: the point's x on the planet, east is larger, such as -1200. |
+| `z` | number |  | density: the point's z on the planet, north is larger, such as 340. |
 | `days` | integer |  | changes: how many days back. Default 2; readings are kept for 30. |
 
 ## scene

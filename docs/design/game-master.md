@@ -824,7 +824,7 @@ flowchart TD
 
 | What is checked | When | A bad point |
 |---|---|---|
-| A world change (`world`, an arc's phase, the creatures of a story's hunt) | Each time it is put into the game, also after a restart | Moved within 15 m, else not placed: the change is "NOT placed" with the reason, and tried again later |
+| A world change (`world`, an arc's phase, the creatures of a story's hunt) | Each time it is put into the game, also after a restart | Moved within 15 m, else not placed: the change is "NOT placed" with the reason, and tried again later. Then kept clear of players' structures ([the ground](#the-ground-how-rich-a-point-is-the-richest-point-and-players-structures)) |
 | A prop given an x and a z (`prop`, a story's thing to find) | When it is placed | Moved within 15 m, else refused |
 | The waypoint of a quest's find task, and of a story's scene (`chronicle`) | Before the quest is written | Moved within 15 m, together with the journey that leads to it; else the quest is refused and nothing is created |
 | A playable story's scene and find steps | When the draft is saved (by an agent or in the web application), and when the story is started | The draft is refused with the reason and the point to use |
@@ -2046,7 +2046,60 @@ the economy". No tool ends or renames a type, lists or buys on the market, or to
 | Can a person or an agent put text into the queries? | No. They are constants; the tool's arguments choose only what to show of the stored reading. A test compares what the database container was sent with the constant script |
 | What does it cost? | No model. One sqlplus run each interval, and two files read from the cluster container once a day |
 | What does a restart do to its news? | Nothing is lost: the headlines are in the store, and each fact has a key, so a reading after a restart that compares with the stored one does not write one twice |
-| What is not in it? | Where on a planet a type is richest (a bridge verb, step 4 of the proposal), what crafters want it for, and a sale's price (the game keeps none) |
+| What is not in it? | Where on a planet a type is richest (the ground, below, asks the game for that), what crafters want it for, and a sale's price (the game keeps none) |
+
+### The ground: how rich a point is, the richest point, and players' structures
+
+Only the planet's own game server knows how a type's density is spread over its ground. The bridge
+verb `resource` (bridge 1, [protocol](gm-bridge-protocol.md#resource-how-rich-the-ground-is-in-a-resource-type))
+reads it for the tool `resources`, actions `density` and `richest`. Both only read.
+
+| Layer | Where | What it does |
+|---|---|---|
+| The rules | `packages/core/ground.ts`, no I/O | The verb's reply read, what a density means (the game's thresholds for sampling by hand), the query for a planet's players' structures, and the search for a point that keeps clear of them |
+| The work | `drivers/swg-source/ground.ts`, made in `gm.ts` | The verb on the planet's game server (`bridgeAt`), after `verbs.need("resource")` and the zone's check; the richest point kept in the store; the structures read with sqlplus and kept ten minutes |
+| The tool | `drivers/swg-source/tools.ts`, `resources` | `density` and `richest` go to the ground, every other action to the report. The tool is a read (`READ_TOOLS`): no approval, under any policy |
+| A world change | `putIn` in `gm.ts` | After the place check, and before the game is sent `world place`: clear of players' structures, or moved, or not placed |
+
+```mermaid
+flowchart TD
+    A["resources action=richest planet=tatooine name=Oxaxis"] --> B{"Does the report place the type<br/>on another planet only?"}
+    B -- yes --> R1["Refused: the game would answer for any planet<br/>while spawnAllResources is on"]
+    B -- "no, or no report" --> C{"Has the bridge the verb resource,<br/>and is the planet up?"}
+    C -- no --> R2["Refused, with both bridge versions,<br/>or 'tatooine is not running now'"]
+    C -- yes --> K{"Kept in the store<br/>for this type and planet?"}
+    K -- yes --> T["The point, and when it was found"]
+    K -- no --> G["The planet's game server: a 65 by 65 grid,<br/>then 21 by 21 around its best point"]
+    G --> S[("kv ground:richest:planet:type")]
+    S --> T
+    W["A world change at a point (by hand, an arc's phase)"] --> P["The place check: can a player stand there?"]
+    P --> Q{"Can the game's database<br/>be read?"}
+    Q -- "not set" --> PL["Placed, and nothing is said"]
+    Q -- "set, and it fails" --> PN["Placed, and the result says<br/>players' structures were not checked"]
+    Q -- yes --> D{"A player's building or installation<br/>within 150 m (characters) or 40 m (objects)?"}
+    D -- no --> PL
+    D -- yes --> M{"A point on rings 25 m apart, out to 500 m,<br/>that keeps the distance and 15 m more?"}
+    M -- yes --> P2["Moved there, and the place check is asked again"] --> PL2["Placed: 'moved 175 m north to …,<br/>to keep 150 m from players' structures'"]
+    M -- no --> RN["Not placed, with the reason; tried again later like any change"]
+```
+
+**Players' structures.** The query reads, for one planet, every top-level object that is a building
+or an installation (`building_objects`, `installation_objects`; a harvester has a row in the
+second) and has an owner, and selects only its point and whether it is a building: no owner, no
+name. The service uses the points in the search above and nowhere else: a result says that a
+change was moved to keep clear of players' structures, never where one stands or how many there
+are. The query is *not run* against a real database yet; that top-level objects have
+`contained_by` 0 and a player's structure a non-zero `owner_id` is read from the schema.
+
+| Question | Answer |
+|---|---|
+| What survives a restart of the service? | The richest point of each type and planet, in the key-value store: a type's density map is fixed while it lives, and a new type has a new name. The structures are read again (they are kept ten minutes in memory) |
+| What survives a restart of the game? | Everything the ground needs: the game keeps none of it, and a type's map is computed from its seed |
+| What if the game's bridge has no `resource`? | `density` and `richest` say so in one sentence with both versions, and nothing is sent. World changes are placed as before |
+| What if the planet is not running? | The tool says so, as every tool does of a zone that is not up |
+| What does it cost? | `richest`: 4,666 density reads on the planet's game server, once for each type and planet. `density`: one. The structures: one sqlplus run for a planet every ten minutes at most, only when something is placed there |
+| Is it a change? | No. Neither the verb nor the query changes anything, and the tool is in `READ_TOOLS` |
+| A player's survey? | Bridge 2 writes a `survey` event when a player's survey tool finishes: the type, and the best point of the survey's grid. The intake keeps it in the game log, and `events` shows it. Nothing waits on it yet |
 
 ## 8. What happens when
 

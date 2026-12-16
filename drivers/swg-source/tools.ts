@@ -63,6 +63,8 @@ import { ASK_WAIT_DEFAULT_S, ASK_WAIT_MAX_S } from "./verbs.js";
 import { CONTENT_KINDS, CONTENT_SUMMARY_MAX, CONTENT_TEXT_MAX, CONTENT_TITLE_MAX, STORY_BRIEF_MAX, STORY_NOTE_MAX, STORY_OPEN_MAX } from "../../packages/core/store.js";
 import { A_FEW, CRATE_REFUSAL, LEAVING_DAYS, RESOURCE_CRATE_FOLDER, RESOURCE_FLOOR, RESOURCE_KEEP_DAYS, RESOURCE_MINUTES_DEFAULT, RESOURCE_TIME_SCALE_DEFAULT } from "../../packages/core/resources.js";
 import { RESOURCE_ACTIONS } from "./resources.js";
+import { GROUND_ACTIONS } from "./ground.js";
+import { STRUCTURE_CLEAR_M } from "../../packages/core/ground.js";
 import { guideTool } from "./guides.js";
 import { parseTellIntake } from "./tells.js";
 import { docLines } from "./tool-docs.js";
@@ -940,7 +942,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
       {
         name: "events",
         label: "Bridge events",
-        description: `Read-only. Recent events the bridge wrote to ${settings.eventsFile}: result (outcome of a grant/act/spawn/destroy/qatool, with object ids), login, logout, chronicle (a quest of yours activated, a task done, complete, abandoned), prop (something you placed was found, or expired), scene (what a scene's actors sensed; scene_events is the way to follow a live scene).`,
+        description: `Read-only. Recent events the bridge wrote to ${settings.eventsFile}: result (outcome of a grant/act/spawn/destroy/qatool, with object ids), login, logout, chronicle (a quest of yours activated, a task done, complete, abandoned), prop (something you placed was found, or expired), scene (what a scene's actors sensed; scene_events is the way to follow a live scene), survey (a player's survey tool finished: the resource type they surveyed, and the density and point of the best spot of its grid; bridge 2 and later).`,
         parameters: {
           type: "object",
           additionalProperties: false,
@@ -1421,6 +1423,9 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           "- type: one type in full: every attribute, the planets it is on, harvesters by planet, what it is offered for, and how its lowest asking price moved.",
           "- changes: what the readings saw change: a type arrived, a type ended and what followed it in its class, a lowest asking price that moved by more than a third.",
           "- refresh: read the game's database now, at most once a minute.",
+          "- density: how rich the ground is in one type at a point of a planet, asked of that planet's own game server: 0 to 1, the number a survey tool shows (0: the type has ended, has no pool there, or the point is indoors).",
+          "- richest: where a type is richest on a planet. The game reads a grid over the whole planet and a finer one around its best point; the answer is kept, since a type's ground does not change while it lives. Use it for the waypoint of a rush, a trader's travel task, or the camp of a gang that holds the ground.",
+          `density and richest need the planet's game server to be running and the game's bridge to have the verb resource (bridge 1). A type the report lists on other planets only is refused: with the game's spawnAllResources on, the game answers a density for any type on any planet. A world change placed near the richest point is kept ${STRUCTURE_CLEAR_M.npc} m (characters) or ${STRUCTURE_CLEAR_M.object} m (objects) from players' structures, and moved when it is not; where players' structures stand is never told.`,
           `Days left are an estimate. A type ends on a moment of the game's own clock, fixed when it spawned: harvesting does not use it up. That clock stands still while the game is down, and the report knows it as of the game's last save. LEAVING marks a type with ${LEAVING_DAYS} days or fewer.`,
           "RARE means one of two things, both computed from the game's tables, since the game has no flag for it: the type rolled an attribute in the top tenth of its class's range, or its class exists on one planet only. Attributes run from 1 to 1000.",
           `Harvesters and listings are counts of every player together and name nobody. A count that fewer than ${RESOURCE_FLOOR} different owners stand behind is given as "${A_FEW}", and then no price is given either. Prices are asking prices for a unit, across the whole galaxy: the game keeps no record of what anything sold for.`,
@@ -1431,15 +1436,17 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           type: "object",
           additionalProperties: false,
           properties: {
-            action: { type: "string", enum: [...RESOURCE_ACTIONS], description: "report (the default), type, changes or refresh." },
-            planet: { type: "string", pattern: "^[a-z][a-z0-9_]{1,31}$", description: "report: the planet as the game names it, such as naboo, tatooine, yavin4 or kashyyyk_main (required). changes: only what changed on this planet." },
+            action: { type: "string", enum: [...RESOURCE_ACTIONS, ...GROUND_ACTIONS], description: "report (the default), type, changes, refresh, density or richest." },
+            planet: { type: "string", pattern: "^[a-z][a-z0-9_]{1,31}$", description: "report, density, richest: the planet as the game names it, such as naboo, tatooine, yavin4 or kashyyyk_main (required). changes: only what changed on this planet." },
             filter: { type: "string", maxLength: 40, description: "report: only the types whose name or class holds this word, such as iron or fiberplast." },
-            name: { type: "string", maxLength: 60, description: "type: the type's name as the report gives it, such as Oxaxis." },
+            name: { type: "string", maxLength: 60, description: "type, density, richest: the type's name as the report gives it, such as Oxaxis." },
+            x: { type: "number", minimum: -8000, maximum: 8000, description: "density: the point's x on the planet, east is larger, such as -1200." },
+            z: { type: "number", minimum: -8000, maximum: 8000, description: "density: the point's z on the planet, north is larger, such as 340." },
             days: { type: "integer", minimum: 1, maximum: RESOURCE_KEEP_DAYS, description: `changes: how many days back. Default 2; readings are kept for ${RESOURCE_KEEP_DAYS}.` },
           },
         },
       },
-      (s, p, signal) => s.resources.tool(p, signal),
+      (s, p, signal) => ((GROUND_ACTIONS as readonly unknown[]).includes(p.action) ? s.gm.ground(p, signal) : s.resources.tool(p, signal)),
     ),
     tool(
       server,
