@@ -74,9 +74,14 @@ On a SWG Source NGE server, through an OpenClaw agent and in-game tells:
   `nge_broadcast`, each on an online character through in-game tells, with the game image built
   from the scripts and nothing hot-loaded (server 0.6.0).
 
-Not run in game: `nge_faction` set and standing, `nge_collection` add, `nge_lots` with a delta,
-kill and freeze, planet and galaxy broadcasts. The Core3 driver has not been run against a Core3
-server.
+- an automated run of 18 calls made by the agent on an online character, each change put back
+  straight away: `nge_faction` set (Rebel, then neutral) and standing (10, then 0), `nge_lots`
+  with a delta (+1, then -1), `nge_player` freeze, unfreeze, kill, revive and heal, and a planet
+  and a galaxy `nge_broadcast`. All returned ok, the character ended in its starting state, and
+  no game server stopped (server 0.6.0).
+
+Not run in game: `nge_collection` add, because it cannot be reversed. The Core3 driver has not
+been run against a Core3 server.
 
 ## Before the MCP server
 
