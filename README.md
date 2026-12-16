@@ -198,7 +198,8 @@ link must resolve, and nothing outside `docs/history/` may tell how the reposito
 
 Releases: a tag `v<version>` publishes the three images (`swg-gamemaster`, `swg-gamemaster-web`,
 `swg-gamemaster-studio`) under that version; a tag `<plugin id>-v<version>` publishes that plugin's
-tarball.
+tarball. `node scripts/bump-version.mjs <version>` sets the server's version in every file that
+carries it.
 
 ## License
 
