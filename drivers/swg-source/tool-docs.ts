@@ -162,6 +162,23 @@ export const TOOL_DOCS: ToolDocs = {
       { ask: "Did my last grant arrive?", args: { types: ["result"], tail: 5 } },
     ],
   },
+  nge_story: {
+    when: "At the start of every storytelling session (list), before the first change of a new story (open, with your brief), after each beat (note), and when it ends (close). It is how a story survives your conversation ending, a server restart, or the player being away for a week.",
+    examples: [
+      { ask: "What stories are in progress?", args: { action: "list" } },
+      {
+        ask: "Start a story for kira.",
+        args: {
+          action: "open",
+          player: "kira",
+          title: "The Well at Dusk",
+          brief: "For: kira, smuggler 34, neutral, Twi'lek. Here: Mos Eisley, contested, night. Premise: a farmer who once hid her cargo is being bled by raiders. Hook: his comm call. Journey: the old well, then the raider camp. Turn: the raiders are paid by a rival smuggler. Ending A: she drives them off and learns the name. Ending B: she walks away; the farmer sells her out. Witnesses: none expected. Limits: no rewards beyond the chronicle's own.",
+        },
+      },
+      { ask: "Record what just happened.", args: { action: "note", story: "the-well-at-dusk-k3f9", text: "Kira spared the last raider. He named Dravis as the one paying them. Next: Dravis sends a warning by mail." } },
+      { ask: "Pick the story up again.", args: { action: "read", story: "the-well-at-dusk-k3f9" } },
+    ],
+  },
   nge_situation: {
     when: "Before you stage a scene or write a quest for someone, and whenever you need to know what is around them: the place, who holds it in the war, who the character is, and who else is there. A story that ignores these reads as tone deaf. For a character's inventory or exact skills use nge_inspect and nge_inventory.",
     examples: [

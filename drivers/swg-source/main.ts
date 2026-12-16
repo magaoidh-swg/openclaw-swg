@@ -6,7 +6,7 @@
  *
  * Settings: the JSON file named by SWG_MCP_CONFIG (the keys of resolveSettings
  * in tools.ts), with SWG_MCP_SERVER_CONTAINER, SWG_MCP_DATABASE_CONTAINER and
- * SWG_MCP_DB_CONNECT on top. SWG_MCP_STATE_DIR: a directory for the journal. Token: SWG_MCP_TOKEN, or the file SWG_MCP_TOKEN_FILE.
+ * SWG_MCP_DB_CONNECT on top. SWG_MCP_STATE_DIR: a directory for the journal and the story store. Token: SWG_MCP_TOKEN, or the file SWG_MCP_TOKEN_FILE.
  */
 import { readFileSync } from "node:fs";
 import { serveHttp, serveStdio, type McpOptions } from "../../packages/core/mcp.js";
@@ -17,7 +17,7 @@ import { REQUIRED_KEYS } from "./server.js";
 import { createTools, resolveSettings } from "./tools.js";
 
 /** The repository's version (package.json); tests/version.test.ts holds them together. */
-export const VERSION = "0.8.1";
+export const VERSION = "0.9.0";
 
 function fail(message: string): never {
   console.error(`[swg-mcp] ${message}`);
@@ -38,6 +38,7 @@ function readConfig(env: NodeJS.ProcessEnv): Record<string, unknown> {
   if (env.SWG_MCP_DB_CONNECT) config.dbConnect = env.SWG_MCP_DB_CONNECT;
   // The journal survives a restart when a state directory is mounted.
   if (env.SWG_MCP_STATE_DIR && config.journalFile === undefined) config.journalFile = `${env.SWG_MCP_STATE_DIR.replace(/\/+$/, "")}/journal.jsonl`;
+  if (env.SWG_MCP_STATE_DIR && config.storyFile === undefined) config.storyFile = `${env.SWG_MCP_STATE_DIR.replace(/\/+$/, "")}/stories.db`;
   return config;
 }
 

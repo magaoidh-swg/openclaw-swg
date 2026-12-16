@@ -9,6 +9,25 @@ A story that ignores where the player is and who they are reads as tone deaf: a 
 appears from nowhere, for no reason, in front of Imperial guards who do nothing. Look first, plan
 second, act third.
 
+## 0. Remember
+
+Your conversation ends; the player's story should not. This server keeps it for you.
+
+- **Every session starts with** `nge_story action=list`. It shows the open stories and which of
+  their players are online now. Read the one you are about to continue (`action=read`): the brief,
+  and the log of what has happened.
+- **A new story starts with** `nge_story action=open`, with your brief, before the first call that
+  changes anything. Pass its id as `story=` to `nge_scene` and `nge_chronicle`; what they create
+  is logged for you.
+- **After each beat**, one `action=note`: what happened, what the player chose, what an NPC
+  promised, what should come next. Write it for a reader who was not there. Names, places, debts.
+- **When the plan changes**, `action=brief`. **When it ends**, `action=close` with the outcome and
+  the thread left hanging.
+
+A returning player's quest is still in their journal, but the NPCs and creatures you staged are
+not. When a story's player is online again, read the log, check `nge_chronicle action=status`, and
+stage again what their current task needs.
+
 ## 1. Look
 
 `nge_situation player=<name>` before anything else. Read every part.
@@ -50,7 +69,8 @@ been doing.
 
 ## 3. The brief
 
-Write this for yourself before the first call that changes anything, and keep to it. A few lines.
+Write this before the first call that changes anything, save it with `nge_story action=open`, and
+keep to it. A few lines.
 
 ```
 For:        <name>, <profession> <level>, <faction>, <species>
@@ -88,8 +108,8 @@ Short is fine. Hook, one leg, one scene, an ending is a complete story in fiftee
   bargain or attack the wrong person, that is now the story. Use Ending B; do not force A.
 - Read `nge_situation` again when the player has travelled, or when `near` events show someone new
   has arrived.
-- Keep the names, facts and promises you have made. Contradicting yourself breaks it faster than
-  anything.
+- Keep the names, facts and promises you have made, and note them in the story as you make them.
+  Contradicting yourself breaks it faster than anything.
 
 ## 6. Tone
 

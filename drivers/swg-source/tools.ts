@@ -26,6 +26,7 @@ import {
   REACT_WHEN,
   SCENE_ACTORS_MAX,
   SCENE_EVENT_KINDS,
+  STORY_ACTIONS,
   CHRONICLE_ACTIONS,
   CHRONICLE_ACTIVE_MAX,
   CHRONICLE_PLANETS,
@@ -36,6 +37,7 @@ import {
   TELL_MAX,
 } from "./bridge.js";
 import { EVAL_CODE_MAX, EVAL_KEEP_DEFAULT, EVAL_MODES } from "./eval.js";
+import { STORY_BRIEF_MAX, STORY_NOTE_MAX, STORY_OPEN_MAX } from "../../packages/core/story-store.js";
 import { guideTool } from "./guides.js";
 import { docLines } from "./tool-docs.js";
 import { CONSOLE_ALLOWED, Refusal } from "./parse.js";
@@ -82,6 +84,7 @@ type PluginCfg = {
   backupSchema?: unknown;
   evalKeep?: unknown;
   journalFile?: unknown;
+  storyFile?: unknown;
 };
 
 /** Character first names from config: strings, trimmed, letters ' and - only. */
@@ -154,6 +157,8 @@ export function resolveSettings(raw: unknown): NgeSettings {
   if (dbConnect) settings.dbConnect = dbConnect;
   const journalFile = opt(cfg.journalFile);
   if (journalFile) settings.journalFile = journalFile;
+  const storyFile = opt(cfg.storyFile);
+  if (storyFile) settings.storyFile = storyFile;
   return settings;
 }
 
@@ -730,6 +735,39 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
     tool(
       server,
       {
+        name: "nge_story",
+        label: "Story memory",
+        description: [
+          "Your memory of a story, kept by this server so that it outlasts this conversation: the brief you planned from, and a log of what has happened. Any agent, on any day, can read it and carry on. It changes nothing in the game. Actions:",
+          "- open: start a story for a character with a title and your brief. Returns the story id.",
+          "- note: add one line to a story's log: a beat that happened, a promise an NPC made, a name, what should come next.",
+          "- read: the brief and the log of one story.",
+          "- list: open stories (all, or one character's), newest first, with who is online now. Start every session here.",
+          "- brief: replace the brief when the plan changes.",
+          "- close: end a story with its outcome.",
+          "Pass story=<id> to nge_scene and nge_chronicle and what they create is logged for you.",
+          `A character can have ${STORY_OPEN_MAX} open stories. ${settings.storyFile ? "Stories are kept on disk." : "No state folder is configured: stories are kept in memory and are lost when this server restarts."}`,
+        ].join("\n"),
+        parameters: {
+          type: "object",
+          additionalProperties: false,
+          required: ["action"],
+          properties: {
+            action: { type: "string", enum: [...STORY_ACTIONS] },
+            player: { type: "string", description: "open: the character the story is for. list: only this character's stories." },
+            title: { type: "string", description: "open: a short name for the story, up to 60 characters." },
+            brief: { type: "string", description: `open, brief: the plan (the brief of the storytelling guide), up to ${STORY_BRIEF_MAX} characters.` },
+            story: { type: "string", description: "note, read, brief, close: the story id." },
+            text: { type: "string", description: `note: what happened or what comes next. close: the outcome. Up to ${STORY_NOTE_MAX} characters.` },
+            status: { type: "string", enum: ["open", "closed", "all"], description: "list: which stories. Default open." },
+          },
+        },
+      },
+      (s, p, signal) => s.gm.story(p, signal),
+    ),
+    tool(
+      server,
+      {
         name: "nge_situation",
         label: "Situation around a character",
         description: [
@@ -781,6 +819,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
             toughness: { type: "string", enum: [...TOUGHNESS], description: "Health and damage class for the level. Default: the creature's own (normal for most). Use elite for an actor one player is meant to fight." },
             minutes: { type: "integer", minimum: 1, maximum: 180, description: "Lifetime. Default 30." },
             hold: { type: "boolean", description: "Default true: stand still and be safe from attack until told to attack." },
+            story: { type: "string", description: "A story id from nge_story: the cast is logged there." },
             confirmed_by_owner: CONFIRM,
           },
         },
@@ -886,15 +925,12 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           `- create: title, text (the description), by (the chronicler named in the journal) and 1-${CHRONICLE_TASKS_MAX} tasks, done strictly in order. The quest starts at once. A player can have ${CHRONICLE_ACTIVE_MAX} chronicles active.`,
           "- status: the character's active chronicles, with their object ids and the task each is on.",
           "- advance: complete the current task of one chronicle (for a task your own scene resolves). abandon: remove one.",
-          "Each task is built on a relic (nge_catalog kind=relic), which fixes what the player must do. The relic's UIType says the kind:",
-          "- Kill: defeat count of the relic's creature or group (count, 1-50).",
-          "- Kill with a message field: the same, each kill has drop percent chance to count, and message is shown on a find.",
-          `- Location: travel to the relic's place. The relic ${RELIC_GOTO_ANYWHERE} goes anywhere: give planet, x, z and place (the waypoint's name).`,
-          "- Message: a comm call from the relic's speaker saying message; it completes by itself. relic_comm_message_box shows a plain window.",
-          "- Craft: craft count of the relic's item. PvP: count kills in the war.",
-          "A task shows the player a waypoint only if its relic has one or you give planet, x, z and place: always give them for a hunt or a craft, or the player does not know where to go.",
-          "A Kill task counts the relic's creature; target makes it count a creature you name instead, such as the one your scene spawns at the waypoint.",
-          "Titles and texts are yours to write; they pass the game's text filter. The player progresses only while online. Completing a chronicle pays the game's normal chronicle rewards.",
+          "Each task is built on a relic (nge_catalog kind=relic); its UIType is the kind of task:",
+          "- Kill: defeat count of the relic's creature, or of target if you name one. With message and drop, each kill has that percent chance to count.",
+          `- Location: travel to the relic's place; ${RELIC_GOTO_ANYWHERE} goes to the planet, x, z, place you give.`,
+          "- Message: a comm call from the relic's speaker saying message; completes by itself. Craft: craft count of the relic's item. PvP: count kills.",
+          "Give planet, x, z and place on every hunt and craft task: without them the player gets no waypoint.",
+          "Texts pass the game's text filter. Progress needs the player online. Read the swg-source-chronicles guide first.",
           `${protectedNote} Journalled. ${BRIDGE_NOTE}`,
         ].join("\n"),
         parameters: {
@@ -932,6 +968,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
               },
             },
             chronicle: { type: "string", description: "advance, abandon: the chronicle's object id, from action=status." },
+            story: { type: "string", description: "create: a story id from nge_story: the quest is logged there." },
             confirmed_by_owner: CONFIRM,
           },
         },

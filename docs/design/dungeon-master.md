@@ -14,8 +14,8 @@ Each part is marked **built** (in this repository and run in game) or **planned*
   quest survives restarts and absences like any other quest.
 - A **scene** (NPCs that talk and react) is live theatre. The AI drives it moment to moment, and it
   exists only while it is being played.
-- The AI's **plan** (why this story, what comes next) is the one thing with no home yet. Today it
-  lives in the agent's conversation. The planned arc store gives it one.
+- The AI's **plan** (why this story, what comes next) and its **log** of what has happened are
+  kept by this server in a small story store, so any agent can pick a story up on another day.
 - This server never reads or writes the game's database. Whatever must last in the game is saved
   by the game itself, as game objects.
 
@@ -31,7 +31,7 @@ flowchart TB
         tools["Tools: nge_situation, nge_chronicle,<br/>nge_scene, nge_actor, nge_scene_events, nge_narrate"]
         guard["Checks: input, protected characters,<br/>owner confirmation"]
         journal[("Change journal<br/>file on disk")]
-        store[("Arc store<br/>SQLite file — planned")]
+        store[("Story store<br/>SQLite file")]
     end
     subgraph game["Game server (SWG Source)"]
         bridge["GM bridge<br/>Java scripts: gm_bridge, gm_bridge_player, gm_actor"]
@@ -48,15 +48,16 @@ flowchart TB
     events -- "read" --> tools
     engine --> db
     tools --> journal
-    tools -.-> store
+    tools --> store
 ```
 
 | Layer | What it is | What it knows | Status |
 |---|---|---|---|
 | Agent | A language model on any MCP client | The story: premise, cast, what has happened in this conversation | Built (the host's part) |
 | Guides | Three skills served by this server | How to read a situation, plan, write a chronicle, run a scene | Built |
-| MCP server | TypeScript on Node, one instance per game server | Nothing about the story. It validates, forwards, reports, and journals changes | Built |
-| Arc store | One SQLite file beside the MCP server | Arcs, phases, cast, world changes with their undo, who took part | Planned |
+| MCP server | TypeScript on Node, one instance per game server | It validates, forwards, reports, and journals changes | Built |
+| Story store | One SQLite file beside the MCP server | Per story: the player, the brief, and a log of what happened (`nge_story`) | Built |
+| Arcs in the store | More tables in the same file | Arcs, phases, cast, world changes with their undo, who took part | Planned |
 | GM bridge | Java scripts inside the game | How to do one safe thing per call: read the situation, build a chronicle, spawn an actor, make it speak | Built |
 | Game engine | The game itself | Everything it always did: fights, quest tracking, waypoints, rewards, saving | Unchanged |
 
@@ -71,7 +72,7 @@ flowchart TB
 | **Java scripts for the bridge** | The game's own script layer: reloadable without a rebuild, and it can call what the game's GM commands call |
 | **An event file** for what comes back | Scripts can append to a file but cannot open sockets or query the database. The MCP server tails it |
 | **The game's Chronicles system** for quests | It already gives journal entries, tasks, waypoints, counters and rewards, saved by the game. Nothing to build or keep in step |
-| **SQLite** for the arc store (planned) | One file in the server's state folder: no database service, backed up by copying it. Kept apart from the game's database on purpose |
+| **SQLite** for the story store | One file in the server's state folder, through Node's built-in SQLite: no database service and no extra dependency, backed up by copying it. Kept apart from the game's database on purpose. Node 22 still marks its SQLite module experimental; the store uses plain tables and a few statements, so it can move to another SQLite binding without a change to the data |
 | **The game's database is never touched** | It belongs to the game. Reading it live gives stale answers and writing to it corrupts state the engine holds in memory |
 
 ## 4. Who decides what
@@ -120,11 +121,13 @@ flowchart LR
 | Scene events not yet read by the agent | MCP server memory | Yes | **No** (the event file still has them: `nge_events`) | Not applicable |
 | The event file | A log file in the game's folder | Yes | Yes | Yes |
 | The change journal (what was done, for undo) | A file in the MCP state folder | Yes | Yes | Yes |
-| The AI's brief and its memory of the story | The agent's conversation on the host | Yes | Yes | **Only if the host keeps that conversation** |
-| Arcs, phases, cast, ledger (planned) | The arc store | Yes | Yes | Yes |
+| The AI's brief and the log of a story | The story store (`stories.db` in the MCP state folder) | Yes | Yes | Yes |
+| What the AI did not write down | The agent's conversation on the host | Yes | Yes | Only if the host keeps that conversation |
+| Arcs, phases, cast, ledger (planned) | The same store | Yes | Yes | Yes |
 
-Two rows are the weak points today: scenes do not outlast a restart, and the plan lives in a
-conversation. Section 8 says what that means in practice.
+One row is the weak point today: scenes do not outlast a restart or an absence. The story store
+remembers what was staged, so an agent can stage it again, but nothing does that by itself yet.
+Section 8 says what that means in practice.
 
 ## 6. Flows
 
@@ -140,6 +143,8 @@ sequenceDiagram
     G-->>M: where, war, character, nearby
     M-->>A: report + the owner's setting note
     Note over A: writes the brief:<br/>premise, hook, journey, turn, endings
+    A->>M: nge_story open (brief)
+    Note over M: saved in the story store
 ```
 
 ### 6.2 A quest: authored once, run by the game
@@ -274,8 +279,10 @@ reactions are on them. Scene events the agent had not yet read are no longer han
 Their chronicle is in the journal at the task they left, with its waypoint. Anything that task
 needs from the game alone (travel, a hunt of creatures that live there, a craft, a message) still
 works with no AI present. What does not come back by itself is anything that needed the AI: the
-NPCs of a scene, and creatures the AI spawned for a hunt. Today those return only if the agent is
-asked to pick the story up again, and it knows the story only if its host kept the conversation.
+NPCs of a scene, and creatures the AI spawned for a hunt. An agent that picks the story up reads
+it from the story store (`nge_story list` shows open stories and whose player is online), sees
+what was staged and what the current task needs, and stages it again. That pick-up is still
+something an agent has to be asked or scheduled to do.
 
 **Does the AI drive the whole quest?**
 No. It writes the quest once. The game then runs and saves it. The AI is needed again only where
@@ -286,19 +293,19 @@ the quest was written to meet a scene, or for a task the AI completes itself (`a
 | Progression of | Stored in |
 |---|---|
 | A quest's tasks | The game's database, by the game, as part of the quest object |
-| A story across several quests and scenes | The agent's conversation today; the arc store when built |
-| A world-wide arc with phases | Nothing yet; the arc store |
+| A story across several quests and scenes | The story store: its brief and its log |
+| A world-wide arc with phases | Nothing yet; planned for the same store |
 
-## 9. What closes the gaps
+## 9. What is still open
 
-The arc store ([proposal](../proposals/living-world.md), section 4) is the missing layer. With it:
+Planned in the [proposal](../proposals/living-world.md), section 4, on top of the story store:
 
-- the brief and the story so far are saved per player and per arc, so any agent, on any day, can
-  pick a story up where it stopped;
-- a login event can be matched against open stories, so the scene a returning player's task needs
-  is staged again when they arrive;
+- a login is matched against open stories and wakes an agent, so the scene a returning player's
+  task needs is staged again without anyone asking;
 - scene events are read with a saved position, so an MCP restart loses nothing;
-- world changes are recorded with their undo and reapplied after a game restart.
+- arcs with phases, a clock, cast and a participation ledger;
+- world changes recorded with their undo and reapplied after a game restart.
 
-Until then, the safe way to write a story that survives an absence is to make every task something
-the game can finish alone, and to keep scenes as the optional live layer on top.
+Until the first of these exists, the safe way to write a story that survives an absence is to make
+every task something the game can finish alone, and to keep scenes as the optional live layer on
+top.
