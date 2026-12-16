@@ -179,6 +179,7 @@ async function main(): Promise<void> {
         changes: () => game?.gm.journalEntries() ?? [],
         verifyStory: async (plan) => (await game?.gm.checkStory(plan)) ?? [],
         maps: async (refresh) => (await game?.gm.maps(refresh)) ?? [],
+        budgets: () => ({ characterDay: settings.budgetCharacterDay, arc: settings.budgetArc, agentDay: settings.budgetAgentDay }),
       })
     : undefined;
   const http = await serveHttp(options, { port, host: env.SWG_MCP_HOST, token: readToken(env), roles, web });

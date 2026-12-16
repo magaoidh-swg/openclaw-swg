@@ -31,6 +31,7 @@ export const NAV: Array<{ group: string; about: string; items: Array<{ to: strin
       { to: "/activity", label: "Agent activity", about: "Every tool call an AI agent or an operator made, with what was asked and what came back." },
       { to: "/events", label: "Game log", about: "What the game server reported: logins, finished quests, what a scene's characters heard." },
       { to: "/changes", label: "Changes", about: "What the game master changed in the game, with undo where there is one." },
+      { to: "/given", label: "Given", about: "Everything the game master gave or promised: by day, by agent and by character, with the budgets and what is left of each." },
     ],
   },
   {
@@ -145,7 +146,22 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       { word: "World change", means: "Something put into the world for everyone, not for one player: a character in a town, a camp, a tent, a push on the war. It is put back after a restart, and taken out when its phase ends." },
       { word: "A character that listens, or answers", means: "A character put into the world can be voiced. One that listens wakes the game master, who answers through it. One that answers speaks for itself: a fast model says one line back." },
       { word: "Ledger", means: "Who took part in each phase of an arc. Everyone in it is paid the phase's rewards when the phase ends." },
-      { word: "Payout", means: "A phase's rewards for one character. A character who is offline is paid at their next login." },
+      { word: "Payout", means: "A phase's rewards for one character. A character who is offline is paid at their next login. A payout that would take the arc over its budget is not paid, and the arc's log says so." },
+      {
+        word: "Budget",
+        means:
+          "The most the game master may give, counted over time: for one character in a day, for one agent in a day, and for one arc from start to end. Example: with 100,000 for a character's day, an agent that has given kira 95,000 today and asks for 9,000 more is not refused and not obeyed: the call waits on the Approvals page, saying \"this would bring kira to 104,000 of 100,000 credits today\". What you give yourself in this application runs and is counted.",
+      },
+      {
+        word: "Credits' worth",
+        means: "What a budget counts. Credits count as they are, 10 experience as 1, an object as 1,000, a skill as 5,000, a buff as 100. Example: 500 credits and one stimpack are worth 1,500.",
+      },
+      {
+        word: "Reward table",
+        means:
+          "The most one quest should pay a character of a level, from the game's own tables: in credits, what three missions from a terminal pay at that level; in experience, what one of the game's quests pays. Example: at level 34 that is 10,137 credits and 14,850 experience. A reward above it waits for an approval.",
+      },
+      { word: "Promised", means: "The reward of a quest that is in a character's journal and not finished yet. It counts against the budgets from the moment the quest is written, and is dropped if the quest is abandoned." },
     ],
   },
   {
@@ -154,6 +170,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       { word: "Agent activity", means: "Every tool call, with who made it, what was asked and what came back. Written by this application, never by a person." },
       { word: "Game log", means: "What the game server reported: a login, a finished quest, what a scene's character heard. Not the same as a server event, which is something you plan and write in the canon." },
       { word: "Changes", means: "The things the game master changed in the game: scenes cast, quests written, items granted. Many can be undone." },
+      { word: "Given", means: "Every grant, quest reward and arc payout, with who gave it, to whom, what it is worth and where it came from. Example: \"9,000 credits to kira, by gm (openclaw), released by approval 12\"." },
     ],
   },
 ];

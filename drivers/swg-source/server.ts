@@ -107,6 +107,12 @@ export interface NgeSettings {
   bulkCount: number;
   /** Credit grants above this wait for a person's approval. */
   creditsCap: number;
+  /** The most one character is given in a day, in credits' worth (packages/core/budget.ts). */
+  budgetCharacterDay: number;
+  /** The most one arc gives from its start to its end. */
+  budgetArc: number;
+  /** The most one agent (a role and a client) gives in a day. */
+  budgetAgentDay: number;
   /** How long an async verb waits for its result event. */
   resultWaitMs: number;
   /** Pause between reads of the events file while waiting. */

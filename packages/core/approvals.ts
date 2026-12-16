@@ -48,6 +48,8 @@ export interface Caller {
   policy: ApprovalPolicy;
   /** A person stands behind this run: the operator acting themselves, or whoever approved the parked call. */
   person?: string;
+  /** The parked call this is the run of, when a person approved one. */
+  approval?: number;
   /** The reasons that would have parked this call, had a person not stood behind it. */
   passed: string[];
 }
@@ -76,6 +78,11 @@ export function asPerson<T>(person: string, work: () => T): T {
 export function callerNow(): Caller | undefined {
   const c = current.getStore();
   return c === "service" ? undefined : c;
+}
+
+/** Whether the running work is the service's own (inside `asService`): nobody is asked about it. */
+export function isService(): boolean {
+  return current.getStore() === "service";
 }
 
 /**

@@ -17,6 +17,7 @@ import { categoriesOf, categoryLabel, type PlanetMap } from "../core/places.js";
 import { checkPlan, planOutline, stepOfTask, type Plan } from "../core/plan.js";
 import { APPROVAL_STATES, CONTENT_ID, CONTENT_KINDS, CONTENT_STATES, SCHEMA_VERSION, storyId, type Approval, type ApprovalState, type ContentKind, type ContentState, type Store, type WorldChange } from "../core/store.js";
 import { ApprovalProblem } from "../core/approvals.js";
+import { arcCost, BUDGET_DEFAULTS, dayStart, fmt, givenTotals, left, type Budgets } from "../core/budget.js";
 
 /** A story's plan as an outline a person reads; undefined for anything that is not a complete story. */
 function outlineOf(kind: string, data: string): string | undefined {
@@ -133,6 +134,8 @@ export interface WebOptions {
   verifyStory?: (plan: Plan) => Promise<string[]>;
   /** The planets' maps as the game has them. Unset: this server has none (another driver, or no game). */
   maps?: (refresh: boolean) => Promise<PlanetMap[]>;
+  /** This server's budgets (its settings). Unset: the defaults. */
+  budgets?: () => Budgets;
   now?: () => number;
 }
 
@@ -178,6 +181,7 @@ export function createWeb(o: WebOptions): WebHandler {
   const password = o.password;
   const now = o.now ?? Date.now;
   const sessions = new Map<string, number>();
+  const budgets = (): Budgets => o.budgets?.() ?? BUDGET_DEFAULTS;
 
   const signedIn = (req: IncomingMessage): boolean => {
     if (password === undefined) return true;
@@ -260,7 +264,12 @@ export function createWeb(o: WebOptions): WebHandler {
     if (stateOf && req.method === "POST") {
       const body = await readBody(req).catch(() => ({}) as Record<string, unknown>);
       if (typeof body.state !== "string" || !(CONTENT_STATES as readonly string[]).includes(body.state)) return json(res, 400, { error: `state must be one of ${CONTENT_STATES.join(", ")}` });
-      if (!(await store.getContent(stateOf[1] ?? ""))) return json(res, 404, { error: "no such content" });
+      const changing = await store.getContent(stateOf[1] ?? "");
+      if (!changing) return json(res, 404, { error: "no such content" });
+      // An arc that could not pay even one character all it promises is not approved: it could never run as written.
+      if (changing.kind === "arc" && body.state === "approved" && arcCost(phasesOf(changing)) > budgets().arc) {
+        return json(res, 400, { error: `This arc's phases pay ${fmt(arcCost(phasesOf(changing)))} credits' worth to one character who takes part in all of them. That is more than the budget of an arc on this server (${fmt(budgets().arc)}). Lower its rewards, or raise the setting budgetArc.` });
+      }
       await store.setContentState(stateOf[1] ?? "", body.state as ContentState, "operator", new Date(now()).toISOString());
       return json(res, 200, await store.getContent(stateOf[1] ?? ""));
     }
@@ -302,6 +311,35 @@ export function createWeb(o: WebOptions): WebHandler {
       const state = q.get("state");
       const states = state === "decided" ? APPROVAL_STATES.filter((s) => s !== "waiting") : state && (APPROVAL_STATES as readonly string[]).includes(state) ? [state as ApprovalState] : undefined;
       return json(res, 200, { actions: o.approvals !== undefined, approvals: await store.approvals({ states, limit: limit(q, 100, 500) }) });
+    }
+
+    if (path === "/api/given") {
+      // What was given in the last days (today included), with totals, and how today's budgets stand.
+      const asked = Number(q.get("days"));
+      const days = Number.isInteger(asked) && asked >= 1 && asked <= 90 ? asked : 7;
+      const b = budgets();
+      const today = dayStart(now());
+      const since = new Date(Date.parse(today) - (days - 1) * 86_400_000).toISOString();
+      const gifts = await store.gifts({ since, limit: 5000 });
+      const day = givenTotals(gifts, now(), 1);
+      const arcs: Array<{ arc: string; title: string; state: string; spent: number; left: number }> = [];
+      for (const run of await store.listArcRuns()) {
+        const spent = await store.giftSum({ arc: run.arc });
+        if (run.state !== "running" && run.state !== "suspended" && !spent) continue;
+        arcs.push({ arc: run.arc, title: (await store.getContent(run.arc))?.title ?? run.arc, state: run.state, spent, left: left(b.arc, spent) });
+      }
+      return json(res, 200, {
+        days,
+        since,
+        totals: givenTotals(gifts, now(), days),
+        gifts: gifts.slice(0, limit(q, 300, 2000)),
+        budgets: b,
+        today: {
+          characters: day.byCharacter.map((c) => ({ player: c.player, spent: c.value, left: left(b.characterDay, c.value) })),
+          agents: day.byAgent.map((a) => ({ role: a.role, client: a.client, spent: a.value, left: left(b.agentDay, a.value) })),
+          arcs,
+        },
+      });
     }
 
     if (path === "/api/tools") return json(res, 200, { actions: o.runTool !== undefined, tools: o.tools?.() ?? [] });
@@ -390,6 +428,11 @@ export function createWeb(o: WebOptions): WebHandler {
         log: run ? await store.arcLog(id, 200) : [],
         ledger: await store.participation({ arc: id, limit: 1000 }),
         payouts: await store.payouts({ arc: id }),
+        budget: await (async () => {
+          const spent = await store.giftSum({ arc: id });
+          return { budget: budgets().arc, spent, left: left(budgets().arc, spent), cost: arcCost(phases) };
+        })(),
+        given: await store.gifts({ arc: id, states: ["promised", "given", "dropped"], limit: 500 }),
         world: (await store.worldChanges({ arc: id, states: ["wanted", "applied", "failed", "removed"] })).map(worldRow),
       });
     }
@@ -454,6 +497,11 @@ export function createWeb(o: WebOptions): WebHandler {
         events: await store.events({ player: name, limit: 300 }),
         ledger: await store.participation({ player: name, limit: 500 }),
         payouts: await store.payouts({ player: name }),
+        given: await store.gifts({ player: name, states: ["promised", "given", "dropped"], limit: 100 }),
+        budget: await (async () => {
+          const spent = await store.giftSum({ player: name, since: dayStart(now()) });
+          return { budget: budgets().characterDay, spent, left: left(budgets().characterDay, spent) };
+        })(),
       });
     }
     if (path === "/api/stream") {

@@ -279,6 +279,52 @@ describe("arcs in the web API", () => {
     expect(copy.data).toBe((await get(`content/${made.id}`)).content?.data ?? copy.data);
     expect((await post("content/missing-0000/copy", {})).status).toBe(404);
   });
+
+  it("shows what was given by day, by agent and by character, each budget with what is left, and refuses an arc no budget could pay", async () => {
+    const { base, store } = await start();
+    const cookie = await signIn(base);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const get = async (path: string): Promise<any> => (await fetch(`${base}/api/${path}`, { headers: { cookie } })).json();
+    const post = async (path: string, data: unknown) => fetch(`${base}/api/${path}`, { method: "POST", headers: { cookie }, body: JSON.stringify(data) });
+    expect((await fetch(`${base}/api/given`)).status).toBe(401);
+    expect(await get("given")).toMatchObject({ days: 7, totals: { total: 0, count: 0 }, gifts: [], budgets: { characterDay: 100_000, agentDay: 300_000, arc: 500_000 }, today: { characters: [], agents: [], arcs: [] } });
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const arc: any = await (await post("content", { kind: "arc", title: "The Smuggler War", summary: "S", text: "X", data: { phases: [{ title: "The raids", text: "Camps.", rewards: [{ kind: "credits", count: 500 }] }] } })).json();
+    await store.startArcRun(arc.id, "2026-12-16T12:00:00.000Z");
+    const gift = { role: "gm", client: "openclaw", player: "kira", kind: "credits", source: "tool" as const, state: "given" as const, text: "" };
+    await store.addGift({ ...gift, ts: "2026-12-16T12:10:00.000Z", amount: 9000, value: 9000, approval: 3, person: "operator" });
+    await store.addGift({ ...gift, ts: "2026-12-16T12:20:00.000Z", role: "service", client: "", player: "tobin", amount: 500, value: 500, source: "arc", arc: arc.id, phase: 0, text: "phase 1" });
+    await store.addGift({ ...gift, ts: "2026-12-14T08:00:00.000Z", kind: "static_item", name: "item_x", amount: 2, value: 2000, source: "quest", story: "the-well-0000", state: "promised", text: "The Well" });
+    await store.addGift({ ...gift, ts: "2026-12-01T08:00:00.000Z", amount: 77_000, value: 77_000 });
+
+    const week = await get("given?days=7");
+    expect(week.totals).toMatchObject({ total: 11_500, count: 3, byAgent: [{ role: "gm", client: "openclaw", value: 11_000, count: 2 }, { role: "service", value: 500 }], byCharacter: [{ player: "kira", value: 11_000 }, { player: "tobin", value: 500 }] });
+    expect(week.totals.byDay).toHaveLength(7);
+    expect(week.totals.byDay.at(-1)).toEqual({ day: "2026-12-16", value: 9500, count: 2 });
+    expect(week.gifts.map((g: { source: string }) => g.source)).toEqual(["arc", "tool", "quest"]);
+    expect(week.gifts[1]).toMatchObject({ approval: 3, person: "operator" });
+    expect(week.gifts[2]).toMatchObject({ story: "the-well-0000", state: "promised" });
+    expect(week.today).toEqual({
+      characters: [{ player: "kira", spent: 9000, left: 91_000 }, { player: "tobin", spent: 500, left: 99_500 }],
+      agents: [{ role: "gm", client: "openclaw", spent: 9000, left: 291_000 }, { role: "service", client: "", spent: 500, left: 299_500 }],
+      arcs: [{ arc: arc.id, title: "The Smuggler War", state: "running", spent: 500, left: 499_500 }],
+    });
+    expect((await get("given?days=30")).totals.total).toBe(88_500);
+    expect((await get("given?days=nonsense")).days).toBe(7);
+
+    // the character's page and the arc's page carry their own budget
+    expect(await get("characters/kira")).toMatchObject({ budget: { budget: 100_000, spent: 9000, left: 91_000 }, given: [{ amount: 9000 }, { kind: "static_item" }, { amount: 77_000 }] });
+    expect(await get(`arcs/${arc.id}`)).toMatchObject({ budget: { budget: 500_000, spent: 500, left: 499_500, cost: 500 }, given: [{ player: "tobin", source: "arc" }] });
+
+    // an arc that would pay one character more than an arc's whole budget cannot be approved
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const dear: any = await (await post("content", { kind: "arc", title: "Too Rich", summary: "S", text: "X", data: { phases: [{ title: "Gold", text: "Gold.", rewards: [{ kind: "credits", count: 600_000 }] }] } })).json();
+    const refused = await post(`content/${dear.id}/state`, { state: "approved" });
+    expect(refused.status).toBe(400);
+    expect(((await refused.json()) as { error: string }).error).toContain("pay 600,000 credits' worth to one character who takes part in all of them. That is more than the budget of an arc on this server (500,000)");
+    expect((await post(`content/${arc.id}/state`, { state: "approved" })).status).toBe(200);
+  });
 });
 
 describe("content in the web API", () => {

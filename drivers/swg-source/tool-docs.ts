@@ -67,10 +67,10 @@ export const TOOL_DOCS: ToolDocs = {
     ],
   },
   nge_grant: {
-    when: "To give an online character an item, credits, a skill, experience, a buff, or the character-builder terminal. Look the name up with nge_catalog first.",
+    when: "To give an online character an item, credits, a skill, experience, a buff, or the character-builder terminal. Look the name up with nge_catalog first. Give little: a gift above what the game's own quests pay at the character's level, or over the day's budget, waits for a person (nge_history shows what is left of a character's day).",
     examples: [
       { ask: "Give kira a DLT-20 rifle.", args: { player: "kira", kind: "static_item", name: "weapon_rifle_02_01" } },
-      { ask: "Give kira 50,000 credits.", args: { player: "kira", kind: "credits", count: 50000 } },
+      { ask: "Give kira 2,000 credits for the delivery.", args: { player: "kira", kind: "credits", count: 2000 } },
       { ask: "Give kira the blue frog.", args: { player: "kira", kind: "frog" } },
     ],
   },
@@ -275,7 +275,7 @@ export const TOOL_DOCS: ToolDocs = {
       { ask: "What does the smuggler war arc say right now?", args: { action: "read", arc: "the-smuggler-war-k3f9" } },
       { ask: "Start the smuggler war tonight. (It is parked until a person approves it.)", args: { action: "start", arc: "the-smuggler-war-k3f9" } },
       { ask: "Kira just cleared a raider camp of six.", args: { action: "count", arc: "the-smuggler-war-k3f9", n: 6, player: "kira", text: "the camp north of Anchorhead" } },
-      { ask: "Tobin carried the warning to the farmers: he took part.", args: { action: "credit", arc: "the-smuggler-war-k3f9", player: "tobin", text: "carried the warning to the farms" } },
+      { ask: "Tobin carried the warning to the farmers in a scene of yours: he took part. (Parked for a person when the game reported nothing he did in this phase.)", args: { action: "credit", arc: "the-smuggler-war-k3f9", player: "tobin", text: "carried the warning to the farms" } },
       { ask: "The players exposed Dravis: the raids phase is over.", args: { action: "advance", arc: "the-smuggler-war-k3f9", text: "Dravis was named in the cantina in front of a dozen players." } },
     ],
   },
@@ -311,7 +311,7 @@ export const TOOL_DOCS: ToolDocs = {
     ],
   },
   nge_history: {
-    when: "Before you write for a player you have met before: what they have already done with you is the best material for what comes next. Also when a player asks what they did, and when the owner asks who took part in an arc.",
+    when: "Before you write for a player you have met before: what they have already done with you is the best material for what comes next. Before you plan a reward: it ends with what the character was given and what is left of their budget for today. Also when a player asks what they did, and when the owner asks who took part in an arc.",
     examples: [
       { ask: "What has kira done with us so far?", args: { player: "kira" } },
       { ask: "Who took part in the smuggler war?", args: { arc: "the-smuggler-war-k3f9" } },

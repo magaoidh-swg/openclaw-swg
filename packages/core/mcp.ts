@@ -147,7 +147,7 @@ export async function runTool(
   const tool = o.tools.find((t) => t.name === name);
   const role = by.role ?? o.role ?? "gm";
   const gate = o.approvals;
-  const caller: Caller = { tool: name, args, role, client: by.client, policy: gate?.policy(role) ?? "risky", person: by.person, passed: [] };
+  const caller: Caller = { tool: name, args, role, client: by.client, policy: gate?.policy(role) ?? "risky", person: by.person, ...(by.approval !== undefined ? { approval: by.approval } : {}), passed: [] };
   let content: Array<{ type: "text"; text: string }>;
   if (!tool) {
     // Recorded too: a role reaching for a tool it does not hold is worth seeing.

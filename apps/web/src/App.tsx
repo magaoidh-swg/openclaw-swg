@@ -18,6 +18,7 @@ import { CanonItemPage, CanonNewPage, CanonPage } from "@/pages/canon";
 import { ActivityPage, CharacterPage, CharactersPage, EventsPage, NowPage, StoriesPage, StoryPage } from "@/pages/records";
 import { ChangesPage, ToolPage, ToolsPage } from "@/pages/operate";
 import { StudioPage } from "@/pages/studio";
+import { GivenPage } from "@/pages/given";
 
 function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
   const [password, setPassword] = useState("");
@@ -123,6 +124,7 @@ function Shell({ onSignOut }: { onSignOut?: () => void }) {
           <Route path="/activity" element={<ActivityPage />} />
           <Route path="/events" element={<EventsPage />} />
           <Route path="/changes" element={<ChangesPage />} />
+          <Route path="/given" element={<GivenPage />} />
           <Route path="/tools" element={<ToolsPage />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/words" element={<WordsPage />} />

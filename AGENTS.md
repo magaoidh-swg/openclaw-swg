@@ -45,7 +45,12 @@ One instance of the application serves one game server. A second server gets a s
 5. **Nothing is invented.** A name, an item, a creature, a coordinate is checked against the
    running game before it is saved or used. A place must be somewhere a player can stand.
 6. **The economy is not ours to spend.** A reward is small, fits the character's level, and is
-   counted against a budget. When in doubt the answer is no reward.
+   counted against a budget. When in doubt the answer is no reward. The service holds this, not
+   the prompt (`packages/core/budget.ts`): everything given is recorded, a gift above the reward
+   table for the character's level or over a budget (a character's day, an agent's day, an arc)
+   waits for a person, and an arc's payout stops at the arc's budget. A new way of giving
+   something goes through `grant` in `drivers/swg-source/gm.ts`, so that it is checked and
+   recorded; it never sends its own grant to the game.
 7. **Everything is recorded, and what can be undone has an undo.** Every tool call is in the
    activity log with who made it. A change to the game is in the journal.
 8. **Features are settings.** What a server uses (which models, which modes, what needs approval,
@@ -137,6 +142,7 @@ new one, add a row.
 | Regions and cities | Names of places | |
 | The Galactic Civil War score by region | An arc's push on the war | Bases, invasions |
 | Collections, badges, factions, experience, buffs, static items | Rewards; support fixes | Collections as a story's progress |
+| The game's reward tables: what a mission pays by level (`missions/destroy/destroy_rewards.tab`), what a quest pays in experience by level and tier (`quest/quest_experience.tab`), what each quest pays in credits (`QUEST_REWARD_BANK_CREDITS` in `questlist/quest/`) | The reward table by level that every gift is held to; the defaults of the caps and budgets | Faction standing and badges as rewards with a value; the game's money accounts (every credit is paid from `betaTest`: a story reward and a support compensation look the same in the game's economy log) |
 | Message windows (SUI) | A letter that is found | Choices a player makes in a window |
 | NewsNet terminals in starports | | The server's own news (issue #131) |
 | Mail | Narration worth keeping | |

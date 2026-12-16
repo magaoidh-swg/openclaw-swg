@@ -11,6 +11,8 @@ import { api, type Character, type GameEvent, type Overview, type Participation,
 import { ago, eventText, pretty, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
 import { CharacterActions, StopSwitch, StoryActions } from "@/pages/operate";
+import { BudgetCard, GiftsTable } from "@/pages/given";
+import type { BudgetLeft, Gift } from "@/lib/api";
 
 const Stat = ({ value, label }: { value: number; label: string }) => (
   <Card>
@@ -299,7 +301,7 @@ function ArcsOf({ ledger, payouts }: { ledger: Participation[]; payouts: Payout[
 
 export function CharacterPage() {
   const { name = "" } = useParams();
-  const detail = useLoad(() => api.get<{ player: string; stories: Story[]; calls: ToolCall[]; events: GameEvent[]; ledger?: Participation[]; payouts?: Payout[] }>(`characters/${encodeURIComponent(name)}`), [name]);
+  const detail = useLoad(() => api.get<{ player: string; stories: Story[]; calls: ToolCall[]; events: GameEvent[]; ledger?: Participation[]; payouts?: Payout[]; given?: Gift[]; budget?: BudgetLeft }>(`characters/${encodeURIComponent(name)}`), [name]);
   return (
     <Loading of={detail}>
       {(d) => (
@@ -312,6 +314,16 @@ export function CharacterPage() {
           </Section>
           <Section title="Arcs they took part in">
             <ArcsOf ledger={d.ledger ?? []} payouts={d.payouts ?? []} />
+          </Section>
+          <Section title="What they were given">
+            {d.budget ? (
+              <BudgetCard
+                title="Today's budget for this character"
+                of={d.budget}
+                hint="Grants, quest rewards (from the moment a quest is written) and arc payouts, in credits' worth. An agent's gift beyond what is left waits on the Approvals page; yours runs and is counted. A day is a UTC day."
+              />
+            ) : null}
+            <GiftsTable gifts={d.given ?? []} character={false} empty="The game master has given this character nothing." />
           </Section>
           <Section title="What the game master did for this character">
             <CallsTable calls={d.calls} />
