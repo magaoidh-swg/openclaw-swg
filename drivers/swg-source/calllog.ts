@@ -24,7 +24,7 @@ export function callLog(settings: Pick<NgeSettings, "databaseUrl" | "storyFile">
     const named = (key: string) => (typeof args[key] === "string" && /^[A-Za-z0-9'-]{1,48}$/.test(args[key] as string) ? (args[key] as string).toLowerCase() : undefined);
     const done = sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings)
       .then((store) =>
-        store.recordCall({ ts: new Date().toISOString(), role: call.role, client: call.client, tool: call.tool, args: JSON.stringify(args), result: approvedNote(call) + call.result, isError: call.isError, ms: call.ms, story: named("story"), player: named("player"), ...(ticket !== undefined ? { ticket } : {}) }),
+        store.recordCall({ ts: new Date().toISOString(), role: call.role, client: call.client, tool: call.tool, args: JSON.stringify(args), result: approvedNote(call) + call.result, isError: call.isError, ms: call.ms, story: named("story"), player: named("player"), ...(call.agent ? { agent: call.agent.id } : {}), ...(ticket !== undefined ? { ticket } : {}) }),
       )
       .catch((e) => console.error(`[swg-gamemaster] cannot record the call to ${call.tool}: ${e instanceof Error ? e.message : String(e)}`));
     written?.(done);

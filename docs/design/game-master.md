@@ -205,6 +205,77 @@ flowchart LR
 | What if the store cannot be read when a call arrives? | The strictest policy stands for that call (every change waits), and no character counts as a test character |
 | What changed for a server set up before the modes? | Old token variables, settings and parked calls still work for one release under the new roles ([names from before](../mcp-server.md#modes)). The main token no longer waits for approval by default |
 
+### Who an agent is: a token for each agent
+
+A mode says what a kind of agent may do. It does not say which agent did it: by mode alone, two
+agents with one mode are one line in the log, and one cannot be stopped without the other. So an
+agent is a record of its own (`packages/core/agents.ts`, the store's `agent` table): an id, a name a
+person gave it ("Holocron for players"), one mode, the SHA-256 of its token, when it was added,
+when its token was last used, and when it was withdrawn.
+
+| Layer | What it does for agents |
+|---|---|
+| Web application, the Agents page | A person adds an agent (a name, a mode), reads its token once, sees each agent's last use, withdraws one |
+| Data API (`packages/web/api.ts`) | `GET /api/agents`, `POST /api/agents`, `POST /api/agents/<id>/withdraw`. Adding and withdrawing are the operator's actions (`SWG_MCP_WEB_ACTIONS`). The answer to adding is the only answer that ever holds a token |
+| Agents (`packages/core/agents.ts`) | Makes the token (`swgm_` and 32 random bytes), keeps its hash, finds the agent a token belongs to, remembers the agents in memory and forgets them on every change |
+| MCP endpoint (`packages/core/mcp.ts`) | Decides which view a request's token opens, and carries the agent with every call it makes |
+| Store, migration 14 | The `agent` table, and an `agent` column on the activity log, the approvals and the gifts |
+
+How a request's token is checked, for every request (the endpoint has no sessions):
+
+```mermaid
+flowchart TD
+    req["A request to /mcp<br/>Authorization: Bearer token"] --> env{"Is it a token of the<br/>server's configuration?<br/>(SWG_MCP_TOKEN, SWG_MCP_TOKEN_ROLE)"}
+    env -- yes --> view1["That mode's view.<br/>No agent is named"]
+    env -- no --> pre{"Does it begin<br/>with swgm_ ?"}
+    pre -- no --> no["401"]
+    pre -- yes --> known{"Are the agents<br/>remembered?"}
+    known -- no --> load["Read from the store: every agent<br/>that is not withdrawn, with its hash"]
+    load --> cmp
+    known -- yes --> cmp["SHA-256 of the token, compared<br/>with every agent's hash<br/>in constant time"]
+    cmp -- none matches --> no
+    cmp -- one matches --> view2["The view of that agent's mode,<br/>and the agent's id and name<br/>on every call of this request"]
+    load -. the store cannot be read .-> no
+```
+
+Every token of the configuration is compared before the agents are asked, in the same way as
+before, so a server set up with environment variables behaves as it did. A token is 256 random
+bits, so its hash is a plain SHA-256: there is nothing to guess, and nothing to slow down.
+
+What a call carries, once its token named an agent (`runTool` in `mcp.ts`):
+
+| Record | What names the agent | Read back as |
+|---|---|---|
+| Activity log (`tool_call.agent`) | The agent's id | The id and the agent's name as it is now; the Agent activity page filters by agent |
+| Approval (`approval.agent`) | The id of the agent that asked | "Asked by" on the Approvals page: the name, the mode, the client's own name; and whether that agent has been withdrawn since |
+| Gift (`gift.agent`) | The id of the agent that gave | The Given page's "by agent" totals and the agent's budget for the day |
+
+The agent's budget for a day ([Budgets](#budgets)) is counted by agent when the call came with an
+agent's token: two agents in one mode have a day each. A call with a token of the configuration
+names no agent, so its day is the mode's and the client's own name, as before, without what named
+agents gave. A call a person approved runs as the agent that asked, and is counted as its.
+
+```mermaid
+stateDiagram-v2
+    [*] --> CanConnect: a person adds the agent, and reads its token once
+    CanConnect --> CanConnect: a request with its token (last use is written, at most once a minute)
+    CanConnect --> Withdrawn: a person withdraws its token
+    Withdrawn --> [*]: it stays in the list, so the log still names it
+```
+
+| Question | Answer |
+|---|---|
+| Where is the token kept? | Nowhere. The service makes it, answers with it once, and keeps its SHA-256. No page, no API answer and no row holds the token, and the hash is never sent to a browser |
+| What if a token is lost? | Withdraw the agent and add it again: there is no way to read a token back |
+| How fast is a withdrawn token refused? | At the next request. Withdrawing writes the row and forgets the remembered agents in the same call; the next request reads the store and finds nothing for that token |
+| What about what a withdrawn agent asked for and still waits? | It stays on the Approvals page, marked "agent withdrawn". It cannot be approved: a withdrawn agent does nothing more, not even through a person's yes. It can be refused, and it expires like any other |
+| What survives a restart of the game master service? | Every agent: they are rows in the store. The remembered copy is read again at the first request. Tokens made before the restart keep working, withdrawn ones stay refused |
+| What survives a restart of the game? | All of it: none of this is in the game |
+| What if the store cannot be read when a request arrives? | An agent's token is refused (401) and the server's log says why. The tokens of the configuration still open their modes |
+| Can two processes share the agents? | The store, yes. The remembered copy is per process, so a second process would notice a withdrawal only when it next reads. One instance serves one game server, and one process serves it |
+| Can a token of the configuration be withdrawn on the page? | No. The page lists them as "set in the server's configuration", by the variable's name and never by value. Remove the variable and restart the service |
+| Does the Studio use an agent's token? | Not yet: its token stays in the configuration, because it is also the secret the two services share and the key its stored API keys are encrypted with |
+
 ## 5. Where state lives
 
 | State | Where | Survives a game restart | Survives an MCP restart | Player away for days |
@@ -222,6 +293,8 @@ flowchart LR
 | An approval: a risky call that waits for a person, with its arguments, and how it ended | The store | Yes | Yes: it still waits | Yes, until it expires (24 hours by default) |
 | A support ticket: the player's words, its timeline (what was verified with the reads, the plan, the calls made, the player's answer, the summary), how many of the plan's calls have run | The store (tables `ticket`, `ticket_entry`) | Yes | Yes: the agent carries on at the same call | Yes: it waits for their answer until someone closes it |
 | A mode's approval policy and the test characters, once saved on the Modes page | The store (table `setting`) | Yes | Yes | Yes |
+| The agents: each one's name, mode, the hash of its token, last use, and whether it was withdrawn | The store (table `agent`). Never the token | Yes | Yes: a token made before still opens its mode, a withdrawn one stays refused | Yes |
+| What the application's own model calls used: for each run of a job, the model, the tokens in and out, the time, whether it worked | The store (the studio's schema, table `model_call`). Never a prompt or a reply | Yes | Yes | Yes |
 | What was given: every grant, quest reward and arc payout, and the rewards promised by quests not finished yet | The store (table `gift`) | Yes | Yes: the budgets count from it again at once | Yes: a promise waits with the quest |
 | The canon: content, its versions and its state | The store | Yes | Yes | Yes |
 | Conversations with the authoring agent | The store (the studio's own schema) | Yes | Yes | Yes |
@@ -1143,7 +1216,8 @@ The game does not notice. Chronicles continue. Actors keep standing and reacting
 reactions are on them. Events the game wrote meanwhile are read when the server is back, from the
 place it had saved, and `nge_scene_events` hands out what an agent has not yet been given. The
 journal is intact. A call that waits for a person's approval still waits: it is a row in the
-database. One that was running at that moment is marked failed and is not run again.
+database. One that was running at that moment is marked failed and is not run again. Every agent's
+token works as before, and a withdrawn one is still refused: the agents are rows too.
 
 **A player logs off in the middle of a story and returns days later.**
 Their chronicle is in the journal at the task they left, with its waypoint. Anything that task
@@ -1243,6 +1317,37 @@ flowchart TD
 A turn stops when the same tool call is refused three times in a row for the same reason. The
 person is told what was refused and that nothing more was saved.
 
+### What the models cost
+
+Every model call the application itself makes is counted: a turn of the authoring agent (the jobs
+chat, story and arc), a character's one line (the job voice), and "try it" on the Settings page.
+The in-game game master is not: it runs on the agent host, with a model set there.
+
+```mermaid
+flowchart LR
+    run["A run of a job:<br/>a Strands agent and the job's model"] --> count["Strands counts each request:<br/>tokens in, out, read from<br/>and written to the cache"]
+    count --> row["One row in studio.model_call:<br/>when, job, provider, model, effort,<br/>requests, tokens, seconds,<br/>ok or the error's class"]
+    row --> sums["GET /studio/usage:<br/>added up by day, job and model"]
+    prices["The price list<br/>(studio/usage.py, with its date)"] --> sums
+    sums --> page["Model use page:<br/>tokens, failures, estimated cost"]
+    row --> fail["GET /studio/usage/failing:<br/>a job whose newest three runs failed"]
+    fail --> now["Now page: a warning"]
+```
+
+| Question | Answer |
+|---|---|
+| Where do the numbers come from? | From Strands: `Agent.event_loop_metrics.accumulated_usage` (the object an `AgentResult` carries as `metrics`), which adds up what each provider reported for each request of the run: `inputTokens`, `outputTokens`, `totalTokens`, and `cacheReadInputTokens` and `cacheWriteInputTokens` where the provider reports them. `cycle_count` is the number of requests |
+| Are cached tokens counted twice? | No. Anthropic reports input without the cached tokens, OpenAI with them. Where input and output add up to the total, the cached tokens are inside the input and are taken out before the row is written (`tokens_of`) |
+| What is a row? | One run of a job, not one request: a turn of the authoring agent is many requests, and the row has their sum and their number |
+| What is never recorded? | What was asked of the model and what it answered. Of a failure only the class of the error is kept (`RateLimitError`), not its message |
+| Is a failed run counted? | Yes, with what it had used before it broke, and it has been paid for |
+| How is the cost worked out? | Tokens times the price of the model's family in `PRICES` (`apps/studio/src/studio/usage.py`), per million tokens, with the day the list was written. It is an estimate, and the page says so |
+| Which prices are known? | Anthropic's models, by family (a snapshot date at the end of a model's id is the same family). A model on the owner's machine (Ollama) costs nothing per token. No OpenAI or xAI price is in the list, and a compatible server may be free or paid: all three show as "unknown", never as a guess. A model with a name the list does not have is unknown too, not priced as its nearest neighbour |
+| And the cache? | Where the list has a cache price for a model it is used. Else reading counts a tenth of the input price and writing a quarter more than it, the provider's general rule |
+| What survives a restart? | Every row: they are in the database. Nothing is kept in memory |
+| What if the row cannot be written? | The run is not failed by it: the turn or the line goes on, and the Studio's log says the use was not recorded |
+| When does the Now page warn? | When a job's newest three runs, within a week, all failed; and when a character that answers by itself reached its ceiling of answers for the hour (the service records an `unanswered` event for that, and the page reads the last hour of the game log) |
+
 ### A playable story
 
 A person tells the Studio a story in one message. What comes back is one draft of kind `story`:
@@ -1313,6 +1418,8 @@ sequenceDiagram
 | Studio service | Automated tests with a scripted agent; one real chat turn end to end on a local model |
 | Web application | Builds; its API is tested; the pages have not had a person's review |
 | The operator's actions in the web application | Automated tests; driven in a real browser against the three images, and read-only against a live server |
+| A token for each agent; the Agents page | Automated tests over HTTP on SQLite and PostgreSQL; driven in a browser against the service and the Studio with no game: an agent added, its token used and withdrawn, an approval of a withdrawn agent refused. Not yet used by an agent on a live server |
+| What the models cost; the Model use page; the two warnings on the Now page | Automated tests with a scripted Strands model; the pages looked at in a browser with made-up rows. No real provider's usage has been recorded yet |
 | Arcs | Automated tests of the clock, counts, suspension and a long stop, on SQLite and PostgreSQL; driven in a real browser. Not yet run over days with players |
 | Things to find (`nge_prop`, find tasks) and the fuller picture of a character | Played in game with a test character: a crate opened in the client completed its task, and not before; a developer-strength weapon was marked, a normal one was not |
 | An in-game agent running a whole story from a plain request | Done in game with a test character: situation, brief, a quest with a journey, an actor that heard the player and answered, an ending with a thread left open |

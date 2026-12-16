@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 from strands import Agent
 
 from studio.models import ModelChoice, build_model
+from studio.usage import Tokens, tokens_from
 
 # The game shows a spoken line in a bubble over the character's head.
 LINE_MAX = 300
@@ -58,7 +59,8 @@ class VoiceReply(BaseModel):
     model: str
 
 
-type Speaker = Callable[[ModelChoice, str, str], Awaitable[str]]
+# What the model said, and the tokens it took (None when they are not known).
+type Speaker = Callable[[ModelChoice, str, str], Awaitable[tuple[str, Tokens | None]]]
 
 
 def instructions(request: VoiceRequest) -> str:
@@ -113,7 +115,8 @@ def clean(text: str, character: str) -> str:
     return line
 
 
-async def speak(choice: ModelChoice, system: str, prompt: str) -> str:
-    """One answer from the job's model, with no tools."""
+async def speak(choice: ModelChoice, system: str, prompt: str) -> tuple[str, Tokens | None]:
+    """One answer from the job's model, with no tools, and what it used."""
     agent = Agent(model=build_model(choice), system_prompt=system, callback_handler=None)
-    return str(await agent.invoke_async(prompt))
+    result = await agent.invoke_async(prompt)
+    return str(result), tokens_from(result.metrics)

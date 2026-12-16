@@ -1,4 +1,5 @@
-"""The studio's own tables: conversations with the authoring agent and their messages.
+"""The studio's own tables: conversations with the authoring agent and their messages, the models chosen, and what
+every model call used.
 
 They live in a schema of their own (``studio``) in the game master's database. Content the agent
 drafts is not written here: it goes through the game master's MCP tools, like any agent's work.
@@ -15,6 +16,8 @@ from psycopg.rows import DictRow, dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
 from pydantic import BaseModel, JsonValue
+
+from studio.usage import ModelCall, Sum
 
 type Role = Literal["user", "assistant"]
 
@@ -41,7 +44,25 @@ MIGRATIONS: tuple[tuple[int, tuple[LiteralString, ...]], ...] = (
             " updated timestamptz not null)",
         ),
     ),
+    (
+        3,
+        (
+            # One row for each run of a job: which model, its tokens, how long, whether it worked. Never the
+            # prompt or the reply. The cache columns are null when the provider did not report them.
+            "create table studio.model_call ("
+            " n bigserial primary key, at timestamptz not null, job text not null, provider text not null,"
+            " model text not null, effort text not null, requests integer not null,"
+            " input_tokens bigint not null, output_tokens bigint not null,"
+            " cache_read_tokens bigint, cache_write_tokens bigint,"
+            " seconds double precision not null, ok boolean not null, error text)",
+            "create index model_call_at on studio.model_call (at)",
+            "create index model_call_job on studio.model_call (job, n)",
+        ),
+    ),
 )
+
+# How many of a job's newest runs are read to see whether it keeps failing.
+LATEST_RUNS = 20
 
 
 class Conversation(BaseModel):
@@ -149,6 +170,64 @@ class Database:
     async def clear_job(self, job: str) -> None:
         async with self._pool.connection() as conn:
             await conn.execute("delete from studio.job where job = %s", (job,))
+
+    async def add_model_call(self, call: ModelCall, at: datetime | None = None) -> None:
+        """Keep what one run of a job used."""
+        async with self._pool.connection() as conn:
+            await conn.execute(
+                "insert into studio.model_call (at, job, provider, model, effort, requests, input_tokens,"
+                " output_tokens, cache_read_tokens, cache_write_tokens, seconds, ok, error)"
+                " values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                (
+                    at or now(),
+                    call.job,
+                    call.provider,
+                    call.model[:200],
+                    call.effort,
+                    call.tokens.requests,
+                    call.tokens.input,
+                    call.tokens.output,
+                    call.tokens.cache_read,
+                    call.tokens.cache_write,
+                    call.seconds,
+                    call.error is None,
+                    call.error[:100] if call.error else None,
+                ),
+            )
+
+    async def usage_sums(self, since: datetime) -> list[Sum]:
+        """The model calls since a time, added up by day (UTC), job and model."""
+        async with self._pool.connection() as conn:
+            rows = await (
+                await conn.execute(
+                    "select (at at time zone 'UTC')::date as day, job, provider, model, count(*) as calls,"
+                    " count(*) filter (where not ok) as failures, sum(requests) as requests,"
+                    " sum(input_tokens) as input, sum(output_tokens) as output,"
+                    " coalesce(sum(cache_read_tokens), 0) as cache_read,"
+                    " coalesce(sum(cache_write_tokens), 0) as cache_write, sum(seconds) as seconds"
+                    " from studio.model_call where at >= %s group by 1, 2, 3, 4 order by 1, 2, 3, 4",
+                    (since,),
+                )
+            ).fetchall()
+        return [Sum.model_validate(row) for row in rows]
+
+    async def latest_runs(self, since: datetime | None = None) -> dict[str, list[tuple[str, str | None]]]:
+        """For each job, its newest runs, newest first: when, and the error class (None when it worked)."""
+        async with self._pool.connection() as conn:
+            rows = await (
+                await conn.execute(
+                    "select job, at, error, ok from ("
+                    " select job, at, error, ok, n, row_number() over (partition by job order by n desc) as r"
+                    " from studio.model_call where at >= %s) x where r <= %s order by job, n desc",
+                    (since or datetime(2000, 1, 1, tzinfo=UTC), LATEST_RUNS),
+                )
+            ).fetchall()
+        out: dict[str, list[tuple[str, str | None]]] = {}
+        for row in rows:
+            at: datetime = row["at"]
+            error = None if row["ok"] else str(row["error"] or "failed")
+            out.setdefault(str(row["job"]), []).append((at.astimezone(UTC).isoformat(), error))
+        return out
 
     async def create_conversation(self, title: str) -> Conversation:
         at = now()

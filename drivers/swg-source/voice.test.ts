@@ -2,7 +2,8 @@
 import { describe, expect, it } from "vitest";
 import type { Content, Store, WorldChange } from "../../packages/core/store.ts";
 import type { AgentEvent } from "./bridge.ts";
-import { aboutParts, createVoice, facts, knowsOf, spoken, VOICE_FACT_MAX, VOICE_HOURLY_MAX, VOICE_KNOWS_MAX, type VoiceAsk } from "./voice.ts";
+import { openStore } from "../../packages/core/store.ts";
+import { aboutParts, createVoice, facts, knowsOf, spoken, VOICE_CEILING_TEXT, VOICE_FACT_MAX, VOICE_HOURLY_MAX, VOICE_KNOWS_MAX, voiceCeilings, type VoiceAsk } from "./voice.ts";
 
 const CHANGE = "wv-abcd1234";
 const START = Date.parse("2026-12-16T12:00:00Z");
@@ -189,5 +190,31 @@ describe("a spoken line", () => {
   it("is one printable line the game takes", () => {
     expect(spoken("  Not here.\nLater,\tby the well.\u0007 ")).toBe("Not here. Later, by the well.");
     expect(spoken("x".repeat(900)).length).toBe(400);
+  });
+});
+
+describe("the hourly ceiling, for the Now page's warning", () => {
+  it("names the characters that reached it within the last hour, once each, and nobody else", async () => {
+    const store = await openStore({});
+    const at = (minutesAgo: number) => new Date(START - minutesAgo * 60_000).toISOString();
+    const event = (ts: string, scene: string, kind: string, text: string) => ({ ts, type: "scene", player: "kira", scene, actor: "9001", kind, raw: JSON.stringify({ ts, type: "scene", scene, kind, who: "Kira", text }) });
+    await store.addWorldChange({ id: "wv-aaaa1111", key: "wv-aaaa1111", kind: "npc", spec: JSON.stringify({ kind: "npc", name: "The fair warden", answers: true, planet: "naboo", x: 0, z: 0 }) }, at(300));
+    await store.addEvents([
+      // more than an hour ago: over
+      event(at(200), "wv-aaaa1111", "unanswered", VOICE_CEILING_TEXT),
+      // within the hour, twice for one character and once for a scene the store does not know
+      event(at(40), "wv-aaaa1111", "unanswered", VOICE_CEILING_TEXT),
+      event(at(30), "wv-bbbb2222", "unanswered", VOICE_CEILING_TEXT),
+      // unanswered for another reason, and an answer: no warning
+      event(at(20), "wv-cccc3333", "unanswered", "no answer from the model: timeout"),
+      event(at(10), "wv-dddd4444", "answered", "Keep your voice down."),
+    ]);
+    expect(VOICE_CEILING_TEXT).toContain(`${VOICE_HOURLY_MAX} times this hour`);
+    expect(await voiceCeilings(store, START)).toEqual([
+      { scene: "wv-bbbb2222", ts: at(30) },
+      { scene: "wv-aaaa1111", character: "The fair warden", ts: at(40) },
+    ]);
+    expect(await voiceCeilings(store, START + 3 * 3_600_000)).toEqual([]);
+    await store.close();
   });
 });

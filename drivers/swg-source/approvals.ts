@@ -33,7 +33,7 @@ export function hoursOf(settings: Pick<NgeSettings, "approvalHours">, role: stri
 
 const store = (settings: ApprovalSettings): Promise<Store> => sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings);
 
-const line = (a: Approval) => `${a.id} ${a.state}${a.ticket !== undefined ? ` (the plan of ticket ${a.ticket})` : ""}${a.decidedBy ? ` by ${a.decidedBy}` : ""}: ${a.tool} ${a.args.length > 200 ? `${a.args.slice(0, 200)}…` : a.args} (${a.reason})`;
+const line = (a: Approval) => `${a.id} ${a.state}${a.ticket !== undefined ? ` (the plan of ticket ${a.ticket})` : ""}${a.decidedBy ? ` by ${a.decidedBy}` : ""}${a.agentName ? ` (asked by ${a.agentName})` : ""}: ${a.tool} ${a.args.length > 200 ? `${a.args.slice(0, 200)}…` : a.args} (${a.reason})`;
 
 /** nge_approval: an agent reads how its parked calls stand. It cannot decide one. */
 export function approvalTool(settings: ApprovalSettings, now: () => number = Date.now): ToolDefinition {
@@ -118,7 +118,7 @@ export function withApprovals(options: McpOptions, settings: ApprovalSettings, n
       } catch {
         return { text: `${ERROR_PREFIX}the kept arguments cannot be read`, isError: true };
       }
-      return runTool(view, a.tool, args, { id: `approval-${a.id}`, client: a.client, role: role.name, person: by, approval: a.id });
+      return runTool(view, a.tool, args, { id: `approval-${a.id}`, client: a.client, role: role.name, person: by, approval: a.id, ...(a.agent ? { agent: { id: a.agent, name: a.agentName ?? a.agent } } : {}) });
     },
     refused: async (a, by, why) => {
       if (a.ticket !== undefined) await desk?.planRefused(a, by, why);

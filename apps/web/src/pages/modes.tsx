@@ -157,7 +157,8 @@ function ModeCard({ mode, actions, labels, onSaved }: { mode: Mode; actions: boo
         <CardTitle className="flex flex-wrap items-center gap-2 text-base">
           {mode.title}
           <span className="font-mono text-xs font-normal text-muted-foreground">{mode.name}</span>
-          {mode.token ? <Badge>token set</Badge> : <Badge variant="outline">no token: switched off</Badge>}
+          {mode.agents ? <Badge>{mode.agents === 1 ? "1 agent" : `${mode.agents} agents`}</Badge> : null}
+          {mode.token ? <Badge variant={mode.agents ? "secondary" : "default"}>token in the configuration</Badge> : mode.agents ? null : <Badge variant="outline">no agent and no token: nothing connects</Badge>}
           <Badge variant="secondary">acts on: {ACTS_WORDS[mode.acts] ?? mode.acts}</Badge>
         </CardTitle>
         <CardDescription>{mode.summary}</CardDescription>
@@ -207,10 +208,14 @@ function ModeCard({ mode, actions, labels, onSaved }: { mode: Mode; actions: boo
               </ul>
             </Expand>
           </Part>
-          <Part title="Its token">
+          <Part title="Who connects in this mode">
             <p className="text-sm">
-              {mode.token ? "Set: an agent can connect in this mode." : "Not set: no agent can connect in this mode."} It is the environment variable <span className="font-mono text-xs">{mode.tokenVariable}</span> of the game master
-              service.
+              {mode.agents ? `${mode.agents === 1 ? "One agent has" : `${mode.agents} agents have`} a token of their own for it.` : "No agent has a token of its own for it."} Add one, or withdraw one, on the <Link to="/agents">Agents page</Link>: the log
+              then names the agent.
+            </p>
+            <p className="text-sm">
+              {mode.token ? "A token is also set in the server's configuration" : "No token is set in the server's configuration"} (the environment variable <span className="font-mono text-xs">{mode.tokenVariable}</span> of the game master service).
+              {mode.token ? " Whatever connects with it is recorded under the mode, not under an agent." : ""}
             </p>
             {mode.tokenAs ? (
               <p className="text-sm text-destructive" role="alert">
@@ -235,7 +240,7 @@ export function ModesPage() {
   return (
     <Page
       title="Modes"
-      hint="What each kind of agent may do on this server. An agent connects with one token, and the token is its mode: its tools, its limits, what waits for your approval, and who it may act on. The service enforces all four; nothing here is a sentence in a prompt."
+      hint="What each kind of agent may do on this server. An agent connects with one token of its own, made on the Agents page, and the token carries its mode: its tools, its limits, what waits for your approval, and who it may act on. The service enforces all four; nothing here is a sentence in a prompt."
     >
       <Loading of={loaded}>
         {(first: ModeList) => {

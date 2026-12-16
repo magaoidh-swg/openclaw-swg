@@ -238,7 +238,7 @@ export function openDesk(settings: object, o: DeskOptions): TicketDesk {
           after = await apply(after, { what: "approve" }, { kind: "approved", who: `the ${role} mode's policy`, text: "nobody is asked: this mode's approval policy is none" });
           return [`ticket ${t.id}: the plan (${calls.length} call(s)) is kept. Nobody is asked: this mode's approval policy is none.`, ...listed, nextStep(after)].join("\n");
         }
-        const a = await o.approvals.ask({ tool: "nge_ticket", args: kept, role, client }, reason);
+        const a = await o.approvals.ask({ tool: "nge_ticket", args: kept, role, client, ...(caller?.agent ? { agent: caller.agent } : {}) }, reason);
         await apply(t, undefined, { kind: "plan", who, text, data: { calls, approval: a.id } }, { ...change, plan, approval: a.id });
         return [
           `ticket ${t.id}: the plan (${calls.length} call(s)) waits for a person: approval ${a.id}, on the Approvals page and on the ticket's page of the web application. Nothing was done and nothing was sent to the game.`,
@@ -261,7 +261,7 @@ export function openDesk(settings: object, o: DeskOptions): TicketDesk {
           throw new TicketProblem(`ticket ${t.id}'s plan was written while this mode asked nobody, and it asks a person now: nothing was done. Write the plan again (action=plan)`);
         }
         const n = t.step + 1;
-        const done = await runTool(o.view(role), call.tool, call.args, { id: `ticket-${t.id}-${n}`, client, role, signal, ...(person !== undefined ? { person } : {}), ...(t.approval !== undefined ? { approval: t.approval } : {}), ticket: t.id });
+        const done = await runTool(o.view(role), call.tool, call.args, { id: `ticket-${t.id}-${n}`, client, role, signal, ...(person !== undefined ? { person } : {}), ...(t.approval !== undefined ? { approval: t.approval } : {}), ...(caller?.agent ? { agent: caller.agent } : {}), ticket: t.id });
         const parked = done.text.startsWith("waiting for approval");
         const ok = !done.isError && !parked;
         const entry = { kind: "call", who, text: callLine(call), data: { step: n, of: calls.length, tool: call.tool, args: call.args, ok, result: clip(done.text, RESULT_KEPT) } };
@@ -277,7 +277,7 @@ export function openDesk(settings: object, o: DeskOptions): TicketDesk {
         const at = iso();
         move(t, { what: "ask", at });
         const question = p.text === undefined || p.text === null || p.text === "" ? `About your report (ticket ${t.id}): we have made a change for you. Is it fixed now? Please answer yes or no, and say what is still wrong if it is not.` : textArg(p.text, "text: the question to the player", 400);
-        const told = await runTool(o.view(role), "nge_tell", { to: t.player, text: question }, { id: `ticket-${t.id}-ask`, client, role, signal, ...(caller?.person !== undefined ? { person: caller.person } : {}), ticket: t.id });
+        const told = await runTool(o.view(role), "nge_tell", { to: t.player, text: question }, { id: `ticket-${t.id}-ask`, client, role, signal, ...(caller?.person !== undefined ? { person: caller.person } : {}), ...(caller?.agent ? { agent: caller.agent } : {}), ticket: t.id });
         if (told.isError || told.text.startsWith("waiting for approval")) throw new TicketProblem(`ticket ${t.id}: the player could not be asked, so the ticket is not waiting for them: ${told.text.replace(/^error: /, "")}`);
         const after = await apply(t, { what: "ask", at }, { kind: "asked", who, text: question });
         return [`ticket ${t.id}: ${t.player} was asked by tell whether it is fixed. The ticket waits for them.`, nextStep(after)].join("\n");

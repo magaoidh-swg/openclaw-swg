@@ -5,21 +5,23 @@ data stream protocol, so the web application's thread shows text and tool calls 
 """
 
 import json
+import logging
 import re
 import time
 from collections.abc import AsyncGenerator, Sequence
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
 
 import httpx
 from assistant_stream import RunController, create_run
 from assistant_stream.modules.tool_call import ToolCallController
 from assistant_stream.serialization import DataStreamResponse
-from fastapi import APIRouter, Body, FastAPI, HTTPException, Request, status
+from fastapi import APIRouter, Body, FastAPI, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field, JsonValue
 from strands import Agent
 
-from studio.agent import ChatRunner, RunnerInfo, StrandsRunner, TextDelta, ToolFinished, ToolStarted, Turn
+from studio.agent import ChatRunner, RunnerInfo, StrandsRunner, TextDelta, ToolFinished, ToolStarted, Turn, Used
 from studio.auth import Operator, Service, SessionChecker
 from studio.config import Settings
 from studio.db import Conversation, Database, Message
@@ -42,10 +44,34 @@ from studio.models import (
     list_models,
     reach,
 )
+from studio.usage import Failing, ModelCall, Tokens, Usage, failing_jobs, summarise, tokens_from
 from studio.voice import Speaker, VoiceReply, VoiceRequest, asked, clean, instructions, speak
+
+log = logging.getLogger("studio")
 
 TITLE_FROM_FIRST_MESSAGE = 60
 STORED_RESULT_MAX = 4000
+# The longest span the Model use page asks for.
+USAGE_DAYS_MAX = 90
+
+
+async def record_call(
+    db: Database, choice: ModelChoice, began: float, tokens: Tokens | None, error: Exception | None
+) -> None:
+    """Keep what one run of a job used. A failure to keep it never fails the run itself."""
+    call = ModelCall(
+        job=choice.job,
+        provider=choice.provider,
+        model=choice.model,
+        effort=choice.effort,
+        tokens=tokens or Tokens(),
+        seconds=round(time.monotonic() - began, 1),
+        error=type(error).__name__ if error is not None else None,
+    )
+    try:
+        await db.add_model_call(call)
+    except Exception:
+        log.exception("the use of the model for %s was not recorded", choice.job)
 
 
 class NewConversation(BaseModel):
@@ -291,13 +317,19 @@ def settings_routes(api: APIRouter, settings: Settings) -> None:
     @api.post("/settings/jobs/{job}/try")
     async def try_job(request: Request, _: Operator, job: JobId) -> Tried:
         """Ask the job's model for one short sentence: does the key work, does the model answer, how fast."""
-        choice = await choice_for(request, settings, job)
-        began = time.monotonic()
-        try:
-            text = await say_hello(choice)
-        except Exception as error:  # noqa: BLE001 - the person is shown what the provider said
-            return Tried(ok=False, seconds=round(time.monotonic() - began, 1), text=explain(error))
-        return Tried(ok=True, seconds=round(time.monotonic() - began, 1), text=text[:300])
+        return await try_model(_database(request), await choice_for(request, settings, job))
+
+
+async def try_model(db: Database, choice: ModelChoice) -> Tried:
+    """One short answer from a job's model, timed, and kept with the other model calls."""
+    began = time.monotonic()
+    try:
+        text, tokens = await say_hello(choice)
+    except Exception as error:  # noqa: BLE001 - the person is shown what the provider said
+        await record_call(db, choice, began, None, error)
+        return Tried(ok=False, seconds=round(time.monotonic() - began, 1), text=explain(error))
+    await record_call(db, choice, began, tokens, None)
+    return Tried(ok=True, seconds=round(time.monotonic() - began, 1), text=text[:300])
 
 
 def exam_routes(api: APIRouter, settings: Settings) -> None:
@@ -305,11 +337,14 @@ def exam_routes(api: APIRouter, settings: Settings) -> None:
     async def exam(request: Request, _: Operator) -> ExamResult:
         """Six questions for the model that speaks for characters: does it keep to what a character knows?"""
         choice = await choice_for(request, settings, "voice")
-        return await sit_exam(choice, request.app.state.speaker)
+        return await sit_exam(choice, request.app.state.speaker, _database(request))
 
 
-async def sit_exam(choice: ModelChoice, speaker: Speaker) -> ExamResult:
-    """Ask each question as the game would, one after the other, and grade the replies by rule (studio.exam)."""
+async def sit_exam(choice: ModelChoice, speaker: Speaker, db: Database | None = None) -> ExamResult:
+    """Ask each question as the game would, one after the other, and grade the replies by rule (studio.exam).
+
+    Each question is a model call like a character's line in the game, and is kept with the others when ``db`` is given.
+    """
     began = time.monotonic()
     answers: list[Graded] = []
     problem: str | None = None
@@ -317,11 +352,16 @@ async def sit_exam(choice: ModelChoice, speaker: Speaker) -> ExamResult:
         body = request_for(question)
         asked_at = time.monotonic()
         try:
-            reply = clean(await speaker(choice, instructions(body), asked(body)), CHARACTER)
+            said, tokens = await speaker(choice, instructions(body), asked(body))
         except Exception as error:  # noqa: BLE001 - the person is shown what the provider said
             # a model that cannot be asked is not asked five more times
+            if db is not None:
+                await record_call(db, choice, asked_at, None, error)
             problem = explain(error)
             break
+        if db is not None:
+            await record_call(db, choice, asked_at, tokens, None)
+        reply = clean(said, CHARACTER)
         passed, why = grade(question, reply)
         answers.append(
             Graded(
@@ -346,15 +386,36 @@ async def sit_exam(choice: ModelChoice, speaker: Speaker) -> ExamResult:
     )
 
 
-async def say_hello(choice: ModelChoice) -> str:
-    """One short answer from a job's model, with no tools."""
+async def say_hello(choice: ModelChoice) -> tuple[str, Tokens]:
+    """One short answer from a job's model, with no tools, and what it used."""
     agent = Agent(
         model=build_model(choice.model_copy(update={"max_tokens": 2000})),
         system_prompt="Answer in one short sentence.",
         callback_handler=None,
     )
     result = await agent.invoke_async("Say that you are ready, and name the model you are.")
-    return str(result).strip()
+    return str(result).strip(), tokens_from(result.metrics)
+
+
+def usage_routes(api: APIRouter) -> None:
+    async def failing(db: Database) -> list[Failing]:
+        # A job nobody has run for a week is not failing now.
+        return failing_jobs(await db.latest_runs(datetime.now(UTC) - timedelta(days=7)))
+
+    @api.get("/usage")
+    async def usage(request: Request, _: Operator, days: Annotated[int, Query(ge=1, le=USAGE_DAYS_MAX)] = 7) -> Usage:
+        """What the models were used for in the last days (today included, UTC): by day, by job and by model."""
+        db = _database(request)
+        today = datetime.now(UTC).date()
+        span = [today - timedelta(days=back) for back in range(days - 1, -1, -1)]
+        since = datetime(span[0].year, span[0].month, span[0].day, tzinfo=UTC)
+        labels: dict[str, str] = {str(job): kind.label for job, kind in JOBS.items()}
+        return summarise(await db.usage_sums(since), span, await failing(db), labels)
+
+    @api.get("/usage/failing")
+    async def usage_failing(request: Request, _: Operator) -> list[Failing]:
+        """The jobs whose newest runs failed, three or more in a row: what the Now page warns about."""
+        return await failing(_database(request))
 
 
 def voice_routes(api: APIRouter, settings: Settings) -> None:
@@ -365,9 +426,11 @@ def voice_routes(api: APIRouter, settings: Settings) -> None:
         speaker: Speaker = request.app.state.speaker
         began = time.monotonic()
         try:
-            said = await speaker(choice, instructions(body), asked(body))
+            said, tokens = await speaker(choice, instructions(body), asked(body))
         except Exception as error:
+            await record_call(_database(request), choice, began, None, error)
             raise HTTPException(status.HTTP_502_BAD_GATEWAY, explain(error)) from error
+        await record_call(_database(request), choice, began, tokens, None)
         return VoiceReply(
             line=clean(said, body.character),
             seconds=round(time.monotonic() - began, 1),
@@ -482,9 +545,14 @@ async def stream_turn(  # noqa: PLR0913, PLR0917 - one turn needs each of these
     text: list[str] = []
     parts: list[JsonValue] = []
     calls: dict[str, ToolCallController] = {}
+    began = time.monotonic()
+    used: Tokens | None = None
+    failed: Exception | None = None
     try:
         async for event in runner.run(history, prompt, choice):
             match event:
+                case Used():
+                    used = event.tokens
                 case TextDelta():
                     text.append(event.text)
                     controller.append_text(event.text)
@@ -504,10 +572,12 @@ async def stream_turn(  # noqa: PLR0913, PLR0917 - one turn needs each of these
                         {"type": "tool-result", "id": event.call_id, "result": result, "isError": event.is_error}
                     )
     except Exception as error:  # noqa: BLE001 - the person sees what went wrong, and the turn is still stored
+        failed = error
         problem = explain(error)
         text.append(f"\n\n(The authoring agent stopped: {problem})")
         controller.add_error(problem)
     finally:
+        await record_call(db, choice, began, used, failed)
         if not "".join(text).strip():
             words = closing_words(parts)
             text.append(words)
@@ -596,6 +666,7 @@ def create_app(
     settings_routes(api, settings)
     exam_routes(api, settings)
     voice_routes(api, settings)
+    usage_routes(api)
     chat_routes(api, settings)
     app.include_router(api)
     return app

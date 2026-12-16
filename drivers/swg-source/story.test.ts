@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createDockerClient } from "../../packages/docker-engine/docker.ts";
 import { logFrames, startFakeDocker, type ExecReply, type FakeContainer } from "../../packages/docker-engine/fake-docker.ts";
 import { asPerson } from "../../packages/core/approvals.ts";
+import { givenTotals } from "../../packages/core/budget.ts";
 import { openStore, sharedStore } from "../../packages/core/store.ts";
 import { runTool, type McpOptions } from "../../packages/core/mcp.ts";
 import { changesSomething, withApprovals } from "./approvals.ts";
@@ -1860,6 +1861,49 @@ describe("approvals: a risky action waits for a person", () => {
       // the next day is a new day
       tick += 24 * 60 * 60 * 1000;
       expect((await agent("nge_grant", { player: "kira", kind: "credits", count: 9000 })).text).toContain("accepted");
+    });
+
+    it("an agent with a token of its own has a day of its own, and the gift, the approval and the log name it", async () => {
+      const { options, settings, agent, approvals, levels, store, id, log } = await service(undefined, { budgetCharacterDay: 1_000_000, budgetAgentDay: 15_000 });
+      const iso = () => new Date(tick).toISOString();
+      levels.kira = 90;
+      levels.vess = 90;
+      // two agents in one mode, whose clients call themselves the same: before, they were one line and one budget
+      const quartermaster = await store.addAgent({ id: "a-00000001", name: "Quartermaster", role: "developer", tokenHash: "1".repeat(64) }, iso());
+      const paymaster = await store.addAgent({ id: "a-00000002", name: "Paymaster", role: "developer", tokenHash: "2".repeat(64) }, iso());
+      const as = (who: { id: string; name: string }, player: string) => runTool(options, "nge_grant", { player, kind: "credits", count: 9000 }, { id: "1", client: "openclaw", agent: { id: who.id, name: who.name } });
+      expect((await as(quartermaster, "kira")).text).toContain("accepted");
+      expect((await as(paymaster, "vess")).text).toContain("accepted");
+      const over = await as(quartermaster, "vess");
+      expect(why(over.text)).toBe("this would bring what Quartermaster gave today to 18,000 of 15,000 credits (the budget for one agent in a day)");
+      // the other agent still has its day
+      expect(await store.giftSum({ agent: paymaster.id })).toBe(9000);
+      // a token of the server's configuration names no agent: its day is the mode's and the client's, without what the agents gave
+      expect((await agent("nge_grant", { player: "kira", kind: "credits", count: 9000 })).text).toContain("accepted");
+      expect(why((await agent("nge_grant", { player: "vess", kind: "credits", count: 9000 })).text)).toBe("this would bring what developer (openclaw) gave today to 18,000 of 15,000 credits (the budget for one agent in a day)");
+      expect(await store.giftSum({ role: "developer", client: "openclaw", agent: null })).toBe(9000);
+      expect(await store.giftSum({ role: "developer", client: "openclaw" })).toBe(27_000);
+
+      // what is kept names the agent: the gift, the approval, the call
+      expect((await store.gifts({ agent: quartermaster.id })).map((g) => [g.agentName, g.player, g.value])).toEqual([["Quartermaster", "kira", 9000]]);
+      expect(await store.getApproval(id(over.text))).toMatchObject({ agent: quartermaster.id, agentName: "Quartermaster", role: "developer", client: "openclaw" });
+      expect((await log()).filter((c) => c.agent === paymaster.id).map((c) => [c.agentName, c.tool])).toEqual([["Paymaster", "nge_grant"]]);
+      // approved: it runs as that agent, and the gift is the agent's, released by the approval
+      expect((await approvals.approve(id(over.text), "operator")).state).toBe("done");
+      expect((await store.gifts({ agent: quartermaster.id }))[0]).toMatchObject({ player: "vess", agent: quartermaster.id, agentName: "Quartermaster", person: "operator", approval: id(over.text) });
+      // by agent, they are three lines, not one
+      const totals = givenTotals(await store.gifts({}), tick, 1);
+      expect(totals.byAgent.map((a) => [a.agentName ?? `${a.role} (${a.client})`, a.value])).toEqual([
+        ["Quartermaster", 18_000],
+        ["developer (openclaw)", 9000],
+        ["Paymaster", 9000],
+      ]);
+      // the Modes page counts the agents of a mode that can connect
+      await store.revokeAgent(paymaster.id, iso());
+      expect((await modesView(settings, { developer: {} }, [], await store.agents())).map((m) => [m.name, m.agents]).slice(0, 2)).toEqual([
+        ["developer", 1],
+        ["qa", 0],
+      ]);
     });
 
     it("a reward above the table for the character's level is parked: a grant, and a quest at its creation", async () => {

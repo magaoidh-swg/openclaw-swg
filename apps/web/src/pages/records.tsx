@@ -7,7 +7,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { api, type Character, type GameEvent, type Overview, type Participation, type Payout, type Story, type StoryNote, type StoryRun, type ToolCall } from "@/lib/api";
+import { api, studio, type AgentList, type Character, type FailingJob, type GameEvent, type Overview, type Participation, type Payout, type Story, type StoryNote, type StoryRun, type ToolCall } from "@/lib/api";
 import { ago, eventText, pretty, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
 import { CharacterActions, StopSwitch, StoryActions } from "@/pages/operate";
@@ -23,8 +23,38 @@ const Stat = ({ value, label }: { value: number; label: string }) => (
   </Card>
 );
 
+const JOB_WORDS: Record<string, string> = { chat: "Studio chat", story: "Writing a story", arc: "Writing an arc", voice: "A character answering a player" };
+
+/** What needs a person's eye: a job whose model keeps failing, a character that has said all it may this hour. */
+function Warnings({ failing, ceilings }: { failing: FailingJob[]; ceilings: NonNullable<Overview["voiceCeilings"]> }) {
+  if (!failing.length && !ceilings.length) return null;
+  return (
+    <Card className="border-amber-500/60" role="alert">
+      <CardHeader>
+        <CardTitle className="text-base">Needs a look</CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-2 text-sm">
+        {failing.map((f) => (
+          <p key={`job-${f.job}`}>
+            <span className="font-medium">{JOB_WORDS[f.job] ?? f.job}</span> has failed {f.failures} times in a row since {when(f.since)} (<span className="font-mono text-xs">{f.error}</span>). See <Link className="underline underline-offset-4" to="/usage">Model use</Link>, and try its
+            model on the <Link className="underline underline-offset-4" to="/settings">Settings page</Link>.
+          </p>
+        ))}
+        {ceilings.map((c) => (
+          <p key={`voice-${c.scene}`}>
+            <span className="font-medium">{c.character ?? "A character that answers by itself"}</span> reached its hourly ceiling at {when(c.ts)} and says nothing more until the hour is over (<Link className="underline underline-offset-4" to={`/events?scene=${c.scene}`}>what it heard</Link>
+            ). The ceiling keeps a crowd from spending without end; if one character is that busy, consider a second one.
+          </p>
+        ))}
+      </CardContent>
+    </Card>
+  );
+}
+
 export function NowPage() {
   const overview = useLoad(() => api.get<Overview>("overview"), []);
+  // The studio may not be running: then there is nothing to warn about from it, and nothing is shown.
+  const failing = useLoad(() => studio.failing().catch(() => [] as FailingJob[]), []);
   const stories = useLoad(() => api.get<Story[]>("stories?status=open"), []);
   const calls = useLoad(() => api.get<ToolCall[]>("calls?limit=15"), []);
   const events = useLoad(() => api.get<GameEvent[]>("events?limit=15"), []);
@@ -33,6 +63,7 @@ export function NowPage() {
       <Loading of={overview}>
         {(o) => (
           <>
+            <Warnings failing={failing.data ?? []} ceilings={o.voiceCeilings ?? []} />
             <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
               <Stat value={o.last24h.openStories} label="open stories" />
               <Stat value={o.last24h.calls} label="tool calls, 24 h" />
@@ -51,7 +82,11 @@ export function NowPage() {
                   <Link className="underline-offset-4 hover:underline" to="/modes">
                     Modes
                   </Link>{" "}
-                  with a token: developer{o.roles?.length ? `, ${o.roles.join(", ")}` : ""}
+                  with a token in the server&apos;s configuration: developer{o.roles?.length ? `, ${o.roles.join(", ")}` : ""}. Agents with a token of their own are on the{" "}
+                  <Link className="underline-offset-4 hover:underline" to="/agents">
+                    Agents page
+                  </Link>
+                  .
                 </div>
                 {o.online ? <Code>{o.online}</Code> : null}
                 {o.error ? <div className="text-muted-foreground">Server details unavailable: {o.error}</div> : null}
@@ -358,9 +393,36 @@ export function ActivityPage() {
   const query = new URLSearchParams(params);
   query.set("limit", "200");
   const calls = useLoad(() => api.get<ToolCall[]>(`calls?${query}`), [params.toString()]);
+  const agents = useLoad(() => api.agents().catch(() => ({ actions: false, agents: [], fixed: [] }) as AgentList), []);
+  const agent = params.get("agent") ?? "";
   return (
-    <Page title="Agent activity" hint="Every tool call an AI agent or an operator made, newest first, with what was asked and what came back. A record: nothing here is written by a person.">
+    <Page title="Agent activity" hint="Every tool call an AI agent or an operator made, newest first, with who made it, what was asked and what came back. A record: nothing here is written by a person.">
       <div className="flex flex-wrap items-center gap-2">
+        {agents.data?.agents.length || agent ? (
+          <Select
+            value={agent || "all"}
+            onValueChange={(v) => {
+              const next = new URLSearchParams(params);
+              if (v === "all") next.delete("agent");
+              else next.set("agent", v);
+              setParams(next);
+            }}
+          >
+            <SelectTrigger className="w-56" aria-label="Agent">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Every agent</SelectItem>
+              {(agents.data?.agents ?? []).map((a) => (
+                <SelectItem key={a.id} value={a.id}>
+                  {a.name}
+                  {a.revoked ? " (withdrawn)" : ""}
+                </SelectItem>
+              ))}
+              {agent && !agents.data?.agents.some((a) => a.id === agent) ? <SelectItem value={agent}>{agent}</SelectItem> : null}
+            </SelectContent>
+          </Select>
+        ) : null}
         <Filter name="tool" placeholder="tool, e.g. nge_actor" params={params} setParams={setParams} />
         <Filter name="role" placeholder="role" params={params} setParams={setParams} />
         <Filter name="player" placeholder="character" params={params} setParams={setParams} />

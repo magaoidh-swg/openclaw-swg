@@ -27,6 +27,40 @@ export const VOICE_HISTORY_MAX = 12;
 export const VOICE_HISTORY_MS = 30 * 60_000;
 /** One character answers at most this often in an hour: a ceiling on what a crowd can spend. */
 export const VOICE_HOURLY_MAX = 120;
+/** What the `unanswered` event of a character that reached that ceiling says. The Now page's warning is found by it. */
+export const VOICE_CEILING_TEXT = `it has answered ${VOICE_HOURLY_MAX} times this hour and says no more until the hour is over`;
+
+/** A character that answers by itself and reached its hourly ceiling within the last hour. */
+export interface VoiceCeiling {
+  /** The world change (or the scene) the character belongs to. */
+  scene: string;
+  /** Its name, when it is a placed character that is still known. */
+  character?: string;
+  ts: string;
+}
+
+/**
+ * The characters that reached their hourly ceiling in the last hour, newest first, one line each.
+ * Read from the game log, where the service records it as an `unanswered` event.
+ */
+export async function voiceCeilings(store: Store, nowMs: number): Promise<VoiceCeiling[]> {
+  const since = new Date(nowMs - 3_600_000).toISOString();
+  const seen = new Map<string, VoiceCeiling>();
+  for (const e of await store.events({ type: "scene", since, limit: 1000 })) {
+    if (e.kind !== "unanswered" || !e.scene || seen.has(e.scene) || !e.raw.includes(VOICE_CEILING_TEXT)) continue;
+    let character: string | undefined;
+    try {
+      const held = await store.getWorldChange(e.scene);
+      const spec = held ? (JSON.parse(held.spec) as WorldSpec) : undefined;
+      character = spec?.name ?? (spec?.cast ? (await store.getContent(spec.cast))?.title : undefined);
+    } catch {
+      character = undefined;
+    }
+    seen.set(e.scene, { scene: e.scene, ...(character ? { character } : {}), ts: e.ts });
+  }
+  return [...seen.values()];
+}
+
 /** A line that arrives later than this is not worth saying. */
 export const VOICE_TIMEOUT_MS = 25_000;
 /** The game's limit for a spoken line. */
@@ -237,7 +271,7 @@ export function createVoice(d: VoiceDeps): Voice {
     if (lately.length >= VOICE_HOURLY_MAX) {
       if ((capped.get(change) ?? 0) < now - 3_600_000) {
         capped.set(change, now);
-        await record(ev, "unanswered", `it has answered ${VOICE_HOURLY_MAX} times this hour and says no more until the hour is over`);
+        await record(ev, "unanswered", VOICE_CEILING_TEXT);
       }
       return;
     }

@@ -7,7 +7,7 @@ import { useState } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
 import { Arguments, PlanCalls, Verified } from "@/components/plan";
-import { Code, Empty, Expand, Loading, Page, PlayerLink, Section } from "@/components/rows";
+import { Code, Empty, Expand, Loading, Page, PlayerLink, Section, Who } from "@/components/rows";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -36,11 +36,11 @@ export function useWaitingApprovals(): number {
 /** A sentence's end, when the text has none. */
 const ended = (text: string) => (/[.!?]$/.test(text.trim()) ? text.trim() : `${text.trim()}.`);
 
-/** Who asked: the role, and the client's name when it gave one. */
+/** Who asked: the agent by its name, the role, and the client's name when it gave one. */
 const Asker = ({ a }: { a: Approval }) => (
-  <span className="inline-flex items-center gap-1">
-    <Badge variant="outline">{a.role}</Badge>
-    {a.client ? <span className="text-muted-foreground">{a.client}</span> : null}
+  <span className="inline-flex flex-wrap items-center gap-1">
+    <Who of={a} />
+    {a.agentWithdrawn ? <Badge variant="destructive">agent withdrawn</Badge> : null}
   </span>
 );
 
@@ -115,9 +115,14 @@ function Waiting({ a, label, labels, actions, onDecided }: { a: Approval; label?
         ) : (
           <Arguments args={a.args} />
         )}
+        {a.agentWithdrawn ? (
+          <p className="text-sm text-destructive" role="alert">
+            The token of {a.agentName ?? "the agent that asked"} was withdrawn {when(a.agentWithdrawn)}. A withdrawn agent does nothing more, so this cannot be approved: refuse it, or it expires by itself.
+          </p>
+        ) : null}
         {actions ? (
           <div className="flex flex-wrap items-center gap-2 border-t pt-3">
-            <Button size="sm" disabled={busy !== undefined} onClick={() => decide("approve")}>
+            <Button size="sm" disabled={busy !== undefined || a.agentWithdrawn !== undefined} onClick={() => decide("approve")}>
               {a.ticket !== undefined ? (busy === "approve" ? "Approving…" : "Approve the plan") : busy === "approve" ? "Running…" : "Approve and run it"}
             </Button>
             <Button size="sm" variant="outline" disabled={busy !== undefined} onClick={() => decide("refuse")}>

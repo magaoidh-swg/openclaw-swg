@@ -17,8 +17,9 @@ import { ANSWERS_ID, checkWorldSpec, worldText } from "../core/world.js";
 import { checkDays, checkHeadline, checkPlanet, edition, editionText, editionTitle, expiresFrom, NEWS_ID, NEWS_NAMES_KEY, newsId, newsNames, newsPlanets, NewsProblem } from "../core/news.js";
 import { categoriesOf, categoryLabel, type PlanetMap } from "../core/places.js";
 import { checkPlan, planOutline, stepOfTask, type Plan } from "../core/plan.js";
-import { APPROVAL_STATES, CONTENT_ID, CONTENT_KINDS, CONTENT_STATES, SCHEMA_VERSION, storyId, type Approval, type ApprovalState, type ContentKind, type ContentState, type Store, type WorldChange } from "../core/store.js";
+import { AGENT_ID, APPROVAL_STATES, CONTENT_ID, CONTENT_KINDS, CONTENT_STATES, SCHEMA_VERSION, storyId, type Agent, type Approval, type ApprovalState, type ContentKind, type ContentState, type Store, type WorldChange } from "../core/store.js";
 import { ApprovalProblem } from "../core/approvals.js";
+import { AgentProblem } from "../core/agents.js";
 import { entryData, planOf, TICKET_STATES, TicketProblem, type Ticket, type TicketEntry, type TicketState } from "../core/ticket.js";
 import { arcCost, BUDGET_DEFAULTS, dayStart, fmt, givenTotals, left, type Budgets } from "../core/budget.js";
 
@@ -168,8 +169,10 @@ export interface WebMode {
   free: string[];
   /** It changes the game only as a call of a support ticket's approved plan: the plan waits for a person, not each call. */
   throughTickets?: boolean;
-  /** A token is set for it, so an agent can connect in this mode. */
+  /** A token is set for it in the server's configuration, so an agent can connect in this mode with that token. */
   token: boolean;
+  /** How many agents with a token of their own (made on the Agents page, not withdrawn) work in this mode. */
+  agents: number;
   /** The old variable the token was set under, when it was. */
   tokenAs?: string;
   /** The environment variable its token is set with. */
@@ -225,6 +228,18 @@ export interface WebOptions {
    * the test characters); undefined: the page only shows them (the operator's actions are off).
    */
   modes?: { list: () => Promise<WebMode[]>; save?: (role: string, change: { policy?: unknown; testCharacters?: unknown }) => Promise<void> };
+  /**
+   * The agents of this server: who holds a token. `fixed`: the roles whose token is set in the
+   * server's configuration, with the variable; they are shown and cannot be withdrawn here.
+   * `create` and `withdraw` are undefined when the operator's actions are off. `create` is the only
+   * thing in this API that ever returns a token, and it returns it once.
+   */
+  agents?: {
+    list: () => Promise<Agent[]>;
+    fixed?: () => Array<{ role: string; variable: string }>;
+    create?: (name: unknown, role: unknown) => Promise<{ agent: Agent; token: string }>;
+    withdraw?: (id: string) => Promise<Agent>;
+  };
   /** The change journal, oldest first. */
   changes?: () => readonly WebChange[];
   /** What is wrong with a story's plan against the game as it is now; none when the game cannot be asked. */
@@ -487,7 +502,31 @@ export function createWeb(o: WebOptions): WebHandler {
         throw e;
       }
     }
+    // An agent and its token: made here and shown once, or withdrawn.
+    const withdrawn = /^\/api\/agents\/([a-z0-9-]{1,20})\/withdraw$/.exec(path);
+    if ((path === "/api/agents" || withdrawn) && req.method === "POST") {
+      if (!o.agents) return json(res, 404, { error: "this server keeps no agents" });
+      if (!o.agents.create || !o.agents.withdraw) return json(res, 403, { error: "this server does not let the web application make or withdraw an agent's token (SWG_MCP_WEB_ACTIONS)" });
+      try {
+        if (withdrawn) {
+          if (!AGENT_ID.test(withdrawn[1] ?? "")) return json(res, 404, { error: "no such agent" });
+          return json(res, 200, { agent: await o.agents.withdraw(withdrawn[1] ?? "") });
+        }
+        const body = await readBody(req).catch(() => ({}) as Record<string, unknown>);
+        // The one answer that holds a token. It is not kept: the page shows it once.
+        return json(res, 200, await o.agents.create(body.name, body.mode ?? body.role));
+      } catch (e) {
+        if (e instanceof AgentProblem) return json(res, e.status, { error: e.message });
+        throw e;
+      }
+    }
     if (req.method !== "GET") return json(res, 405, { error: "read only" });
+
+    if (path === "/api/agents") {
+      const waiting = await store.approvals({ states: ["waiting"], limit: 500 });
+      const agents = ((await o.agents?.list()) ?? []).map((a) => ({ ...a, waiting: waiting.filter((w) => w.agent === a.id).length }));
+      return json(res, 200, { actions: o.agents?.create !== undefined, agents, fixed: o.agents?.fixed?.() ?? [] });
+    }
 
     if (path === "/api/modes") return json(res, 200, { actions: o.modes?.save !== undefined, modes: (await o.modes?.list()) ?? [] });
 
@@ -549,7 +588,7 @@ export function createWeb(o: WebOptions): WebHandler {
         budgets: b,
         today: {
           characters: day.byCharacter.map((c) => ({ player: c.player, spent: c.value, left: left(b.characterDay, c.value) })),
-          agents: day.byAgent.map((a) => ({ role: a.role, client: a.client, spent: a.value, left: left(b.agentDay, a.value) })),
+          agents: day.byAgent.map((a) => ({ role: a.role, client: a.client, ...(a.agent ? { agent: a.agent, agentName: a.agentName } : {}), spent: a.value, left: left(b.agentDay, a.value) })),
           arcs,
         },
       });
@@ -728,6 +767,7 @@ export function createWeb(o: WebOptions): WebHandler {
         await store.calls({
           tool: text(q, "tool", /^[a-z_]{1,60}$/),
           role: text(q, "role", /^[a-z]{1,20}$/),
+          agent: text(q, "agent", AGENT_ID),
           story: text(q, "story", ID),
           player: text(q, "player", NAME)?.toLowerCase(),
           errorsOnly: q.get("errors") === "1",

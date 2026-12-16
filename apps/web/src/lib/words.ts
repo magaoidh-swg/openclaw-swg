@@ -34,6 +34,7 @@ export const NAV: Array<{ group: string; about: string; items: Array<{ to: strin
       { to: "/events", label: "Game log", about: "What the game server reported: logins, finished quests, what a scene's characters heard." },
       { to: "/changes", label: "Changes", about: "What the game master changed in the game, with undo where there is one." },
       { to: "/given", label: "Given", about: "Everything the game master gave or promised: by day, by agent and by character, with the budgets and what is left of each." },
+      { to: "/usage", label: "Model use", about: "What this application's own model calls used in the last 7 or 30 days: by job and by model, with tokens, failures and an estimated cost." },
     ],
   },
   {
@@ -41,6 +42,7 @@ export const NAV: Array<{ group: string; about: string; items: Array<{ to: strin
     about: "How this application is set up.",
     items: [
       { to: "/modes", label: "Modes", about: "What each kind of agent may do: its tools, its limits, what waits for your approval, and who it may act on." },
+      { to: "/agents", label: "Agents", about: "Who holds a token: add an agent and see its token once, see when each was last used, withdraw one." },
       { to: "/tools", label: "Tools", about: "Everything an agent can do on this server. Any of it can be run from here." },
       { to: "/settings", label: "Settings", about: "Which AI model does which job, and the keys for them." },
       { to: "/words", label: "What the words mean", about: "This application's words, each explained with an example." },
@@ -128,7 +130,26 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
     group: "Who does what",
     words: [
       { word: "Game master", means: "The AI that runs things in the game for players: it answers their messages, stages scenes and writes quests. It works through this application's tools." },
-      { word: "Agent", means: "One AI with a job and a set of tools. The in-game game master is an agent. So is the authoring AI in the Studio." },
+      {
+        word: "Agent",
+        means:
+          "One AI with a job and a set of tools. The in-game game master is an agent. So is the authoring AI in the Studio. On the Agents page an agent is also a record: a name, such as Holocron for players, one mode, and a token of its own. The activity log, the approvals and the budgets then name that agent, so two agents in one mode are two lines, not one.",
+      },
+      {
+        word: "Token",
+        means:
+          "The secret an agent connects with. It is made on the Agents page and shown once: the server keeps only a hash of it, so nobody can read it back, not even here. Example: you add the agent Holocron for players in the support mode, copy its token into that agent's MCP client configuration, and close the box. If the token is lost or leaked, withdraw it and add the agent again.",
+      },
+      {
+        word: "Withdraw",
+        means:
+          "Take an agent's token away. Its next request is refused, and no other agent is touched. The agent stays in the list, so the log still says who made its old calls. What it asked for and still waits on the Approvals page stays there, marked as from a withdrawn agent, and can only be refused.",
+      },
+      {
+        word: "Set in the server's configuration",
+        means:
+          "A token given to the service as an environment variable when it starts, such as SWG_MCP_TOKEN. It still works, it names a mode and no agent, and the Agents page cannot withdraw it: remove the variable and restart the service instead.",
+      },
       { word: "Operator", means: "You: a person using this web application. What you do here goes through the same tools as an agent's work, and is recorded the same way." },
       { word: "Owner", means: "The person who runs the server. Nothing an agent is told, by a player or by anyone, counts as the owner's yes: a risky action waits for an approval instead." },
       {
@@ -147,7 +168,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
           "A player's problem, kept from their first message to their answer to \"is it fixed?\". The support agent opens it with the player's own words, records what it found by reading the game, and writes the fix as a plan: the exact tool calls. The plan waits for you as one approval. Once you approve it, the agent makes those calls and no others, asks the player whether it is fixed, and closes the ticket with a summary. Example: kira says she lost a quest's datapad. The agent reads her quest and her inventory, proposes to give the datapad back once, you approve, she answers yes, and the ticket is closed as fixed. A ticket ends as fixed, not a fault, cannot fix, or no answer.",
       },
       { word: "Plan", means: "The fix a ticket proposes, as the exact tool calls in order. You approve or refuse it as a whole, on the Approvals page or on the ticket's page. A plan that holds something the support mode may never do, such as credits, is refused when it is written and never reaches you." },
-      { word: "Role", means: "The same thing as a mode, as the log names it: developer, qa, support, gamemaster, author, narrator. An agent holds one token for one role and is never told about tools outside it." },
+      { word: "Role", means: "The same thing as a mode, as the log names it: developer, qa, support, gamemaster, author, narrator. An agent holds one token, the token carries one role, and the agent is never told about tools outside it." },
       { word: "Approval policy", means: "What of a mode's calls waits for a person: nothing, the risky ones, or every change. Chosen for each mode on the Modes page, and used from the next call on." },
       { word: "Test character", means: "A character the QA mode may change, such as one made for trying a new quest. The list is on the Modes page. A change to anyone else is refused, not kept for approval, and a protected character cannot be on it." },
     ],
@@ -178,7 +199,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Budget",
         means:
-          "The most the game master may give, counted over time: for one character in a day, for one agent in a day, and for one arc from start to end. Example: with 100,000 for a character's day, an agent that has given kira 95,000 today and asks for 9,000 more is not refused and not obeyed: the call waits on the Approvals page, saying \"this would bring kira to 104,000 of 100,000 credits today\". What you give yourself in this application runs and is counted.",
+          "The most the game master may give, counted over time: for one character in a day, for one agent in a day (an agent with a token of its own is counted by itself), and for one arc from start to end. Example: with 100,000 for a character's day, an agent that has given kira 95,000 today and asks for 9,000 more is not refused and not obeyed: the call waits on the Approvals page, saying \"this would bring kira to 104,000 of 100,000 credits today\". What you give yourself in this application runs and is counted.",
       },
       {
         word: "Credits' worth",
@@ -197,7 +218,21 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
   {
     group: "Records",
     words: [
-      { word: "Agent activity", means: "Every tool call, with who made it, what was asked and what came back. Written by this application, never by a person." },
+      { word: "Agent activity", means: "Every tool call, with who made it (the agent by name, its mode, and what its client calls itself), what was asked and what came back. Written by this application, never by a person." },
+      {
+        word: "Model use",
+        means:
+          "What the application's own model calls used: each run of a job in the Studio and each line a character says by itself, with the model, the tokens in and out, the time and whether it worked. Never what was asked or answered. Example: 12 runs of Writing a story on claude-opus-5-5, 1.2 million tokens in, about $6.10.",
+      },
+      {
+        word: "Tokens in, tokens out",
+        means: "How a model's work is counted and billed: the pieces of text it was sent (in) and the pieces it wrote (out). A token is a word or a piece of one. Not the same thing as an agent's token, which is a secret.",
+      },
+      {
+        word: "Estimated cost",
+        means:
+          "Tokens times the price in a list this application carries, with the day the list was written. It is an estimate: the provider's bill is the truth. A model that is not in the list shows as unknown, never as a guess, and a model on your own machine costs nothing per token.",
+      },
       { word: "Game log", means: "What the game server reported: a login, a finished quest, what a scene's character heard. Not the same as a server event, which is something you plan and write in the canon." },
       { word: "Changes", means: "The things the game master changed in the game: scenes cast, quests written, items granted. Many can be undone." },
       { word: "Given", means: "Every grant, quest reward and arc payout, with who gave it, to whom, what it is worth and where it came from. Example: \"9,000 credits to kira, by gm (openclaw), released by approval 12\"." },

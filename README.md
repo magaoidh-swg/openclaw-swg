@@ -96,10 +96,17 @@ and never to one a player's message can reach.
 
 ## Modes
 
-An agent connects with one token, and the token is its mode. A mode is a role: its tools, its
-limits, what of its calls waits for a person, and who it may act on. The service enforces all
-four ([docs/mcp-server.md](docs/mcp-server.md#modes)), and the Modes page of the web application
-shows them and lets a person choose each mode's approval policy and the test characters.
+An agent connects with one token of its own, and the token carries its mode. A mode is a role:
+its tools, its limits, what of its calls waits for a person, and who it may act on. The service
+enforces all four ([docs/mcp-server.md](docs/mcp-server.md#modes)), and the Modes page of the web
+application shows them and lets a person choose each mode's approval policy and the test
+characters.
+
+A token is made on the Agents page: a person names the agent, chooses its mode, and reads the
+token once. The service keeps only a hash of it. The activity log, the approvals and the budgets
+then name that agent, and its token can be withdrawn without touching any other
+([how](docs/stack.md#give-an-agent-its-token)). Tokens set as environment variables still work;
+they name a mode and no agent.
 
 | Mode | For | Holds | Waits for a person | Acts on |
 |---|---|---|---|---|
@@ -124,7 +131,7 @@ A person in the web application acts through the same tools, recorded as `operat
 |---|---|
 | Quests the game master wrote, and a player's progress in them | In the game, as ordinary game objects the game saves |
 | NPCs of a scene | In the game's memory only; they expire |
-| Stories, arcs and the phase each is in, the news, the activity log, the game's events as reported, the canon, the studio's conversations | The game master's PostgreSQL (a SQLite file when the service runs alone) |
+| Stories, arcs and the phase each is in, the news, the activity log, the agents (never their tokens), the game's events as reported, the canon, the studio's conversations, what the application's own model calls used | The game master's PostgreSQL (a SQLite file when the service runs alone) |
 | The change journal, for undo | A file in the state folder |
 | The game's database | Read on request (`nge_sql`); never written |
 
@@ -163,6 +170,8 @@ A working first version, run on one private server.
 | Approvals: a risky action an agent asks for is parked, shown on a page with who asked and why, and runs only after a person's click; a policy for each role (nothing, risky actions, everything) | Built as a first version; tested, not yet used in a browser or in game |
 | Support tickets: a player's problem kept from the first message to "is it fixed?"; verified by reading, with the reads kept; the fix as a plan of exact calls that a person approves as a whole; the support mode changes the game only as a call of an approved plan; the player's answer by tell; the Tickets pages | Built as a first version; tested against the made-up game, and the pages driven in a browser against the service with no game. Not yet used in game with an agent and a player. The player answers by tell: a window with buttons (issue #151) and the game's own `/report` are not built |
 | Budgets: everything given is recorded and counted against a reward table by level (from the game's own mission and quest tables) and budgets for a character's day, an agent's day and an arc; over one, an agent's call waits for a person with the numbers; an arc's payout stops at the arc's budget; a ledger line needs a reason the service can see; the Given page | Built as a first version; tested, and the pages looked at in a browser with made-up records; not yet used in game |
+| A token for each agent: made on the Agents page and shown once, kept as a hash, named in the activity log, the approvals and the budgets, withdrawn alone | Built; tested over HTTP, and driven in a browser with no game. Not yet used by an agent on a live server |
+| What the models cost: every run of a Studio job and every line of a character that answers, with its tokens, on a Model use page with an estimated cost where the price is known; warnings on the Now page for a job that keeps failing and a character at its hourly ceiling | Built as a first version; tested with a scripted model. Prices are listed for Anthropic's models only; no real provider's usage has been recorded yet |
 | Settings: API keys for Anthropic, OpenAI, xAI, a compatible server or a local Ollama, and a model with an effort for each job | Built as a first version; tried in a browser against a local model |
 | Places picked from the planets' own maps (banks, cantinas, starports, trainers, points of interest), read from the running game | Built as a first version; read from a live game (four zones in 11 seconds) and used in a browser |
 | Places checked against the game before anything is put there: a world change, a prop, the waypoint of a find or a scene; a bad point moved to the good one within 15 m or refused with the reason; a draft story or arc with a bad place refused; the picker says whether a player can stand at a point | Built as a first version; the checker was run once against a live game (six points in Theed). It tells a building from open ground and refuses a cliff edge. It does **not** detect the case it was written for: two points believed to be inside a palace wall read like the open plaza, because world geometry that is not an object is not seen (issue #138 stays open). Placing through it, and the page, have not been tried live |

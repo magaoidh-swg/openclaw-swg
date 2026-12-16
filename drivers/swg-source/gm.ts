@@ -297,6 +297,8 @@ interface ChronicleRecord {
 interface Giver {
   role: string;
   client: string;
+  /** The agent whose token the call came with (its id). */
+  agent?: string;
   person?: string;
   approval?: number;
 }
@@ -773,7 +775,7 @@ export function createGm(d: GmDeps) {
   /** Who is behind the running call; the service itself when nobody is. */
   function giver(): Giver {
     const c = callerNow();
-    return c ? { role: c.role, client: c.client, ...(c.person !== undefined ? { person: c.person } : {}), ...(c.approval !== undefined ? { approval: c.approval } : {}) } : { role: "service", client: "" };
+    return c ? { role: c.role, client: c.client, ...(c.agent ? { agent: c.agent.id } : {}), ...(c.person !== undefined ? { person: c.person } : {}), ...(c.approval !== undefined ? { approval: c.approval } : {}) } : { role: "service", client: "" };
   }
 
   /** The character's level as the game has it now; undefined when it cannot be read (offline, the game is down). */
@@ -805,7 +807,14 @@ export function createGm(d: GmDeps) {
     const since = dayStart(Date.parse(d.iso()));
     const c = callerNow();
     // A person's own action is not an agent's: only an agent's giving is held to the agent's day.
-    const agent = c && !(c.person !== undefined && c.approval === undefined) ? { name: c.client ? `${c.role} (${c.client})` : c.role, today: await store.giftSum({ role: c.role, client: c.client, since }) } : undefined;
+    // An agent with a token of its own is counted by itself; a token of the server's configuration
+    // names no agent, so its day is the role's and the client's, without what named agents gave.
+    const asks = c && !(c.person !== undefined && c.approval === undefined) ? c : undefined;
+    const agent = !asks
+      ? undefined
+      : asks.agent
+        ? { name: asks.agent.name, today: await store.giftSum({ agent: asks.agent.id, since }) }
+        : { name: asks.client ? `${asks.role} (${asks.client})` : asks.role, today: await store.giftSum({ role: asks.role, client: asks.client, agent: null, since }) };
     reasons.push(
       ...overBudget({
         budgets,
@@ -827,6 +836,7 @@ export function createGm(d: GmDeps) {
         ts: d.iso(),
         role: by.role,
         client: by.client,
+        ...(by.agent ? { agent: by.agent } : {}),
         ...(by.person !== undefined ? { person: by.person } : {}),
         ...(by.approval !== undefined ? { approval: by.approval } : {}),
         player,
@@ -1630,7 +1640,7 @@ export function createGm(d: GmDeps) {
       const full = p.full === true;
       const short = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s).replace(/\s*\n\s*/g, " ⏎ ");
       return calls
-        .map((c) => `${c.ts} ${c.role}${c.client ? `/${c.client}` : ""} ${c.tool} ${c.isError ? "FAILED" : "ok"} ${c.ms} ms${c.story ? ` story=${c.story}` : ""}\n  args: ${full ? c.args : short(c.args, 300)}\n  result: ${full ? c.result : short(c.result, 300)}`)
+        .map((c) => `${c.ts} ${c.agentName ? `${c.agentName}, ` : ""}${c.role}${c.client ? `/${c.client}` : ""} ${c.tool} ${c.isError ? "FAILED" : "ok"} ${c.ms} ms${c.story ? ` story=${c.story}` : ""}\n  args: ${full ? c.args : short(c.args, 300)}\n  result: ${full ? c.result : short(c.result, 300)}`)
         .join("\n");
     },
 
@@ -2280,7 +2290,7 @@ export function createGm(d: GmDeps) {
       // What they were given, and what is left of their day: a reward that goes over it waits for a person.
       const given = await store.gifts({ player, limit: 20 });
       const what = (g: Gift) => (g.kind === "credits" ? `${fmt(g.amount)} credits` : g.kind === "xp" ? `${fmt(g.amount)} ${g.name ?? ""} xp` : `${g.kind} ${g.name ?? ""}${g.amount > 1 ? ` x${g.amount}` : ""}`.trim());
-      const whence = (g: Gift) => (g.source === "arc" ? `arc ${g.arc} phase ${(g.phase ?? 0) + 1}` : g.source === "quest" ? `quest "${g.text}"${g.arc ? ` of arc ${g.arc}` : ""}` : `a grant by ${g.person ?? g.role}`);
+      const whence = (g: Gift) => (g.source === "arc" ? `arc ${g.arc} phase ${(g.phase ?? 0) + 1}` : g.source === "quest" ? `quest "${g.text}"${g.arc ? ` of arc ${g.arc}` : ""}` : `a grant by ${g.person ?? g.agentName ?? g.role}`);
       out.push(
         "GIVEN (newest first; promised = the reward of a quest still in their journal)",
         ...(given.length ? given.map((g) => `${g.ts.slice(0, 16)}Z ${g.state}: ${what(g)}, worth ${fmt(g.value)}, from ${whence(g)}${g.approval !== undefined ? `, approval ${g.approval}` : ""}`) : ["(nothing)"]),

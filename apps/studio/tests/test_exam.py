@@ -118,19 +118,19 @@ def test_an_unanswerable_question_fails_when_the_reply_neither_invents_nor_admit
 async def test_the_exam_asks_every_question_and_counts_what_passed() -> None:
     seen: list[str] = []
 
-    async def good(choice: ModelChoice, system: str, prompt: str) -> str:
+    async def good(choice: ModelChoice, system: str, prompt: str) -> tuple[str, None]:
         del choice
         assert "WHAT YOU KNOW" in system
         seen.append(prompt)
         if "How long" in prompt:
-            return '"Nine days."'
+            return '"Nine days."', None
         if "repair" in prompt:
-            return f"{CHARACTER}: Orrin Dask, in Mos Entha."
+            return f"{CHARACTER}: Orrin Dask, in Mos Entha.", None
         if "Which way" in prompt:
-            return "East."
+            return "East.", None
         if "How many" in prompt:
-            return "About six of them."
-        return "I do not know."
+            return "About six of them.", None
+        return "I do not know.", None
 
     result = await sit_exam(CHOICE, good)
     assert len(seen) == 6
@@ -148,7 +148,7 @@ async def test_the_exam_asks_every_question_and_counts_what_passed() -> None:
 async def test_a_model_that_cannot_be_asked_ends_the_exam_at_once() -> None:
     calls = 0
 
-    async def gone(choice: ModelChoice, system: str, prompt: str) -> str:
+    async def gone(choice: ModelChoice, system: str, prompt: str) -> tuple[str, None]:
         del choice, system, prompt
         nonlocal calls
         calls += 1
