@@ -14,7 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { outcomeId } from "@/lib/arcs";
+import { atRichest, outcomeId, PATTERN_SLOTS, patternFrom, setRichest, untilFrom, type Pattern } from "@/lib/arcs";
 import { WhenItRuns } from "@/components/when-it-runs";
 import { api, CONTENT_KINDS, REWARD_KINDS, WORLD_KINDS, type ArcOutcome, type ArcPhase, type ArcReward, type Content, type ContentHistory, type ContentKind, type ContentState, type WorldSpec } from "@/lib/api";
 import { ago, kindLabel, when } from "@/lib/format";
@@ -131,6 +131,7 @@ function readPhases(data: string): { rest: Record<string, unknown>; phases: ArcP
 /** The phases of an arc, in order. Each says what is true while it runs and what ends it. */
 function PhasesEditor({ data, onChange }: { data: string; onChange: (data: string) => void }) {
   const { rest, phases } = readPhases(data);
+  const pattern = isRecord(rest.pattern);
   const write = (next: ArcPhase[]) => onChange(JSON.stringify({ ...rest, phases: next }));
   const change = (i: number, patch: Partial<ArcPhase>) =>
     write(
@@ -148,6 +149,11 @@ function PhasesEditor({ data, onChange }: { data: string; onChange: (data: strin
         if (!merged.world?.length) delete merged.world;
         if (!merged.onTime) delete merged.onTime;
         if (!merged.onCount) delete merged.onCount;
+        if (!merged.until) {
+          delete merged.until;
+          delete merged.onFact;
+        }
+        if (!merged.onFact) delete merged.onFact;
         return merged;
       }),
     );
@@ -179,7 +185,7 @@ function PhasesEditor({ data, onChange }: { data: string; onChange: (data: strin
     <div className="flex flex-col gap-3">
       <div>
         <Label>Phases</Label>
-        <p className="text-xs text-muted-foreground">In order. A phase ends when its days are over or its count is reached, whichever comes first. With neither, it ends when you or an agent advance it.</p>
+        <p className="text-xs text-muted-foreground">In order. A phase ends when its days are over, its count is reached, or the resource type it names is gone, whichever comes first. With none of them, it ends when you or an agent advance it.</p>
       </div>
       {phases.map((p, i) => (
         <div key={i} className="flex flex-col gap-2 rounded-lg border p-3">
@@ -200,6 +206,32 @@ function PhasesEditor({ data, onChange }: { data: string; onChange: (data: strin
             <span className="text-muted-foreground">have been counted, but not before</span>
             <Input aria-label={`Phase ${i + 1} at least days`} className="w-20" type="number" min={0.1} max={60} step="any" disabled={p.count === undefined} value={p.atLeastDays ?? ""} onChange={(e) => change(i, { atLeastDays: number(e.target.value) })} />
             <span className="text-muted-foreground">days.</span>
+          </div>
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="text-muted-foreground">Or when the resource type</span>
+            <Input
+              aria-label={`Phase ${i + 1} until type`}
+              className="w-36"
+              placeholder={pattern ? "{type}" : "Oxaxis"}
+              maxLength={60}
+              value={p.until?.type ?? ""}
+              onChange={(e) => change(i, { until: untilFrom(e.target.value, p.until?.days !== undefined ? "days" : "gone", p.until?.days, p.until?.planet ?? "") })}
+            />
+            <Select value={p.until?.days !== undefined ? "days" : "gone"} disabled={!p.until} onValueChange={(v) => change(i, { until: untilFrom(p.until?.type ?? "", v as "gone" | "days", p.until?.days, p.until?.planet ?? "") })}>
+              <SelectTrigger className="w-44" aria-label={`Phase ${i + 1} until how`}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="gone">is gone</SelectItem>
+                <SelectItem value="days">has days left, at most</SelectItem>
+              </SelectContent>
+            </Select>
+            {p.until?.days !== undefined ? (
+              <Input aria-label={`Phase ${i + 1} until days`} className="w-20" type="number" min={1} max={21} step={1} value={p.until.days} onChange={(e) => change(i, { until: untilFrom(p.until?.type ?? "", "days", number(e.target.value), p.until?.planet ?? "") })} />
+            ) : null}
+            <span className="text-muted-foreground">on</span>
+            <Input aria-label={`Phase ${i + 1} until planet`} className="w-32" placeholder="every planet" disabled={!p.until} value={p.until?.planet ?? ""} onChange={(e) => change(i, { until: untilFrom(p.until?.type ?? "", p.until?.days !== undefined ? "days" : "gone", p.until?.days, e.target.value) })} />
+            <span className="text-muted-foreground">, as the resource report reads it.</span>
           </div>
           <div className="flex flex-col gap-2 text-sm">
             <span className="text-muted-foreground">
@@ -292,9 +324,13 @@ function PhasesEditor({ data, onChange }: { data: string; onChange: (data: strin
                       {w.kind === "npc" ? text("mobile", "creature, e.g. tusken_raider", "w-52") : text("template", "object/static/….iff", "w-80")}
                       {w.kind === "npc" ? text("cast", "or a cast id", "w-40") : null}
                       {text("name", "name shown", "w-40")}
-                      {text("planet", "planet", "w-28")}
-                      {num("x", "x")}
-                      {num("z", "z")}
+                      {pattern && atRichest(w) ? null : (
+                        <>
+                          {text("planet", "planet", "w-28")}
+                          {num("x", "x")}
+                          {num("z", "z")}
+                        </>
+                      )}
                       {w.kind === "npc" ? (
                         <>
                           {num("count", "how many")}
@@ -323,7 +359,13 @@ function PhasesEditor({ data, onChange }: { data: string; onChange: (data: strin
                   <Button type="button" variant="ghost" size="sm" onClick={() => change(i, { world: (p.world ?? []).filter((_, x) => x !== n) })}>
                     Remove
                   </Button>
-                  {w.kind === "gcw" ? null : (
+                  {w.kind !== "gcw" && pattern ? (
+                    <label className="flex basis-full items-center gap-1">
+                      <input type="checkbox" aria-label={label("at the richest point")} checked={atRichest(w)} onChange={(e) => change(i, { world: (p.world ?? []).map((old, x) => (x === n ? setRichest(old, e.target.checked) : old)) })} />
+                      at the new type&apos;s richest point (the planet&apos;s game server finds it when the draft is written)
+                    </label>
+                  ) : null}
+                  {w.kind === "gcw" || (pattern && atRichest(w)) ? null : (
                     <div className="basis-full">
                       <PlacePicker label="Pick the place from the game's map" planet={w.planet} onPick={(place) => world(i, n, { planet: place.planet, x: place.x, z: place.z })} />
                       <PlaceCheck planet={w.planet} x={w.x} z={w.z} onUse={(x, z) => world(i, n, { x, z })} />
@@ -351,6 +393,68 @@ function PhasesEditor({ data, onChange }: { data: string; onChange: (data: strin
 }
 
 /** The ways an arc can end, and which one its last phase gives on its count and on time. */
+/**
+ * An arc pattern (#172): the arc is not run itself; when the resource report shows a new type of
+ * these classes, the service writes a draft of it with the slots filled in, for a person.
+ */
+function PatternEditor({ data, onChange }: { data: string; onChange: (data: string) => void }) {
+  const details = readDetails(data);
+  const pattern = isRecord(details.pattern) ? (details.pattern as unknown as Pattern) : undefined;
+  const write = (next: Pattern | undefined) => {
+    const { pattern: _old, ...rest } = details;
+    onChange(JSON.stringify(next ? { ...rest, pattern: next } : rest));
+  };
+  const [classes, setClasses] = useState((pattern?.classes ?? []).join(", "));
+  const update = (patch: { classes?: string; planet?: string; rare?: boolean; minDays?: number | undefined }) =>
+    write(patternFrom(patch.classes ?? classes, patch.planet ?? pattern?.planet ?? "", patch.rare ?? pattern?.rare === true, "minDays" in patch ? patch.minDays : pattern?.minDays));
+  return (
+    <div className="flex flex-col gap-2 rounded-lg border p-3 text-sm">
+      <label className="flex items-center gap-2">
+        <input type="checkbox" aria-label="A pattern for a resource's life" checked={pattern !== undefined} onChange={(e) => write(e.target.checked ? patternFrom(classes, "", false, undefined) : undefined)} />
+        <Label>A pattern for a resource&apos;s life</Label>
+      </label>
+      <p className="text-xs text-muted-foreground">
+        A resource type&apos;s name is not known until the game rolls it. A pattern is approved once and never started itself: each time the resource report shows a new type that fits, this server writes this arc as a draft with the slots filled in, and the draft waits for you here. A pattern has no
+        schedule; give a draft one when you approve it.
+      </p>
+      {pattern ? (
+        <>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-muted-foreground">New types of the classes</span>
+            <Input
+              aria-label="Pattern classes"
+              className="w-72"
+              placeholder="iron_kammris, fiberplast_naboo"
+              value={classes}
+              onChange={(e) => {
+                setClasses(e.target.value);
+                update({ classes: e.target.value });
+              }}
+            />
+            <span className="text-muted-foreground">on</span>
+            <Input aria-label="Pattern planet" className="w-32" placeholder="any planet" value={pattern.planet ?? ""} onChange={(e) => update({ planet: e.target.value })} />
+            <label className="flex items-center gap-1">
+              <input type="checkbox" aria-label="Pattern rare only" checked={pattern.rare === true} onChange={(e) => update({ rare: e.target.checked })} />
+              rare only
+            </label>
+            <span className="text-muted-foreground">with at least</span>
+            <Input aria-label="Pattern days left" className="w-20" type="number" min={1} max={21} step={1} placeholder="3" value={pattern.minDays ?? ""} onChange={(e) => update({ minDays: e.target.value === "" ? undefined : Number(e.target.value) })} />
+            <span className="text-muted-foreground">days left.</span>
+          </div>
+          <p className="text-xs text-muted-foreground">The classes are the game&apos;s names for them, as the Resources page shows them under each type. Write these slots in the title, the summary, the text and the phases:</p>
+          <ul className="grid gap-x-4 text-xs sm:grid-cols-2">
+            {PATTERN_SLOTS.map(([slot, means]) => (
+              <li key={slot}>
+                <span className="font-mono">{slot}</span> <span className="text-muted-foreground">{means}</span>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
 function OutcomesEditor({ rest, phases, onChange }: { rest: Record<string, unknown>; phases: ArcPhase[]; onChange: (rest: Record<string, unknown>, phases: ArcPhase[]) => void }) {
   const outcomes: ArcOutcome[] = Array.isArray(rest.outcomes) ? (rest.outcomes as ArcOutcome[]) : [];
   const last = phases.length - 1;
@@ -364,11 +468,13 @@ function OutcomesEditor({ rest, phases, onChange }: { rest: Record<string, unkno
     if (lp.onCount && !ids.includes(lp.onCount)) delete lp.onCount;
     if (!lp.onTime) delete lp.onTime;
     if (!lp.onCount) delete lp.onCount;
+    if (lp.onFact && !ids.includes(lp.onFact)) delete lp.onFact;
+    if (!lp.onFact) delete lp.onFact;
     onChange(next.length ? { ...others, outcomes: next } : others, phases.map((p, n) => (n === last ? lp : p)));
   };
   const label = (i: number, text: string) =>
     write(outcomes.map((o, n) => (n !== i ? o : { label: text, id: !o.id || o.id === outcomeId(o.label) ? outcomeId(text) : o.id })));
-  const pick = (key: "onTime" | "onCount", value: string) => write(outcomes, { [key]: value === "none" ? undefined : value });
+  const pick = (key: "onTime" | "onCount" | "onFact", value: string) => write(outcomes, { [key]: value === "none" ? undefined : value });
   return (
     <div className="flex flex-col gap-2 rounded-lg border p-3 text-sm">
       <Label>How it can end</Label>
@@ -391,12 +497,12 @@ function OutcomesEditor({ rest, phases, onChange }: { rest: Record<string, unkno
       </div>
       {outcomes.length && lastPhase ? (
         <div className="flex flex-wrap items-center gap-2">
-          {(["onCount", "onTime"] as const).map((key) =>
-            (key === "onCount" ? lastPhase.count !== undefined : lastPhase.days !== undefined) ? (
+          {(["onCount", "onTime", "onFact"] as const).map((key) =>
+            (key === "onCount" ? lastPhase.count !== undefined : key === "onTime" ? lastPhase.days !== undefined : lastPhase.until !== undefined) ? (
               <span key={key} className="inline-flex items-center gap-2">
-                <span className="text-muted-foreground">{key === "onCount" ? `When phase ${last + 1}'s count is reached, it ends with` : `When phase ${last + 1}'s days run out, it ends with`}</span>
+                <span className="text-muted-foreground">{key === "onCount" ? `When phase ${last + 1}'s count is reached, it ends with` : key === "onTime" ? `When phase ${last + 1}'s days run out, it ends with` : `When phase ${last + 1}'s resource type is gone, it ends with`}</span>
                 <Select value={lastPhase[key] ?? "none"} onValueChange={(v) => pick(key, v)}>
-                  <SelectTrigger className="w-48" aria-label={key === "onCount" ? "The outcome on its count" : "The outcome when its days run out"}>
+                  <SelectTrigger className="w-48" aria-label={key === "onCount" ? "The outcome on its count" : key === "onTime" ? "The outcome when its days run out" : "The outcome on its fact"}>
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -648,8 +754,9 @@ function Editor({ initial, id, onSaved }: { initial: Draft; id?: string; onSaved
                 them. For a single character, a playable story is the better fit.
               </p>
             </div>
+            <PatternEditor data={draft.data} onChange={(data) => set("data", data)} />
             <PhasesEditor data={draft.data} onChange={(data) => set("data", data)} />
-            <WhenItRuns id={id} data={draft.data} starts={draft.starts} ends={draft.ends} onData={(data) => set("data", data)} onStarts={(v) => set("starts", v)} onEnds={(v) => set("ends", v)} />
+            {isRecord(readDetails(draft.data).pattern) ? null : <WhenItRuns id={id} data={draft.data} starts={draft.starts} ends={draft.ends} onData={(data) => set("data", data)} onStarts={(v) => set("starts", v)} onEnds={(v) => set("ends", v)} />}
           </>
         ) : draft.kind === "story" ? (
           <StoryEditor id={id} data={draft.data} onChange={(data) => set("data", data)} />

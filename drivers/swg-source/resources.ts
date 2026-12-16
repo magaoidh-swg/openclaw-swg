@@ -31,6 +31,7 @@ import {
 } from "../../packages/core/resources.js";
 import { postResourceNews, resourceHeadlines } from "../../packages/core/resource-news.js";
 import type { ResourcePrice, Store } from "../../packages/core/store.js";
+import type { ResourceFacts } from "../../packages/core/arc.js";
 import { Refusal } from "./parse.js";
 
 export const RESOURCE_ACTIONS = ["report", "type", "changes", "refresh"] as const;
@@ -59,6 +60,8 @@ export interface ResourcesDeps {
   timeScale: number;
   /** Called when a reading wrote news, so the NewsNet terminals are sent it without waiting for the next minute. */
   newsChanged?: () => void;
+  /** Called after each reading is kept: arc patterns are looked at against it (gm.ts). */
+  afterReading?: () => void;
 }
 
 /** What the Resources page is given. */
@@ -159,6 +162,7 @@ export function createResources(d: ResourcesDeps) {
       } catch (e) {
         console.error(`[swg-gamemaster] the news of the resource report could not be written: ${e instanceof Error ? e.message : String(e)}`);
       }
+      d.afterReading?.();
       return after;
     } catch (e) {
       lastTry = { at, ok: false, why: e instanceof Error ? e.message : String(e) };
@@ -231,6 +235,34 @@ export function createResources(d: ResourcesDeps) {
       if (!r) return undefined;
       const t = r.types.find((type) => type.name.toLowerCase() === name.toLowerCase());
       return t ? { name: t.name, planets: t.planets } : null;
+    },
+
+    /**
+     * The facts a phase's `until` is checked against (packages/core/conditions.ts): each type of the
+     * newest reading with its planets and days left. Undefined when there is no reading: unknown, so
+     * nothing ends on it. Never throws.
+     */
+    async facts(): Promise<ResourceFacts | undefined> {
+      try {
+        if (d.unset()) return undefined;
+        const r = await stored();
+        if (!r) return undefined;
+        const by = new Map(typeViews(r, new Map(), d.timeScale).map((v) => [v.name.toLowerCase(), { name: v.name, planets: v.planets, daysLeft: v.daysLeft }]));
+        return { resourceRead: r.at, resource: (type: string) => by.get(type.toLowerCase()) ?? null };
+      } catch {
+        return undefined;
+      }
+    },
+
+    /** The live types of the newest reading as the tool shows them, with what is rare; none when there is no reading. Never throws. */
+    async views(): Promise<TypeView[]> {
+      try {
+        if (d.unset()) return [];
+        const r = await stored();
+        return r ? typeViews(r, await classMap(), d.timeScale) : [];
+      } catch {
+        return [];
+      }
     },
 
     /** The two lines of `situation` for a planet; none when there is no report or nothing lives there. Never throws. */

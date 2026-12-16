@@ -11,7 +11,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { api, rewardText, type ArcReward, type ArcView } from "@/lib/api";
-import { byRuleWords, endedWords } from "@/lib/arcs";
+import { byRuleWords, endedWords, factWords } from "@/lib/arcs";
 import { ago, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
 import { cn } from "@/lib/utils";
@@ -20,7 +20,7 @@ import { WorldBadge } from "@/pages/world";
 import { BudgetCard, GiftsTable } from "@/pages/given";
 import { num } from "@/lib/format";
 
-const stateOf = (a: ArcView) => (a.run ? a.run.state : a.arc.state === "approved" ? "ready to start" : a.arc.state);
+const stateOf = (a: ArcView) => (a.run ? a.run.state : a.pattern && a.arc.state === "approved" ? "pattern" : a.arc.state === "approved" ? "ready to start" : a.arc.state);
 
 export function ArcsPage() {
   const arcs = useLoad(() => api.get<ArcView[]>("arcs"), []);
@@ -45,7 +45,7 @@ export function ArcsPage() {
                     <StateBadge state={stateOf(a)} />
                   </div>
                   <p className="mt-1 text-sm text-muted-foreground">{a.arc.summary}</p>
-                  <p className="mt-2 text-sm">{a.run ? a.standing : `${a.phases.length} phase(s): ${a.phases.map((p) => p.title).join(" → ")}`}</p>
+                  <p className="mt-2 text-sm">{a.run ? a.standing : a.pattern ? `A pattern: ${a.pattern}.` : `${a.phases.length} phase(s): ${a.phases.map((p) => p.title).join(" → ")}`}</p>
                 </Link>
               ))}
             </div>
@@ -66,7 +66,7 @@ const worldLine = (w: NonNullable<ArcView["phases"][number]["world"]>[number]) =
 
 /** "ends after 7 day(s), or at 30 raiders defeated", or "ends when it is advanced". */
 const endsBy = (p: ArcView["phases"][number]) => {
-  const by = [p.days ? `after ${p.days} day(s)` : undefined, p.count ? `at ${p.count} ${p.counts}${p.atLeastDays ? ` (not before ${p.atLeastDays} day(s))` : ""}` : undefined].filter(Boolean);
+  const by = [p.days ? `after ${p.days} day(s)` : undefined, p.count ? `at ${p.count} ${p.counts}${p.atLeastDays ? ` (not before ${p.atLeastDays} day(s))` : ""}` : undefined, p.until ? `when ${p.until.type} ${p.until.days !== undefined ? `has ${p.until.days} day(s) left or fewer` : "is gone"}${p.until.planet ? ` on ${p.until.planet}` : ""}` : undefined].filter(Boolean);
   return `ends ${by.length ? by.join(", or ") : "when it is advanced"}`;
 };
 
@@ -154,7 +154,7 @@ export function ArcPage() {
             {a.run ? <p className="text-sm font-medium">{endedWords(a.run, a.outcomes) ?? a.standing}</p> : null}
             {a.outcomes.length ? (
               <p className="text-sm text-muted-foreground">
-                How it can end: {a.outcomes.map((o) => o.label).join(", ")}.{byRuleWords(a.phases.at(-1), a.outcomes) ? ` By rule, ${byRuleWords(a.phases.at(-1), a.outcomes)}.` : ""} Arcs that follow it can start on one of them.
+                How it can end: {a.outcomes.map((o) => o.label).join(", ")}.{[byRuleWords(a.phases.at(-1), a.outcomes), factWords(a.phases.at(-1), a.outcomes)].filter(Boolean).length ? ` By rule, ${[byRuleWords(a.phases.at(-1), a.outcomes), factWords(a.phases.at(-1), a.outcomes)].filter(Boolean).join("; ")}.` : ""} Arcs that follow it can start on one of them.
               </p>
             ) : null}
 
@@ -228,7 +228,16 @@ export function ArcPage() {
             </Section>
 
             <Section title="What you can do">
-              {!tools ? null : !tools.actions ? (
+              {a.pattern ? (
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-base">A pattern</CardTitle>
+                    <CardDescription>
+                      It is never started itself: {a.pattern}, with its slots filled in from the resource report, and each draft waits for you in the Canon. Its log below says what it drafted, and what waits.
+                    </CardDescription>
+                  </CardHeader>
+                </Card>
+              ) : !tools ? null : !tools.actions ? (
                 <ActionsOff />
               ) : !a.run ? (
                 <Card>

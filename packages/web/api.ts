@@ -27,6 +27,7 @@ import { entryData, planOf, TICKET_STATES, TicketProblem, type Ticket, type Tick
 import { featuresOf } from "./features.js";
 import { checkName, findName, NameProblem, NAMES_MAX, TELL_DECISIONS, type TellDecision } from "../core/route.js";
 import { TURN_STATES, type TurnState } from "../core/turns.js";
+import { patternOf, patternPhases, patternText } from "../core/pattern.js";
 import { arcCost, BUDGET_DEFAULTS, dayStart, fmt, givenTotals, left, type Budgets } from "../core/budget.js";
 
 /** The phases of an arc's data; none when they cannot be read (the content check says what is wrong with them). */
@@ -1008,8 +1009,9 @@ export function createWeb(o: WebOptions): WebHandler {
         200,
         arcs.map((arc) => {
           const run = runs.find((r) => r.arc === arc.id);
-          const phases = phasesOf(arc);
-          return { arc, run, phases, outcomes: outcomesOf(arc), audience: audienceOf(arc), standing: run ? standing(run, phases, now()) : undefined };
+          const pattern = patternOf(arc);
+          const phases = pattern ? patternPhases(arc) : phasesOf(arc);
+          return { arc, run, phases, outcomes: outcomesOf(arc), audience: audienceOf(arc), standing: run ? standing(run, phases, now()) : undefined, ...(pattern ? { pattern: patternText(pattern) } : {}) };
         }),
       );
     }
@@ -1018,12 +1020,16 @@ export function createWeb(o: WebOptions): WebHandler {
       const arc = CONTENT_ID.test(id) ? await store.getContent(id) : undefined;
       if (!arc || arc.kind !== "arc") return json(res, 404, { error: "no such arc" });
       const run = await store.getArcRun(id);
-      const phases = phasesOf(arc);
+      const pattern = patternOf(arc);
+      // a pattern shows its phases as written, slots and all
+      const phases = pattern ? patternPhases(arc) : phasesOf(arc);
       return json(res, 200, {
         arc,
         run,
         phases,
         outcomes: outcomesOf(arc),
+        // An arc pattern (#172): never started; a draft is written from it for each new resource type that fits.
+        ...(pattern ? { pattern: patternText(pattern) } : {}),
         // When it runs, in sentences, and what its schedule would do now (nothing acts on it yet).
         schedule: await wouldRun(store, arc, now()),
         // An outcome can be corrected until an arc that follows this one has started.

@@ -116,7 +116,7 @@ import { phaseRefs, rewardRefs, worldRefs } from "../../packages/core/names.js";
 import { hasMap, MAP_EVAL_BODY, MAP_PAGE, MAP_STALE_MS, parseMapPage, placeLine, searchMaps, type MapPlace, type PlanetMap } from "../../packages/core/places.js";
 import { BESIDE_RINGS, COMPASS_STEPS, decidePlace, direction, draftProblem, judgePlace, parsePlaceReply, PLACE_BATCH, PLACE_EVAL_BODY, placeSentence, pointsArg, unchecked, type PlaceDecision, type PlaceVerdict } from "../../packages/core/placecheck.js";
 import { everyQuest, planRefs, type Plan } from "../../packages/core/plan.js";
-import { advanceArc, audienceOf, checkPhases, outcomeLabel, outcomesOf, phasePlaces, phasesOf, standing, tickArcs } from "../../packages/core/arc.js";
+import { advanceArc, audienceOf, checkPhases, outcomeLabel, outcomesOf, phasePlaces, phasesOf, standing, tickArcs, type ArcPhase, type ResourceFacts } from "../../packages/core/arc.js";
 import { pausedKey, pauseValue } from "../../packages/core/autonomy.js";
 import { scheduleProblemsIn, scheduleRefusal, wouldRun } from "../../packages/core/schedule.js";
 import { MODES } from "./roles.js";
@@ -152,6 +152,9 @@ import { canonPlaceLines } from "../../packages/core/spots.js";
 import { ANSWERS_ID, checkWorldSpec, WorldProblem, worldId, worldText, type WorldSpec } from "../../packages/core/world.js";
 import type { WorldChange } from "../../packages/core/store.js";
 import { createGround, type LiveType } from "./ground.js";
+import { sentence as conditionText } from "../../packages/core/conditions.js";
+import type { TypeView } from "../../packages/core/resources.js";
+import { fillPattern, filledFrom, fits, patternOf, patternText, usesPlace } from "../../packages/core/pattern.js";
 import { cannotReadNow, createZones, isWaiting, notPlacedYet, parseOff, placedIn, sameGame, switchedOff, waitingFor, zoneLines, ZONES_OFF_KEY, type ZoneRow, type ZoneView, type ZoneWait } from "../../packages/core/zones.js";
 import { appliesNow, checkContent, CONTENT_KIND_HELP, ContentProblem, formatContentFull, formatContentLine } from "../../packages/core/content.js";
 import { CANON_STATES, CONTENT_ID, CONTENT_KINDS, type ContentKind } from "../../packages/core/store.js";
@@ -243,6 +246,10 @@ export interface GmDeps {
   dbUnset?: () => string | undefined;
   /** One sqlplus run in the database container with this script on stdin: the service's own constant queries. */
   sqlplus?: (script: string, signal?: AbortSignal) => Promise<{ code: number; out: string }>;
+  /** The facts a phase's `until` is checked against: the resource report's newest reading (resources.ts). Undefined: unknown. */
+  resourceFacts?: () => Promise<ResourceFacts | undefined>;
+  /** The live types of the resource report's newest reading, with what is rare (resources.ts): what an arc pattern is matched against. */
+  resourceViews?: () => Promise<TypeView[]>;
 }
 
 function num(v: unknown): number | undefined {
@@ -704,6 +711,25 @@ export function createGm(d: GmDeps) {
   }
 
   /** What the rules that write news need: whether characters are named (the News page's switch, else the configuration), and how to describe one who is not. */
+  /**
+   * A phase's `until` names a resource type: nothing is invented, so it must be live in the resource
+   * report's newest reading. Without a report it cannot be checked, and is taken as written.
+   */
+  async function untilProblems(phases: ReadonlyArray<Pick<ArcPhase, "title" | "until">>): Promise<string[]> {
+    const out: string[] = [];
+    for (const [i, ph] of phases.entries()) {
+      for (const type of ph.until && ph.until.type !== "{type}" ? [ph.until.type] : []) {
+        const live = d.liveType ? await d.liveType(type).catch(() => undefined) : undefined;
+        if (live === null) out.push(`phase ${i + 1} "${ph.title}" ends when ${conditionText(ph.until as NonNullable<typeof ph.until>)}, and the resource report's newest reading has no live type ${type}: name one it lists (resources planet=<planet>)`);
+        else if (live && ph.until?.planet && !live.planets.includes(ph.until.planet)) out.push(`phase ${i + 1} "${ph.title}" names ${live.name} on ${ph.until.planet}, and the report has it on ${live.planets.join(", ")} only`);
+      }
+    }
+    return out;
+  }
+
+  /** The facts a phase's `until` is checked against; undefined (unknown) when the resource report has no reading. */
+  const arcFacts = async (): Promise<ResourceFacts | undefined> => (d.resourceFacts ? d.resourceFacts().catch(() => undefined) : undefined);
+
   async function newsOptions(): Promise<NewsOptions> {
     let names = s.newsNames !== false;
     try {
@@ -1448,6 +1474,9 @@ export function createGm(d: GmDeps) {
     ask: (player, id, title, text, choices) => verbs.sendAsk(player, id, "list", title, text, choices),
   });
 
+  /** The pattern drafting under way (draftFromPatterns). */
+  let drafting: Promise<string[]> | undefined;
+
   const api = {
     journalEntries: (): readonly JournalEntry[] => journal,
 
@@ -1778,7 +1807,7 @@ export function createGm(d: GmDeps) {
       const arcs = await arcLines(store, now, 400);
       out.push(...(arcs.length ? arcs : ["(none running)"]));
       const waiting = of("arc").filter((c) => c.state === "approved" && !arcs.some((l) => l.includes(`(${c.id})`)));
-      out.push(...waiting.map((c) => `approved, not started: ${c.title}: ${c.summary}  (${c.id})`));
+      out.push(...waiting.map((c) => (patternOf(c) ? `pattern (never started; drafts are written from it): ${c.title}  (${c.id})` : `approved, not started: ${c.title}: ${c.summary}  (${c.id})`)));
       const rest = CONTENT_KINDS.filter((k) => !["setting", "theme", "event", "arc"].includes(k)).map((k) => `${k}: ${of(k).length}`);
       out.push("ALSO IN THE CANON (canon kind=<kind> lists them, id=<id> reads one)", rest.join(", "));
       return out.join("\n");
@@ -1817,7 +1846,7 @@ export function createGm(d: GmDeps) {
         } catch {
           phases = []; // checkContent has said what is wrong with them
         }
-        const problems = await verifyWorld(phases);
+        const problems = [...(await verifyWorld(phases)), ...(await untilProblems(phases))];
         if (problems.length) throw new Refusal(`the arc names something this game does not have, or puts something where no player can stand. Nothing was saved.\n${problems.map((x, i) => `${i + 1}. ${x}`).join("\n")}\nFix these and save again${old ? ` with id=${id}` : ""}.`);
         const timing = await scheduleProblemsIn(store, { id, data: input.data, starts: input.starts, ends: input.ends }, false);
         if (timing.length) throw new Refusal(`${scheduleRefusal(input.title, timing)}\nNothing was saved. Fix these and save again${old ? ` with id=${id}` : ""}.`);
@@ -1960,7 +1989,7 @@ export function createGm(d: GmDeps) {
       const nowIso = d.iso();
       const now = Date.parse(nowIso);
       const news = await newsOptions();
-      await tickArcs(store, now, news);
+      await tickArcs(store, now, news, await arcFacts());
       if (action === "list") {
         const runs = await store.listArcRuns(p.all === true ? undefined : ["running", "suspended"]);
         const lines: string[] = [];
@@ -1969,7 +1998,10 @@ export function createGm(d: GmDeps) {
           lines.push(`${run.arc}  ${arc ? `"${arc.title}"` : "(its content is gone)"}  ${arc ? standing(run, phasesOf(arc), now) : run.state}`);
         }
         const waiting = (await store.listContent({ kind: "arc", states: ["approved"] })).filter((c) => !runs.some((r) => r.arc === c.id));
-        for (const c of waiting) lines.push(`${c.id}  "${c.title}"  approved, not started (action=start, with the owner's yes)`);
+        for (const c of waiting) {
+          const pattern = patternOf(c);
+          lines.push(pattern ? `${c.id}  "${c.title}"  a pattern: ${patternText(pattern)}; it is never started itself` : `${c.id}  "${c.title}"  approved, not started (action=start, with the owner's yes)`);
+        }
         return lines.length ? lines.join("\n") : "(no arcs running, and none approved and waiting)";
       }
       const id = nameArg(p.arc, CONTENT_ID, "arc: an arc's id (arc action=list, or canon kind=arc)");
@@ -1996,7 +2028,7 @@ export function createGm(d: GmDeps) {
           "PHASES",
           ...phases.map(
             (ph, i) =>
-              `${run && run.phase === i && (run.state === "running" || run.state === "suspended") ? "NOW " : "    "}${i + 1}. ${ph.title}${ph.days ? `, ${ph.days} day(s)` : ""}${ph.count ? `, until ${ph.count} ${ph.counts}` : ""}${!ph.days && !ph.count ? ", until advanced" : ""}${ph.rewards?.length ? `; pays those who took part: ${ph.rewards.map(rewardText).join(", ")}` : ""}\n       ${ph.text}${ph.world?.length ? `\n       while it runs, the world holds: ${ph.world.map(worldText).join("; ")}` : ""}`,
+              `${run && run.phase === i && (run.state === "running" || run.state === "suspended") ? "NOW " : "    "}${i + 1}. ${ph.title}${ph.days ? `, ${ph.days} day(s)` : ""}${ph.count ? `, until ${ph.count} ${ph.counts}` : ""}${ph.until ? `, until ${conditionText(ph.until)}` : ""}${!ph.days && !ph.count && !ph.until ? ", until advanced" : ""}${ph.rewards?.length ? `; pays those who took part: ${ph.rewards.map(rewardText).join(", ")}` : ""}\n       ${ph.text}${ph.world?.length ? `\n       while it runs, the world holds: ${ph.world.map(worldText).join("; ")}` : ""}`,
           ),
           ...(run ? [`IN THE LEDGER FOR THIS PHASE: ${[...new Set((await store.participation({ arc: id, phase: run.phase })).map((r) => r.player))].join(", ") || "nobody yet"}`] : []),
           await (async () => {
@@ -2011,6 +2043,8 @@ export function createGm(d: GmDeps) {
       if (action === "start") {
         if (run) throw new Refusal(`arc ${id} was already started (${run.state}). An arc runs once: write a new arc to run the story again.`);
         if (arc.state !== "approved" && arc.state !== "active") throw new Refusal(`arc ${id} is ${arc.state}: a person approves it on the Canon page before it can start`);
+        const pattern = patternOf(arc);
+        if (pattern) throw new Refusal(`arc ${id} is a pattern, and a pattern is never started itself: ${patternText(pattern)}, with its slots filled from the resource report. Approve and start that draft instead.`);
         if (!phases.length) throw new Refusal(`arc ${id} has no phases that can run (data.phases)`);
         // A zone a person switched off is never placed on: an arc that needs one is not started.
         // Asked of the store, not of the game: nothing is sent to the game before a person said yes.
@@ -2087,7 +2121,7 @@ export function createGm(d: GmDeps) {
         await store.updateArcRun(id, { count: total }, nowIso);
         await store.addArcLog(id, "count", `+${n} ${phase.counts} (${Math.min(total, phase.count)} of ${phase.count})${typeof p.text === "string" && p.text.trim() ? `: ${p.text.trim().slice(0, 200)}` : ""}`, nowIso);
         if (passedHalf(run.count, total, phase.count)) await report(store, { what: "count_half", arc: id, title: arc.title, index: run.phase, count: total, of: phase.count, counts: phase.counts ?? "counted" }, arcPlanet(phases), true);
-        const moved = await tickArcs(store, now, news);
+        const moved = await tickArcs(store, now, news, await arcFacts());
         if (moved.length) void api.payPending();
         if (moved.length) void api.syncWorld();
         if (moved.length) void api.syncNews();
@@ -2329,6 +2363,83 @@ export function createGm(d: GmDeps) {
 
     /** What the rules that write news need to know about this server (for the arcs' clock, which runs outside a tool call). */
     newsOptions: (): Promise<NewsOptions> => newsOptions(),
+
+    /** The facts the clock of the arcs checks a phase's `until` against (main.ts asks every minute). */
+    arcFacts,
+
+    /**
+     * Arc patterns (packages/core/pattern.ts): for each approved pattern, the first live type of the
+     * resource report's newest reading that fits, and that this pattern has not drafted before, is
+     * filled in and saved as a draft for a person. One draft of a pattern waits at a time. A pattern
+     * that uses the richest point asks the planet's game server for it, and tries again at the next
+     * reading when it cannot be had now. What was done is in the pattern's log. Returns the drafts written.
+     */
+    draftFromPatterns(signal?: AbortSignal): Promise<string[]> {
+      // one look at a time: a reading and a person asking at once must not write the same draft twice
+      drafting ??= api.draftPatternsOnce(signal).finally(() => (drafting = undefined));
+      return drafting;
+    },
+
+    /** One look of draftFromPatterns; call that one. */
+    async draftPatternsOnce(signal?: AbortSignal): Promise<string[]> {
+      const store = await stories();
+      const patterns = (await store.listContent({ kind: "arc", states: ["approved", "active"] })).filter((a) => patternOf(a));
+      if (!patterns.length || !d.resourceViews) return [];
+      const views = await d.resourceViews();
+      if (!views.length) return [];
+      const drafts = await store.listContent({ kind: "arc", states: ["draft"] });
+      const written: string[] = [];
+      const nowIso = d.iso();
+      /** A line in the pattern's log, once for each type and reason. */
+      const note = async (arc: string, key: string, text: string) => {
+        if ((await store.kvGet(key)) === text) return;
+        await store.kvSet(key, text);
+        await store.addArcLog(arc, "pattern", text, nowIso);
+      };
+      for (const arc of patterns) {
+        const pattern = patternOf(arc);
+        if (!pattern) continue;
+        const waiting = drafts.find((c) => filledFrom(c)?.pattern === arc.id);
+        if (waiting) continue;
+        for (const view of views) {
+          const planet = fits(pattern, view);
+          if (!planet) continue;
+          const done = `pattern:${arc.id}:${view.name.toLowerCase()}`;
+          if (await store.kvGet(done)) continue;
+          const slots: Parameters<typeof fillPattern>[1] = { type: view.name, class: view.label, planet };
+          if (usesPlace(arc)) {
+            try {
+              const { reading } = await ground.richest(planet, view.name, signal);
+              if (reading.density <= 0) {
+                await store.kvSet(done, "no ground");
+                await store.addArcLog(arc.id, "pattern", `${view.name} fits, and the game reads no ground of it on ${planet}: no draft`, nowIso);
+                continue;
+              }
+              Object.assign(slots, { x: reading.x, z: reading.z, density: reading.density });
+            } catch (e) {
+              await note(arc.id, `${done}:why`, `${view.name} on ${planet} fits; its draft waits for its richest point, which cannot be read now: ${e instanceof Error ? e.message : String(e)}. Tried again at the next reading`);
+              continue;
+            }
+          }
+          const filled = fillPattern(arc, slots);
+          const id = storyId(filled.title, Math.random());
+          let input;
+          try {
+            input = checkContent({ kind: "arc", ...filled, title: filled.title.slice(0, 80), summary: filled.summary.slice(0, 300) }, id);
+          } catch (e) {
+            await store.kvSet(done, "refused");
+            await store.addArcLog(arc.id, "pattern", `${view.name} on ${planet} fits, and the arc it makes is not valid: ${e instanceof Error ? e.message : String(e)}. No draft; change the pattern`, nowIso);
+            continue;
+          }
+          const saved = await store.saveContent({ ...input, author: "both" }, "resource report", nowIso);
+          await store.kvSet(done, saved.id);
+          await store.addArcLog(arc.id, "pattern", `drafted ${saved.id} "${saved.title}" for ${view.name} on ${planet}${slots.x !== undefined ? ` (its richest point ${slots.x}, ${slots.z})` : ""}: it waits for a person on the Canon page`, nowIso);
+          written.push(saved.id);
+          break;
+        }
+      }
+      return written;
+    },
 
     /**
      * news: the server's news. read: the edition a player on a planet reads, or every headline
@@ -2963,7 +3074,7 @@ export function createGm(d: GmDeps) {
     /** What is wrong with a story's plan against the game as it is now. */
     checkStory: (plan: Plan) => verifyPlan(plan),
     /** What is wrong with the places of an arc's world changes; none when the game cannot be asked. */
-    checkArc: (phases: ReadonlyArray<{ title: string; world?: WorldSpec[]; rewards?: readonly unknown[] }>) => verifyWorld(phases),
+    checkArc: async (phases: ReadonlyArray<{ title: string; world?: WorldSpec[]; rewards?: readonly unknown[]; until?: ArcPhase["until"] }>) => [...(await verifyWorld(phases)), ...(await untilProblems(phases))],
     /** Whether a player can stand at a point, as the planet's game server says now. Never throws. */
     async checkPlace(planet: string, x: number, z: number, signal?: AbortSignal): Promise<PlaceVerdict> {
       const [verdict] = await checkPlaces(planet, [{ x: Math.round(x), z: Math.round(z) }], signal);

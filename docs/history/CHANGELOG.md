@@ -6,6 +6,23 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### A phase that ends on a fact of the game, and an arc pattern (issue #172)
+
+Nothing to do for a running server. No store migration. Arcs written before this have neither.
+
+- **`until`**: a phase ends when a resource type is gone (from a planet, or from every planet), or
+  has so many days left or fewer, at the first tick after a reading of the resource report that
+  shows it. The kind `resource` of `packages/core/conditions.ts`. With no reading it does not end
+  on it. The type must be live in the newest reading when the arc is saved and approved. The last
+  phase of an arc that names outcomes says `onFact`.
+- **An arc pattern**: `data.pattern` (resource classes, a planet, rare only, the fewest days left)
+  and the slots `{type}`, `{class}`, `{planet}`, `{x}`, `{z}`, `{density}`. After each reading the
+  service writes a draft of each approved pattern for a live type that fits, with the richest
+  point asked of the planet's game server when the pattern uses it; the draft waits for a person.
+  A pattern is never started and has no schedule.
+- The Canon page has both: "Or when the resource type … is gone" on each phase, and "A pattern for
+  a resource's life" with the slots and "at the new type's richest point" for a world change.
+
 ### The ground: density, the richest point, and players' structures (issue #173)
 
 Read this before you update a running server: a world change (by hand, or an arc's phase) now

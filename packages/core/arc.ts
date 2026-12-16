@@ -9,6 +9,38 @@
 import { arcPlanet, headlineFrom, newsPeople, postNews, type NewsFact, type NewsOptions } from "./news.js";
 import type { ArcRun, Content, Store } from "./store.js";
 import { checkWorld, type WorldSpec } from "./world.js";
+import { check, RESOURCE_DAYS_MAX, sentence, type Condition, type Facts } from "./conditions.js";
+
+/** A phase's `until`: a resource type is gone, or has N days left (packages/core/conditions.ts, kind resource). */
+export type ResourceCondition = Extract<Condition, { kind: "resource" }>;
+/** The facts a phase's `until` is checked against: the resource report's newest reading. */
+export type ResourceFacts = Pick<Facts, "resource" | "resourceRead">;
+
+/** A resource type's name as the game makes it, or the slot of a pattern it is filled from. */
+const UNTIL_TYPE = /^(?:[A-Za-z0-9_]{1,60}|\{type\})$/;
+const UNTIL_PLANET = /^(?:[a-z][a-z0-9_]{1,31}|\{planet\})$/;
+
+/** A phase's `until`, checked. Throws ArcProblem naming what is wrong. */
+export function checkUntil(raw: unknown, what: string): ResourceCondition {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new ArcProblem(`${what}: {kind: "resource", type, planet?, days?}, such as {kind: "resource", type: "Oxaxis"}`);
+  const r = raw as Record<string, unknown>;
+  if (r.kind !== "resource") throw new ArcProblem(`${what} kind: resource (a resource type is gone, or has a few days left)`);
+  if (typeof r.type !== "string" || !UNTIL_TYPE.test(r.type.trim())) throw new ArcProblem(`${what} type: a resource type's name as the resource report gives it, such as Oxaxis`);
+  const out: ResourceCondition = { kind: "resource", type: r.type.trim() };
+  if (r.planet !== undefined && r.planet !== null && r.planet !== "") {
+    if (typeof r.planet !== "string" || !UNTIL_PLANET.test(r.planet.trim().toLowerCase())) throw new ArcProblem(`${what} planet: a planet as the game names it, such as tatooine; leave it out for every planet`);
+    out.planet = r.planet.trim().toLowerCase();
+  }
+  if (r.days !== undefined && r.days !== null && r.days !== "") {
+    const days = typeof r.days === "string" && /^\d+$/.test(r.days.trim()) ? Number(r.days) : r.days;
+    if (typeof days !== "number" || !Number.isInteger(days) || days < 1 || days > RESOURCE_DAYS_MAX) throw new ArcProblem(`${what} days: a whole number of days left, from 1 to ${RESOURCE_DAYS_MAX}; leave it out for "is gone"`);
+    out.days = days;
+  }
+  return out;
+}
+
+/** Why a phase ended on its `until`: the sentence, and the reading it was seen in. */
+export const untilWhy = (c: ResourceCondition, facts: ResourceFacts | undefined): string => `${sentence(c)}${facts?.resourceRead ? ` (the resource report read ${facts.resourceRead.slice(0, 16)}Z)` : ""}`;
 
 export const ARC_PHASES_MAX = 12;
 export const ARC_PHASE_TITLE_MAX = 80;
@@ -46,6 +78,10 @@ export interface ArcPhase {
   onTime?: string;
   /** The last phase of an arc that names outcomes: the outcome it gives when its count is reached. */
   onCount?: string;
+  /** The phase ends when this fact of the game is true: a resource type is gone, or has N days left (packages/core/conditions.ts). */
+  until?: ResourceCondition;
+  /** The last phase of an arc that names outcomes: the outcome it gives when it ends on its `until`. */
+  onFact?: string;
 }
 
 /** One way an arc can end: an id followers name, and the words the news and the pages say. */
@@ -89,7 +125,7 @@ export function checkOutcomes(data: unknown, phases: readonly ArcPhase[]): ArcOu
   const ids = outcomes.map((o) => o.id);
   phases.forEach((ph, i) => {
     const last = i === phases.length - 1;
-    for (const key of ["onTime", "onCount"] as const) {
+    for (const key of ["onTime", "onCount", "onFact"] as const) {
       const v = ph[key];
       if (v === undefined) continue;
       if (!last) throw new ArcProblem(`phase ${i + 1} ${key}: only the last phase gives an outcome`);
@@ -98,6 +134,7 @@ export function checkOutcomes(data: unknown, phases: readonly ArcPhase[]): ArcOu
     }
     if (ph.onCount !== undefined && ph.count === undefined) throw new ArcProblem(`phase ${i + 1} onCount: the phase counts nothing, so it cannot end on its count`);
     if (ph.onTime !== undefined && ph.days === undefined) throw new ArcProblem(`phase ${i + 1} onTime: the phase has no days, so it cannot end on time`);
+    if (ph.onFact !== undefined && ph.until === undefined) throw new ArcProblem(`phase ${i + 1} onFact: the phase has no until, so it cannot end on a fact of the game`);
   });
   return outcomes;
 }
@@ -176,7 +213,10 @@ export function checkPhases(data: unknown): ArcPhase[] {
       const rewards = checkRewards(p.rewards, n);
       if (rewards.length) phase.rewards = rewards;
     }
-    for (const key of ["onTime", "onCount"] as const) {
+    if (p.until !== undefined && p.until !== null && p.until !== "") {
+      phase.until = checkUntil(p.until, `phase ${n} until`);
+    }
+    for (const key of ["onTime", "onCount", "onFact"] as const) {
       const v = p[key];
       if (v === undefined || v === null || v === "") continue;
       if (typeof v !== "string" || !ARC_OUTCOME_ID.test(v.trim())) throw new ArcProblem(`phase ${n} ${key}: the id of one of the arc's outcomes`);
@@ -244,13 +284,15 @@ export function phaseEnds(run: ArcRun, phases: readonly ArcPhase[]): number | un
 }
 
 /** Whether the current phase is over at `now`, and why. */
-export function phaseOver(run: ArcRun, phases: readonly ArcPhase[], now: number): "time" | "count" | undefined {
+export function phaseOver(run: ArcRun, phases: readonly ArcPhase[], now: number, facts?: ResourceFacts): "time" | "count" | "fact" | undefined {
   if (run.state !== "running") return undefined;
   const phase = phases[run.phase];
   if (!phase) return undefined;
   if (phase.count !== undefined && run.count >= phase.count) return "count";
   const ends = phaseEnds(run, phases);
-  return ends !== undefined && ends <= now ? "time" : undefined;
+  if (ends !== undefined && ends <= now) return "time";
+  // a fact of the game that cannot be read now is not true: the phase waits for a reading that says so
+  return phase.until && check(phase.until, { now, runs: new Map(), eventsInForce: new Set(), ...facts }).met === true ? "fact" : undefined;
 }
 
 /** One line on where a run stands: "phase 2 of 3 "The raids": 12 of 30 raiders defeated, 2 d left". */
@@ -273,6 +315,7 @@ export function standing(run: ArcRun, phases: readonly ArcPhase[], now: number):
             : `${Math.max(1, Math.round(left / 60_000))} min left`,
     );
   }
+  if (phase.until) parts.push(`until ${sentence(phase.until)}`);
   if (!parts.length && run.state === "running") parts.push("ends when it is advanced");
   return `${run.state === "suspended" ? "SUSPENDED, " : ""}phase ${run.phase + 1} of ${phases.length} "${phase.title}"${parts.length ? `: ${parts.join(", ")}` : ""}`;
 }
@@ -287,7 +330,7 @@ export interface ArcMove {
 /** How a phase came to its end, and what the news needs to know to report it. */
 export interface AdvanceOptions {
   /** count: its count was reached; time: its days were over. Neither: `why` is the outcome someone gave. */
-  cause?: "count" | "time";
+  cause?: "count" | "time" | "fact";
   /**
    * The outcome the arc ends with, when this is its last phase and it names outcomes: the one
    * someone gave to `advance`. Unset with a cause: the last phase's `onCount` or `onTime`.
@@ -297,9 +340,9 @@ export interface AdvanceOptions {
 }
 
 /** The outcome the last phase gives by rule when it ends on its count or its days; undefined when it names none. */
-export function outcomeByRule(phases: readonly ArcPhase[], cause: "count" | "time" | undefined): string | undefined {
+export function outcomeByRule(phases: readonly ArcPhase[], cause: "count" | "time" | "fact" | undefined): string | undefined {
   const last = phases[phases.length - 1];
-  return cause === "count" ? last?.onCount : cause === "time" ? last?.onTime : undefined;
+  return cause === "count" ? last?.onCount : cause === "time" ? last?.onTime : cause === "fact" ? last?.onFact : undefined;
 }
 
 /**
@@ -375,7 +418,7 @@ export async function queuePayouts(store: Store, arc: Content, run: ArcRun, phas
  * The clock's tick: every running arc whose phase is over moves on. An arc whose content is no
  * longer in the canon (ended or archived by a person, or gone) is ended with it. Returns what moved.
  */
-export async function tickArcs(store: Store, nowMs: number, news?: NewsOptions): Promise<ArcMove[]> {
+export async function tickArcs(store: Store, nowMs: number, news?: NewsOptions, facts?: ResourceFacts): Promise<ArcMove[]> {
   const now = new Date(nowMs).toISOString();
   const moves: ArcMove[] = [];
   for (const first of await store.listArcRuns(["running"])) {
@@ -391,10 +434,10 @@ export async function tickArcs(store: Store, nowMs: number, news?: NewsOptions):
     for (let guard = 0; guard <= ARC_PHASES_MAX; guard++) {
       const run = await store.getArcRun(first.arc);
       if (!run) break;
-      const over = phaseOver(run, phases, nowMs);
+      const over = phaseOver(run, phases, nowMs, facts);
       if (!over) break;
       const phase = phases[run.phase];
-      const why = over === "count" ? `${run.count} of ${phase?.count} ${phase?.counts ?? "counted"}` : `its ${phase?.days} day(s) were over`;
+      const why = over === "count" ? `${run.count} of ${phase?.count} ${phase?.counts ?? "counted"}` : over === "fact" && phase?.until ? untilWhy(phase.until, facts) : `its ${phase?.days} day(s) were over`;
       moves.push(await advanceArc(store, arc, run, phases, why, now, { cause: over, news }));
     }
   }

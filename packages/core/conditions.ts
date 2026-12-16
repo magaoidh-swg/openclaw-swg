@@ -15,6 +15,12 @@ const DAY = 24 * 60 * MINUTE;
 /** Outcome words a following arc may name for an arc that did not end after its last phase. */
 export const SPECIAL_OUTCOMES = ["expired", "cancelled"] as const;
 
+/** The most days left a resource condition may name: a type lives 7 to 21 days. */
+export const RESOURCE_DAYS_MAX = 21;
+
+/** What the resource report's newest reading says of one type: its planets and days left. `null`: the reading does not have it (it is gone). */
+export type ResourceFact = { name: string; planets: readonly string[]; daysLeft: number } | null;
+
 /** How another arc's run stands, as a condition reads it. */
 export interface RunFact {
   state: "running" | "suspended" | "ended" | "cancelled";
@@ -39,6 +45,10 @@ export interface Facts {
   titles?: ReadonlyMap<string, string>;
   /** The run of the arc being judged, when it has one. */
   self?: RunFact;
+  /** A resource type by its name, from the resource report's newest reading (#172). Undefined, or no function: there is no reading. */
+  resource?: (type: string) => ResourceFact | undefined;
+  /** When that reading was made (ISO), for the sentence that says why something moved. */
+  resourceRead?: string;
 }
 
 export type Condition =
@@ -51,7 +61,9 @@ export type Condition =
   | { kind: "end_by"; at: string }
   | { kind: "max_days"; days: number }
   | { kind: "ends_with_event"; event: string }
-  | { kind: "hold"; playersBelow: number; minutes: number };
+  | { kind: "hold"; playersBelow: number; minutes: number }
+  // a resource type is gone (from a planet, or from every planet), or, with days, has that many days left or fewer (#172)
+  | { kind: "resource"; type: string; planet?: string; days?: number };
 
 export type Verdict = { met: true } | { met: false; why: string } | { met: "unknown"; why: string };
 
@@ -142,6 +154,14 @@ export function check(c: Condition, f: Facts): Verdict {
       const held = heldFor(f, "hold");
       return held >= c.minutes ? { met: false, why: `fewer than ${plural(c.playersBelow, "character")} online for ${plural(c.minutes, "minute")}` } : { met: true };
     }
+    case "resource": {
+      const fact = f.resource?.(c.type);
+      if (fact === undefined) return { met: "unknown", why: "the resource report has no reading" };
+      const live = fact !== null && (!c.planet || fact.planets.includes(c.planet));
+      // a type that is gone has fewer days left than any
+      if (!live || (c.days !== undefined && fact.daysLeft <= c.days)) return { met: true };
+      return { met: false, why: `${fact.name} is live${c.planet ? ` on ${c.planet}` : ` on ${fact.planets.join(", ")}`}, with about ${Math.round(fact.daysLeft * 10) / 10} days left` };
+    }
   }
 }
 
@@ -177,5 +197,7 @@ export function sentence(c: Condition, f: Pick<Facts, "titles"> = {}): string {
       return `it expires when the event ${title(f, c.event)} ends`;
     case "hold":
       return `it stands still while fewer than ${plural(c.playersBelow, "character")} are online for ${plural(c.minutes, "minute")}`;
+    case "resource":
+      return c.days === undefined ? `${c.type} is gone${c.planet ? ` from ${c.planet}` : ""}` : `${c.type} has ${plural(c.days, "day")} left${c.planet ? ` on ${c.planet}` : ""} or fewer`;
   }
 }

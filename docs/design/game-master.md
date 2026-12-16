@@ -510,7 +510,7 @@ stateDiagram-v2
     Approved --> Running: start (an agent's start waits for a person)
     state Running {
         [*] --> Phase
-        Phase --> Phase: its days are over, its count is reached, or an outcome advances it
+        Phase --> Phase: its days are over, its count is reached, its fact of the game is true, or an outcome advances it
     }
     Running --> Suspended: suspend
     Suspended --> Running: resume (the time it stood still does not count)
@@ -530,6 +530,7 @@ in a line: a quest cannot branch, and a branch is a second arc.
 |---|---|---|
 | Its count is reached | The phase's `onCount` | `last_phase` |
 | Its days run out | The phase's `onTime` | `last_phase` |
+| Its fact of the game is true (`until`) | The phase's `onFact` | `last_phase` |
 | Someone advances it | The `outcome` they give (`arc action=advance outcome=held`): required when the arc names outcomes, refused when it is not one of them or the phase is not the last | `last_phase` |
 | It is cancelled | None | `cancelled` |
 | Its content leaves the canon | None | `out_of_canon` |
@@ -556,6 +557,49 @@ the Canon page has a section "When it runs".
 | The kinds of requirement | `packages/core/conditions.ts` | Each checked against the facts of one moment (the time, every arc's run, the events in force, who is online), and said in a sentence. Met, not met, or unknown; **unknown is never taken for true** |
 | The schedule | `packages/core/schedule.ts` | The fields checked when the arc is saved (dates in order, numbers in range); the arcs and the event it names checked against the canon (`scheduleProblems`): on save of a draft a followed arc may not exist yet, on approval it must; an outcome must be the followed arc's (or `expired`, `cancelled`); **a chain that comes back to the arc is refused, naming the loop**. And the decisions, from facts: may it start (`mayStart`: start, wait with every reason, or missed), must it end (`mustEnd`), is it held (`holdNow`), and since when a timed requirement holds (`nextSince`) |
 | The pages and the agents | `/api/arcs/<id>`, `arc action=read` | The schedule in sentences, and for an arc that has not started what it would do now. Who is online is not asked there, so a requirement on players says it is not known |
+
+**A phase that ends on a fact of the game** (issue #172). A phase may say `until`: a resource
+type is gone (from one planet, or from every planet), or has so many days left or fewer. It is the
+kind `resource` of `packages/core/conditions.ts`, checked against the resource report's newest
+reading ([the resource report](#the-resource-report)), whichever of the phase's ends comes first.
+A type's life is fixed by the game when it spawns, so an arc about a rush ends when the game ends
+the vein. The last phase of an arc that names outcomes says `onFact`, the outcome it gives then.
+
+| Question | Answer |
+|---|---|
+| When does it end? | At the first tick of the clock (every minute) after a reading that shows the fact true. Readings are made every `resourceMinutes`; the game itself writes a type's end to its database at its next save |
+| What if there is no reading? | Unknown, which is never taken for true: the phase does not end on it. Its days, its count or a person still end it |
+| A name the report does not know? | A type that is not in a reading reads as gone. So the name is checked when the arc is saved and approved (`checkArc`): it must be live in the newest reading, on the planet it names. Without a report it cannot be checked, and is taken as written |
+| What survives a restart of the service? | Everything: the run is in `arc_run`, the readings in the store. The first tick after the start checks the stored reading, so a type that ended while the service was down ends its phase once |
+| What survives a restart of the game? | Everything. While the game is down its clock stands still, and so do a type's days |
+
+**An arc pattern** (issue #172). A type's name is not known until the game rolls it, so what a
+person approves is a **pattern**: an arc with `data.pattern` (the resource classes whose new types
+fit, and optionally a planet, rare only, and the fewest days left) and slots in its words and
+fields: `{type}`, `{class}`, `{planet}`, `{x}`, `{z}`, `{density}`. A world change's planet, x and z
+may be the slots alone: "at the new type's richest point" on the Canon page. A pattern is checked
+filled with sample values, has no schedule, and is never started itself.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Watching: a person approves the pattern
+    Watching --> Drafted: a reading shows a live type of its classes that fits, not drafted before
+    Drafted --> Watching: the draft is written (slots filled, richest point asked); one draft waits at a time
+    Watching --> Waiting: the pattern uses the richest point and the planet's game server cannot give it now
+    Waiting --> Watching: tried again at the next reading, said once in the pattern's log
+```
+
+| Layer | Where | What it does |
+|---|---|---|
+| The rules | `packages/core/pattern.ts`, no I/O | The pattern checked, a type that fits (`fits`), the slots filled (`fillPattern`): a field that is `{x}` or `{z}` alone becomes the number; the draft keeps `data.from` (the pattern, the type, the planet) |
+| The look | `draftFromPatterns` in `drivers/swg-source/gm.ts` | After each reading kept (`afterReading` of the report's reader), one look at a time. For each approved pattern with no draft of its waiting: the first live type that fits and that it has not drafted (`pattern:<arc>:<type>` in the key-value store), its richest point when the pattern uses one (`resources action=richest`, kept), the arc checked as any draft is, saved as a draft by "resource report", a line in the pattern's log |
+| The person | The Canon page | Reads the draft, changes it, gives it a schedule if it should start by itself, approves it, or archives it. Archiving does not draft that type again |
+
+| Question | Answer |
+|---|---|
+| What survives a restart of the service? | The pattern, its drafts and which types it drafted are in the store. The next reading looks again, and drafts nothing twice |
+| What if the game's bridge cannot give the richest point? | The pattern waits for that type and says why in its log once; a pattern that uses no place slot is drafted without asking the game |
+| Can it start an arc by itself? | No. Each draft waits for a person, and a person starts it or gives it a schedule (#191). An owner who wants a draft started with no one asked is asking for #144's mode |
 
 Nothing acts on a schedule yet: a person or an agent (with a person's approval) starts the arc,
 and its phases end as above. Putting an arc on the roadmap so that the clock starts it is issue
