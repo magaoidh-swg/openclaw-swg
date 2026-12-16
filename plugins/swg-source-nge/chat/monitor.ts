@@ -20,6 +20,7 @@ import { createAccessChecker } from "./access.js";
 import { dispatchNgeTell } from "./inbound.js";
 import { abortableSleep, runInboxLoop } from "./poll.js";
 import { getNgeChatRuntime } from "./runtime.js";
+import { isSceneMessage, sceneMessages } from "./scene.js";
 import { createTransport, sendTells } from "./transport.js";
 
 type IngressPayload = { version: number; rawEvent: string };
@@ -57,6 +58,9 @@ export async function startNgeAccount(ctx: ChannelGatewayContext<ResolvedNgeAcco
     log.warn(`channels.${NGE_CHANNEL_ID}.allowFrom is empty: every tell is dropped. Add character names, or "*".`);
   }
 
+  /** Players whose turn is running: that turn reads its scene itself, so it is not woken again. */
+  const inTurn = new Set<string>();
+
   const queue = core.state.openChannelIngressQueue<IngressPayload>({ accountId });
   const ingress = createChannelIngressMonitor<InboxTell, string, IngressPayload>({
     queue,
@@ -84,7 +88,8 @@ export async function startNgeAccount(ctx: ChannelGatewayContext<ResolvedNgeAcco
       }
       if (!(await access.allowed(current.access, tell.from))) {
         log.info(`tell from=${tell.from} refused: channels.${NGE_CHANNEL_ID}.access is ${current.access}`);
-        if (access.shouldNotify(tell.from)) {
+        // A scene message was not sent by the player: they are not told about it.
+        if (!isSceneMessage(tell.text) && access.shouldNotify(tell.from)) {
           await sendTells(transport, tell.from, current.accessDeniedText, lifecycle.abortSignal).catch((error: unknown) =>
             log.warn(`could not tell ${tell.from} they were refused: ${describeError(error)}`),
           );
@@ -92,16 +97,22 @@ export async function startNgeAccount(ctx: ChannelGatewayContext<ResolvedNgeAcco
         return;
       }
       publish({ lastInboundAt: Date.now() });
-      await dispatchNgeTell({
-        cfg,
-        account: current,
-        channelRuntime,
-        transport,
-        tell,
-        lifecycle,
-        log,
-        onOutbound: () => publish({ lastOutboundAt: Date.now() }),
-      });
+      const peer = normalizeCharacterName(tell.from);
+      inTurn.add(peer);
+      try {
+        await dispatchNgeTell({
+          cfg,
+          account: current,
+          channelRuntime,
+          transport,
+          tell,
+          lifecycle,
+          log,
+          onOutbound: () => publish({ lastOutboundAt: Date.now() }),
+        });
+      } finally {
+        inTurn.delete(peer);
+      }
     },
     onError: (error) => log.warn(`swg-source-nge ingress failed; pending tells will retry: ${describeError(error)}`),
     drain: {
@@ -122,7 +133,17 @@ export async function startNgeAccount(ctx: ChannelGatewayContext<ResolvedNgeAcco
         // Tells written while the gateway was down are still in the last few KB;
         // the queue drops any it has already handled.
         if (!transport.inbox.primed) await transport.inbox.prime(STARTUP_REPLAY_BYTES, signal);
-        return transport.inbox.read(signal);
+        const tells = await transport.inbox.read(signal);
+        // What scene actors sensed since the last round wakes the agent for the player who caused
+        // it. Nothing from before this start is replayed, and a failure here never holds up a tell.
+        let sensed: string[] = [];
+        try {
+          if (!transport.events.primed) await transport.events.prime("end", signal);
+          else sensed = sceneMessages(await transport.events.read(signal), account.settings.agentChatName, (player) => inTurn.has(normalizeCharacterName(player)));
+        } catch (error) {
+          log.warn(`scene events not read: ${describeError(error)}`);
+        }
+        return [...tells, ...sensed];
       },
       admit: async (tell) => {
         await ingress.admit(tell);

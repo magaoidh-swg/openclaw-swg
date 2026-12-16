@@ -1,0 +1,71 @@
+// What a scene's actors sense, delivered to the agent as channel messages.
+//
+// MCP is pull-only: when an agent's turn ends, nothing tells it that a player has just answered
+// its actor aloud. The bridge writes those moments to the events file; this turns the ones a
+// player caused into a message from that player, so the same conversation continues. Pure: the
+// monitor supplies the lines and says which players already have a turn running.
+import { parseEventLine } from "../../../drivers/swg-source/bridge.js";
+
+/** How a scene message starts. The channel sends no automatic reply and no notices for these. */
+export const SCENE_MESSAGE_PREFIX = "(scene ";
+
+/** The moments worth waking an agent for. Arrivals, departures and expiries are not. */
+const WAKING_KINDS = new Set(["heard", "attacked", "half", "low", "defeated", "gift"]);
+
+/** Most characters of one spoken line passed on. */
+const SPOKEN_MAX = 300;
+/** Most moments in one message; the agent reads the rest with nge_scene_events. */
+const MOMENTS_MAX = 6;
+
+export function isSceneMessage(text: string): boolean {
+  return text.startsWith(SCENE_MESSAGE_PREFIX);
+}
+
+function moment(kind: string, who: string, actor: string, text: string | undefined): string {
+  const a = `actor ${actor}`;
+  switch (kind) {
+    case "heard":
+      return `${a} heard ${who} say: "${(text ?? "").replace(/\s+/g, " ").slice(0, SPOKEN_MAX)}"`;
+    case "attacked":
+      return `${who} attacked ${a}`;
+    case "half":
+      return `${a} is at half health, fighting ${who}`;
+    case "low":
+      return `${a} is nearly defeated, fighting ${who}`;
+    case "defeated":
+      return `${a} was defeated by ${who}`;
+    default:
+      return `${who} gave ${a} something${text ? `: ${text.replace(/\s+/g, " ").slice(0, SPOKEN_MAX)}` : ""}`;
+  }
+}
+
+/**
+ * The inbox lines (the same JSON a tell has) for the events in `lines`: one message per player and
+ * scene. A player whose turn is running gets none: that turn reads the scene itself.
+ */
+export function sceneMessages(lines: readonly string[], agentName: string, busy: (player: string) => boolean): string[] {
+  const groups = new Map<string, { who: string; scene: string; ts: string; moments: string[]; more: number }>();
+  for (const line of lines) {
+    const ev = parseEventLine(line);
+    if (!ev || ev.type !== "scene" || !ev.scene || !ev.actor || !ev.who || !ev.kind || !WAKING_KINDS.has(ev.kind)) continue;
+    const who = ev.who.trim().toLowerCase();
+    if (!who || busy(who)) continue;
+    const key = `${who}\u0000${ev.scene}`;
+    const group = groups.get(key) ?? { who, scene: ev.scene, ts: ev.ts, moments: [], more: 0 };
+    group.ts = ev.ts || group.ts;
+    if (group.moments.length < MOMENTS_MAX) group.moments.push(moment(ev.kind, who, ev.actor, ev.text));
+    else group.more += 1;
+    groups.set(key, group);
+  }
+  return [...groups.values()].map((g) =>
+    JSON.stringify({
+      ts: g.ts,
+      type: "tell",
+      from: g.who,
+      to: agentName,
+      text:
+        `${SCENE_MESSAGE_PREFIX}${g.scene}) This is not a tell. While you were away your actors sensed: ${g.moments.join("; ")}` +
+        `${g.more ? `; and ${g.more} more (nge_scene_events)` : ""}. Carry the scene on through nge_actor and nge_scene_events. What you write as your answer is not shown to the player.`,
+    }),
+  );
+}

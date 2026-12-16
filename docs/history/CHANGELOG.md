@@ -3,6 +3,18 @@
 Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions are tags
 `<plugin id>-v<version>`.
 
+## Server 0.17.3, plugin `swg-source-nge` 0.6.0
+
+Found in the first story an agent ran end to end in game: the player answered the actor aloud, and
+nothing answered until they sent another tell.
+
+- **Plugin 0.6.0: a live scene wakes the agent.** The tells channel also follows the bridge's
+  events file and passes what a scene's actors sense (heard, attacked, half health, nearly
+  defeated, defeated, a gift) to the agent as a message from the player who caused it. No
+  automatic reply and no notices go to the player for these; a player whose turn is running gets
+  none.
+- **Server 0.17.3:** the scenes guide says what such a message is and how to answer it.
+
 ## Server 0.17.2
 
 - A role's `nge_read` and `nge_find` reach the game's data only (`dsrc/`, `serverdata/`).

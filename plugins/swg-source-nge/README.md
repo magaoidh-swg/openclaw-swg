@@ -24,6 +24,25 @@ and tells the sender it was delivered. The channel:
 A player must be online to receive a tell, and `/reply` does not work on the agent's tells: answer
 with `/tell <agentChatName>` again.
 
+## What a scene's actors sense
+
+An agent's turn ends, and its scene is still standing in the game. When a player then speaks to an
+actor, attacks it or gives it something, the bridge writes that to `exe/linux/logs/gm-bridge-events.jsonl`.
+The channel follows that file too and passes those moments to the agent as a message from that
+player, in the player's own conversation:
+
+```text
+(scene dunes) This is not a tell. While you were away your actors sensed: actor 501 heard kira say: "who sent you?". Carry the scene on through nge_actor and nge_scene_events. What you write as your answer is not shown to the player.
+```
+
+- Only what a player causes wakes the agent: heard, attacked, half health, nearly defeated,
+  defeated, a gift. Arrivals, departures and expiries do not.
+- One message per player and scene per read, at most six moments in it.
+- Nothing is sent for a player whose turn is running: that turn reads the scene itself.
+- The agent's written answer to such a message is not sent as a tell, and the player gets no
+  "working on it" notices: the actor answers. The same `allowFrom` and `access` rules apply.
+- Events from before the gateway started are not replayed.
+
 ## Channel settings
 
 `channels.swg-source-nge` in `openclaw.json`:
