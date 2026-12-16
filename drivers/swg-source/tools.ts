@@ -570,13 +570,21 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
         // good points beside a character who stands in the world, each in their sight
         const beside = p.kind === "place" && typeof p.query === "string" ? /^\s*beside\s+([A-Za-z][A-Za-z'-]{1,39})\s*$/i.exec(p.query) : null;
         if (beside) return s.gm.besideLines(beside[1] ?? "", signal);
-        const tables = await s.catalog(p.query, p.kind, p.max, signal);
-        if (p.kind !== "place" || typeof p.query !== "string") return tables;
+        if (p.kind !== "place" || typeof p.query !== "string") return s.catalog(p.query, p.kind, p.max, signal);
+        // a place: the canon's places are offered even when the game's tables cannot be searched
+        let failed: unknown;
+        const tables = await s.catalog(p.query, p.kind, p.max, signal).catch((e: unknown) => {
+          failed = e;
+          return `(the game's tables could not be searched: ${e instanceof Error ? e.message : String(e)})`;
+        });
         // a place is also looked for on the planets' own maps: banks, cantinas, starports, trainers, points of interest
         const onMap = await s.gm.mapSearch(p.query, typeof p.max === "number" ? p.max : CATALOG_DEFAULT, signal);
         // and among the canon's places: good spots, seen working in game, first
         const canon = await s.gm.canonPlaces(p.query);
-        if (!onMap.length && !canon.length) return tables;
+        if (!onMap.length && !canon.length) {
+          if (failed !== undefined) throw failed;
+          return tables;
+        }
         return [...canon, ...(tables.startsWith("(no ") ? [] : [tables]), ...onMap].join("\n");
       },
     ),
