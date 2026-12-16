@@ -1,6 +1,6 @@
 ---
 name: spawn-an-encounter
-description: Use when asked to run an encounter or event on a SWGEmu (Core3) server - spawn creatures, NPCs or objects, move them, make them patrol, attack or speak, run timed steps, then clean up. Uses the DungeonMaster module when the server has it, and plain Core3 spawnMobile otherwise.
+description: Use when asked to run an encounter or event on a SWGEmu (Core3) server - spawn creatures, NPCs or objects, move them, make them patrol, attack or speak, run timed steps, then clean up. Uses the GameMaster module when the server has it, and plain Core3 spawnMobile otherwise.
 ---
 
 # Spawn an encounter
@@ -13,29 +13,34 @@ Before you start:
 3. Pick coordinates with teleport-and-locations (`x, z, y`, `z` is height). Near
    a player: read the player's position first.
 
-## Is the DungeonMaster module there?
+## Is the GameMaster module there?
 
-`DungeonMaster` is a screenplay from the **magaoidh-swg Core3 fork**
-(`custom_scripts/screenplays/dungeon_master/`), not upstream Core3. Check:
+`GameMaster` is a screenplay from the **magaoidh-swg Core3 fork**
+(`custom_scripts/screenplays/game_master/`), not upstream Core3. Check:
 
 ```text
-lua name="DungeonMaster:list"
+lua name="GameMaster:list"
 ```
 
 - A line `DM {"ok":true,...}` means it is loaded. Use the workflow below.
-- `Failed to runLuaFunction DungeonMaster:list` means it is not. Use
+- `Failed to runLuaFunction GameMaster:list: not defined`: try
+  `lua name="DungeonMaster:list"`. A server built before the module took its
+  present name has it under that older global, with the same functions: use
+  that name in every call below. `eval` and `tell` find this out by
+  themselves.
+- Both not defined means it is not there. Use
   [Without the module](#without-the-module). Do not install a copy of it
   yourself unless the operator asks.
 
-Every DungeonMaster call prints one result line starting `DM ` with JSON:
+Every GameMaster call prints one result line starting `DM ` with JSON:
 `ok`, and `error` on failure (`bad_argument`, `object_not_found`,
 `player_not_loaded`, `spawn_failed`, `budget_exceeded`, `destructive_refused`,
-...). `lua` may not return that line when `DungeonMaster` is not your
+...). `lua` may not return that line when `GameMaster` is not your
 `defaultLuaModule`; read it with `logs since=1m grep="DM \{"`.
 
-## With DungeonMaster
+## With GameMaster
 
-The console form is `DungeonMaster:<function>` with string arguments, so in
+The console form is `GameMaster:<function>` with string arguments, so in
 `lua` the arguments go in `args`. An argument cannot contain `:`. Write a
 colon in text as `%3A`, a `%` as `%25`, a `|` as `%7C` and a `;` as `%3B`.
 
@@ -73,12 +78,12 @@ the fork's `dm*` bindings; a server without them answers `not_available`.
 Tag everything with one event name, so it can be listed and swept together.
 
 ```text
-lua name="DungeonMaster:spawn" args=["mobile","dathomir","rancor","100","50","200","90","0","beast1","pit"]
-lua name="DungeonMaster:spawn" args=["mobile","dathomir","rancor","110","50","205","270","0","beast2","pit"]
-lua name="DungeonMaster:say" args=["beast1","The ground shakes."]
-lua name="DungeonMaster:patrol" args=["beast2","110,50,205;130,50,220;110,50,240"]
-lua name="DungeonMaster:attack" args=["beast1","player=Han"]
-lua name="DungeonMaster:list" args=["pit"]
+lua name="GameMaster:spawn" args=["mobile","dathomir","rancor","100","50","200","90","0","beast1","pit"]
+lua name="GameMaster:spawn" args=["mobile","dathomir","rancor","110","50","205","270","0","beast2","pit"]
+lua name="GameMaster:say" args=["beast1","The ground shakes."]
+lua name="GameMaster:patrol" args=["beast2","110,50,205;130,50,220;110,50,240"]
+lua name="GameMaster:attack" args=["beast1","player=Han"]
+lua name="GameMaster:list" args=["pit"]
 ```
 
 Check each `DM` line is `"ok":true` before the next call. A `spawn_failed` is
@@ -92,8 +97,8 @@ usually a wrong template name or a zone that is not loaded.
 anchor must be a live object (a tagged spawn or `player=<name>`).
 
 ```text
-lua name="DungeonMaster:eventStart" args=["wave1","beast1","0|say|beast1|It wakes.;10000|attack|beast1|player=Han;60000|despawn|beast1|"]
-lua name="DungeonMaster:eventStop" args=["wave1"]
+lua name="GameMaster:eventStart" args=["wave1","beast1","0|say|beast1|It wakes.;10000|attack|beast1|player=Han;60000|despawn|beast1|"]
+lua name="GameMaster:eventStop" args=["wave1"]
 ```
 
 Events survive a screenplay reload but not a server restart.
@@ -101,8 +106,8 @@ Events survive a screenplay reload but not a server restart.
 ### Clean up
 
 ```text
-lua name="DungeonMaster:sweep" args=["pit"]
-lua name="DungeonMaster:list"
+lua name="GameMaster:sweep" args=["pit"]
+lua name="GameMaster:list"
 ```
 
 `sweep` despawns every record of that event (every record the module holds
@@ -113,11 +118,11 @@ destructive, delete database rows: only for objects you created.
 
 ### Free-form scripts
 
-`DungeonMaster:call` runs a function from your own module with an instruction
+`GameMaster:call` runs a function from your own module with an instruction
 budget, spawn and item budgets, and checked wrappers:
 
 ```text
-lua name="DungeonMaster:call" args=["MyGm","ambush","spawn_budget=6"]
+lua name="GameMaster:call" args=["MyGm","ambush","spawn_budget=6"]
 ```
 
 ## Without the module

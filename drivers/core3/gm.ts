@@ -1,9 +1,12 @@
 // Game master tools (issues #22, #23, #24): read the game, run Lua with real
 // results, undo, lasting overrides, read-only SQL by default, tells.
 //
-// The server side is the magaoidh-swg Core3 fork's DungeonMaster:eval
-// (custom_scripts/screenplays/dungeon_master): it runs a snippet written to
-// <evalDir>/<id>.lua in a sandbox and writes <evalDir>/<id>.json.
+// The server side is the magaoidh-swg Core3 fork's GameMaster:eval
+// (custom_scripts/screenplays/game_master): it runs a snippet written to
+// <evalDir>/<id>.lua in a sandbox and writes <evalDir>/<id>.json. A server
+// built before the module took that name knows it only as the older global
+// (GM_MODULE_OLDER): the first call that finds GameMaster undefined switches
+// to it for the rest of the process.
 
 import { posix } from "node:path";
 import type { ExecResult } from "../../packages/docker-engine/docker.js";
@@ -13,6 +16,15 @@ export class GmRefusal extends Error {
     super(message);
     this.name = "GmRefusal";
   }
+}
+
+/** The fork's Lua module, and the global a server built before the name changed has instead. */
+export const GM_MODULE = "GameMaster";
+export const GM_MODULE_OLDER = "DungeonMaster";
+
+/** True when the console said the module has no such function: the server does not have that module. */
+export function moduleUndefined(lines: readonly string[], module: string): boolean {
+  return lines.some((l) => l.includes(`Failed to runLuaFunction ${module}:eval: not defined`));
 }
 
 export const EVAL_MODES = ["read", "change", "dangerous", "destructive"] as const;
@@ -87,6 +99,7 @@ export function evalConsoleLine(
   id: string,
   mode: EvalMode,
   opts: { protect?: string; allowProtected?: boolean; instructionBudget?: number; spawnBudget?: number; itemBudget?: number },
+  module: string = GM_MODULE,
 ): string {
   const args = [id];
   if (mode === "read") args.push("mode=read");
@@ -97,7 +110,7 @@ export function evalConsoleLine(
   if (opts.instructionBudget) args.push(`instruction_budget=${Math.floor(opts.instructionBudget)}`);
   if (opts.spawnBudget) args.push(`spawn_budget=${Math.floor(opts.spawnBudget)}`);
   if (opts.itemBudget) args.push(`item_budget=${Math.floor(opts.itemBudget)}`);
-  return `runLuaFunction DungeonMaster:eval:${args.join(":")}`;
+  return `runLuaFunction ${module}:eval:${args.join(":")}`;
 }
 
 export function parseEvalMode(mode: unknown): EvalMode {
@@ -186,6 +199,8 @@ function num(v: unknown): number | undefined {
 }
 
 export function createGm(d: GmDeps) {
+  // The module's name on this server, learned at the first call that finds GameMaster missing.
+  let gmModule = GM_MODULE;
   const journalPath = () => `${d.agentScriptsDir()}/journal/journal.jsonl`;
 
   async function journal(entry: Omit<JournalEntry, "t">, signal?: AbortSignal): Promise<void> {
@@ -198,8 +213,9 @@ export function createGm(d: GmDeps) {
     return r.code === 0 ? parseJournal(r.stdout) : [];
   }
 
+  /** The snippet, or a function that writes it for the module's name on this server. */
   async function runEval(
-    code: string,
+    code: string | ((module: string) => string),
     mode: EvalMode,
     opts: { allowProtected?: boolean; instructionBudget?: number; spawnBudget?: number; itemBudget?: number },
     signal?: AbortSignal,
@@ -207,21 +223,30 @@ export function createGm(d: GmDeps) {
     const id = evalId(d.now(), d.random());
     const src = `${d.evalDir}/${id}.lua`;
     const out = `${d.evalDir}/${id}.json`;
-    await d.exec(["sh", "-c", 'mkdir -p "$1" && chmod 1777 "$1" && cat > "$2" && chmod 644 "$2"', "sh", d.evalDir, src], {
-      input: code,
-      signal,
-    });
-    const line = evalConsoleLine(id, mode, { ...opts, protect: protectArg(d.protectedCharacters) });
-    await d.consoleLine(
-      line,
-      (l) => l.includes(`"id":"${id}"`) || /Failed to runLuaFunction|Exception in runLuaFunction/.test(l),
-      signal,
-    );
+    const write = (module: string) =>
+      d.exec(["sh", "-c", 'mkdir -p "$1" && chmod 1777 "$1" && cat > "$2" && chmod 644 "$2"', "sh", d.evalDir, src], {
+        input: typeof code === "string" ? code : code(module),
+        signal,
+      });
+    const call = (module: string) =>
+      d.consoleLine(
+        evalConsoleLine(id, mode, { ...opts, protect: protectArg(d.protectedCharacters) }, module),
+        (l) => l.includes(`"id":"${id}"`) || /Failed to runLuaFunction|Exception in runLuaFunction/.test(l),
+        signal,
+      );
+    await write(gmModule);
+    const lines = await call(gmModule);
+    if (gmModule === GM_MODULE && moduleUndefined(lines, GM_MODULE)) {
+      // A server not yet restarted on a build with the new name: the older global, once, and from now on.
+      gmModule = GM_MODULE_OLDER;
+      if (typeof code !== "string") await write(gmModule);
+      await call(gmModule);
+    }
     const r = await d.exec(["cat", out], { allowFail: true, signal });
     await d.exec(["rm", "-f", src, out], { allowFail: true, signal });
     if (r.code !== 0) {
       throw new GmRefusal(
-        `no result for eval ${id}: the server did not write ${out}. Is DungeonMaster:eval loaded (magaoidh-swg Core3 fork)? Check logs.`,
+        `no result for eval ${id}: the server did not write ${out}. Is ${gmModule}:eval loaded (magaoidh-swg Core3 fork)? Check logs.`,
       );
     }
     let ok = false;
@@ -367,7 +392,7 @@ export function createGm(d: GmDeps) {
     async tell(name: unknown, text: unknown, signal?: AbortSignal): Promise<string> {
       if (typeof name !== "string" || !/^[A-Za-z][A-Za-z'-]*$/.test(name.trim())) throw new GmRefusal("name: a character's first name");
       if (typeof text !== "string" || !text.trim()) throw new GmRefusal("text is required");
-      const code = `return DungeonMaster:_tell({name = ${luaString(name.trim())}, text = ${luaString(text.trim())}})`;
+      const code = (module: string) => `return ${module}:_tell({name = ${luaString(name.trim())}, text = ${luaString(text.trim())}})`;
       const result = await runEval(code, "change", {}, signal);
       await journal({ kind: "tell", id: result.id, detail: `to ${name.trim()}`, ok: result.ok }, signal);
       return pretty(result.json);

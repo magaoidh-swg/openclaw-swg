@@ -6,6 +6,19 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### Core3: the driver calls the fork's module by its name, GameMaster (swgemu-Core3 issue 112)
+
+Nothing to do for a running server.
+
+- The Core3 driver calls `runLuaFunction GameMaster:eval:…`, and `tell` runs `GameMaster:_tell`.
+  The fork's module took that name in swgemu-Core3 pull request 114, which keeps `DungeonMaster`
+  as an alias for one release.
+- A server not yet restarted on that build knows only `DungeonMaster`: when the console answers
+  `Failed to runLuaFunction GameMaster:eval: not defined`, the driver calls `DungeonMaster` once and
+  keeps that name until the service restarts. So this release works against either build.
+- The Core3 guides, the tools' examples and `docs/tools/core3.md` say `GameMaster`; the guide on
+  spawning says to try the older name on an older server.
+
 ### An issue is closed when its change is seen working on a deployed server
 
 Nothing changes for a running server.
