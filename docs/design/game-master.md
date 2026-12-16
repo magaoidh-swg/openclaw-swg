@@ -1869,7 +1869,10 @@ flowchart TD
     rare --> tool
     rare --> situation
     rare --> page
-    store -.->|"what changed, as data"| later["Headlines and a clerk's answers (issue #171)"]
+    compare --> headlines["Headlines by rule (packages/core/resource-news.ts):<br/>a worked type gone and what came, a type of rare quality<br/>found or leaving, a price that moved"]
+    headlines --> news[("The news: at most two of them<br/>in a planet's edition")]
+    store --> voice["A character that answers: its planet's lines,<br/>and the type a player named, with asking prices"]
+    rare --> voice
 ```
 
 **The game's clock, and why days left are an estimate.** A type ends on a moment of the game's
@@ -1911,6 +1914,20 @@ stateDiagram-v2
 - A test fails when a query names one of those columns outside the count, or sends an aggregate of
   the market that is not behind the floor (`packages/core/resources.test.ts`).
 
+**The news, and a clerk who knows the prices.** Each reading compares itself with the one before
+and writes headlines by rule, with no model (`packages/core/resource-news.ts`): a type that
+players worked (harvesters ran on it, or it was on offer) or of rare quality is gone from a planet,
+with what of its class came there ("Oxaxis, a Kammris Iron, is gone from Tatooine. Quadrene has
+taken its place."); a type of rare quality (an attribute in the top tenth of its class) was found,
+or comes within two days of its end; a type's lowest asking price moved by more than a third. Each
+is for one planet, written once (its key), news for one to three days (a price for one), and four
+at most from one reading. Nothing is written from a first reading, or from one the game did not
+save before (it may be down). An edition carries two of these at most, so the stories' news comes
+first. A character that answers by itself is told its planet's lines in what is true now: the type
+a player named (by its name or its class), those of rare quality, those that leave soon and the
+five most on offer, each with its asking prices when three or more sellers stand behind them (the
+report's floor). Nobody is named in either: the report holds no owner and no seller.
+
 **The economy.** The report is read-only, and the game master adds nothing to what it reads.
 `grant` refuses a template under `object/resource_container/` for every mode but the developer's,
 in the role's `refusal` (so it is refused, not parked): "the game master does not add resources to
@@ -1927,7 +1944,8 @@ the economy". No tool ends or renames a type, lists or buys on the market, or to
 | What is kept, and for how long? | The newest reading whole. Of older readings one line each (when, the game's clock, how many types). A type's listings and prices whenever they differ from its last row, and a row with no listings when the offers are gone. Each change. All for 30 days, pruned when a reading is kept |
 | Can a person or an agent put text into the queries? | No. They are constants; the tool's arguments choose only what to show of the stored reading. A test compares what the database container was sent with the constant script |
 | What does it cost? | No model. One sqlplus run each interval, and two files read from the cluster container once a day |
-| What is not in it? | Where on a planet a type is richest (a bridge verb, step 4 of the proposal), what crafters want it for, a sale's price (the game keeps none), and headlines or a character's answers from it (issue #171; what changed is kept as data for that) |
+| What does a restart do to its news? | Nothing is lost: the headlines are in the store, and each fact has a key, so a reading after a restart that compares with the stored one does not write one twice |
+| What is not in it? | Where on a planet a type is richest (a bridge verb, step 4 of the proposal), what crafters want it for, and a sale's price (the game keeps none) |
 
 ## 8. What happens when
 

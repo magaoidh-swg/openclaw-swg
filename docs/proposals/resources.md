@@ -430,8 +430,8 @@ on a server they are what the report read from the game.
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Watching: a person approved the arc's pattern:<br/>a class to watch, and how good a type must be
-    Watching --> Drafted: the report shows a new type that fits.<br/>The service fills the pattern: its name, its planet, its richest point
+    [*] --> Watching: a person approved the arc's pattern,<br/>a class to watch, and how good a type must be
+    Watching --> Drafted: the report shows a new type that fits.<br/>The service fills the pattern with its name, its planet, its richest point
     Drafted --> Rush: a person approves and starts it
     Drafted --> Watching: a person declines, or the type ends first
     Rush --> Squeeze: its days are over, or its count is reached
@@ -609,7 +609,7 @@ Smallest first. Each is useful by itself.
 | # | Step | Gives | Needs | Rides on |
 |---|---|---|---|---|
 | 1 | **The report, from the database.** **Built** (#170). The service reads the queries of 5.3 every 15 minutes and keeps readings: live types by planet with attributes and days left, what is rare, harvesters in aggregate, asking prices. A read tool `resources` (a planet, one type, what changed), two lines in `situation`, a Resources page. The guard that refuses a resource crate in `grant` | An agent and a person can see what the ground and the market hold today. Nothing else changes | Still open: the checks of section 11 against a real database and a running game | #170 |
-| 2 | **News and voices.** Rule-made headlines from two readings (arrived, leaving, gone and its successor, a price). The planet's report lines in what a character that answers is told | Players hear of the rotation from the world itself, and a clerk can quote prices | Service work. What changed between two readings is kept as data for it (`resource_change` in the store, `changesBetween` in `packages/core/resources.ts`) | #171; shown on the terminals by #131 |
+| 2 | **News and voices.** **Built** (#171). Rule-made headlines from two readings (a type of rare quality found or leaving, a worked type gone and what came, a price), two at most in an edition. The planet's report lines, and the type a player named, in what a character that answers is told. "Rare" for a headline is a top-tenth attribute: a class found on one planet only is not news by itself, since every planet has several | Players hear of the rotation from the world itself, and a clerk can quote prices | Service work: `packages/core/resource-news.ts`, `voiceLines` in `packages/core/resources.ts` | #171; shown on the terminals by #131 |
 | 3 | **A phase that ends on a fact of the game.** A third end for an arc's phase: until a type is gone, or until it has so many days left. An arc's pattern with slots, and a drafted run when a new type fits | The arc of 8.1 | Service work; a design diagram for the new end and for the pattern | new; starting a run by itself is #144 |
 | 4 | **The bridge verb `resource`.** Read-only: the density of a type at a point, and the richest point of a planet. The place check's new rule: not near a player's structure | The gang of 8.2, the waypoint of the rush, the travel task of the trader's story | A change to the game's scripts, so a new image and a restart | new; the waypoint and the map marker are #152; a gang as a timed spawn region is #155 |
 | 5 | **A survey step.** The bridge reports `OnSurveyDataReceived` as an event; a story step waits for it | The trader's story of 8.4 | Bridge work, with step 4's image | #112 |

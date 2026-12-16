@@ -23,11 +23,13 @@ import {
   situationLines,
   typeReport,
   typeViews,
+  voiceLines,
   type Reading,
   type ResourceChange,
   type ResourceClass,
   type TypeView,
 } from "../../packages/core/resources.js";
+import { postResourceNews, resourceHeadlines } from "../../packages/core/resource-news.js";
 import type { ResourcePrice, Store } from "../../packages/core/store.js";
 import { Refusal } from "./parse.js";
 
@@ -55,6 +57,8 @@ export interface ResourcesDeps {
   minutes: number;
   /** The server's resourceTimeScale: seconds of the game's clock in one day of a type's life. */
   timeScale: number;
+  /** Called when a reading wrote news, so the NewsNet terminals are sent it without waiting for the next minute. */
+  newsChanged?: () => void;
 }
 
 /** What the Resources page is given. */
@@ -149,6 +153,12 @@ export function createResources(d: ResourcesDeps) {
         },
       );
       lastTry = { at, ok: true };
+      // the news: rule-made headlines from what changed (packages/core/resource-news.ts). Never fails the reading.
+      try {
+        if (await postResourceNews(store, resourceHeadlines(before, after, map, d.timeScale), after.at)) d.newsChanged?.();
+      } catch (e) {
+        console.error(`[swg-gamemaster] the news of the resource report could not be written: ${e instanceof Error ? e.message : String(e)}`);
+      }
       return after;
     } catch (e) {
       lastTry = { at, ok: false, why: e instanceof Error ? e.message : String(e) };
@@ -219,6 +229,22 @@ export function createResources(d: ResourcesDeps) {
         if (!r) return [];
         const lines = situationLines(typeViews(r, await classMap(), d.timeScale), planet);
         return lines.length ? [`RESOURCES on ${planet} (read ${r.at.slice(0, 16)}Z; resources planet=${planet} has the rest)`, ...lines] : [];
+      } catch {
+        return [];
+      }
+    },
+
+    /**
+     * What a character that answers by itself is told of its planet's ground and market, with the
+     * types a player named; none when there is no report or nothing lives there. Never throws.
+     */
+    async voice(planet: string, asked = ""): Promise<string[]> {
+      try {
+        if (d.unset()) return [];
+        const r = await stored();
+        if (!r) return [];
+        const lines = voiceLines(typeViews(r, await classMap(), d.timeScale), planet, asked);
+        return lines.length ? [`What the surveyors and the bazaar say on ${planet} (as of ${r.at.slice(0, 16).replace("T", " ")} UTC; asking prices across the galaxy, nobody's sales):`, ...lines.map((l) => `- ${l}`)] : [];
       } catch {
         return [];
       }

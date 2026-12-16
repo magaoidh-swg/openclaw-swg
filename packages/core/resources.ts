@@ -542,3 +542,40 @@ export function isResourceCrate(args: Record<string, unknown>): boolean {
   if (args.kind !== "template" || typeof args.name !== "string") return false;
   return args.name.trim().replace(/^\/+/, "").toLowerCase().startsWith(RESOURCE_CRATE_FOLDER);
 }
+
+// ---------------------------------------------------------------- what a character that answers is told
+
+/** Lines a character that answers is told, at most: what fits in what it hears of the world. */
+export const VOICE_RESOURCE_LINES = 10;
+
+/**
+ * What a character that answers by itself is told of the ground and the market on its planet
+ * (issue #171): the types a player asked about by name or class, those of rare quality, those that
+ * leave soon, and the five most on offer, each with its asking prices when three or more sellers
+ * stand behind them. Prices are asked across the galaxy; the game keeps no record of sales. No
+ * owner, seller or place of a player's harvester is in it: the report has none. Empty when the
+ * planet has no live type.
+ */
+export function voiceLines(views: readonly TypeView[], planet: string, asked = ""): string[] {
+  const here = views.filter((t) => t.planets.includes(planet));
+  if (!here.length) return [];
+  const words = asked.toLowerCase();
+  const named = here.filter((t) => words.includes(t.name.toLowerCase()) || (t.label.length > 3 && words.includes(t.label.toLowerCase())));
+  const fine = here.filter((t) => (t.rare?.top.length ?? 0) > 0);
+  const leaving = here.filter((t) => t.leaving).sort((a, b) => a.daysLeft - b.daysLeft);
+  const offered = here.filter((t) => t.market && t.market.low !== undefined).sort((a, b) => Number(b.market?.lots) - Number(a.market?.lots) || a.name.localeCompare(b.name)).slice(0, 5);
+  const line = (t: TypeView): string => {
+    const marks = [(t.rare?.top.length ?? 0) > 0 ? `of rare quality (${t.rare?.top.map(attributeLabel).join(", ")})` : "", t.leaving ? `leaves within ${LEAVING_DAYS} days` : `about ${Math.round(t.daysLeft)} days left`].filter(Boolean).join(", ");
+    const m = t.market;
+    const offer = !m ? "nobody is selling it" : m.low === undefined ? `${A_FEW} lots on offer, prices not known` : `on offer from ${credits(m.low)} to ${credits(m.high ?? m.low)} credits a unit (${m.lots} lots, middle price ${credits(m.median ?? m.low)})`;
+    return `${t.name}, a ${t.label}: ${marks}; ${offer}.`;
+  };
+  const seen = new Set<string>();
+  const lines: string[] = [];
+  for (const t of [...named, ...fine, ...leaving, ...offered]) {
+    if (seen.has(t.name) || lines.length >= VOICE_RESOURCE_LINES) continue;
+    seen.add(t.name);
+    lines.push(line(t));
+  }
+  return lines;
+}

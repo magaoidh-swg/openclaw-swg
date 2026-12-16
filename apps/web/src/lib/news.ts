@@ -37,5 +37,6 @@ export function writtenBy(h: Pick<Said, "sourceKind" | "byModel">): string {
   if (h.byModel) return "written again by a model, from the rule-made headline of";
   if (h.sourceKind === "operator") return "written here by a person";
   if (h.sourceKind === "agent") return "written by an agent";
+  if (h.sourceKind === "resources") return "made by rule from the resource report, about";
   return "made by rule from";
 }

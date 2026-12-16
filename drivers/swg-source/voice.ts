@@ -113,6 +113,8 @@ export interface VoiceDeps {
   ask: AskVoice;
   /** The news on a planet as lines of text, newest first; empty when there is none. Unset: the character is told no news. */
   news?: (planet: string | undefined) => Promise<string>;
+  /** What the resource report says of a planet's ground and market, as lines, with the types a player named in `asked`. Unset: the character is told nothing of it. */
+  resources?: (planet: string, asked: string) => Promise<string[]>;
   /** Have the character say the line to whoever spoke. False when the character is gone. */
   say: (actor: string, text: string, player: string) => Promise<boolean>;
 }
@@ -236,7 +238,7 @@ export function createVoice(d: VoiceDeps): Voice {
   }
 
   /** Who a placed character is: its cast entry or its own description, and the arc's phase now. Undefined when it is not one that answers. */
-  async function placed(change: string): Promise<VoicePart | undefined> {
+  async function placed(change: string, asked = ""): Promise<VoicePart | undefined> {
     const store = await d.store();
     const held = await store.getWorldChange(change);
     if (!held || held.state !== "applied") return undefined;
@@ -257,12 +259,15 @@ export function createVoice(d: VoiceDeps): Voice {
     // what anyone in town might have heard: the edition of the planet it stands on
     const news = d.news ? await d.news(spec.planet).catch(() => "") : "";
     if (news) world = [world, `The news here lately, which you have heard like anyone else:\n${news}`].filter(Boolean).join("\n\n");
+    // what anyone near a bazaar terminal can read: the types on this planet, and what is asked for them
+    const ground = d.resources && spec.planet ? await d.resources(spec.planet, asked).catch(() => []) : [];
+    if (ground.length) world = [world, ground.join("\n")].filter(Boolean).join("\n\n");
     return { character, about, knows, world, place: `on the planet ${spec.planet}` };
   }
 
   async function answer(ev: AgentEvent, given?: VoicePart): Promise<void> {
     const change = ev.scene as string;
-    const part = given ?? (await placed(change));
+    const part = given ?? (await placed(change, typeof ev.text === "string" ? ev.text : ""));
     if (!part) return;
     const { character, about, world } = part;
 

@@ -218,3 +218,29 @@ describe("the hourly ceiling, for the Now page's warning", () => {
     await store.close();
   });
 });
+
+describe("a spoken line and the resource report (issue #171)", () => {
+  it("is told the report's lines for the planet it stands on, with what the player asked about", async () => {
+    const asked: VoiceAsk[] = [];
+    const calls: Array<[string, string]> = [];
+    const spec = { kind: "npc", mobile: "noble", name: "The commodities clerk", about: "Reads the bazaar terminals all day.", answers: true, planet: "naboo", x: -4895, z: 4106 };
+    const change = { id: CHANGE, key: CHANGE, kind: "npc", spec: JSON.stringify(spec), state: "applied", objects: "[9001]", created: "", updated: "" } as WorldChange;
+    const store = { kvGet: async () => undefined, kvSet: async () => undefined, getWorldChange: async () => change, addEvents: async () => undefined } as unknown as Store;
+    const voice = createVoice({
+      store: async () => store,
+      now: () => START,
+      ask: async (ask) => {
+        asked.push(ask);
+        return { line: "Vendu? From four credits a unit, last I looked.", seconds: 1, model: "test model" };
+      },
+      resources: async (planet, text) => {
+        calls.push([planet, text]);
+        return ["What the surveyors and the bazaar say on naboo (as of 2026-12-23 12:15 UTC; asking prices across the galaxy, nobody's sales):", "- Vendu, a Nabooian Fiberplast: about 5 days left; on offer from 4 to 6 credits a unit (4 lots, middle price 4.50)."];
+      },
+      say: async () => true,
+    });
+    await voice.heard({ ts: "t", type: "scene", scene: CHANGE, actor: "9002", kind: "heard", who: "kira", text: "What is Vendu going for?", raw: "{}" });
+    expect(calls).toEqual([["naboo", "What is Vendu going for?"]]);
+    expect(asked[0]?.world).toContain("- Vendu, a Nabooian Fiberplast: about 5 days left; on offer from 4 to 6 credits a unit");
+  });
+});

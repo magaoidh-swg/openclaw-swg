@@ -293,7 +293,7 @@ export interface Payout {
   result?: string;
 }
 
-export const NEWS_SOURCES = ["arc", "story", "operator", "agent"] as const;
+export const NEWS_SOURCES = ["arc", "story", "operator", "agent", "resources"] as const;
 export type NewsSource = (typeof NEWS_SOURCES)[number];
 /** published: in the edition until it expires. waiting: written, not yet approved by a person. removed: taken out by a person or an agent. */
 export const NEWS_STATES = ["published", "waiting", "removed"] as const;
