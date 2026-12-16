@@ -99,7 +99,8 @@ def system_prompt(server_name: str) -> str:
             " Places: nge_catalog kind=place with a city's name gives the planet and the x and z of its centre; a"
             " spot near it is a few tens of metres away. The same search reads the planets' own maps: ask for a"
             " kind of place with the town (cantina mos eisley, starport theed, medical bestine) and use the"
-            " coordinates it gives when the story is set at one. Creatures: nge_catalog kind=creature with one plain word"
+            " coordinates it gives when the story is set at one."
+            " Creatures: nge_catalog kind=creature with one plain word"
             " (thug, raider, tusken, noble, criminal, smuggler, mercenary), then choose the one that looks and"
             " fights most like what was described. Reward items: nge_catalog kind=item.",
             "3. Turn the telling into steps. A message from someone: message. A conversation, a confrontation, an"
