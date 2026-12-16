@@ -41,6 +41,18 @@ starts and when it ends.
    `how=mail` when it is worth keeping. Then remove the actors: `nge_actor do=leave` for each, or
    `nge_undo` for the whole cast. Actors also remove themselves when their minutes run out.
 
+## When your turn has ended and the scene has not
+
+Stay in the loop while the player is talking or fighting: a scene with nobody listening is a
+statue. When you do end your turn with actors still standing, a channel that follows the game
+(the OpenClaw tells channel does) brings you back: a message that starts with `(scene <id>)` is
+what your actors sensed after you left, not a tell from the player.
+
+- Read it as events, then `nge_scene_events scene=<id> wait_seconds=0` for anything else new.
+- Answer through the actor (`nge_actor do=say`), never with a tell. What you write as your
+  reply to such a message is not shown to the player.
+- If the scene is over (the actors are gone, or the story closed), do nothing.
+
 ## Reading events
 
 | Kind | Means | Usual answer |

@@ -9,6 +9,7 @@ import { resolveAgentRoute } from "openclaw/plugin-sdk/routing";
 import type { PluginLogger, PluginRuntimeChannel } from "openclaw/plugin-sdk/runtime-store";
 import type { InboxTell } from "../../../drivers/swg-source/bridge.js";
 import { NGE_CHANNEL_ID, normalizeCharacterName, tellEventId, type ResolvedNgeAccount } from "./config.js";
+import { isSceneMessage } from "./scene.js";
 import { sendTells, type NgeTransport } from "./transport.js";
 import { startWorkingNotices } from "../../../drivers/swg-source/activity.js";
 
@@ -87,17 +88,22 @@ export async function dispatchNgeTell(params: {
     channelIngress: ingress,
   });
 
-  log.info(`tell from=${name} dispatched`);
+  // What an actor sensed is not a tell: the player gets no notices and no automatic reply for it.
+  // The agent answers through its actors (and can still send a tell with its own tool).
+  const sensed = isSceneMessage(tell.text);
+  log.info(`${sensed ? "scene message for" : "tell from"}=${name} dispatched`);
   // Tell the player we are working when the agent is slow to answer (see dm/activity.ts).
-  const stopNotices = startWorkingNotices({
+  const stopNotices = sensed
+    ? () => undefined
+    : startWorkingNotices({
     name,
     ackAfterMs: account.ackAfterMs,
     ackText: account.ackText,
     stillWorkingMs: account.stillWorkingMs,
     stillWorkingText: account.stillWorkingText,
     send: (text) => sendTells(transport, name, text, lifecycle.abortSignal),
-    onError: (e) => log.warn(`working notice to ${name} failed: ${e instanceof Error ? e.message : String(e)}`),
-  });
+        onError: (e) => log.warn(`working notice to ${name} failed: ${e instanceof Error ? e.message : String(e)}`),
+      });
   try {
     await channelRuntime.inbound.dispatch({
       cfg,
@@ -115,6 +121,10 @@ export async function dispatchNgeTell(params: {
           }
           const text = payload.text?.trim();
           if (!text) return { visibleReplySent: false };
+          if (sensed) {
+            log.info(`answer to a scene message for ${name} not sent as a tell: ${text.slice(0, 120)}`);
+            return { visibleReplySent: false };
+          }
           const parts = await sendTells(transport, name, text, lifecycle.abortSignal);
           params.onOutbound?.();
           return { visibleReplySent: parts > 0, content: text };

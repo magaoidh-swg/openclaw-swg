@@ -1,0 +1,46 @@
+import { describe, expect, it } from "vitest";
+import { parseInboxLine } from "../../../drivers/swg-source/bridge.ts";
+import { isSceneMessage, sceneMessages } from "./scene.ts";
+
+const scene = (kind: string, who: string, extra: Record<string, unknown> = {}) =>
+  JSON.stringify({ ts: "2026-12-16T06:16:55Z", type: "scene", scene: "dunes", actor: "501", kind, who, ...extra });
+
+describe("scene messages", () => {
+  it("turns what a player caused into one message from that player, as a tell line", () => {
+    const lines = [
+      scene("near", "Aibrolk"),
+      scene("heard", "Aibrolk", { text: "I never touched\nthat crate." }),
+      scene("attacked", "Aibrolk"),
+      scene("left", "Aibrolk"),
+      JSON.stringify({ ts: "2026-12-16T06:17:00Z", type: "login", player: "kira" }),
+      "{torn",
+    ];
+    const out = sceneMessages(lines, "Holocron", () => false);
+    expect(out).toHaveLength(1);
+    const tell = parseInboxLine(out[0] ?? "");
+    expect(tell).toMatchObject({ from: "aibrolk", to: "Holocron", ts: "2026-12-16T06:16:55Z" });
+    expect(isSceneMessage(tell?.text ?? "")).toBe(true);
+    expect(tell?.text).toContain('(scene dunes) This is not a tell.');
+    expect(tell?.text).toContain('actor 501 heard aibrolk say: "I never touched that crate."; aibrolk attacked actor 501');
+    expect(tell?.text).not.toContain("near");
+  });
+
+  it("keeps players and scenes apart, and caps a busy fight", () => {
+    const fight = Array.from({ length: 9 }, () => scene("attacked", "kira"));
+    const out = sceneMessages([...fight, scene("heard", "tobin", { text: "hello" }), JSON.stringify({ ts: "t", type: "scene", scene: "gate", actor: "9", kind: "defeated", who: "kira" })], "Holocron", () => false).map((l) => parseInboxLine(l));
+    expect(out.map((t) => t?.from)).toEqual(["kira", "tobin", "kira"]);
+    expect(out[0]?.text).toContain("and 3 more (nge_scene_events)");
+    expect(out[2]?.text).toContain("(scene gate)");
+    expect(out[2]?.text).toContain("actor 9 was defeated by kira");
+  });
+
+  it("sends nothing for a player whose turn is running, and nothing when nothing woke", () => {
+    expect(sceneMessages([scene("heard", "Kira", { text: "hi" })], "Holocron", (p) => p === "kira")).toEqual([]);
+    expect(sceneMessages([scene("near", "kira"), scene("expired", "kira"), scene("reacted", "kira")], "Holocron", () => false)).toEqual([]);
+  });
+
+  it("knows its own messages from a player's tell", () => {
+    expect(isSceneMessage("(scene dunes) This is not a tell.")).toBe(true);
+    expect(isSceneMessage("a bounty hunter is after me")).toBe(false);
+  });
+});
