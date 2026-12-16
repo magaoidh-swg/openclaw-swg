@@ -213,7 +213,9 @@ class CountingRunner:
     def info(self, choice: ModelChoice) -> RunnerInfo:
         return RunnerInfo(provider=choice.provider, model=choice.model, tools=[], ready=True)
 
-    async def run(self, history: Sequence[Turn], prompt: str, choice: ModelChoice) -> AsyncIterator[ChatEvent]:
+    async def run(
+        self, history: Sequence[Turn], prompt: str, choice: ModelChoice, instructions: str | None = None
+    ) -> AsyncIterator[ChatEvent]:
         del history, prompt, choice
         yield TextDelta("Written. ")
         if self.fail:

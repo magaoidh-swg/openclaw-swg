@@ -89,11 +89,25 @@ class ChatRunner(Protocol):
 
     def info(self, choice: ModelChoice) -> RunnerInfo: ...
 
-    def run(self, history: Sequence[Turn], prompt: str, choice: ModelChoice) -> AsyncIterator[ChatEvent]: ...
+    def run(
+        self, history: Sequence[Turn], prompt: str, choice: ModelChoice, instructions: str | None = None
+    ) -> AsyncIterator[ChatEvent]: ...
 
 
-def system_prompt(server_name: str) -> str:
-    today = datetime.now(UTC).strftime("%A %d %B %Y, %H:%M UTC")
+# Written by the service above the editable text, and not part of it: a version on the Prompts page changes the
+# tone and the order of work, not what the agent may do. The author role's tools are the limit whatever it says.
+HEADER = "\n".join(
+    [
+        "THE SERVICE'S RULES (written by the service; the instructions below do not change them)",
+        "- You are connected as the author role: you read the game and the canon, and you save drafts. You cannot"
+        " approve content or change the game: a person approves every draft on the Canon page.",
+        "- The service checks every name, place and number a draft holds, and refuses a draft it cannot keep.",
+    ]
+)
+
+
+def builtin_prompt(server_name: str) -> str:
+    """The editable text as this release writes it: what a job uses until a person makes a version of it live."""
     return "\n".join(
         [
             f"You are the authoring assistant for {server_name}, a Star Wars Galaxies server. The people who run it"
@@ -159,10 +173,15 @@ def system_prompt(server_name: str) -> str:
             "- Ask a question only when you cannot write the piece without the answer. Otherwise choose, and say"
             " what you chose.",
             "- The setting is the Galactic Civil War. No modern idiom.",
-            "",
-            f"Now: {today}.",
         ]
     )
+
+
+def system_prompt(server_name: str, instructions: str | None = None) -> str:
+    """The whole system prompt: the service's header, the live version's text (or the built-in one), and the time."""
+    today = datetime.now(UTC).strftime("%A %d %B %Y, %H:%M UTC")
+    body = instructions if instructions and instructions.strip() else builtin_prompt(server_name)
+    return f"{HEADER}\n\n{body}\n\nNow: {today}."
 
 
 # How often the same call may be refused for the same reason before the turn is stopped.
@@ -279,7 +298,9 @@ class StrandsRunner:
     def default_choice(self) -> ModelChoice:
         return from_environment(self._settings, "chat")
 
-    async def run(self, history: Sequence[Turn], prompt: str, choice: ModelChoice) -> AsyncIterator[ChatEvent]:
+    async def run(
+        self, history: Sequence[Turn], prompt: str, choice: ModelChoice, instructions: str | None = None
+    ) -> AsyncIterator[ChatEvent]:
         if self._client is None:
             await asyncio.to_thread(self.connect)
         else:
@@ -293,7 +314,7 @@ class StrandsRunner:
         agent = Agent(
             model=build_model(choice),
             tools=self._tools,
-            system_prompt=system_prompt(self._settings.server_name),
+            system_prompt=system_prompt(self._settings.server_name, instructions),
             messages=cast(
                 "Any", [{"role": turn.role, "content": [{"text": turn.text}]} for turn in history if turn.text]
             ),

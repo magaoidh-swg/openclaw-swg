@@ -76,6 +76,13 @@ MIGRATIONS: tuple[tuple[int, tuple[LiteralString, ...]], ...] = (
             "alter table studio.model_call add column turn bigint",
         ),
     ),
+    (
+        6,
+        (
+            # The prompt a run of an editable job used: "v3" (a version of the Prompts page) or "built-in" (issue #144).
+            "alter table studio.model_call add column prompt text",
+        ),
+    ),
 )
 
 # How many of a job's newest runs are read to see whether it keeps failing.
@@ -195,8 +202,8 @@ class Database:
         async with self._pool.connection() as conn:
             await conn.execute(
                 "insert into studio.model_call (at, job, provider, model, effort, requests, input_tokens,"
-                " output_tokens, cache_read_tokens, cache_write_tokens, seconds, ok, error, name, turn)"
-                " values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                " output_tokens, cache_read_tokens, cache_write_tokens, seconds, ok, error, name, turn, prompt)"
+                " values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                 (
                     at or now(),
                     call.job,
@@ -213,8 +220,20 @@ class Database:
                     call.error[:100] if call.error else None,
                     call.name[:40] if call.name else None,
                     call.turn,
+                    call.prompt[:120] if call.prompt else None,
                 ),
             )
+
+    async def prompt_runs(self, job: str, limit: int = 10) -> list[tuple[datetime, str, bool]]:
+        """A job's newest runs, newest first: when, the prompt it ran with, whether it worked."""
+        async with self._pool.connection() as conn:
+            rows = await (
+                await conn.execute(
+                    "select at, prompt, ok from studio.model_call where job = %s order by n desc limit %s",
+                    (job, limit),
+                )
+            ).fetchall()
+        return [(row["at"], str(row["prompt"] or "not recorded"), bool(row["ok"])) for row in rows]
 
     async def usage_sums(self, since: datetime) -> list[Sum]:
         """The model calls since a time, added up by day (UTC), job and model."""

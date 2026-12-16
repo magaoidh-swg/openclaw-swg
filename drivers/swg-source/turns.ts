@@ -349,7 +349,11 @@ const digest = (s: string) => createHash("sha256").update(s).digest();
  * ended). `secret`: what the runner must send as its bearer token, the key the Studio already holds
  * (the author mode's); undefined: the runner cannot be served, and each route says why.
  */
-export function runnerRoutes(desk: TurnDesk, secret: string | undefined): (req: IncomingMessage, res: ServerResponse, path: string) => Promise<boolean> {
+export function runnerRoutes(
+  desk: TurnDesk,
+  secret: string | undefined,
+  more: { prompt?: (slot: string) => Promise<{ version: number; text: string } | undefined> } = {},
+): (req: IncomingMessage, res: ServerResponse, path: string) => Promise<boolean> {
   return async (req, res, path) => {
     if (path !== RUNNER_PATH && !path.startsWith(`${RUNNER_PATH}/`)) return false;
     if (!secret) return reply(res, 503, { error: "this service has no key for the Studio's runner: set SWG_MCP_TOKEN_AUTHOR, the key the Studio connects with" });
@@ -361,6 +365,13 @@ export function runnerRoutes(desk: TurnDesk, secret: string | undefined): (req: 
         return true;
       }
       return reply(res, 200, { turn: t });
+    }
+    // The live prompt of one of the Studio's jobs (issue #144): its version and text, or nothing for the built-in one.
+    const slot = /^\/runner\/prompt\/(job)\/([a-z]{1,20})$/.exec(path);
+    if (slot && req.method === "GET") {
+      if (!more.prompt) return reply(res, 404, { error: "this service keeps no prompts" });
+      const live = await more.prompt(`${slot[1]}:${slot[2]}`);
+      return reply(res, 200, live ? { slot: `${slot[1]}:${slot[2]}`, version: live.version, text: live.text } : { slot: `${slot[1]}:${slot[2]}`, version: null });
     }
     const one = /^\/runner\/turns\/(\d{1,12})(\/end)?$/.exec(path);
     if (!one) return reply(res, 404, { error: "no such route of the runner" });

@@ -33,6 +33,13 @@ source for how Strands is used, and this skill does not repeat it.
   provider, model, effort, thinking); `picked` in `models.py` checks it against the provider and
   the keys the Settings page holds, and it is kept in `studio.conversation.choice`. Without one the
   job's model from Settings is used (`choose`). The page's rule is `apps/web/src/lib/chat-choice.ts`.
+- **The authoring jobs' prompt is editable** (issue #144): `HEADER` (the service's, never edited),
+  then the live version's text or `builtin_prompt`, then the time (`system_prompt` in `agent.py`).
+  The versions live in the game master's store; a run reads the live one with `live_prompt`
+  (`prompts.py`, `GET /runner/prompt/job/<job>` with the Studio's key) and records what it used in
+  `model_call.prompt`. A change to the built-in text changes its hash: the Prompts page then tells a
+  person whose live version was written from the old one. A new editable job goes into `EDITABLE`
+  there and `PROMPT_SLOTS` in `packages/core/prompts.ts`.
 - **Thinking** is a provider's own switch apart from the effort (`ProviderKind.thinking`): only
   Anthropic has one, sent as `thinking: {type: adaptive | disabled}`. Strands streams the thinking
   as `reasoningText` events; the runner yields them as `Thought` and the chat shows them through

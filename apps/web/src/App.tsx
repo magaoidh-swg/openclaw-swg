@@ -19,6 +19,7 @@ import { ApprovalsPage, useWaitingApprovals } from "@/pages/approvals";
 import { NewsPage } from "@/pages/news";
 import { ResourcesPage } from "@/pages/resources";
 import { SettingsPage } from "@/pages/settings";
+import { PromptsPage } from "@/pages/prompts";
 import { ModesPage } from "@/pages/modes";
 import { CanonItemPage, CanonNewPage, CanonPage } from "@/pages/canon";
 import { TicketPage, TicketsPage } from "@/pages/tickets";
@@ -169,6 +170,7 @@ function Shell({ onSignOut }: { onSignOut?: () => void }) {
           <Route path="/given" element={<GivenPage />} />
           <Route path="/tools" element={<ToolsPage />} />
           <Route path="/settings" element={<SettingsPage />} />
+          <Route path="/prompts" element={<PromptsPage />} />
           <Route path="/words" element={<WordsPage />} />
           <Route path="/tools/:name" element={<ToolPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />

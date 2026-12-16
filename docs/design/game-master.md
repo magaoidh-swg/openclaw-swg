@@ -324,6 +324,8 @@ stateDiagram-v2
 | What was given: every grant, quest reward and arc payout, and the rewards promised by quests not finished yet | The store (table `gift`) | Yes | Yes: the budgets count from it again at once | Yes: a promise waits with the quest |
 | The canon: content, its versions and its state | The store | Yes | Yes | Yes |
 | Conversations with the authoring agent | The store (the studio's own schema) | Yes | Yes | Yes |
+| The versions of each Studio job's prompt, and which is live | The store (table `prompt_version`; the live one is `setting` `prompt.live.<slot>`) | Yes | Yes | Yes |
+| Which prompt each run of a job used | The store (the studio's schema, `model_call.prompt`) | Yes | Yes | Yes |
 | What the AI did not write down | The agent's conversation on the host | Yes | Yes | Only if the host keeps that conversation |
 | An arc's run, its log, the ledger of who took part, and payouts owed | The store | Yes | Yes | Yes |
 | An arc's place on the roadmap (armed by whom, why it waits, missed), the schedule's switch, how many at once, and the hold of Stop everything | The store (tables `arc_schedule`, `setting`) | Yes | Yes: what was due meanwhile is done at the first tick, late, or missed if its window closed | Yes: nothing starts by the schedule while the game does not answer |
@@ -2308,6 +2310,64 @@ stateDiagram-v2
 In-game agents see content that is approved or active. A server event is announced from two weeks
 before it starts until it ends. The authoring agent can read the game and write drafts; its role
 holds no tool that changes the game, and it cannot rewrite approved content.
+
+### The prompts of the Studio's jobs
+
+Each job of the authoring agent (Studio chat, a story, an arc) has a prompt a person edits on the
+**Prompts** page (issue #144). The text this release ships is the **built-in** one
+(`builtin_prompt` in `apps/studio/src/studio/agent.py`). A person's edit is kept as a **version**
+(table `prompt_version` in the game master's store: the slot `job:<job>`, its number, the text,
+the hash of the built-in text it was written from, who, when, why); one version may be **live**
+(`setting` `prompt.live.<slot>`); none live is the built-in one. Nothing is deleted.
+
+```mermaid
+stateDiagram-v2
+    [*] --> BuiltIn: a job is first used
+    BuiltIn --> Draft: a person saves an edit as a version
+    Draft --> Live: a person makes it live
+    Live --> Draft: a newer version is written (not live until made so)
+    Live --> Earlier: a person makes an earlier version live (undo)
+    Earlier --> Live
+    Live --> BuiltIn: Back to the built-in one
+```
+
+```mermaid
+sequenceDiagram
+    participant P as A person
+    participant W as Web application
+    participant S as The service
+    participant ST as Studio
+    P->>W: Prompts, the story job: edit, Save as a new version
+    W->>S: POST /api/prompts/job/story (text, the built-in hash, why)
+    S->>S: prompt_version 2, not live
+    P->>W: Make live
+    W->>S: POST /api/prompts/job/story/live (version 2)
+    P->>ST: a story in the Studio chat
+    ST->>S: GET /runner/prompt/job/story (the Studio's key)
+    S-->>ST: version 2 and its text
+    ST->>ST: the header, then version 2, then the time
+    ST->>ST: model_call.prompt = v2
+```
+
+- **What a prompt cannot change.** The Studio writes a header above the editable text (`HEADER` in
+  `agent.py`): the job is connected as the author role, reads and saves drafts, and cannot approve
+  anything or change the game. A version that says otherwise changes nothing the job may do: its
+  tools are the author role's, held by the service (principle 1).
+- **Which version ran** is recorded with each run, never its text: `studio.model_call.prompt` is
+  `v2`, `built-in`, or `built-in (the live one could not be read: …)`. The Prompts page lists each
+  job's latest runs with it.
+- **The built-in one changed.** A version keeps the hash of the built-in text it was written from.
+  When a release changes that text, the page says so beside the live version and shows the
+  difference; nothing changes by itself.
+- **Who.** Whoever is signed in to the web application, recorded as the operator; with
+  `SWG_MCP_WEB_ACTIONS` off the page only reads.
+
+| Question | Answer |
+|---|---|
+| What survives a restart of the service or the Studio? | Everything: the versions and the live pointer are rows of the game master's store, the record of each run a row of the Studio's |
+| A run that has started when a version is made live? | It keeps the text it started with; the next run reads the new one |
+| The game master service cannot be asked at the start of a run? | The run uses the built-in text, and its row says why |
+| An external agent over MCP? | Not concerned: the prompts edited here are the Studio's jobs'. An external agent is given the built-in `system_prompt` the service serves |
 
 ### Which model does which job
 

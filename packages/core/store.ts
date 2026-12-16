@@ -247,6 +247,20 @@ export interface ArcRun {
   suspendedBy?: string;
 }
 
+/** One version of an editable prompt (migration 24, issue #144). */
+export interface PromptVersion {
+  slot: string;
+  version: number;
+  text: string;
+  /** The hash of the built-in text it was made from. */
+  baseHash: string;
+  by: string;
+  created: string;
+  why?: string;
+  /** The proposal it came from, when one did (a later slice). */
+  proposal?: number;
+}
+
 export const ARC_SCHEDULE_STATES = ["armed", "started", "missed", "disarmed"] as const;
 export type ArcScheduleState = (typeof ARC_SCHEDULE_STATES)[number];
 
@@ -619,6 +633,11 @@ export interface Store {
   listArcSchedules(states?: readonly ArcScheduleState[]): Promise<ArcSchedule[]>;
   /** Write an arc's place on the roadmap whole (one row per arc). */
   putArcSchedule(row: ArcSchedule): Promise<void>;
+  /** A slot's prompt versions, newest first. */
+  promptVersions(slot: string): Promise<PromptVersion[]>;
+  getPromptVersion(slot: string, version: number): Promise<PromptVersion | undefined>;
+  /** Keep a new version of a slot's prompt, numbered after its newest. */
+  addPromptVersion(v: Omit<PromptVersion, "version" | "created">, now: string): Promise<PromptVersion>;
   addArcLog(arc: string, kind: string, text: string, now: string): Promise<void>;
   /** The newest `last` entries, oldest first. */
   arcLog(arc: string, last: number): Promise<ArcLogEntry[]>;
@@ -1197,6 +1216,17 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
       `alter table arc_run add column suspended_by text`,
     ],
   },
+  // 24: the versions of an editable prompt (issue #144): the Studio's jobs, by slot. Which one is live
+  // is a row of `setting` (`prompt.live.<slot>`); none is the built-in text.
+  {
+    id: 24,
+    sqlite: [
+      `create table prompt_version (slot text not null, version integer not null, text text not null, base_hash text not null, by text not null, created text not null, why text, proposal integer, primary key (slot, version))`,
+    ],
+    postgres: [
+      `create table prompt_version (slot text not null, version integer not null, text text not null, base_hash text not null, by text not null, created text not null, why text, proposal bigint, primary key (slot, version))`,
+    ],
+  },
   // 21: the turns of this application's runner (packages/core/turns.ts): each an answer of a name to
   // one player, with its state, its token's hash while it runs, and what it used. A name gains
   // whether this application answers it and its limits (table of 16); a tool call, the turn it was
@@ -1440,6 +1470,30 @@ interface ArcRunRow {
   end_cause?: string | null;
   outcome?: string | null;
   suspended_by?: string | null;
+}
+
+interface PromptRow {
+  slot: string;
+  version: number | string;
+  text: string;
+  base_hash: string;
+  by: string;
+  created: string;
+  why: string | null;
+  proposal: number | string | null;
+}
+
+function toPromptVersion(r: PromptRow): PromptVersion {
+  return {
+    slot: r.slot,
+    version: Number(r.version),
+    text: r.text,
+    baseHash: r.base_hash,
+    by: r.by,
+    created: r.created,
+    ...(r.why ? { why: r.why } : {}),
+    ...(r.proposal !== null && r.proposal !== undefined ? { proposal: Number(r.proposal) } : {}),
+  };
 }
 
 interface ArcScheduleRow {
@@ -1870,6 +1924,24 @@ function build(db: Db, kind: string, where: string): Store {
         "insert into arc_schedule (arc, state, armed_by, armed_at, armed_version, status, met_since, updated) values (?, ?, ?, ?, ?, ?, ?, ?) on conflict (arc) do update set state = excluded.state, armed_by = excluded.armed_by, armed_at = excluded.armed_at, armed_version = excluded.armed_version, status = excluded.status, met_since = excluded.met_since, updated = excluded.updated",
         [r.arc, r.state, r.armedBy ?? null, r.armedAt ?? null, r.armedVersion ?? null, r.status, r.metSince, r.updated],
       );
+    },
+
+    async promptVersions(slot) {
+      const rows = await db.all<PromptRow>("select * from prompt_version where slot = ? order by version desc limit 200", [slot]);
+      return rows.map(toPromptVersion);
+    },
+
+    async getPromptVersion(slot, version) {
+      const row = (await db.all<PromptRow>("select * from prompt_version where slot = ? and version = ?", [slot, version]))[0];
+      return row ? toPromptVersion(row) : undefined;
+    },
+
+    async addPromptVersion(v, now) {
+      const top = (await db.all<{ n: number | string | null }>("select max(version) as n from prompt_version where slot = ?", [v.slot]))[0]?.n;
+      const version = Number(top ?? 0) + 1;
+      // two people saving at once: the second insert fails on the key, and says so
+      await db.run("insert into prompt_version (slot, version, text, base_hash, by, created, why, proposal) values (?, ?, ?, ?, ?, ?, ?, ?)", [v.slot, version, v.text, v.baseHash, v.by, now, v.why ?? null, v.proposal ?? null]);
+      return (await this.getPromptVersion(v.slot, version)) as PromptVersion;
     },
 
     async addArcLog(arc, kind, text, now) {

@@ -223,6 +223,19 @@ function behaves(name: string, open: () => Promise<Store>, reopen?: () => Promis
       expect((await s.heads()).ticket >= "2026-12-16T12:13:00.000Z").toBe(true);
     });
 
+    it("keeps a prompt's versions, numbered one after another, newest first", async () => {
+      const s = await get();
+      const slot = `job:story-${run}`;
+      const one = await s.addPromptVersion({ slot, text: "First.", baseHash: "0123456789abcdef", by: "operator", why: "shorter" }, "2026-12-16T12:00:00.000Z");
+      const two = await s.addPromptVersion({ slot, text: "Second.", baseHash: "0123456789abcdef", by: "operator" }, "2026-12-16T12:01:00.000Z");
+      expect([one.version, two.version]).toEqual([1, 2]);
+      expect(one).toMatchObject({ slot, text: "First.", baseHash: "0123456789abcdef", by: "operator", why: "shorter", created: "2026-12-16T12:00:00.000Z" });
+      expect((await s.promptVersions(slot)).map((v) => v.text)).toEqual(["Second.", "First."]);
+      expect(await s.getPromptVersion(slot, 2)).toMatchObject({ text: "Second." });
+      expect(await s.getPromptVersion(slot, 3)).toBeUndefined();
+      expect(await s.promptVersions(`job:arc-${run}`)).toEqual([]);
+    });
+
     it("keeps a story, its notes and its state", async () => {
       const s = await get();
       const made = await s.openStory({ id, player, title: "The Well", brief: BRIEF }, "2026-12-16T12:00:00.000Z");

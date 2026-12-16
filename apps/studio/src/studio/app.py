@@ -33,6 +33,7 @@ from studio.agent import (
     ToolStarted,
     Turn,
     Used,
+    builtin_prompt,
 )
 from studio.auth import Operator, Service, SessionChecker
 from studio.config import Settings
@@ -62,6 +63,7 @@ from studio.news import NewsReply, NewsRequest
 from studio.news import asked as news_asked
 from studio.news import clean as news_clean
 from studio.news import instructions as news_instructions
+from studio.prompts import EDITABLE, LivePrompt, live_prompt, prompt_hash
 from studio.runner import CoreLink, ToolSource, TurnRunner, mcp_tools
 from studio.usage import Failing, ModelCall, Tokens, Usage, failing_jobs, summarise, tokens_from
 from studio.voice import Speaker, VoiceReply, VoiceRequest, asked, clean, instructions, speak
@@ -83,6 +85,7 @@ async def record_call(  # noqa: PLR0913 - a turn of the runner also names its na
     *,
     name: str | None = None,
     turn: int | None = None,
+    prompt: str | None = None,
 ) -> None:
     """Keep what one run of a job used. A failure to keep it never fails the run itself."""
     call = ModelCall(
@@ -95,6 +98,7 @@ async def record_call(  # noqa: PLR0913 - a turn of the runner also names its na
         error=type(error).__name__ if error is not None else None,
         name=name,
         turn=turn,
+        prompt=prompt,
     )
     try:
         await db.add_model_call(call)
@@ -197,6 +201,24 @@ class JobChange(BaseModel):
 class ModelList(BaseModel):
     models: list[str]
     problem: str | None = None
+
+
+class PromptRun(BaseModel):
+    at: datetime
+    prompt: str
+    ok: bool
+
+
+class BuiltInPrompt(BaseModel):
+    """A job's prompt as this release writes it, with its hash: the versions on the Prompts page are made from it."""
+
+    slot: str
+    job: JobId
+    label: str
+    text: str
+    hash: str
+    # The job's newest runs, and the prompt each ran with.
+    runs: list[PromptRun]
 
 
 class Tried(BaseModel):
@@ -472,6 +494,27 @@ async def say_hello(choice: ModelChoice) -> tuple[str, Tokens]:
     return str(result).strip(), tokens_from(result.metrics)
 
 
+def prompt_routes(api: APIRouter, settings: Settings) -> None:
+    @api.get("/prompts")
+    async def prompts(request: Request, _: Operator) -> list[BuiltInPrompt]:
+        """The built-in text of each job whose prompt can be edited, and what its newest runs used."""
+        text = builtin_prompt(settings.server_name)
+        out: list[BuiltInPrompt] = []
+        for job, slot in EDITABLE.items():
+            runs = await _database(request).prompt_runs(job)
+            out.append(
+                BuiltInPrompt(
+                    slot=slot,
+                    job=job,
+                    label=JOBS[job].label,
+                    text=text,
+                    hash=prompt_hash(text),
+                    runs=[PromptRun(at=at, prompt=used, ok=ok) for at, used, ok in runs],
+                )
+            )
+        return out
+
+
 def usage_routes(api: APIRouter) -> None:
     async def failing(db: Database) -> list[Failing]:
         # A job nobody has run for a week is not failing now.
@@ -633,6 +676,7 @@ async def stream_turn(  # noqa: PLR0913, PLR0917 - one turn needs each of these
     history: Sequence[Turn],
     prompt: str,
     choice: ModelChoice,
+    live: LivePrompt | None = None,
 ) -> None:
     """Run one turn: send what the agent does to the browser as it happens, then store the turn."""
     text: list[str] = []
@@ -642,7 +686,7 @@ async def stream_turn(  # noqa: PLR0913, PLR0917 - one turn needs each of these
     used: Tokens | None = None
     failed: Exception | None = None
     try:
-        async for event in runner.run(history, prompt, choice):
+        async for event in runner.run(history, prompt, choice, live.text if live else None):
             match event:
                 case Used():
                     used = event.tokens
@@ -673,7 +717,7 @@ async def stream_turn(  # noqa: PLR0913, PLR0917 - one turn needs each of these
         text.append(f"\n\n(The authoring agent stopped: {problem})")
         controller.add_error(problem)
     finally:
-        await record_call(db, choice, began, used, failed)
+        await record_call(db, choice, began, used, failed, prompt=live.words() if live else None)
         if not "".join(text).strip():
             words = closing_words(parts)
             text.append(words)
@@ -714,8 +758,16 @@ def chat_routes(api: APIRouter, settings: Settings) -> None:
         if not earlier:
             await db.rename_conversation(conversation.id, prompt[:TITLE_FROM_FIRST_MESSAGE])
 
+        # The prompt of the job as it is live now, read at the start of the run and recorded with it.
+        slot = EDITABLE.get(choice.job)
+        live = (
+            await live_prompt(request.app.state.core, settings.core_url, settings.mcp_token.get_secret_value(), slot)
+            if slot
+            else None
+        )
+
         async def run(controller: RunController) -> None:
-            await stream_turn(controller, runner, db, conversation.id, history, prompt, choice)
+            await stream_turn(controller, runner, db, conversation.id, history, prompt, choice, live)
 
         return DataStreamResponse(create_run(run))
 
@@ -735,6 +787,7 @@ def create_app(  # noqa: PLR0913 - each part is given by tests
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         client = core or httpx.AsyncClient()
         app.state.sessions = SessionChecker(client, settings.core_url)
+        app.state.core = client
         app.state.vault = Vault(settings.mcp_token)
         app.state.service_token = settings.mcp_token.get_secret_value()
         app.state.speaker = speaker or speak
@@ -773,6 +826,7 @@ def create_app(  # noqa: PLR0913 - each part is given by tests
     exam_routes(api, settings)
     voice_routes(api, settings)
     usage_routes(api)
+    prompt_routes(api, settings)
     chat_routes(api, settings)
     app.include_router(api)
     return app
