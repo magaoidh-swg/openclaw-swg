@@ -3,7 +3,9 @@
 Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions are tags
 `<plugin id>-v<version>`.
 
-## Unreleased: a token for each agent
+## Server 0.34.0
+
+### A token for each agent, and what the models cost
 
 A token for each agent, and what the models cost (issue #141). Not released yet: no version, no
 tag.
@@ -57,7 +59,7 @@ tag.
 
 Not in this change: the Studio still connects with the author token of the configuration, which
 is also the secret the two services share.
-## Unreleased: support tickets
+### Support tickets
 
 A player's problem is a ticket, from their first message to their answer to "is it fixed?"
 (issue #136). Not released yet: no version, no tag.
@@ -120,7 +122,7 @@ not a fault, and a made-up ticket that went the whole way. With no game no call 
 succeed, so the page showed the failed call and the plan standing at that call. Not tried: in the
 game, with an agent and a player.
 
-## Unreleased: names checked
+### Names checked
 
 Finding F6 of the design review (issue #139). Needs no change to the game and no migration.
 

@@ -41,7 +41,7 @@ import { voiceCeilings } from "./voice.js";
 import { callLog } from "./calllog.js";
 
 /** The repository's version (package.json); tests/version.test.ts holds them together. */
-export const VERSION = "0.33.0";
+export const VERSION = "0.34.0";
 
 function fail(message: string): never {
   console.error(`[swg-gamemaster] ${message}`);

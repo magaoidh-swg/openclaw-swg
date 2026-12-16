@@ -1183,7 +1183,7 @@ stateDiagram-v2
     [*] --> Unknown: the service starts, or the game restarts
     Unknown --> Sent: the planet's game server took its edition
     Unknown --> NoTerminals: the game did not answer the verb news
-    Sent --> Sent: the edition changed, or ten minutes passed: sent again
+    Sent --> Sent: the edition changed or ten minutes passed, so it is sent again
     Sent --> Unknown: the game restarts (it kept nothing)
     NoTerminals --> Unknown: the game restarts (a new build may have the script)
     NoTerminals --> NoTerminals: not asked again in this start, logged once
