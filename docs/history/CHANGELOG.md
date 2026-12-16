@@ -3,7 +3,7 @@
 Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions are tags
 `<plugin id>-v<version>`.
 
-## Unreleased: approvals
+## Server 0.31.0
 
 A risky action waits for a person (issue #134).
 
