@@ -80,8 +80,10 @@ On a SWG Source NGE server, through an OpenClaw agent and in-game tells:
   and a galaxy `nge_broadcast`. All returned ok, the character ended in its starting state, and
   no game server stopped (server 0.6.0).
 
-Not run in game: `nge_collection` add, because it cannot be reversed. The Core3 driver has not
-been run against a Core3 server.
+- `nge_collection` add: all eight slots of one collection added on an online character at the
+  owner's request, taking it from 0/8 to 8/8, each slot reported complete (server 0.6.0).
+
+The Core3 driver has not been run against a Core3 server.
 
 ## Before the MCP server
 
