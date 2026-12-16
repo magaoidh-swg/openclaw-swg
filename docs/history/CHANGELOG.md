@@ -6,6 +6,17 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### What running 0.38.0 found: the report's queries on the live game's database
+
+Documents only. Nothing to do for a running server.
+
+- The resource report's queries and the players' structures query (#173) run on the live game's
+  Oracle and complete. The types come back with their classes, attributes, days left and rare
+  marks. On a server where nobody has a harvester, a listing or a structure, those queries return
+  no rows (the game's database held 0 buildings and 0 installations), so their counts, prices and
+  a structure found are *unverified* until a game has one. The design document, the proposal and
+  the knowledge note say so where they said *not run*.
+
 ### Lessons, the server's memory (issue #144, slice 4)
 
 **Read this before you update a running server.**

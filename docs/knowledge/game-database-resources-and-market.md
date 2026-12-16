@@ -23,7 +23,9 @@ keeps what is specific to this product.
   with a row in `building_objects` or `installation_objects` (a harvester has both) and a non-zero
   `tangible_objects.owner_id`. The service selects only their points
   (`structureQuery` in `packages/core/ground.ts`) and uses them to keep a world change clear;
-  it never tells where one stands. Read from the schema files; *not run* against a real database.
+  it never tells where one stands. Read from the schema files. Run on the live game's Oracle, it
+  completes and returns no rows where the database holds no building or installation at all; that
+  it finds a player's structure is *unverified* until a game has one.
 - With `spawnAllResources` on (the shipped configuration), `getResourceEfficiency`, and so the
   bridge verb `resource`, answers a density for any type on any planet. Which planets a type is
   on comes from `resource_types.fractal_seeds`, and the service refuses `richest` for a planet the

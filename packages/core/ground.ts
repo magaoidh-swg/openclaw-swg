@@ -80,8 +80,9 @@ export const STRUCTURE_MARGIN = 15;
  * The query for a planet's players' structures, top-level buildings and installations (houses,
  * harvesters, factories, generators) that have an owner. Tables of `game/server/database/schema/`
  * in the game's `src` repository; a harvester has a row in installation_objects as well. Only the
- * point and whether it is a building leave the database: no owner, no name. *Not run* against a
- * real database. The planet is a game's zone name, checked here, never free text.
+ * point and whether it is a building leave the database: no owner, no name. On the live game's
+ * Oracle it completes; that it finds a player's structure is unverified until a game has one. The
+ * planet is a game's zone name, checked here, never free text.
  */
 export function structureQuery(planet: string): string {
   if (!/^[a-z][a-z0-9_]{1,31}$/.test(planet)) throw new Error(`not a planet: ${planet}`);
