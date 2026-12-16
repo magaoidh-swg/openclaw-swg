@@ -1,36 +1,8 @@
 # A zone's restart is told by its process number
 
-**The fact.** `game enumerate` on the console prints one row for each game server process:
-`pid, ospid, address, scene`. The first number is not the operating system's: the central server
-gives it to a process when the process connects, from a counter that only goes up. A zone that
-went down and runs again is therefore listed under a number it never had before, for as long as
-the central server itself keeps running. The second number is the operating system's process id,
-which the system may give out again. The game gives no start time for a zone.
-
-A zone can have more than one row: a busy planet runs several game servers.
-
-**How it was found.**
-
-- The rows: `src:engine/server/application/CentralServer/src/shared/ConsoleCommandParserGame.cpp`,
-  the `enumerate` branch (near line 102): `"%u, %u, %s, %s\n"` of `getProcessId()`,
-  `getOsProcessId()`, `getRemoteAddress()`, `getSceneId()`, for every connection in
-  `CentralServer::getGameServers()`. Nothing else is printed, so there is no start time to read.
-- The number: `src:engine/server/library/serverUtility/src/shared/ServerConnection.cpp`.
-  `onConnectionOpened` (near line 192) sets `processId = makeProcessId()`, and `makeProcessId`
-  (near line 97) is `static unsigned long pid = 0; return ++pid;`: one counter in the central
-  server's process, shared by every kind of connection. The central server then tells the process
-  its number (`CentralGameServerSetProcessId`, `CentralServer.cpp` near line 905).
-- The operating system's id: the connecting process sends `SystemAssignedProcessId(Os::getProcessId())`
-  from the constructor of `ServerConnection` (near line 156), and the receiver keeps it as
-  `osProcessId`.
-- A game server that stops is started again by its planet server after a delay
-  (`PlanetServer.cpp` near line 470, `gameServerRestartDelayTimeSeconds`, 60 by default in
-  `ConfigPlanetServer.cpp`), and a planet server that stops is started again by the central server
-  (`PlanetManager.cpp` near line 131). Seen in the source only; how long a zone is away on a live
-  game is *unverified*.
-- Whether the central server can be started again inside a running container, which would begin
-  the counter at 1 with the container's start time unchanged, is *unverified*. The supported way
-  to restart the game is to restart its container.
+**The fact, and where it comes from** (file and line), are true of any SWG-Source server and are
+kept in the shared skill: [A zone's restart is told by its process number](https://github.com/magaoidh-swg/swg-server-skills/blob/main/plugins/swg-source/skills/swg-source-server/references/a-zones-restart-is-a-new-process-number.md). Read it there. This note
+keeps what is specific to this product.
 
 **What it means for us.**
 
@@ -49,4 +21,7 @@ A zone can have more than one row: a busy planet runs several game servers.
   everything recorded for the planet is put back. A remove for the old object ids is sent first, so
   that what a surviving process still holds is not doubled. *Unverified* on a game with two
   processes for one planet: the tests have one for each.
+- Whether the central server can be started again inside a running container, which would begin
+  the counter at 1 with the container's start time unchanged, is *unverified*. The supported way
+  to restart the game is to restart its container.
 - What the service does with all this: [the design document, "Zones that come and go"](../design/game-master.md#zones-that-come-and-go).
