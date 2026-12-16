@@ -15,6 +15,10 @@ sold by the game master.
 against a game or a database. Every SQL query in this document is written from the schema files
 and is marked *not run*. A claim that could not be settled by reading is marked *unverified*.
 
+**What is built.** Step 1 of section 12, the report from the database, is built (issue #170):
+[how it works](../design/game-master.md#the-resource-report). Its queries are the ones of section
+5.3, and they are still *not run* against a real database. Steps 2 to 5 are proposals.
+
 ## How to read the file references
 
 As in [game-systems.md](game-systems.md):
@@ -286,7 +290,7 @@ All in `schema/`, all with `grant select … to public`.
 | `tangible_objects` | | `owner_id` |
 | `objects` | Every object | `scene_id`, `x`, `z`, `deleted`, `cash_balance`, `bank_balance` |
 | `resource_container_objects` | Each crate | `resource_type`, `quantity` |
-| `market_auctions` | Each listing | `item_id` (the object), `location_id`, `creator_id` (who listed it), `owner_id`, `min_bid`, `buy_now_price`, `item_name`, `category` (the object's kind), `active` |
+| `market_auctions` | Each listing | `item_id` (the object), `location_id`, `creator_id` (who listed it), `owner_id`, `min_bid`, `buy_now_price`, `item_name`, `category` (the object's kind), `active` (a set of flags, not a yes or no: see 5.3) |
 | `market_auction_bids` | The high bid of an auction | `item_id`, `bid` |
 | `auction_locations` | Each bazaar terminal and vendor | `location_id`, `owner_id`, `location_name` |
 
@@ -295,57 +299,89 @@ and how soon a new type is written.
 
 ### 5.3 Queries (*not run*)
 
-What is live on a planet, and how long each has. The `@` leaves out the recycled and permanent
-types (`ResourceTypeObject.cpp:38`).
+These are the queries the service runs (`RESOURCE_QUERIES` in `packages/core/resources.ts`, which
+is where they are kept; a test there holds what they may select). They read the whole galaxy at
+once, and each row is one line of text with its fields joined by `|`, so nothing depends on how
+`sqlplus` lays out columns. The planet of a type is worked out by the service from
+`fractal_seeds` and the planets' ids.
+
+The game's clock at its last save, and how long ago that was by the database's clock:
 
 ```sql
-select r.resource_name, r.resource_class, r.attributes,
-       round((r.depleted_timestamp - c.last_save_time) / 86400, 1) as days_left
+select 'C|' || to_char(c.last_save_time) || '|' || to_char(round((sysdate - c.last_save_timestamp) * 86400)) from clock c
+```
+
+The planets' ids:
+
+```sql
+select 'P|' || to_char(p.object_id) || '|' || p.planet_name from planet_objects p
+```
+
+What is live, and the moment each ends. The `@` leaves out the recycled and permanent types
+(`ResourceTypeObject.cpp:38`); the service divides what is left by the server's
+`resourceTimeScale`.
+
+```sql
+select 'R|' || to_char(r.resource_id) || '|' || r.resource_name || '|' || r.resource_class || '|' || to_char(r.depleted_timestamp) || '|' || r.attributes || '|' || r.fractal_seeds
 from resource_types r cross join clock c
-where r.depleted_timestamp > c.last_save_time
-  and r.resource_name not like '@%'
-  and ':' || r.fractal_seeds like
-      '%:' || (select to_char(object_id) from planet_objects where planet_name = 'naboo') || ' %'
+where r.depleted_timestamp > c.last_save_time and r.resource_name not like '@%'
 order by r.depleted_timestamp
 ```
 
-Divide by the server's `resourceTimeScale` if it is not 86,400. Who extracts what, in aggregate:
+Who extracts what, as a count. The count is empty when fewer than three owners stand behind it:
+that is the privacy rule of section 9, kept in the query so that a small group's number never
+leaves the database. The row itself still arrives, so the report can say "a few".
 
 ```sql
-select r.resource_name, o.scene_id, count(*) as harvesters,
-       count(distinct t.owner_id) as owners, round(sum(h.hopper_amount)) as held
+select 'H|' || o.scene_id || '|' || to_char(h.resource_type) || '|' || to_char(case when count(distinct t.owner_id) >= 3 then count(*) end)
 from harvester_installation_objects h
 join objects o on o.object_id = h.object_id
 join installation_objects i on i.object_id = h.object_id
 join tangible_objects t on t.object_id = h.object_id
-join resource_types r on r.resource_id = h.resource_type
 where o.deleted = 0 and i.activated = 'Y'
-group by r.resource_name, o.scene_id
-having count(distinct t.owner_id) >= 3
+group by o.scene_id, h.resource_type
 ```
 
-*Unverified*: the values of `deleted` and `activated`. The last line is the privacy rule of
-section 9, kept in the query so that a small group never leaves the database.
+Read in the game's files: `deleted` is 0 for an object that exists and a reason code otherwise
+(`src:game/server/database/packages/persister.plsql:36-40`), and a yes or no is stored as `'Y'` or
+`'N'` (`src:engine/shared/library/sharedDatabaseInterface/src/shared/core/DbBindableBool.cpp:29`).
+*Unverified* against a real database: that `installation_objects.activated` is bound that way,
+and what `resource_type` holds for a harvester with nothing selected (such a row names no live
+type, and the service leaves it out).
 
-What is on offer, and for how much a unit. It goes through the crate, not through `item_name`:
-the name is written with a zero character in it, and what the database keeps after that is
-*unverified*.
+What is on offer for instant sale, and for how much a unit, across the galaxy. It goes through
+the crate, not through `item_name`: the name is written with a zero character in it, and what the
+database keeps after that is *unverified*. Listings and prices are empty when fewer than three
+sellers stand behind them.
 
 ```sql
-select r.resource_name, r.resource_class, count(*) as lots, sum(c.quantity) as units,
-       round(min(a.buy_now_price / c.quantity), 2) as lowest_a_unit,
-       round(median(a.buy_now_price / c.quantity), 2) as median_a_unit
+select 'M|' || to_char(c.resource_type)
+  || '|' || to_char(case when count(distinct a.creator_id) >= 3 then count(*) end)
+  || '|' || to_char(case when count(distinct a.creator_id) >= 3 then round(min(a.buy_now_price / c.quantity), 2) end)
+  || '|' || to_char(case when count(distinct a.creator_id) >= 3 then round(median(a.buy_now_price / c.quantity), 2) end)
+  || '|' || to_char(case when count(distinct a.creator_id) >= 3 then round(max(a.buy_now_price / c.quantity), 2) end)
 from market_auctions a
 join resource_container_objects c on c.object_id = a.item_id
-join resource_types r on r.resource_id = c.resource_type
-join auction_locations l on l.location_id = a.location_id
-where a.active = 1 and a.buy_now_price > 0 and c.quantity > 0
-  and l.location_name like 'naboo.%'
-group by r.resource_name, r.resource_class
+where bitand(a.active, 1) = 1 and a.buy_now_price > 0 and c.quantity > 0
+group by c.resource_type
 ```
 
-*Unverified*: the value of `active` for a live listing, and that a crate on offer keeps its row
-in `resource_container_objects`. No seller is selected.
+`active` is not a yes or no. A listing is written with `1 | flags`, where the flags mark such
+things as a premium listing (1,024) or an item offered to a vendor (16,384), and a listing that
+has ended is written with both low bits cleared
+(`…/CommoditiesServer/src/shared/AuctionMarket.cpp:950-967`, `:4051-4055`; the flags are in
+`src:engine/server/library/serverNetworkMessages/src/shared/gameCommoditiesServer/AuctionBase.h:9-13`).
+So a live listing is one whose first bit is set, and `active = 1` would miss every premium
+listing. *Unverified* against a real database: that a crate on offer keeps its row in
+`resource_container_objects`; whether an item a player has offered to a vendor should count as on
+offer (it does here); whether a vendor that is packed up still has live listings. No seller, no
+vendor's name and no place is selected: the report is of the galaxy, not of a planet's terminals.
+
+The end of the answer, without which a reading is not kept:
+
+```sql
+select 'E|' from dual
+```
 
 ## 6. The war and the factions
 
@@ -369,17 +405,17 @@ has no `sql` and no `console` and gets neither: it reads the report.
 
 | Line of the report | How it is obtained | Status |
 |---|---|---|
-| The types live on the planet now: name, class, the class's name as players see it | `resource_types`, `planet_objects`, `clock` (5.3). The class's name from `resource_tree.tab` | **Readable now** with `sql`. Service work to do it by itself |
-| Each type's attributes | `resource_types.attributes`, or `getResourceAttributes` | **Readable now** |
-| How long each has left; what leaves within two days | `depleted_timestamp` less `clock.last_save_time`, in the server's time scale | **Readable now**. No script can read it |
-| What arrived since the last reading, and what it replaced | The service compares two readings | Service work. The game announces neither |
-| What is rare (one planet only; top tenth of its class; best this server has had) | 1.5: the two tables and `resource_types` | **Readable now**; the rule is service work |
+| The types live on the planet now: name, class, the class's name as players see it | `resource_types`, `planet_objects`, `clock` (5.3). The class's name from `resource_tree.tab` | **In the report** |
+| Each type's attributes | `resource_types.attributes` | **In the report** |
+| How long each has left; what leaves within two days | `depleted_timestamp` less `clock.last_save_time`, in the server's time scale | **In the report**, as an estimate. No script can read it |
+| What arrived since the last reading, and what it replaced | The service compares two readings | **In the report**, for a successor that arrives in the same reading. The game announces neither |
+| What is rare (one planet only; top tenth of its class; best this server has had) | 1.5: the two tables and `resource_types` | The first two are **in the report**. "The best this server has had" is not built |
 | Where a type is richest on the planet | A grid of `getResourceEfficiency` or `requestResourceList` over the map, then a finer grid around the best cell | **Needs a bridge verb** (read-only). The map does not change while the type lives, so it is asked once for each type |
 | The density at one point | The same natives | **Needs a bridge verb** |
-| Who is extracting it, in aggregate: how many harvesters, how many owners, how much is held | `harvester_installation_objects` and three joins (5.3) | **Readable now** with `sql`. *Unverified* values |
+| Who is extracting it, in aggregate: how many harvesters | `harvester_installation_objects` and three joins (5.3) | **In the report**, as a count by planet. How many owners and how much is held are not read |
 | Where players' harvesters stand | The same tables have `x` and `z` | Readable, and **not put in the report** (section 9) |
-| What is on offer on the planet's bazaars and vendors: lots, units, lowest and median asking price a unit | `market_auctions` and three joins (5.3) | **Readable now** with `sql`. *Unverified* values |
-| What it sold for; whether the price rose | | **Not available** from the game. The service can keep its own readings, and after a week say "the lowest asking price doubled" |
+| What is on offer: listings, and the lowest, median and highest asking price a unit | `market_auctions` and the crate's row (5.3) | **In the report**, for the galaxy as a whole, not by planet. *Unverified* values |
+| What it sold for; whether the price rose | | **Not available** from the game. The service keeps its own readings for 30 days, and reports a lowest asking price that moved by more than a third |
 | Who sells it | `market_auctions.creator_id` | Readable, and **not put in the report** |
 | What crafters want it for | The count of section 4, once, from the schematic templates | **Readable now** with `find` and `read`; service work to count |
 | That a player surveyed or sampled it | `OnSurveyDataReceived` on the player | **Needs bridge work**: a handler in the script the bridge already attaches to players |
@@ -500,8 +536,8 @@ no goods and no credits, and what a quest pays is held to the reward table and t
 before.
 
 One step of code keeps the first line of the table: `grant` refuses a template under
-`object/resource_container/` in the role's `refusal`, tested in code. *Unverified*: what such a
-grant makes today.
+`object/resource_container/` in the role's `refusal`, for every mode but the developer's, tested
+in code. *Unverified*: what such a grant makes when the developer sends one.
 
 ### Privacy
 
@@ -510,9 +546,9 @@ A harvester, a vendor and a listing belong to a named player. Proposed, aggregat
 - **Counts, never names.** "Fourteen harvesters", "six lots from 4 credits a unit". No owner, no
   seller, no vendor's name (a vendor's name is chosen by its owner and is part of
   `location_name`): only the planet and the region.
-- **A floor of three.** A line about harvesters is made only when at least three owners stand
-  behind it. "One harvester on Lok" names its owner to everyone who knows them. The floor is in
-  the query.
+- **A floor of three.** A number about harvesters or listings is shown only when at least three
+  owners stand behind it; below that the report says "a few", and shows no price. "One harvester
+  on Lok" names its owner to everyone who knows them. The floor is in the query.
 - **No positions of players' things.** The richest point of a type is the game's fact and may be
   told. Where harvesters stand is not told, in the news, by a character or to an agent.
 - **A name only by the player's own act**, as the news already has it: a character who took part
@@ -564,7 +600,7 @@ flowchart TD
 | Can a headline move a price? | Yes, as any player's shout in a cantina can. It tells nothing a survey tool or a bazaar terminal does not show. It never tells what only the database knows about a player |
 | What if two game servers run one planet? | The density map is the same on each: it is computed from the type's seed |
 | What about space resources? | They are permanent and never rotate (13 classes). Nothing to report |
-| What must be checked in a running game before step 1 ships? | The values of `active`, `activated` and `deleted`; that a listed crate keeps its row; how soon a new type is saved; that ended rows stay in `resource_types`; that game time stands still while the cluster is down |
+| What is still unverified in step 1, now that it is built? | Settled by reading the game's files: `active` is a set of flags whose first bit means live, `deleted` is 0 for an object that exists, a yes is stored as `'Y'` (5.3). Still to be checked against a real database: that each of the six queries runs on the server's Oracle at all, and in what time; that `installation_objects.activated` holds `'Y'`; that a listed crate keeps its row in `resource_container_objects`; that `objects.scene_id` of a harvester is the planet's name as `planet_objects` has it; how soon a new type is saved; that ended rows stay in `resource_types`. To be checked in a running game: that game time stands still while the cluster is down |
 
 ## 12. Steps
 
@@ -572,8 +608,8 @@ Smallest first. Each is useful by itself.
 
 | # | Step | Gives | Needs | Rides on |
 |---|---|---|---|---|
-| 1 | **The report, from the database.** The service reads the three queries every 15 minutes and keeps readings: live types by planet with attributes and days left, what is rare, harvesters in aggregate, asking prices. A read tool `resources` (a planet, or a class), a line in `situation`, a Resources page. The guard that refuses a resource crate in `grant` | An agent and a person can see what the ground and the market hold today. Nothing else changes | Service and web work. No change to the game. The five checks of section 11 against a running game | new |
-| 2 | **News and voices.** Rule-made headlines from two readings (arrived, leaving, gone and its successor, a price). The planet's report lines in what a character that answers is told | Players hear of the rotation from the world itself, and a clerk can quote prices | Service work | new; shown on the terminals by #131 |
+| 1 | **The report, from the database.** **Built** (#170). The service reads the queries of 5.3 every 15 minutes and keeps readings: live types by planet with attributes and days left, what is rare, harvesters in aggregate, asking prices. A read tool `resources` (a planet, one type, what changed), two lines in `situation`, a Resources page. The guard that refuses a resource crate in `grant` | An agent and a person can see what the ground and the market hold today. Nothing else changes | Still open: the checks of section 11 against a real database and a running game | #170 |
+| 2 | **News and voices.** Rule-made headlines from two readings (arrived, leaving, gone and its successor, a price). The planet's report lines in what a character that answers is told | Players hear of the rotation from the world itself, and a clerk can quote prices | Service work. What changed between two readings is kept as data for it (`resource_change` in the store, `changesBetween` in `packages/core/resources.ts`) | #171; shown on the terminals by #131 |
 | 3 | **A phase that ends on a fact of the game.** A third end for an arc's phase: until a type is gone, or until it has so many days left. An arc's pattern with slots, and a drafted run when a new type fits | The arc of 8.1 | Service work; a design diagram for the new end and for the pattern | new; starting a run by itself is #144 |
 | 4 | **The bridge verb `resource`.** Read-only: the density of a type at a point, and the richest point of a planet. The place check's new rule: not near a player's structure | The gang of 8.2, the waypoint of the rush, the travel task of the trader's story | A change to the game's scripts, so a new image and a restart | new; the waypoint and the map marker are #152; a gang as a timed spawn region is #155 |
 | 5 | **A survey step.** The bridge reports `OnSurveyDataReceived` as an event; a story step waits for it | The trader's story of 8.4 | Bridge work, with step 4's image | #112 |

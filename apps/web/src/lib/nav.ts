@@ -26,6 +26,7 @@ export const NAV: Array<{ group: string; about: string; items: Array<{ to: strin
       { to: "/tickets", needs: "tickets", label: "Tickets", about: "Players' problems, each from the first message to \"is it fixed?\": what was checked, the fix that was proposed, who approved it, what was done." },
       { to: "/world", needs: "world", label: "World", about: "What the game master has put into the world for everyone: characters, objects, pushes on the war." },
       { to: "/news", needs: "news", label: "News", about: "What the server's NewsNet says: each planet's edition, every headline and where it came from. Write, change or remove one." },
+      { to: "/resources", needs: "resources", label: "Resources", about: "What the ground and the market hold, planet by planet: the live resource types with their days left, harvester counts and asking prices. Read from the game's database; nobody is named." },
       { to: "/stories", needs: "stories", label: "Stories in play", about: "One character's story as it is being played: the plan for them and what has happened so far." },
       { to: "/characters", needs: "characters", label: "Characters", about: "The players' characters the game master has dealt with." },
     ],

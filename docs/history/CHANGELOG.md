@@ -6,6 +6,59 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### The resource report: what the ground and the market hold
+
+The service reads the game's own database for resources, harvesters and the market, and keeps
+what it read (issue #170, step 1 of [the research](../proposals/resources.md)).
+
+**Read this before you update a running server.**
+
+- **Store migration 17**: the tables `resource_reading`, `resource_price` and `resource_change`;
+  applied at the first start. Their rows are kept for 30 days.
+- **The service now reads the game's database by itself**, every 15 minutes, on a server where
+  `databaseContainer` and `dbConnect` are set (the two settings the `sql` tool uses). It is one
+  `sqlplus` run of six constant queries in a read-only transaction, and it writes nothing to the
+  game. `resourceMinutes` changes the interval (1 to 1440). A server without those two settings
+  is not asked anything: the report is off and says why.
+- **The queries have not been run against a real database.** They are written from the game's
+  schema files and tested against a made-up database container. Run each once by hand, read only,
+  before relying on the report; the pull request lists them with what a correct answer looks
+  like. If one fails, the report says so and nothing else is affected.
+- **`grant` refuses a resource crate** (a template under `object/resource_container/`) for every
+  mode but the developer's: "the game master does not add resources to the economy". QA could
+  give one to a test character before; it no longer can.
+- Set `resourceTimeScale` if the game's own `resourceTimeScale` is not 86,400.
+
+What is new:
+
+- **The tool `resources`**, held by the game master, the author, the narrator and the developer:
+  a planet's live resource types with class, about how many days each has left, what is rare,
+  harvesters and asking prices (`action=report`); one type in full (`type`); what changed lately
+  (`changes`); read again now, at most once a minute (`refresh`). Nothing an agent types reaches
+  the database.
+- **Privacy is in the queries.** No owner, seller, vendor's name or position is selected. A count
+  of harvesters or listings, and every price, leaves the database only when three different
+  owners stand behind it; below that the report says "a few" and shows no price.
+- **Days left are an estimate**, counted on the game's clock as of its last save. That clock
+  stands still while the game is down, so the report never gives a date, and says when the game
+  did not save between two readings.
+- **Rare** is computed from the game's tables: an attribute in the top tenth of its class's range,
+  or a class that exists on one planet only.
+- **`situation` gains two lines** for the character's planet: what is rare and present, and what
+  is about to leave.
+- **The Resources page** ("In the game"): by planet, each live type with its class, days left,
+  attributes, harvester count, listings with the lowest, median and highest asking price a unit,
+  and a small trend of the lowest price from the readings; when it was read; what changed in the
+  last week; "Read again". The page is hidden on a server whose database is not set or was never
+  readable (the feature `resources`).
+- **What changed between two readings is kept as data** (a type arrived, a type ended and what
+  followed it in its class, a lowest asking price that moved by more than a third), for the
+  headlines and the voices of issue #171, which this change does not build.
+- A finding for the next agent: [what the game's database says about resources and the
+  market](../knowledge/game-database-resources-and-market.md). The research's queries were
+  corrected against the schema: a listing's `active` is a set of flags, so a live one is
+  `bitand(active, 1) = 1`.
+
 ## Server 0.35.0, plugin `swg-emu-precu` 0.8.0
 
 ### Tool names without a prefix, one web application, the Pre-CU plugin as a channel

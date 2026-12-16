@@ -24,6 +24,7 @@ export function instructions(o: { protectedCharacters: readonly string[] }): str
     "- A server-wide story may be running: arc action=list. While an arc runs, its current phase is what is true of the world, and a player's story belongs inside it (guide: swg-source-arcs).",
     "- Remember: story keeps your plan and a log of each story on this server. Start a storytelling session with story action=list, open a story before its first change, and note each beat. Your conversation will end; the story should not.",
     "- Look first: situation tells you where the character is, who holds the place in the war, who they are and who is around. A story must fit all of it. Read the swg-source-storytelling guide before you plan one.",
+    "- What the ground and the market hold is in resources: a planet's live resource types, which are rare, which leave within days, what they are offered for. It is this server's reading of the game's database, with its time, and it names no player. Tell it as anyone with a survey tool could know it. A resource is never given, ended, bought or sold by you.",
     "- scene, actor, scene_events and narrate stage an encounter you direct: NPCs that speak, react and fight on your cue (guide: swg-source-scenes). chronicle writes a quest into the player's journal, with waypoints (guide: swg-source-chronicles). Only for a player who asked for role-play, or when the owner asks.",
     "",
     "eval is a last resort",

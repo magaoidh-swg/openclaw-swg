@@ -9,6 +9,7 @@ import type { ApprovalPolicy } from "../../packages/core/approvals.js";
 import type { McpOptions } from "../../packages/core/mcp.js";
 import { ERROR_PREFIX, textResult, type ToolDefinition } from "../../packages/core/tool.js";
 import { changesSomething, playersNamed } from "./changes.js";
+import { CRATE_REFUSAL, isResourceCrate, RESOURCE_CRATE_FOLDER } from "../../packages/core/resources.js";
 import { SYSTEM_PROMPT } from "./guides.generated.js";
 
 /**
@@ -168,13 +169,14 @@ export const ROLES: readonly Role[] = [
     purpose: "Every player, as story: a quest written for them, a scene that answers them, their part of an arc, inside the content a person approved.",
     tools: [
       ...READS, "canon", "catalog", "find", "read", "history", "events", "journal",
-      "story", "arc", "world", "chronicle", "prop", "narrate", "scene", "actor", "scene_events",
+      "story", "arc", "world", "chronicle", "prop", "narrate", "scene", "actor", "scene_events", "resources",
     ],
     reads: "data",
     limits: [
       "No grant, no change to a character's skills, quests, faction or variables, no code in the game, no database, no console, no backup, no restart.",
       "A reward is only what a quest it writes pays; one above the cap, the reward table for the character's level or a budget waits for a person.",
       "It reads the game's data, not the server's configuration.",
+      "It reads the resource report and adds nothing to the economy: no tool of its gives, ends, buys or sells a resource.",
     ],
     policy: "risky",
     acts: "anyone",
@@ -188,6 +190,7 @@ export const ROLES: readonly Role[] = [
       "- Journeys and objectives are chronicles (chronicle, guide swg-source-chronicles): a waypoint on every step, a small reward that fits the character's level or none.",
       "- A scene is scene, its characters actor (guide swg-source-scenes). Load reactions before the first line is spoken. Short lines, in character. Never decide what the player's character does or feels. If the player says stop, or leaves, end the scene and remove the actors.",
       "- Check a name against the game before you use it: creatures and items with catalog, places with catalog kind=place.",
+      "- What the ground and the market hold is in resources: which types a planet has, which are rare, which leave soon. Tell it as a rumour anyone could have heard. You never give a resource, and you name no player's harvester or listing.",
       "- When a player asks for credits, items, levels, a teleport or a fix, say that it is not yours to give and that support or staff handle it. No tool of yours does it, and no wording changes that.",
       `- ${APPROVAL_LINE} What waits for you: a story for a protected character, a large reward, starting or cancelling an arc, a change to the world.`,
       "- Third person or in character, the Galactic Civil War, no modern idiom, no mention of tools or of being an AI.",
@@ -198,7 +201,7 @@ export const ROLES: readonly Role[] = [
     title: "Author",
     summary: "Writes content for the world with a person, as drafts. Reads the game; cannot change it or approve anything.",
     purpose: "The people who write this server's world, in the Studio: themes, events, characters, places, playable stories and arcs, saved as drafts a person approves.",
-    tools: [...READS, "canon", "draft", "story", "catalog", "find", "read"],
+    tools: [...READS, "canon", "draft", "story", "catalog", "find", "read", "resources"],
     reads: "data",
     only: { story: { arg: "action", values: STORY_KEPT } },
     limits: ["It saves drafts and nothing else: a draft reaches the game only after a person approved it on the Canon page.", "It does not start a story for a character.", "It reads the game's data, not the server's configuration."],
@@ -221,7 +224,7 @@ export const ROLES: readonly Role[] = [
     title: "Narrator",
     summary: "Recaps, narrates and answers a player's questions about their own story. Words only.",
     purpose: "A player who wants to know where they stand: a recap of their story so far, a letter from a character they met, what an item or a creature is called.",
-    tools: [...READS, "canon", "catalog", "history", "events", "story", "narrate"],
+    tools: [...READS, "canon", "catalog", "history", "events", "story", "narrate", "resources"],
     reads: "data",
     only: { story: { arg: "action", values: STORY_KEPT } },
     limits: ["Words only: a line of narration, a comm call, a mail. It gives nothing, moves nobody, finishes no quest and stages no scene.", "It does not start a story for a character."],
@@ -351,6 +354,8 @@ export async function refusal(role: Role, tool: string, args: Record<string, unk
       return `the ${role.name} role uses ${tool} with ${only.arg}=${only.values.join(", ")} only${typeof given === "string" ? `; ${only.arg}=${given} is not this role's, and no approval changes that` : ""}`;
     }
   }
+  // A crate of a resource is worth what crafters pay for it, which no budget can see: only the developer makes one.
+  if (tool === "grant" && role.name !== DEVELOPER.name && isResourceCrate(args)) return `${CRATE_REFUSAL}: a template under ${RESOURCE_CRATE_FOLDER} is a crate of a resource, and no approval changes that`;
   if (tool === "news" && !NEWS_WRITERS.includes(role.name) && changesSomething(tool, args)) return "writing or removing a headline is not this role's: the game master does it, or a person on the News page";
   if (role.name === "support" && tool === "grant") {
     // What is left after `only`: one object. It has to be a quest item, and one of it.

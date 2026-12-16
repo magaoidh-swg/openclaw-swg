@@ -5,7 +5,7 @@
  */
 
 /** Every feature a page can need. The web application has the same list (apps/web/src/lib/features.ts); a test holds them together. */
-export const FEATURES = ["studio", "canon", "arcs", "approvals", "tickets", "world", "news", "stories", "characters", "events", "changes", "budgets", "modes", "agents", "map"] as const;
+export const FEATURES = ["studio", "canon", "arcs", "approvals", "tickets", "world", "news", "resources", "stories", "characters", "events", "changes", "budgets", "modes", "agents", "map"] as const;
 export type Feature = (typeof FEATURES)[number];
 
 /** What a feature is read from. */
@@ -20,6 +20,8 @@ export interface Has {
   maps?: boolean;
   /** The service keeps the change journal where the web application can read it. */
   changes?: boolean;
+  /** The service has a resource report: it can read the game's database, or holds a reading from when it could. */
+  resources?: boolean;
 }
 
 /** The features of this instance, in the order of FEATURES. */
@@ -34,6 +36,8 @@ export function featuresOf(has: Has): Feature[] {
     tickets: tool("ticket"),
     world: tool("world"),
     news: tool("news"),
+    // The report is read from the game's database: a server whose database is not set, or was never readable, has none.
+    resources: has.resources === true && tool("resources"),
     stories: tool("story"),
     // The characters the game master has dealt with: the ones a story or a look at a character names.
     characters: tool("story") || tool("inspect"),

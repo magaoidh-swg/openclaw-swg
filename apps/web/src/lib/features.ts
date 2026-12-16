@@ -3,7 +3,7 @@
 // list of features). No imports, so it is tested as it is (packages/web/features.test.ts).
 
 /** Every feature a page can need: the list the service answers from (packages/web/features.ts). */
-export const FEATURES = ["studio", "canon", "arcs", "approvals", "tickets", "world", "news", "stories", "characters", "events", "changes", "budgets", "modes", "agents", "map"] as const;
+export const FEATURES = ["studio", "canon", "arcs", "approvals", "tickets", "world", "news", "resources", "stories", "characters", "events", "changes", "budgets", "modes", "agents", "map"] as const;
 export type Feature = (typeof FEATURES)[number];
 
 /** What a feature is called in a sentence: "This server does not have <words>." */
@@ -15,6 +15,7 @@ export const FEATURE_WORDS: Record<Feature, string> = {
   tickets: "support tickets",
   world: "changes to the world",
   news: "news",
+  resources: "a resource report",
   stories: "stories in play",
   characters: "a record of characters",
   events: "a game log",
@@ -57,6 +58,8 @@ export function needOf<Item extends { to: string; needs?: Feature }>(nav: Readon
 
 /** What a page says when it is opened by its address on a server that does not have it. */
 export function missingText(needs: Feature, server: ServerHas | undefined): string {
+  // The report needs more than its tool: a database the service can read.
+  if (needs === "resources") return `This server does not have ${FEATURE_WORDS[needs]}: the game's database is not set in the service's settings, or it has never been readable.`;
   return `This server does not have ${FEATURE_WORDS[needs]}${server?.driver ? `: its driver (${server.driver}) has no tools for it` : ""}.`;
 }
 

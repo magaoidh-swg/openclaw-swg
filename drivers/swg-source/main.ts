@@ -229,6 +229,8 @@ async function main(): Promise<void> {
         checkPlace: async (planet, x, z) => (await game?.gm.checkPlace(planet, x, z)) ?? { state: "unchecked", x, z, why: "this server has no game to ask" },
         newsNames: settings.newsNames,
         newsChanged: () => void game?.gm.syncNews(),
+        // The Resources page: the newest reading of the game's database, as aggregates. Hidden when there is none to show.
+        resources: { on: async () => (await game?.resources.on()) ?? false, view: async () => ({ ...(await game?.resources.view()) }) },
       })
     : undefined;
   const http = await serveHttp(options, { port, host: env.SWG_MCP_HOST, token: readToken(env), roles, agent: agentOf, web });
@@ -236,6 +238,7 @@ async function main(): Promise<void> {
   game?.startIntake(3000);
   // The clock of the arcs: a phase ends on time whether or not an agent is connected.
   let clockWarned = false;
+  let resourcesWarned = false;
   let ticks = 0;
   const tick = () =>
     sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings)
@@ -262,7 +265,16 @@ async function main(): Promise<void> {
       .catch((e) => {
         if (!clockWarned) console.error(`[swg-gamemaster] the arcs' clock cannot run: ${e instanceof Error ? e.message : String(e)}`);
         clockWarned = true;
-      });
+      })
+      // The resource report: the game's database is read when the newest reading is older than resourceMinutes.
+      // It never throws, and a database that cannot be read is said once, not every minute.
+      .then(() => game?.resources.tick())
+      .then(() => {
+        const tried = game?.resources.lastTry();
+        if (tried && !tried.ok && !resourcesWarned) console.error(`[swg-gamemaster] the resource report cannot be read (it is tried again every few minutes): ${tried.why}`);
+        resourcesWarned = tried !== undefined && !tried.ok;
+      })
+      .catch(() => undefined);
   void tick();
   setInterval(() => void tick(), 60_000).unref();
   console.error(

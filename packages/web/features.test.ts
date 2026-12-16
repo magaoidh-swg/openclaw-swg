@@ -27,7 +27,10 @@ describe("what an instance has", () => {
 
   it("the SWG Source driver's tools give every feature, with the parts its service has", () => {
     const tools = [...names(source.createTools(source.resolveSettings({}), docker)), "approval", "ticket"];
-    expect(featuresOf({ tools, modes: true, agents: true, maps: true, changes: true })).toEqual([...FEATURES]);
+    expect(featuresOf({ tools, modes: true, agents: true, maps: true, changes: true, resources: true })).toEqual([...FEATURES]);
+    // the resource report needs a database the service can read: the tool alone does not make the page
+    expect(featuresOf({ tools, modes: true, agents: true, maps: true, changes: true })).toEqual(FEATURES.filter((f) => f !== "resources"));
+    expect(featuresOf({ tools: [], resources: true })).toEqual([]);
   });
 
   it("the Core3 driver's tools give none: its pages are the ones that need nothing", () => {
@@ -95,5 +98,9 @@ describe("the navigation of this server", () => {
     expect(needOf(NAV, "/nowhere")).toBeUndefined();
     expect(missingText("arcs", { driver: "core3", features: [] })).toBe("This server does not have arcs: its driver (core3) has no tools for it.");
     expect(missingText("canon", {})).toBe("This server does not have a canon.");
+    expect(needOf(NAV, "/resources")).toBe("resources");
+    expect(missingText("resources", { driver: "swg-source", features: [] })).toBe("This server does not have a resource report: the game's database is not set in the service's settings, or it has never been readable.");
+    expect(pages(["resources"])).toContain("Resources");
+    expect(pages(["news"])).not.toContain("Resources");
   });
 });

@@ -399,6 +399,47 @@ export interface CallFilter {
 /** Character names are stored lower-case, as the tools take them. */
 export const playerKey = (name: string | undefined): string | undefined => (name ? name.trim().toLowerCase() : undefined);
 
+/** One reading of the game's resources (packages/core/resources.ts). Only the newest keeps its `data`. */
+export interface ResourceReadingRow {
+  n: number;
+  /** When the service read it. */
+  ts: string;
+  /** The game's clock at its last save, in seconds. */
+  gameTime: number;
+  /** Seconds between the game's last save and the reading; undefined when the game never wrote one. */
+  saveAge?: number;
+  /** How many live types it held. */
+  types: number;
+  /** The whole reading as JSON; "" for every reading but the newest. */
+  data: string;
+}
+
+/** What was offered for one resource type at a reading. A row is written when it differs from the type's last one. */
+export interface ResourcePrice {
+  ts: string;
+  /** The type's name. */
+  resource: string;
+  class: string;
+  /** Listings; null when fewer than three sellers stood behind the numbers; 0 when nothing was on offer any more. */
+  lots: number | null;
+  low?: number;
+  median?: number;
+  high?: number;
+}
+
+/** Something that changed between two readings: a type arrived or ended, a price moved. */
+export interface ResourceChangeRow {
+  n: number;
+  ts: string;
+  kind: string;
+  resource: string;
+  class: string;
+  /** The planets, joined with commas. */
+  planets: string;
+  /** The change itself as JSON (ResourceChange in resources.ts). */
+  data: string;
+}
+
 export interface Store {
   /** "postgres", "sqlite" or "memory". */
   readonly kind: string;
@@ -514,6 +555,19 @@ export interface Store {
   touchAgent(id: string, now: string): Promise<void>;
   kvGet(key: string): Promise<string | undefined>;
   kvSet(key: string, value: string): Promise<void>;
+  /**
+   * Keep a reading of the game's resources with the prices and the changes found in it. The reading
+   * before it gives up its data, and what is older than `keepSince` is deleted.
+   */
+  addResourceReading(r: Omit<ResourceReadingRow, "n">, more: { prices: readonly ResourcePrice[]; changes: ReadonlyArray<Omit<ResourceChangeRow, "n">>; keepSince: string }): Promise<void>;
+  /** The newest reading, with its data. */
+  lastResourceReading(): Promise<ResourceReadingRow | undefined>;
+  /** The readings without their data, newest first. */
+  resourceReadings(limit?: number): Promise<Array<Omit<ResourceReadingRow, "data">>>;
+  /** Oldest first: the newest `limit` rows that match. */
+  resourcePrices(filter?: { resource?: string; since?: string; limit?: number }): Promise<ResourcePrice[]>;
+  /** Newest first. */
+  resourceChanges(filter?: { since?: string; limit?: number }): Promise<ResourceChangeRow[]>;
   characters(): Promise<CharacterSummary[]>;
   /** The newest call and event numbers and the latest story and arc change: what a live view compares to know something happened. */
   heads(): Promise<{ call: number; event: number; story: string; arc: string; world: string; approval: string; news: string; gift: string; agent: string; ticket: string }>;
@@ -850,6 +904,30 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
   // filter of the activity log, a waiting approval and a ticket's plan name the tools as they are
   // named now. A call's own arguments and results keep the words they had.
   { id: 15, sqlite: UNPREFIX, postgres: UNPREFIX },
+  // 17: the resource report. Readings of the game's database by time (the newest keeps the whole
+  // reading), what was offered for a type whenever that changed, and what changed between two
+  // readings. Rows older than 30 days are deleted when a reading is kept.
+  {
+    id: 17,
+    sqlite: [
+      `create table resource_reading (n integer primary key autoincrement, ts text not null, game_time integer not null, save_age integer, types integer not null, data text not null)`,
+      `create index resource_reading_ts on resource_reading (ts)`,
+      `create table resource_price (n integer primary key autoincrement, ts text not null, resource text not null, class text not null, lots integer, low real, median real, high real)`,
+      `create index resource_price_resource on resource_price (resource, n)`,
+      `create index resource_price_ts on resource_price (ts)`,
+      `create table resource_change (n integer primary key autoincrement, ts text not null, kind text not null, resource text not null, class text not null, planets text not null, data text not null)`,
+      `create index resource_change_ts on resource_change (ts)`,
+    ],
+    postgres: [
+      `create table resource_reading (n bigserial primary key, ts text not null, game_time bigint not null, save_age bigint, types integer not null, data text not null)`,
+      `create index resource_reading_ts on resource_reading (ts)`,
+      `create table resource_price (n bigserial primary key, ts text not null, resource text not null, class text not null, lots integer, low double precision, median double precision, high double precision)`,
+      `create index resource_price_resource on resource_price (resource, n)`,
+      `create index resource_price_ts on resource_price (ts)`,
+      `create table resource_change (n bigserial primary key, ts text not null, kind text not null, resource text not null, class text not null, planets text not null, data text not null)`,
+      `create index resource_change_ts on resource_change (ts)`,
+    ],
+  },
 ];
 
 /** The numbers of every migration this build knows, lowest first. */
@@ -1123,6 +1201,9 @@ export function describeUrl(url: string): string {
 }
 
 const clip = (s: string) => (s.length > CALL_TEXT_MAX ? `${s.slice(0, CALL_TEXT_MAX)}…` : s);
+
+type ResourceReadingDbRow = { n: number | string; ts: string; game_time: number | string; save_age: number | string | null; types: number | string };
+const toResourceReading = (r: ResourceReadingDbRow): Omit<ResourceReadingRow, "data"> => ({ n: Number(r.n), ts: r.ts, gameTime: Number(r.game_time), ...(r.save_age !== null ? { saveAge: Number(r.save_age) } : {}), types: Number(r.types) });
 
 function build(db: Db, kind: string, where: string): Store {
   return {
@@ -1702,6 +1783,64 @@ function build(db: Db, kind: string, where: string): Store {
 
     async kvGet(key) {
       return (await db.all<{ v: string }>("select v from kv where k = ?", [key]))[0]?.v;
+    },
+
+    async addResourceReading(r, more) {
+      await db.run("update resource_reading set data = '' where data <> ''");
+      await db.run("insert into resource_reading (ts, game_time, save_age, types, data) values (?, ?, ?, ?, ?)", [r.ts, r.gameTime, r.saveAge ?? null, r.types, r.data]);
+      for (const p of more.prices) {
+        await db.run("insert into resource_price (ts, resource, class, lots, low, median, high) values (?, ?, ?, ?, ?, ?, ?)", [p.ts, p.resource, p.class, p.lots, p.low ?? null, p.median ?? null, p.high ?? null]);
+      }
+      for (const c of more.changes) {
+        await db.run("insert into resource_change (ts, kind, resource, class, planets, data) values (?, ?, ?, ?, ?, ?)", [c.ts, c.kind, c.resource, c.class, c.planets, c.data]);
+      }
+      for (const table of ["resource_reading", "resource_price", "resource_change"]) await db.run(`delete from ${table} where ts < ?`, [more.keepSince]);
+    },
+
+    async lastResourceReading() {
+      const r = (await db.all<ResourceReadingDbRow & { data: string }>("select n, ts, game_time, save_age, types, data from resource_reading order by n desc limit 1"))[0];
+      return r ? { ...toResourceReading(r), data: r.data } : undefined;
+    },
+
+    async resourceReadings(limit = 100) {
+      return (await db.all<ResourceReadingDbRow>("select n, ts, game_time, save_age, types from resource_reading order by n desc limit ?", [Math.max(1, Math.min(5000, limit))])).map(toResourceReading);
+    },
+
+    async resourcePrices(f = {}) {
+      const where: string[] = [];
+      const args: unknown[] = [];
+      if (f.resource) {
+        where.push("resource = ?");
+        args.push(f.resource);
+      }
+      if (f.since) {
+        where.push("ts >= ?");
+        args.push(f.since);
+      }
+      args.push(Math.max(1, Math.min(20000, f.limit ?? 5000)));
+      const rows = await db.all<{ ts: string; resource: string; class: string; lots: number | string | null; low: number | string | null; median: number | string | null; high: number | string | null }>(
+        `select ts, resource, class, lots, low, median, high from (select n, ts, resource, class, lots, low, median, high from resource_price${where.length ? ` where ${where.join(" and ")}` : ""} order by n desc limit ?) newest order by n asc`,
+        args,
+      );
+      return rows.map((r) => ({
+        ts: r.ts,
+        resource: r.resource,
+        class: r.class,
+        lots: r.lots === null ? null : Number(r.lots),
+        ...(r.low !== null ? { low: Number(r.low) } : {}),
+        ...(r.median !== null ? { median: Number(r.median) } : {}),
+        ...(r.high !== null ? { high: Number(r.high) } : {}),
+      }));
+    },
+
+    async resourceChanges(f = {}) {
+      const args: unknown[] = f.since ? [f.since] : [];
+      args.push(Math.max(1, Math.min(2000, f.limit ?? 200)));
+      const rows = await db.all<{ n: number | string; ts: string; kind: string; resource: string; class: string; planets: string; data: string }>(
+        `select n, ts, kind, resource, class, planets, data from resource_change${f.since ? " where ts >= ?" : ""} order by n desc limit ?`,
+        args,
+      );
+      return rows.map((r) => ({ ...r, n: Number(r.n) }));
     },
 
     async kvSet(key, value) {

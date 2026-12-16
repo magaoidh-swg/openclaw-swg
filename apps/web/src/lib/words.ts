@@ -171,6 +171,21 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
     ],
   },
   {
+    group: "The ground and the market",
+    words: [
+      { word: "Resource report", means: "What the game's own database says about resources, read by this application every few minutes and kept as readings: which types are live on each planet, how many harvesters draw on them, what they are offered for. It only reads. Example: the Resources page, and what an agent gets from the tool resources." },
+      { word: "Resource class", means: "A kind of material that never changes, such as Kammris Iron. A schematic asks for a class, not for a type. The game's tables name it without spaces: iron_kammris." },
+      { word: "Resource type", means: "One named deposit of a class that exists for one to three weeks. The game makes its name up and rolls its attributes when it spawns. Example: Oxaxis, a Kammris Iron on Naboo and Tatooine with a quality of 962. Players survey, harvest and trade types." },
+      { word: "Attribute", means: "A number from 1 to 1000 that says how good a type is in one way: quality, decay resistance, conductivity and eight more. A class narrows the range, so a Kammris Iron's quality can be anything while its decay resistance is always high." },
+      { word: "Days left", means: "About how long a type still exists. It ends on a moment of the game's own clock, fixed when it spawned; harvesting does not use it up. That clock stands still while the game is down, so the number is an estimate. Example: about 6.5 days." },
+      { word: "Leaving", means: "A type with two days left or fewer." },
+      { word: "Rare", means: "The game has no flag for it. Here it means one of two things: the type rolled an attribute in the top tenth of what its class can roll (a quality of 962 where the class allows 1 to 1000), or its class exists on one planet only (Nabooian Fiberplast)." },
+      { word: "Reading", means: "One look at the game's database, with its time. The game keeps asking prices and no history of sales, so a trend is drawn from this application's own readings, kept for 30 days. Example: read 4 min ago, and again every 15 min." },
+      { word: "A few", means: "What a count of harvesters or listings says when fewer than three different owners stand behind it. The number itself never leaves the game's database, because one harvester on a quiet planet names its owner to everyone who knows them. With a few listings no price is shown either." },
+      { word: "Asking price", means: "What sellers ask for one unit of a type on the bazaar and on vendors, across the galaxy: the lowest, the median and the highest. Not what it sold for: the game does not keep that. Example: 4 · 5.25 · 9.50 credits a unit over 6 listings." },
+    ],
+  },
+  {
     group: "Records",
     words: [
       { word: "Agent activity", means: "Every tool call, with who made it (the agent by name, its mode, and what its client calls itself), what was asked and what came back. Written by this application, never by a person." },
