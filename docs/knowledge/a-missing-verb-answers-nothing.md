@@ -2,20 +2,22 @@
 
 **The fact.** The console calls a bridge verb as a method of the script class
 (`game any runScript gm.gm_bridge <verb> <query>`). When the class has no method of that name, as
-in a game built from older scripts, the script engine finds nothing to call and the console prints
-no `OK`/`ERROR` line. The caller cannot tell that from a game server that is slow, a console that
-timed out, or a planet whose process has just gone: all of them are "no reply". A caller that
-guesses from silence guesses wrong sooner or later, and each guess is one console call wasted for
-every verb, on every start of the game.
+in a game built from older scripts, the console prints nothing, which cannot be told from a slow
+game server, a console that timed out, or a planet whose process has just gone (the engine's side
+is in the shared SWG-Source skill:
+[calling a script from the console](https://github.com/magaoidh-swg/swg-server-skills/blob/main/plugins/swg-source/skills/swg-source-server/references/console-runscript.md)).
+A caller that guesses from silence guesses wrong sooner or later, and each guess is one console
+call wasted for every verb, on every start of the game.
 
 Since bridge version 1 the scripts say what they are. `hello` answers the protocol, the version of
 the scripts, every verb the class has (read from the class itself with reflection, so the list
 cannot fall behind the code), and whether eval is on
 ([the protocol, section 6](../design/gm-bridge-protocol.md#6-versions)).
 
-A window that asks a player something has the same trap one level up: the engine tells a script
-only "closed with OK" or "closed with cancel", and **nothing at all when the player logs out with
-the window open**. No event is written, so a caller that waits for the answer waits for ever.
+A window that asks a player something has the same trap one level up: the engine says nothing
+when the player logs out with the window open, so no event is written and a caller that waits for
+the answer waits for ever. That fact, with its source, is in the shared SWG-Source skill:
+[a window says nothing when its player logs out](https://github.com/magaoidh-swg/swg-server-skills/blob/main/plugins/swg-source/skills/swg-source-server/references/a-window-says-nothing-at-logout.md).
 
 **How it was found.** `script/gm/gm_bridge.java` (`doHello`, `VERSION`, `PROTOCOL`) and
 `script/gm/gm_bridge_player.java` (`doAsk`, `gmBridgeAnswer`) in

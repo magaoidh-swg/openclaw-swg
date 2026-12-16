@@ -28,8 +28,9 @@ it. The driver does not use Core3's REST API.
   reference when the server has one. A C++ exception can escape `pcall` in Core3, so "wrap it in
   pcall" is not a guard.
 - How Core3's Lua behaves (one Lua state for each thread, load order of `custom_scripts`, object
-  ids in Lua, containers that are not loaded) is in the fork's own skill `swg-core3-lua`, in
-  [magaoidh-swg/swgemu-Core3](https://github.com/magaoidh-swg/swgemu-Core3/tree/magaoidh/.agents/skills).
+  ids in Lua, containers that are not loaded) is in the shared skill
+  [`core3-lua`](https://github.com/magaoidh-swg/swg-server-skills/blob/main/plugins/core3/skills/core3-lua/SKILL.md)
+  of magaoidh-swg/swg-server-skills.
   Read it before writing Lua for the driver's tests or examples.
 - The systems the storytelling side builds on (Chronicles, collections, regional war scores) are
   not in Core3. A feature of the `swg-source` driver is not ported by adding a tool.

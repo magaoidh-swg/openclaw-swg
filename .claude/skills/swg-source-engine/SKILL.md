@@ -1,6 +1,6 @@
 ---
 name: swg-source-engine
-description: How the SWG Source (NGE) game server works as far as swg-gamemaster needs - its processes and zones, scripts and triggers, script variables and objvars, datatables, string ids, the console and runScript, how the GM bridge's verbs are written and answered, how to compile a script to check it, and where to look a native up. Use when planning or refining an issue that touches the game, before reading or writing a script, and when a claim about the game needs a file and line.
+description: The SWG Source (NGE) game server as swg-gamemaster uses it - our forks of the engine's sources, which zones are up, what the bridge places and loses, how the GM bridge's verbs are written and answered, compiling a bridge script, and where an engine fact is looked up and written down - with the shared skill swg-source-server for how the engine itself works. Use when planning or refining an issue that touches the game, before reading or writing a bridge script, and when a claim about the game needs a file and line.
 ---
 
 # swg-source-engine

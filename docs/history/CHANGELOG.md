@@ -6,6 +6,19 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### The engine facts are kept once, in the shared SWG server skills (issue #185)
+
+Nothing changes for a running server.
+
+- The notes of `docs/knowledge/` whose fact is true of any SWG-Source server now link to the same
+  note in magaoidh-swg/swg-server-skills (`swg-source-server`, `references/`) and keep only what
+  it means for this product and what was seen with it. Four notes keep their product half:
+  `console-call-limits`, `a-missing-verb-answers-nothing`, `credits-paid-from-betatest`,
+  `client-strings-cannot-be-added`. Facts the shared copy lacks stayed here.
+- The skills `swg-source-engine` and `core3-engine` keep what this product adds and point at the
+  shared skills (`swg-source-server`; `core3-lua`, `core3-server`, `core3-tuning`) for the rest.
+- AGENTS.md section 5 and the knowledge base's index say where a fact true of any server goes.
+
 ### Agent setup for people and agents who work on this repository (issue #185)
 
 Nothing changes for a running server.

@@ -9,6 +9,8 @@ import { basename } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const SKILLS = ".agents/skills";
+/** Where the engine facts true of any server are kept: magaoidh-swg/swg-server-skills. */
+const SHARED_SKILL = "https://github.com/magaoidh-swg/swg-server-skills/blob/main/plugins/";
 const POINTERS = ".claude/skills";
 
 /** The third-party skills npm run agents:setup copies in (scripts/agent-skills.json): not ours, and ignored by git. */
@@ -75,14 +77,16 @@ describe("skills for agents who work on this repository", () => {
     expect(claude.trim().split("\n").length).toBeLessThanOrEqual(3);
   });
 
-  it("the knowledge base's index names every finding, and every finding has the three parts", () => {
+  it("the knowledge base's index names every finding, and every finding has the three parts or points at the shared skill", () => {
     const index = read("docs/knowledge/README.md");
     const findings = readdirSync("docs/knowledge").filter((f) => f.endsWith(".md") && f !== "README.md");
     expect(findings.length).toBeGreaterThan(5);
     for (const file of findings) {
       expect(index, file).toContain(`(${file})`);
       const text = read(`docs/knowledge/${file}`);
-      for (const part of ["**The fact.**", "**How it was found.**", "**What it means for us.**"]) expect(text, `${file}: ${part}`).toContain(part);
+      // A note whose engine fact lives in the shared skill keeps only what it means for us, and links there.
+      const parts = text.includes(SHARED_SKILL) && text.includes("**The fact, and where it comes from**") ? ["**What it means for us.**"] : ["**The fact.**", "**How it was found.**", "**What it means for us.**"];
+      for (const part of parts) expect(text, `${file}: ${part}`).toContain(part);
     }
   });
 });

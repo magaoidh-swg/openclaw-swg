@@ -1,15 +1,14 @@
 # Bad input can stop a game server
 
-**The fact.** Many native functions end the game server process when they are given bad input: a
-datatable function on a file that is not a datatable, an object template that does not exist, an
-index past the end of a fixed array. It is a fatal error in C++, not a Java exception, so a
-`try` in the script does not catch it. Every player on that planet is disconnected.
+**The fact, and where it comes from** (file and line), are true of any SWG-Source server and are
+kept in the shared skill: [Bad input can stop a game server](https://github.com/magaoidh-swg/swg-server-skills/blob/main/plugins/swg-source/skills/swg-source-server/references/bad-input-stops-the-process.md). Read it there. This note
+keeps what is specific to this product.
 
-**How it was found.**
+**Seen with this product.**
 
-- In game: an agent exploring quest data with `eval` called a datatable function next to a file
-  that is not a datatable, and a planet's game server stopped
-  ([changelog](../history/CHANGELOG.md), server 0.4.0).
+- An agent exploring quest data with `eval` called a datatable function next to a file that is
+  not a datatable, and a planet's game server stopped ([changelog](../history/CHANGELOG.md),
+  server 0.4.0).
 - A chronicle has twelve task slots; the engine does not check, and a thirteenth writes past the
   end of an array ([game-systems.md, 6.1](../proposals/game-systems.md#61-what-a-chronicle-is)).
 - [The bridge protocol](../design/gm-bridge-protocol.md#5-rules-for-adding-a-verb), rules 2 and 3.
