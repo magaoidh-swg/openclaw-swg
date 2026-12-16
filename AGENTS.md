@@ -1,9 +1,10 @@
 # swg-gamemaster: instructions for agents
 
 Read this before you change anything. It says what the product is for, what every change is held
-to, and how work is done here. It is also the place where what we learn goes: when a decision is
-made or a mistake teaches something that the next agent needs, change this file in the same pull
-request.
+to, how work is done, and where what we learn is written down. The detail of each kind of work is
+in a skill (section 3); the facts about the game engines are in
+[docs/knowledge/](docs/knowledge/README.md). This file stays short: when you add to it, ask
+whether a skill or the knowledge base is the better place.
 
 ## 1. What this is
 
@@ -46,7 +47,7 @@ One instance of the application serves one game server. A second server gets a s
    before the approval policy, so it is refused and not parked), never into the role's prompt.
 4. **Use the game's own systems.** Quests are the game's Chronicles. Places come from the game's
    map. A reward is the game's item, a creature the game's creature. Before building something
-   new, find what the game already has (section 6) and drive that. Nothing is added to the
+   new, find what the game already has (section 7) and drive that. Nothing is added to the
    client, and no table to the game's database.
 5. **Nothing is invented.** A name, an item, a creature, a coordinate is checked against the
    running game before it is saved or used. A place must be somewhere a player can stand.
@@ -72,142 +73,152 @@ One instance of the application serves one game server. A second server gets a s
 When a change conflicts with one of these, stop and say so in the pull request. Do not work
 around it.
 
-## 3. How it is built
+## 3. How it is built, and where to read
 
 | Part | Where | Notes |
 |---|---|---|
-| Game master service | `packages/core`, `packages/web`, `drivers/swg-source` (SWG Source, NGE), `drivers/core3` (SWGEmu Pre-CU) | TypeScript on Node. The MCP endpoint, the guards, the store (PostgreSQL or SQLite, migrations in `packages/core/store.ts`), the data API |
-| Web application | `apps/web` | React, shadcn/ui, built with Bun. Words and navigation in `src/lib/words.ts` |
+| Game master service | `packages/core`, `packages/web`, `drivers/swg-source` (SWG Source, NGE), `drivers/core3` (SWGEmu Pre-CU) | TypeScript on Node. The MCP endpoint, the guards, the store (PostgreSQL or SQLite), the data API |
+| Web application | `apps/web` | React, shadcn/ui, built with Bun |
 | Studio service | `apps/studio` | Python 3.15, FastAPI, Strands Agents. Holds the models and their keys; the authoring agent and a character's voice |
 | OpenClaw channel plugins | `plugins/` | In-game tells to an agent. No tools |
-| Guides for agents | `skills/`, `prompts/` | Served with the tools. `npm run gen` after editing |
+| Guides for in-game agents | `skills/`, `prompts/` | Served with the tools by the product. `npm run gen` after editing. Not the skills below |
 | The game's side | Not in this repository: the GM bridge scripts live with the game's scripts | A change there needs a new game image and a restart |
 
-Read next, in this order: `README.md` (what is built and how far each part has been tried),
-`docs/design/game-master.md` (layers, state, flows, what happens across a restart),
-`docs/stack.md` (running it), `docs/proposals/design-review.md` (what is weak, and the issues
+**Documents**, in this order: [README.md](README.md) (what is built and how far each part has
+been tried), [docs/design/game-master.md](docs/design/game-master.md) (layers, state, flows, what
+happens across a restart), [docs/stack.md](docs/stack.md) (running it),
+[docs/proposals/design-review.md](docs/proposals/design-review.md) (what is weak, and the issues
 that fix it). History is only in `docs/history/`; every other file describes the present.
+
+**Skills for working on this repository** are in `.agents/skills/` (Claude Code finds them
+through the pointers in `.claude/skills/`). Load the one that fits before you start:
+
+| Skill | Use it for |
+|---|---|
+| [`gm-workflow`](.agents/skills/gm-workflow/SKILL.md) | From an issue to a merged, released change. Start here |
+| [`gm-checks`](.agents/skills/gm-checks/SKILL.md) | Running every check, reading the output, the made-up game of the tests, what CI runs |
+| [`gm-add-a-tool`](.agents/skills/gm-add-a-tool/SKILL.md) | Every place a new tool, action or argument touches |
+| [`gm-store`](.agents/skills/gm-store/SKILL.md) | Migrations by number, both backends, testing them |
+| [`gm-web-page`](.agents/skills/gm-web-page/SKILL.md) | A page: navigation, words, the data API, forms, the place picker, a browser |
+| [`gm-studio`](.agents/skills/gm-studio/SKILL.md) | The Studio service: Strands, the model jobs, tests without a model |
+| [`swg-source-engine`](.agents/skills/swg-source-engine/SKILL.md) | How the NGE server works, and where to look a fact up |
+| [`swg-source-bridge`](.agents/skills/swg-source-bridge/SKILL.md) | Adding a verb to the GM bridge, end to end |
+| [`core3-engine`](.agents/skills/core3-engine/SKILL.md) | Core3 as far as its driver needs |
+| [`gm-in-game-test`](.agents/skills/gm-in-game-test/SKILL.md) | Trying a change in the real game, and what went wrong before |
+
+**The engines' sources** are other repositories: SWG Source in
+[swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) (scripts, tables),
+[swgsource-src](https://github.com/magaoidh-swg/swgsource-src) (C++) and
+[swgsource-main](https://github.com/magaoidh-swg/swgsource-main) (the build); Core3 in
+[swgemu-Core3](https://github.com/magaoidh-swg/swgemu-Core3). When you are unsure what the game
+does, while planning or refining an issue as much as while building, read the source and cite the
+file and line. Do not guess, and do not trust a function's name.
 
 ## 4. How work is done
 
-1. **Work comes from a GitHub issue** in this repository. Read the issue and what it links to.
-   An issue says why, what, and when it is done. If it does not, write that into it first.
-2. **A branch and a pull request for each issue.** The pull request says why, what, how, and
-   what was checked, and ends with `Closes #n`. Squash merge.
+The steps, with their detail, are the skill [`gm-workflow`](.agents/skills/gm-workflow/SKILL.md).
+
+1. **Work comes from a GitHub issue** in this repository that says why, what, and when it is
+   done. If it does not, write that into it first.
+2. **A branch and a pull request for each issue.** The pull request follows the template: why,
+   what, how, what was checked, what was learned. It ends with `Closes #n`. Squash merge.
 3. **Tests with the change.** Rules go in a file without React or I/O and get unit tests. The
    made-up game in `drivers/swg-source/story.test.ts` plays the game's part.
-4. **Every check passes before you ask for a merge**: `npx vitest run`, `npx tsc --noEmit`, and
-   in `apps/studio` `ruff format --check`, `ruff check`, `ty check`, `pytest`, and the web build.
-   Read the whole output: a check that printed an error above the last line has failed.
+4. **Every check passes before you ask for a merge**
+   ([`gm-checks`](.agents/skills/gm-checks/SKILL.md)). Read the whole output: a check that printed
+   an error above the last line has failed.
 5. **Try it for real** when it touches the game, a model or a page: against the stack built from
    your branch, in a browser, or in the game with a test character. Say in the pull request what
    you saw, and what you could not try.
-6. **Documents with the change.** `README.md` status table, the design document (with a diagram
-   for a new flow, and the answers to "what survives a restart"), `docs/stack.md`,
-   `docs/history/CHANGELOG.md`. A new term goes into `apps/web/src/lib/words.ts`.
-7. **A release for a change to the service**: `node scripts/bump-version.mjs <version>`, the
-   changelog entry, tag `v<version>` after the merge.
+6. **Documents with the change**: the README's status table, the design document (a diagram for a
+   new flow, and the answers to "what survives a restart"), `docs/stack.md`, an entry under
+   "Unreleased" in `docs/history/CHANGELOG.md`, a new term in `apps/web/src/lib/words.ts`.
+7. **What you learned, written down** (section 5).
+8. **A release** is a pull request of its own, made when the owner asks: the version, the
+   changelog heading, then the tag `v<version>`.
 
 ### Rules that have cost us before
+
+Each is one line here. Where a skill or a note has the detail, it is named.
 
 - This repository is public. No address or name of a real server, no real player's character,
   no key, no private text of the owner's in a commit, a test, an issue or a picture.
 - Never act on the owner's own character. Test with the test character on the test server.
 - Never ask a live agent to call a destructive tool to see it refuse. Test guards in code.
 - The game is restarted only with nobody online and after a backup.
-- A price is data with a date, and an unknown price is shown as unknown. Never write a price
-  into `PRICES` (`apps/studio/src/studio/usage.py`) from memory: take it from the provider's own
-  list, and change `PRICES_WRITTEN`.
-- A migration that adds a column to a table must have a higher number than the one that creates
-  the table: migrations are applied in the order of their numbers.
-- A store migration has a number. Two branches must not take the same one: say in the issue
-  which number a change takes. Migrations are applied by number, each when its number is missing,
-  so branches can merge in any order; never renumber one that has merged.
-- A tool names the character it acts on with `player`, `to` or `target`. A role's target rule
-  reads those three; an argument with another name would slip past it (a test fails on one that
-  looks like it).
-- A new tool is a change until `drivers/swg-source/changes.ts` lists it as a read: under the
-  policy "all" it is parked, QA may use it on test characters only, and the support role may make
-  it only as a call of a ticket's approved plan.
-- A support fix is a call of a ticket's plan (`packages/core/ticket.ts`, `nge_ticket`), never a
-  call the agent makes directly: the role's `refusal` refuses every change that `runTool` did not
-  mark as the plan's. A new tool for the support role needs nothing else to be held to that, and
-  what the role may never do with it still goes into `refusal`, which a plan is checked against
-  when it is written.
 - A new default must not make a running server less safe without saying so at the top of the
   changelog entry: the developer mode's "nobody is asked" is such a one.
-- The service's own work (a story's steps, a phase's rewards) calls a guarded tool inside
-  `asService`. A call with nobody known behind it stops at `needsApproval`: that is the safe
-  default, and a test that calls a guarded function directly wraps it in `asPerson`.
-- A new tool, or a new argument, is described for the agent that will read it: what it is for,
-  when to use it, one example. The Tools page draws its form from that description.
-- A tool that names game data (a creature, an item, a quest, a template) gets a function in
-  `TOOL_NAMES` (`drivers/swg-source/names.ts`) and a line in `NAMES_CHECKED` (`tools.ts`): the
-  name is then looked up in the game's tables before the tool runs, and an unknown one is refused
-  with close names. Do not look a name up inside the tool, and do not leave it to the game's
-  refusal. A kind of name the game has no table for is said so in the design document.
-- A coordinate a few metres off can be inside a wall. Place things relative to something known
-  to be good, and look. The service asks the game before it places (`packages/core/placecheck.ts`),
-  but "inside a building" is an estimate, and scenery that is not an object is not seen at all:
-  on a live game two points believed to be in a palace wall read like the open plaza. A native
-  that sounds like the answer may be a stub, so read its C++ (SWG-Source `src`,
-  `ScriptMethods*.cpp`) before you trust it, and run it against a live game before you claim it.
-- The game starts some planets at boot and the others when a player first travels there. A
-  planet that has not started has no game server: no map to read, nothing to check or place.
-- The game's tables have Windows line endings.
+- A tool names the character it acts on with `player`, `to` or `target`; a new tool is a change
+  until `drivers/swg-source/changes.ts` lists it as a read; a tool that names game data is
+  checked through `TOOL_NAMES`; a gift goes through `grant`; a support fix is a call of a
+  ticket's approved plan and never a direct call; a tool is described for the agent that will
+  read it ([`gm-add-a-tool`](.agents/skills/gm-add-a-tool/SKILL.md)).
+- A store migration has a number that is taken in the issue, is never renumbered once merged,
+  and is higher than the migration that creates the table it alters
+  ([`gm-store`](.agents/skills/gm-store/SKILL.md)).
+- The service's own work calls a guarded tool inside `asService`. A call with nobody known behind
+  it stops at `needsApproval`: that is the safe default, and a test that calls a guarded function
+  directly wraps it in `asPerson`.
+- A price is data with a date, and an unknown price is shown as unknown. Never write a price into
+  `PRICES` (`apps/studio/src/studio/usage.py`) from memory
+  ([`gm-studio`](.agents/skills/gm-studio/SKILL.md)).
+- A native that sounds like the answer may be a stub: read its C++ before you trust it, and run
+  it against a live game before you claim it
+  ([note](docs/knowledge/natives-that-are-stubs.md)).
+- A coordinate a few metres off can be inside a wall, and the place check does not see every
+  wall. Place things relative to something known to be good, and look
+  ([note](docs/knowledge/a-valid-point-can-be-inside-a-wall.md)).
+- A planet that has not started has no game server: no map to read, nothing to check or place
+  ([note](docs/knowledge/planets-start-when-first-visited.md)).
+- The game's tables have Windows line endings ([note](docs/knowledge/tables-have-crlf.md)).
 
-## 5. Done means
+## 5. When you learn something
+
+Every change teaches something. Writing it down is a step of the change, in the same pull
+request, and the pull request template asks where it went. The next agent starts with no memory
+of your session: what is not in the repository is lost.
+
+| What you learned | Where it goes |
+|---|---|
+| A fact about a game engine: what a native really does, a limit, an order, something seen in game | A file in [docs/knowledge/](docs/knowledge/README.md): the fact, how it was found (file and line, or what was seen), what it means for us. Add it to the index |
+| A way of working: a command, a place a change must touch, a check that would have caught the mistake | The skill it belongs to in `.agents/skills/`. A new skill when none fits, with its pointer in `.claude/skills/` and its row in section 3 |
+| A decision, or a rule a mistake taught | The section of this file it belongs to: a principle in section 2, one line under "Rules that have cost us before", a row of section 7 |
+| A game system found or newly used | The table in section 7, and [docs/proposals/game-systems.md](docs/proposals/game-systems.md) |
+| A question only the owner can answer | Section 8; removed when answered, with the answer written where it belongs |
+| What a release changed, and what running it found | `docs/history/CHANGELOG.md` |
+
+Rules for all of it:
+
+- Write the fact, not the story of finding it. History is only in `docs/history/`.
+- A claim you could not confirm in a file or in game is marked *unverified*.
+- Correct what you find to be wrong, where it stands. A wrong note costs more than a missing one.
+- When a mistake could have been caught by a test, write the test as well as the note.
+- Nothing learned on a real server is written with its address, its name or a player's name.
+- "Nothing new" is an allowed answer in the pull request, and it should be rare.
+
+## 6. Done means
 
 - The issue's "done when" is true, and you watched it be true.
 - The checks pass, in CI too.
 - A person could use it without reading the code: the page explains itself, the tool's
   description is enough for an agent.
 - The principle it touches in section 2 is stronger, or at least not weaker.
-- The documents say what is true now.
+- The documents say what is true now, and what was learned is written down (section 5).
 
-## 6. The game's systems, and what uses them
+## 7. The game's systems, and what uses them
 
-Before adding a feature, look here for the system the game already has. When you find and use a
-new one, add a row. This table is the index. Where each system is in the game's files, what it
-would need, the numbers the game pays by level, and where the product built its own are in
-`docs/proposals/game-systems.md`: change that document in the same pull request.
+Before adding a feature, find the system the game already has (principle 4). The index is the
+first table of [docs/proposals/game-systems.md](docs/proposals/game-systems.md#the-index-each-system-what-uses-it-what-does-not-yet):
+each system of the game, what the product uses it for, and what it does not use yet. The rest of
+that document says where each system is in the game's files, what it would need, the numbers the
+game pays by level, and where the product built its own.
 
-| In the game | Used for | Not used yet |
-|---|---|---|
-| Chronicles (player-made quests): tasks, waypoints, relics, the journal | Quests the game master writes; the steps of a playable story | A perform task |
-| Ground quests the game ships (1,699), space quests | Support: list, grant, complete, clear a ground quest | Restoring one step; a shipped quest as a step of a story; space quests |
-| What the game pays: quest experience by level and tier, mission pay by level, each quest's own credits | A chronicle's experience | The reward table a budget needs (issue #137) |
-| Named money accounts (48: `customerService`, `groundQuest`, ...) | Every credit is paid from `betaTest` | The account that fits the use (issue #137) |
-| Comm messages with a speaker's face | A story's calls | |
-| Spatial chat, speech bubbles, moods, animations | Scenes; characters who answer | |
-| Creature and NPC spawning, the game's own combat AI | Scenes, hunts, patrols of an arc | Theaters (a camp from one table), lairs and spawners that respawn by themselves |
-| The planetary map (banks, cantinas, starports, trainers, points of interest, player cities) | Picking a place; `catalog kind=place` | Registering the game master's own places on a player's map (`addPlanetaryMapLocation`) |
-| A player's waypoints (`createWaypointInDatapad`) | A chronicle task's waypoint | A waypoint without a quest |
-| Regions and cities | Names of places | A timed region that spawns from a table (`createCircleRegionWithSpawn`); news of player cities |
-| Terrain: `getHeightAtLocation`, `isBelowWater`, `getWaterTableHeight` (exact) | Checking a place: height, water, slope (heights 3 m around) | |
-| Collision: `getCoverAtLocation` is the only script native that runs a real collision query (a 4 m sphere at ground level; 100 when it hits). `isValidLocation` always answers true and `getCollidesWithObject` always false: do not use them | Checking a place: is something solid on every side | A query with a radius of our choosing needs a change to the game |
-| Objects near a point: `getNonCreaturesInRange` (by bounding sphere), `getObjectCollisionRadius`, `getGameObjectType` with `GOT_building` | Checking a place: which building's bounds reach it, and how near its centre | |
-| `getGoodLocation`, `getGoodLocationAvoidCollidables`, `locations.getGoodLocationAroundLocation` (no water, no slope, a free building lot; a random cell of a rectangle) | | Not for towns: they also refuse every point inside a building's no-build radius (`noBuildRadius` in its shared template, 64 m and more for some), so a plaza beside a palace fails. Good for the wilderness (camps, treasure) |
-| The Galactic Civil War score by region | An arc's push on the war | Bases; the schedule of city invasions |
-| Shipped events: four holidays, city raids, city invasions | | Switching them on for an event of the canon. Each needs its key in the game's configuration at start |
-| Event perks (lottery, scavenger hunt, race, flag game), Storyteller props and effects | | A fair's games; effects for a scene |
-| Collections, badges, factions, experience, buffs, static items | Rewards (items, credits, experience, buffs); support fixes | A badge or standing as a story's reward; collections as a story's progress |
-| The game's reward tables: what a mission pays by level (`missions/destroy/destroy_rewards.tab`), what a quest pays in experience by level and tier (`quest/quest_experience.tab`), what each quest pays in credits (`QUEST_REWARD_BANK_CREDITS` in `questlist/quest/`) | The reward table by level that every gift is held to; the defaults of the caps and budgets | The game's money accounts (every credit is paid from `betaTest`: a story reward and a support compensation look the same in the game's economy log) |
-| Loot tables (`loot.makeLootInContainer`) | | A cache filled by the game at the character's level |
-| Message windows (SUI): OK, yes/no, a list, text input, a transfer box | A letter that is found (OK only; the answer is not heard) | A choice in a story; "is it fixed?" on a ticket, which is asked by tell today (issue #151); a player's yes before a story |
-| NewsNet terminals in starports | | The server's own news. The service keeps it and sends each planet its edition (`nge_news`, the News page); the game's side, a script on the terminal and a bridge verb, is step 2 of issue #131 |
-| Mail | Narration worth keeping | A ticket's outcome for an offline player; a waypoint in a mail |
-| The galaxy's login message (`cmdSetGalaxyMessage`) | | Restart notices; an arc's current phase |
-| Mission terminals, bounty and delivery missions | | Missions that belong to an arc |
-| Player cities, structures, vendors, the bazaar; credits held (the game's database) | By hand, with `nge_sql` | A daily reading of the economy for budgets (issue #137) |
-| Groups, instances | A group's kill counts for a quest | A story for a group; a private place for a last act |
-| Space zones | | Everything |
-| The client's ticket and knowledge base window | | Not possible: it needs an external service the game does not ship. Support tickets are the service's own (`nge_ticket`, the Tickets page): the game has nothing to hold one |
-| `/report` (raises `OnPlayerReportedChat` with the chat log; no script handles it) | | A report opens a support ticket. The ticket is built (issue #136) and is opened by the agent from a tell; the handler in the bridge's script is the step that is left |
-| The game's GM commands (`gm/cmd.java`), the QA tool | Kill, freeze, invulnerable, faction, lots, as the bridge's own verbs; `nge_qatool` | Regrant a quest, lift a city ban, clear an instance lockout |
-| The customer service log (`CustomerServiceLog`) | | A line for each change the bridge makes |
+When you find and use a new system, add a row to the index and change the section that covers it,
+in the same pull request. What a design must not assume about the game is
+[section 9](docs/proposals/game-systems.md#9-what-a-design-must-not-assume) there, and the
+findings with a file and line are in [docs/knowledge/](docs/knowledge/README.md).
 
-## 7. Open questions for the owner
+## 8. Open questions for the owner
 
 Keep this list short and current. Remove a question when it is answered, and write the answer
 into the section it belongs to.

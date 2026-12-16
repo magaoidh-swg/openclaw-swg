@@ -1,0 +1,83 @@
+# What we know about the engines
+
+One file for each finding that was expensive to learn. Each has the same three parts: the fact,
+how it was found (a file and line, or what was seen in game), and what it means for this product.
+The skills in [`.agents/skills/`](../../.agents/skills/) link here and do not repeat it.
+
+Add a file when you learn something about a game engine that the next agent would otherwise have
+to find again ([AGENTS.md](../../AGENTS.md), "When you learn something"). Keep the form. Say
+*unverified* for what you read somewhere and did not confirm in a file or in game. Line numbers
+are those of the checkout that was read: they move, so name the function too.
+
+## Where the engines' sources are
+
+| Engine | Repository | What is in it |
+|---|---|---|
+| SWG Source (NGE) | [magaoidh-swg/swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) | Scripts (Java), datatables, templates. The GM bridge: `sku.0/sys.server/compiled/game/script/gm/` and `script/library/gm_bridge_lib.java` |
+| | [magaoidh-swg/swgsource-src](https://github.com/magaoidh-swg/swgsource-src) | The C++ server: what a native really does (`engine/server/library/serverScript/src/shared/ScriptMethods*.cpp`) |
+| | [magaoidh-swg/swgsource-main](https://github.com/magaoidh-swg/swgsource-main) | The build (`build.xml`) and the Docker image |
+| | [SWG-Source/configs](https://github.com/SWG-Source/configs), [SWG-Source/serverdata](https://github.com/SWG-Source/serverdata) | Server configuration; compiled data and the server's copy of the strings |
+| Core3 (SWGEmu Pre-CU) | [magaoidh-swg/swgemu-Core3](https://github.com/magaoidh-swg/swgemu-Core3) | The server, its Lua, and its own `AGENTS.md` and `.agents/skills/` |
+
+Paths below are shortened as in [game-systems.md](../proposals/game-systems.md#how-to-read-the-file-references):
+`script/…` is `sku.0/sys.server/compiled/game/script/…` in `swgsource-dsrc`, and `src:…` is a path
+in `swgsource-src`.
+
+## SWG Source: scripts and triggers
+
+| Finding | In one line |
+|---|---|
+| [A script attached last runs first](script-attached-last-runs-first.md) | A trigger goes through an object's scripts newest first, and stops at the first that does not answer "continue" |
+| [A console handler has no self](console-handler-has-no-self.md) | No `messageTo`, no `LOG`, no creature: hand the work to an object's script |
+| [Script variables are memory, objvars are saved](script-variables-and-objvars.md) | Which of the two a value belongs in, and what a restart does to each |
+| [Bad input can stop a game server](bad-input-stops-the-process.md) | A native on bad input ends the process; a Java `try` does not help |
+| [A native can be a stub](natives-that-are-stubs.md) | `isValidLocation` always says yes, `getCollidesWithObject` always no |
+
+## SWG Source: the console and the bridge
+
+| Finding | In one line |
+|---|---|
+| [The limits of one console call](console-call-limits.md) | A request is one line of 2,000 bytes; a reply from a console handler is cut at 1,500 characters |
+| [Planets start when first visited](planets-start-when-first-visited.md) | A planet nobody has travelled to has no game server: nothing to read, check or place |
+| [Nothing the bridge places is saved](nothing-placed-is-saved.md) | Actors, world changes and a planet's news are gone with a restart; the service places them again |
+
+## SWG Source: data
+
+| Finding | In one line |
+|---|---|
+| [The game's tables have Windows line endings](tables-have-crlf.md) | Split on `\r?\n`, and keep CRLF when you edit one |
+| [Text for the client is a string id, and we cannot add one](client-strings-cannot-be-added.md) | Free text needs a window, chat, mail, or a string that takes a parameter |
+| [The planetary map lives in memory](planetary-map-in-memory.md) | On each planet's own game server; no file holds it |
+
+## SWG Source: places
+
+| Finding | In one line |
+|---|---|
+| [A valid point can be inside a wall](a-valid-point-can-be-inside-a-wall.md) | What the game can tell about a point, what is an estimate, and what is not seen at all |
+
+## SWG Source: quests, money, speech
+
+| Finding | In one line |
+|---|---|
+| [What a chronicle cannot do](chronicle-limits.md) | Twelve tasks, text fixed at creation, no word when it completes, and why it carries the player's own account id |
+| [A shipped quest's follow-on hangs on its tasks](quest-follow-on-hangs-on-tasks.md) | Complete the tasks, then the quest, or the next quest never starts |
+| [Every credit is paid from `betaTest`](credits-paid-from-betatest.md) | The game has 48 named accounts; the bridge uses one |
+| [The face of a comm call](comm-call-face.md) | An object template for a narration; a comm relic for a chronicle's message task |
+
+## Core3
+
+| Finding | In one line |
+|---|---|
+| [The driver reaches Core3 through its console and Lua](core3-console-and-lua.md) | `runLuaFunction`, and a snippet handed over as a file |
+
+## Models
+
+| Finding | In one line |
+|---|---|
+| [What small local models could not do](small-local-models.md) | A whole story, long structured tool calls, and stopping when refused |
+
+## More of the same kind
+
+[game-systems.md, section 9](../proposals/game-systems.md#9-what-a-design-must-not-assume) is a
+list of things a design must not assume. An item of that list gets a file here when someone has
+the file and line for it.

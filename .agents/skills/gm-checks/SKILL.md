@@ -1,0 +1,78 @@
+---
+name: gm-checks
+description: How to run every check of swg-gamemaster and read its output - vitest, the type check, the Studio's ruff, ty and pytest, the web build, the generated files, what CI runs - and how the made-up game in the tests works and is extended. Use before asking for a merge, when a check fails, and when a test needs the game to answer something new.
+---
+
+# The checks
+
+Every check passes before you ask for a merge. Read the whole output: a check that printed an
+error above its last line has failed.
+
+## What to run
+
+| Part | Where | Commands |
+|---|---|---|
+| Game master service | the repository root, Node 22 | `npm ci`, `npm run typecheck`, `npm test`, `npm run build` |
+| Studio service | `apps/studio`, Python 3.15 with uv | `uv sync --locked`, `uv run ruff format --check src tests`, `uv run ruff check src tests`, `uv run ty check src tests`, `uv run pytest -q` |
+| Web application | `apps/web`, Bun | `bun install --frozen-lockfile`, `bun run build` |
+
+- **A PostgreSQL for the tests.** Set `TEST_DATABASE_URL` (for example
+  `postgres://postgres:test@127.0.0.1:5432/gm`, a throwaway container of `postgres:17-alpine`).
+  Without it the store's PostgreSQL tests are skipped and every Studio test of the API is skipped:
+  a green run without it has not checked them.
+- **The Docker tests need a Unix socket**: run on Linux, macOS or WSL, not in a Windows shell.
+- One test file: `npx vitest run drivers/swg-source/roles.test.ts`. One test: add `-t "<name>"`.
+
+## Generated files
+
+| File | Made from | Regenerate |
+|---|---|---|
+| `docs/tools/swg-source.md`, `docs/tools/core3.md` | The tools' descriptions and `tool-docs.ts` | `UPDATE_DOCS=1 npx vitest run drivers/swg-source/tool-docs.test.ts` (and `drivers/core3/…`) |
+| `drivers/<driver>/guides.generated.ts` | `skills/<driver>/` and `prompts/<driver>.md` | `npm run gen` |
+
+`tests/generated.test.ts` and the two `tool-docs.test.ts` fail when one is stale. Commit the
+regenerated file.
+
+## What the tests in `tests/` hold
+
+| Test | Fails when |
+|---|---|
+| `tests/docs.test.ts` | A relative link in any `.md` or in `site/*.html` points at nothing; a page outside `docs/history/` tells the past; the README names a tool that does not exist |
+| `tests/skills.test.ts` | A skill in `.agents/skills/` has no front matter, a name that is not its folder, or no pointer in `.claude/skills/`; a path in backticks in `AGENTS.md`, a skill or `docs/knowledge/` names a file that does not exist |
+| `tests/generated.test.ts`, `tests/version.test.ts`, `tests/eras.test.ts` | The generated guides are stale; a driver's version is not the package's |
+
+## What CI runs
+
+`.github/workflows/ci.yml`, on every pull request: job `check` (typecheck, tests with a
+PostgreSQL, build, the image builds, every plugin packs), job `studio` (the five commands above),
+job `web` (the build). On `main` and on a `v*` tag, job `image` publishes. `pages.yml` publishes
+`site/` when it changes.
+
+## The made-up game
+
+No test talks to a real game. A fake Docker engine (`packages/docker-engine/fake-docker.ts`)
+answers the service's `docker exec` calls, and the test decides what the game says.
+
+- `boot()` at the top of `drivers/swg-source/story.test.ts` is the fullest one. Its `onExec`
+  reads the console line `game (any|<pid>) runScript gm.gm_bridge <method> <query>`, records the
+  call in `calls`, and answers `OK <id> …` or appends a `result` event to the events file.
+- What it holds: who is online (`online`), every character's level (`levels`, 34 unless said),
+  the names its tables do not have (`UNKNOWN`), its quest items (`QUEST_ITEMS`), where nobody can
+  stand (`BAD_PLACES`), two planets that run (`game enumerate`), and switches a test can flip
+  (`world.silent`, `world.tablesDown`, `more.noNewsVerb`).
+- **To extend it**: add the reply of your verb or action to `onExec`, next to the others, as
+  the real game answers it ([the protocol](../../../docs/design/gm-bridge-protocol.md)). Keep
+  every name made up. Then assert on `calls` (what was sent) and on the tool's text.
+- `drivers/swg-source/gm.test.ts` has a smaller `boot({ script })` for one verb's replies and
+  events.
+- Replies taken from a live game are kept as fixtures, with nothing that names a server:
+  `packages/core/placecheck.test.ts`.
+
+## Rules for tests
+
+- A guarded function called directly stops at `needsApproval`: wrap the call in `asPerson`
+  (`packages/core/approvals.ts`). The service's own work runs inside `asService`.
+- Test a guard in code. Never ask a live agent to call a destructive tool to see it refuse.
+- A rule a page uses lives in a file without React (`apps/web/src/lib/*.ts`) and is tested from
+  `packages/web/*.test.ts`.
+- A page is tried in a browser: skill `gm-web-page`.

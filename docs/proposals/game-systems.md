@@ -41,6 +41,46 @@ A native in `base_class.java` is a promise, not a fact. `isValidLocation` always
 [design document](../design/game-master.md)). The natives this document proposes to build on were
 read in C++ and are named where that was done. The rest are marked *unverified*.
 
+## The index: each system, what uses it, what does not yet
+
+Before adding a feature, look here for the system the game already has. When you find and use a
+new one, add a row, and change the section below that covers it in the same pull request.
+
+| In the game | Used for | Not used yet |
+|---|---|---|
+| Chronicles (player-made quests): tasks, waypoints, relics, the journal | Quests the game master writes; the steps of a playable story | A perform task |
+| Ground quests the game ships (1,699), space quests | Support: list, grant, complete, clear a ground quest | Restoring one step; a shipped quest as a step of a story; space quests |
+| What the game pays: quest experience by level and tier, mission pay by level, each quest's own credits | A chronicle's experience | The reward table a budget needs (issue #137) |
+| Named money accounts (48: `customerService`, `groundQuest`, ...) | Every credit is paid from `betaTest` | The account that fits the use (issue #137) |
+| Comm messages with a speaker's face | A story's calls | |
+| Spatial chat, speech bubbles, moods, animations | Scenes; characters who answer | |
+| Creature and NPC spawning, the game's own combat AI | Scenes, hunts, patrols of an arc | Theaters (a camp from one table), lairs and spawners that respawn by themselves |
+| The planetary map (banks, cantinas, starports, trainers, points of interest, player cities) | Picking a place; `catalog kind=place` | Registering the game master's own places on a player's map (`addPlanetaryMapLocation`) |
+| A player's waypoints (`createWaypointInDatapad`) | A chronicle task's waypoint | A waypoint without a quest |
+| Regions and cities | Names of places | A timed region that spawns from a table (`createCircleRegionWithSpawn`); news of player cities |
+| Terrain: `getHeightAtLocation`, `isBelowWater`, `getWaterTableHeight` (exact) | Checking a place: height, water, slope (heights 3 m around) | |
+| Collision: `getCoverAtLocation` is the only script native that runs a real collision query (a 4 m sphere at ground level; 100 when it hits). `isValidLocation` always answers true and `getCollidesWithObject` always false: do not use them | Checking a place: is something solid on every side | A query with a radius of our choosing needs a change to the game |
+| Objects near a point: `getNonCreaturesInRange` (by bounding sphere), `getObjectCollisionRadius`, `getGameObjectType` with `GOT_building` | Checking a place: which building's bounds reach it, and how near its centre | |
+| `getGoodLocation`, `getGoodLocationAvoidCollidables`, `locations.getGoodLocationAroundLocation` (no water, no slope, a free building lot; a random cell of a rectangle) | | Not for towns: they also refuse every point inside a building's no-build radius (`noBuildRadius` in its shared template, 64 m and more for some), so a plaza beside a palace fails. Good for the wilderness (camps, treasure) |
+| The Galactic Civil War score by region | An arc's push on the war | Bases; the schedule of city invasions |
+| Shipped events: four holidays, city raids, city invasions | | Switching them on for an event of the canon. Each needs its key in the game's configuration at start |
+| Event perks (lottery, scavenger hunt, race, flag game), Storyteller props and effects | | A fair's games; effects for a scene |
+| Collections, badges, factions, experience, buffs, static items | Rewards (items, credits, experience, buffs); support fixes | A badge or standing as a story's reward; collections as a story's progress |
+| The game's reward tables: what a mission pays by level (`missions/destroy/destroy_rewards.tab`), what a quest pays in experience by level and tier (`quest/quest_experience.tab`), what each quest pays in credits (`QUEST_REWARD_BANK_CREDITS` in `questlist/quest/`) | The reward table by level that every gift is held to; the defaults of the caps and budgets | The game's money accounts (every credit is paid from `betaTest`: a story reward and a support compensation look the same in the game's economy log) |
+| Loot tables (`loot.makeLootInContainer`) | | A cache filled by the game at the character's level |
+| Message windows (SUI): OK, yes/no, a list, text input, a transfer box | A letter that is found (OK only; the answer is not heard) | A choice in a story; "is it fixed?" on a ticket, which is asked by tell today (issue #151); a player's yes before a story |
+| NewsNet terminals in starports | | The server's own news. The service keeps it and sends each planet its edition (`news`, the News page); the game's side, a script on the terminal and a bridge verb, is step 2 of issue #131 |
+| Mail | Narration worth keeping | A ticket's outcome for an offline player; a waypoint in a mail |
+| The galaxy's login message (`cmdSetGalaxyMessage`) | | Restart notices; an arc's current phase |
+| Mission terminals, bounty and delivery missions | | Missions that belong to an arc |
+| Player cities, structures, vendors, the bazaar; credits held (the game's database) | By hand, with `sql` | A daily reading of the economy for budgets (issue #137) |
+| Groups, instances | A group's kill counts for a quest | A story for a group; a private place for a last act |
+| Space zones | | Everything |
+| The client's ticket and knowledge base window | | Not possible: it needs an external service the game does not ship. Support tickets are the service's own (`ticket`, the Tickets page): the game has nothing to hold one |
+| `/report` (raises `OnPlayerReportedChat` with the chat log; no script handles it) | | A report opens a support ticket. The ticket is built (issue #136) and is opened by the agent from a tell; the handler in the bridge's script is the step that is left |
+| The game's GM commands (`gm/cmd.java`), the QA tool | Kill, freeze, invulnerable, faction, lots, as the bridge's own verbs; `qatool` | Regrant a quest, lift a city ban, clear an instance lockout |
+| The customer service log (`CustomerServiceLog`) | | A line for each change the bridge makes |
+
 ## 1. Operations: developer, QA, support
 
 | The game's system | Where it is | What the product does with it today | What it could do | What it would need | Issue |
@@ -346,11 +386,15 @@ call, a message window that was open, and a performance in progress. `advance` r
 
 How the engine runs scripts makes the add-on approach work (read in engine code):
 
-- Every object has a list of scripts. A script we attach goes to the end of the list.
+- Every object has a list of scripts. A script we attach goes to the front of the list
+  (`script/obj_id.java`, `attachScript`: `m_scripts.add(0, script)`).
 - A trigger or a message runs in every script on the object, in order, until one returns
-  "override". The game's scripts return "continue" for the events above, so ours runs after them
-  and sees the result.
+  "override". So ours runs before the game's own scripts, which then run as they always do. A
+  watcher that needs what the game's handler did looks again a moment later.
 - Our scripts always return "continue". They observe; they never block the game's own handling.
+
+The source and what follows from it:
+[a script attached last runs first](../knowledge/script-attached-last-runs-first.md).
 
 So the bridge attaches a script to what it wants to watch (a player, an actor, a holocron, a
 placed object) and edits none of the game's scripts. The one line in the game's player script that

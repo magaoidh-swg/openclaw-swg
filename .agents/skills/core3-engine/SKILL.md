@@ -1,0 +1,74 @@
+---
+name: core3-engine
+description: How Core3 (SWGEmu Pre-CU) works as far as the core3 driver of swg-gamemaster needs - Lua as the tool, the console and runLuaFunction, the eval file hand-over, linting, overrides, what the driver has no store for - with pointers to the Core3 fork's own skills for depth. Use for any change under drivers/core3 or plugins/swg-emu-precu, and when asked whether a swg-source feature can exist on Core3.
+---
+
+# Core3, as far as the driver needs it
+
+Core3 is an emulator of the game before the Combat Upgrade: a C++ engine, Lua scripts, MariaDB.
+The driver in `drivers/core3` gives a game master the server's own Lua, with guards. For how
+Core3 itself behaves, the fork has its own guide and skills:
+[magaoidh-swg/swgemu-Core3](https://github.com/magaoidh-swg/swgemu-Core3), `AGENTS.md` and
+`.agents/skills/` (`swg-core3-lua` for Lua pitfalls, `swg-build-test` for building and testing in
+game, `swg-tuning` for rates and switches). Read those before writing Lua; this skill does not
+repeat them.
+
+## Facts
+
+- **Lua is the tool.** There is no typed tool for each job. The driver has one tool for each way
+  in: `lua` (a named function), `eval` (a snippet, with its undo), `console`, `script` (the
+  agent's own Lua modules), `override` (a lasting change to a manager's configuration), `sql`,
+  `find`, `read`, `logs`, `status`, `online`, `tell`, `save`, `backup`, `restart`, `journal`,
+  `undo`. The list is `drivers/core3/tools.ts`; the reference is generated into
+  `docs/tools/core3.md`.
+- **One path into the game: the console.**
+  [How](../../../docs/knowledge/core3-console-and-lua.md). The driver runs the configured
+  `consoleCommand` in the server's container with one line, usually
+  `runLuaFunction <Module>:<function>:<args>`, and reads the server's log for the result line
+  (`drivers/core3/server.ts`). It does not use Core3's REST API; files under `rest/` are among the
+  secrets `read` refuses.
+- **A snippet is handed over as a file** and run by `DungeonMaster:eval`, a Lua module of the
+  fork. A stock Core3 does not have it, and the driver says so when no result file appears
+  (`drivers/core3/gm.ts`).
+- **Every snippet is linted first** (`drivers/core3/lint.ts`, tests in `lint.test.ts` with
+  `lint.fixture.ts`): unknown functions against the fork's Lua API reference when the server has
+  one (`luaApiDir`), and calls that destroy something, which need the mode `destructive`. Then
+  `luac -p` checks its syntax in the container (`luaCheck`).
+- **Eval has four modes**: `read`, `change`, `dangerous`, `destructive` (`EVAL_MODES` in
+  `gm.ts`). A change is journaled with its undo.
+- **SQL is read-only by default**: one statement, `select`, `show`, `describe`, `explain` or
+  `with` (`isReadOnlySql`).
+- **`read` reaches four roots** in the container: `scripts/`, `doc/` (the Lua API reference),
+  `conf/`, and `docs/` (the fork's documentation). Files that hold secrets are refused
+  (`resolveReadPath`).
+- **No store.** So no approvals page, no roles beyond the main token, no budgets, no canon, no
+  stories, no web application. A risky call takes `confirmed_by_owner` as an argument. That is
+  weaker than the `swg-source` driver's approvals ([AGENTS.md](../../../AGENTS.md), principle 2),
+  and it is known.
+- **Nothing in the configuration has a default that names a deployment**: `consoleCommand`,
+  `scriptsDir`, `agentScriptsDir`, `evalDir` and the others are settings
+  ([mcp-server.md](../../../docs/mcp-server.md)); a tool that needs one refuses until it is set.
+- **The in-game channel and the Core3 guides** are in `plugins/swg-emu-precu` (an OpenClaw
+  plugin); its `skills/` are served to in-game agents by `guide`, and `npm run gen` bakes them
+  into `drivers/core3/guides.generated.ts`.
+
+## What Core3 does not have
+
+Chronicles (player-made quests), collections, and the regional war score do not exist before the
+NGE. The storytelling side of the `swg-source` driver rests on them. So a story, an arc or a
+chronicle is not "ported" by adding a Core3 tool; on Core3 an event is Lua (a screenplay). Say so
+in an issue that asks for parity, and ask what the Pre-CU game has instead.
+
+## Changing the driver
+
+1. Tools and their documentation: `drivers/core3/tools.ts`, `drivers/core3/tool-docs.ts`, then
+   `UPDATE_DOCS=1 npx vitest run drivers/core3/tool-docs.test.ts` (skill `gm-add-a-tool`,
+   steps 1 to 3).
+2. Tests use the fake Docker engine, as the other driver's do: `drivers/core3/server.test.ts`,
+   `gm.test.ts`, `admin.test.ts`, with settings from `drivers/core3/test-config.ts`.
+3. An example in a tool's documentation must name things that exist: two examples once used paths
+   the tool does not search ([changelog](../../../docs/history/CHANGELOG.md), server 0.6.2).
+4. Lua that the driver needs on the server side belongs to the fork, in its `custom_scripts`,
+   with its own issue and pull request there, and its own build and deploy.
+5. Trying it for real needs a Core3 server built from the fork: the fork's skill
+   `swg-build-test`. The rules of skill `gm-in-game-test` hold there too.
