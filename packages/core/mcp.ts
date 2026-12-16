@@ -38,6 +38,8 @@ export interface HttpOptions {
   host?: string;
   /** Bearer token every request must carry. */
   token: string;
+  /** Further tokens, each with its own view of the server (fewer tools, its own instructions and prompt). */
+  roles?: ReadonlyArray<{ name: string; token: string; options: McpOptions }>;
 }
 
 /** Shortest token the HTTP server accepts: these tools change a live game server. */
@@ -116,15 +118,28 @@ function plain(res: ServerResponse, status: number, text: string, headers: Recor
 export function serveHttp(o: McpOptions, http: HttpOptions): Promise<HttpServer> {
   if (http.token.length < TOKEN_MIN) throw new Error(`the bearer token must be at least ${TOKEN_MIN} characters`);
   void createMcpServer(o).close(); // fail at start, not on the first request, when the tool list is bad
+  const roles = http.roles ?? [];
+  const tokens = new Set([http.token]);
+  for (const role of roles) {
+    if (role.token.length < TOKEN_MIN) throw new Error(`the bearer token of role ${role.name} must be at least ${TOKEN_MIN} characters`);
+    if (tokens.has(role.token)) throw new Error(`the bearer token of role ${role.name} is already in use: every role needs its own`);
+    tokens.add(role.token);
+    void createMcpServer(role.options).close();
+  }
+  /** The view the request's token opens: the whole server, a role's, or none. Every token is compared. */
+  const viewFor = (header: string | undefined): McpOptions | undefined => {
+    let view = sameToken(header, http.token) ? o : undefined;
+    for (const role of roles) if (sameToken(header, role.token)) view = role.options;
+    return view;
+  };
   const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const path = (req.url ?? "").split("?")[0];
     if (path === HEALTH_PATH) return plain(res, 200, "ok\n");
     if (path !== MCP_PATH) return plain(res, 404, "not found\n");
-    if (!sameToken(req.headers.authorization, http.token)) {
-      return plain(res, 401, "unauthorized\n", { "www-authenticate": "Bearer" });
-    }
+    const view = viewFor(req.headers.authorization);
+    if (!view) return plain(res, 401, "unauthorized\n", { "www-authenticate": "Bearer" });
     if (req.method !== "POST") return plain(res, 405, "method not allowed\n", { allow: "POST" });
-    const server = createMcpServer(o);
+    const server = createMcpServer(view);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
     res.on("close", () => {
       void transport.close();

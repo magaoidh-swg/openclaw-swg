@@ -3,6 +3,12 @@
 Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions are tags
 `<plugin id>-v<version>`.
 
+## Server 0.10.0
+
+- **Roles (SWG Source).** A second kind of token: `SWG_MCP_TOKEN_DIRECTOR`, `_STAGE`,
+  `_STORYTELLER` and `_COMPANION` each open the server with only that role's tools, instructions
+  that say so, and a system prompt written for the role. The main token is unchanged.
+
 ## Server 0.9.0
 
 - **`nge_story`: story memory.** The storyteller's brief and a log of each story are kept by the

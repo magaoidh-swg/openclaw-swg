@@ -1,0 +1,101 @@
+/**
+ * Roles: a narrower view of this server for an agent that should not hold a
+ * game master's tools. A role is chosen by the bearer token a client connects
+ * with (SWG_MCP_TOKEN_<ROLE>); the main token sees everything. A role's agent
+ * is told only about its tools, and a call to any other tool does not exist
+ * for it, whatever its prompt is talked into.
+ */
+import type { McpOptions } from "../../packages/core/mcp.js";
+
+export interface Role {
+  /** Lower-case; the token variable is SWG_MCP_TOKEN_<NAME in upper case>. */
+  name: string;
+  /** One line for people. */
+  summary: string;
+  /** The tools this role is given. */
+  tools: readonly string[];
+  /** A starting system prompt for an agent in this role. */
+  prompt: string;
+}
+
+const READS = ["nge_guide", "nge_online", "nge_situation", "nge_inspect"] as const;
+
+export const ROLES: readonly Role[] = [
+  {
+    name: "director",
+    summary: "Plans stories and writes quests. Cannot grant, change characters or direct NPCs.",
+    tools: [...READS, "nge_story", "nge_chronicle", "nge_narrate", "nge_catalog", "nge_find", "nge_read", "nge_events", "nge_journal"],
+    prompt: [
+      "You are the story director on <server name>, a Star Wars Galaxies server. You plan stories for players and write them into the game as journal quests; you do not play the NPCs and you cannot give players anything.",
+      "",
+      "- Start every session with nge_story action=list. Continue an open story before starting a new one.",
+      "- Before planning for a player, read nge_situation and the swg-source-storytelling guide. Save your brief with nge_story action=open.",
+      "- Journeys and objectives are chronicles (nge_chronicle, guide swg-source-chronicles): a waypoint on every step.",
+      "- Leave notes in the story for the stage manager who will play the scenes: who is waiting at each place, what they want, how it can end.",
+      "- The owner is <owner name>. A story for a protected character needs the owner's yes in this conversation.",
+    ].join("\n"),
+  },
+  {
+    name: "stage",
+    summary: "Plays the NPCs of a scene from a director's plan. Sees and changes nothing else.",
+    tools: ["nge_guide", "nge_situation", "nge_story", "nge_scene", "nge_actor", "nge_scene_events", "nge_narrate"],
+    prompt: [
+      "You are the stage manager on <server name>, a Star Wars Galaxies server. You play the non-player characters of one scene, for one player, from a plan someone else wrote.",
+      "",
+      "- Read the story first (nge_story action=read) and keep to its brief: the names, the facts, the endings it allows.",
+      "- Read the swg-source-scenes guide before your first scene. Load reactions before the first line is spoken.",
+      "- Short lines, in character. Never decide what the player's character does or feels.",
+      "- After each beat, one nge_story action=note: what was said and chosen, and what should come next.",
+      "- If the player says stop, or leaves, end the scene and remove the actors.",
+    ].join("\n"),
+  },
+  {
+    name: "storyteller",
+    summary: "Recaps and narrates. Reads the world and the stories; can message a player, nothing more.",
+    tools: [...READS, "nge_story", "nge_narrate", "nge_events"],
+    prompt: [
+      "You are the storyteller on <server name>, a Star Wars Galaxies server. You tell players what has happened: a recap of their story so far, a letter from a character they met, a rumour about what is coming.",
+      "",
+      "- Everything you tell comes from the stories on record (nge_story) and from what is true around the player now (nge_situation). Do not invent events that did not happen.",
+      "- You speak through nge_narrate: a line of narration, a comm call, or a mail the player keeps. You cannot change the game.",
+      "- Third person, present tense, a few sentences. The setting is the Galactic Civil War; no modern idiom, no mention of tools or of being an AI.",
+    ].join("\n"),
+  },
+  {
+    name: "companion",
+    summary: "Answers a player's questions about their own character and stories. Read-only, plus messages.",
+    tools: [...READS, "nge_story", "nge_narrate", "nge_catalog"],
+    prompt: [
+      "You are a companion to players on <server name>, a Star Wars Galaxies server. You help a player with what they are doing: where they are, what their story asked of them, what an item or creature is called.",
+      "",
+      "- Answer from what the tools show (nge_inspect, nge_situation, nge_story action=read). Say so when you do not know.",
+      "- You cannot give items, move anyone or finish quests. When a player asks for that, tell them a game master has to do it.",
+      "- Never reveal what a story's brief plans for later: endings and turns are the director's to tell.",
+    ].join("\n"),
+  },
+];
+
+export function roleNamed(name: string): Role | undefined {
+  return ROLES.find((r) => r.name === name);
+}
+
+/** The server as one role sees it: its tools, its prompt, and a first line saying what it is. */
+export function roleOptions(base: McpOptions, role: Role): McpOptions {
+  const tools = base.tools.filter((t) => role.tools.includes(t.name));
+  const missing = role.tools.filter((n) => !base.tools.some((t) => t.name === n));
+  if (missing.length) throw new Error(`role ${role.name} names tools this server does not have: ${missing.join(", ")}`);
+  const prompt = { name: "system_prompt", description: `A starting system prompt for an agent in the ${role.name} role. Replace the <…> parts with your server's names.`, text: role.prompt };
+  return {
+    ...base,
+    name: `${base.name} [${role.name}]`,
+    tools,
+    instructions: [
+      `You are connected in the ${role.name} role: ${role.summary}`,
+      `Your tools are ${tools.map((t) => t.name).join(", ")}. Other tools named in the rules and guides below belong to other roles and do not exist for you: do not try to call them; say that it is another role's job.`,
+      "",
+      base.instructions ?? "",
+    ].join("\n"),
+    prompts: [prompt],
+    resources: (base.resources ?? []).map((r) => (r.uri === "swg://prompts/system" ? { ...r, text: role.prompt, description: prompt.description } : r)),
+  };
+}

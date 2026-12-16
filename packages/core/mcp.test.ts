@@ -103,3 +103,32 @@ describe("MCP over HTTP", () => {
     expect(() => serveHttp({ ...OPTIONS, tools: [echo, echo] }, { port: 0, token: TOKEN })).toThrow(/duplicate tool name echo/);
   });
 });
+
+describe("roles", () => {
+  const ROLE_TOKEN = "r".repeat(32);
+  const narrow: McpOptions = { ...OPTIONS, name: "test [reader]", instructions: "You only echo.", tools: [echo], prompts: [{ name: "system_prompt", description: "Reader.", text: "You read." }] };
+
+  async function startWithRole(): Promise<string> {
+    const http = await serveHttp(OPTIONS, { port: 0, host: "127.0.0.1", token: TOKEN, roles: [{ name: "reader", token: ROLE_TOKEN, options: narrow }] });
+    closers.push(() => new Promise((r) => http.close(r)));
+    return `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+  }
+
+  it("gives a role's token only that role's tools, instructions and prompt", async () => {
+    const base = await startWithRole();
+    const role = await connect(base, ROLE_TOKEN);
+    expect(role.getInstructions()).toBe("You only echo.");
+    expect((await role.listTools()).tools.map((t) => t.name)).toEqual(["echo"]);
+    expect(text(await role.callTool({ name: "echo", arguments: { text: "hi" } }))).toBe("hi");
+    const denied = await role.callTool({ name: "refuse", arguments: {} });
+    expect([text(denied), denied.isError]).toEqual(["error: unknown tool refuse", true]);
+    expect((await role.getPrompt({ name: "system_prompt" })).messages[0]?.content).toEqual({ type: "text", text: "You read." });
+    const full = await connect(base);
+    expect((await full.listTools()).tools.map((t) => t.name)).toEqual(["echo", "refuse", "crash"]);
+  });
+
+  it("refuses a short or repeated role token at start", () => {
+    expect(() => serveHttp(OPTIONS, { port: 0, token: TOKEN, roles: [{ name: "reader", token: "short", options: narrow }] })).toThrow(/role reader must be at least/);
+    expect(() => serveHttp(OPTIONS, { port: 0, token: TOKEN, roles: [{ name: "reader", token: TOKEN, options: narrow }] })).toThrow(/already in use/);
+  });
+});
