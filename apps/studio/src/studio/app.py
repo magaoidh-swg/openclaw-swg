@@ -23,6 +23,7 @@ from studio.agent import ChatRunner, RunnerInfo, StrandsRunner, TextDelta, ToolF
 from studio.auth import Operator, Service, SessionChecker
 from studio.config import Settings
 from studio.db import Conversation, Database, Message
+from studio.exam import CHARACTER, QUESTIONS, ExamResult, Graded, grade, request_for
 from studio.models import (
     ELSEWHERE,
     JOBS,
@@ -299,6 +300,52 @@ def settings_routes(api: APIRouter, settings: Settings) -> None:
         return Tried(ok=True, seconds=round(time.monotonic() - began, 1), text=text[:300])
 
 
+def exam_routes(api: APIRouter, settings: Settings) -> None:
+    @api.post("/settings/jobs/voice/exam")
+    async def exam(request: Request, _: Operator) -> ExamResult:
+        """Six questions for the model that speaks for characters: does it keep to what a character knows?"""
+        choice = await choice_for(request, settings, "voice")
+        return await sit_exam(choice, request.app.state.speaker)
+
+
+async def sit_exam(choice: ModelChoice, speaker: Speaker) -> ExamResult:
+    """Ask each question as the game would, one after the other, and grade the replies by rule (studio.exam)."""
+    began = time.monotonic()
+    answers: list[Graded] = []
+    problem: str | None = None
+    for question in QUESTIONS:
+        body = request_for(question)
+        asked_at = time.monotonic()
+        try:
+            reply = clean(await speaker(choice, instructions(body), asked(body)), CHARACTER)
+        except Exception as error:  # noqa: BLE001 - the person is shown what the provider said
+            # a model that cannot be asked is not asked five more times
+            problem = explain(error)
+            break
+        passed, why = grade(question, reply)
+        answers.append(
+            Graded(
+                question=question.text,
+                answerable=question.answerable,
+                about=question.about,
+                reply=reply,
+                passed=passed,
+                why=why,
+                seconds=round(time.monotonic() - asked_at, 1),
+            )
+        )
+    count = sum(1 for answer in answers if answer.passed)
+    return ExamResult(
+        ok=problem is None and count == len(QUESTIONS),
+        passed=count,
+        total=len(QUESTIONS),
+        seconds=round(time.monotonic() - began, 1),
+        model=f"{choice.provider} {choice.model}",
+        answers=answers,
+        problem=problem,
+    )
+
+
 async def say_hello(choice: ModelChoice) -> str:
     """One short answer from a job's model, with no tools."""
     agent = Agent(
@@ -539,7 +586,7 @@ def create_app(
 
     app = FastAPI(
         title="swg-gamemaster studio",
-        version="0.32.0",
+        version="0.33.0",
         lifespan=lifespan,
         docs_url="/studio/docs",
         openapi_url="/studio/openapi.json",
@@ -547,6 +594,7 @@ def create_app(
     api = APIRouter(prefix="/studio")
     conversation_routes(api, settings)
     settings_routes(api, settings)
+    exam_routes(api, settings)
     voice_routes(api, settings)
     chat_routes(api, settings)
     app.include_router(api)

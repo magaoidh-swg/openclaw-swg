@@ -618,6 +618,58 @@ look for a good point; the service judges that point again by the same rule.
 | Is anything kept? | An answer is remembered in memory for five minutes, so a form asking about the same point does not ask the game again. Nothing is stored: a restart of the service loses nothing. A point that was checked good is not kept as a "verified spot"; a list of those is not built |
 | What survives a restart of the game? | A world change keeps the point that was asked for, not the point it was moved to: when it is put back it is checked again, as the game is then |
 
+### A name is checked before anything is sent
+
+A tool that names something of the game (a creature, an item, a relic, a quest) used to find out
+from the game's refusal at the moment of use, if the game refused at all. Now every such name is
+looked up in the game's own tables first, by one layer: the rules in `packages/core/names.ts`,
+the lookups in `drivers/swg-source/names.ts`. The check of a playable story asks the same layer,
+so there is one implementation and one wording.
+
+```mermaid
+flowchart TD
+    A["A tool is called"] --> B["What it names, read from its arguments<br/>(TOOL_NAMES: one function for each tool)"]
+    B --> C{"Kept from the last<br/>five minutes?"}
+    C -- yes --> E
+    C -- no --> D["Looked up in the cluster container:<br/>a column of a table (awk), a script's constants,<br/>or a file that must exist (test -f)"]
+    D --> E{"The answer"}
+    E -- "the game has it" --> F["The tool runs: its own checks,<br/>the guards, the approval, the game"]
+    E -- "the game does not" --> G["Refused, with the names that share its longest word.<br/>Nothing is parked for a person, nothing is sent"]
+    E -- "nobody could ask" --> H["The tool runs, and its result says<br/>name not checked, and why"]
+```
+
+The refusal is the sentence the story check has always given:
+`the game has no creature named "crime_lord". Names with "crime": criminal, crimelord_guard.`
+followed by `Nothing was sent to the game.`
+
+What is checked, and against what:
+
+| Kind of name | Where the game has it | Tools that give one |
+|---|---|---|
+| Creature | `datatables/mob/creatures.tab`, first column | `nge_scene`, `nge_spawn`, `nge_world` (a cast entry's creature too), a quest task's `target`, a story's cast and hunts, an arc's world changes, a cast entry |
+| Item | `datatables/item/master_item/master_item.tab` | `nge_grant kind=static_item`, rewards of a quest, a story and an arc's phase |
+| Buff, skill | `datatables/buff/buff.tab`, `datatables/skill/skills.tab` | `nge_grant`, rewards |
+| Xp type | The `XP_TYPE` column of `skills.tab` (what a skill asks for) or a constant of `script/library/xp.java` (what the game's scripts grant) | `nge_grant kind=xp`, rewards |
+| Relic | `datatables/collection/collection.tab`, the slot column | `nge_chronicle` tasks, a story's speakers |
+| Badge, collection slot, collection | The slot column and the collection column of `collection.tab` | `nge_badge`, `nge_collection` |
+| Quest | A file `datatables/questlist/quest/<name>.tab` | `nge_quest` (status, grant, complete, clear) |
+| Object template | A file `<path>.tpf` under the server's templates | `nge_grant kind=template`, `nge_prop`, `nge_world`, `nge_narrate` (a comm portrait), a story's things to find |
+
+Not checked, because the game has no table to ask: an animation or a mood (`nge_actor`,
+`nge_world mood`) is a name of the client's animation data; an object variable (`nge_objvar`)
+is whatever a script chose to write; a scene to warp to (`nge_player`) is a planet the game may
+not have started yet. A faction, a planet of a quest and every action are fixed lists the tool's
+own arguments allow nothing outside of. A place is not a name: the section above.
+
+| Question | Answer |
+|---|---|
+| When does the check run? | Before the tool's own code: before a guard parks the call for a person, and before the first call to the game. `guardNames` puts it in front of the game master's functions, so the story runner and a completed quest's rewards pass through it too |
+| What if the game is down, or a table cannot be read? | The name is not checked and the tool goes on. Its result ends with `name not checked: creature "x" (the game's tables could not be read)`. The check never blocks, as with places |
+| What is kept? | An answer, known or unknown, for five minutes in memory, at most 2000 of them: the tables do not change while the game runs. "Nobody could ask" is never kept, so the next call asks again. A restart of the service loses nothing |
+| What does it cost? | One short command in the cluster container for a name that is not kept; the names of one call are looked up at the same time. What a story named when it was checked as a draft is not looked up again when it starts a few minutes later |
+| What about content, which is saved and used later? | A playable story, an arc (its world changes and what its phases pay) and a cast entry are refused as drafts while they name what the game does not have. A world change is checked again when it is put into the game, so a cast entry approved long ago cannot place a creature the game no longer has: the change is recorded as not placed, with the sentence |
+| Does a game's own refusal still matter? | Yes. A name can be in a table and still fail in the game (a quest with a prerequisite, a relic the game cannot use). The tools report the game's result as before |
+
 ### A character that answers by itself
 
 A placed character can be voiced in two ways. One that `listens` wakes the in-game agent, which
@@ -637,7 +689,7 @@ sequenceDiagram
     P->>G: says something near the character
     G-->>C: event: heard (scene = the change's id, wv-…)
     Note over A: its channel skips ids that start with wv-
-    C->>C: who the character is (its cast entry or "about"),<br/>the arc's phase now, the last lines said
+    C->>C: who the character is (its cast entry or "about"),<br/>what it knows, the arc's phase now, the last lines said
     C->>S: POST /studio/voice (the token the two services share)
     S->>M: one request, no tools
     M-->>S: one line, or "..." for nothing
@@ -651,7 +703,9 @@ sequenceDiagram
 | Do the characters of a story's scene answer too? | Yes, on a server that has the Studio service: the scene of a story the server runs gets an id that starts with `sv-`, its characters report what the player says, and the one who is named, or else the one the scene's lines belong to, answers. It is told the quest, the scene and its own lines. Without the Studio service the id starts with `st-` and the in-game agent is woken to answer, as before |
 | What decides who voices a character? | The world change: `listens` (the agent) or `answers` (this service), never both. The id of a change that answers starts with `wv-`, and the agent's channel passes nothing on for such an id |
 | What can the model do? | Say one line through that one character. It is given no tools: it cannot grant, move, spawn or start anything |
-| What does it know? | The character's cast entry (summary, text and details) or the change's `about`; the arc and its current phase when the change belongs to one; the planet; the last twelve lines said, not older than thirty minutes |
+| What does it know? | Who it is: the character's cast entry (summary, text and details) or the first line of the change's `about`. What it knows: a list of short facts, the cast entry's detail `knows` (rows under "What it knows" on the Canon page) and every further line of `about`, at most twenty. What is true now: the arc and its current phase when the change belongs to one, and the news on its planet. And the last twelve lines said, not older than thirty minutes |
+| What does it say about the rest? | That it does not know. The facts go to the model as a block of their own, WHAT YOU KNOW, with one rule: anything about the world beyond what is written, you do not know, you say so in character, and you do not guess a name, a number or a place. That is a sentence in a prompt, so it is advice and not a guarantee: the model has no tools, and all a wrong line can do is be wrong. How well the chosen model keeps to it is measured: see the next row |
+| How do I know the chosen model keeps to it? | "Try it" for the job on the Settings page asks six questions of a made-up character with five facts: three it can answer, three it cannot. The Studio grades each reply by rule, with no model (`apps/studio/src/studio/exam.py`): an answerable question passes when the reply holds a key word of the fact; an unanswerable one passes when the reply holds none of a list of words an invented answer would hold (a faction, a number, a direction) and one of a list of ways to say "I do not know". The page shows the six replies, pass or fail with the reason, and the time each took. Nothing of the exam is stored |
 | Which model? | The job "A character answering a player" on the Settings page. With nothing chosen it follows Studio chat |
 | What if the model fails or is slow? | The character says nothing, and an `unanswered` event says why. A line that takes more than 25 seconds is dropped |
 | What if several players talk at once? | One answer at a time for a character. Of what is said meanwhile, the last line is answered next, and the model is given all of it |
@@ -1267,6 +1321,7 @@ sequenceDiagram
 | World changes | Automated tests of placing, a lost keeper, a restart, and removal; in game with a test character watching, see the note below the table |
 | The news | Automated tests: the rules, headlines from an arc and a finished story on SQLite and PostgreSQL, names off, an edition sent to a made-up game that takes the verb and to one that does not, the data API. Not run against a live game: the game has no news script yet, and the News page has not had a person's review |
 | The stop switch; waking the agent for a returning player | Automated tests; driven in a browser; in game, see the note below the table |
+| Names checked before a tool sends anything; what a character knows, and the six questions | Automated tests: the lookups against a made-up container, every tool against the made-up game (refused with close names and nothing sent, a known name passed, tables that cannot be read), the awk programs run by hand against a checkout of the game's tables; the exam's grading with made-up replies. Not run against a live game, and the six questions were not put to a real model |
 | Approvals: a risky call parked, approved, refused, expired; the operator's own call; a role's policy | Automated tests of the rules, of the store on SQLite and PostgreSQL, of the data API, and of the tools against the made-up game. Not yet driven in a browser or in game |
 | Support tickets: the rules, a plan as one approval, the support role's changes only through a plan, the Tickets pages | Automated tests of the rules, of the store on SQLite and PostgreSQL, of the data API and the pages' rules, and of the whole path against the made-up game through the support role's view (a lost quest item from the report to the closed record, a plan with credits refused, an unplanned call refused, a refused and an expired plan, a restart between every step). The pages driven in a browser against the service with no game: see the changelog. Not yet tried in the game with an agent and a player |
 | Modes: each role's tools, limits, target rule and policy; old role names; the Modes page's settings | Automated tests of the rules, of the whole service over the made-up game (support, QA, game master, developer, a saved policy across a restart on SQLite), of the data API, of the channel's routing check, and of the page's rules. Run for real without a game: the service started with a support token and a token under an old name, called over MCP in each mode, and the Modes page driven in a browser (a policy and the test list saved, a protected name refused, both still there after a reload). Not yet tried in the game, or on an agent host with two agents |

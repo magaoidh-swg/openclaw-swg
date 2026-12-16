@@ -131,6 +131,11 @@ that fix it). History is only in `docs/history/`; every other file describes the
   default, and a test that calls a guarded function directly wraps it in `asPerson`.
 - A new tool, or a new argument, is described for the agent that will read it: what it is for,
   when to use it, one example. The Tools page draws its form from that description.
+- A tool that names game data (a creature, an item, a quest, a template) gets a function in
+  `TOOL_NAMES` (`drivers/swg-source/names.ts`) and a line in `NAMES_CHECKED` (`tools.ts`): the
+  name is then looked up in the game's tables before the tool runs, and an unknown one is refused
+  with close names. Do not look a name up inside the tool, and do not leave it to the game's
+  refusal. A kind of name the game has no table for is said so in the design document.
 - A coordinate a few metres off can be inside a wall. Place things relative to something known
   to be good, and look. The service asks the game before it places (`packages/core/placecheck.ts`),
   but "inside a building" is an estimate, and scenery that is not an object is not seen at all:
