@@ -812,6 +812,7 @@ export const api = {
   addNews: (headline: { text: string; planet: string; days: number }) => post<Headline>("/api/news", headline),
   editNews: (id: string, change: { text?: string; planet?: string; days?: number }) => post<Headline>(`/api/news/${id}`, change),
   removeNews: (id: string) => post<Headline>(`/api/news/${id}/remove`, {}),
+  keepSpot: (change: string, title?: string) => post<unknown>(`/api/world/${change}/spot`, title ? { title } : {}),
   publishNews: (id: string) => post<Headline>(`/api/news/${id}/publish`, {}),
   setNewsModel: (on: boolean) => post<{ on: boolean; since: string | null }>("/api/news/model", { on }),
   setNewsNames: (names: boolean) => post<{ names: boolean }>("/api/news/names", { names }),

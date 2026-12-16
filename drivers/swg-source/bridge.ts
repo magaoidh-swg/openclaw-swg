@@ -10,7 +10,7 @@
 import { Refusal } from "./parse.js";
 
 export const BRIDGE_SCRIPT = "gm.gm_bridge";
-export const BRIDGE_METHODS = ["ping", "whois", "inspect", "quest", "faction", "badge", "collection", "objvar", "inventory", "lots", "broadcast", "grant", "act", "spawn", "destroy", "tell", "qatool", "eval", "scene", "actor", "narrate", "chronicle", "situation", "prop", "world", "wake", "news", "hello", "ask", "map", "waypoint", "motd"] as const;
+export const BRIDGE_METHODS = ["ping", "whois", "inspect", "quest", "faction", "badge", "collection", "objvar", "inventory", "lots", "broadcast", "grant", "act", "spawn", "destroy", "tell", "qatool", "eval", "scene", "actor", "narrate", "chronicle", "situation", "prop", "world", "wake", "news", "hello", "ask", "map", "waypoint", "motd", "place"] as const;
 export type BridgeMethod = (typeof BRIDGE_METHODS)[number];
 
 /** §1: the query string is one line of at most 2000 bytes. */

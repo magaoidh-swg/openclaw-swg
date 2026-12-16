@@ -546,8 +546,10 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
         description: [
           "Read-only. Search the game's datatables for names to use with grant and spawn (case-insensitive text match on the whole row).",
           ...Object.entries(CATALOG_KINDS).map(([k, v]) => `- ${k}: ${v.path.split("/").slice(-1)[0]} → ${v.use}`),
+          "kind=place also lists the canon's places that match, good spots first: a good spot is a point a person saw working in game (\"a good spot: seen in game\"), the safest place to put something. ",
           "kind=place also searches the planets' own maps, as a player sees them in game: banks, cantinas, cloning and medical centers, starports, shuttleports, trainers, points of interest, player cities. Ask by a kind of place (cantina), a name (mos eisley), or both (cantina mos eisley).",
           "kind=place with a point as the query (planet x z, such as `naboo -4860 4160`) asks that planet's game server whether a player can stand there, before you use the point in a story step, a quest task, a prop or a world change: it answers `a player can stand here`, or what is wrong (inside a building, under water, on a steep slope) and the nearest good point to use instead. \"Inside a building\" is an estimate from the building's bounds, and the game sees only objects, water and ground: a wall that is part of the world's own scenery is not seen, so `a player can stand here` beside a palace or a cliff face is not proof. A planet with no game server running cannot be checked, and the answer says so.",
+          "kind=place with query \"beside <character>\" (such as `beside kira`) gives good points a few metres around a character who stands in the world, nearest first, each checked like a point and each one the character can see from where they stand: a point out of their sight is behind something solid or inside it. It is the way to put a prop, a character or a quest task next to a player without guessing coordinates.",
           "Object templates (kind=template) are paths like object/tangible/…/x.iff; search them with find.",
         ].join("\n"),
         parameters: {
@@ -565,12 +567,25 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
         // a point instead of a search: can a player stand there
         const point = p.kind === "place" && typeof p.query === "string" ? pointQuery(p.query) : undefined;
         if (point) return s.gm.placeLines(point.planet, point.x, point.z, signal);
-        const tables = await s.catalog(p.query, p.kind, p.max, signal);
-        if (p.kind !== "place" || typeof p.query !== "string") return tables;
+        // good points beside a character who stands in the world, each in their sight
+        const beside = p.kind === "place" && typeof p.query === "string" ? /^\s*beside\s+([A-Za-z][A-Za-z'-]{1,39})\s*$/i.exec(p.query) : null;
+        if (beside) return s.gm.besideLines(beside[1] ?? "", signal);
+        if (p.kind !== "place" || typeof p.query !== "string") return s.catalog(p.query, p.kind, p.max, signal);
+        // a place: the canon's places are offered even when the game's tables cannot be searched
+        let failed: unknown;
+        const tables = await s.catalog(p.query, p.kind, p.max, signal).catch((e: unknown) => {
+          failed = e;
+          return `(the game's tables could not be searched: ${e instanceof Error ? e.message : String(e)})`;
+        });
         // a place is also looked for on the planets' own maps: banks, cantinas, starports, trainers, points of interest
         const onMap = await s.gm.mapSearch(p.query, typeof p.max === "number" ? p.max : CATALOG_DEFAULT, signal);
-        if (!onMap.length) return tables;
-        return [...(tables.startsWith("(no ") ? [] : [tables]), ...onMap].join("\n");
+        // and among the canon's places: good spots, seen working in game, first
+        const canon = await s.gm.canonPlaces(p.query);
+        if (!onMap.length && !canon.length) {
+          if (failed !== undefined) throw failed;
+          return tables;
+        }
+        return [...canon, ...(tables.startsWith("(no ") ? [] : [tables]), ...onMap].join("\n");
       },
     ),
     tool(

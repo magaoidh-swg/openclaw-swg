@@ -168,3 +168,23 @@ describe("the method body run in the game", () => {
     expect(PLACE_EVAL_BODY).toContain('args.getString("pts")');
   });
 });
+
+describe("the line of sight from an anchor (issue #138)", () => {
+  it("is read from v=, and a point its anchor cannot see is bad; with no anchor nothing is said of it", () => {
+    const reply = ["scene=naboo n=3", "p|-4886.0|4100.0|h=12.0|w=0|d=-|r=0.2|c=0|n=0|b=|v=0", "s|none", "p|-4890.0|4104.0|h=12.0|w=0|d=-|r=0.2|c=0|n=0|b=|v=1", "p|-4894.0|4100.0|h=12.0|w=0|d=-|r=0.2|c=0|n=0|b=|v=-"].join("\n");
+    const [hidden, seen, none] = parsePlaceReply(reply).answers;
+    expect(hidden?.facts.sight).toBe(false);
+    expect(seen?.facts.sight).toBe(true);
+    expect(none?.facts.sight).toBeUndefined();
+    expect(placeProblems(hidden?.facts ?? { x: 0, z: 0 })).toEqual(["out of sight of the one it is beside: something solid stands between them, so it may be inside a wall or behind one"]);
+    expect(judgePlace(seen as never).state).toBe("ok");
+    expect(judgePlace(none as never).state).toBe("ok");
+  });
+
+  it("is asked by the body only of an anchor that exists and is in the world, with canSee to a point at a standing player's height", () => {
+    expect(PLACE_EVAL_BODY).toContain('args.getString("anchor")');
+    expect(PLACE_EVAL_BODY).toContain("if (isIdValid(o) && exists(o) && isInWorld(o)) anchor = o;");
+    expect(PLACE_EVAL_BODY).toContain("canSee(anchor, new location(px, (Float.isNaN(h) ? 0f : h) + 1.5f, pz, scene))");
+    expect(PLACE_EVAL_BODY).toContain("|| v == 0;");
+  });
+});

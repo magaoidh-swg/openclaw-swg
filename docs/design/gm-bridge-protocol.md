@@ -232,6 +232,21 @@ game server that answered. It changes nothing.
 A game whose scripts are from before the version has no such console handler and answers the call
 with no `OK`/`ERROR` line. The caller takes that, after a `ping` that was answered, as **bridge 0**.
 
+### `place` (is a point a place to stand; specified, not in a game yet)
+
+Read-only, no player. `game <pid of the planet's game server> runScript gm.gm_bridge place
+id=<id>&scene=<planet>&pts=<x,z;x,z;…>[&anchor=<object id>]`: up to six points; `anchor`, an
+object in the world on that planet (a character who stands in the open). It runs on the game
+server of `scene` and refuses with `ERROR <id> this game server runs <x>, not <scene>` elsewhere.
+The reply is the same escaped multi-line text as the service's place checker answers through
+`eval` (`PLACE_EVAL_BODY` in `packages/core/placecheck.ts`): `OK <id> scene=<planet> n=<points>`,
+then for each point `p|x|z|h=|w=|d=|r=|c=|n=|b=|v=`, and for a bad point the nearest good one as
+`s|…`, `s|none` or `s|late`. `v` is `1` when the anchor sees the point 1.5 m above the ground,
+`0` when it does not, `-` with no anchor (or one that does not exist or is not in the world), and
+`?` when the game could not say. A game has it from the bridge that the service names 3 for it
+(`BRIDGE_SINCE`); the service asks with it when `hello` lists it, and through `eval` otherwise.
+The specification for the game's side, with the natives and their C++, is on issue #138.
+
 ### `ask` (a question in a window)
 
 A player verb. `player`, `ask` (the question's id, chosen by the caller, `[A-Za-z0-9_-]{1,40}`),

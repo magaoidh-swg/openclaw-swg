@@ -10,7 +10,16 @@ describe("what the bridge says it is", () => {
     expect(Object.keys(BRIDGE_SINCE).sort()).toEqual([...BRIDGE_METHODS].sort());
     for (const verb of ["hello", "ask", "map", "waypoint", "motd", "news"] as const) expect(BRIDGE_SINCE[verb]).toBe(1);
     for (const verb of ["ping", "grant", "world", "chronicle", "eval"] as const) expect(BRIDGE_SINCE[verb]).toBe(0);
-    expect(BRIDGE_NEWEST).toBe(1);
+    // the place check without eval (issue #138) is specified for the game side as a later bridge
+    expect(BRIDGE_SINCE.place).toBe(3);
+    expect(BRIDGE_NEWEST).toBe(3);
+  });
+
+  it("lacks the verb place only when its eval is off: with eval the place check asks through it", () => {
+    const on = parseHello("protocol=2 bridge=1 verbs=ask,hello,map,motd,news,waypoint eval=1", BOOT);
+    const off = parseHello("protocol=2 bridge=1 verbs=ask,hello,map,motd,news,waypoint eval=0", BOOT);
+    expect(on && lacking(on).map((l) => l.verb)).not.toContain("place");
+    expect(off && lacking(off).find((l) => l.verb === "place")).toEqual({ verb: "place", since: 3, use: "the place check without eval, and a line of sight from a character" });
   });
 
   it("reads a hello reply: protocol, version, verbs, eval and the planet that answered", () => {

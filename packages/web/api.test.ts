@@ -1093,3 +1093,25 @@ describe("a model that writes the news, in the web API", () => {
     expect(await (await post("news/model", { on: false })).json()).toEqual({ on: false, since: null });
   });
 });
+
+describe("a good spot from the World page (issue #138)", () => {
+  it("keeps a world change that is in the game as an approved canon place, and refuses one that is not", async () => {
+    const store = await openStore({});
+    const web = createWeb({ store: async () => store, info: async () => ({}), now: () => Date.parse("2026-12-16T13:00:00.000Z") });
+    const http = await serveHttp(OPTIONS, { port: 0, host: "127.0.0.1", token: TOKEN, web });
+    closers.push(() => new Promise((r) => http.close(r)));
+    closers.push(() => store.close());
+    const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+    const post = (path: string, body: unknown = {}) => fetch(`${base}/api/${path}`, { method: "POST", body: JSON.stringify(body) });
+    const spec = { kind: "object", template: "object/static/structure/general/camp_tent_s01.iff", name: "The fair tent", planet: "naboo", x: -4890, z: 4104 };
+    await store.addWorldChange({ id: "wv-tent0001", key: "wv-tent0001", kind: "object", spec: JSON.stringify(spec) }, "2026-12-16T12:00:00.000Z");
+    // waiting to be placed: nobody has seen it yet
+    expect(await (await post("world/wv-tent0001/spot")).json()).toEqual({ error: "only something that is in the game now can be kept as a good spot: look at it there first" });
+    await store.updateWorldChange("wv-tent0001", { state: "applied", result: "placed" }, "2026-12-16T12:01:00.000Z");
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const kept: any = await (await post("world/wv-tent0001/spot", { title: "By the fair tent" })).json();
+    expect(kept).toMatchObject({ kind: "place", title: "By the fair tent", state: "approved" });
+    expect(JSON.parse(kept.data)).toMatchObject({ planet: "naboo", x: -4890, z: 4104, seen: { at: "2026-12-16T13:00:00.000Z", from: "wv-tent0001" } });
+    expect((await post("world/wv-nothing0/spot")).status).toBe(404);
+  });
+});

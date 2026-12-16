@@ -114,7 +114,7 @@ import { createVoice, type AskVoice } from "./voice.js";
 import { createNames, guardNames } from "./names.js";
 import { phaseRefs, rewardRefs, worldRefs } from "../../packages/core/names.js";
 import { hasMap, MAP_EVAL_BODY, MAP_PAGE, MAP_STALE_MS, parseMapPage, placeLine, searchMaps, type MapPlace, type PlanetMap } from "../../packages/core/places.js";
-import { decidePlace, draftProblem, judgePlace, parsePlaceReply, PLACE_BATCH, PLACE_EVAL_BODY, placeSentence, pointsArg, unchecked, type PlaceDecision, type PlaceVerdict } from "../../packages/core/placecheck.js";
+import { BESIDE_RINGS, COMPASS_STEPS, decidePlace, direction, draftProblem, judgePlace, parsePlaceReply, PLACE_BATCH, PLACE_EVAL_BODY, placeSentence, pointsArg, unchecked, type PlaceDecision, type PlaceVerdict } from "../../packages/core/placecheck.js";
 import { everyQuest, planRefs, type Plan } from "../../packages/core/plan.js";
 import { advanceArc, audienceOf, checkPhases, phasePlaces, phasesOf, standing, tickArcs } from "../../packages/core/arc.js";
 import { pausedKey, pauseValue } from "../../packages/core/autonomy.js";
@@ -147,6 +147,7 @@ import {
   type WriteNews,
 } from "../../packages/core/news.js";
 import type { Headline } from "../../packages/core/store.js";
+import { canonPlaceLines } from "../../packages/core/spots.js";
 import { ANSWERS_ID, checkWorldSpec, WorldProblem, worldId, worldText, type WorldSpec } from "../../packages/core/world.js";
 import type { WorldChange } from "../../packages/core/store.js";
 import { cannotReadNow, createZones, isWaiting, notPlacedYet, parseOff, placedIn, sameGame, switchedOff, waitingFor, zoneLines, ZONES_OFF_KEY, type ZoneRow, type ZoneView, type ZoneWait } from "../../packages/core/zones.js";
@@ -1154,10 +1155,10 @@ export function createGm(d: GmDeps) {
    * that cannot be asked about (no game server for the planet, no console, a reply that cannot be
    * read) comes back "unchecked" with the reason, and whoever asked goes on as before.
    */
-  async function checkPlaces(planet: string, points: ReadonlyArray<{ x: number; z: number }>, signal?: AbortSignal): Promise<PlaceVerdict[]> {
+  async function checkPlaces(planet: string, points: ReadonlyArray<{ x: number; z: number }>, signal?: AbortSignal, from?: string): Promise<PlaceVerdict[]> {
     const now = d.now?.() ?? Date.parse(d.iso());
     const out = new Map<string, PlaceVerdict>();
-    const key = (p: { x: number; z: number }) => `${planet}:${p.x}:${p.z}`;
+    const key = (p: { x: number; z: number }) => `${planet}:${p.x}:${p.z}${from ? `:${from}` : ""}`;
     const ask: Array<{ x: number; z: number }> = [];
     for (const p of points) {
       const kept = placeCache.get(key(p));
@@ -1173,7 +1174,11 @@ export function createGm(d: GmDeps) {
     for (let i = 0; i < ask.length && !why; i += PLACE_BATCH) {
       const batch = ask.slice(i, i + PLACE_BATCH);
       try {
-        const reply = parsePlaceReply(await askPlanet(planet, PLACE_READER, { pts: pointsArg(batch) }, signal));
+        const args = { pts: pointsArg(batch), ...(from ? { anchor: from } : {}) };
+        // a game whose bridge has the verb place is asked with it, and needs no eval; any other through eval, as before
+        const bridge = await verbs.bridgeInfo(signal).catch(() => undefined);
+        const text = bridge && hasVerb(bridge, "place") && d.bridgeAt ? await placeVerb(planet, args, signal) : await askPlanet(planet, PLACE_READER, args, signal);
+        const reply = parsePlaceReply(text);
         if (reply.planet !== planet) throw new Error(`the answer came from ${reply.planet}`);
         for (const p of batch) {
           const answer = reply.answers.find((a) => a.facts.x === p.x && a.facts.z === p.z);
@@ -1189,6 +1194,13 @@ export function createGm(d: GmDeps) {
     }
     if (placeCache.size > 500) for (const [k, v] of placeCache) if (now - v.at >= PLACE_KEEP_MS || placeCache.size > 500) placeCache.delete(k);
     return points.map((p) => out.get(key(p)) ?? unchecked(p.x, p.z, why ?? "the game did not answer for this point"));
+  }
+
+  /** The bridge verb place (read only): the same questions as the place checker, on the planet's own game server, with eval off too. */
+  async function placeVerb(planet: string, args: Record<string, string>, signal?: AbortSignal): Promise<string> {
+    const reply = await (d.bridgeAt as NonNullable<typeof d.bridgeAt>)(planet, "place", { scene: planet, ...args }, signal);
+    if (!reply.ok) throw new Error(reply.text || "the game refused the place check");
+    return unescapeReply(reply.text);
   }
 
   /** One point, and what to do with it before something is placed there. */
@@ -2898,6 +2910,43 @@ export function createGm(d: GmDeps) {
       const [verdict] = await checkPlaces(planet, [{ x: Math.round(x), z: Math.round(z) }], signal);
       return verdict ?? unchecked(x, z, "the game did not answer for this point");
     },
+    /**
+     * Good points beside an online character, for an agent (catalog kind=place query="beside <name>"):
+     * points a few metres around where the character stands, each checked like any other, and each
+     * one the character can see from where it stands, so none is inside a wall or behind one.
+     */
+    async besideLines(name: string, signal?: AbortSignal): Promise<string> {
+      const player = playerArg(name);
+      const who = await d.bridge("whois", { player }, signal);
+      const oid = /\boid=(\d+)/.exec(who.text)?.[1];
+      if (!who.ok || !oid || /\bonline=0\b/.test(who.text)) return `[place] beside ${player}: ${player} is not online, so where they stand is not known. A point beside a character is found while they are in the world.`;
+      const asked = await d.bridge("inspect", { player }, signal);
+      const ev = asked.ok ? await d.waitResult(asked.id, s.resultWaitMs, signal) : undefined;
+      const detail = ev?.detail ?? "";
+      const field = (k: string) => new RegExp(`(?:^|\\s)${k}=(\\S+)`).exec(detail)?.[1];
+      const scene = field("scene");
+      const x = Number(field("x"));
+      const z = Number(field("z"));
+      if (!scene || !Number.isFinite(x) || !Number.isFinite(z)) return `[place] beside ${player}: the game did not say where ${player} stands.`;
+      if (field("indoors") === "1") return `[place] beside ${player}: ${player} is inside a building. Points are checked in the open world: ask again when they stand outside.`;
+      const around = BESIDE_RINGS.flatMap((r) => COMPASS_STEPS.map(([dx, dz]) => ({ x: Math.round(x + dx * r), z: Math.round(z + dz * r) })));
+      const verdicts = await checkPlaces(scene, around, signal, oid);
+      const good = verdicts.filter((v) => v.state === "ok");
+      const head = `[place] beside ${player} on ${scene}, who stands at ${Math.round(x)}, ${Math.round(z)}`;
+      if (verdicts.every((v) => v.state === "unchecked")) return `${head}: not checked: ${verdicts[0]?.state === "unchecked" ? verdicts[0].why : "the game did not answer"}`;
+      if (!good.length) return `${head}: no good point within ${BESIDE_RINGS.at(-1)} m. Ask again when they stand in the open.`;
+      return [`${head}: good points, nearest first, each in their sight (use one as x and z):`, ...good.map((v) => `  ${scene} ${v.x} ${v.z}  (${Math.round(Math.hypot(v.x - x, v.z - z))} m ${direction(v.x - x, v.z - z)})`)].join("\n");
+    },
+
+    /** The canon's approved places that match a search, good spots first (catalog kind=place). Never throws. */
+    async canonPlaces(query: string): Promise<string[]> {
+      try {
+        return canonPlaceLines(await (await stories()).listContent({ kind: "place", states: ["approved"] }), query);
+      } catch {
+        return [];
+      }
+    },
+
     /** The same as lines for an agent (catalog kind=place with a point as the query). */
     async placeLines(planet: string, x: number, z: number, signal?: AbortSignal): Promise<string> {
       const verdict = await api.checkPlace(planet, x, z, signal);
