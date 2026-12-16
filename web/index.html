@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>swg-gamemaster</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<div id="login" hidden>
+  <form id="login-form">
+    <h1>swg-gamemaster</h1>
+    <label for="password">Operator password</label>
+    <input id="password" type="password" autocomplete="current-password" required>
+    <button type="submit">Sign in</button>
+    <p id="login-error" role="alert"></p>
+  </form>
+</div>
+<div id="app" hidden>
+  <header>
+    <strong>swg-gamemaster</strong>
+    <nav>
+      <a href="#/now">Now</a>
+      <a href="#/stories">Stories</a>
+      <a href="#/characters">Characters</a>
+      <a href="#/activity">Activity</a>
+      <a href="#/events">Events</a>
+    </nav>
+    <span id="live" title="Live updates">●</span>
+    <button id="logout" type="button">Sign out</button>
+  </header>
+  <main id="view"></main>
+</div>
+<script src="/app.js" type="module"></script>
+</body>
+</html>

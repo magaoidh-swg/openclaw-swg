@@ -1,0 +1,195 @@
+/**
+ * The web side of the server: the application's files at /, and a read API
+ * under /api for a signed-in operator. It reads the same store the tools
+ * write, so the pages show exactly what the agents did. Nothing here changes
+ * the game.
+ */
+import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { SCHEMA_VERSION, type Store } from "../core/store.js";
+import { ASSETS } from "./assets.generated.js";
+
+/** Shortest operator password the web application accepts. */
+export const WEB_PASSWORD_MIN = 12;
+const SESSION_COOKIE = "gm_session";
+const SESSION_MS = 12 * 60 * 60 * 1000;
+const BODY_MAX = 4096;
+const STREAM_POLL_MS = 2000;
+
+export interface WebOptions {
+  /** The operator's password. */
+  password: string;
+  store: () => Promise<Store>;
+  /** What the overview shows about this server besides the store: version, world, who is online. */
+  info: () => Promise<Record<string, unknown>>;
+  now?: () => number;
+}
+
+/** Handles a request when it is the web application's; false when it is not (the caller answers 404). */
+export type WebHandler = (req: IncomingMessage, res: ServerResponse, path: string) => Promise<boolean>;
+
+function json(res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}): true {
+  res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...headers }).end(JSON.stringify(body));
+  return true;
+}
+
+async function readBody(req: IncomingMessage): Promise<Record<string, unknown>> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += (chunk as Buffer).length;
+    if (size > BODY_MAX) throw new Error("request body too large");
+    chunks.push(chunk as Buffer);
+  }
+  try {
+    const v = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as unknown;
+    return typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
+const sameSecret = (a: string, b: string) => {
+  const digest = (s: string) => createHash("sha256").update(s).digest();
+  return timingSafeEqual(digest(a), digest(b));
+};
+
+function cookie(req: IncomingMessage, name: string): string | undefined {
+  for (const part of (req.headers.cookie ?? "").split(";")) {
+    const [k, ...v] = part.trim().split("=");
+    if (k === name) return v.join("=");
+  }
+  return undefined;
+}
+
+export function createWeb(o: WebOptions): WebHandler {
+  if (o.password.length < WEB_PASSWORD_MIN) throw new Error(`the web password must be at least ${WEB_PASSWORD_MIN} characters`);
+  const now = o.now ?? Date.now;
+  const sessions = new Map<string, number>();
+
+  const signedIn = (req: IncomingMessage): boolean => {
+    const token = cookie(req, SESSION_COOKIE);
+    const until = token ? sessions.get(token) : undefined;
+    if (!token || until === undefined) return false;
+    if (until < now()) {
+      sessions.delete(token);
+      return false;
+    }
+    return true;
+  };
+
+  const text = (q: URLSearchParams, key: string, pattern: RegExp): string | undefined => {
+    const v = q.get(key)?.trim();
+    return v && pattern.test(v) ? v : undefined;
+  };
+  const limit = (q: URLSearchParams, fallback: number, max: number) => {
+    const n = Number(q.get("limit"));
+    return Number.isInteger(n) && n > 0 ? Math.min(n, max) : fallback;
+  };
+  const NAME = /^[A-Za-z0-9_'-]{1,60}$/;
+  const ID = /^[a-z0-9-]{3,48}$/;
+  const WHEN = /^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/;
+
+  return async (req, res, path) => {
+    const asset = ASSETS[path === "/" ? "/index.html" : path];
+    if (asset && req.method === "GET") {
+      res.writeHead(200, { "content-type": asset.type, "cache-control": "no-cache", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'self'; frame-ancestors 'none'" }).end(asset.body);
+      return true;
+    }
+    if (!path.startsWith("/api/")) return false;
+    const url = new URL(req.url ?? "/", "http://local");
+    const q = url.searchParams;
+
+    if (path === "/api/login" && req.method === "POST") {
+      const body = await readBody(req).catch(() => ({}) as Record<string, unknown>);
+      if (typeof body.password !== "string" || !sameSecret(body.password, o.password)) {
+        await new Promise((r) => setTimeout(r, 400));
+        return json(res, 401, { error: "wrong password" });
+      }
+      const token = randomBytes(32).toString("hex");
+      sessions.set(token, now() + SESSION_MS);
+      // Old sessions are dropped as new ones are made.
+      for (const [t, until] of sessions) if (until < now()) sessions.delete(t);
+      return json(res, 200, { signedIn: true }, { "set-cookie": `${SESSION_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${SESSION_MS / 1000}` });
+    }
+    if (path === "/api/logout" && req.method === "POST") {
+      const token = cookie(req, SESSION_COOKIE);
+      if (token) sessions.delete(token);
+      return json(res, 200, { signedIn: false }, { "set-cookie": `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0` });
+    }
+    if (path === "/api/me") return json(res, 200, { signedIn: signedIn(req) });
+    if (!signedIn(req)) return json(res, 401, { error: "sign in first" });
+    if (req.method !== "GET") return json(res, 405, { error: "read only" });
+
+    const store = await o.store();
+
+    if (path === "/api/overview") {
+      const since = new Date(now() - 24 * 60 * 60 * 1000).toISOString();
+      const info = await o.info().catch((e) => ({ error: e instanceof Error ? e.message : String(e) }));
+      return json(res, 200, { ...info, store: { kind: store.kind, where: store.where, schema: SCHEMA_VERSION }, last24h: await store.counts(since), heads: await store.heads() });
+    }
+    if (path === "/api/stories") {
+      const status = q.get("status");
+      return json(res, 200, await store.listStories({ player: text(q, "player", NAME)?.toLowerCase(), status: status === "open" || status === "closed" ? status : undefined }));
+    }
+    if (path.startsWith("/api/stories/")) {
+      const id = path.slice("/api/stories/".length);
+      const story = ID.test(id) ? await store.getStory(id) : undefined;
+      if (!story) return json(res, 404, { error: "no such story" });
+      return json(res, 200, {
+        story,
+        notes: await store.notes(id, 500),
+        calls: await store.calls({ story: id, limit: 500 }),
+        // What the game reported for this character while the story has been open.
+        events: await store.events({ player: story.player, since: story.created, limit: 500 }),
+      });
+    }
+    if (path === "/api/calls") {
+      return json(
+        res,
+        200,
+        await store.calls({
+          tool: text(q, "tool", /^[a-z_]{1,60}$/),
+          role: text(q, "role", /^[a-z]{1,20}$/),
+          story: text(q, "story", ID),
+          player: text(q, "player", NAME)?.toLowerCase(),
+          errorsOnly: q.get("errors") === "1",
+          since: text(q, "since", WHEN),
+          limit: limit(q, 100, 500),
+        }),
+      );
+    }
+    if (path === "/api/events") {
+      return json(res, 200, await store.events({ type: text(q, "type", /^[a-z_]{1,30}$/), player: text(q, "player", NAME)?.toLowerCase(), scene: text(q, "scene", /^[a-z0-9_-]{1,32}$/), since: text(q, "since", WHEN), limit: limit(q, 200, 1000) }));
+    }
+    if (path === "/api/characters") return json(res, 200, await store.characters());
+    if (path.startsWith("/api/characters/")) {
+      const name = decodeURIComponent(path.slice("/api/characters/".length)).toLowerCase();
+      if (!NAME.test(name)) return json(res, 404, { error: "no such character" });
+      return json(res, 200, { player: name, stories: await store.listStories({ player: name }), calls: await store.calls({ player: name, limit: 200 }), events: await store.events({ player: name, limit: 300 }) });
+    }
+    if (path === "/api/stream") {
+      res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", connection: "keep-alive", "x-accel-buffering": "no" });
+      let last = "";
+      let beats = 0;
+      const tick = async () => {
+        try {
+          const heads = JSON.stringify(await store.heads());
+          if (heads !== last) {
+            last = heads;
+            res.write(`event: heads\ndata: ${heads}\n\n`);
+          } else if (++beats % 10 === 0) {
+            res.write(": keep-alive\n\n");
+          }
+        } catch {
+          // The database is away: the page keeps what it has and tries again.
+        }
+      };
+      await tick();
+      const timer = setInterval(() => void tick(), STREAM_POLL_MS);
+      req.on("close", () => clearInterval(timer));
+      return true;
+    }
+    return json(res, 404, { error: "not found" });
+  };
+}

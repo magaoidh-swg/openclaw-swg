@@ -23,6 +23,10 @@ export interface Tailer {
    * Called once before the first read; read() primes at "end" otherwise.
    */
   prime(from: "end" | number, signal?: AbortSignal): Promise<void>;
+  /** Continue from a position saved earlier (see `position`). A file that was replaced since is read from its start. */
+  primeAt(offset: number, inode: string | undefined): void;
+  /** Where the next read starts; undefined before priming. Save it to lose nothing across a restart. */
+  position(): { offset: number; inode?: string } | undefined;
   readonly primed: boolean;
 }
 
@@ -59,6 +63,16 @@ export function createTailer(path: string, exec: TailExec, chunk = TAIL_CHUNK_BY
       // read() then drops everything up to the first newline.
       offset = Math.max(0, h.size - Math.max(0, from) - 1);
       dropFirst = offset > 0;
+    },
+
+    primeAt(at, node) {
+      offset = Math.max(0, at);
+      inode = node;
+      dropFirst = false;
+    },
+
+    position() {
+      return offset === undefined ? undefined : { offset, ...(inode !== undefined ? { inode } : {}) };
     },
 
     async read(signal) {

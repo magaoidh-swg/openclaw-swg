@@ -102,9 +102,34 @@ result) are kept in the server's store.
 | `SWG_MCP_STATE_DIR=/state` (the image's default) | One SQLite file, `/state/stories.db` |
 | Neither | Memory: lost when the server stops |
 
+The server also reads the game's event file into the store every few seconds, with its place in
+the file saved, so a restart of the server loses no event.
+
 The store holds nothing of the game's and the game's database is never used for it. To move from
 the file to PostgreSQL, start once with `--import-store /state/stories.db` and the database URL
 set: it copies stories, notes and calls and exits.
+
+## The web application
+
+Set `SWG_MCP_WEB_PASSWORD` (or `SWG_MCP_WEB_PASSWORD_FILE`; at least 12 characters) and the same
+port serves a web application at `/`, for the server's owner, beside the MCP endpoint at `/mcp`.
+`swg-source` driver only.
+
+| Page | Shows |
+|---|---|
+| Now | Open stories, who is online, the latest tool calls and game events, live |
+| Stories, and one story | Each story's brief and a single timeline of its notes, the tool calls made for it and what the game reported |
+| Characters, and one character | Everyone the game master has dealt with: their stories, what was done for them, what the game reported |
+| Activity | Every tool call an agent made, with arguments and result; filter by tool, role, character, story, failed |
+| Events | The game's event stream as stored: logins, results, what scene actors sensed |
+
+It is read-only: it shows the store and changes nothing in it or in the game. Sign-in is the one
+operator password; the session is a cookie that lasts twelve hours and ends when the server
+restarts. Its API is under `/api` and answers only a signed-in browser. Text from players and
+agents is shown as text, never as markup.
+
+It is plain HTTP on a home network. Put it behind a reverse proxy with TLS before reaching it from
+anywhere else.
 
 ## Roles
 

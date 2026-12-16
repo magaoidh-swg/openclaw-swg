@@ -42,6 +42,8 @@ export interface HttpOptions {
   host?: string;
   /** Bearer token every request must carry. */
   token: string;
+  /** Anything else this server answers besides /mcp and /healthz (the web application). True when it handled the request. */
+  web?: (req: IncomingMessage, res: ServerResponse, path: string) => Promise<boolean>;
   /** Further tokens, each with its own view of the server (fewer tools, its own instructions and prompt). */
   roles?: ReadonlyArray<{ name: string; token: string; options: McpOptions }>;
 }
@@ -157,7 +159,10 @@ export function serveHttp(o: McpOptions, http: HttpOptions): Promise<HttpServer>
   const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
     const path = (req.url ?? "").split("?")[0];
     if (path === HEALTH_PATH) return plain(res, 200, "ok\n");
-    if (path !== MCP_PATH) return plain(res, 404, "not found\n");
+    if (path !== MCP_PATH) {
+      if (http.web && (await http.web(req, res, path ?? ""))) return;
+      return plain(res, 404, "not found\n");
+    }
     const view = viewFor(req.headers.authorization);
     if (!view) return plain(res, 401, "unauthorized\n", { "www-authenticate": "Bearer" });
     if (req.method !== "POST") return plain(res, 405, "method not allowed\n", { allow: "POST" });

@@ -9,6 +9,7 @@
  * SWG_MCP_DB_CONNECT on top. SWG_MCP_STATE_DIR: a directory for the journal and the story store. Token: SWG_MCP_TOKEN, or the file SWG_MCP_TOKEN_FILE.
  * Store: SWG_MCP_DATABASE_URL (PostgreSQL), else stories.db in the state directory.
  *   node swg-source-mcp.mjs --import-store <stories.db>   copy a SQLite store into the configured store, then exit
+ * Web application: SWG_MCP_WEB_PASSWORD (or _FILE) switches it on at / with its API at /api.
  * Roles (roles.ts): SWG_MCP_TOKEN_<ROLE> or SWG_MCP_TOKEN_<ROLE>_FILE gives that role its own token.
  */
 import { readFileSync } from "node:fs";
@@ -17,12 +18,13 @@ import { openStore, sharedStore } from "../../packages/core/store.js";
 import { createDockerClient } from "../../packages/docker-engine/docker.js";
 import { guidePrompts, guideResources } from "./guides.js";
 import { instructions } from "./instructions.js";
+import { createWeb, WEB_PASSWORD_MIN } from "../../packages/web/api.js";
 import { roleOptions, ROLES } from "./roles.js";
-import { REQUIRED_KEYS } from "./server.js";
+import { REQUIRED_KEYS, type NgeServer } from "./server.js";
 import { createTools, resolveSettings } from "./tools.js";
 
 /** The repository's version (package.json); tests/version.test.ts holds them together. */
-export const VERSION = "0.13.0";
+export const VERSION = "0.14.0";
 
 function fail(message: string): never {
   console.error(`[swg-gamemaster] ${message}`);
@@ -78,11 +80,12 @@ async function main(): Promise<void> {
   const settings = resolveSettings(readConfig(env));
   const unset = Object.keys(REQUIRED_KEYS).filter((key) => settings[key as keyof typeof REQUIRED_KEYS] === undefined);
   const docker = createDockerClient({ socketPath: settings.socketPath, timeoutMs: settings.requestTimeoutMs });
+  let game: NgeServer | undefined;
   const options: McpOptions = {
     name: "swg-gamemaster (swg-source)",
     version: VERSION,
     instructions: instructions(settings),
-    tools: createTools(settings, docker),
+    tools: createTools(settings, docker, undefined, { onServer: (s) => (game = s) }),
     resources: guideResources(),
     prompts: guidePrompts(),
     // The activity log: every call an agent makes, in the same store as the stories.
@@ -131,7 +134,27 @@ async function main(): Promise<void> {
     const token = readRoleToken(env, role.name);
     return token ? [{ name: role.name, token, options: roleOptions(options, role) }] : [];
   });
-  const http = await serveHttp(options, { port, host: env.SWG_MCP_HOST, token: readToken(env), roles });
+  // The web application: the same store, read by a signed-in operator.
+  const webPassword = env.SWG_MCP_WEB_PASSWORD?.trim() || (env.SWG_MCP_WEB_PASSWORD_FILE ? readFileSync(env.SWG_MCP_WEB_PASSWORD_FILE, "utf8").trim() : undefined);
+  if (webPassword !== undefined && webPassword.length < WEB_PASSWORD_MIN) fail(`SWG_MCP_WEB_PASSWORD must be at least ${WEB_PASSWORD_MIN} characters`);
+  const web = webPassword
+    ? createWeb({
+        password: webPassword,
+        store: () => sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings),
+        info: async () => ({
+          version: VERSION,
+          driver: "swg-source",
+          tools: options.tools.length,
+          roles: roles.map((r) => r.name),
+          setting: settings.setting,
+          online: game ? await game.online().catch((e: unknown) => `unavailable: ${e instanceof Error ? e.message : String(e)}`) : undefined,
+        }),
+      })
+    : undefined;
+  const http = await serveHttp(options, { port, host: env.SWG_MCP_HOST, token: readToken(env), roles, web });
+  // Read the game's events into the store whether or not an agent is waiting for them.
+  game?.startIntake(3000);
+  console.error(`[swg-gamemaster] web application: ${web ? "on at /" : "off (set SWG_MCP_WEB_PASSWORD to switch it on)"}`);
   console.error(`[swg-gamemaster] listening on ${env.SWG_MCP_HOST ?? "0.0.0.0"}:${port}/mcp${roles.length ? `; roles with a token: ${roles.map((r) => `${r.name} (${r.options.tools.length} tools)`).join(", ")}` : ""}`);
   for (const sig of ["SIGTERM", "SIGINT"] as const) process.on(sig, () => http.close(() => process.exit(0)));
 }

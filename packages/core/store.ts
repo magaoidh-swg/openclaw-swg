@@ -44,6 +44,42 @@ export interface ToolCall {
   player?: string;
 }
 
+/** One line of the game's event file, as stored. */
+export interface GameEvent {
+  /** Its number in the store; grows with arrival. */
+  n: number;
+  ts: string;
+  type: string;
+  player?: string;
+  scene?: string;
+  actor?: string;
+  kind?: string;
+  /** The line as the game wrote it (JSON). */
+  raw: string;
+}
+
+export interface EventFilter {
+  type?: string;
+  player?: string;
+  scene?: string;
+  /** Only events with a number above this. */
+  afterN?: number;
+  since?: string;
+  limit?: number;
+  /** Oldest first (default newest first). */
+  ascending?: boolean;
+}
+
+/** A character the game master has dealt with, from what the store holds about them. */
+export interface CharacterSummary {
+  player: string;
+  stories: number;
+  openStories: number;
+  calls: number;
+  events: number;
+  lastSeen: string;
+}
+
 export const STORY_OPEN_MAX = 5;
 export const STORY_BRIEF_MAX = 4000;
 export const STORY_NOTE_MAX = 1000;
@@ -68,6 +104,9 @@ export interface CallFilter {
   limit?: number;
 }
 
+/** Character names are stored lower-case, as the tools take them. */
+export const playerKey = (name: string | undefined): string | undefined => (name ? name.trim().toLowerCase() : undefined);
+
 export interface Store {
   /** "postgres", "sqlite" or "memory". */
   readonly kind: string;
@@ -84,6 +123,15 @@ export interface Store {
   recordCall(call: ToolCall): Promise<void>;
   /** Newest first. */
   calls(filter: CallFilter): Promise<ToolCall[]>;
+  addEvents(events: ReadonlyArray<Omit<GameEvent, "n">>): Promise<void>;
+  events(filter: EventFilter): Promise<GameEvent[]>;
+  kvGet(key: string): Promise<string | undefined>;
+  kvSet(key: string, value: string): Promise<void>;
+  characters(): Promise<CharacterSummary[]>;
+  /** The newest call and event numbers and the latest story change: what a live view compares to know something happened. */
+  heads(): Promise<{ call: number; event: number; story: string }>;
+  /** Stories, calls and events counted, for an overview. `since` bounds the calls and events. */
+  counts(since: string): Promise<{ openStories: number; closedStories: number; calls: number; failedCalls: number; events: number }>;
   /** Everything, oldest first: for moving to another store. */
   exportAll(): Promise<StoreDump>;
   /** Add a dump to this store. Stories that already exist here are left as they are, with their notes. */
@@ -142,6 +190,27 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
          ms integer not null, story text, player text)`,
       `create index tool_call_ts on tool_call (ts)`,
       `create index tool_call_story on tool_call (story)`,
+    ],
+  },
+  {
+    id: 3,
+    sqlite: [
+      `create table game_event (
+         n integer primary key autoincrement, ts text not null, type text not null, player text,
+         scene text, actor text, kind text, raw text not null)`,
+      `create index game_event_type on game_event (type, n)`,
+      `create index game_event_scene on game_event (scene, n)`,
+      `create index game_event_player on game_event (player, n)`,
+      `create table kv (k text primary key, v text not null)`,
+    ],
+    postgres: [
+      `create table game_event (
+         n bigserial primary key, ts text not null, type text not null, player text,
+         scene text, actor text, kind text, raw text not null)`,
+      `create index game_event_type on game_event (type, n)`,
+      `create index game_event_scene on game_event (scene, n)`,
+      `create index game_event_player on game_event (player, n)`,
+      `create table kv (k text primary key, v text not null)`,
     ],
   },
 ];
@@ -322,6 +391,86 @@ function build(db: Db, kind: string, where: string): Store {
         story: r.story ?? undefined,
         player: r.player ?? undefined,
       }));
+    },
+
+    async addEvents(events) {
+      for (const e of events) {
+        await db.run("insert into game_event (ts, type, player, scene, actor, kind, raw) values (?, ?, ?, ?, ?, ?, ?)", [e.ts, e.type, e.player ?? null, e.scene ?? null, e.actor ?? null, e.kind ?? null, clip(e.raw)]);
+      }
+    },
+
+    async events(f) {
+      const where: string[] = [];
+      const args: unknown[] = [];
+      const eq = (column: string, value: string | undefined) => {
+        if (!value) return;
+        where.push(`${column} = ?`);
+        args.push(value);
+      };
+      eq("type", f.type);
+      eq("player", f.player);
+      eq("scene", f.scene);
+      if (f.afterN !== undefined) {
+        where.push("n > ?");
+        args.push(f.afterN);
+      }
+      if (f.since) {
+        where.push("ts >= ?");
+        args.push(f.since);
+      }
+      args.push(Math.max(1, Math.min(1000, f.limit ?? 100)));
+      const rows = await db.all<{ n: number | string; ts: string; type: string; player: string | null; scene: string | null; actor: string | null; kind: string | null; raw: string }>(
+        `select n, ts, type, player, scene, actor, kind, raw from game_event${where.length ? ` where ${where.join(" and ")}` : ""} order by n ${f.ascending ? "asc" : "desc"} limit ?`,
+        args,
+      );
+      return rows.map((r) => ({ n: Number(r.n), ts: r.ts, type: r.type, player: r.player ?? undefined, scene: r.scene ?? undefined, actor: r.actor ?? undefined, kind: r.kind ?? undefined, raw: r.raw }));
+    },
+
+    async kvGet(key) {
+      return (await db.all<{ v: string }>("select v from kv where k = ?", [key]))[0]?.v;
+    },
+
+    async kvSet(key, value) {
+      // Portable upsert: both SQLite and PostgreSQL take this form.
+      await db.run("insert into kv (k, v) values (?, ?) on conflict (k) do update set v = excluded.v", [key, value]);
+    },
+
+    async characters() {
+      const rows = await db.all<{ player: string; stories: number | string; open: number | string; calls: number | string; events: number | string; last: string | null }>(
+        `select p.player as player,
+                (select count(*) from story s where s.player = p.player) as stories,
+                (select count(*) from story s where s.player = p.player and s.status = 'open') as open,
+                (select count(*) from tool_call c where c.player = p.player) as calls,
+                (select count(*) from game_event e where e.player = p.player) as events,
+                (select max(t) from (
+                   select max(updated) as t from story s where s.player = p.player
+                   union all select max(ts) from tool_call c where c.player = p.player
+                   union all select max(ts) from game_event e where e.player = p.player) x) as last
+           from (select player from story union select player from tool_call where player is not null
+                 union select player from game_event where player is not null) p
+          order by last desc`,
+      );
+      return rows.map((r) => ({ player: r.player, stories: Number(r.stories), openStories: Number(r.open), calls: Number(r.calls), events: Number(r.events), lastSeen: r.last ?? "" }));
+    },
+
+    async heads() {
+      const one = async (sql: string) => (await db.all<{ v: number | string | null }>(sql))[0]?.v;
+      return {
+        call: Number((await one("select max(n) as v from tool_call")) ?? 0),
+        event: Number((await one("select max(n) as v from game_event")) ?? 0),
+        story: String((await one("select max(updated) as v from story")) ?? ""),
+      };
+    },
+
+    async counts(since) {
+      const one = async (sql: string, params: unknown[] = []) => Number((await db.all<{ v: number | string | null }>(sql, params))[0]?.v ?? 0);
+      return {
+        openStories: await one("select count(*) as v from story where status = 'open'"),
+        closedStories: await one("select count(*) as v from story where status <> 'open'"),
+        calls: await one("select count(*) as v from tool_call where ts >= ?", [since]),
+        failedCalls: await one("select count(*) as v from tool_call where ts >= ? and is_error = 1", [since]),
+        events: await one("select count(*) as v from game_event where ts >= ?", [since]),
+      };
     },
 
     async exportAll() {

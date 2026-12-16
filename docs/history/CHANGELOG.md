@@ -3,6 +3,19 @@
 Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions are tags
 `<plugin id>-v<version>`.
 
+## Server 0.14.0
+
+Platform steps 2 to 4 (`docs/proposals/platform.md`).
+
+- **A web application** at `/` on the server's port, switched on by `SWG_MCP_WEB_PASSWORD`: Now,
+  Stories, one story's timeline, Characters, Activity and Events, updating live. Read-only, behind
+  an operator sign-in, with its API under `/api`.
+- **Event intake.** The server reads the game's event file into the store every few seconds and
+  saves its place, so a restart loses no event. `nge_scene_events` hands out scene events from the
+  store, once each, across restarts.
+- One reader of the event file where there were several: a line can no longer be read twice by
+  two waits at the same moment.
+
 ## Server 0.13.0
 
 First step of the platform (`docs/proposals/platform.md`).
