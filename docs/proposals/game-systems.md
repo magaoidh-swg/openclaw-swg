@@ -76,7 +76,7 @@ read in C++ and are named where that was done. The rest are marked *unverified*.
 | **Comm calls, spatial chat, moods, animations** | `commPlayers`, `script/library/chat.java`, `script/library/ai_lib.java` | **used**: `nge_narrate how=comm`, `nge_actor`, a character that answers | Nothing more | | |
 | **Mail** | As in section 1 | **used**: narration a player keeps | A mail that carries the waypoint of the place it speaks of | **bridge work** | none |
 | **Message windows (SUI)** | As in section 1 | **used**: the letter of a story, shown with an OK button | A choice in a story: a list box with two to five lines, and the story takes the branch the player picked. A name or a word typed into an input box. "Do you want this story?" before it starts | **bridge work** (the verb of section 1), then a "choice" step in a story | none |
-| **NewsNet terminals** | `script/systems/gcw/newsnet_terminal.java`; 23 terminals in the buildout tables | Not used | The server's own news: [the assessment](news-terminals.md) | **bridge work**: one script on the terminals | #131 |
+| **NewsNet terminals** | `script/systems/gcw/newsnet_terminal.java`; 23 terminals in the buildout tables | Not used in the game yet. The service keeps the news and makes each planet's edition (`nge_news`, the News page): step 1 of [the design](news-terminals.md), **used** by agents and by characters that answer | The terminals show that edition: step 2 | **bridge work**: one script on the terminals and a bridge verb | #131 |
 | **The planetary map** | `getPlanetaryMapLocations` (`base_class:18286`), `script/library/planetary_map.java`, `datatables/planet_map/map_locations.tab` | **used** to read: the place picker and `nge_catalog kind=place` (`packages/core/places.ts`) | Put a place of the game master's on every player's map while a phase runs: `addPlanetaryMapLocation` (`base_class:18234`, read in `src:…/serverScript/src/shared/ScriptMethodsMap.cpp:61`) takes an object, a free-text name, a point and a category that must exist in `shared/player/planet_map_cat.tab`. Vendors and war bases do this (`script/terminal/vendor.java:128`, `script/library/hq.java:952`). `MLT_DYNAMIC` (:18220) is not saved by the game | **bridge work**, on the object `nge_world` already keeps at a place. *Unverified*: how the client draws a free-text name; the count limit a category has | none |
 | **A player's waypoints** | `createWaypointInDatapad` (`base_class:5120`), `setWaypointName` (:5303), colour (:5239), `destroyWaypointInDatapad` (:5175) | **used** only inside a chronicle: a task's waypoint | A waypoint with no quest: to an arc's place, to a scene, to the spot a support answer speaks of | **bridge work**: one verb, with its undo | none |
 | **Terrain, collision, objects near a point** | `getHeightAtLocation`, `isBelowWater`, `getWaterTableHeight`, `getCoverAtLocation`, `getNonCreaturesInRange` | **used**: the place check (`packages/core/placecheck.ts`). What it cannot see is in the design document | `requestLocation` (`base_class:17562`), the search the game's own missions use to find a free spot with water and slope checked | *unverified*: read as a signature only | #138 |
@@ -224,9 +224,10 @@ In order of what they protect or unlock, each with the system it rides on.
    reports the answer as an event; a story gets a "choice" step that waits for it. It gives a
    story its first branch and a player the chance to decline one, with no model in the loop.
    Rides on SUI.
-5. **The server's news on the NewsNet terminals.** As assessed in
-   [news-terminals.md](news-terminals.md): the terminals exist, players pass them on arrival, and
-   the service already holds the facts. Rides on the NewsNet terminal script. Issue #131.
+5. **The server's news on the NewsNet terminals.** The service already keeps the news and makes
+   an edition for each planet (step 1 of [news-terminals.md](news-terminals.md)); the terminals,
+   which players pass on arrival, do not show it yet. Step 2 is one script on the terminal and a
+   bridge verb. Rides on the NewsNet terminal script. Issue #131.
 6. **The game master's places on the map, and a waypoint without a quest.** While a phase runs,
    its place is on every player's planetary map under an existing category, and one call gives a
    character a waypoint to it. Players find an arc without being told in chat, and a support

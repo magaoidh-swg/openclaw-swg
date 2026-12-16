@@ -157,7 +157,7 @@ would need, the numbers the game pays by level, and where the product built its 
 | Collections, badges, factions, experience, buffs, static items | Rewards (items, credits, experience, buffs); support fixes | A badge or standing as a story's reward; collections as a story's progress |
 | Loot tables (`loot.makeLootInContainer`) | | A cache filled by the game at the character's level |
 | Message windows (SUI): OK, yes/no, a list, text input, a transfer box | A letter that is found (OK only; the answer is not heard) | A choice in a story; "is it fixed?" on a ticket; a player's yes before a story |
-| NewsNet terminals in starports | | The server's own news (issue #131) |
+| NewsNet terminals in starports | | The server's own news. The service keeps it and sends each planet its edition (`nge_news`, the News page); the game's side, a script on the terminal and a bridge verb, is step 2 of issue #131 |
 | Mail | Narration worth keeping | A ticket's outcome for an offline player; a waypoint in a mail |
 | The galaxy's login message (`cmdSetGalaxyMessage`) | | Restart notices; an arc's current phase |
 | Mission terminals, bounty and delivery missions | | Missions that belong to an arc |
@@ -176,4 +176,7 @@ into the section it belongs to.
 
 - Which model writes playable stories on the live server? A local 14B model could not hold a
   whole story (issue #112). A hosted model needs a key entered on the Settings page.
-- Should characters be named in the news, or described ("a smuggler")?
+- Should characters be named in the news, or described ("a smuggler")? Until this is answered they
+  are named, and the News page has the switch.
+- May an agent's words reach every player unread? A headline an agent writes waits for a person.
+  The outcome it gives when it advances a phase does not: it is printed in that phase's headline.

@@ -35,6 +35,7 @@ import {
   PROP_TEMPLATE,
   ARC_ACTIONS,
   WORLD_ACTIONS,
+  NEWS_ACTIONS,
   ARC_NOTE_MAX,
   CHRONICLE_ACTIVE_MAX,
   CHRONICLE_PLANETS,
@@ -84,6 +85,7 @@ type PluginCfg = {
   agentChatName?: unknown;
   voiceUrl?: unknown;
   voiceToken?: unknown;
+  newsNames?: unknown;
   setting?: unknown;
   protectedCharacters?: unknown;
   staffCharacters?: unknown;
@@ -182,6 +184,7 @@ export function resolveSettings(raw: unknown): NgeSettings {
     evalKeep: Math.floor(num(cfg.evalKeep, EVAL_KEEP_DEFAULT)),
     approvalPolicy: perRole(cfg.approvalPolicy, isPolicy, APPROVAL_POLICY_DEFAULT),
     approvalHours: perRole(cfg.approvalHours, isHours, APPROVAL_HOURS_DEFAULT),
+    newsNames: cfg.newsNames !== false && cfg.newsNames !== "off",
   };
   const serverContainer = opt(cfg.serverContainer);
   const databaseContainer = opt(cfg.databaseContainer);
@@ -1176,6 +1179,33 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
         },
       },
       (s, p, signal) => s.gm.world(p, signal),
+    ),
+    tool(
+      server,
+      {
+        name: "nge_news",
+        label: "The server's news",
+        description: [
+          "The news of this server: short headlines about what happened in its arcs and stories, as a NewsNet bulletin would put it. Players hear it from characters that answer by themselves, agents read it under IN FORCE in nge_situation, and where the game has the script a NewsNet terminal in a starport shows it under Read Headline.",
+          "Most headlines are written by the service, by rule, from what the author wrote: an arc begins, a phase ends (with the outcome given to nge_arc action=advance, so write that outcome as a sentence players may read), a count passes half, a character finishes a playable story. A headline is news for seven days.",
+          "- read (the default): with planet, the edition a player there reads: the newest six of that planet's and of those for everywhere. Without planet: every headline that is news now, by planet, each with its id and where it came from.",
+          "- add: a headline of your own: text (one or two sentences, up to 200 characters, written as news and true of what happened), planet (leave out for everywhere), days. Every player can come to read it, so it waits for a person's approval and is published when they approve (nge_approval shows how it stands). Report what happened in a story or an arc, name a character only for what they did in one, and never write a rumour that the canon does not hold.",
+          "- remove: take a headline out (id). For one that is wrong or unkind, whoever wrote it.",
+          "In a role other than the director's this tool only reads.",
+        ].join("\n"),
+        parameters: {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            action: { type: "string", enum: [...NEWS_ACTIONS], description: "Default read." },
+            planet: { type: "string", description: "read: whose edition. add: the planet it is news on, such as naboo; leave out for everywhere." },
+            text: { type: "string", description: "add: the headline, one or two sentences, up to 200 characters." },
+            days: { type: "number", minimum: 1, maximum: 60, description: "add: how many days it is news. Default 7." },
+            id: { type: "string", description: "remove: the headline's id, as read shows it (n-…)." },
+          },
+        },
+      },
+      (s, p) => s.gm.news(p),
     ),
     tool(
       server,

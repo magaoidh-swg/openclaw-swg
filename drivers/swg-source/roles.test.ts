@@ -78,6 +78,28 @@ describe("roles", () => {
     expect(holders("nge_narrate")).not.toContain("author");
   });
 
+  it("every role reads the news; only the director writes a headline or takes one out", async () => {
+    const text = async (r: Promise<{ content: Array<{ text: string }> }> | { content: Array<{ text: string }> }) => (await r).content[0]?.text ?? "";
+    for (const role of ROLES) {
+      const news = roleOptions(base, role).tools.find((t) => t.name === "nge_news");
+      expect(news, role.name).toBeDefined();
+      const refused = /^error: writing or removing a headline is not this role's/;
+      const add = async () => text(news!.execute("1", { action: "add", text: "The fair opens in Theed." }));
+      const remove = await text(news!.execute("1", { action: "remove", id: "n-00000000" }));
+      if (role.name === "director") {
+        // the director's reaches the server, where it waits for a person (the approvals tests park and approve one)
+        await expect(add()).rejects.toThrow(/needs a person's approval: a headline is read by every player/);
+        expect(remove).not.toMatch(refused);
+      } else {
+        expect(await add()).toMatch(refused);
+        expect(remove).toMatch(refused);
+      }
+      // reading goes on to the server for every role
+      expect(await text(news!.execute("1", { planet: "naboo" }))).not.toMatch(refused);
+      expect(await text(news!.execute("1", { action: "read" }))).not.toMatch(refused);
+    }
+  });
+
   it("refuses a role that names a tool the server does not have", () => {
     const role = roleNamed("stage");
     expect(role).toBeDefined();

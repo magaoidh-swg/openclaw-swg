@@ -14,6 +14,7 @@ import { audienceOf, checkPhases, phasesOf, standing, type ArcPhase } from "../c
 import { placeSentence, unchecked, type PlaceVerdict } from "../core/placecheck.js";
 import { checkContent, ContentProblem } from "../core/content.js";
 import { ANSWERS_ID, checkWorldSpec, worldText } from "../core/world.js";
+import { checkDays, checkHeadline, checkPlanet, edition, editionText, editionTitle, expiresFrom, NEWS_ID, NEWS_NAMES_KEY, newsId, newsNames, newsPlanets, NewsProblem } from "../core/news.js";
 import { categoriesOf, categoryLabel, type PlanetMap } from "../core/places.js";
 import { checkPlan, planOutline, stepOfTask, type Plan } from "../core/plan.js";
 import { APPROVAL_STATES, CONTENT_ID, CONTENT_KINDS, CONTENT_STATES, SCHEMA_VERSION, storyId, type Approval, type ApprovalState, type ContentKind, type ContentState, type Store, type WorldChange } from "../core/store.js";
@@ -149,6 +150,10 @@ export interface WebOptions {
   groundPlanets?: readonly string[];
   /** Whether a player can stand at a point, as the planet's game server says now. Unset: this server cannot ask. */
   checkPlace?: (planet: string, x: number, z: number) => Promise<PlaceVerdict>;
+  /** Whether the news names characters until the News page's switch is set (the server's configuration). Unset: named. */
+  newsNames?: boolean;
+  /** Called after the operator changed the news, so the game's terminals are told without waiting for the next minute. */
+  newsChanged?: () => void;
   now?: () => number;
 }
 
@@ -290,6 +295,45 @@ export function createWeb(o: WebOptions): WebHandler {
       await store.setContentState(stateOf[1] ?? "", body.state as ContentState, "operator", new Date(now()).toISOString());
       return json(res, 200, await store.getContent(stateOf[1] ?? ""));
     }
+    // The news: the operator writes a headline, edits one, takes one out, and says whether characters are named.
+    if (path.startsWith("/api/news") && req.method === "POST") {
+      const body = await readBody(req).catch(() => ({}) as Record<string, unknown>);
+      const at = new Date(now()).toISOString();
+      try {
+        if (path === "/api/news") {
+          const id = newsId();
+          await store.addNews({ id, text: checkHeadline(body.text), planet: checkPlanet(body.planet), sourceKind: "operator", sourceId: "", expires: expiresFrom(at, checkDays(body.days)) }, at);
+          o.newsChanged?.();
+          return json(res, 200, await store.getNews(id));
+        }
+        if (path === "/api/news/names") {
+          if (typeof body.names !== "boolean") return json(res, 400, { error: "names: true to name characters in the news, false to describe them" });
+          await store.kvSet(NEWS_NAMES_KEY, body.names ? "on" : "off");
+          return json(res, 200, { names: body.names });
+        }
+        const one = /^\/api\/news\/(n-[a-z0-9]{8})(\/remove)?$/.exec(path);
+        const old = one && NEWS_ID.test(one[1] ?? "") ? await store.getNews(one[1] ?? "") : undefined;
+        if (!one || !old) return json(res, 404, { error: "no such headline" });
+        if (one[2]) await store.updateNews(old.id, { state: "removed" }, at);
+        else {
+          await store.updateNews(
+            old.id,
+            {
+              ...(body.text !== undefined ? { text: checkHeadline(body.text) } : {}),
+              ...(body.planet !== undefined ? { planet: checkPlanet(body.planet) } : {}),
+              // counted from now: "news for three more days"
+              ...(body.days !== undefined ? { expires: expiresFrom(at, checkDays(body.days)) } : {}),
+            },
+            at,
+          );
+        }
+        o.newsChanged?.();
+        return json(res, 200, await store.getNews(old.id));
+      } catch (e) {
+        if (e instanceof NewsProblem) return json(res, 400, { error: e.message });
+        throw e;
+      }
+    }
     const toolRun = /^\/api\/tools\/([a-z_]{1,60})$/.exec(path);
     if (toolRun && req.method === "POST") {
       const name = toolRun[1] ?? "";
@@ -395,6 +439,33 @@ export function createWeb(o: WebOptions): WebHandler {
       }
       const verdict = o.checkPlace ? await o.checkPlace(planet, Math.round(x), Math.round(z)).catch((e: unknown) => unchecked(x, z, e instanceof Error ? e.message : String(e))) : unchecked(x, z, "this server cannot ask the game");
       return json(res, 200, { planet, ...verdict, text: placeSentence(verdict) });
+    }
+    if (path === "/api/news") {
+      // Each planet's edition as a player reads it, and every headline with where it came from.
+      const at = now();
+      let only: string | undefined;
+      try {
+        only = checkPlanet(q.get("planet") ?? undefined) || undefined;
+      } catch {
+        return json(res, 400, { error: "planet: a planet's name as the game has it" });
+      }
+      const rows = await store.listNews(q.get("all") === "1" ? { states: ["published", "waiting", "removed"], limit: 500 } : { limit: 500 });
+      const titles = new Map<string, string>();
+      const headlines: Array<Record<string, unknown>> = [];
+      for (const h of rows) {
+        const key = `${h.sourceKind}:${h.sourceId}`;
+        if (h.sourceId && !titles.has(key)) titles.set(key, (h.sourceKind === "arc" ? (await store.getContent(h.sourceId))?.title : h.sourceKind === "story" ? (await store.getStory(h.sourceId))?.title : undefined) ?? h.sourceId);
+        headlines.push({ ...h, sourceTitle: titles.get(key), live: h.state === "published" && Date.parse(h.expires) > at });
+      }
+      const editionOf = (planet: string) => {
+        const list = edition(rows, planet || undefined, at);
+        return { planet, title: editionTitle(planet || undefined), headlines: list.map((h) => h.id), text: editionText(list, undefined, "\n\n") };
+      };
+      return json(res, 200, {
+        names: await newsNames(store, o.newsNames !== false),
+        editions: only ? [editionOf(only)] : ["", ...newsPlanets(rows, at)].map(editionOf),
+        headlines: only ? headlines.filter((h) => h.planet === "" || h.planet === only) : headlines,
+      });
     }
     if (path === "/api/world") {
       const all = q.get("all") === "1";
