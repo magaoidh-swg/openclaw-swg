@@ -3,6 +3,11 @@
 Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions are tags
 `<plugin id>-v<version>`.
 
+## Server 0.6.2
+
+Two `precu_find` examples used paths the tool does not search (it searches under `scripts/` only).
+Found by running the Core3 driver against a live Core3 server.
+
 ## Server 0.6.1
 
 No code change. Released so that the published image and files equal the repository after the
@@ -88,7 +93,11 @@ On a SWG Source NGE server, through an OpenClaw agent and in-game tells:
 - `nge_collection` add: all eight slots of one collection added on an online character at the
   owner's request, taking it from 0/8 to 8/8, each slot reported complete (server 0.6.0).
 
-The Core3 driver has not been run against a Core3 server.
+On a Core3 (Pre-CU) server, read-only (server 0.6.1): the driver served its 18 tools; status, who is
+online, logs, read, SQL selects, the script and override lists, the journal, the guides and a
+read-mode Lua eval all answered; a restart without the owner's confirmation and a SQL write were
+refused. Nothing on the server was changed. The Core3 tools that change the game have not been
+run through the MCP server.
 
 ## Before the MCP server
 

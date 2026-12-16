@@ -29,10 +29,10 @@ export const TOOL_DOCS: ToolDocs = {
     ],
   },
   precu_find: {
-    when: "To explore what the game contains: mobile and object templates, screenplays, manager settings, the Lua API. This is how you find a name or a function before you write Lua.",
+    when: "To explore the server's scripts: mobile and object templates, screenplays, manager settings, and how existing Lua calls a function. This is how you find a name before you write Lua. The Lua API reference is not under scripts/: read it with precu_read.",
     examples: [
-      { ask: "What is the mobile template for a rancor?", args: { pattern: "rancor", path: "scripts/mobile", max: 30 } },
-      { ask: "Which Lua functions give credits?", args: { pattern: "add(Cash|Bank)Credits", regex: true, path: "doc/lua-api" } },
+      { ask: "What is the mobile template for a rancor?", args: { pattern: "rancor", path: "mobile", max: 30 } },
+      { ask: "How do existing screenplays give credits?", args: { pattern: "add(Cash|Bank)Credits", regex: true, path: "screenplays", max: 10 } },
     ],
   },
   precu_read: {
