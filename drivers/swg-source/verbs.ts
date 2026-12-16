@@ -41,7 +41,7 @@ import {
 import { bridgeSummary, bridgeZero, hasVerb, lacking, missingVerb, parseHello, type BridgeInfo } from "./hello.js";
 import { Refusal } from "./parse.js";
 import { deskOf } from "./tickets.js";
-import { setTicketAsker } from "./ticketask.js";
+import { setReasonAsker, setTicketAsker } from "./ticketask.js";
 
 type Params = Record<string, string | number | undefined>;
 
@@ -83,7 +83,7 @@ export interface Question {
   /** Who asked: a role and a client, and the agent when its token named one. */
   by: string;
   /** What it is for: an agent's own question, or the "is it fixed?" of a ticket. */
-  purpose: "agent" | `ticket:${number}`;
+  purpose: "agent" | `ticket:${number}` | `report:${number}`;
   state: "open" | "answered" | "closed" | "no_answer";
   /** yes, no, choice or text. */
   answer?: string;
@@ -283,6 +283,16 @@ export function createVerbs(d: VerbDeps) {
 
   /** A question has ended: tell whoever it was for. Never throws. */
   async function ended(q: Question): Promise<void> {
+    // a reporter's "what happened?": their words go into the report's ticket
+    const report = /^report:(\d+)$/.exec(q.purpose)?.[1];
+    if (report) {
+      try {
+        await deskOf(d.settings)?.reason(Number(report), { how: q.state === "answered" ? "answered" : q.state === "closed" ? "closed" : "no_answer", ...(q.said ? { said: q.said } : {}) }, q.player);
+      } catch (e) {
+        console.error(`[swg-gamemaster] the reason for ticket ${report} was not recorded: ${e instanceof Error ? e.message : String(e)}`);
+      }
+      return;
+    }
     const ticket = /^ticket:(\d+)$/.exec(q.purpose)?.[1];
     if (!ticket) return;
     try {
@@ -381,6 +391,17 @@ export function createVerbs(d: VerbDeps) {
       return q.id;
     } catch {
       return undefined; // offline, or the window could not be opened: a tell reaches them later
+    }
+  });
+
+  // A reporter's "what happened?", asked once in a text window when the /report carried no reason.
+  setReasonAsker(d.settings, async (ticket, player, question, signal) => {
+    if ((await has("ask", signal)) !== true) return { why: "this game's bridge cannot open a window" };
+    try {
+      const q = await asService(() => openQuestion({ player, kind: "text", title: `Your report (ticket ${ticket})`, text: question, minutes: ASK_MINUTES_DEFAULT, purpose: `report:${ticket}`, prefix: "qr" }, signal));
+      return { id: q.id };
+    } catch (e) {
+      return { why: e instanceof Error ? e.message : String(e) };
     }
   });
 

@@ -3094,8 +3094,58 @@ describe("approvals: a risky action waits for a person", () => {
       expect(await ticket({ action: "read", ticket: k })).toContain("kira did not answer the window in time");
       expect(await store.getTicket(k)).toMatchObject({ state: "done" });
     });
+
+    it("a player's /report opens a ticket with the chat the game attached; with no reason they are asked once; nothing is done to the reported player (#210)", async () => {
+      const file = join(mkdtempSync(join(tmpdir(), "swg-report-")), "stories.db");
+      const { operator, agent, sent, store, server } = await service(file);
+      const ticket = async (args: Record<string, unknown>) => (await operator("ticket", args)).text;
+      const lines = ["Mon Dec 16 21:59:40 2026 [tell] SWG.galaxy.tobin -> SWG.galaxy.kira: leave or else", "Mon Dec 16 21:59:58 2026 [spatial] SWG.galaxy.kira: please stop"];
+      const report = reportEvent({ reason: "", lines, lines_total: 5, lines_left_out: 3 });
+      await server.gm.gameEvents([report]);
+      const [t] = await store.tickets({ open: true, player: "kira", limit: 5 });
+      expect(t).toMatchObject({ player: "kira", words: "Reported Tobin. No reason was typed with the report.", role: "game", client: "report", state: "raised" });
+      const read = await ticket({ action: "read", ticket: t?.id });
+      expect(read).toContain("kira reported Tobin on tatooine, with 2 chat line(s) the game attached; 3 more were left out by the game.");
+      expect(read).toContain(`      chat: ${lines[0]}`);
+      expect(read).toContain("Nothing is done to the reported player by an agent: a person decides.");
+      expect(read).toContain("Next: this is a player's /report of another player.");
+      // asked once, in a text window, what happened
+      const window = sent("ask").at(-1)?.params ?? {};
+      expect(window).toMatchObject({ player: "kira", kind: "text", title: `Your report (ticket ${t?.id})`, text: "You reported Tobin. What happened? A person reads your report with the chat the game attached." });
+      expect(window.ask).toMatch(/^qr-/);
+      expect(read).toContain('kira was asked in a window: "You reported Tobin. What happened?');
+      // the same line read again opens nothing and asks nothing
+      await server.gm.gameEvents([report]);
+      expect(await store.tickets({ player: "kira", limit: 5 })).toHaveLength(1);
+      expect(sent("ask")).toHaveLength(1);
+      // her answer is the ticket's reason, in her words
+      await server.gm.gameEvents([answerEvent(window.ask ?? "", "text", { kind: "text", text: "He followed me and threatened me." })]);
+      expect(await ticket({ action: "read", ticket: t?.id })).toContain(`the reporter's reason, in their words: "He followed me and threatened me."`);
+      // a second report of the same player while the ticket is open is added to it, and asks nothing; it carries a reason
+      await server.gm.gameEvents([reportEvent({ ts: "2026-12-16T22:05:00Z", reason: "again", lines: [lines[0] ?? ""] })]);
+      expect(await store.tickets({ player: "kira", limit: 5 })).toHaveLength(1);
+      expect(await ticket({ action: "read", ticket: t?.id })).toContain('Again: kira reported Tobin on tatooine, with 1 chat line(s) the game attached. Their reason: "again"');
+      expect(sent("ask")).toHaveLength(1);
+      // nothing is done to the reported player: the ticket's plan acts on the reporter only
+      await agent("ticket", { action: "verify", ticket: t?.id, unverified: true, text: "The chat shows threats from tobin." }, "support");
+      const plan = await agent("ticket", { action: "plan", ticket: t?.id, text: "Freeze him.", calls: [{ tool: "player", args: { player: "tobin", action: "freeze" } }] }, "support");
+      expect(plan.text).toContain("a ticket's plan acts on the ticket's player (kira) and on nobody else: this call names tobin");
+      expect(sent("player")).toEqual([]);
+      // a report with a reason asks nothing; one the service cannot read opens nothing
+      await server.gm.gameEvents([reportEvent({ ts: "2026-12-16T22:10:00Z", player: "Testa", oid: "3", reason: "spam in spatial", lines: [] })]);
+      expect((await store.tickets({ player: "testa", limit: 5 }))[0]).toMatchObject({ words: "Reported Tobin: spam in spatial" });
+      expect(sent("ask")).toHaveLength(1);
+      await server.gm.gameEvents([reportEvent({ ts: "2026-12-16T22:11:00Z", player: "", reported: "" })]);
+      expect(await store.tickets({ limit: 10 })).toHaveLength(2);
+    });
   });
 });
+
+/** A "report" event as the game writes it after a player's /report it accepted (bridge 3). */
+const reportEvent = (extra: Record<string, unknown> = {}) => {
+  const raw = { ts: "2026-12-16T22:00:00Z", type: "report", player: "Kira", oid: "2", scene: "tatooine", reported: "Tobin", reported_oid: "9", reason: "", lines: [], lines_total: 0, lines_left_out: 0, ...extra };
+  return { ...raw, raw: JSON.stringify(raw) } as never;
+};
 
 /** An "answer" event as the game writes it when a window of the ask verb closes. */
 const answerEvent = (id: string, answer: string, extra: Record<string, unknown> = {}) => {

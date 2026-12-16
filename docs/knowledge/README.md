@@ -78,6 +78,7 @@ in `swgsource-src`.
 | [A shipped quest's follow-on hangs on its tasks](quest-follow-on-hangs-on-tasks.md) | Complete the tasks, then the quest, or the next quest never starts |
 | [Every credit is paid from `betaTest`](credits-paid-from-betatest.md) | The game has 48 named accounts; the bridge uses one |
 | [The face of a comm call](comm-call-face.md) | An object template for a narration; a comm relic for a chronicle's message task |
+| [A /report carries no reason](a-report-carries-no-reason.md) | The harassment window's text never reaches a script; the command takes a name, and text only after a `\|` |
 
 ## Core3
 

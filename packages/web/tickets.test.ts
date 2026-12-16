@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { serveHttp } from "../core/mcp.ts";
 import { openStore } from "../core/store.ts";
 import { CLOSED_AS as CLOSED, move, TICKET_STATES as STATES, TicketProblem } from "../core/ticket.ts";
-import { byState, callStandings, callText, CLOSED_AS, lastEntry, stateLabel, TICKET_STATES, type ClosedAs, type TicketState } from "../../apps/web/src/lib/tickets.ts";
+import { byState, callStandings, callText, CLOSED_AS, lastEntry, reportsOf, saidBy, stateLabel, TICKET_STATES, type ClosedAs, type TicketState } from "../../apps/web/src/lib/tickets.ts";
 import { createWeb } from "./api.ts";
 
 const GRANT = { tool: "grant", args: { player: "kira", kind: "static_item", name: "item_quest_datapad" } };
@@ -49,6 +49,18 @@ describe("the Tickets page", () => {
     expect(callText(GRANT)).toBe("grant · player kira · kind static_item · name item_quest_datapad");
     expect(lastEntry([{ kind: "plan", n: 1 }, { kind: "approved", n: 2 }, { kind: "plan", n: 3 }], "plan")).toEqual({ kind: "plan", n: 3 });
     expect(lastEntry([{ kind: "plan" }], "closed")).toBeUndefined();
+  });
+
+  it("shows the chat the game attached to a player's /report, and whose lines are the reported player's (#210)", () => {
+    const lines = ["Mon Dec 16 21:59:40 2026 [tell] SWG.galaxy.bob -> SWG.galaxy.kira: go away", "Mon Dec 16 21:59:58 2026 [spatial] SWG.galaxy.kira: stop it"];
+    const reports = reportsOf([
+      { kind: "raised", ts: "t0", text: "Reported Bob.", data: {} },
+      { kind: "report", ts: "t1", text: "kira reported Bob on tatooine, with 2 chat line(s) the game attached.", data: { reported: "Bob", scene: "tatooine", lines, linesLeftOut: 3 } },
+    ]);
+    expect(reports).toEqual([{ ts: "t1", text: "kira reported Bob on tatooine, with 2 chat line(s) the game attached.", reported: "Bob", scene: "tatooine", lines, linesLeftOut: 3 }]);
+    expect(lines.map((l) => saidBy(l, "Bob"))).toEqual([true, false]);
+    expect(saidBy("no time [system]: nothing", "Bob")).toBe(false);
+    expect(reportsOf([{ kind: "report", ts: "t", text: "x", data: null }])).toEqual([{ ts: "t", text: "x", reported: "?", lines: [], linesLeftOut: 0 }]);
   });
 });
 

@@ -449,7 +449,7 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
       // Rewards and the next quest of a chain: started here, not awaited. They send bridge calls of
       // their own, whose results this same reader delivers.
       // a scene's defeats and expiries too: a story the server runs ends a fight scene on them
-      const quests = events.filter((ev) => ev.type === "chronicle" || ev.type === "prop" || ev.type === "login" || (ev.type === "scene" && (ev.kind === "defeated" || ev.kind === "expired" || ev.kind === "heard")) || ev.type === "answer");
+      const quests = events.filter((ev) => ev.type === "chronicle" || ev.type === "prop" || ev.type === "login" || (ev.type === "scene" && (ev.kind === "defeated" || ev.kind === "expired" || ev.kind === "heard")) || ev.type === "answer" || ev.type === "report");
       if (quests.length) void gm().gameEvents(quests);
       try {
         const s = await store();

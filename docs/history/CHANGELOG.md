@@ -6,6 +6,22 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### A player's /report opens a ticket (#210)
+
+Needs a game running bridge 3 (the game's scripts with the `report` event); on an older game nothing
+changes. No store migration.
+
+- **The game's own `/report <name>`** reaches the service as a `report` event and opens a ticket
+  for the reporter, with the chat lines the game attached as its evidence. The same event read
+  again opens nothing; a second report of the same player while the ticket is open is added to it.
+- **A reason, asked once.** The command usually carries none: the reporter is then asked in a text
+  window what happened, and their answer is added to the ticket in their words. A closed window, no
+  answer, or a reporter who cannot be asked is noted; the ticket is opened either way.
+- **Nothing is done to the reported player** by the service or an agent: the ticket is the
+  reporter's, and a plan acts on its own player only. A person decides.
+- **The ticket's page** shows the chat the game attached, the reported player's lines in bold, and
+  how many lines the game left out. An agent reading the ticket gets the same lines.
+
 ### A name's prompt and lessons in its turns (issue #144, slice 5)
 
 **Read this before you update a running server.**

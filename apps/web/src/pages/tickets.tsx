@@ -18,7 +18,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { api, type ClosedAs, type Ticket, type TicketDetail, type TicketEntry, type TicketList } from "@/lib/api";
 import { ago, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
-import { byState, callStandings, CLOSED_AS, lastEntry, stateLabel, type CallStanding } from "@/lib/tickets";
+import { byState, callStandings, CLOSED_AS, lastEntry, reportsOf, saidBy, stateLabel, type AttachedReport, type CallStanding } from "@/lib/tickets";
 import { ActionsOff, useTools } from "@/pages/operate";
 import { FeedbackBox } from "@/components/feedback";
 
@@ -265,14 +265,46 @@ function TicketActions({ d, onChanged }: { d: TicketDetail; onChanged: () => voi
   );
 }
 
-const KIND: Record<string, string> = { raised: "raised", verified: "verified", unverified: "not verified", plan: "plan", approved: "approved", refused: "refused", expired: "expired", call: "call", asked: "asked", confirmed: "answer", note: "note", closed: "closed" };
+const KIND: Record<string, string> = { raised: "raised", verified: "verified", unverified: "not verified", plan: "plan", approved: "approved", refused: "refused", expired: "expired", call: "call", asked: "asked", confirmed: "answer", note: "note", closed: "closed", report: "report", reason: "their reason", reason_asked: "asked why" };
 
 function entryText(e: TicketEntry): string {
   if (e.kind === "call") return `Call ${e.data.step ?? "?"} of ${e.data.of ?? "?"} ${e.data.ok === false ? "failed" : "ran"}: ${e.text}`;
   if (e.kind === "confirmed") return `The player says it is ${e.data.fixed ? "fixed" : "not fixed"}: "${e.text}"`;
   if (e.kind === "asked") return `The player was asked: "${e.text}"`;
   if (e.kind === "closed") return `Closed as ${(e.data.as ?? "?").replace(/_/g, " ")}: ${e.text}`;
+  if (e.kind === "reason") return `The reporter says what happened: "${e.text}"`;
   return e.text;
+}
+
+/**
+ * A player's /report: the chat lines the game attached, as the game wrote them, the reported player's marked. Nothing is
+ * done to the reported player by an agent: a person decides (issue #210).
+ */
+function AttachedChat({ report }: { report: AttachedReport }) {
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">{report.text}</CardTitle>
+        <CardDescription title={report.ts}>
+          Written by the game · {when(report.ts)} · the reported player's lines are in bold. No agent acts on the reported player: a person decides.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        {report.lines.length ? (
+          <ol className="flex flex-col gap-1 font-mono text-xs">
+            {report.lines.map((line, i) => (
+              <li key={i} className={saidBy(line, report.reported) ? "font-semibold whitespace-pre-wrap break-words" : "whitespace-pre-wrap break-words text-muted-foreground"}>
+                {line}
+              </li>
+            ))}
+          </ol>
+        ) : (
+          <p className="text-sm text-muted-foreground">The game attached no chat line.</p>
+        )}
+        {report.linesLeftOut ? <p className="mt-2 text-xs text-muted-foreground">{report.linesLeftOut} more line(s) did not fit and were left out by the game.</p> : null}
+      </CardContent>
+    </Card>
+  );
 }
 
 export function TicketPage() {
@@ -291,6 +323,7 @@ export function TicketPage() {
         const asked = lastEntry(d.entries, "asked");
         const answer = lastEntry(d.entries, "confirmed");
         const closed = lastEntry(d.entries, "closed");
+        const reports = reportsOf(d.entries);
         return (
           <Page
             title={
@@ -313,6 +346,15 @@ export function TicketPage() {
                 <CardContent className="text-sm whitespace-pre-wrap">{t.words}</CardContent>
               </Card>
             </Section>
+            {reports.length ? (
+              <Section title={reports.length === 1 ? "The chat the game attached to the report" : `The chat the game attached to the ${reports.length} reports`}>
+                <div className="flex flex-col gap-3">
+                  {reports.map((r) => (
+                    <AttachedChat key={r.ts + r.text} report={r} />
+                  ))}
+                </div>
+              </Section>
+            ) : null}
             <Section title="What was verified">
               <Card>
                 <CardContent>
