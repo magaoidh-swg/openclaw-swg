@@ -87,6 +87,14 @@ describe("the Turns page and a name answered here", () => {
     expect(() => checkName({ ...form, mode: "author", answers: true }, { modes: MODES_INSIDE.map((m) => m.name), ownerOnly: ["developer"], inside: ["support"] })).toThrow(NameProblem);
   });
 
+  it("never binds the staff mode to a name everyone may use, and asks a lowest admin level as a number", () => {
+    const modes = [...MODES_INSIDE, { name: "staff", title: "Staff", everyTool: false, inside: true, forStaff: true }];
+    expect(nameProblem({ name: "GM", mode: "staff", access: "everyone", characters: "" }, modes)).toMatch(/so any player could ask it for credits/);
+    expect(nameProblem({ name: "GM", mode: "staff", access: "staff", characters: "", level: "15" }, modes)).toBeUndefined();
+    expect(nameProblem({ name: "GM", mode: "staff", access: "staff", characters: "", level: "fifteen" }, modes)).toMatch(/whole number/);
+    expect(accessText({ access: "staff", characters: [], level: 15 })).toBe("the server's team, admin level 15 and above");
+  });
+
   it("says a routed tell to a name answered here went there", () => {
     const answered = [{ name: "Support", mode: "support", access: "everyone" as const, characters: [], on: true, greeting: "", answers: true, limits: TURN_LIMITS_DEFAULT }];
     const routed = routeTell({ from: "kira", to: "support", text: "hi" }, answered);

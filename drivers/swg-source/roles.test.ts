@@ -65,21 +65,23 @@ describe("what a role may read", () => {
 describe("modes", () => {
   it("each has its agent, defined by the product, and no agent is defined for a mode that does not exist", () => {
     expect(DEFINED_AGENTS.map((d) => d.mode).sort()).toEqual(MODES.map((r) => r.name).sort());
-    // only the Studio's author runs inside today; a mode the developer holds is never one a tell reaches
-    expect(DEFINED_AGENTS.filter((d) => d.runs === "here").map((d) => d.mode)).toEqual(["author"]);
+    // the agents that run only here: the staff mode's (in-game only) and the Studio's author; a mode the developer holds is never one a tell reaches
+    expect(DEFINED_AGENTS.filter((d) => d.runs === "here").map((d) => d.mode)).toEqual(["staff", "author"]);
   });
 
-  it("are developer, qa, support, gamemaster, author and narrator", () => {
-    expect(MODES.map((r) => r.name)).toEqual(["developer", "qa", "support", "gamemaster", "author", "narrator"]);
+  it("are developer, qa, support, gamemaster, staff, author and narrator", () => {
+    expect(MODES.map((r) => r.name)).toEqual(["developer", "qa", "support", "gamemaster", "staff", "author", "narrator"]);
     expect(MODES.map((r) => [r.name, r.policy, r.acts])).toEqual([
       ["developer", "none", "anyone"],
       ["qa", "none", "test"],
       ["support", "all", "anyone"],
       ["gamemaster", "risky", "anyone"],
+      // never none: the budgets, the caps and the protected characters wait for a person (issue #144)
+      ["staff", "risky", "asker"],
       ["author", "risky", "nobody"],
       ["narrator", "risky", "anyone"],
     ]);
-    expect(MODES.map((r) => tokenVariable(r.name))).toEqual(["SWG_MCP_TOKEN", "SWG_MCP_TOKEN_QA", "SWG_MCP_TOKEN_SUPPORT", "SWG_MCP_TOKEN_GAMEMASTER", "SWG_MCP_TOKEN_AUTHOR", "SWG_MCP_TOKEN_NARRATOR"]);
+    expect(MODES.map((r) => tokenVariable(r.name))).toEqual(["SWG_MCP_TOKEN", "SWG_MCP_TOKEN_QA", "SWG_MCP_TOKEN_SUPPORT", "SWG_MCP_TOKEN_GAMEMASTER", "SWG_MCP_TOKEN_STAFF", "SWG_MCP_TOKEN_AUTHOR", "SWG_MCP_TOKEN_NARRATOR"]);
   });
 
   it("the developer is the main token: the whole server, under the name developer", () => {
@@ -128,7 +130,8 @@ describe("modes", () => {
     const holders = (tool: string) => ROLES.filter((r) => holds(r, tool)).map((r) => r.name);
     for (const tool of ["eval", "sql", "console", "qatool"]) expect(holders(tool)).toEqual(["qa"]);
     for (const tool of ["restart", "backup", "broadcast", "stop", "undo"]) expect(holders(tool)).toEqual([]);
-    expect(holders("grant")).toEqual(["qa", "support"]);
+    expect(holders("grant")).toEqual(["qa", "support", "staff"]);
+    expect(holders("spawn")).toEqual(["qa", "staff"]);
     expect(holders("actor")).toEqual(["gamemaster"]);
     expect(holders("scene")).toEqual(["gamemaster"]);
     expect(holders("chronicle")).toEqual(["qa", "support", "gamemaster"]);
@@ -189,7 +192,7 @@ describe("a role's limits, decided from the call alone", () => {
     // outside a turn the rule is not asked
     expect(await refusal(support, "tell", { to: "tobin", text: "x" }, test)).toBeUndefined();
     // the runner answers only the modes that say so, and never one that holds every tool, code or the database
-    expect(INSIDE_MODES).toEqual(["support"]);
+    expect(INSIDE_MODES).toEqual(["support", "staff", "author"]);
     for (const m of INSIDE_MODES) {
       const r = role(m);
       expect(r.tools).not.toBe("all");
@@ -197,6 +200,25 @@ describe("a role's limits, decided from the call alone", () => {
       expect(r.tools).not.toContain("sql");
       expect(r.tools).not.toContain("console");
     }
+  });
+
+  it("the staff mode acts for the one who asked in game, only in a turn, and never as a killer or a freezer", async () => {
+    const staff = role("staff");
+    const turn = (tool: string, args: Record<string, unknown>) => refusal(staff, tool, args, test, undefined, false, "mira");
+    // what the one who asked asks for themselves
+    expect(await turn("player", { player: "mira", action: "warp", planet: "naboo", x: 1, z: 2 })).toBeUndefined();
+    expect(await turn("grant", { player: "Mira", kind: "credits", count: 500 })).toBeUndefined();
+    expect(await turn("spawn", { player: "mira", mobile: "kreetle", count: 5 })).toBeUndefined();
+    // for another character, or for nobody: refused, not parked
+    expect(await turn("player", { player: "kira", action: "warp", planet: "naboo", x: 1, z: 2 })).toBe("this turn was started by mira, and it acts on mira only: player for kira is refused, and not kept for approval");
+    expect(await turn("grant", { kind: "credits", count: 500 })).toBe("the staff role acts on mira, who asked, and this call names no character: give mira as the player");
+    expect(await turn("player", { player: "mira", action: "kill" })).toContain("action=kill is not this role's");
+    // outside a turn it changes nothing, whatever key the call came with; reading is free
+    expect(await refusal(staff, "grant", { player: "mira", kind: "credits", count: 5 }, test)).toBe("the staff role acts only for the member of the team who asked in game, in a turn of this application: this call came from outside one, and nothing was done");
+    expect(await refusal(staff, "inspect", { player: "kira" }, test)).toBeUndefined();
+    // it holds nothing that runs code, reads the database, stops the server or changes the world
+    for (const t of ["eval", "sql", "console", "restart", "backup", "broadcast", "arc", "world", "story", "undo"]) expect(holds(staff, t)).toBe(false);
+    expect(staff.forStaff).toBe(true);
   });
 
   it("the target rule: anyone, test characters only, or nobody", async () => {

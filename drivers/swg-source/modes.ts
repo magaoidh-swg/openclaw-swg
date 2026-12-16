@@ -29,6 +29,13 @@ const store = (settings: ModeSettings): Promise<Store> => sharedStore({ database
  * role's built-in policy.
  */
 export function policyFrom(settings: Pick<NgeSettings, "approvalPolicy">, name: string, saved: Record<string, StoredSetting> = {}): { policy: ApprovalPolicy; from: WebMode["policyFrom"] } {
+  const found = policyGiven(settings, name, saved);
+  // A mode that gives the one who asks what they ask for never asks nobody: the budgets, the caps and
+  // the protected characters wait for a person whatever the settings file says (principle 6).
+  return roleNamed(name)?.forStaff && found.policy === "none" ? { ...found, policy: "risky" } : found;
+}
+
+function policyGiven(settings: Pick<NgeSettings, "approvalPolicy">, name: string, saved: Record<string, StoredSetting>): { policy: ApprovalPolicy; from: WebMode["policyFrom"] } {
   const role = roleNamed(name);
   const names = role ? [role.name, ...(role.was ?? [])] : [name];
   const kept = saved[policyKey(role?.name ?? name)]?.value;
@@ -130,6 +137,7 @@ export async function saveMode(settings: ModeSettings, name: string, change: { p
   const writes: Array<[string, string | undefined]> = [];
   if (change.policy !== undefined) {
     if (change.policy !== null && !isPolicy(change.policy)) throw new ModeProblem(`policy must be one of ${APPROVAL_POLICIES.join(", ")}`);
+    if (role.forStaff && change.policy === "none") throw new ModeProblem(`the ${role.name} mode cannot ask nobody: what it gives over the reward table, a cap or a budget, and anything for a protected character, waits for a person. Choose risky or all`);
     writes.push([policyKey(role.name), change.policy === null ? undefined : change.policy]);
   }
   if (change.testCharacters !== undefined) {

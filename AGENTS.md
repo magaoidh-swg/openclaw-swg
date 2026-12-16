@@ -20,7 +20,7 @@ trust.
 | What an agent does | Looks things up, tests, fixes, supports | Tells stories: quests, scenes, arcs, characters who answer, a town that changes |
 | Succeeds when | The problem is verified, fixed exactly, and recorded | Players have something to do that feels written for them, and the world's economy and rules are as they were |
 | Fails when | It gives a player more than they lost, or changes something nobody approved | It hands out wealth, places something broken, or says something the world does not hold |
-| Its modes | **Developer** (everything, for the owner alone), **QA** (test characters only), **Support** (read, propose, fix after approval) | **Game master** (stories inside what is approved and inside a budget), **Author** (drafts only), **Narrator** (words only), and **a character's voice** (words only, and no token: it is not a mode) |
+| Its modes | **Developer** (everything, for the owner alone), **QA** (test characters only), **Support** (read, propose, fix after approval), **Staff** (the team's own requests in game, on the one who asked only) | **Game master** (stories inside what is approved and inside a budget), **Author** (drafts only), **Narrator** (words only), and **a character's voice** (words only, and no token: it is not a mode) |
 
 One instance of the application serves one game server. A second server gets a second instance.
 
@@ -45,7 +45,8 @@ One instance of the application serves one game server. A second server gets a s
    key of the configuration. The service keeps a key's hash, never the key. Text from a player must never reach an agent that holds
    administrator tools: which mode a player's tell would reach is decided by the service from the
    name that was told and what the game says about the sender (`packages/core/route.ts`), and a
-   mode that holds every tool cannot be bound to a name everyone may use. A turn of this
+   mode that holds every tool cannot be bound to a name everyone may use, nor can one that gives
+   the one who asks what they ask for (`forStaff`, the staff mode). A turn of this
    application's runner gets a token of its own that names the player who asked: a call made with
    it acts on that player only (`asker`), and the service, not the model, says who that is
    (`packages/core/turns.ts`). The roles are in

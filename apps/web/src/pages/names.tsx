@@ -20,9 +20,9 @@ import { ACCESS, ACCESS_WORDS, accessText, accessWords, answeredHere, decisionTe
 import { ActionsOff } from "@/pages/operate";
 
 type Limits = Record<(typeof LIMIT_WORDS)[number]["key"], string>;
-type Form = { name: string; mode: string; access: string; characters: string; on: boolean; greeting: string; answers: boolean; limits: Limits };
+type Form = { name: string; mode: string; access: string; characters: string; on: boolean; greeting: string; answers: boolean; limits: Limits; level: string };
 const NO_LIMITS: Limits = { seconds: "", calls: "", tokens: "", perDay: "", dayTokens: "" };
-const EMPTY: Form = { name: "", mode: "", access: "everyone", characters: "", on: true, greeting: "", answers: false, limits: NO_LIMITS };
+const EMPTY: Form = { name: "", mode: "", access: "everyone", characters: "", on: true, greeting: "", answers: false, limits: NO_LIMITS, level: "" };
 const formOf = (n: TellName): Form => ({
   name: n.name,
   mode: n.mode,
@@ -31,6 +31,7 @@ const formOf = (n: TellName): Form => ({
   on: n.on,
   greeting: n.greeting,
   answers: n.answers,
+  level: n.level ? String(n.level) : "",
   limits: { seconds: String(n.limits.seconds), calls: String(n.limits.calls), tokens: String(n.limits.tokens), perDay: String(n.limits.perDay), dayTokens: String(n.limits.dayTokens) },
 });
 /** The limits a person typed, as numbers; an empty box keeps the default. */
@@ -48,7 +49,7 @@ function NameForm({ list, old, onSaved, onCancel }: { list: NameList; old?: Tell
     e.preventDefault();
     setBusy(true);
     try {
-      await api.saveName({ name: form.name.trim(), mode: form.mode, access: form.access, characters: form.access === "list" ? form.characters : "", on: form.on, greeting: form.greeting, answers: form.answers, limits: limitsOfForm(form.limits) });
+      await api.saveName({ name: form.name.trim(), mode: form.mode, access: form.access, characters: form.access === "list" ? form.characters : "", on: form.on, greeting: form.greeting, answers: form.answers, limits: limitsOfForm(form.limits), ...(form.access === "staff" && form.level.trim() ? { level: Number(form.level) } : {}) });
       toast.success(old ? `${form.name} is saved.` : `${form.name.trim()} is added.`);
       if (!old) setForm(EMPTY);
       onSaved();
@@ -100,6 +101,13 @@ function NameForm({ list, old, onSaved, onCancel }: { list: NameList; old?: Tell
         </label>
       </div>
       <p className="text-sm text-muted-foreground">{accessWords(form.access).means}</p>
+      {form.access === "staff" ? (
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor={`${id}-level`}>Lowest admin level</Label>
+          <Input id={`${id}-level`} className="w-40" type="number" inputMode="numeric" min={0} max={100} placeholder="any admin" value={form.level} onChange={(e) => set({ level: e.target.value })} />
+          <span className="text-xs text-muted-foreground">The AdminLevel of the game&apos;s admin table. Empty or 0: any account in the table. A game whose bridge does not report levels refuses everyone when this is set.</span>
+        </div>
+      ) : null}
       {form.access === "list" ? (
         <div className="flex flex-col gap-1.5">
           <Label htmlFor={`${id}-characters`}>Characters who may use it</Label>
@@ -120,7 +128,7 @@ function NameForm({ list, old, onSaved, onCancel }: { list: NameList; old?: Tell
         <p className="text-sm text-muted-foreground">
           {inside
             ? "This application's own agent answers the name's tells, with the mode's tools, for the player who asked and nobody else. Off: its tells are recorded only, and an agent host may answer them."
-            : "This application can answer a name only in a mode its runner knows (Support). Its tells are recorded only."}
+            : `This application can answer a name only in a mode its runner knows (${list.modes.filter((m) => m.inside).map((m) => m.title).join(", ") || "none"}). Its tells are recorded only.`}
         </p>
         {form.answers ? (
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
@@ -158,7 +166,8 @@ function NameRow({ name, list, onChanged }: { name: TellName; list: NameList; on
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
   const mode = list.modes.find((m) => m.name === name.mode);
-  const written = list.chatName.toLowerCase() === name.name.toLowerCase();
+  const chatNames = list.chatNames?.length ? list.chatNames : [list.chatName];
+  const written = chatNames.some((n) => n.toLowerCase() === name.name.toLowerCase());
   const remove = async () => {
     setBusy(true);
     try {
@@ -200,7 +209,7 @@ function NameRow({ name, list, onChanged }: { name: TellName; list: NameList; on
       {name.greeting ? <p className="text-sm text-muted-foreground">Greeting: {name.greeting}</p> : null}
       {written ? null : (
         <p className="text-sm text-amber-700 dark:text-amber-400">
-          The game&apos;s chat server writes tells for one name today, {list.chatName}. A tell to {name.name} reaches nobody until the game takes more names.
+          The game&apos;s chat server writes tells for {chatNames.join(", ")} only. A tell to {name.name} reaches nobody until the game&apos;s setting agentChatName lists it, and this service&apos;s setting chatNames too.
         </p>
       )}
       {mode ? null : <p className="text-sm text-amber-700 dark:text-amber-400">This server has no mode called {name.mode}: choose another.</p>}
@@ -275,7 +284,7 @@ export function NamesPage() {
                 <CardHeader>
                   <CardTitle className="text-base">Add a name</CardTitle>
                   <CardDescription>
-                    The name must be one the game&apos;s chat server writes tells for. Today that is one name, {list.chatName} (the game&apos;s setting agentChatName). A mode that holds every tool can never be bound to a name everyone may use.
+                    The name must be one the game&apos;s chat server writes tells for: {(list.chatNames?.length ? list.chatNames : [list.chatName]).join(", ")} (the game&apos;s setting agentChatName). A mode that holds every tool, or one that gives the one who asks what they ask for (Staff), can never be bound to a name everyone may use.
                   </CardDescription>
                 </CardHeader>
                 <CardContent>

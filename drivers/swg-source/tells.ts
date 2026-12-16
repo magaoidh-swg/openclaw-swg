@@ -58,7 +58,7 @@ export function createTellIntake(deps: TellIntakeDeps): TellIntake {
   const path = posix.isAbsolute(settings.inboxFile) ? settings.inboxFile : posix.join(settings.swgMainDir, settings.inboxFile);
   const tail = createTailer(path, deps.exec);
   /** What the game said about a sender, for a few minutes. A question that failed is not remembered. */
-  const senders = new Map<string, { at: number; admin: boolean }>();
+  const senders = new Map<string, { at: number; admin: boolean; level?: number }>();
 
   async function prime(store: Store, signal?: AbortSignal): Promise<void> {
     if (tail.primed) return;
@@ -78,12 +78,13 @@ export function createTellIntake(deps: TellIntakeDeps): TellIntake {
   async function senderOf(tell: InboxTell, signal?: AbortSignal): Promise<Sender> {
     const key = characterKey(tell.from);
     const known = senders.get(key);
-    if (known && now() - known.at <= SENDER_CACHE_MS) return { admin: known.admin };
+    if (known && now() - known.at <= SENDER_CACHE_MS) return { admin: known.admin, ...(known.level !== undefined ? { level: known.level } : {}) };
     try {
-      const fresh = { at: now(), admin: parseStaffFlags(await deps.inspect(key, signal)).admin };
+      const flags = parseStaffFlags(await deps.inspect(key, signal));
+      const fresh = { at: now(), admin: flags.admin, ...(flags.adminLevel !== undefined ? { level: flags.adminLevel } : {}) };
       senders.set(key, fresh);
       while (senders.size > 500) senders.delete(senders.keys().next().value as string);
-      return { admin: fresh.admin };
+      return { admin: fresh.admin, ...(fresh.level !== undefined ? { level: fresh.level } : {}) };
     } catch {
       // offline, unknown, or the bridge is down: it cannot be confirmed, and routing refuses
       return {};

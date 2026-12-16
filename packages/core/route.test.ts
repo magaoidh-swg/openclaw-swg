@@ -84,6 +84,27 @@ describe("saving a name", () => {
     expect(routeTell({ from: "kira", to: "Support", text: "hi" }, [name({ name: "Support", answers: true })]).note).toBe("to Support (support), answered here");
   });
 
+  it("refuses a mode for the team (staff) for everyone, and keeps a lowest admin level for a team's name", () => {
+    const rules = { ...RULES, modes: [...RULES.modes, "staff"], staffOnly: ["staff"] };
+    expect(() => checkName({ name: "GM", mode: "staff", access: "everyone" }, rules)).toThrow(/so any player could ask it for credits/);
+    expect(checkName({ name: "GM", mode: "staff", access: "staff", level: "15" }, rules)).toMatchObject({ mode: "staff", access: "staff", level: 15 });
+    expect(checkName({ name: "GM", mode: "staff", access: "list", characters: "mira" }, rules).level).toBeUndefined();
+    expect(checkName({ name: "GM", mode: "staff", access: "staff", level: 0 }, rules).level).toBeUndefined();
+    expect(() => checkName({ name: "GM", mode: "staff", access: "staff", level: 500 }, rules)).toThrow(/a whole number from 0/);
+  });
+
+  it("asks a team's name for the game's admin level when it has one, and refuses what the game does not say", () => {
+    const gm = [name({ name: "GM", mode: "staff", access: "staff", level: 20 })];
+    const tell = { from: "mira", to: "GM", text: "teleport me" };
+    expect(routeTell(tell, gm, { admin: true, level: 50 }).decision).toBe("routed");
+    expect(routeTell(tell, gm, { admin: true, level: 10 })).toMatchObject({ decision: "refused", reason: "not_allowed", note: "GM answers admins of level 20 and above, and mira is level 10" });
+    expect(routeTell(tell, gm, { admin: true }).note).toBe("GM answers admins of level 20 and above, and the game did not say mira's level: its bridge does not report admin levels yet");
+    expect(routeTell(tell, [name({ name: "GM", mode: "staff", access: "staff" })], { admin: true }).decision).toBe("routed");
+    // the level is the admin table's, read from inspect: never the character's level
+    expect(parseStaffFlags("level=34 god=false admin=true")).toEqual({ god: false, admin: true });
+    expect(parseStaffFlags("level=34 god=true admin=true adminLevel=50")).toEqual({ god: true, admin: true, adminLevel: 50 });
+  });
+
   it("refuses the developer mode for everyone, and allows it for staff or a list", () => {
     expect(() => checkName({ name: "Owner", mode: "developer", access: "everyone" }, RULES)).toThrow(NameProblem);
     expect(() => checkName({ name: "Owner", mode: "developer", access: "everyone" }, RULES)).toThrow(/holds every tool/);

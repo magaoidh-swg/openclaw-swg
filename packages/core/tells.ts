@@ -58,6 +58,9 @@ export function tellKey(tell: Pick<InboxTell, "ts" | "from" | "text">): string {
 }
 
 /** `god=true admin=false` out of the bridge's inspect line; a missing field is false. */
-export function parseStaffFlags(inspectText: string): { god: boolean; admin: boolean } {
-  return { god: /(^|\s)god=true(\s|$)/.test(inspectText), admin: /(^|\s)admin=true(\s|$)/.test(inspectText) };
+export function parseStaffFlags(inspectText: string): { god: boolean; admin: boolean; adminLevel?: number } {
+  // `adminLevel`: the AdminLevel of the account's row in the game's admin table, when the bridge says it.
+  // Not `level`, which is the character's level.
+  const level = /(?:^|\s)adminLevel=(\d{1,3})(?:\s|$)/.exec(inspectText)?.[1];
+  return { god: /(^|\s)god=true(\s|$)/.test(inspectText), admin: /(^|\s)admin=true(\s|$)/.test(inspectText), ...(level !== undefined ? { adminLevel: Number(level) } : {}) };
 }

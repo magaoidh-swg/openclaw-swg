@@ -22,7 +22,7 @@ export function policySource(mode: { policyFrom: string; policySavedBy?: string;
 }
 
 /** Who a mode may act on, in one word for a badge. */
-export const ACTS_WORDS: Record<string, string> = { anyone: "anyone", test: "test characters only", nobody: "nobody" };
+export const ACTS_WORDS: Record<string, string> = { anyone: "anyone", test: "test characters only", nobody: "nobody", asker: "the one who asked, only" };
 
 /**
  * A typed list of first names (commas, spaces or new lines between them) as names, with the ones

@@ -98,6 +98,7 @@ type PluginCfg = {
   eventsFile?: unknown;
   inboxFile?: unknown;
   agentChatName?: unknown;
+  chatNames?: unknown;
   tellIntake?: unknown;
   voiceUrl?: unknown;
   voiceToken?: unknown;
@@ -130,6 +131,15 @@ type PluginCfg = {
 function names(value: unknown): string[] {
   if (!Array.isArray(value)) return [];
   return value.filter((v): v is string => typeof v === "string" && /^[A-Za-z][A-Za-z'-]*$/.test(v.trim())).map((v) => v.trim());
+}
+
+/** The names the game's chat server writes tells for: a list, or one comma-separated line as the game's own setting is written. */
+function chatNames(value: unknown, one: string): string[] {
+  const given = typeof value === "string" ? value.split(",") : Array.isArray(value) ? value : [];
+  const out = given.filter((v): v is string => typeof v === "string" && /^[A-Za-z][A-Za-z0-9'-]{1,39}$/.test(v.trim())).map((v) => v.trim());
+  const seen = new Map<string, string>();
+  for (const n of out) if (!seen.has(n.toLowerCase())) seen.set(n.toLowerCase(), n);
+  return seen.size ? [...seen.values()] : [one];
 }
 
 function str(value: unknown, fallback: string): string {
@@ -198,6 +208,7 @@ export function resolveSettings(raw: unknown): NgeSettings {
     eventsFile: str(cfg.eventsFile, "exe/linux/logs/gm-bridge-events.jsonl"),
     inboxFile: str(cfg.inboxFile, "exe/linux/logs/agent-inbox.jsonl"),
     agentChatName: str(cfg.agentChatName, "Holocron"),
+    chatNames: chatNames(cfg.chatNames, str(cfg.agentChatName, "Holocron")),
     tellIntake: parseTellIntake(cfg.tellIntake),
     setting: str(cfg.setting, "").slice(0, 2000),
     protectedCharacters: names(cfg.protectedCharacters),

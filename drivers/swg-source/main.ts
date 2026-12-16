@@ -292,7 +292,13 @@ async function main(): Promise<void> {
         names:
           settings.tellIntake === "off"
             ? undefined
-            : { intake: settings.tellIntake, chatName: settings.agentChatName, actions: webActions, modes: MODES.map((r) => ({ name: r.name, title: r.title, everyTool: r.tools === "all", inside: r.inside === true })) },
+            : {
+                intake: settings.tellIntake,
+                chatName: settings.agentChatName,
+                chatNames: settings.chatNames,
+                actions: webActions,
+                modes: MODES.map((r) => ({ name: r.name, title: r.title, everyTool: r.tools === "all", inside: r.inside === true, forStaff: r.forStaff === true })),
+              },
         // The Turns page: there with the Names page. Stopping one is the operator's action.
         turns: settings.tellIntake === "off" ? undefined : { stop: webActions ? (n: number) => desk.stop(n, OPERATOR_ROLE) : undefined },
       })

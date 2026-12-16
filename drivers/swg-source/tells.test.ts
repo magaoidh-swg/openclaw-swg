@@ -83,6 +83,13 @@ describe("the intake of tells", () => {
     expect(parseTellIntake("loud")).toBe("record");
   });
 
+  it("knows every name the game's chat server writes tells for: one by default, a list or a line as the game's setting is written", () => {
+    expect(resolveSettings({}).chatNames).toEqual(["Holocron"]);
+    expect(resolveSettings({ agentChatName: "Support" }).chatNames).toEqual(["Support"]);
+    expect(resolveSettings({ chatNames: "Support, Writer,GM,support, no way" }).chatNames).toEqual(["Support", "Writer", "GM"]);
+    expect(resolveSettings({ chatNames: ["Support", "GM"] }).chatNames).toEqual(["Support", "GM"]);
+  });
+
   it("takes in nothing from before the first start, and then every tell as it is written", async () => {
     const g = game();
     g.tell("kira", "written before the service ever started");

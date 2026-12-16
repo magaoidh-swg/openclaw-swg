@@ -278,7 +278,7 @@ export interface WebOptions {
    * `everyTool` marks a mode that is never bound to a name everyone may use. `actions` false: the
    * page only shows the names (the operator's actions are off).
    */
-  names?: { intake: string; chatName: string; actions: boolean; modes: Array<{ name: string; title: string; everyTool: boolean; inside?: boolean }> };
+  names?: { intake: string; chatName: string; chatNames?: string[]; actions: boolean; modes: Array<{ name: string; title: string; everyTool: boolean; inside?: boolean; forStaff?: boolean }> };
   /**
    * The turns of this application's runner (drivers/swg-source/turns.ts). Unset: this server has no
    * Turns page. `stop` undefined: the page only shows them (the operator's actions are off).
@@ -640,7 +640,7 @@ export function createWeb(o: WebOptions): WebHandler {
       }
       try {
         const body = await readBody(req).catch(() => ({}) as Record<string, unknown>);
-        const name = checkName(body, { modes: o.names.modes.map((m) => m.name), ownerOnly: o.names.modes.filter((m) => m.everyTool).map((m) => m.name), inside: o.names.modes.filter((m) => m.inside).map((m) => m.name) });
+        const name = checkName(body, { modes: o.names.modes.map((m) => m.name), ownerOnly: o.names.modes.filter((m) => m.everyTool).map((m) => m.name), inside: o.names.modes.filter((m) => m.inside).map((m) => m.name), staffOnly: o.names.modes.filter((m) => m.forStaff).map((m) => m.name) });
         const held = await store.tellNames();
         if (!findName(held, name.name) && held.length >= NAMES_MAX) throw new NameProblem(`This server keeps at most ${NAMES_MAX} names. Remove one first.`, 409);
         await store.saveTellName(name, "operator", new Date(now()).toISOString());
@@ -680,8 +680,8 @@ export function createWeb(o: WebOptions): WebHandler {
     }
 
     if (path === "/api/names") {
-      if (!o.names) return json(res, 200, { actions: false, intake: "off", chatName: "", modes: [], names: [] });
-      return json(res, 200, { actions: o.names.actions, intake: o.names.intake, chatName: o.names.chatName, modes: o.names.modes, names: await store.tellNames() });
+      if (!o.names) return json(res, 200, { actions: false, intake: "off", chatName: "", chatNames: [], modes: [], names: [] });
+      return json(res, 200, { actions: o.names.actions, intake: o.names.intake, chatName: o.names.chatName, chatNames: o.names.chatNames ?? [o.names.chatName], modes: o.names.modes, names: await store.tellNames() });
     }
     if (path === "/api/tells") {
       const decision = q.get("decision");

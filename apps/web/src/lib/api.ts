@@ -80,6 +80,8 @@ export interface TellName {
   answers: boolean;
   /** The limits of its turns. */
   limits: TurnLimits;
+  /** For a name for the server's team: the lowest admin level the game must report. Unset: any admin. */
+  level?: number;
   updated?: string;
   updatedBy?: string;
 }
@@ -138,7 +140,9 @@ export interface NameList {
   /** The one name the game's chat server writes tells for today. */
   chatName: string;
   /** What a name can be bound to. everyTool: never for a name everyone may use. */
-  modes: Array<{ name: string; title: string; everyTool: boolean; inside?: boolean }>;
+  modes: Array<{ name: string; title: string; everyTool: boolean; inside?: boolean; forStaff?: boolean }>;
+  /** Every name the game's chat server writes tells for (the service's setting chatNames). */
+  chatNames?: string[];
   names: TellName[];
 }
 
@@ -831,7 +835,7 @@ export const api = {
   /** The names players can tell in game, what a name can be bound to, and what the service does with the game's tells. */
   names: () => request<NameList>("/api/names"),
   /** Add a name, or change the one with this name. */
-  saveName: (name: { name: string; mode: string; access: string; characters: string; on: boolean; greeting: string; answers: boolean; limits: Partial<TurnLimits> }) => post<{ names: TellName[] }>("/api/names", name),
+  saveName: (name: { name: string; mode: string; access: string; characters: string; on: boolean; greeting: string; answers: boolean; limits: Partial<TurnLimits>; level?: number }) => post<{ names: TellName[] }>("/api/names", name),
   removeName: (name: string) => post<{ names: TellName[] }>(`/api/names/${encodeURIComponent(name)}/remove`, {}),
   /** The runner's turns, newest first. */
   turns: (filter: { name?: string; state?: string; player?: string } = {}) => {

@@ -140,13 +140,14 @@ game master service (`drivers/swg-source/roles.ts`) and none of them a sentence 
 | Its **tools** | The tools the agent is told about. Any other tool does not exist for it | The view of the server its token opens (`roleOptions`) |
 | Its **limits** | What it may never do with a tool it holds: support never gives credits; QA never runs destructive code | `refusal`, asked by `runTool` before anything else. A call it refuses is not parked, and a call a person approved is asked again when it runs |
 | Its **approval policy** | What of its calls waits for a person: nothing, the risky ones, or every change | `runTool`, from the policy as it stands in the store at that moment |
-| **Who it may act on** | Anyone, the test characters only, or nobody | The same `refusal`: one rule for every tool, read from the arguments that name a character (`player`, `to`, `target`) |
+| **Who it may act on** | Anyone, the test characters only, nobody, or the one who asked (`asker`: the player a turn's token names) | The same `refusal`: one rule for every tool, read from the arguments that name a character (`player`, `to`, `target`) |
 
 | Mode | For | Tools | Limits | Waits for a person | Acts on |
 |---|---|---|---|---|---|
 | **Developer** (the main token) | The owner alone, on their own server | Everything, with `eval`, `sql`, `console`, `restart` | None | Nothing | Anyone |
 | **QA** | Developers and testers | Every read; the tools that change a character; `qatool`; `eval` in read and change modes | A change must name a test character | Nothing | Test characters only: a change to anyone else is refused, not parked |
 | **Support** | Any player with a problem | The ticket (`ticket`); reads of a player's state; move, heal, revive, unfreeze; grant, complete or clear a quest; advance a quest step; give a quest item back; `tell` | Never credits, skills, experience or an item that is not a quest item, whatever is approved. No change outside a ticket's approved plan | The plan of a ticket, as a whole ([A support ticket](#a-support-ticket)). Its `tell` to the player waits for nobody | Any player, through a ticket whose plan was approved |
+| **Staff** | The server's team, asking in game for themselves (a name such as GM) | Reads; move, heal, revive, clear buffs, a waypoint; grant, spawn, collection, badge, faction, quest, lots; `tell` | No code, database, console, restart, backup, broadcast, arc, world or story; never kill, freeze or strip skills. Bound only to a name for the team or a list, never one everyone may use. Its policy is never `none` | A gift over the reward table, a cap or a budget; a protected character | The one who asked, in a turn of this application; outside a turn it changes nothing |
 | **Game master** | Every player, as story | Stories, scenes, actors, chronicles, props, narration, arcs, the world, the canon, the catalog, history, events | No grant, no change to a character, no code, no database, no restart | The risky actions: a protected character, a large reward, an arc, the world | Any player |
 | **Author** | The people who write the world | The canon, drafts, the catalog | Drafts only | Nothing it can do is risky | Nobody |
 | **Narrator** | A player who asks where they stand | The canon, history, stories as reads and notes, narration | Words only | The risky actions | Any player, with words |
@@ -1068,13 +1069,28 @@ flowchart TB
 **The names.** A name is what a player types after `/tell`. It is bound to one mode (a role of
 `drivers/swg-source/roles.ts`), says who may use it, can be switched off, and has a greeting line
 that is sent when a name answered here starts a conversation. The game's chat server writes tells for one name today
-(`agentChatName`); the table holds a list because issue #178 adds more, and the Names page says
-which names the game does not write for yet.
+(`agentChatName`); the service's setting `chatNames` lists the names the game writes tells for,
+and the Names page warns about a name that is not on it. A list in the game's chat server, a
+reserved name for each, and the admin level in `inspect` are issue #200.
+
+Three names the decision document proposes ([agents-inside.md](../proposals/agents-inside.md#62-how-a-tell-to-a-name-reaches-the-right-mode)), each answered here:
+
+| Name | Mode | Who may use it | What it does |
+|---|---|---|---|
+| Support | `support` | Everyone | A player's problem, as a ticket, on the sender only |
+| Writer | `author` | The server's team | Drafts for the canon; no change to the game |
+| GM | `staff` | The server's team | The team member's own requests: move me, give me, spawn around me. On the one who asked only |
+
+A mode that gives the one who asks what they ask for (`staff`, `forStaff` in `roles.ts`) is
+never bound to a name everyone may use, as a mode that holds every tool is not: `checkName`
+refuses it. A name for the team can also ask for a **lowest admin level**: the `AdminLevel` the
+game's admin table gives the sender's account, read from `inspect` (`adminLevel=<n>`). A game
+whose bridge does not report it refuses every sender of such a name, with that reason.
 
 | Who may use it | How it is decided |
 |---|---|
 | `everyone` | Nothing is asked |
-| `staff` | The bridge's `inspect` says `admin=true`: the sender's account is in the game's own admin table. The answer is remembered for three minutes. What cannot be confirmed (the sender is offline, the bridge is down) is refused, and that is not remembered |
+| `staff` | The bridge's `inspect` says `admin=true`: the sender's account is in the game's own admin table, and, when the name asks for a lowest admin level, `adminLevel` is at least that. The answer is remembered for three minutes. What cannot be confirmed (the sender is offline, the bridge is down, the bridge says no level) is refused, and that is not remembered |
 | `list` | The sender is one of the characters the name lists |
 
 **The decision.** One of `routed`, or `refused` with one reason:
