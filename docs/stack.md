@@ -81,6 +81,17 @@ One stack serves one game server; a second game server gets a second stack and i
 
 The Studio page shows whether the agent is ready, and why not when it is not.
 
+The authoring agent's work is tool calls with long, structured arguments, and that is where small
+models fail. Tried on one server with a 24 GB graphics card, one request each:
+
+| Model (Ollama) | A theme, a character | An arc with four phases |
+|---|---|---|
+| `qwen3:14b` | Looked at the canon, saved the draft | Saved in one call; left out the count it was asked for |
+| `gpt-oss:20b` | Looked things up in the game, saved the draft | Failed: its tool call was not valid JSON |
+
+A hosted model writes better content and follows the canon more closely. Whatever the model, what
+it saves is a draft, and a person reads it before approving.
+
 ## Sign-in
 
 The compose file runs the data API open (`GM_WEB=open`): anyone who can reach the port can read

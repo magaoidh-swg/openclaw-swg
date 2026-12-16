@@ -21,7 +21,7 @@ class Settings(BaseSettings):
     mcp_token: SecretStr = Field(description="The bearer token of the game master's author role.")
 
     model_provider: ModelProvider = "ollama"
-    model_id: str = "gpt-oss:20b"
+    model_id: str = "qwen3:14b"
     model_api_key: SecretStr | None = Field(default=None, description="For anthropic and openai.")
     model_base_url: str | None = Field(default=None, description="For ollama, or an OpenAI-compatible server.")
     model_max_tokens: int = 4096
