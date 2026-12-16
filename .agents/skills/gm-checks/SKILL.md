@@ -51,7 +51,10 @@ regenerated file.
 
 `.github/workflows/ci.yml`, on every pull request: job `check` (typecheck, tests with a
 PostgreSQL, build, the image builds, every plugin packs), job `studio` (the five commands above),
-job `web` (the build). On `main` and on a `v*` tag, job `image` publishes. `pages.yml` publishes
+job `web` (the build). The PostgreSQL services and the base image of the build are pulled through
+`mirror.gcr.io/library/…`, Google's mirror of Docker Hub: Docker Hub refuses pulls from the shared
+runners at times (`429 Too Many Requests` in "Initialize containers"), and then every job fails
+before a test runs. A job that failed so is not the change: look at its first step. On `main` and on a `v*` tag, job `image` publishes. `pages.yml` publishes
 `site/` when it changes.
 
 ## The made-up game
