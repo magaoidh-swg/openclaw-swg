@@ -164,7 +164,7 @@
         "items": {
           "type": "string"
         },
-        "description": "Character first names nge_grant, nge_player and nge_spawn refuse unless confirmed_by_owner is set; nge_eval changes them only with allow_protected and confirmed_by_owner (reads are allowed). Default none."
+        "description": "Character first names an agent changes only after a person approved the call in the web application (reads are allowed). Default none."
       },
       "staffCharacters": {
         "type": "array",
@@ -175,11 +175,11 @@
       },
       "bulkCount": {
         "type": "number",
-        "description": "nge_grant of more objects than this needs confirmed_by_owner (default 10)."
+        "description": "nge_grant of more objects than this waits for a person's approval (default 10)."
       },
       "creditsCap": {
         "type": "number",
-        "description": "nge_grant of more credits than this needs confirmed_by_owner (default 1000000)."
+        "description": "nge_grant of more credits than this waits for a person's approval (default 1000000)."
       },
       "resultWaitMs": {
         "type": "number",

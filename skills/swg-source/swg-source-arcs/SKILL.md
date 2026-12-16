@@ -45,8 +45,10 @@ care to: one line for every character who really took part, none for one who sto
 `nge_history arc=<id>` shows who is in it and what is still owed; `nge_history player=<name>` shows
 everything a character has done with you, which is the best material for their next story.
 
-Starting and cancelling an arc need the owner's yes (`confirmed_by_owner=true`): it changes the
-story for everyone.
+Starting and cancelling an arc wait for a person: it changes the story for everyone. Your call is
+parked (`waiting for approval <n>`), a person approves or refuses it in the web application, and
+`nge_approval action=read id=<n>` shows how it stands. It runs by itself when approved: do not send
+it again.
 
 ## What ends a phase
 

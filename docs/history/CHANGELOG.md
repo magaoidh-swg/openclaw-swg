@@ -3,6 +3,41 @@
 Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions are tags
 `<plugin id>-v<version>`.
 
+## Unreleased: approvals
+
+A risky action waits for a person (issue #134).
+
+- **The `confirmed_by_owner` argument is gone** from every `nge_*` tool, and `allow_protected`
+  from `nge_eval`. An agent could set them itself, on the word of whoever wrote to it. A call
+  that still sends one is treated like any other: the argument does nothing.
+- **A risky call is parked.** A large or bulk grant (also as a quest's reward), any change to a
+  protected character, a broadcast to a planet or the galaxy, starting or cancelling an arc,
+  placing or removing a world change, the stop switch, a dangerous or destructive eval, and
+  stopping or restarting the game answer at once with "waiting for approval 17". Nothing is sent
+  to the game. The service keeps the call with who asked, its arguments and the reason.
+- **A person decides on the new Approvals page** of the web application ("In the game"; the
+  number waiting shows beside its name on every page). Approve runs the call at once, with the
+  arguments it was parked with, as the role that asked. Refuse means it never runs. One that
+  nobody decides expires after 24 hours.
+- **`nge_approval`** (every role holds it): an agent reads how its own parked calls stand, and
+  what an approved one answered. Nobody approves through a tool.
+- **The operator is a person.** What they do in the web application runs at once and is listed
+  with the approvals as decided by them. The "I am the owner" checkboxes are gone from the pages.
+- **The activity log says who approved**: the run of an approved call is recorded under the
+  asker's role, its result beginning "[approval 17: approved by operator]".
+- **A policy for each role**: `approvalPolicy` in the settings file is `none`, `risky` (the
+  default) or `all` (every call that changes something), for every role or per role;
+  `approvalHours` sets how long an approval waits. See docs/mcp-server.md.
+- A waiting approval survives a restart of the service. A call that was running when the service
+  stopped is marked failed and is not run again.
+- Data API: `GET /api/approvals?state=`, `POST /api/approvals/:id/approve`,
+  `POST /api/approvals/:id/refuse`. Deciding needs the operator's actions to be on.
+- Store migration 9 (table `approval`).
+- The Core3 driver has no store: `precu_*` tools keep `confirmed_by_owner` as it was.
+- For an agent's instructions: replace "ask the owner, then set `confirmed_by_owner`" with "the
+  call is parked; tell the player a person is being asked; check with `nge_approval`". The
+  guides and the system prompt example say so now.
+
 ## Server 0.30.0, plugin `swg-source-nge` 0.11.0
 
 The characters of a story's scene answer for themselves.

@@ -1,7 +1,6 @@
-import { requireOwnerForStop } from "../../packages/core/guards.js";
+import { APPROVAL_HOURS_DEFAULT, APPROVAL_POLICIES, APPROVAL_POLICY_DEFAULT, NeedsApproval, needsApproval, type ApprovalPolicy } from "../../packages/core/approvals.js";
 import { ERROR_PREFIX, textResult, type ToolDefinition } from "../../packages/core/tool.js";
-
-export { requireOwnerForStop };
+import { approvalTool } from "./approvals.js";
 import type { DockerClient } from "../../packages/docker-engine/docker.js";
 import {
   BADGE_ACTIONS,
@@ -98,6 +97,8 @@ type PluginCfg = {
   journalFile?: unknown;
   storyFile?: unknown;
   databaseUrl?: unknown;
+  approvalPolicy?: unknown;
+  approvalHours?: unknown;
 };
 
 /** Character first names from config: strings, trimmed, letters ' and - only. */
@@ -122,6 +123,23 @@ function dir(value: unknown, fallback: string): string {
 function num(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : fallback;
 }
+
+/**
+ * A setting that is one value for every role, or an object with a value per role and `default` for
+ * the rest: "risky", or { "default": "risky", "director": "all" }. Values that are not valid are left out.
+ */
+function perRole<T>(value: unknown, valid: (v: unknown) => v is T, fallback: T): Record<string, T> {
+  const out: Record<string, T> = { default: fallback };
+  if (valid(value)) out.default = value;
+  else if (typeof value === "object" && value !== null && !Array.isArray(value)) {
+    for (const [role, v] of Object.entries(value)) if (/^[a-z]{1,20}$/.test(role) && valid(v)) out[role] = v;
+  }
+  return out;
+}
+
+const isPolicy = (v: unknown): v is ApprovalPolicy => typeof v === "string" && (APPROVAL_POLICIES as readonly string[]).includes(v);
+/** A waiting approval lasts from a few minutes to a month. */
+const isHours = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0.1 && v <= 24 * 31;
 
 /** The swg-main folders nge_find and nge_read look in by default: scripts and data, configs, server data. */
 export const DEFAULT_READ_ROOTS = ["dsrc", "exe", "serverdata"];
@@ -161,6 +179,8 @@ export function resolveSettings(raw: unknown): NgeSettings {
     dataPumpDirectory: str(cfg.dataPumpDirectory, "SWG_BACKUPS"),
     backupSchema: str(cfg.backupSchema, "SWG"),
     evalKeep: Math.floor(num(cfg.evalKeep, EVAL_KEEP_DEFAULT)),
+    approvalPolicy: perRole(cfg.approvalPolicy, isPolicy, APPROVAL_POLICY_DEFAULT),
+    approvalHours: perRole(cfg.approvalHours, isHours, APPROVAL_HOURS_DEFAULT),
   };
   const serverContainer = opt(cfg.serverContainer);
   const databaseContainer = opt(cfg.databaseContainer);
@@ -197,6 +217,8 @@ function tool(server: NgeServer, def: Omit<ToolDefinition, "execute">, runIt: Ru
       try {
         return textResult(await runIt(server, params, signal));
       } catch (e) {
+        // Not a refusal: the call waits for a person, and runTool (mcp.ts) parks it.
+        if (e instanceof NeedsApproval) throw e;
         return textResult(`${ERROR_PREFIX}${e instanceof Error ? e.message : String(e)}`);
       }
     },
@@ -341,14 +363,13 @@ export function createTools(settings: NgeSettings, docker: DockerClient, clock?:
       (s, p, signal) => s.read(p.path, p.from_line, p.max_lines, signal),
     ),
     ...gmTools(server, settings),
+    withDocs(approvalTool(settings, clock ? () => clock.now() : undefined)),
     withDocs(guideTool()),
   ];
 }
 
-const CONFIRM = {
-  type: "boolean",
-  description: "true only when the owner asked for exactly this in this conversation. Needed for protected characters and bulk grants.",
-} as const;
+/** What every description of a risky action says. */
+const PARKED = "it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and nge_approval shows how it stands";
 
 const PLAYER = { type: "string", description: "The character's first name (as in game; case does not matter)." } as const;
 
@@ -357,8 +378,8 @@ const BRIDGE_NOTE =
 
 function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
   const protectedNote = settings.protectedCharacters.length
-    ? `Protected characters (${settings.protectedCharacters.join(", ")}) are refused unless confirmed_by_owner=true.`
-    : "Characters in config protectedCharacters are refused unless confirmed_by_owner=true.";
+    ? `A change to a protected character (${settings.protectedCharacters.join(", ")}) waits for a person's approval: ${PARKED}.`
+    : `A change to a character in config protectedCharacters waits for a person's approval: ${PARKED}.`;
   const waitS = Math.round(settings.resultWaitMs / 1000);
   return [
     tool(
@@ -406,7 +427,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           "- xp: name = the xp type; count = the amount.",
           "- buff: name = buff name (nge_catalog kind=buff).",
           "- frog: a blue frog (character builder terminal) in the inventory. name not used.",
-          `Guards: more than ${settings.bulkCount} objects, or more than ${settings.creditsCap} credits, needs confirmed_by_owner=true; at most ${GRANT_ITEM_MAX} objects per call. ${protectedNote}`,
+          `Guards: at most ${GRANT_ITEM_MAX} objects per call. More than ${settings.bulkCount} objects, or more than ${settings.creditsCap} credits, waits for a person's approval: ${PARKED}. Tell the player a person is being asked. ${protectedNote}`,
           "Journalled. Objects (static_item, template, frog) can be removed with nge_undo; credits, skills, xp and buffs are NOT undoable.",
           `${BRIDGE_NOTE} Waits up to ${waitS} s.`,
         ].join("\n"),
@@ -419,7 +440,6 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
             kind: { type: "string", enum: [...GRANT_KINDS] },
             name: { type: "string", description: "What to grant (see kinds)." },
             count: { type: "integer", minimum: 1, description: "How many objects, or the amount for credits and xp." },
-            confirmed_by_owner: CONFIRM,
           },
         },
       },
@@ -464,7 +484,6 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
             name: { type: "string", description: "status, grant, complete, clear: the quest name, e.g. legacy_head_start." },
             state: { type: "string", enum: ["active", "completed"], description: "list: which quests (default active)." },
             match: { type: "string", description: "list: only quest names containing this, e.g. legacy." },
-            confirmed_by_owner: CONFIRM,
           },
         },
       },
@@ -492,7 +511,6 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
             faction: { type: "string", enum: [...FACTIONS, "neutral"], description: "set: Rebel, Imperial or neutral. standing: Rebel or Imperial." },
             status: { type: "string", enum: [...FACTION_STATUS], description: "set: covert (default), declared or onleave." },
             value: { type: "integer", minimum: -5000, maximum: 5000, description: "standing: the standing to set." },
-            confirmed_by_owner: CONFIRM,
           },
         },
       },
@@ -516,7 +534,6 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
             player: PLAYER,
             action: { type: "string", enum: [...BADGE_ACTIONS] },
             name: { type: "string", description: "The badge's collection slot name, e.g. exp_tat_bens_hut." },
-            confirmed_by_owner: CONFIRM,
           },
         },
       },
@@ -544,7 +561,6 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
             action: { type: "string", enum: [...COLLECTION_ACTIONS] },
             name: { type: "string", description: "status: the collection name. slot, add: the slot name." },
             count: { type: "integer", minimum: 1, maximum: 1000, description: "add: how much to add. Default 1." },
-            confirmed_by_owner: CONFIRM,
           },
         },
       },
@@ -572,7 +588,6 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
             name: { type: "string", description: "The variable name (a dotted path such as event.intro_seen). list: an optional prefix." },
             type: { type: "string", enum: [...OBJVAR_TYPES], description: "set: the value's type." },
             value: { type: "string", description: "set: the value, as text." },
-            confirmed_by_owner: CONFIRM,
           },
         },
       },
@@ -605,7 +620,6 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           properties: {
             player: PLAYER,
             delta: { type: "integer", minimum: -50, maximum: 50, description: "Change the lots used by this much. Omit to read." },
-            confirmed_by_owner: CONFIRM,
           },
         },
       },
@@ -620,7 +634,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           `Send a system message (one line, up to ${BROADCAST_MAX} characters) to many players at once.`,
           "- area: players within `range` metres (default 64, at most 256) of `player`.",
           "- planet: everyone on `player`'s planet. galaxy: everyone online.",
-          "planet and galaxy need confirmed_by_owner=true: quote the exact text to the owner first. For one player use nge_tell.",
+          `planet and galaxy wait for a person's approval: ${PARKED}. For one player use nge_tell.`,
           `Journalled, cannot be taken back. ${BRIDGE_NOTE}`,
         ].join("\n"),
         parameters: {
@@ -632,7 +646,6 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
             text: { type: "string", description: "The message, one line." },
             player: { type: "string", description: "area, planet: the online character the broadcast is centred on." },
             range: { type: "integer", minimum: 1, maximum: 256, description: "area: metres. Default 64." },
-            confirmed_by_owner: { type: "boolean", description: "planet, galaxy: true only when the owner approved this exact text in this conversation." },
           },
         },
       },
@@ -662,7 +675,6 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
               type: "string",
               description: "revoke_skills: skill name prefixes, comma separated, each 6-60 of a-z 0-9 _ (e.g. combat_marksman,outdoors_scout). Not undoable.",
             },
-            confirmed_by_owner: CONFIRM,
           },
         },
       },
@@ -687,7 +699,6 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
             count: { type: "integer", minimum: 1, maximum: SPAWN_MAX, description: "Default 1." },
             radius: { type: "integer", minimum: 1, maximum: 200, description: "Metres. Default 15." },
             level: { type: "integer", minimum: 1, maximum: 90 },
-            confirmed_by_owner: CONFIRM,
           },
         },
       },
@@ -1043,7 +1054,6 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
             action: { type: "string", enum: [...STORY_ACTIONS] },
             player: { type: "string", description: "open, start: the character the story is for. list: only this character's stories." },
             plan: { type: "string", description: "start: the id of an approved story of the canon (nge_canon kind=story)." },
-            confirmed_by_owner: { type: "boolean", description: "start: needed for a protected character; true only when the owner asked for it." },
             title: { type: "string", description: "open: a short name for the story, up to 60 characters." },
             brief: { type: "string", description: `open, brief: the plan (the brief of the storytelling guide), up to ${STORY_BRIEF_MAX} characters.` },
             story: { type: "string", description: "note, read, brief, close, archive, restage: the story id." },
@@ -1065,14 +1075,14 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           "An arc is a story for the whole server in phases, over days or weeks. A person writes and approves it in the canon (kind arc, with its phases); this tool runs it. It changes nothing in the game by itself: each phase says what is true now and what to stage, and every agent reads the current phase in nge_situation and nge_canon. Actions:",
           "- list: arcs that are running or suspended, and approved arcs waiting to start. all=true adds the ended ones.",
           "- read: the premise, every phase with the current one marked, and the arc's log.",
-          "- start: begin an approved arc at its first phase. Needs confirmed_by_owner=true. An arc runs once.",
+          `- start: begin an approved arc at its first phase. An arc runs once. It waits for a person's approval: ${PARKED}.`,
           "- count: add to what the current phase counts (n, default 1), when you saw it happen. Name the player who did it: that puts them in the ledger. The phase ends by itself when its count is reached.",
           "- credit: put a player in the ledger for the current phase without counting anything: they took part (played the scene, carried the message).",
           "When a phase ends, everyone in its ledger is paid the phase's rewards, if the arc gives it any: at once when they are online, otherwise at their next login. nge_history shows the ledger.",
           "- note: one line in the arc's log: what happened in the world, for whoever continues.",
           "- advance: end the current phase now because of an outcome, with the reason in text. After the last phase the arc ends.",
           "- suspend / resume: stop and continue the arc's clock.",
-          "- cancel: end the arc for good. Needs confirmed_by_owner=true.",
+          "- cancel: end the arc for good. It waits for a person's approval, as start does.",
           "This server is the clock: a phase with days ends when they are over, also while no agent is connected, and across restarts.",
         ].join("\n"),
         parameters: {
@@ -1086,7 +1096,6 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
             player: { type: "string", description: "count, credit: the character who did it. They go into the ledger for the current phase." },
             text: { type: "string", description: `note: what happened. advance: the outcome that ends the phase. count, suspend, cancel: an optional reason. Up to ${ARC_NOTE_MAX} characters.` },
             all: { type: "boolean", description: "list: include ended and cancelled arcs." },
-            confirmed_by_owner: { type: "boolean", description: "start, cancel: true only when the owner asked for exactly this in this conversation." },
           },
         },
       },
@@ -1100,14 +1109,12 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
         description: [
           "The stop switch, for when something the game master is doing has gone wrong and the owner wants it quiet now. It suspends every running arc (their clocks stand still and agents are told so) and ends every live scene (its actors are removed).",
           "It leaves what arcs put into the world (see nge_world), quests already in players' journals, and every story's memory. Nothing is lost: nge_arc action=resume continues an arc.",
-          "Needs confirmed_by_owner=true. Stage nothing new until the owner says so.",
+          `From an agent it waits for a person's approval: ${PARKED}. A person stops everything at once on the Now page of the web application. Stage nothing new until a person says so.`,
         ].join("\n"),
         parameters: {
           type: "object",
           additionalProperties: false,
-          required: ["confirmed_by_owner"],
           properties: {
-            confirmed_by_owner: { type: "boolean", description: "true only when the owner asked for the stop in this conversation." },
             text: { type: "string", description: "Why, in a few words. Written to each arc's log." },
           },
         },
@@ -1122,8 +1129,8 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
         description: [
           "What this game master has put into the world for every player, not for one player's scene: characters who stand or walk at a place, objects, and pushes on a region's war score. The game keeps none of the characters and objects over a restart: this server remembers each change, puts it back when the game is up again, and puts a keeper's defeated characters back by itself.",
           "- list: what is in the world now, with each change's id, its arc and phase, and whether the game took it. all=true includes what was taken out again. arc=<id> lists one arc's.",
-          "- place: add a change by hand. It stays until removed. Needs confirmed_by_owner=true.",
-          "- remove: take a hand-placed change out again (change=<id>). Needs confirmed_by_owner=true. An arc's changes leave when their phase ends.",
+          `- place: add a change by hand. It stays until removed. It waits for a person's approval: ${PARKED}.`,
+          "- remove: take a hand-placed change out again (change=<id>). It waits for a person's approval, as place does. An arc's changes leave when their phase ends.",
           "- sync: look now, instead of at the next minute: place what is wanted, put back what is missing, take out what is over.",
           "An arc's phase can list world changes (nge_draft, data.phases[].world): they are placed when the phase begins and taken out when it ends, with no call to this tool.",
           "A listening character is an actor of the scene named after its change id: nge_scene_events scene=<change id> shows what it heard, and nge_actor directs it by the actor id shown in the list.",
@@ -1138,7 +1145,6 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
             change: { type: "string", description: "remove: the change's id." },
             arc: { type: "string", description: "list: only this arc's changes." },
             all: { type: "boolean", description: "list: include what was taken out again." },
-            confirmed_by_owner: { type: "boolean", description: "place, remove: true only when the owner asked for exactly this in this conversation." },
             kind: { type: "string", enum: ["npc", "object", "gcw"], description: "npc: characters kept at a place. object: one object. gcw: a push on a region's war score, which its guards, patrols and banners follow." },
             planet: { type: "string", description: "The planet, such as tatooine. It must have a game server running." },
             x: { type: "number", description: "East-west position on the planet's ground." },
@@ -1244,7 +1250,6 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
             minutes: { type: "integer", minimum: 1, maximum: 180, description: "Lifetime. Default 30." },
             hold: { type: "boolean", description: "Default true: stand still and be safe from attack until told to attack." },
             story: { type: "string", description: "A story id from nge_story: the cast is logged there." },
-            confirmed_by_owner: CONFIRM,
           },
         },
       },
@@ -1280,7 +1285,6 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
             run: { type: "boolean", description: "move: run instead of walk." },
             when: { type: "string", enum: [...REACT_WHEN], description: "react: the moment the reaction fires." },
             then: { type: "string", enum: [...REACT_THEN], description: "react: the action taken after the line." },
-            confirmed_by_owner: CONFIRM,
           },
         },
       },
@@ -1417,7 +1421,6 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
             task: { type: "integer", minimum: 1, maximum: CHRONICLE_TASKS_MAX, description: "advance: the number of the task to complete, counting from 1. It must be open. Default: the first open task." },
             story: { type: "string", description: "create: a story id from nge_story: the quest is logged there." },
             arc: { type: "string", description: "create: the id of a running arc this quest belongs to. Completing it puts the player in the ledger for the arc's current phase, and so does each quest that follows it." },
-            confirmed_by_owner: CONFIRM,
           },
         },
       },
@@ -1451,7 +1454,6 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
             task: { type: "integer", minimum: 1, maximum: CHRONICLE_TASKS_MAX, description: "With chronicle: the number of the find task, counting from 1." },
             minutes: { type: "integer", minimum: 1, maximum: PROP_MINUTES_MAX, description: "How long it waits to be found. Default 60." },
             story: { type: "string", description: "A story id: the placing and the find are logged in it." },
-            confirmed_by_owner: CONFIRM,
           },
         },
       },
@@ -1492,8 +1494,8 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           "- With `player`: runs on that character's game server with `self` = the player (online only). Without: runs in console context on a random game server with `self` = null; anything that calls getSelf() (messageTo, LOG, sendSystemMessage to self, …) throws EmptyStackException there. Find objects with getPlayerIdFromFirstName(\"name\") (lower case) or getObjIdWithNull(oid).",
           "- `args` (optional): string values, read with args.getString(\"key\"); the same args go to the undo.",
           "- A compile error comes back verbatim with body line numbers and nothing runs: fix and call again. An exception comes back as its type, message and first stack frames. No inner or anonymous classes (each class loads separately); use plain loops.",
-          `Modes (as precu_eval): read (default is change) = you promise it only reads; calls that change the game (set*/add*/remove*/grant*/revoke*/create*/destroy*/modify*/messageTo/…) are refused, so reads of protected characters are fine. change = needs \`undo\`, another body that reverses it (nge_undo runs it the same way, same player and args). dangerous = process, file, network, threads, reflection or the script loader; destructive = destroyObject/delete*. Both need confirmed_by_owner=true and take a Data Pump backup first.`,
-          `Guards: protected characters (${settings.protectedCharacters.join(", ") || "config protectedCharacters"}) as \`player\` or named in the code need allow_protected=true and confirmed_by_owner=true for anything but read. Code and undo at most ${EVAL_CODE_MAX / 1000} KB each. Journalled (nge_journal), with the code and undo. The last ${settings.evalKeep} eval sources stay in dsrc/…/script/gm/eval/ for reference.`,
+          `Modes (as precu_eval): read (default is change) = you promise it only reads; calls that change the game (set*/add*/remove*/grant*/revoke*/create*/destroy*/modify*/messageTo/…) are refused, so reads of protected characters are fine. change = needs \`undo\`, another body that reverses it (nge_undo runs it the same way, same player and args). dangerous = process, file, network, threads, reflection or the script loader; destructive = destroyObject/delete*. Both wait for a person's approval (${PARKED}) and take a Data Pump backup first.`,
+          `Guards: protected characters (${settings.protectedCharacters.join(", ") || "config protectedCharacters"}) as \`player\` or named in the code: anything but read waits for a person's approval. Code and undo at most ${EVAL_CODE_MAX / 1000} KB each. Journalled (nge_journal), with the code and undo. The last ${settings.evalKeep} eval sources stay in dsrc/…/script/gm/eval/ for reference.`,
           "Never use it to explore game data: read quest, item and other tables from their .tab sources with nge_find / nge_read. A dataTable*() call on a file that is not a datatable stops the whole game server, and code that names such a file is refused. The server must allow eval ([GameServer] gmBridgeEval=true); otherwise the bridge answers that eval is off.",
           `Prefer the typed tools (nge_grant, nge_player, nge_spawn) when they fit. Waits up to ${waitS} s for a player eval's result.`,
         ].join("\n"),
@@ -1508,8 +1510,6 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
             undo: { type: "string", description: "mode=change (required) and above: a Java method body that reverses the change, run by nge_undo. If it cannot be reversed: return \"cannot undo: <why>\";" },
             args: { type: "object", additionalProperties: { type: "string" }, description: "Optional key → string values for args.getString(key). Keys: lower case, not id/class/player/verb." },
             summary: { type: "string", description: "One line for the journal (default: the first line of code)." },
-            confirmed_by_owner: { type: "boolean", description: "true only when the owner asked for exactly this in this conversation. Needed for dangerous, destructive, and protected characters." },
-            allow_protected: { type: "boolean", description: "Change a protected character (needs confirmed_by_owner)." },
           },
         },
       },
@@ -1542,7 +1542,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           "Stop, start, or restart the cluster container. Stop is graceful: Docker sends SIGTERM and allows 300 s; the entrypoint saves the world and shuts down.",
           `start and restart wait up to 10 minutes for "${settings.readyLine}".`,
           `Stopping or restarting a RUNNING cluster is refused unless nobody is online (nge_online) AND nge_backup completed less than ${BACKUP_MAX_AGE_MS / 60_000} minutes ago since this server started. Restarts kick everyone; run nge_online first and say who is on.`,
-          "stop and restart also need confirmed_by_owner=true: set it only when the owner asked for a stop or restart in this conversation. A backup existing and nobody being online are not permission. start needs no confirmation.",
+          `stop and restart also wait for a person's approval: ${PARKED}. A backup existing and nobody being online are conditions, not permission; they are checked again when the approved call runs. start needs no approval.`,
         ].join("\n"),
         parameters: {
           type: "object",
@@ -1550,12 +1550,11 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           required: ["action"],
           properties: {
             action: { type: "string", enum: ["stop", "start", "restart"] },
-            confirmed_by_owner: { type: "boolean", description: "stop and restart: true only when the owner asked for exactly this in this conversation." },
           },
         },
       },
       (s, p, signal) => {
-        requireOwnerForStop(p.action, p.confirmed_by_owner);
+        if (p.action === "stop" || p.action === "restart") needsApproval(`${p.action} stops the whole galaxy and disconnects everyone who is online`);
         return s.restart(p.action, signal);
       },
     ),

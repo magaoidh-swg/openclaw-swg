@@ -30,6 +30,7 @@ import { askOver } from "./voice.js";
 import { SCENE_ID_VOICED } from "./storyrun.js";
 import { ANSWERS_ID } from "../../packages/core/world.js";
 import { sharedStore, type Store } from "../../packages/core/store.js";
+import type { ApprovalPolicy } from "../../packages/core/approvals.js";
 import { createTailer } from "./tail.js";
 import {
   CHAT_NOISE,
@@ -98,13 +99,13 @@ export interface NgeSettings {
   agentChatName: string;
   /** What is particular about this server's world, in the owner's words; shown with every situation report. */
   setting: string;
-  /** Characters the game master changes only with confirmed_by_owner. */
+  /** Characters an agent changes only after a person approved the call. */
   protectedCharacters: string[];
   /** Characters nge_qatool may run /qatool as. Empty: nge_qatool is off. */
   staffCharacters: string[];
-  /** Item grants above this count need confirmed_by_owner. */
+  /** Item grants above this count wait for a person's approval. */
   bulkCount: number;
-  /** Credit grants above this need confirmed_by_owner. */
+  /** Credit grants above this wait for a person's approval. */
   creditsCap: number;
   /** How long an async verb waits for its result event. */
   resultWaitMs: number;
@@ -118,6 +119,10 @@ export interface NgeSettings {
   backupSchema: string;
   /** nge_eval sources (and their classes) kept in the cluster container; older ones are deleted. */
   evalKeep: number;
+  /** What of a role's calls waits for a person: none, risky (the default) or all. By role name, with `default` for the rest. */
+  approvalPolicy: Record<string, ApprovalPolicy>;
+  /** How many hours a role's waiting approval can still be approved. By role name, with `default` for the rest. */
+  approvalHours: Record<string, number>;
   /** Where the journal is kept between restarts. Unset: in memory only. */
   journalFile?: string;
   /** The story store (SQLite). Unset: stories are kept in memory. */

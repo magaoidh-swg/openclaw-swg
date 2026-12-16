@@ -12,6 +12,7 @@ import { NAV } from "@/lib/words";
 import { WordsPage } from "@/pages/words";
 import { ArcPage, ArcsPage } from "@/pages/arcs";
 import { WorldPage } from "@/pages/world";
+import { ApprovalsPage, useWaitingApprovals } from "@/pages/approvals";
 import { SettingsPage } from "@/pages/settings";
 import { CanonItemPage, CanonNewPage, CanonPage } from "@/pages/canon";
 import { ActivityPage, CharacterPage, CharactersPage, EventsPage, NowPage, StoriesPage, StoryPage } from "@/pages/records";
@@ -55,6 +56,8 @@ function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
 
 function Shell({ onSignOut }: { onSignOut?: () => void }) {
   const { connected } = useLive();
+  // how many calls wait for a person: shown beside "Approvals", so it is seen from every page
+  const waiting = useWaitingApprovals();
   return (
     <div className="flex min-h-svh flex-col md:flex-row">
       <aside className="z-10 flex shrink-0 flex-col gap-3 border-b bg-background px-4 py-3 md:sticky md:top-0 md:h-svh md:w-52 md:overflow-y-auto md:border-r md:border-b-0">
@@ -82,6 +85,11 @@ function Shell({ onSignOut }: { onSignOut?: () => void }) {
                     className={({ isActive }) => cn("rounded-md py-1 text-muted-foreground transition-colors hover:text-foreground md:-mx-2 md:px-2", isActive && "font-medium text-foreground md:bg-muted")}
                   >
                     {item.label}
+                    {item.to === "/approvals" && waiting > 0 ? (
+                      <span className="ml-1.5 rounded-full bg-amber-500 px-1.5 py-0.5 text-[11px] leading-none font-semibold text-white tabular-nums" title={`${waiting} waiting for a person`} aria-label={`${waiting} waiting`}>
+                        {waiting}
+                      </span>
+                    ) : null}
                   </NavLink>
                 ))}
               </div>
@@ -106,6 +114,7 @@ function Shell({ onSignOut }: { onSignOut?: () => void }) {
           <Route path="/canon/:id" element={<CanonItemPage />} />
           <Route path="/arcs" element={<ArcsPage />} />
           <Route path="/arcs/:id" element={<ArcPage />} />
+          <Route path="/approvals" element={<ApprovalsPage />} />
           <Route path="/world" element={<WorldPage />} />
           <Route path="/stories" element={<StoriesPage />} />
           <Route path="/stories/:id" element={<StoryPage />} />

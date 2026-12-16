@@ -15,7 +15,8 @@ import { checkContent, ContentProblem } from "../core/content.js";
 import { ANSWERS_ID, checkWorldSpec, worldText } from "../core/world.js";
 import { categoriesOf, categoryLabel, type PlanetMap } from "../core/places.js";
 import { checkPlan, planOutline, stepOfTask, type Plan } from "../core/plan.js";
-import { CONTENT_ID, CONTENT_KINDS, CONTENT_STATES, SCHEMA_VERSION, storyId, type ContentKind, type ContentState, type Store, type WorldChange } from "../core/store.js";
+import { APPROVAL_STATES, CONTENT_ID, CONTENT_KINDS, CONTENT_STATES, SCHEMA_VERSION, storyId, type Approval, type ApprovalState, type ContentKind, type ContentState, type Store, type WorldChange } from "../core/store.js";
+import { ApprovalProblem } from "../core/approvals.js";
 
 /** A story's plan as an outline a person reads; undefined for anything that is not a complete story. */
 function outlineOf(kind: string, data: string): string | undefined {
@@ -121,6 +122,11 @@ export interface WebOptions {
   tools?: () => WebTool[];
   /** Run a tool as the operator. Undefined: the web application only reads and writes content. */
   runTool?: (name: string, args: Record<string, unknown>, signal?: AbortSignal) => Promise<{ text: string; isError: boolean }>;
+  /**
+   * Decide a call that waits for a person: approving runs it, refusing ends it. Undefined: the web
+   * application only shows the approvals (its actions are off).
+   */
+  approvals?: { approve: (id: number) => Promise<Approval>; refuse: (id: number, why?: string) => Promise<Approval> };
   /** The change journal, oldest first. */
   changes?: () => readonly WebChange[];
   /** What is wrong with a story's plan against the game as it is now; none when the game cannot be asked. */
@@ -275,7 +281,28 @@ export function createWeb(o: WebOptions): WebHandler {
       const done = await o.runTool(name, args, stop.signal);
       return json(res, 200, { text: done.text, isError: done.isError });
     }
+    // A person's decision on a call that waits for one. Approving runs the call, with the arguments it was parked with.
+    const decide = /^\/api\/approvals\/(\d{1,9})\/(approve|refuse)$/.exec(path);
+    if (decide && req.method === "POST") {
+      if (!o.approvals) return json(res, 403, { error: "this server does not let the web application decide approvals (SWG_MCP_WEB_ACTIONS)" });
+      const id = Number(decide[1]);
+      const body = await readBody(req).catch(() => ({}) as Record<string, unknown>);
+      try {
+        return json(res, 200, decide[2] === "approve" ? await o.approvals.approve(id) : await o.approvals.refuse(id, typeof body.why === "string" ? body.why : undefined));
+      } catch (e) {
+        if (e instanceof ApprovalProblem) return json(res, /^no approval/.test(e.message) ? 404 : 409, { error: e.message });
+        throw e;
+      }
+    }
     if (req.method !== "GET") return json(res, 405, { error: "read only" });
+
+    if (path === "/api/approvals") {
+      // What waits for a person (state=waiting), what was decided (state=decided), one state, or all.
+      await store.expireApprovals(new Date(now()).toISOString());
+      const state = q.get("state");
+      const states = state === "decided" ? APPROVAL_STATES.filter((s) => s !== "waiting") : state && (APPROVAL_STATES as readonly string[]).includes(state) ? [state as ApprovalState] : undefined;
+      return json(res, 200, { actions: o.approvals !== undefined, approvals: await store.approvals({ states, limit: limit(q, 100, 500) }) });
+    }
 
     if (path === "/api/tools") return json(res, 200, { actions: o.runTool !== undefined, tools: o.tools?.() ?? [] });
     if (path === "/api/changes") {

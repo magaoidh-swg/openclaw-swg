@@ -19,6 +19,7 @@ import {
   ListToolsRequestSchema,
   ReadResourceRequestSchema,
 } from "@modelcontextprotocol/sdk/types.js";
+import { asCaller, NeedsApproval, type ApprovalCall, type ApprovalPolicy, type Caller } from "./approvals.js";
 import { ERROR_PREFIX, type PromptDefinition, type ResourceDefinition, type ToolDefinition } from "./tool.js";
 
 export interface McpOptions {
@@ -32,8 +33,24 @@ export interface McpOptions {
   prompts?: readonly PromptDefinition[];
   /** The role this view of the server belongs to; "gm" when unset. */
   role?: string;
-  /** Told about every tool call after it finishes. Must not throw. */
-  onCall?: (call: { tool: string; args: Record<string, unknown>; result: string; isError: boolean; ms: number; role: string; client: string }) => void;
+  /**
+   * Told about every tool call after it finishes. Must not throw. `person` is set when a person
+   * stood behind a call that needed one (with `approval`, the number of the parked call they approved).
+   */
+  onCall?: (call: { tool: string; args: Record<string, unknown>; result: string; isError: boolean; ms: number; role: string; client: string; person?: string; approval?: number }) => void;
+  /** Where a call that needs a person is kept until one decides. Unset: such a call is refused. */
+  approvals?: ApprovalGate;
+}
+
+/** What `runTool` needs of the approvals (approvals.ts). */
+export interface ApprovalGate {
+  policy(role: string): ApprovalPolicy;
+  /** Does this call change something? Asked when the role's policy is `all`. */
+  changes?(tool: string, args: Record<string, unknown>): boolean;
+  /** Keep the call for a person; returns what the agent reads. */
+  park(call: ApprovalCall, reason: string): Promise<string>;
+  /** A person made a risky call themselves; it ran. */
+  ranByPerson(call: ApprovalCall, person: string, reasons: readonly string[], result: { text: string; isError: boolean }): Promise<void>;
 }
 
 export interface HttpOptions {
@@ -115,25 +132,50 @@ export async function runTool(
   o: McpOptions,
   name: string,
   args: Record<string, unknown>,
-  by: { id: string; client: string; role?: string; signal?: AbortSignal },
+  by: {
+    id: string;
+    client: string;
+    role?: string;
+    signal?: AbortSignal;
+    /** A person is making this call themselves (the operator), or approved it: what needs a person goes on. */
+    person?: string;
+    /** The parked call this is the run of. */
+    approval?: number;
+  },
 ): Promise<{ content: Array<{ type: "text"; text: string }>; text: string; isError: boolean }> {
   const started = Date.now();
   const tool = o.tools.find((t) => t.name === name);
+  const role = by.role ?? o.role ?? "gm";
+  const gate = o.approvals;
+  const caller: Caller = { tool: name, args, role, client: by.client, policy: gate?.policy(role) ?? "risky", person: by.person, passed: [] };
   let content: Array<{ type: "text"; text: string }>;
   if (!tool) {
     // Recorded too: a role reaching for a tool it does not hold is worth seeing.
     content = [{ type: "text", text: `${ERROR_PREFIX}unknown tool ${name}` }];
   } else {
     try {
-      content = (await tool.execute(by.id, args, by.signal)).content;
+      if (caller.person === undefined && caller.policy === "all" && gate?.changes?.(name, args)) throw new NeedsApproval("it changes something, and a person approves every change this role makes");
+      content = (await asCaller(caller, () => tool.execute(by.id, args, by.signal))).content;
     } catch (e) {
-      content = [{ type: "text", text: `${ERROR_PREFIX}${e instanceof Error ? e.message : String(e)}` }];
+      let said: string;
+      if (e instanceof NeedsApproval) {
+        // Parked: the call stopped before anything was sent to the game, and the service keeps it for a person.
+        said = gate ? await gate.park({ tool: name, args, role, client: by.client }, e.reason).catch((x: unknown) => `${ERROR_PREFIX}${x instanceof Error ? x.message : String(x)}`) : `${ERROR_PREFIX}${e.message}, and this server keeps no approvals`;
+      } else {
+        said = `${ERROR_PREFIX}${e instanceof Error ? e.message : String(e)}`;
+      }
+      content = [{ type: "text", text: said }];
     }
   }
   const isError = content[0]?.text.startsWith(ERROR_PREFIX) === true;
   const text = content.map((c) => c.text).join("\n");
+  // A person's own risky call is kept with the approvals, so the page shows everything a person stood behind.
+  if (gate && by.person !== undefined && by.approval === undefined && caller.passed.length) {
+    await gate.ranByPerson({ tool: name, args, role, client: by.client }, by.person, caller.passed, { text, isError }).catch((e: unknown) => console.error(`[mcp] cannot record what ${by.person} approved: ${e instanceof Error ? e.message : String(e)}`));
+  }
+  const stoodBehind = by.person !== undefined && (by.approval !== undefined || caller.passed.length > 0);
   try {
-    o.onCall?.({ tool: name, args, result: text, isError, ms: Date.now() - started, role: by.role ?? o.role ?? "gm", client: by.client });
+    o.onCall?.({ tool: name, args, result: text, isError, ms: Date.now() - started, role, client: by.client, ...(stoodBehind ? { person: by.person } : {}), ...(by.approval !== undefined ? { approval: by.approval } : {}) });
   } catch (e) {
     console.error(`[mcp] onCall failed: ${e instanceof Error ? e.message : String(e)}`);
   }

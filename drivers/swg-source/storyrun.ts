@@ -220,7 +220,6 @@ export function createStoryRunner(d: StoryRunDeps) {
         minutes: SCENE_MINUTES,
         hold,
         story: run.story,
-        confirmed_by_owner: true,
       });
       made.push(...oidsIn(text));
     }
@@ -291,7 +290,7 @@ export function createStoryRunner(d: StoryRunDeps) {
   async function advance(run: RunState, task: number): Promise<void> {
     if (!run.chronicle) return;
     try {
-      await d.chronicle({ player: run.player, action: "advance", chronicle: run.chronicle, task, confirmed_by_owner: true });
+      await d.chronicle({ player: run.player, action: "advance", chronicle: run.chronicle, task });
     } catch (e) {
       await d.note(run.story, "run", `task ${task} could not be completed for the player: ${says(e)}. nge_story action=restage story=${run.story} tries again.`);
     }
@@ -314,7 +313,7 @@ export function createStoryRunner(d: StoryRunDeps) {
         run.staged = { task, world: key };
         await save(run);
       } else if (step.kind === "find") {
-        const text = await d.prop({ player: run.player, name: step.thing.name, text: step.thing.text, template: step.thing.template, x: step.x, z: step.z, chronicle: run.chronicle, task, minutes: 720, story: run.story, confirmed_by_owner: true });
+        const text = await d.prop({ player: run.player, name: step.thing.name, text: step.thing.text, template: step.thing.template, x: step.x, z: step.z, chronicle: run.chronicle, task, minutes: 720, story: run.story });
         run.staged = { task, boot: await d.boot(), prop: oidsIn(text)[0] };
         await save(run);
       } else if (step.kind === "scene") {
@@ -341,7 +340,6 @@ export function createStoryRunner(d: StoryRunDeps) {
       by: run.plan.by ?? d.agentName,
       tasks: questTasks(quest),
       rewards: quest.rewards,
-      confirmed_by_owner: true,
     });
     const oid = oidsIn(text)[0];
     if (!oid) throw new Refusal(`the quest "${quest.title}" was sent but the game gave no id for it: ${text.split("\n")[0] ?? ""}`);

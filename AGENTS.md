@@ -29,8 +29,12 @@ One instance of the application serves one game server. A second server gets a s
    do it, how much, to whom. A sentence in a prompt is advice. Never add a rule an agent is
    merely told to follow where the service could refuse instead.
 2. **A person approves what matters, by acting, not by being quoted.** Content is approved in the
-   web application before it reaches the game. A risky action waits for a person. An agent's
-   claim that "the owner said yes" is not an approval (issue #134 removes the last of those).
+   web application before it reaches the game. A risky action waits for a person: the service
+   parks the call and runs it when someone approves it on the Approvals page. An agent's claim
+   that "the owner said yes" is not an approval, and no tool takes one as an argument (the
+   `confirmed_by_owner` argument is gone from the `swg-source` driver; Core3, which has no store,
+   still has it). A new risky action calls `needsApproval(reason)` before it sends anything to
+   the game; it never adds an argument.
 3. **A mode is a role: tools, limits, an approval policy, and who it may act on.** An agent holds
    one token for one role and is never told about tools outside it. Text from a player must
    never reach an agent that holds administrator tools.
@@ -100,6 +104,9 @@ that fix it). History is only in `docs/history/`; every other file describes the
 - The game is restarted only with nobody online and after a backup.
 - A store migration has a number. Two branches must not take the same one: say in the issue
   which number a change takes.
+- The service's own work (a story's steps, a phase's rewards) calls a guarded tool inside
+  `asService`. A call with nobody known behind it stops at `needsApproval`: that is the safe
+  default, and a test that calls a guarded function directly wraps it in `asPerson`.
 - A new tool, or a new argument, is described for the agent that will read it: what it is for,
   when to use it, one example. The Tools page draws its form from that description.
 - A coordinate a few metres off can be inside a wall. Place things relative to something known

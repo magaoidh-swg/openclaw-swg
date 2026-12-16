@@ -99,6 +99,7 @@ import {
   type EvalMode,
 } from "./eval.js";
 import { Refusal } from "./parse.js";
+import { asService, needsApproval } from "../../packages/core/approvals.js";
 import { createStoryRunner } from "./storyrun.js";
 import { createVoice, type AskVoice } from "./voice.js";
 import { hasMap, MAP_EVAL_BODY, MAP_PAGE, MAP_STALE_MS, parseMapPage, placeLine, searchMaps, type MapPlace, type PlanetMap } from "../../packages/core/places.js";
@@ -122,9 +123,9 @@ export interface GmSettings {
   staffCharacters: readonly string[];
   agentChatName: string;
   setting: string;
-  /** Item grants above this count need confirmed_by_owner. */
+  /** Item grants above this count wait for a person's approval. */
   bulkCount: number;
-  /** Credit grants above this amount need confirmed_by_owner. */
+  /** Credit grants above this amount wait for a person's approval. */
   creditsCap: number;
   resultWaitMs: number;
   /** nge_eval sources (and classes) kept in the container. */
@@ -245,8 +246,6 @@ interface ChronicleSpec {
 interface ChronicleRecord {
   player: string;
   story?: string;
-  /** The owner's confirmation given when the chain was written; it covers the chain's rewards and quests. */
-  confirmed: boolean;
   spec: Pick<ChronicleSpec, "title" | "rewards" | "then">;
   /** The arc it was written for: completing it puts the player in that arc's ledger. */
   arc?: string;
@@ -486,7 +485,7 @@ export function createGm(d: GmDeps) {
   }
 
   /** A chronicle's rewards, checked by the grant rules they will be paid under. */
-  function chronicleRewards(value: unknown, confirmed: boolean, where: string): ChronicleReward[] {
+  function chronicleRewards(value: unknown, where: string): ChronicleReward[] {
     if (value === undefined || value === null) return [];
     if (!Array.isArray(value) || value.length > CHRONICLE_REWARDS_MAX) throw new Refusal(`${where}rewards: a list of up to ${CHRONICLE_REWARDS_MAX} rewards, each {kind, name, count}`);
     return value.map((raw, i) => {
@@ -496,7 +495,7 @@ export function createGm(d: GmDeps) {
       const kind = oneOf(r.kind, CHRONICLE_REWARD_KINDS, `${n} kind`);
       if (kind === "credits") {
         const count = wholeIn(r.count, `${n} count (the number of credits)`, 1, 2_000_000_000);
-        if (count > s.creditsCap && !confirmed) throw new Refusal(`${n}: ${count} credits is above the cap of ${s.creditsCap}: needs confirmed_by_owner=true (ask the owner first)`);
+        if (count > s.creditsCap) needsApproval(`${n} pays ${count} credits, which is above the cap of ${s.creditsCap}`);
         return { kind, count };
       }
       if (typeof r.name !== "string" || !ITEM_NAME.test(r.name.trim())) throw new Refusal(`${n} name: the ${kind === "xp" ? "xp type" : kind === "buff" ? "buff name" : "item name from master_item.tab"} (nge_catalog)`);
@@ -504,13 +503,13 @@ export function createGm(d: GmDeps) {
       if (kind === "xp") return { kind, name, count: wholeIn(r.count, `${n} count (the amount of xp)`, 1, 100_000_000) };
       if (kind === "buff") return { kind, name };
       const count = wholeIn(r.count, `${n} count`, 1, GRANT_ITEM_MAX, 1);
-      if (count > s.bulkCount && !confirmed) throw new Refusal(`${n}: ${count} objects is a bulk grant (more than ${s.bulkCount}): needs confirmed_by_owner=true (ask the owner first)`);
+      if (count > s.bulkCount) needsApproval(`${n} gives ${count} objects, which is a bulk grant (more than ${s.bulkCount})`);
       return { kind, name, count };
     });
   }
 
   /** One chronicle of a chain, checked: its texts and tasks, what it pays, and the quest that follows it. */
-  function chronicleSpec(p: Record<string, unknown>, confirmed: boolean, depth: number): ChronicleSpec {
+  function chronicleSpec(p: Record<string, unknown>, depth: number): ChronicleSpec {
     const where = depth ? `quest ${depth + 1} of the chain: ` : "";
     const title = oneLine(p.title, `${where}title`, 60);
     const text = block(p.text, `${where}text (the quest description)`, 500);
@@ -570,12 +569,12 @@ export function createGm(d: GmDeps) {
       if (together > CHRONICLE_TOGETHER_MAX) throw new Refusal(`${where}task ${i + 1}: at most ${CHRONICLE_TOGETHER_MAX} tasks can be open together`);
       if (journeys > 1) throw new Refusal(`${where}task ${i + 1}: only one travel task among tasks that are open together (two would complete on the same arrival)`);
     });
-    const rewards = chronicleRewards(p.rewards, confirmed, where);
+    const rewards = chronicleRewards(p.rewards, where);
     let then: ChronicleSpec | undefined;
     if (p.then !== undefined && p.then !== null) {
       if (typeof p.then !== "object" || Array.isArray(p.then)) throw new Refusal(`${where}then: the quest that follows, with the same fields as this one`);
       if (depth + 2 > CHRONICLE_CHAIN_MAX) throw new Refusal(`a chain is at most ${CHRONICLE_CHAIN_MAX} quests`);
-      then = chronicleSpec(p.then as Record<string, unknown>, confirmed, depth + 1);
+      then = chronicleSpec(p.then as Record<string, unknown>, depth + 1);
     }
     return { title, text, by, tasks, rewards, ...(then ? { then } : {}) };
   }
@@ -598,10 +597,9 @@ export function createGm(d: GmDeps) {
     return entry;
   }
 
-  function guardProtected(player: string, confirmed: unknown, what: string): void {
-    if (isNamed(s.protectedCharacters, player) && confirmed !== true) {
-      throw new Refusal(`${player} is a protected character: ${what} needs confirmed_by_owner=true (ask the owner first and say exactly what it does)`);
-    }
+  /** A protected character is changed only with a person behind the call: an agent's call waits for an approval. */
+  function guardProtected(player: string, what: string): void {
+    if (isNamed(s.protectedCharacters, player)) needsApproval(`${player} is a protected character, and this is ${what}`);
   }
 
   /** The reply must be OK; an ERROR means nothing was done. */
@@ -866,9 +864,10 @@ export function createGm(d: GmDeps) {
       await store.closeStory(story, d.iso(), result);
     },
     note: (story, kind, text) => logToStory(story, kind, text),
-    chronicle: (p) => api.chronicle(p),
-    prop: (p) => api.prop(p),
-    scene: (p) => api.scene(p),
+    // A started story was approved by a person, steps and rewards and all: what it places is not asked about again.
+    chronicle: (p) => asService(() => api.chronicle(p)),
+    prop: (p) => asService(() => api.prop(p)),
+    scene: (p) => asService(() => api.scene(p)),
     actor: async (oid, action, extra) => {
       try {
         await readVerb("actor", { oid, do: action, text: extra?.text, target: extra?.target });
@@ -911,22 +910,17 @@ export function createGm(d: GmDeps) {
         }
         name = p.name.trim();
       }
-      const confirmed = p.confirmed_by_owner === true;
       let count: number | undefined;
       if (k === "credits") {
         count = wholeIn(p.count, "count (the number of credits)", 1, 2_000_000_000);
-        if (count > s.creditsCap && !confirmed) {
-          throw new Refusal(`${count} credits is above the cap of ${s.creditsCap}: needs confirmed_by_owner=true (ask the owner first)`);
-        }
+        if (count > s.creditsCap) needsApproval(`${count} credits to ${player} is above the cap of ${s.creditsCap}`);
       } else if (k === "xp") {
         count = wholeIn(p.count, "count (the amount of xp)", 1, 100_000_000);
       } else if ((ITEM_GRANTS as readonly string[]).includes(k)) {
         count = wholeIn(p.count, "count", 1, GRANT_ITEM_MAX, 1);
-        if (count > s.bulkCount && !confirmed) {
-          throw new Refusal(`${count} objects is a bulk grant (more than ${s.bulkCount}): needs confirmed_by_owner=true (ask the owner first)`);
-        }
+        if (count > s.bulkCount) needsApproval(`${count} objects to ${player} is a bulk grant (more than ${s.bulkCount})`);
       }
-      guardProtected(player, confirmed, `a grant to ${player}`);
+      guardProtected(player, `a grant to ${player}`);
       const undoable = (UNDOABLE_GRANTS as readonly string[]).includes(k);
       const detail = `${k}${name ? ` ${name}` : ""}${count !== undefined ? ` x${count}` : ""} to ${player}`;
       return asyncVerb("grant", { player, kind: k, name, count }, { tool: "grant", player, detail, undoable }, signal);
@@ -957,7 +951,7 @@ export function createGm(d: GmDeps) {
         params.prefixes = prefixes.join(",");
         detail += ` prefixes ${params.prefixes}`;
       }
-      guardProtected(player, p.confirmed_by_owner, `${action} on ${player}`);
+      guardProtected(player, `${action} on ${player}`);
       return asyncVerb("act", params, { tool: "player", player, detail, undoable: false }, signal);
     },
 
@@ -986,7 +980,7 @@ export function createGm(d: GmDeps) {
       }
       const name = p.name.trim().toLowerCase().replace(/^quest\//, "");
       if ((QUEST_READS as readonly string[]).includes(action)) return readVerb("quest", { player, action, name }, signal);
-      guardProtected(player, p.confirmed_by_owner, `quest ${action} on ${player}`);
+      guardProtected(player, `quest ${action} on ${player}`);
       return asyncVerb("quest", { player, action, name }, { tool: "quest", player, detail: `quest ${action} ${name} for ${player}`, undoable: false }, signal);
     },
 
@@ -1002,7 +996,7 @@ export function createGm(d: GmDeps) {
         params.faction = oneOf(p.faction, FACTIONS, "faction");
         params.value = wholeIn(p.value, "value (the standing to set)", -5000, 5000);
       }
-      guardProtected(player, p.confirmed_by_owner, `faction ${action} on ${player}`);
+      guardProtected(player, `faction ${action} on ${player}`);
       const detail = `faction ${action} ${params.faction}${params.status ? ` ${params.status}` : ""}${params.value !== undefined ? ` ${params.value}` : ""} for ${player}`;
       return asyncVerb("faction", params, { tool: "faction", player, detail, undoable: false }, signal);
     },
@@ -1012,7 +1006,7 @@ export function createGm(d: GmDeps) {
       const action = oneOf(p.action, BADGE_ACTIONS, "action");
       const name = nameArg(p.name, SLOT_NAME, "name: the badge's collection slot name (letters, digits, _); find it with nge_find under datatables/collection");
       if (action === "has") return readVerb("badge", { player, action, name }, signal);
-      guardProtected(player, p.confirmed_by_owner, `badge ${action} on ${player}`);
+      guardProtected(player, `badge ${action} on ${player}`);
       return asyncVerb("badge", { player, action, name }, { tool: "badge", player, detail: `badge ${action} ${name} for ${player}`, undoable: false }, signal);
     },
 
@@ -1022,7 +1016,7 @@ export function createGm(d: GmDeps) {
       const name = nameArg(p.name, SLOT_NAME, `name: the ${action === "status" ? "collection" : "collection slot"} name (letters, digits, _); find it with nge_find under datatables/collection`);
       if (action !== "add") return readVerb("collection", { player, action, name }, signal);
       const count = wholeIn(p.count, "count", 1, 1000, 1);
-      guardProtected(player, p.confirmed_by_owner, `a collection change on ${player}`);
+      guardProtected(player, `a collection change on ${player}`);
       return asyncVerb("collection", { player, action, name, count }, { tool: "collection", player, detail: `collection add ${count} to ${name} for ${player}`, undoable: false }, signal);
     },
 
@@ -1045,7 +1039,7 @@ export function createGm(d: GmDeps) {
         params.type = type;
         params.value = raw;
       }
-      guardProtected(player, p.confirmed_by_owner, `objvar ${action} on ${player}`);
+      guardProtected(player, `objvar ${action} on ${player}`);
       return asyncVerb("objvar", params, { tool: "objvar", player, detail: `objvar ${action} ${name} on ${player}`, undoable: false }, signal);
     },
 
@@ -1057,7 +1051,7 @@ export function createGm(d: GmDeps) {
       const player = playerArg(p.player);
       if (p.delta === undefined || p.delta === null || p.delta === 0) return readVerb("lots", { player }, signal);
       const delta = wholeIn(p.delta, "delta", -50, 50);
-      guardProtected(player, p.confirmed_by_owner, `a lot change on ${player}`);
+      guardProtected(player, `a lot change on ${player}`);
       return asyncVerb("lots", { player, delta }, { tool: "lots", player, detail: `lots ${delta > 0 ? "+" : ""}${delta} for ${player}`, undoable: false }, signal);
     },
 
@@ -1067,10 +1061,8 @@ export function createGm(d: GmDeps) {
         throw new Refusal(`text: one line of 1 to ${BROADCAST_MAX} characters`);
       }
       const text = p.text.trim();
-      // Everyone on a planet or in the galaxy reads it: the owner decides.
-      if (scope !== "area" && p.confirmed_by_owner !== true) {
-        throw new Refusal(`a ${scope} broadcast reaches every player there: it needs confirmed_by_owner=true (ask the owner first and quote the text)`);
-      }
+      // Everyone on a planet or in the galaxy reads it: a person decides.
+      if (scope !== "area") needsApproval(`a ${scope} broadcast reaches every player there`);
       if (scope === "galaxy") {
         return asyncVerb("broadcast", { scope, text }, { tool: "broadcast", detail: `broadcast to the galaxy: ${text}`, undoable: false }, signal);
       }
@@ -1089,7 +1081,7 @@ export function createGm(d: GmDeps) {
       const count = wholeIn(p.count, "count", 1, SPAWN_MAX, 1);
       const radius = wholeIn(p.radius, "radius (m)", 1, 200, 15);
       const level = p.level === undefined || p.level === null ? undefined : wholeIn(p.level, "level", 1, 90);
-      guardProtected(player, p.confirmed_by_owner, `a spawn at ${player}`);
+      guardProtected(player, `a spawn at ${player}`);
       const detail = `${count} x ${mobile} within ${radius} m of ${player}${level ? ` at level ${level}` : ""}`;
       return asyncVerb("spawn", { player, mobile, count, radius, level }, { tool: "spawn", player, detail, undoable: true }, signal);
     },
@@ -1280,7 +1272,7 @@ export function createGm(d: GmDeps) {
       if (action === "start") {
         const plan = nameArg(p.plan, CONTENT_ID, "plan: the id of an approved story of the canon (nge_canon kind=story)");
         const player = p.player === undefined || p.player === null || p.player === "" ? undefined : playerArg(p.player);
-        if (player) guardProtected(player, p.confirmed_by_owner, `a story for ${player}`);
+        if (player) guardProtected(player, `a story for ${player}`);
         return runner.start(plan, player);
       }
       if (action === "restage") return runner.restage(nameArg(p.story, STORY_ID, "story: a story id from nge_story"));
@@ -1392,7 +1384,7 @@ export function createGm(d: GmDeps) {
         if (run) throw new Refusal(`arc ${id} was already started (${run.state}). An arc runs once: write a new arc to run the story again.`);
         if (arc.state !== "approved" && arc.state !== "active") throw new Refusal(`arc ${id} is ${arc.state}: a person approves it on the Canon page before it can start`);
         if (!phases.length) throw new Refusal(`arc ${id} has no phases that can run (data.phases)`);
-        if (p.confirmed_by_owner !== true) throw new Refusal(`starting an arc changes the story for the whole server: it needs confirmed_by_owner=true (ask the owner first, naming the arc and its first phase "${phases[0]?.title}")`);
+        needsApproval(`starting the arc "${arc.title}" changes the story for the whole server (its first phase is "${phases[0]?.title}")`);
         await store.startArcRun(id, nowIso);
         await store.addArcLog(id, "started", `the arc began with phase 1 of ${phases.length} "${phases[0]?.title}"`, nowIso);
         if (arc.state !== "active") await store.setContentState(id, "active", "agent", nowIso);
@@ -1410,7 +1402,7 @@ export function createGm(d: GmDeps) {
         return `arc ${id} runs again: ${standing({ ...run, state: "running", phaseStarted: new Date(Date.parse(run.phaseStarted) + stood).toISOString() }, phases, now)}`;
       }
       if (action === "cancel") {
-        if (p.confirmed_by_owner !== true) throw new Refusal("cancelling an arc ends it for the whole server: it needs confirmed_by_owner=true");
+        needsApproval(`cancelling the arc "${arc.title}" ends it for the whole server`);
         const why = typeof p.text === "string" && p.text.trim() ? p.text.trim().slice(0, ARC_NOTE_MAX) : "no reason given";
         await store.updateArcRun(id, { state: "cancelled", ended: nowIso }, nowIso);
         await store.addArcLog(id, "cancelled", `the arc was cancelled: ${why}`, nowIso);
@@ -1485,8 +1477,8 @@ export function createGm(d: GmDeps) {
           const done: string[] = [];
           for (const r of rewards) {
             try {
-              // The arc was approved by a person, rewards and all: that is the owner's confirmation.
-              const out = await api.grant({ player: due.player, kind: r.kind, name: r.name, count: r.count, confirmed_by_owner: true }, signal);
+              // The arc was approved by a person, rewards and all: paying them is not asked about again.
+              const out = await asService(() => api.grant({ player: due.player, kind: r.kind, name: r.name, count: r.count }, signal));
               done.push(`${rewardText(r)} ${/result: .* ok /.test(out) ? "paid" : "sent, result not seen"}`);
             } catch (e) {
               done.push(`${rewardText(r)} NOT paid (${e instanceof Error ? e.message : String(e)})`);
@@ -1532,7 +1524,7 @@ export function createGm(d: GmDeps) {
      * What stays: world changes (they belong to the suspended arcs), quests in journals, stories.
      */
     async stop(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
-      if (p.confirmed_by_owner !== true) throw new Refusal("the stop switch suspends every arc and ends every live scene for every player: it needs confirmed_by_owner=true");
+      needsApproval("the stop switch suspends every arc and ends every live scene for every player");
       const why = typeof p.text === "string" && p.text.trim() ? p.text.trim().slice(0, ARC_NOTE_MAX) : "the stop switch";
       const store = await stories();
       const now = d.iso();
@@ -1675,7 +1667,7 @@ export function createGm(d: GmDeps) {
         if (!c || c.state === "removed") throw new Refusal(`no world change ${id} (action=list)`);
         if (c.arc) throw new Refusal(`${id} belongs to arc ${c.arc}, phase ${(c.phase ?? 0) + 1}: it leaves when that phase ends (nge_arc action=advance, or cancel)`);
         if (c.key.startsWith("story:")) throw new Refusal(`${id} belongs to story ${c.key.split(":")[1]}: it leaves when that step is done`);
-        if (p.confirmed_by_owner !== true) throw new Refusal("removing a world change takes it away from every player there: it needs confirmed_by_owner=true");
+        needsApproval(`removing the world change ${id} takes it away from every player there`);
         const boot = await d.gameBoot?.(signal);
         if (!boot) throw new Refusal("the game is not up: it cannot be removed now", 3);
         const out = await takeOut(store, c, specOf(c), boot, signal);
@@ -1683,7 +1675,6 @@ export function createGm(d: GmDeps) {
         return out;
       }
       // place
-      if (p.confirmed_by_owner !== true) throw new Refusal("a world change is seen by every player there and stays until it is removed: it needs confirmed_by_owner=true (ask the owner first, and say what and where)");
       let spec: WorldSpec;
       try {
         spec = checkWorldSpec(p, "the change");
@@ -1691,6 +1682,7 @@ export function createGm(d: GmDeps) {
         if (e instanceof WorldProblem) throw new Refusal(e.message);
         throw e;
       }
+      needsApproval(`a world change is seen by every player there and stays until it is removed: ${worldText(spec)}`);
       const id = worldId(Math.random, spec.answers === true);
       await store.addWorldChange({ id, key: id, kind: spec.kind, spec: JSON.stringify(spec) }, d.iso());
       await api.syncWorld(signal);
@@ -1792,7 +1784,7 @@ export function createGm(d: GmDeps) {
       const hold = p.hold === false ? 0 : 1;
       const toughness = p.toughness === undefined || p.toughness === null ? undefined : oneOf(p.toughness, TOUGHNESS, "toughness");
       const story = p.story === undefined || p.story === null || p.story === "" ? undefined : (await openStory(p.story)).id;
-      guardProtected(player, p.confirmed_by_owner, `a scene at ${player}`);
+      guardProtected(player, `a scene at ${player}`);
       const detail = `scene ${scene}: ${count} x ${mobile}${name ? ` named "${name}"` : ""} within ${radius} m of ${player}, ${level ? `level ${level}` : "at the character's level"}${toughness ? ` ${toughness}` : ""}, ${minutes} min`;
       const cast = await asyncVerb("scene", { player, scene, mobile, name, count, radius, level, toughness, minutes, hold }, { tool: "scene", player, detail, undoable: true }, signal);
       await logToStory(story, "scene", `cast ${detail}; ${cast.split("\n").find((l) => l.startsWith("result:")) ?? "no result yet"}`);
@@ -1831,7 +1823,7 @@ export function createGm(d: GmDeps) {
       }
       const target = p.target === undefined || p.target === null || p.target === "" ? undefined : playerArg(p.target, "target");
       if (ACTOR_NEEDS_TARGET.includes(action) && !target) throw new Refusal(`do=${action} needs target (an online character near the actor)`);
-      if (action === "attack" && target) guardProtected(target, p.confirmed_by_owner, `an attack on ${target}`);
+      if (action === "attack" && target) guardProtected(target, `an attack on ${target}`);
       const params: Record<string, string | number | undefined> = { oid, do: action, target };
       if (action === "say" || action === "name") params.text = oneLine(p.text, "text", action === "name" ? 40 : ACTOR_TEXT_MAX);
       if (action === "emote" || action === "mood") params.text = nameArg(p.text, /^[a-z0-9_]{1,40}$/, `text: the ${action === "emote" ? "animation" : "mood"} name (a-z, 0-9, _)`);
@@ -1883,12 +1875,11 @@ export function createGm(d: GmDeps) {
       if (action === "status") return readVerb("chronicle", { player, action }, signal);
       if (action === "advance" || action === "abandon") {
         const oid = nameArg(p.chronicle, OBJECT_ID, "chronicle: the chronicle's object id, from action=status");
-        guardProtected(player, p.confirmed_by_owner, `${action === "advance" ? "completing a chronicle task" : "abandoning a chronicle"} for ${player}`);
+        guardProtected(player, `${action === "advance" ? "completing a chronicle task" : "abandoning a chronicle"} for ${player}`);
         const task = action === "advance" && p.task !== undefined && p.task !== null ? wholeIn(p.task, "task (the number of the task to complete)", 1, CHRONICLE_TASKS_MAX) : undefined;
         return asyncVerb("chronicle", { player, action, oid, task }, { tool: "chronicle", player, detail: `chronicle ${action} ${oid}${task ? ` task ${task}` : ""} for ${player}`, undoable: false }, signal);
       }
-      const confirmed = p.confirmed_by_owner === true;
-      const spec = chronicleSpec(p, confirmed, 0);
+      const spec = chronicleSpec(p, 0);
       const { title, text, by, tasks } = spec;
       const story = p.story === undefined || p.story === null || p.story === "" ? undefined : (await openStory(p.story)).id;
       let forArc: string | undefined;
@@ -1897,7 +1888,7 @@ export function createGm(d: GmDeps) {
         const run = await (await stories()).getArcRun(forArc);
         if (!run || run.state !== "running") throw new Refusal(`arc ${forArc} is not running, so a quest cannot count for it (nge_arc action=list)`);
       }
-      guardProtected(player, p.confirmed_by_owner, `a chronicle for ${player}`);
+      guardProtected(player, `a chronicle for ${player}`);
       await readVerb("chronicle", { player, action: "draft", title, text, by }, signal);
       for (const [i, t] of tasks.entries()) {
         try {
@@ -1914,7 +1905,7 @@ export function createGm(d: GmDeps) {
       const promised = spec.rewards.length || spec.then ? `\nwhen it completes this server ${[spec.rewards.length ? `pays ${spec.rewards.map(rewardText).join(", ")}` : "", spec.then ? `starts "${spec.then.title}"` : ""].filter(Boolean).join(" and ")}, with no agent needed` : "";
       if (!oid) return `${started}${promised ? "\nno object id came back, so its rewards and the quest that follows are NOT set up: pay and continue by hand when it completes" : ""}`;
       try {
-        const record: ChronicleRecord = { player, ...(story ? { story } : {}), ...(forArc ? { arc: forArc } : {}), confirmed, spec: { title: spec.title, rewards: spec.rewards, ...(spec.then ? { then: spec.then } : {}) } };
+        const record: ChronicleRecord = { player, ...(story ? { story } : {}), ...(forArc ? { arc: forArc } : {}), spec: { title: spec.title, rewards: spec.rewards, ...(spec.then ? { then: spec.then } : {}) } };
         await (await stories()).kvSet(`chronicle:${oid}`, JSON.stringify(record));
       } catch (e) {
         return `${started}\nit could not be remembered (${e instanceof Error ? e.message : String(e)}): its progress will not reach the story${promised ? ", and its rewards and the quest that follows are NOT set up" : ""}`;
@@ -1944,7 +1935,7 @@ export function createGm(d: GmDeps) {
         throw new Refusal("task needs chronicle: the quest whose task this object completes");
       }
       const story = p.story === undefined || p.story === null || p.story === "" ? undefined : (await openStory(p.story)).id;
-      guardProtected(player, p.confirmed_by_owner, `an object placed for ${player}`);
+      guardProtected(player, `an object placed for ${player}`);
       const detail = `prop "${name}" for ${player}${placed === 2 ? ` at ${params.x} ${params.z}` : " next to them"}${quest ? `, completing task ${params.task} of chronicle ${params.chronicle}` : ""}, ${minutes} min`;
       const out = await asyncVerb("prop", params, { tool: "prop", player, detail, undoable: true }, signal);
       const oid = /objects=(\d+)/.exec(out)?.[1];
@@ -2019,7 +2010,8 @@ export function createGm(d: GmDeps) {
           const paid: string[] = [];
           for (const r of record.spec.rewards) {
             try {
-              const out = await api.grant({ player: record.player, kind: r.kind, name: r.name, count: r.count, confirmed_by_owner: record.confirmed }, signal);
+              // What a quest pays was decided when it was written: a large reward waited for a person then.
+              const out = await asService(() => api.grant({ player: record.player, kind: r.kind, name: r.name, count: r.count }, signal));
               paid.push(`${rewardText(r)} ${/result: .* ok /.test(out) ? "paid" : "sent, result not seen"}`);
             } catch (e) {
               paid.push(`${rewardText(r)} NOT paid (${e instanceof Error ? e.message : String(e)})`);
@@ -2029,7 +2021,7 @@ export function createGm(d: GmDeps) {
           if (record.spec.then) {
             try {
               const open = record.story ? (await store.getStory(record.story))?.status === "open" : false;
-              await api.chronicle({ ...record.spec.then, action: "create", player: record.player, ...(open ? { story: record.story } : {}), ...(arcRunning ? { arc: record.arc } : {}), confirmed_by_owner: record.confirmed }, signal);
+              await asService(() => api.chronicle({ ...record.spec.then, action: "create", player: record.player, ...(open ? { story: record.story } : {}), ...(arcRunning ? { arc: record.arc } : {}) }, signal));
               next = `; the next quest was started: "${record.spec.then.title}"`;
             } catch (e) {
               next = `; the next quest, "${record.spec.then.title}", could NOT be started: ${e instanceof Error ? e.message : String(e)}`;
@@ -2053,8 +2045,8 @@ export function createGm(d: GmDeps) {
     /**
      * nge_eval: compile and run a Java method body on the live server. Modes and
      * guards as precu_eval: change needs an undo body; dangerous and destructive
-     * need confirmed_by_owner and take a backup first; a protected character
-     * needs allow_protected and confirmed_by_owner. Every eval is journalled.
+     * wait for a person's approval and take a backup first; so does a change to a
+     * protected character. Every eval is journalled.
      */
     async eval(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
       const code = typeof p.code === "string" ? p.code : "";
@@ -2069,24 +2061,16 @@ export function createGm(d: GmDeps) {
           'mode=change needs `undo`: another method body that reverses this change (nge_undo runs it the same way). For a lookup use mode=read; for a change that cannot be reversed use undo `return "cannot undo: <why>";`.',
         );
       }
-      const confirmed = p.confirmed_by_owner === true;
-      if ((mode === "dangerous" || mode === "destructive") && !confirmed) {
-        throw new Refusal(`mode=${mode} needs confirmed_by_owner=true: ask the owner first and say exactly what it will do.`);
-      }
-      const allowProtected = p.allow_protected === true;
-      if (allowProtected && !confirmed) throw new Refusal("allow_protected needs confirmed_by_owner=true: protected characters are changed only when the owner asks.");
       const player = p.player === undefined || p.player === null || p.player === "" ? undefined : playerArg(p.player);
-      if (mode !== "read" && player && isNamed(s.protectedCharacters, player) && !allowProtected) {
-        throw new Refusal(`${player} is a protected character: a change to them needs allow_protected=true and confirmed_by_owner=true (ask the owner first).`);
-      }
-      const named = namedProtected(`${code}\n${undo ?? ""}`, s.protectedCharacters);
-      if (mode !== "read" && named.length && !allowProtected) {
-        throw new Refusal(`the code names protected character(s) ${named.join(", ")}: needs allow_protected=true and confirmed_by_owner=true (ask the owner first).`);
-      }
       checkEvalCode(code, mode, "code");
       if (undo) checkEvalCode(undo, mode, "undo");
       const args = evalArgs(p.args);
       const summary = typeof p.summary === "string" && p.summary.trim() ? p.summary.trim().slice(0, 200) : firstLine(code);
+      // What could not be put back, and any change to a protected character, waits for a person who reads the code.
+      if (mode === "dangerous" || mode === "destructive") needsApproval(`a ${mode} eval runs code in the game server that ${mode === "dangerous" ? "can reach the process, files, the network or the script loader" : "deletes objects"}: ${summary}`);
+      if (mode !== "read" && player) guardProtected(player, `an eval that changes the game, run on ${player}`);
+      const named = namedProtected(`${code}\n${undo ?? ""}`, s.protectedCharacters);
+      if (mode !== "read" && named.length) needsApproval(`the code of this eval names the protected character(s) ${named.join(", ")}`);
       let backupNote = "";
       if (mode === "dangerous" || mode === "destructive") {
         const b = await d.backup(`pre-eval-${mode}`, signal);

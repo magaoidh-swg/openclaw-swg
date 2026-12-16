@@ -103,15 +103,12 @@ export function ArcPage() {
   const detail = useLoad(() => api.get<ArcView>(`arcs/${id}`), [id]);
   const tools = useTools();
   const [busy, setBusy] = useState(false);
-  const [owner, setOwner] = useState(false);
   const [text, setText] = useState("");
   const [n, setN] = useState("1");
   const run = async (args: Record<string, unknown>, done: string) => {
     setBusy(true);
     const r = await act("nge_arc", { ...args, arc: id }, done);
     setBusy(false);
-    // The owner's yes is for one action: it is asked again for the next.
-    setOwner(false);
     if (r && !r.isError) {
       setText("");
       detail.reload();
@@ -203,10 +200,7 @@ export function ArcPage() {
                     </CardDescription>
                   </CardHeader>
                   <CardContent className="flex flex-wrap items-center gap-3">
-                    <label className="flex items-center gap-2 text-sm">
-                      <input type="checkbox" checked={owner} onChange={(e) => setOwner(e.target.checked)} />I am the owner and I want this arc to start now
-                    </label>
-                    <Button disabled={busy || !owner || !(a.arc.state === "approved" || a.arc.state === "active")} onClick={() => run({ action: "start", confirmed_by_owner: true }, "The arc has started")}>
+                    <Button disabled={busy || !(a.arc.state === "approved" || a.arc.state === "active")} onClick={() => run({ action: "start" }, "The arc has started")}>
                       Start
                     </Button>
                   </CardContent>
@@ -264,10 +258,7 @@ export function ArcPage() {
                       )}
                     </div>
                     <div className="flex flex-wrap items-center gap-3 border-t pt-3">
-                      <label className="flex items-center gap-2 text-sm">
-                        <input type="checkbox" checked={owner} onChange={(e) => setOwner(e.target.checked)} />I am the owner and I want this arc cancelled
-                      </label>
-                      <Button size="sm" variant="destructive" disabled={busy || !owner} onClick={() => run({ action: "cancel", confirmed_by_owner: true, ...(text.trim() ? { text: text.trim() } : {}) }, "The arc was cancelled")}>
+                      <Button size="sm" variant="destructive" disabled={busy} onClick={() => run({ action: "cancel", ...(text.trim() ? { text: text.trim() } : {}) }, "The arc was cancelled")}>
                         Cancel the arc
                       </Button>
                     </div>
