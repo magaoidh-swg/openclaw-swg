@@ -69,6 +69,8 @@ game:
 4. Look at 1280 pixels wide, in the dark and the light theme, with an empty list and with a long
    one. Wait for the page's own content before a screenshot: the data arrives after the first
    paint.
+   A record only the game writes (a tell, a game event) has no API to add one: put made-up rows
+   into the SQLite file in the state folder with `node:sqlite` while the service runs.
 5. Say in the pull request what you looked at, and what you could not: with no game no tool call
    succeeds.
 

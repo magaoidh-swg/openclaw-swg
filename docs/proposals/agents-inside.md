@@ -8,7 +8,8 @@ A decision document for two questions the owner asked:
 - Issue #161: should players reach three different names in game (Support, Writer, GM), and who
   may use each?
 
-Nothing in this document is built. Where a statement about the game or about a library was not
+Of the steps in section 8, the third and the fourth are built
+([a tell's way in](../design/game-master.md#a-tells-way-in)); the rest is not. Where a statement about the game or about a library was not
 checked against running code, it says *unverified*. The set-up a stranger can follow today is in
 [getting-started.md](../getting-started.md).
 
@@ -597,8 +598,8 @@ Each is useful alone, and none needs the one after it.
 |---|---|---|
 | 1 | **The bridge says what it is** (issue #174). The `hello` verb, a version in the scripts, `status` shows it, a missing verb is named | Every later step, and every other server, needs to know which bridge it talks to. It replaces guessing from a missing reply |
 | 2 | **The getting-started document is tried by someone else** (issue #175). One person who is not the owner follows [getting-started.md](../getting-started.md) on a fresh machine, and every rough step found is fixed or filed | It is the only way to learn what a stranger trips over |
-| 3 | **The service reads the tells** (issue #176). Intake of the inbox file into the store, with the place saved; tells on the Game log page | People see what players write to the agent, with an external host too. Nothing answers yet |
-| 4 | **Names and routing** (issue #176). The names table, the access rules in the service, a Names page. A tell is routed and recorded as "would go to Support"; no model runs | The access rules can be tried in game with a test character before any agent answers |
+| 3 | **The service reads the tells** (issue #176). **Built.** Intake of the inbox file into the store, with the place saved; tells on a page of their own, Tells | People see what players write to the agent, with an external host too. Nothing answers yet |
+| 4 | **Names and routing** (issue #176). **Built**, and not yet tried in game. The names table, the access rules in the service, a Names page. A tell is routed and recorded as "would go to Support"; no model runs. Of the plugin's rules in section 4.2 the service holds these so far: a tell is kept once; tells written while nothing read are still taken in; who may use a name is asked of the game and what cannot be confirmed is refused; a refused sender is told at most once in ten minutes, and only when the setting `tellIntake` says so. The answer about a sender is kept three minutes. God mode as a second lock is not built | The access rules can be tried in game with a test character before any agent answers |
 | 5 | **The runner, for Support** (issue #177). A turn's token, the loop on Strands, sessions, the limits, working notices, Stop, the Turns page, the turn's use on the Model use page. Support's plan acts on the sender | A server without an agent host can answer players' problems. The external plugin keeps working for the game master |
 | 6 | **Prompts on the Names page, feedback and lessons** (issue #144) | An owner can change how Support speaks without a release, and say what went wrong |
 | 7 | **Several names in the chat server** (issue #178), a reserved name for each; the `staff` mode with "acts on the asker"; the names Writer and GM; `inspect` answers the admin level | The team gets its two names. Needs a build of the game |

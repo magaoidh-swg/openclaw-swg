@@ -1,0 +1,62 @@
+// The Names and Tells pages' rules (apps/web/src/lib/names.ts): who may use a name and what was
+// decided about a tell, in plain words, and what the form says before the service is asked.
+import { describe, expect, it } from "vitest";
+import { checkName, NAME_ACCESS, NameProblem, routeTell, TELL_REFUSALS } from "../core/route.ts";
+import { ACCESS, ACCESS_WORDS, accessText, accessWords, decisionText, intakeText, nameProblem, REASON_WORDS } from "../../apps/web/src/lib/names.ts";
+import { TELL_INTAKE } from "../../drivers/swg-source/tells.ts";
+
+const MODES = [
+  { name: "developer", title: "Developer", everyTool: true },
+  { name: "support", title: "Support", everyTool: false },
+];
+
+describe("the Names page", () => {
+  it("offers exactly the kinds of access the service knows, each in plain words", () => {
+    expect([...ACCESS]).toEqual([...NAME_ACCESS]);
+    for (const a of ACCESS) expect(ACCESS_WORDS[a].means.length).toBeGreaterThan(20);
+    expect(accessWords("staff").label).toBe("The server's team");
+    expect(accessWords("something else").label).toBe("Everyone");
+  });
+
+  it("says who may use a name in one phrase", () => {
+    expect(accessText({ access: "everyone", characters: [] })).toBe("everyone");
+    expect(accessText({ access: "staff", characters: ["kira"] })).toBe("the server's team");
+    expect(accessText({ access: "list", characters: ["kira"] })).toBe("kira");
+    expect(accessText({ access: "list", characters: ["kira", "tobin", "mira"] })).toBe("kira, tobin and mira");
+    expect(accessText({ access: "list", characters: [] })).toBe("nobody (its list is empty)");
+  });
+
+  it("says what stops a form before the service is asked, and the service agrees", () => {
+    const form = { name: "Support", mode: "support", access: "everyone", characters: "" };
+    const rules = { modes: MODES.map((m) => m.name), ownerOnly: ["developer"] };
+    expect(nameProblem(form, MODES)).toBeUndefined();
+    expect(() => checkName(form, rules)).not.toThrow();
+    for (const bad of [{ ...form, name: "" }, { ...form, name: "two words" }, { ...form, mode: "" }, { ...form, mode: "developer" }, { ...form, access: "list" }]) {
+      expect(nameProblem(bad, MODES)).toBeTypeOf("string");
+      expect(() => checkName(bad, rules)).toThrow(NameProblem);
+    }
+    expect(nameProblem({ ...form, mode: "developer" }, MODES)).toContain("holds every tool");
+    expect(nameProblem({ ...form, mode: "developer", access: "staff" }, MODES)).toBeUndefined();
+    expect(nameProblem({ ...form, access: "list", characters: "kira" }, MODES)).toBeUndefined();
+  });
+
+  it("says what the service does with the game's tells, for each setting", () => {
+    for (const mode of TELL_INTAKE) expect(intakeText(mode).length).toBeGreaterThan(20);
+    expect(intakeText("record")).toContain("says nothing to players");
+    expect(intakeText("answer-refusals")).toContain("once in ten minutes");
+  });
+});
+
+describe("the Tells page", () => {
+  it("has words for every reason the service refuses a tell with", () => {
+    expect(Object.keys(REASON_WORDS).sort()).toEqual([...TELL_REFUSALS].sort());
+  });
+
+  it("says what was decided in a few words", () => {
+    const names = [{ name: "Support", mode: "support", access: "everyone" as const, characters: [], on: true, greeting: "" }];
+    expect(decisionText(routeTell({ from: "kira", to: "support", text: "hi" }, names))).toBe("Would go to Support (support)");
+    expect(decisionText(routeTell({ from: "kira", to: "Writer", text: "hi" }, names))).toBe("Refused: no such name");
+    expect(decisionText({ decision: "refused", reason: "not_allowed", name: "Writer" })).toBe("Refused: the sender may not use this name");
+    expect(decisionText({ decision: "refused", reason: "something new" })).toBe("Refused: something new");
+  });
+});

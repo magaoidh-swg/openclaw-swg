@@ -778,3 +778,76 @@ describe("the news in the web API", () => {
     expect((await get("overview")).heads.news).toBe("2026-12-16T13:00:00.000Z");
   });
 });
+
+describe("names and tells in the data API", () => {
+  const MODES = [
+    { name: "developer", title: "Developer", everyTool: true },
+    { name: "support", title: "Support", everyTool: false },
+    { name: "author", title: "Author", everyTool: false },
+  ];
+  async function startWith(names: boolean, actions = true) {
+    const store = await openStore({});
+    const tools = () => [{ name: "tell", description: "", parameters: {}, roles: [] }];
+    const web = createWeb({ store: async () => store, info: async () => ({}), tools, now: () => Date.parse("2026-12-16T13:00:00.000Z"), ...(names ? { names: { intake: "record", chatName: "Holocron", actions, modes: MODES } } : {}) });
+    const http = await serveHttp(OPTIONS, { port: 0, host: "127.0.0.1", token: TOKEN, web });
+    closers.push(() => new Promise((r) => http.close(r)));
+    closers.push(() => store.close());
+    const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+    const get = async (path: string) => (await fetch(`${base}/api/${path}`)).json() as Promise<Record<string, unknown>>;
+    const post = (path: string, body: unknown = {}) => fetch(`${base}/api/${path}`, { method: "POST", body: JSON.stringify(body) });
+    return { store, get, post };
+  }
+
+  it("adds a name with a form's fields, changes it, and removes it", async () => {
+    const { get, post } = await startWith(true);
+    expect(await get("names")).toEqual({ actions: true, intake: "record", chatName: "Holocron", modes: MODES, names: [] });
+    expect((await get("tools")).features).toEqual(["tells", "names"]);
+    const made = await post("names", { name: "Holocron", mode: "support", access: "everyone", greeting: "Hello. What is the problem?" });
+    expect(made.status).toBe(200);
+    const held = { name: "Holocron", mode: "support", access: "everyone", characters: [], on: true, greeting: "Hello. What is the problem?", updated: "2026-12-16T13:00:00.000Z", updatedBy: "operator" };
+    expect(await made.json()).toEqual({ names: [held] });
+    // the same name again is a change, not a second name
+    expect((await post("names", { name: "holocron", mode: "author", access: "list", characters: "Kira, Tobin", on: false })).status).toBe(200);
+    expect((await get("names")).names).toEqual([{ ...held, name: "holocron", mode: "author", access: "list", characters: ["kira", "tobin"], on: false, greeting: "" }]);
+    expect((await post("names/Holocron/remove")).status).toBe(200);
+    expect((await post("names/Holocron/remove")).status).toBe(404);
+    expect((await get("names")).names).toEqual([]);
+  });
+
+  it("refuses the developer mode for a name everyone may use, with a sentence, and saves nothing", async () => {
+    const { get, post } = await startWith(true);
+    const bad = await post("names", { name: "Owner", mode: "developer", access: "everyone" });
+    expect(bad.status).toBe(400);
+    expect(((await bad.json()) as { error: string }).error).toMatch(/cannot be bound to the developer mode for everyone/);
+    expect((await post("names", { name: "two words", mode: "support", access: "everyone" })).status).toBe(400);
+    expect((await post("names", { name: "Owner", mode: "wizard", access: "everyone" })).status).toBe(400);
+    expect((await get("names")).names).toEqual([]);
+    expect((await post("names", { name: "Owner", mode: "developer", access: "staff" })).status).toBe(200);
+  });
+
+  it("only shows the names when the operator's actions are off, and has neither page on a server without the intake", async () => {
+    const shown = await startWith(true, false);
+    expect((await shown.post("names", { name: "Support", mode: "support", access: "everyone" })).status).toBe(403);
+    expect((await shown.get("names")).actions).toBe(false);
+    const bare = await startWith(false);
+    expect((await bare.get("tools")).features).toEqual([]);
+    expect((await bare.post("names", { name: "Support", mode: "support", access: "everyone" })).status).toBe(404);
+    expect(await bare.get("names")).toEqual({ actions: false, intake: "off", chatName: "", modes: [], names: [] });
+  });
+
+  it("lists the tells with their decisions, by name and by decision, and counts the last day's", async () => {
+    const { store, get } = await startWith(true);
+    const tell = { ts: "2026-12-16T12:00:00.000Z", from: "kira", to: "Support", text: "my quest item is gone", name: "Support", mode: "support", decision: "routed" as const, reason: "" as const, note: "would go to Support (support)" };
+    await store.addTell({ ...tell, key: "a" });
+    await store.addTell({ ...tell, key: "b", from: "tobin", to: "Writer", name: "Writer", mode: "author", decision: "refused", reason: "not_allowed", note: "Writer answers the game's admins only, and tobin is not one" });
+    await store.addTell({ ...tell, key: "c", ts: "2026-12-14T12:00:00.000Z", to: "Nobody", name: undefined, mode: undefined, decision: "refused", reason: "no_name", note: "no name Nobody" });
+    const list = async (query = "") => ((await get(`tells${query}`)) as unknown as Array<{ from: string; to: string; decision: string }>).map((t) => `${t.from} -> ${t.to}: ${t.decision}`);
+    expect(await list()).toEqual(["kira -> Nobody: refused", "tobin -> Writer: refused", "kira -> Support: routed"]);
+    expect(await list("?name=writer")).toEqual(["tobin -> Writer: refused"]);
+    expect(await list("?decision=routed")).toEqual(["kira -> Support: routed"]);
+    expect(await list("?decision=refused&from=kira")).toEqual(["kira -> Nobody: refused"]);
+    // a filter that is not one is left out
+    expect(await list("?decision=maybe&limit=1")).toEqual(["kira -> Nobody: refused"]);
+    expect(((await get("overview")) as { last24h: { tells: number } }).last24h.tells).toBe(2);
+  });
+});

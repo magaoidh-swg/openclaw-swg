@@ -91,6 +91,11 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
           "One AI with a job and a set of tools. The in-game game master is an agent. So is the authoring AI in the Studio. On the Agents page an agent is also a record: a name, such as Holocron for players, one mode, and a token of its own. The activity log, the approvals and the budgets then name that agent, so two agents in one mode are two lines, not one.",
       },
       {
+        word: "Name",
+        means:
+          "What a player types after /tell to reach this server's AI: Support, for example. On the Names page a name is bound to one mode and says who may use it: everyone, the server's team (the game's own admins), or the characters you list. Example: Support is bound to the support mode for everyone, and Writer to the author mode for the server's team. The service decides where a tell goes from this, never from what the tell says. A mode that holds every tool can never be bound to a name everyone may use.",
+      },
+      {
         word: "Token",
         means:
           "The secret an agent connects with. It is made on the Agents page and shown once: the server keeps only a hash of it, so nobody can read it back, not even here. Example: you add the agent Holocron for players in the support mode, copy its token into that agent's MCP client configuration, and close the box. If the token is lost or leaked, withdraw it and add the agent again.",
@@ -202,6 +207,11 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
         word: "Estimated cost",
         means:
           "Tokens times the price in a list this application carries, with the day the list was written. It is an estimate: the provider's bill is the truth. A model that is not in the list shows as unknown, never as a guess, and a model on your own machine costs nothing per token.",
+      },
+      {
+        word: "Tell",
+        means:
+          "A private message in game, sent with /tell. The Tells page lists every tell a player sent to one of this server's names, with what was decided: routed (it would go to that name and its mode) or refused, with the reason. Example: kira to Support, \"my quest item is gone\": would go to Support (support). tobin to Writer: refused, the sender may not use this name. No name answers from this application yet, so a routed tell is a record of where it would go.",
       },
       { word: "Game log", means: "What the game server reported: a login, a finished quest, what a scene's character heard. Not the same as a server event, which is something you plan and write in the canon." },
       { word: "Changes", means: "The things the game master changed in the game: scenes cast, quests written, items granted. Many can be undone." },

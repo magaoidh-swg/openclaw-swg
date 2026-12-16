@@ -37,6 +37,7 @@ export const NAV: Array<{ group: string; about: string; items: Array<{ to: strin
     items: [
       { to: "/activity", label: "Agent activity", about: "Every tool call an AI agent or an operator made, with what was asked and what came back." },
       { to: "/events", needs: "events", label: "Game log", about: "What the game server reported: logins, finished quests, what a scene's characters heard." },
+      { to: "/tells", needs: "tells", label: "Tells", about: "Every tell a player sent to one of this server's names: who sent it, which name it would go to, or why it was refused." },
       { to: "/changes", needs: "changes", label: "Changes", about: "What the game master changed in the game, with undo where there is one." },
       { to: "/given", needs: "budgets", label: "Given", about: "Everything the game master gave or promised: by day, by agent and by character, with the budgets and what is left of each." },
       { to: "/usage", needs: "studio", label: "Model use", about: "What this application's own model calls used in the last 7 or 30 days: by job and by model, with tokens, failures and an estimated cost." },
@@ -48,6 +49,7 @@ export const NAV: Array<{ group: string; about: string; items: Array<{ to: strin
     items: [
       { to: "/modes", needs: "modes", label: "Modes", about: "What each kind of agent may do: its tools, its limits, what waits for your approval, and who it may act on." },
       { to: "/agents", needs: "agents", label: "Agents", about: "Who holds a token: add an agent and see its token once, see when each was last used, withdraw one." },
+      { to: "/names", needs: "names", label: "Names", about: "The names players can tell in game: the mode each is bound to, who may use it, and whether it is switched on." },
       { to: "/tools", label: "Tools", about: "Everything an agent can do on this server. Any of it can be run from here." },
       { to: "/settings", label: "Settings", about: "Which AI model does which job, and the keys for them." },
       { to: "/words", label: "What the words mean", about: "This application's words, each explained with an example." },

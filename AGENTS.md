@@ -42,7 +42,9 @@ One instance of the application serves one game server. A second server gets a s
    never told about tools outside it. The log, the approvals and the budgets name the agent, and
    its token can be withdrawn alone. The service keeps a token's hash, never the token
    (`packages/core/agents.ts`). Text from a player must never reach an agent that holds
-   administrator tools. The roles are in
+   administrator tools: which mode a player's tell would reach is decided by the service from the
+   name that was told and what the game says about the sender (`packages/core/route.ts`), and a
+   mode that holds every tool cannot be bound to a name everyone may use. The roles are in
    `drivers/swg-source/roles.ts`: what a role may never do goes into `refusal` there (it is asked
    before the approval policy, so it is refused and not parked), never into the role's prompt.
 4. **Use the game's own systems.** Quests are the game's Chronicles. Places come from the game's

@@ -65,6 +65,9 @@ answers the service's `docker exec` calls, and the test decides what the game sa
   every name made up. Then assert on `calls` (what was sent) and on the tool's text.
 - `drivers/swg-source/gm.test.ts` has a smaller `boot({ script })` for one verb's replies and
   events.
+- `drivers/swg-source/tells.test.ts` has `game()`: the made-up chat server's inbox file (`tell`
+  appends a line), who its admin table names, and the tells it was asked to send. It needs no fake
+  Docker: the intake takes the container's `exec`, `inspect` and `sendTell` as functions.
 - Replies taken from a live game are kept as fixtures, with nothing that names a server:
   `packages/core/placecheck.test.ts`.
 - **The game's database is made up too.** A fake container named as `databaseContainer` answers

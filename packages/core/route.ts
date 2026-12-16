@@ -1,0 +1,159 @@
+/**
+ * Where a tell goes. A player writes to a name in game; the name is bound to one mode and says
+ * who may use it. The decision is made here, from the names a person saved and from what the game
+ * says about the sender, never from the tell's words (AGENTS.md, principles 1 and 3).
+ *
+ * Pure: no I/O, no clock. The intake that reads the inbox and asks the game is
+ * drivers/swg-source/tells.ts.
+ */
+import { characterKey } from "./tells.js";
+
+/** Who may use a name: every player, the game's own admins, or the characters on its list. */
+export const NAME_ACCESS = ["everyone", "staff", "list"] as const;
+export type NameAccess = (typeof NAME_ACCESS)[number];
+
+/** A name players can tell, as a person set it up. */
+export interface TellName {
+  /** The name as it is written in game. Two names that differ only in case are one name. */
+  name: string;
+  /** The mode (a role's name) a tell to this name would reach. */
+  mode: string;
+  access: NameAccess;
+  /** For access `list`: the characters who may use it, lower case. */
+  characters: string[];
+  on: boolean;
+  /** The line the name opens a conversation with, once a name answers. */
+  greeting: string;
+  updated?: string;
+  updatedBy?: string;
+}
+
+export const NAME_PATTERN = /^[A-Za-z][A-Za-z0-9'-]{1,39}$/;
+export const CHARACTER_PATTERN = /^[A-Za-z][A-Za-z'-]{0,39}$/;
+export const NAME_GREETING_MAX = 200;
+export const NAME_CHARACTERS_MAX = 50;
+/** Most names one server keeps. */
+export const NAMES_MAX = 20;
+
+/** Why a tell was not routed. */
+export const TELL_REFUSALS = ["no_name", "off", "not_allowed", "self", "empty"] as const;
+export type TellRefusal = (typeof TELL_REFUSALS)[number];
+
+export const TELL_DECISIONS = ["routed", "refused"] as const;
+export type TellDecision = (typeof TELL_DECISIONS)[number];
+
+/** What is known about the sender. `admin` undefined: the game could not be asked, or did not answer. */
+export interface Sender {
+  admin?: boolean;
+}
+
+export interface Routing {
+  decision: TellDecision;
+  /** Empty when the tell was routed. */
+  reason: TellRefusal | "";
+  /** The name it was sent to, as the names table spells it; undefined when there is no such name. */
+  name?: string;
+  /** That name's mode. */
+  mode?: string;
+  /** One sentence for a person. */
+  note: string;
+}
+
+export const findName = (names: readonly TellName[], to: string): TellName | undefined => names.find((n) => characterKey(n.name) === characterKey(to));
+
+/** Does the decision for this tell depend on what the game says about its sender? Only then is the game asked. */
+export function needsSender(tell: { from: string; to: string; text: string }, names: readonly TellName[]): boolean {
+  const name = findName(names, tell.to);
+  return name !== undefined && name.on && name.access === "staff" && tell.text.trim() !== "" && !isSelf(tell.from, tell.to, names);
+}
+
+const isSelf = (from: string, to: string, names: readonly TellName[]) => characterKey(from) === characterKey(to) || findName(names, from) !== undefined;
+
+/** The decision for one tell: routed to a name and its mode, or refused with one reason. */
+export function routeTell(tell: { from: string; to: string; text: string }, names: readonly TellName[], sender: Sender = {}): Routing {
+  const name = findName(names, tell.to);
+  const known = name ? { name: name.name, mode: name.mode } : {};
+  // A name's own tell is never a player's: nothing an agent sends may start a turn.
+  if (isSelf(tell.from, tell.to, names)) return { decision: "refused", reason: "self", ...known, note: `${tell.from} is a name of this server, not a player` };
+  if (!name) return { decision: "refused", reason: "no_name", note: `no name ${tell.to || "(none)"} is set up on the Names page` };
+  if (!name.on) return { decision: "refused", reason: "off", ...known, note: `${name.name} is switched off` };
+  if (!tell.text.trim()) return { decision: "refused", reason: "empty", ...known, note: "the tell had no text" };
+  if (name.access === "staff" && sender.admin !== true) {
+    return {
+      decision: "refused",
+      reason: "not_allowed",
+      ...known,
+      note: sender.admin === false ? `${name.name} answers the game's admins only, and ${tell.from} is not one` : `${name.name} answers the game's admins only, and the game could not confirm that ${tell.from} is one`,
+    };
+  }
+  if (name.access === "list" && !name.characters.includes(characterKey(tell.from))) {
+    return { decision: "refused", reason: "not_allowed", ...known, note: `${name.name} answers the characters on its list only, and ${tell.from} is not on it` };
+  }
+  return { decision: "routed", reason: "", ...known, note: `would go to ${name.name} (${name.mode})` };
+}
+
+/**
+ * What a refused sender is told, for a refusal that has an answer: the name exists, and the
+ * sender could do something else. Undefined: nothing is said (no such name, the name's own tell,
+ * no text).
+ */
+export function refusalAnswer(routing: Routing, name: TellName | undefined): string | undefined {
+  if (routing.decision !== "refused" || !name) return undefined;
+  if (routing.reason === "off") return `${name.name} is not available right now.`;
+  if (routing.reason === "not_allowed") return name.access === "staff" ? `${name.name} answers the server's team only.` : `${name.name} answers only the characters it was set up for.`;
+  return undefined;
+}
+
+/** A refused sender is told why at most once in this long. */
+export const REFUSAL_ANSWER_MS = 10 * 60_000;
+/** A tell older than this when it is read is recorded and not answered: its sender has moved on. */
+export const TELL_FRESH_MS = 10 * 60_000;
+/** What the game said about a sender is remembered this long. */
+export const SENDER_CACHE_MS = 3 * 60_000;
+
+/** What a person asked to save for a name cannot be saved; `status` is the HTTP status the page gets. */
+export class NameProblem extends Error {
+  constructor(
+    message: string,
+    readonly status: 400 | 404 | 409 = 400,
+  ) {
+    super(message);
+  }
+}
+
+export interface NameRules {
+  /** The modes of this server (the roles' names). */
+  modes: readonly string[];
+  /** Modes that hold every tool: never bound to a name that everyone may use. */
+  ownerOnly: readonly string[];
+}
+
+/**
+ * A name as a person asked to save it, checked. Throws NameProblem with a sentence a person can
+ * act on. The one rule that is not about form: a mode that holds every tool is never bound to a
+ * name everyone may use, because then any player's words would reach it.
+ */
+export function checkName(input: Record<string, unknown>, rules: NameRules): TellName {
+  const name = typeof input.name === "string" ? input.name.trim() : "";
+  if (!NAME_PATTERN.test(name)) throw new NameProblem("The name is what players type after /tell: one word of 2 to 40 letters, digits, ' or -, starting with a letter.");
+  const mode = typeof input.mode === "string" ? input.mode.trim().toLowerCase() : "";
+  if (!rules.modes.includes(mode)) throw new NameProblem(`Choose the mode ${name} is bound to: ${rules.modes.join(", ")}.`);
+  const access = typeof input.access === "string" ? input.access : "";
+  if (!(NAME_ACCESS as readonly string[]).includes(access)) throw new NameProblem(`Say who may use ${name}: everyone, staff (the game's own admins) or list (the characters you name).`);
+  if (rules.ownerOnly.includes(mode) && access === "everyone") {
+    throw new NameProblem(`${name} cannot be bound to the ${mode} mode for everyone: that mode holds every tool, and a player's words must never reach it. Choose staff or a list of characters, or another mode.`);
+  }
+  let characters: string[] = [];
+  if (access === "list") {
+    const raw = Array.isArray(input.characters) ? input.characters : typeof input.characters === "string" ? input.characters.split(/[\s,]+/) : [];
+    const given = raw.map((c) => (typeof c === "string" ? c.trim() : "")).filter(Boolean);
+    const bad = given.find((c) => !CHARACTER_PATTERN.test(c));
+    if (bad !== undefined) throw new NameProblem(`"${bad.slice(0, 40)}" is not a character's first name (letters, ' and -).`);
+    characters = [...new Set(given.map(characterKey))];
+    if (!characters.length) throw new NameProblem(`Name at least one character who may use ${name}, or choose everyone or staff.`);
+    if (characters.length > NAME_CHARACTERS_MAX) throw new NameProblem(`A name's list holds at most ${NAME_CHARACTERS_MAX} characters.`);
+  }
+  const greeting = typeof input.greeting === "string" ? input.greeting.trim() : "";
+  if (greeting.length > NAME_GREETING_MAX || /[\r\n]/.test(greeting)) throw new NameProblem(`The greeting is one line of at most ${NAME_GREETING_MAX} characters.`);
+  return { name, mode, access: access as NameAccess, characters, on: input.on !== false, greeting };
+}

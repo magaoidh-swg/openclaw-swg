@@ -221,6 +221,11 @@ stop a game server: see the rules below, which exist so that it is not needed.
 The chat server, when `[ChatServer] agentChatName` is set, appends a tell addressed to that name to
 `logs/agent-inbox.jsonl` (`{"ts","type":"tell","from","to","text"}`) and reports it delivered.
 
+The file is only appended to. Each reader follows it by byte offset and keeps its own place: the
+game master service ([a tell's way in](game-master.md#a-tells-way-in)) and, where one is used, an
+external host's channel plugin. A reader takes a line that also says where the sender stood
+(`planet`, with `x` and `z`); the chat server writes no such fields today.
+
 ## 5. Rules for adding a verb
 
 1. Reuse the library call the game's own GM command or QA tool makes. No new game logic here.

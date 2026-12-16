@@ -73,7 +73,7 @@ application uses, with an example for each.
 
 | Page | Shows | Can do |
 |---|---|---|
-| Now | Stories in play, who is online, the latest agent activity and game log lines, live. On top, when there is one, a warning: a job whose model failed three times in a row, a character that answers by itself and has said all it may this hour | |
+| Now | Stories in play, who is online, how many tells players sent in the last day, the latest agent activity and game log lines, live. On top, when there is one, a warning: a job whose model failed three times in a row, a character that answers by itself and has said all it may this hour | |
 | Approvals | What an agent asked for that waits for a person: who asked, the tool, its arguments as lines to read, and why it needs a person. The plan of a support ticket is one approval: it shows the player's words, what was verified and each proposed call, and approving it runs nothing by itself. Below, what was decided and how it ended. The number of waiting ones shows beside the page's name on every page | Approve (the call runs at once, with the arguments shown) or refuse (it never runs), with a reason the agent reads |
 | Tickets, and one ticket | Players' problems, by state, what waits for a person first. For one ticket: the player's words, what the support agent verified with the calls it read with, the plan with each call as lines to read and where each stands, who approved it, what was done and what each call answered, the player's answer, the closing summary, a timeline, and every call of the agent activity that belongs to it | Approve or refuse the plan (the same action as on the Approvals page), add a note, close the ticket with how it ended and a summary |
 | World | What the game master has put into the world for everyone, and what was last said with a character that answers by itself | Look now; take a hand-placed change out |
@@ -88,6 +88,7 @@ application uses, with an example for each.
 |---|---|---|
 | Agent activity | Every tool call an agent or an operator made, with who made it (the agent by name), arguments and result | Filter by agent, tool, role, character, story, failed |
 | Game log | What the game server reported: logins, finished quests, what a scene's characters heard and said | Filter |
+| Tells | Every tell a player sent to one of this server's names: who sent it, where from when the game said, the name it would go to and that name's mode, or why it was refused, and whether the sender was told why | Filter by name and by decision |
 | Changes | What the game master changed in the game: scenes, quests, grants, spawns | End a scene, undo a change |
 | Given | Everything the game master gave or promised: totals by day, by agent and by character, the largest receivers, each gift with what it is worth and a link to its story, arc and approval, and today's budgets with what is left of each | Choose today, 7, 30 or 90 days |
 | Model use | What the application's own model calls used in the last 7 or 30 days: by job, by model and by day, with runs, failures, tokens in and out and an estimated cost; the models whose price is not known; the price list and its date | |
@@ -98,6 +99,7 @@ application uses, with an example for each.
 |---|---|---|
 | Modes | Each mode as a card: what it is for, its tools, its limits, what waits for a person, who it may act on, and whether a token is set for it | Choose a mode's approval policy; set the test characters QA may change. Saved in the database; used from the agent's next call on |
 | Agents | Who holds a token: each agent's name, mode, last use and whether it was withdrawn; and the tokens set in the server's configuration | Add an agent and read its token once; withdraw a token |
+| Names | The names players can tell in game: each one's mode, who may use it (everyone, the server's team, or the characters you list), whether it is switched on, its greeting; and which names the game's chat server does not write tells for yet | Add a name, change one, switch one off, remove one, each with a form. A mode that holds every tool cannot be saved for everyone |
 | Tools, and one tool | Every tool, what an agent is told about it, and which roles hold it | Run it with a form drawn from the tool's own description of its arguments: a list is rows, a group is its fields, and only the fields of the chosen action show |
 | Settings | Where models come from, and which model does which job | Save a provider's API key or address; choose a provider, a model and an effort for each job; try it |
 | What the words mean | Every term, and the ten kinds of canon entry, each with an example | |
@@ -244,6 +246,24 @@ token, which cannot change the game.
 An agent connects with one token, and the token carries its mode: developer (every tool), QA,
 support, game master, author or narrator. What each may do is on the **Modes** page and in
 [mcp-server.md](mcp-server.md#modes).
+
+### Tells and names
+
+The service reads the tells players send to the game's agent name (the chat server's
+`agentChatName`) and keeps each one with where it would go. Open **Names** (under Setup), add that
+name and bind it to a mode; from then on **Tells** (under Records) shows each tell as "would go to
+Support (support)" or as refused, with the reason. Nothing answers a player from here yet: the
+agent that answers is still the one on your agent host.
+
+- **With an agent host and its channel plugin**, leave `tellIntake` at `record` (the default). The
+  plugin and the service read the same file, each from its own place, and only the host's agent
+  speaks.
+- **`answer-refusals`** makes the service tell a refused sender why, once in ten minutes. On a
+  server whose plugin also refuses senders (`access`), that would be two answers: use it only
+  where no plugin does.
+- **`off`** stops the reading and hides both pages.
+
+How it works, and what survives a restart: [a tell's way in](design/game-master.md#a-tells-way-in).
 
 ### Give an agent its token
 

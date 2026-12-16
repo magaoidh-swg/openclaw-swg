@@ -24,6 +24,46 @@ function behaves(name: string, open: () => Promise<Store>, reopen?: () => Promis
     const id = `the-well-${run}`;
     const player = `kira${run}`;
 
+    it("keeps a tell once, with what was decided about it, and the names players can tell", async () => {
+      const s = await get();
+      const who = `Teller${run}`;
+      const name = `Support${run}`;
+      const tell = { key: `k1-${run}`, ts: "2026-12-16T12:00:00.000Z", from: who, to: name, text: "my quest item is gone", where: "tatooine 3470 -4850", name, mode: "support", decision: "routed" as const, reason: "" as const, note: `would go to ${name} (support)` };
+      const before = await s.heads();
+      const n = await s.addTell(tell);
+      expect(n).toBeGreaterThan(0);
+      // the same line read again is the same tell
+      expect(await s.addTell({ ...tell, text: "something else" })).toBeUndefined();
+      const refused = await s.addTell({ key: `k2-${run}`, ts: "2026-12-16T12:01:00.000Z", from: who, to: "Nobody", text: "hi", decision: "refused", reason: "no_name", note: "no name Nobody" });
+      expect((await s.heads()).tell).toBeGreaterThan(before.tell);
+      const mine = await s.tells({ from: who });
+      expect(mine.map((t) => t.decision)).toEqual(["refused", "routed"]);
+      expect(mine[1]).toEqual({ ...tell, n, from: who.toLowerCase() });
+      expect(mine[0]?.name).toBeUndefined();
+      expect((await s.tells({ name: name.toUpperCase() })).map((t) => t.n)).toEqual([n]);
+      expect((await s.tells({ from: who, decision: "refused" })).map((t) => t.n)).toEqual([refused]);
+      expect((await s.counts("2026-12-16T00:00:00.000Z")).tells).toBeGreaterThanOrEqual(2);
+      // whether a refused sender was told, and when: what holds "once in ten minutes" across a restart
+      expect(await s.lastTellAnswer(who)).toBeUndefined();
+      const told = await s.heads();
+      await s.markTellAnswered(refused as number, "2026-12-16T12:01:05.000Z");
+      expect(await s.lastTellAnswer(who.toUpperCase())).toBe("2026-12-16T12:01:05.000Z");
+      expect((await s.tells({ from: who }))[0]?.answered).toBe("2026-12-16T12:01:05.000Z");
+      expect((await s.heads()).tell).not.toBe(told.tell);
+
+      const saved = await s.saveTellName({ name, mode: "support", access: "list", characters: ["kira", "tobin"], on: true, greeting: "Hello." }, "operator", "2026-12-16T12:02:00.000Z");
+      expect(saved).toMatchObject({ updated: "2026-12-16T12:02:00.000Z", updatedBy: "operator" });
+      expect((await s.tellNames()).find((x) => x.name === name)).toEqual(saved);
+      expect((await s.heads()).name).not.toBe(told.name);
+      // a name that differs only in case is the same name, changed
+      await s.saveTellName({ name: name.toUpperCase(), mode: "author", access: "staff", characters: [], on: false, greeting: "" }, "operator", "2026-12-16T12:03:00.000Z");
+      const all = (await s.tellNames()).filter((x) => x.name.toLowerCase() === name.toLowerCase());
+      expect(all).toEqual([{ name: name.toUpperCase(), mode: "author", access: "staff", characters: [], on: false, greeting: "", updated: "2026-12-16T12:03:00.000Z", updatedBy: "operator" }]);
+      expect(await s.removeTellName(name)).toBe(true);
+      expect(await s.removeTellName(name)).toBe(false);
+      expect((await s.tellNames()).some((x) => x.name.toLowerCase() === name.toLowerCase())).toBe(false);
+    });
+
     it("records what was given, counts what a budget has used, and keeps or drops a quest's promise", async () => {
       const s = await get();
       const who = `gift${run}`;
