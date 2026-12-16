@@ -120,6 +120,8 @@ export interface ApprovalsOptions {
    * go the way every call goes (`runTool`), so it is guarded and recorded.
    */
   run: (approval: Approval, by: string) => Promise<{ text: string; isError: boolean }>;
+  /** Told when a person refused an approval, after it was recorded. A ticket's plan uses it to move its ticket. */
+  refused?: (approval: Approval, by: string, why?: string) => Promise<void>;
   now?: () => number;
 }
 
@@ -127,6 +129,8 @@ export interface Approvals {
   policy(role: string): ApprovalPolicy | Promise<ApprovalPolicy>;
   /** Keep a call for a person. Returns what the agent reads. */
   park(call: ApprovalCall, reason: string): Promise<string>;
+  /** Keep a call, or a ticket's plan, for a person. Returns the approval: the one already waiting when the same was asked before. */
+  ask(call: ApprovalCall, reason: string): Promise<Approval>;
   /** Record a risky call a person made themselves: it ran at once. */
   ranByPerson(call: ApprovalCall, person: string, reasons: readonly string[], result: { text: string; isError: boolean }): Promise<void>;
   get(id: number): Promise<Approval | undefined>;
@@ -180,25 +184,29 @@ export function createApprovals(o: ApprovalsOptions): Approvals {
 
   const sweep = async () => (await o.store()).expireApprovals(iso());
 
+  const ask: Approvals["ask"] = async (call, reason) => {
+    const args = JSON.stringify(call.args);
+    if (args.length > APPROVAL_ARGS_MAX) throw new ApprovalProblem(`this needs a person's approval (${reason}), and its arguments are too long to keep for one`);
+    const store = await o.store();
+    await store.expireApprovals(iso());
+    const waiting = await store.approvals({ states: ["waiting"], role: call.role, limit: 500 });
+    // The same call asked again is the same approval: an agent that retries does not fill the page.
+    const same = waiting.find((a) => a.tool === call.tool && a.args === args);
+    if (same) return same;
+    if (waiting.length >= APPROVALS_WAITING_MAX) {
+      throw new ApprovalProblem(`this needs a person's approval (${reason}), and ${waiting.length} approvals of yours are waiting already: no more are kept until a person has decided some (nge_approval action=list)`);
+    }
+    const hours = o.hours(call.role);
+    const expires = new Date(now() + hours * 60 * 60 * 1000).toISOString();
+    return store.addApproval({ role: call.role, client: call.client, tool: call.tool, args, reason, expires }, iso());
+  };
+
   return {
     policy: o.policy,
 
-    async park(call, reason) {
-      const args = JSON.stringify(call.args);
-      if (args.length > APPROVAL_ARGS_MAX) throw new ApprovalProblem(`this needs a person's approval (${reason}), and its arguments are too long to keep for one`);
-      const store = await o.store();
-      await store.expireApprovals(iso());
-      const waiting = await store.approvals({ states: ["waiting"], role: call.role, limit: 500 });
-      // The same call asked again is the same approval: an agent that retries does not fill the page.
-      const same = waiting.find((a) => a.tool === call.tool && a.args === args);
-      if (same) return parkedText(same);
-      if (waiting.length >= APPROVALS_WAITING_MAX) {
-        throw new ApprovalProblem(`this needs a person's approval (${reason}), and ${waiting.length} approvals of yours are waiting already: no more are kept until a person has decided some (nge_approval action=list)`);
-      }
-      const hours = o.hours(call.role);
-      const expires = new Date(now() + hours * 60 * 60 * 1000).toISOString();
-      return parkedText(await store.addApproval({ role: call.role, client: call.client, tool: call.tool, args, reason, expires }, iso()));
-    },
+    park: async (call, reason) => parkedText(await ask(call, reason)),
+
+    ask,
 
     async ranByPerson(call, person, reasons, result) {
       const store = await o.store();
@@ -242,7 +250,9 @@ export function createApprovals(o: ApprovalsOptions): Approvals {
       if (!(await store.decideApproval(id, "refused", by, iso(), why?.trim() ? why.trim().slice(0, 500) : undefined))) {
         throw new ApprovalProblem(`approval ${id} is ${(await store.getApproval(id))?.state}, not waiting: it cannot be refused`);
       }
-      return (await store.getApproval(id)) as Approval;
+      const refused = (await store.getApproval(id)) as Approval;
+      await o.refused?.(refused, by, why?.trim() || undefined);
+      return refused;
     },
 
     sweep,

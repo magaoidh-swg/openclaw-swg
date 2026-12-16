@@ -1485,7 +1485,7 @@ describe("approvals: a risky action waits for a person", () => {
     const tools = createTools(game.settings, game.docker, game.clock, { onServer: (s) => (gm = s.gm) });
     const plain: McpOptions = { name: "test", version: "0.0.0", instructions: "", role: "developer", tools, onCall: callLog(game.settings, (done) => logged.push(done)) };
     const context = roleContext(game.settings, async (name, signal) => gm?.questItem(name, signal));
-    const { options, approvals } = withApprovals(plain, game.settings, () => tick, context);
+    const { options, approvals, tickets } = withApprovals(plain, game.settings, () => tick, context);
     const store = await sharedStore({ file: storyFile }, game.settings);
     /** An agent: with the main token (the developer), or with a role's. */
     const agent = (name: string, args: Record<string, unknown>, role?: string) => {
@@ -1500,7 +1500,7 @@ describe("approvals: a risky action waits for a person", () => {
       await Promise.all(logged);
       return store.calls({ limit: 50 });
     };
-    return { ...game, options, approvals, store, agent, operator, id, sent, log, context };
+    return { ...game, options, approvals, tickets, store, agent, operator, id, sent, log, context };
   }
 
   it("a large grant is parked: the agent gets a number and nothing reaches the game", async () => {
@@ -1695,31 +1695,27 @@ describe("approvals: a risky action waits for a person", () => {
       expect(sent("grant")).toEqual([]);
     });
 
-    it("support's fix is parked and runs after approval; reading and answering the player are not", async () => {
-      const { agent, approvals, id, sent, store } = await service();
+    it("support changes nothing outside a ticket: a fix made directly is refused, not parked; reading and answering the player are free", async () => {
+      const { agent, approvals, sent, store } = await service();
       // reading a player's state needs nobody
       expect((await agent("nge_quest", { player: "kira", action: "status", name: "legacy_head_start" }, "support")).text).not.toContain("waiting for approval");
       expect((await agent("nge_inspect", { player: "kira" }, "support")).isError).toBe(false);
-      // the fix: the quest step, kept for a person
-      const fix = await agent("nge_quest", { player: "kira", action: "complete", name: "legacy_head_start" }, "support");
-      expect(fix.text).toMatch(/^waiting for approval \d+/);
-      expect(fix.text).toContain("Why: it changes something, and a person approves every change this role makes.");
-      expect(sent("quest").filter((c) => c.params.action === "complete")).toEqual([]);
-      // telling the player that a person is being asked is not kept
+      // the fix, made directly: refused, and nothing waits for a person
+      const outside = /^error: the support role changes the game only through a ticket, and this call is not the next call of a ticket's approved plan: nothing was done, and it is not kept for approval\. Open a ticket \(nge_ticket action=open\)/;
+      expect((await agent("nge_quest", { player: "kira", action: "complete", name: "legacy_head_start" }, "support")).text).toMatch(outside);
+      expect((await agent("nge_grant", { player: "kira", kind: "static_item", name: "item_quest_datapad" }, "support")).text).toMatch(outside);
+      expect((await agent("nge_player", { player: "kira", action: "warp", scene: "tatooine", x: 3500, z: -4800 }, "support")).text).toMatch(outside);
+      expect((await agent("nge_chronicle", { player: "kira", action: "advance", chronicle: "700", task: 1 }, "support")).text).toMatch(outside);
+      expect(await store.approvals({})).toEqual([]);
+      expect([...sent("quest").filter((c) => c.params.action === "complete"), ...sent("grant"), ...sent("act")]).toEqual([]);
+      // telling the player is the role's own words: neither refused nor kept
       expect((await agent("nge_tell", { to: "kira", text: "A person is being asked to restore your quest step." }, "support")).text).toContain("sent 1 tell(s) to kira");
-      expect((await store.approvals({ states: ["waiting"] })).map((a) => [a.role, a.tool])).toEqual([["support", "nge_quest"]]);
-      const ran = await approvals.approve(id(fix.text), "operator");
-      expect(ran.state).toBe("done");
-      expect(sent("quest").filter((c) => c.params.action === "complete").map((c) => c.params)).toMatchObject([{ player: "kira", name: "legacy_head_start" }]);
-      // a lost quest item, a move out of a wall and a step of a game master's quest go the same way
-      const item = await agent("nge_grant", { player: "kira", kind: "static_item", name: "item_quest_datapad" }, "support");
-      expect(item.text).toMatch(/^waiting for approval \d+/);
-      expect(sent("grant")).toEqual([]);
-      expect((await approvals.approve(id(item.text), "operator")).state).toBe("done");
-      expect(sent("grant").map((c) => c.params)).toMatchObject([{ player: "kira", kind: "static_item", name: "item_quest_datapad" }]);
-      expect((await agent("nge_player", { player: "kira", action: "warp", scene: "tatooine", x: 3500, z: -4800 }, "support")).text).toMatch(/^waiting for approval \d+/);
-      expect((await agent("nge_chronicle", { player: "kira", action: "advance", chronicle: "700", task: 1 }, "support")).text).toMatch(/^waiting for approval \d+/);
-      expect(sent("act")).toEqual([]);
+      // a call of its that waited from before tickets is refused when a person approves it
+      const old = await store.addApproval({ role: "support", client: "openclaw", tool: "nge_quest", args: '{"player":"kira","action":"complete","name":"legacy_head_start"}', reason: "it changes something", expires: new Date(tick + 3_600_000).toISOString() }, iso());
+      const done = await approvals.approve(old.id, "operator");
+      expect(done.state).toBe("failed");
+      expect(done.result).toContain("changes the game only through a ticket");
+      expect(sent("quest").filter((c) => c.params.action === "complete")).toEqual([]);
     });
 
     it("qa changes a test character with nobody asked, and is refused for anyone else", async () => {
@@ -1807,6 +1803,8 @@ describe("approvals: a risky action waits for a person", () => {
         ["narrator", "risky", "built in", false],
       ]);
       expect(shown.find((m) => m.name === "gamemaster")).toMatchObject({ policySavedBy: "operator", policyBuiltIn: "risky" });
+      // the page is told which mode changes the game only through a ticket's plan
+      expect(shown.filter((m) => m.throughTickets).map((m) => m.name)).toEqual(["support"]);
       expect(shown.find((m) => m.name === "developer")).toMatchObject({ everyTool: true, tools: after.options.tools.map((t) => t.name), tokenVariable: "SWG_MCP_TOKEN" });
       expect(shown.find((m) => m.name === "qa")?.testCharacters).toEqual({ names: [], from: "none" });
       // the developer's can be set too, and taking a saved one away brings the file's or the built-in one back
@@ -1966,6 +1964,300 @@ describe("approvals: a risky action waits for a person", () => {
     it("the budgets and the caps are settings, with defaults that fit the game's own rewards", () => {
       expect(resolveSettings({})).toMatchObject({ creditsCap: 10_000, bulkCount: 5, budgetCharacterDay: 100_000, budgetAgentDay: 300_000, budgetArc: 500_000 });
       expect(resolveSettings({ creditsCap: 2500, budgetCharacterDay: 5000, budgetArc: -1, budgetAgentDay: "lots" })).toMatchObject({ creditsCap: 2500, budgetCharacterDay: 5000, budgetAgentDay: 300_000, budgetArc: 500_000 });
+    });
+  });
+
+  describe("support tickets: verify, plan, approve, act, confirm, close", () => {
+    const GRANT = { tool: "nge_grant", args: { player: "kira", kind: "static_item", name: "item_quest_datapad" } };
+    const WORDS = "I lost the datapad for the Legacy quest when I died and now I cannot hand it in.";
+
+    /** The support agent over the made-up game. Its calls go through the support role's view, so the role's limits apply. */
+    async function desk(storyFile?: string, more: Record<string, unknown> = {}) {
+      const s = await service(storyFile, more);
+      /** One call of the support agent; the activity log has it before the next one is made. */
+      const support = async (name: string, args: Record<string, unknown>) => {
+        const done = await s.agent(name, args, "support");
+        await s.log();
+        return done;
+      };
+      const ticket = async (args: Record<string, unknown>) => (await support("nge_ticket", args)).text;
+      /** A ticket for kira's lost datapad, verified by reading. */
+      const verified = async () => {
+        const n = Number(/^ticket (\d+) opened/.exec(await ticket({ action: "open", player: "kira", text: WORDS }))?.[1]);
+        await support("nge_inspect", { player: "kira" });
+        await support("nge_quest", { player: "kira", action: "status", name: "legacy_head_start" });
+        await ticket({ action: "verify", ticket: n, text: "legacy_head_start is active. The inventory holds no item_quest_datapad." });
+        return n;
+      };
+      return { ...s, support, ticket, verified };
+    }
+
+    it("a report of a lost quest item becomes a ticket, is fixed after a person's approval, and reads as a complete record", async () => {
+      const { ticket, support, approvals, store, sent, log } = await desk();
+      // raised: who, and what they say is wrong, in their words
+      const opened = await ticket({ action: "open", player: "Kira", text: WORDS });
+      expect(opened).toMatch(/^ticket 1 opened for kira: "I lost the datapad for the Legacy quest/);
+      expect(opened).toContain("Next: verify by reading");
+      expect(await store.getTicket(1)).toMatchObject({ id: 1, player: "kira", words: WORDS, state: "raised", role: "support", client: "openclaw", verified: "no", step: 0 });
+
+      // no plan before something was verified, and nothing is "verified" that was not read
+      expect(await ticket({ action: "plan", ticket: 1, text: "Give it back.", calls: [GRANT] })).toMatch(/^error: ticket 1 is raised: nothing was verified yet/);
+      expect(await ticket({ action: "verify", ticket: 1, text: "The datapad is gone." })).toMatch(/^error: nothing was read since ticket 1's last entry, so there is nothing to record as verified\. Read kira's state first/);
+
+      // verified: the reads made for this player are kept with what was found; another character's read is not
+      await support("nge_inspect", { player: "kira" });
+      await support("nge_quest", { player: "kira", action: "status", name: "legacy_head_start" });
+      await support("nge_inspect", { player: "tobin" });
+      await support("nge_tell", { to: "kira", text: "I am looking at your quest now." });
+      const found = await ticket({ action: "verify", ticket: 1, text: "legacy_head_start is active. The inventory holds no item_quest_datapad." });
+      expect(found).toMatch(/^ticket 1: what you found is recorded; 2 read call\(s\) are kept with it \(nge_inspect, nge_quest\)\./);
+      expect(found).toContain("Next: if something is to be put right, write the plan");
+      const reads = JSON.parse((await store.ticketEntries(1)).find((e) => e.kind === "verified")?.data ?? "{}") as { calls: Array<{ tool: string; args: string; ok: boolean }> };
+      expect(reads.calls.map((c) => [c.tool, c.args, c.ok])).toEqual([
+        ["nge_inspect", '{"player":"kira"}', true],
+        ["nge_quest", '{"player":"kira","action":"status","name":"legacy_head_start"}', true],
+      ]);
+      // and the activity log says which ticket they belong to
+      expect((await store.calls({ ticket: 1, limit: 50 })).filter((c) => c.tool !== "nge_ticket").map((c) => [c.tool, c.player]).reverse()).toEqual([["nge_inspect", "kira"], ["nge_quest", "kira"]]);
+
+      // a plan that holds a call the role may not make is refused when it is written, with the reason
+      const credits = await ticket({ action: "plan", ticket: 1, text: "Give it back, and something for her trouble.", calls: [GRANT, { tool: "nge_grant", args: { player: "kira", kind: "credits", count: 5000 } }] });
+      expect(credits).toBe("error: the plan was not saved and nobody was asked. Call 2 (nge_grant player=kira kind=credits count=5000): the support role uses nge_grant with kind=static_item, template only; kind=credits is not this role's, and no approval changes that");
+      const plan = (calls: unknown[]) => ticket({ action: "plan", ticket: 1, text: "Put it right.", calls });
+      expect(await plan([{ tool: "nge_grant", args: { player: "kira", kind: "static_item", name: "weapon_rifle_02_01" } }])).toContain("Call 1 (nge_grant player=kira kind=static_item name=weapon_rifle_02_01): the support role gives quest items only: the game's quest tables do not name weapon_rifle_02_01");
+      expect(await plan([{ tool: "nge_grant", args: { ...GRANT.args, count: 3 } }])).toContain("the support role gives one quest item at a time: count must be 1");
+      expect(await plan([{ tool: "nge_player", args: { player: "kira", action: "kill" } }])).toContain("action=kill is not this role's");
+      expect(await plan([{ tool: "nge_eval", args: { player: "kira", code: 'return "x";' } }])).toContain("Call 1 (nge_eval player=kira code=\"return \\\"x\\\";\"): the support role has no tool nge_eval");
+      // only for the ticket's player, only calls that change something, only whole calls
+      expect(await plan([{ tool: "nge_grant", args: { ...GRANT.args, player: "tobin" } }])).toContain("a ticket's plan acts on the ticket's player (kira) and on nobody else: this call names tobin");
+      expect(await plan([{ tool: "nge_inspect", args: { player: "kira" } }])).toContain("it changes nothing. Read now, without a plan");
+      expect(await plan([{ tool: "nge_quest", args: { player: "kira" } }])).toContain("it lacks action, which nge_quest needs");
+      expect(await plan([{ tool: "nge_grant", args: { ...GRANT.args, confirmed_by_owner: true } }])).toContain("nge_grant has no argument confirmed_by_owner");
+      expect(await plan([{ tool: "nge_ticket", args: { action: "close", ticket: 1 } }])).toContain("a plan lists the calls that put the game right");
+      expect(await plan([])).toMatch(/^error: calls: the exact tool calls of the fix/);
+      expect(await store.approvals({})).toEqual([]);
+      expect((await store.getTicket(1))?.state).toBe("verified");
+
+      // a good plan waits for a person, as one approval
+      const waits = await ticket({ action: "plan", ticket: 1, text: "Give the quest's datapad back, once: the quest is active and the item it gave is gone.", calls: [GRANT] });
+      expect(waits).toMatch(/^ticket 1: the plan \(1 call\(s\)\) waits for a person: approval \d+, on the Approvals page and on the ticket's page of the web application\. Nothing was done and nothing was sent to the game\.\n1\. nge_grant player=kira kind=static_item name=item_quest_datapad\nTell the player that a person is being asked/);
+      const approval = Number(/approval (\d+)/.exec(waits)?.[1]);
+      expect(await store.approvals({})).toMatchObject([{ id: approval, state: "waiting", role: "support", client: "openclaw", tool: "nge_ticket", ticket: 1, args: JSON.stringify({ ticket: 1, calls: [GRANT] }) }]);
+      expect((await store.getApproval(approval))?.reason).toBe("the plan of support ticket 1 for kira: Give the quest's datapad back, once: the quest is active and the item it gave is gone.");
+      expect(await store.getTicket(1)).toMatchObject({ state: "planned", approval, plan: JSON.stringify([GRANT]) });
+      // the agent reads how it stands, with its own approvals too
+      expect((await support("nge_approval", { action: "read", id: approval })).text).toContain(`This is the plan of ticket 1, not one call`);
+
+      // nothing can be done before the plan is approved
+      expect(await ticket({ action: "act", ticket: 1 })).toMatch(/^error: ticket 1 is planned: its plan waits for a person \(approval \d+\), and nothing is done before it is approved/);
+      expect((await support("nge_grant", GRANT.args)).text).toMatch(/^error: the support role changes the game only through a ticket/);
+      expect(await plan([GRANT])).toMatch(/^error: ticket 1 is planned: a plan already waits for a person/);
+      expect(sent("grant")).toEqual([]);
+
+      // a person approves the plan as a whole: nothing runs by that
+      const decided = await approvals.approve(approval, "operator");
+      expect(decided).toMatchObject({ state: "done", decidedBy: "operator", ticket: 1 });
+      expect(decided.result).toBe("The plan of ticket 1 (1 call) is approved. Nothing has run yet: the agent that works the ticket makes the calls one at a time, exactly as they stand here, and the ticket shows each.");
+      expect((await store.getTicket(1))?.state).toBe("approved");
+      expect(sent("grant")).toEqual([]);
+
+      // an unplanned call is still refused; act makes exactly the planned one
+      expect((await support("nge_quest", { player: "kira", action: "complete", name: "legacy_head_start" })).text).toMatch(/^error: the support role changes the game only through a ticket, and this call is not the next call of a ticket's approved plan/);
+      expect((await support("nge_grant", GRANT.args)).text).toMatch(/^error: the support role changes the game only through a ticket/);
+      expect(sent("grant")).toEqual([]);
+      const ran = await ticket({ action: "act", ticket: 1 });
+      expect(ran).toMatch(/^ticket 1: call 1 of 1 ran: nge_grant player=kira kind=static_item name=item_quest_datapad\n/);
+      expect(ran).toContain("accepted");
+      expect(ran).toContain("Every call of the plan has run. Next: check by reading that the fix is there, then ask the player");
+      expect(sent("grant").map((c) => c.params)).toMatchObject([{ player: "kira", kind: "static_item", name: "item_quest_datapad" }]);
+      expect(await ticket({ action: "act", ticket: 1 })).toMatch(/^error: ticket 1 is done: every call of its plan has run\. Nothing else is done without a new plan/);
+      expect(sent("grant")).toHaveLength(1);
+      // the call is in the activity log as the support role's, with the ticket and who approved
+      const grant = (await log()).find((c) => c.tool === "nge_grant" && !c.isError);
+      expect(grant).toMatchObject({ role: "support", ticket: 1, player: "kira" });
+      expect(grant?.result).toMatch(new RegExp(`^\\[approval ${approval}: approved by operator\\] `));
+
+      // not closed as fixed before the player was asked
+      expect(await ticket({ action: "close", ticket: 1, closed_as: "fixed", text: "The datapad was given back." })).toMatch(/^error: ticket 1 is done: it cannot be closed as fixed before the player was asked/);
+      expect(await ticket({ action: "confirm", ticket: 1, fixed: true, text: "yes" })).toMatch(/^error: ticket 1 is done: the player was not asked/);
+      await support("nge_inspect", { player: "kira" });
+      expect(await ticket({ action: "verify", ticket: 1, text: "The datapad is in the inventory again." })).toContain("1 read call(s) are kept with it (nge_inspect)");
+      const tells = sent("tell").length;
+      const asked = await ticket({ action: "ask", ticket: 1 });
+      expect(asked).toMatch(/^ticket 1: kira was asked by tell whether it is fixed\. The ticket waits for them\.\nNext: the player was asked\. Their answer is their next tell to you/);
+      expect(sent("tell").slice(tells).map((c) => c.params)).toMatchObject([{ text: "About your report (ticket 1): we have made a change for you. Is it fixed now? Please answer yes or no, and say what is still wrong if it is not." }]);
+      expect((await ticket({ action: "list" })).split("\n")[1]).toMatch(/^1 done \(the player was asked\), kira, opened /);
+      expect(await ticket({ action: "close", ticket: 1, closed_as: "fixed", text: "The datapad was given back." })).toContain("the player was asked and has not answered");
+      // the answer arrives as the player's next tell, and the agent records it with their words
+      expect(await ticket({ action: "confirm", ticket: 1, fixed: true, text: "yes, got it, thanks" })).toMatch(/^ticket 1: the player's answer is recorded: it is fixed\.\nNext: close it/);
+      const summary = "kira lost the datapad of legacy_head_start when she died. The quest was active and her inventory did not hold the item. One datapad was given back after approval, and she confirmed she has it.";
+      expect(await ticket({ action: "close", ticket: 1, closed_as: "fixed", text: summary })).toBe("ticket 1 closed as fixed. nge_ticket action=read ticket=1 shows the whole record.");
+      expect(await store.getTicket(1)).toMatchObject({ state: "closed", closedAs: "fixed", fixed: true, summary, step: 1 });
+
+      // the closed ticket reads as a complete record
+      const record = await ticket({ action: "read", ticket: 1 });
+      const lines = record.split("\n").map((l) => l.replace(/^ {2}\S+ /, "  "));
+      expect(lines[0]).toMatch(/^ticket 1 \(closed as fixed\) for kira, opened \S+ by support\/openclaw$/);
+      expect(lines[1]).toBe(`They said: "${WORDS}"`);
+      expect(lines.filter((l) => /^ {2}\S/.test(l))).toEqual([
+        "  raised by support",
+        "  verified by support: legacy_head_start is active. The inventory holds no item_quest_datapad.",
+        "  plan by support: Give the quest's datapad back, once: the quest is active and the item it gave is gone.",
+        `  approved by operator: approval ${approval}`,
+        "  call 1 of 1 ran: nge_grant player=kira kind=static_item name=item_quest_datapad",
+        "  verified by support: The datapad is in the inventory again.",
+        '  the player was asked by support: "About your report (ticket 1): we have made a change for you. Is it fixed now? Please answer yes or no, and say what is still wrong if it is not."',
+        '  the player says it is fixed: "yes, got it, thanks"',
+        `  closed as fixed by support: ${summary}`,
+      ]);
+      expect(record).toContain('      read: nge_quest {"player":"kira","action":"status","name":"legacy_head_start"} ok');
+      expect(record).toContain("      1. nge_grant player=kira kind=static_item name=item_quest_datapad");
+      expect(record).toMatch(/^ {6}answered: .*accepted/m);
+      expect(lines.at(-1)).toBe("It is closed: nothing more is done on it.");
+      // and nothing more is done on it
+      expect(await ticket({ action: "act", ticket: 1 })).toMatch(/^error: ticket 1 is closed as fixed: nothing more is done on it/);
+      expect(await ticket({ action: "list" })).toBe("no open tickets.");
+      expect(await ticket({ action: "list", status: "closed", player: "kira" })).toMatch(/^1 ticket\(s\), newest first:\n1 closed as fixed, kira/);
+    });
+
+    it("a restart in the middle keeps everything: the ticket, what was verified, the waiting plan, the approval, the calls made", async () => {
+      const storyFile = join(mkdtempSync(join(tmpdir(), "tickets-")), "stories.db");
+      const first = await desk(storyFile);
+      const n = await first.verified();
+      const waits = await first.ticket({ action: "plan", ticket: n, text: "Give the datapad back, and bring her back to the hand-in.", calls: [GRANT, { tool: "nge_player", args: { player: "kira", action: "warp", scene: "tatooine", x: 3500, z: -4800 } }] });
+      const approval = Number(/approval (\d+)/.exec(waits)?.[1]);
+      // it is in the database, not in the process
+      const disk = await openStore({ file: storyFile });
+      expect(await disk.getTicket(n)).toMatchObject({ player: "kira", state: "planned", approval, words: WORDS });
+      expect((await disk.ticketEntries(n)).map((e) => e.kind)).toEqual(["raised", "verified", "plan"]);
+      await disk.close();
+
+      // a new service on the same store: the plan still waits, and a person approves it there
+      const second = await desk(storyFile);
+      expect(await second.ticket({ action: "read", ticket: n })).toContain(`Next: wait. A person decides the plan (approval ${approval}).`);
+      expect(await second.ticket({ action: "act", ticket: n })).toMatch(/nothing is done before it is approved/);
+      expect((await second.approvals.approve(approval, "operator")).state).toBe("done");
+      expect(await second.ticket({ action: "act", ticket: n })).toMatch(new RegExp(`^ticket ${n}: call 1 of 2 ran: nge_grant player=kira kind=static_item name=item_quest_datapad\\n`));
+      expect(second.sent("grant")).toHaveLength(1);
+
+      // stopped again between the plan's two calls: the next service makes the second call, and not the first again
+      const third = await desk(storyFile);
+      expect(await third.store.getTicket(n)).toMatchObject({ state: "approved", step: 1 });
+      expect(await third.ticket({ action: "read", ticket: n })).toContain(`Next: nge_ticket action=act ticket=${n} runs call 2 of 2, exactly as planned.`);
+      expect(await third.ticket({ action: "act", ticket: n })).toMatch(new RegExp(`^ticket ${n}: call 2 of 2 ran: nge_player player=kira action=warp scene=tatooine x=3500 z=-4800\\n`));
+      expect(third.sent("grant")).toEqual([]);
+      expect(await third.ticket({ action: "ask", ticket: n, text: "Your datapad is back and you stand at the hand-in. Is it fixed?" })).toContain("kira was asked by tell");
+
+      // and the player's answer is recorded by a service that never saw the question
+      const fourth = await desk(storyFile);
+      expect(await fourth.store.getTicket(n)).toMatchObject({ state: "done", step: 2 });
+      expect((await fourth.store.getTicket(n))?.asked).toBeTruthy();
+      expect(await fourth.ticket({ action: "confirm", ticket: n, fixed: true, text: "yes" })).toContain("it is fixed");
+      expect(await fourth.ticket({ action: "close", ticket: n, closed_as: "fixed", text: "The datapad was lost; it was given back once and she was moved to the hand-in. She confirmed." })).toContain("closed as fixed");
+      expect((await fourth.store.ticketEntries(n)).map((e) => e.kind)).toEqual(["raised", "verified", "plan", "approved", "call", "call", "asked", "confirmed", "closed"]);
+      expect((await fourth.store.calls({ ticket: n, limit: 100 })).filter((c) => c.tool !== "nge_ticket" && !c.isError).map((c) => c.tool).reverse()).toEqual(["nge_inspect", "nge_quest", "nge_grant", "nge_player", "nge_tell"]);
+    });
+
+    it("a refused plan does nothing, one nobody decides expires, and closing a ticket withdraws a plan that waits", async () => {
+      const { ticket, verified, approvals, store, sent, tickets } = await desk();
+      const n = await verified();
+      const first = Number(/approval (\d+)/.exec(await ticket({ action: "plan", ticket: n, text: "Give the datapad back.", calls: [GRANT] }))?.[1]);
+      await approvals.refuse(first, "operator", "She has the datapad in her bank.");
+      expect(await store.getTicket(n)).toMatchObject({ state: "refused" });
+      expect(await ticket({ action: "act", ticket: n })).toMatch(/^error: ticket \d+ is refused: its plan was refused, so nothing of it is done/);
+      expect(await ticket({ action: "read", ticket: n })).toContain("refused by operator: She has the datapad in her bank.");
+      // another plan can be written; nobody decides it in time
+      const second = Number(/approval (\d+)/.exec(await ticket({ action: "plan", ticket: n, text: "Complete the step instead.", calls: [{ tool: "nge_quest", args: { player: "kira", action: "complete", name: "legacy_head_start" } }] }))?.[1]);
+      expect(second).toBeGreaterThan(first);
+      tick += 25 * 60 * 60 * 1000;
+      expect(await tickets.sweep()).toBe(1);
+      expect(await store.getTicket(n)).toMatchObject({ state: "verified" });
+      expect((await store.getTicket(n))?.approval).toBeUndefined();
+      expect((await store.getApproval(second))?.state).toBe("expired");
+      expect(await ticket({ action: "read", ticket: n })).toContain(`expired by nobody: nobody decided approval ${second} before`);
+      await expect(approvals.approve(second, "operator")).rejects.toThrow(/is expired, not waiting/);
+      // a third plan waits; the ticket is closed, and its plan can no longer be approved
+      const third = Number(/approval (\d+)/.exec(await ticket({ action: "plan", ticket: n, text: "Give the datapad back.", calls: [GRANT] }))?.[1]);
+      expect(await ticket({ action: "close", ticket: n, closed_as: "cannot_fix", text: "Two plans were not approved. The player was told to look in her bank." })).toContain("closed as cannot fix. Its plan was withdrawn: it will not be approved.");
+      expect(await store.getApproval(third)).toMatchObject({ state: "refused", result: `ticket ${n} was closed before its plan was decided` });
+      await expect(approvals.approve(third, "operator")).rejects.toThrow(/is refused, not waiting/);
+      expect([...sent("grant"), ...sent("quest").filter((c) => c.params.action === "complete")]).toEqual([]);
+    });
+
+    it("what cannot be verified is said so, a person's own plan needs nobody else, and the developer mode follows its policy", async () => {
+      const { ticket, agent, operator, tickets, store, sent, log } = await desk();
+      // a claim nothing can show: the ticket says so, and the person who decides reads it
+      await ticket({ action: "open", player: "kira", text: "A trader took my datapad and did not pay." });
+      expect(await ticket({ action: "verify", ticket: 1, unverified: true })).toMatch(/^error: text: why what the player says could not be verified/);
+      expect(await ticket({ action: "verify", ticket: 1, unverified: true, text: "A trade between two players leaves nothing I can read." })).toMatch(/^ticket 1: recorded as NOT verified; no read call is kept with it\./);
+      const waits = await ticket({ action: "plan", ticket: 1, text: "Give the datapad back.", calls: [GRANT] });
+      expect((await store.getApproval(Number(/approval (\d+)/.exec(waits)?.[1])))?.reason).toBe("the plan of support ticket 1 for kira: Give the datapad back. What the player says could NOT be verified.");
+      // a person adds a note and closes it; the same rules hold for them
+      expect((await tickets.note(1, "She sold it herself: the chat log shows the trade.", "operator")).state).toBe("planned");
+      await expect(tickets.close(1, "fixed", "Nothing was lost.", "operator")).rejects.toThrow(/cannot be closed as fixed before the player was asked/);
+      await expect(tickets.close(1, "solved", "Nothing was lost.", "operator")).rejects.toThrow("closed_as: one of fixed, not_a_fault, cannot_fix, no_answer");
+      expect(await tickets.close(1, "not_a_fault", "She sold the datapad herself. Nothing was changed.", "operator")).toMatchObject({ state: "closed", closedAs: "not_a_fault" });
+      expect((await store.ticketEntries(1)).map((e) => [e.kind, e.who])).toEqual([["raised", "support"], ["unverified", "support"], ["plan", "support"], ["note", "operator"], ["closed", "operator"]]);
+      await expect(tickets.note(99, "x", "operator")).rejects.toThrow("no ticket 99");
+
+      // the operator, on the Tools page, writes a plan: a person wrote it, so it is approved as written, and kept with the approvals
+      await operator("nge_ticket", { action: "open", player: "kira", text: "Stuck in a wall in Mos Eisley." });
+      await operator("nge_inspect", { player: "kira" });
+      await log();
+      expect((await operator("nge_ticket", { action: "verify", ticket: 2, text: "She stands inside the cantina wall." })).text).toContain("1 read call(s) are kept with it");
+      const own = await operator("nge_ticket", { action: "plan", ticket: 2, text: "Move her to the street.", calls: [{ tool: "nge_player", args: { player: "kira", action: "warp", scene: "tatooine", x: 3500, z: -4800 } }] });
+      expect(own.text).toMatch(/^ticket 2: the plan \(1 call\(s\)\) is approved, because a person wrote it\./);
+      expect((await store.approvals({ states: ["done"] })).filter((a) => a.ticket === 2)).toMatchObject([{ role: "operator", decidedBy: "operator", tool: "nge_ticket" }]);
+      expect((await operator("nge_ticket", { action: "act", ticket: 2 })).text).toMatch(/^ticket 2: call 1 of 1 ran: nge_player player=kira action=warp/);
+      expect(sent("act").map((c) => c.params.action)).toEqual(["warp"]);
+
+      // the developer's token here asks a person for what is risky: its plan waits too
+      await agent("nge_ticket", { action: "open", player: "kira", text: "My quest will not advance." });
+      await agent("nge_quest", { player: "kira", action: "status", name: "legacy_head_start" });
+      await log();
+      await agent("nge_ticket", { action: "verify", ticket: 3, text: "The step is stuck." });
+      expect((await agent("nge_ticket", { action: "plan", ticket: 3, text: "Complete the step.", calls: [{ tool: "nge_quest", args: { player: "kira", action: "complete", name: "legacy_head_start" } }] })).text).toMatch(/^ticket 3: the plan \(1 call\(s\)\) waits for a person/);
+      // the support role does not make another mode's plan with more than its own limits
+      expect((await agent("nge_ticket", { action: "list" }, "support")).text).toMatch(/^2 ticket\(s\), newest first:\n3 planned, kira/);
+    });
+
+    it("with the policy none a plan is approved at once, a failed call stops the plan, and support still changes nothing outside a ticket", async () => {
+      const { agent, store, sent, log, cluster } = await desk(undefined, { approvalPolicy: { developer: "none", support: "none" } });
+      await agent("nge_ticket", { action: "open", player: "kira", text: "My quest will not advance." });
+      await agent("nge_quest", { player: "kira", action: "status", name: "legacy_head_start" });
+      await log();
+      await agent("nge_ticket", { action: "verify", ticket: 1, text: "The step is stuck." });
+      const kept = await agent("nge_ticket", { action: "plan", ticket: 1, text: "Complete the step, and give the datapad.", calls: [{ tool: "nge_quest", args: { player: "kira", action: "complete", name: "legacy_head_start" } }, GRANT] });
+      expect(kept.text).toMatch(/^ticket 1: the plan \(2 call\(s\)\) is kept\. Nobody is asked: this mode's approval policy is none\./);
+      expect(await store.approvals({})).toEqual([]);
+      expect(await store.getTicket(1)).toMatchObject({ state: "approved", step: 0 });
+      // the game stops answering: the call fails, the plan stops there, and the ticket says so
+      const answer = cluster.onExec;
+      cluster.onExec = (cmd, input) => (cmd[0] === "sh" && cmd[2]?.includes("ServerConsole") && /gm_bridge quest /.test(cmd[5] ?? "") ? { code: 0, stdout: "" } : answer?.(cmd, input));
+      const failed = await agent("nge_ticket", { action: "act", ticket: 1 });
+      expect(failed.isError).toBe(true);
+      expect(failed.text).toMatch(/^error: ticket 1: call 1 of 2 \(nge_quest player=kira action=complete name=legacy_head_start\) failed, and the plan stops here\. It answered: /);
+      expect(await store.getTicket(1)).toMatchObject({ state: "approved", step: 0 });
+      expect(sent("grant")).toEqual([]);
+      // the same call once more, then the next
+      cluster.onExec = answer;
+      expect((await agent("nge_ticket", { action: "act", ticket: 1 })).text).toMatch(/^ticket 1: call 1 of 2 ran/);
+      expect((await agent("nge_ticket", { action: "act", ticket: 1 })).text).toMatch(/^ticket 1: call 2 of 2 ran: nge_grant/);
+      expect((await store.ticketEntries(1)).filter((e) => e.kind === "call").map((e) => (JSON.parse(e.data ?? "{}") as { step: number; ok: boolean }).ok)).toEqual([false, true, true]);
+      // the owner chose "nothing waits" for support too: its plan is kept as approved, and the ticket says nobody was asked
+      await agent("nge_ticket", { action: "open", player: "kira", text: "Stuck in a wall." }, "support");
+      await agent("nge_inspect", { player: "kira" }, "support");
+      await log();
+      await agent("nge_ticket", { action: "verify", ticket: 2, text: "She stands inside the cantina wall." }, "support");
+      const warp = { player: "kira", action: "warp", scene: "tatooine", x: 3500, z: -4800 };
+      expect((await agent("nge_ticket", { action: "plan", ticket: 2, text: "Move her to the street.", calls: [{ tool: "nge_player", args: warp }] }, "support")).text).toMatch(/^ticket 2: the plan \(1 call\(s\)\) is kept\. Nobody is asked: this mode's approval policy is none\./);
+      expect((await store.ticketEntries(2)).at(-1)).toMatchObject({ kind: "approved", who: "the support mode's policy", text: "nobody is asked: this mode's approval policy is none" });
+      // whatever the policy, the role changes the game only as a call of a ticket's plan, and inside its limits
+      expect((await agent("nge_player", warp, "support")).text).toMatch(/^error: the support role changes the game only through a ticket/);
+      expect((await agent("nge_ticket", { action: "plan", ticket: 2, text: "And credits.", calls: [{ tool: "nge_grant", args: { player: "kira", kind: "credits", count: 100 } }] }, "support")).text).toContain("kind=credits is not this role's");
+      expect(sent("act")).toEqual([]);
+      expect((await agent("nge_ticket", { action: "act", ticket: 2 }, "support")).text).toMatch(/^ticket 2: call 1 of 1 ran: nge_player player=kira action=warp/);
+      expect(sent("act").map((c) => c.params.action)).toEqual(["warp"]);
     });
   });
 });
