@@ -387,3 +387,32 @@ describe("nge_prop and find tasks", () => {
     await expect(server.gm.prop({ player: "kira" })).rejects.toThrow(/name/);
   });
 });
+
+describe("objectives open together", () => {
+  const goto = (title: string, x: number) => ({ relic: "relic_goto_global_generic", title, text: "Go.", planet: "tatooine", x, z: -4850, place: title });
+  const find = (extra: Record<string, unknown> = {}) => ({ find: true, title: "The crate", text: "Find it.", planet: "tatooine", x: 3600, z: -4780, place: "Behind the starport", ...extra });
+  const base = { player: "kira", action: "create", title: "Two Errands", text: "In either order." };
+
+  it("marks a task as open with the one before it, and completes a task by its number", async () => {
+    const { server, calls } = await boot();
+    await server.gm.chronicle({ ...base, tasks: [goto("The cantina", 3470), find({ with_previous: true }), { relic: "relic_comm_trandoshan_male", title: "Report", text: "x", message: "Both done." }] });
+    const sent = calls.filter((c) => c.method === "chronicle" && c.params.action === "task").map((c) => c.params.with);
+    expect(sent).toEqual([undefined, "1", undefined]);
+    await server.gm.chronicle({ player: "kira", action: "advance", chronicle: "700", task: 2 });
+    await server.gm.chronicle({ player: "kira", action: "advance", chronicle: "700" });
+    const advances = calls.filter((c) => c.params.action === "advance").map((c) => c.params.task);
+    expect(advances).toEqual(["2", undefined]);
+    await expect(server.gm.chronicle({ player: "kira", action: "advance", chronicle: "700", task: 0 })).rejects.toThrow(/task \(the number of the task to complete\)/);
+  });
+
+  it("refuses what the game cannot do with tasks that are open together", async () => {
+    const { server } = await boot();
+    await expect(server.gm.chronicle({ ...base, tasks: [find({ with_previous: true })] })).rejects.toThrow(/the first task has no task before it/);
+    await expect(server.gm.chronicle({ ...base, tasks: [goto("A", 1), { ...goto("B", 2), with_previous: true }] })).rejects.toThrow(/only one travel task among tasks that are open together/);
+    const five = [find(), ...Array.from({ length: 4 }, () => find({ with_previous: true }))];
+    await expect(server.gm.chronicle({ ...base, tasks: five })).rejects.toThrow(/at most 4 tasks can be open together/);
+    await expect(server.gm.chronicle({ ...base, tasks: [find(), find({ with_previous: "yes" })] })).rejects.toThrow(/with_previous: true or false/);
+    // two journeys are fine when they are not open together
+    expect(await server.gm.chronicle({ ...base, tasks: [goto("A", 1), goto("B", 2), find({ with_previous: true })] })).toContain("accepted");
+  });
+});

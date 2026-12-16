@@ -298,6 +298,22 @@ export const TOOL_DOCS: ToolDocs = {
       },
       { ask: "Which chronicles does kira have running?", args: { player: "kira", action: "status" } },
       { ask: "The scene at the well is over: complete that task.", args: { player: "kira", action: "advance", chronicle: "4398046511200" } },
+      { ask: "She talked the guard round: that was her quest's second task.", args: { player: "kira", action: "advance", chronicle: "4398046511200", task: 2 } },
+      {
+        ask: "Two errands for kira in Mos Eisley, in whatever order she likes, then a call to report.",
+        args: {
+          player: "kira",
+          action: "create",
+          title: "Two Errands",
+          text: "Dravis wants the cantina watched and a crate found. He does not care which comes first.",
+          by: "Dravis",
+          tasks: [
+            { relic: "relic_goto_global_generic", title: "The cantina", text: "Go to the cantina and look who is drinking there.", planet: "tatooine", x: 3470, z: -4850, place: "The cantina" },
+            { find: true, with_previous: true, title: "The crate", text: "Find the crate behind the starport.", planet: "tatooine", x: 3600, z: -4780, place: "Behind the starport" },
+            { relic: "relic_comm_trandoshan_male", title: "Report", text: "Dravis calls.", message: "Both done. You are quicker than you look." },
+          ],
+        },
+      },
       {
         ask: "A quest for kira: go to the old well, then find the cache hidden there.",
         args: {

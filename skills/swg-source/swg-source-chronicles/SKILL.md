@@ -5,6 +5,12 @@ description: Writing a quest into a player's journal on a SWG Source (NGE) serve
 
 # Writing a chronicle
 
+**Objectives in any order.** Tasks run one at a time, in order, unless a task has
+`with_previous: true`: then it is open together with the task before it, the journal shows both,
+and the player does them in either order. Up to four together, and only one travel task among
+them. What follows opens when all of them are done. `advance` takes `task` (the task's number)
+when you resolve one of several open objectives yourself.
+
 **Things to find.** A task with `find: true` (no relic; planet, x, z and place required) is an
 objective the game cannot complete by itself. Start the quest, then place the thing with
 `nge_prop`: `chronicle` is the quest's id from the result, `task` is the find task's number,

@@ -303,6 +303,8 @@ export const FIND_TARGET = "gm_find";
 export const PROP_TEMPLATE = "object/tangible/container/loot/loot_crate.iff";
 export const PROP_TEMPLATE_PATTERN = /^object\/[a-z0-9_/]{1,150}\.iff$/;
 export const PROP_MINUTES_MAX = 720;
+/** Most tasks the game keeps open together (its "phase"). */
+export const CHRONICLE_TOGETHER_MAX = 4;
 /** What a chronicle can pay when it completes: the grant kinds that are safe to promise in a quest's text. */
 export const CHRONICLE_REWARD_KINDS = ["static_item", "credits", "xp", "buff"] as const;
 export const CHRONICLE_REWARDS_MAX = 5;

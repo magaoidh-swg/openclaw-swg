@@ -28,7 +28,7 @@ import { REQUIRED_KEYS, type NgeServer } from "./server.js";
 import { createTools, resolveSettings } from "./tools.js";
 
 /** The repository's version (package.json); tests/version.test.ts holds them together. */
-export const VERSION = "0.20.1";
+export const VERSION = "0.21.0";
 
 function fail(message: string): never {
   console.error(`[swg-gamemaster] ${message}`);
