@@ -11,7 +11,7 @@ import httpx
 import pytest
 from pydantic import JsonValue, SecretStr
 
-from studio.agent import ChatEvent, RunnerInfo, TextDelta, ToolFinished, ToolStarted, Turn
+from studio.agent import ChatEvent, RunnerInfo, TextDelta, Thought, ToolFinished, ToolStarted, Turn
 from studio.app import (
     ChatMessage,
     Part,
@@ -38,6 +38,7 @@ class ScriptedRunner:
     def __init__(self) -> None:
         self.seen: list[tuple[list[Turn], str]] = []
         self.models: list[tuple[str, str, str, str]] = []
+        self.thinking: list[str] = []
         self.fail = False
 
     def info(self, choice: ModelChoice) -> RunnerInfo:
@@ -46,6 +47,8 @@ class ScriptedRunner:
     async def run(self, history: Sequence[Turn], prompt: str, choice: ModelChoice) -> AsyncIterator[ChatEvent]:
         self.seen.append((list(history), prompt))
         self.models.append((choice.job, choice.provider, choice.model, choice.effort))
+        self.thinking.append(choice.thinking)
+        yield Thought("The canon first, then a draft.")
         yield TextDelta("Looking at the canon. ")
         yield ToolStarted("call-1", "canon", {})
         yield ToolFinished("call-1", "SETTING\n(nothing written yet)", False)
@@ -120,6 +123,8 @@ async def test_a_conversation_is_kept_with_what_the_agent_did(stack: tuple[httpx
     stream = response.text
     # assistant-ui's data stream: text deltas, tool calls with their arguments, tool results
     assert '0:"Looking at the canon. "' in stream
+    # the model's thinking is shown as it happens, and not kept with the turn
+    assert "The canon first, then a draft." in stream
     assert '"toolName":"draft"' in stream.replace(" ", "")
     assert "draft the-spice-shortage-k3f9 saved" in stream
     assert "Saved a draft theme" in stream
@@ -129,6 +134,8 @@ async def test_a_conversation_is_kept_with_what_the_agent_did(stack: tuple[httpx
     user, assistant = detail["messages"]
     assert (user["role"], user["text"]) == ("user", "Draft a theme about a spice shortage.")
     assert assistant["text"] == "Looking at the canon. Saved a draft theme: The Spice Shortage."
+    assert "The canon first" not in json.dumps(assistant)
+    assert detail["conversation"]["choice"] is None
     assert [part["type"] for part in assistant["parts"]] == ["tool-call", "tool-result", "tool-call", "tool-result"]
     assert assistant["parts"][2]["args"] == {"kind": "theme", "title": "The Spice Shortage"}
 
@@ -242,6 +249,51 @@ async def test_settings_keep_a_key_secret_and_give_each_job_its_model(
     await client.put("/studio/settings/providers/anthropic", json={"clear_key": True})
     cleared = (await client.get("/studio/settings")).json()
     assert next(p for p in cleared["providers"] if p["id"] == "anthropic")["has_key"] is False
+
+
+async def test_the_chat_chooses_the_model_for_its_conversation(
+    stack: tuple[httpx.AsyncClient, ScriptedRunner],
+) -> None:
+    client, runner = stack
+    signed_in(client)
+    await client.put("/studio/settings/providers/anthropic", json={"api_key": "sk-ant-api03-abcdefghijklmnop"})
+    await client.put("/studio/settings/providers/ollama", json={"base_url": ""})
+    shown = (await client.get("/studio/settings")).json()
+    assert {p["id"]: p["thinking"] for p in shown["providers"]}["anthropic"] is True
+    assert {p["id"]: p["thinking"] for p in shown["providers"]}["openai"] is False
+
+    conversation = (await client.post("/studio/conversations", json={})).json()["id"]
+    message = [{"role": "user", "content": "A story about a debt."}]
+    choice = {"job": "story", "provider": "anthropic", "model": "claude-opus-5-5", "effort": "max", "thinking": "on"}
+    response = await client.post(
+        "/studio/chat", json={"conversation": conversation, "messages": message, "choice": choice}
+    )
+    assert response.status_code == 200
+    assert runner.models[-1] == ("story", "anthropic", "claude-opus-5-5", "max")
+    assert runner.thinking[-1] == "on"
+    # the choice is kept with the conversation, for the page to show when it is opened again
+    detail = (await client.get(f"/studio/conversations/{conversation}")).json()
+    assert detail["conversation"]["choice"] == choice
+    listed = next(c for c in (await client.get("/studio/conversations")).json() if c["id"] == conversation)
+    assert listed["choice"] == choice
+
+    # what a provider cannot take, or one that is not set up, is refused with a sentence and nothing is run
+    runs = len(runner.models)
+    for bad, words in [
+        ({**choice, "effort": "xhigh", "provider": "openai"}, "takes effort"),
+        ({**choice, "provider": "openai", "effort": "high"}, "has no switch for thinking"),
+        ({**choice, "provider": "ollama", "effort": "default", "thinking": "default"}, "has no address"),
+    ]:
+        refused = await client.post(
+            "/studio/chat", json={"conversation": conversation, "messages": message, "choice": bad}
+        )
+        assert refused.status_code == 422, bad
+        assert words in refused.json()["detail"]
+    assert len(runner.models) == runs
+    assert (await client.get(f"/studio/conversations/{conversation}")).json()["conversation"]["choice"] == choice
+
+    await client.delete(f"/studio/conversations/{conversation}")
+    await client.put("/studio/settings/providers/anthropic", json={"clear_key": True})
 
 
 def test_a_model_failure_is_explained_for_a_person() -> None:

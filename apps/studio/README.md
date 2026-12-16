@@ -31,11 +31,12 @@ TEST_DATABASE_URL=postgres://... uv run pytest
   HTTP, kept for the life of the process. It names itself `swg-gamemaster-studio` (the activity
   log shows it), reconnects by itself when the game master service was restarted
   (`auto_reconnect`), and reads the tool list again at the start of every turn.
-- **Models** come from the Settings page: `AnthropicModel`, `OpenAIModel` (also xAI and any
+- **Models** come from the chat's own choice for the conversation, else the Settings page: `AnthropicModel`, `OpenAIModel` (also xAI and any
   compatible server) or `OllamaModel`. On Claude the instructions and tool definitions are cached
   (`cache_config`), because one turn is many requests with the same beginning.
-- **Streaming**: `stream_async`; text comes from `data` events, tool calls and their results from
-  `message` events.
+- **Streaming**: `stream_async`; text comes from `data` events, the model's thinking from
+  `reasoningText` events (sent to the browser as reasoning, never stored), tool calls and their
+  results from `message` events.
 - **No session or memory manager of Strands**: conversations are rows in PostgreSQL, so the web
   application can list, show and delete them.
 

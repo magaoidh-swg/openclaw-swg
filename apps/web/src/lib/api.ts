@@ -251,6 +251,8 @@ export interface Conversation {
   title: string;
   created: string;
   updated: string;
+  /** The model chosen in the chat for it (lib/chat-choice.ts); null until one is chosen. */
+  choice: unknown;
 }
 
 export interface StudioInfo {
@@ -793,6 +795,8 @@ export interface ProviderSetting {
   /** A key saved on the page, or one the server was started with (the page cannot remove that one). */
   key_source: "settings" | "environment" | null;
   efforts: Effort[];
+  /** It has a switch for thinking apart from the effort: the chat offers on, off and the model's default. */
+  thinking: boolean;
 }
 
 export interface JobSetting {

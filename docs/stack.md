@@ -101,7 +101,8 @@ application uses, with an example for each.
 | Agents | Who holds a token: each agent's name, mode, last use and whether it was withdrawn; and the tokens set in the server's configuration | Add an agent and read its token once; withdraw a token |
 | Names | The names players can tell in game: each one's mode, who may use it (everyone, the server's team, or the characters you list), whether it is switched on, its greeting; and which names the game's chat server does not write tells for yet | Add a name, change one, switch one off, remove one, each with a form. A mode that holds every tool cannot be saved for everyone |
 | Tools, and one tool | Every tool, what an agent is told about it, and which roles hold it | Run it with a form drawn from the tool's own description of its arguments: a list is rows, a group is its fields, and only the fields of the chosen action show |
-| Settings | Where models come from, and which model does which job | Save a provider's API key or address; choose a provider, a model and an effort for each job; try it |
+| Studio | Conversations with the authoring agent, and above each one what you are making and its model | Talk; choose the provider, the model, the effort and thinking for the conversation |
+| Settings | Where models come from, and which model does which job | Save a provider's API key or address; choose a provider, a model and an effort for each job (for the Studio's jobs, what a new conversation starts with); try it |
 | What the words mean | Every term, and the ten kinds of canon entry, each with an example | |
 
 No page asks a person to type JSON. Wherever a planet, an x and a z are asked for (a place in the
@@ -146,6 +147,16 @@ choose another, or a higher effort, and try again. Nothing of it is stored.
 In the Studio you say what you are making (anything, a story, an arc), and that chooses the job.
 A job with nothing chosen follows Studio chat. Each job also takes an effort where the provider
 has one: higher thinks longer and costs more.
+
+**The chat chooses its own model.** Above each conversation in the Studio are what you are making,
+the provider, the model (listed by the provider, or typed when it cannot list them), the effort,
+and for Anthropic a thinking switch: on, off, or the model's default. Only providers with their
+key or address set are offered: keys are entered on the Settings page, never in the chat. A new
+conversation starts from the job's model here; choosing what you are making moves the model to
+that job's. The choice is kept with the conversation and shown again when it is opened. The
+Studio checks it on every turn and refuses an effort or a switch the provider does not take, in a
+sentence. When the model thinks aloud, its thinking shows in the chat as it happens and is not
+kept. A character answering a player always uses the model chosen here.
 
 What the jobs used is on the **Model use** page: each run with its tokens in and out, by job, by
 model and by day, for the last 7 or 30 days, with the failures. The cost shown is an estimate:
