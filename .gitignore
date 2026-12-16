@@ -8,3 +8,11 @@ apps/web/dist/
 __pycache__/
 .ruff_cache/
 .pytest_cache/
+
+# npm run agents:setup: the third-party skills of scripts/agent-skills.json, fetched on every clone
+.agents/.cache/
+.agents/skills/shadcn/
+.agents/skills/docker-*/
+.claude/skills/shadcn/
+.claude/skills/docker-*/
+.claude/settings.local.json

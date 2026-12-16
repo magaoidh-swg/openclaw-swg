@@ -1,0 +1,12 @@
+# Codex's project configuration: the same documentation servers as .mcp.json (Claude Code and
+# others). Codex reads it only in a project you trust. See AGENTS.md section 3, "Agent setup".
+
+# Current documentation of the libraries we use (React, Vite, Tailwind, FastAPI, the MCP SDK, Bun,
+# uv). Queries leave the machine: ask about libraries, never send project text.
+[mcp_servers.context7]
+url = "https://mcp.context7.com/mcp"
+
+# The Strands Agents documentation (apps/studio). Needs uv.
+[mcp_servers.strands-agents]
+command = "uvx"
+args = ["strands-agents-mcp-server"]

@@ -3,13 +3,19 @@
 // a skill has front matter a harness can read, its pointer says the same, AGENTS.md lists it, and a
 // path written in backticks is a file or a folder that is there. Relative links are checked for every
 // page by docs.test.ts.
+import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { basename } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const SKILLS = ".agents/skills";
 const POINTERS = ".claude/skills";
 
-const folders = (dir: string) => readdirSync(dir).filter((name) => statSync(`${dir}/${name}`).isDirectory()).sort();
+/** The third-party skills npm run agents:setup copies in (scripts/agent-skills.json): not ours, and ignored by git. */
+const PINNED: { sources: Array<{ repo: string; commit: string; licence: string; docs: string; skills: string[] }>; plugins: { marketplace: string; name: string; install: string[] } } = JSON.parse(readFileSync("scripts/agent-skills.json", "utf8"));
+const THIRD_PARTY = new Set(PINNED.sources.flatMap((s) => s.skills.map((path) => basename(path))));
+
+const folders = (dir: string) => readdirSync(dir).filter((name) => statSync(`${dir}/${name}`).isDirectory() && !THIRD_PARTY.has(name)).sort();
 const read = (file: string) => readFileSync(file, "utf8").replace(/\r\n/g, "\n");
 
 /** The front matter of a skill file: its fields, and the text after it. */
@@ -78,6 +84,30 @@ describe("skills for agents who work on this repository", () => {
       const text = read(`docs/knowledge/${file}`);
       for (const part of ["**The fact.**", "**How it was found.**", "**What it means for us.**"]) expect(text, `${file}: ${part}`).toContain(part);
     }
+  });
+});
+
+describe("the agent setup (npm run agents:setup)", () => {
+  it("pins every third-party skill to a full commit, and git ignores where it is copied", () => {
+    expect(PINNED.sources.length).toBeGreaterThan(0);
+    for (const source of PINNED.sources) {
+      expect(source.commit, source.repo).toMatch(/^[0-9a-f]{40}$/);
+      expect(source.licence, source.repo).toBeTruthy();
+      expect(source.docs, source.repo).toMatch(/^https:\/\//);
+    }
+    const paths = [...THIRD_PARTY].flatMap((name) => [`${SKILLS}/${name}/SKILL.md`, `${POINTERS}/${name}/SKILL.md`]);
+    const ignored = execFileSync("git", ["check-ignore", "--no-index", ...paths], { encoding: "utf8" }).trim().split("\n");
+    expect(ignored.sort()).toEqual(paths.sort());
+  });
+
+  it("offers the shared plugins Claude Code is told about, and declares the same documentation servers for Claude Code and Codex", () => {
+    const settings = JSON.parse(read(".claude/settings.json"));
+    const { marketplace, name, install } = PINNED.plugins;
+    expect(settings.extraKnownMarketplaces[name].source).toEqual({ source: "github", repo: marketplace });
+    expect(Object.keys(settings.enabledPlugins).sort()).toEqual(install.map((p) => `${p}@${name}`).sort());
+    const servers = Object.keys(JSON.parse(read(".mcp.json")).mcpServers).sort();
+    const codex = [...read(".codex/config.toml").matchAll(/^\[mcp_servers\.([a-z0-9-]+)\]$/gm)].map((m) => m[1]).sort();
+    expect(codex).toEqual(servers);
   });
 });
 
