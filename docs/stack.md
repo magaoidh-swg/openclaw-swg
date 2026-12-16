@@ -94,7 +94,11 @@ application uses, with an example for each.
 | Settings | Where models come from, and which model does which job | Save a provider's API key or address; choose a provider, a model and an effort for each job; try it |
 | What the words mean | Every term, and the ten kinds of canon entry, each with an example | |
 
-No page asks a person to type JSON.
+No page asks a person to type JSON. Wherever a planet, an x and a z are asked for (a place in the
+canon, a step of a story, a world change, a tool's arguments), "Pick from the game's map" offers
+the planet's own map: the planet, the kind of place (bank, cantina, starport, trainer, point of
+interest, player city …) and the place. The map is read from each planet's game server the first
+time, remembered, and read again after a day or when asked.
 
 ## Models: the Settings page
 

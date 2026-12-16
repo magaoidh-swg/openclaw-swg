@@ -399,6 +399,42 @@ sequenceDiagram
     S->>D: removed
 ```
 
+### The planets' own maps
+
+A player opens the map in game and sees banks, cantinas, starports, trainers, points of interest
+and player cities. The game keeps that list in memory on each planet's own game server: buildings
+add themselves when they load, and a player city adds itself when it is founded. No file holds it.
+
+```mermaid
+sequenceDiagram
+    participant W as Web application, or an agent
+    participant C as Game master service
+    participant D as Its database
+    participant G as Each planet's game server
+    W->>C: the maps (GET /api/places, or nge_catalog kind=place)
+    C->>D: are they remembered?
+    alt none yet, or "Read the map again"
+        C->>G: compile a small reader once (as nge_eval does)
+        loop each planet that runs, 18 places a call
+            C->>G: run the reader on that planet's server
+            G-->>C: category, sub-category, x, z, name
+        end
+        C->>D: one map for each planet, with when it was read
+    else a day old
+        C-->>W: the remembered maps, now
+        C->>G: read again in the background
+    end
+    C-->>W: planets, kinds of place, places
+```
+
+| Question | Answer |
+|---|---|
+| Does the game need a change for this? | No. The reader is a method body compiled in the game's script folder and run through the bridge's `eval`, the way `nge_eval` runs one. It only reads |
+| Where is a map kept? | In the service's database, one entry for each planet. A restart of the service or of the game loses nothing |
+| How fresh is it? | As of when it was read; the picker says when. It is read again after a day, and at once with "Read the map again" |
+| What if a planet has no game server running? | It is not asked, and keeps the map it had |
+| Who uses it? | A person, through the picker in every form that asks for a planet, an x and a z. An agent, through `nge_catalog kind=place`, which searches the maps along with the game's region tables |
+
 ### A character that answers by itself
 
 A placed character can be voiced in two ways. One that `listens` wakes the in-game agent, which

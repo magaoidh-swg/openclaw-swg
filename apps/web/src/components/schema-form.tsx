@@ -5,6 +5,7 @@ import { useState, type ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { PlacePicker } from "@/components/place-picker";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
@@ -145,8 +146,16 @@ export function Group({ id, spec, value, onChange }: Pick<ControlProps, "id" | "
   const open = spec.additionalProperties ?? names.length === 0;
   const fixed = Object.fromEntries(Object.entries(held).filter(([key]) => key in properties));
   const others = Object.fromEntries(Object.entries(held).filter(([key]) => !(key in properties)));
+  // Wherever a planet, an x and a z are asked for, the place can be picked from the game's own map.
+  const placed = ["planet", "x", "z"].every((key) => visible.includes(key));
   return (
     <div className="flex flex-col gap-4">
+      {placed ? (
+        <PlacePicker
+          planet={typeof held.planet === "string" ? held.planet : undefined}
+          onPick={(p) => onChange({ ...held, planet: p.planet, x: p.x, z: p.z, ...("place" in properties && !held.place ? { place: p.name.slice(0, 40) } : {}) })}
+        />
+      ) : null}
       {visible.map((key) => (
         <SchemaField key={key} path={`${id}-${key}`} name={key} spec={properties[key] ?? {}} required={required.includes(key)} value={held[key]} onChange={(v) => set(key, v)} />
       ))}

@@ -101,6 +101,7 @@ import {
 import { Refusal } from "./parse.js";
 import { createStoryRunner } from "./storyrun.js";
 import { createVoice, type AskVoice } from "./voice.js";
+import { hasMap, MAP_EVAL_BODY, MAP_PAGE, MAP_STALE_MS, parseMapPage, placeLine, searchMaps, type MapPlace, type PlanetMap } from "../../packages/core/places.js";
 import { planRefs, type Plan } from "../../packages/core/plan.js";
 import { advanceArc, audienceOf, phasesOf, standing, tickArcs } from "../../packages/core/arc.js";
 import { checkWorldSpec, WorldProblem, worldId, worldText, type WorldSpec } from "../../packages/core/world.js";
@@ -705,6 +706,86 @@ export function createGm(d: GmDeps) {
     } finally {
       await prune();
     }
+  }
+
+  /** Which planets' maps are remembered. */
+  const MAP_INDEX = "map:index";
+  let readingMaps: Promise<PlanetMap[]> | undefined;
+
+  async function storedMaps(): Promise<PlanetMap[]> {
+    const store = await stories();
+    let planets: unknown = [];
+    try {
+      planets = JSON.parse((await store.kvGet(MAP_INDEX)) ?? "[]");
+    } catch {
+      planets = [];
+    }
+    const out: PlanetMap[] = [];
+    for (const planet of Array.isArray(planets) ? planets : []) {
+      try {
+        const saved = await store.kvGet(`map:${String(planet)}`);
+        if (saved) out.push(JSON.parse(saved) as PlanetMap);
+      } catch {
+        // one unreadable map does not hide the others
+      }
+    }
+    return out;
+  }
+
+  /**
+   * Ask every planet's game server for its map and remember the answers. The reader is compiled
+   * once (the same way nge_eval compiles a body) and run on each planet's own server, a page at a
+   * time. A planet that does not answer keeps the map it had.
+   */
+  async function readMaps(signal?: AbortSignal): Promise<PlanetMap[]> {
+    if (!d.bridgeAt || !d.scenes) throw new Refusal("this server cannot ask a planet's game server (no console): the map cannot be read");
+    const id = d.newId();
+    const cls = evalClassName(id);
+    const file = `${d.scriptDirs.src}/${EVAL_PACKAGE_DIR}/${cls}.java`;
+    const prune = () =>
+      d.exec(["sh", "-c", PRUNE_SH, "sh", `${d.scriptDirs.src}/${EVAL_PACKAGE_DIR}`, `${d.scriptDirs.data}/${EVAL_PACKAGE_DIR}`, String(s.evalKeep)], { allowFail: true }).catch(() => undefined);
+    await d.exec(["sh", "-c", WRITE_SH, "sh", file], { input: evalSource(cls, MAP_EVAL_BODY, "the planet's map, read by swg-gamemaster") }, signal);
+    const c = await d.exec(["sh", "-c", JAVAC_SH, "sh", d.scriptDirs.data, d.scriptDirs.src, file], { allowFail: true, timeoutMs: COMPILE_TIMEOUT_MS }, signal);
+    if (c.code !== 0) {
+      await prune();
+      throw new Refusal(`the map reader did not compile on this game server: ${compileErrors(`${c.stdout}\n${c.stderr}`, cls).slice(0, 400) || `javac exited ${c.code}`}`);
+    }
+    const store = await stories();
+    const read = d.iso();
+    try {
+      for (const scene of (await d.scenes(signal)).filter(hasMap)) {
+        try {
+          const places: MapPlace[] = [];
+          for (let from = 0, total = 1; from < total && from < 5000; from += MAP_PAGE) {
+            const reply = await d.bridgeAt(scene, "eval", { id: d.newId(), class: cls, from }, signal);
+            if (!reply.ok) throw new Error(reply.text);
+            const page = parseMapPage(unescapeReply(reply.text));
+            total = page.total;
+            places.push(...page.places);
+          }
+          if (places.length) await store.kvSet(`map:${scene}`, JSON.stringify({ planet: scene, read, places } satisfies PlanetMap));
+        } catch (e) {
+          console.error(`[swg-gamemaster] the map of ${scene} was not read: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      }
+    } finally {
+      await prune();
+    }
+    const known = new Set((await storedMaps()).map((m) => m.planet));
+    for (const scene of (await d.scenes(signal)).filter(hasMap)) if (await store.kvGet(`map:${scene}`)) known.add(scene);
+    await store.kvSet(MAP_INDEX, JSON.stringify([...known].sort()));
+    return storedMaps();
+  }
+
+  /** The maps as remembered; read from the game when there are none, when they are a day old (in the background), or when asked. */
+  async function maps(refresh = false, signal?: AbortSignal): Promise<PlanetMap[]> {
+    const once = () => (readingMaps ??= readMaps(signal).finally(() => (readingMaps = undefined)));
+    if (refresh) return once();
+    const have = await storedMaps();
+    if (!have.length) return once().catch(() => []);
+    const now = Date.parse(d.iso());
+    if (have.some((m) => now - Date.parse(m.read) > MAP_STALE_MS)) void once().catch(() => undefined);
+    return have;
   }
 
   function clipResult(text: string): string {
@@ -1715,6 +1796,26 @@ export function createGm(d: GmDeps) {
       const cast = await asyncVerb("scene", { player, scene, mobile, name, count, radius, level, toughness, minutes, hold }, { tool: "scene", player, detail, undoable: true }, signal);
       await logToStory(story, "scene", `cast ${detail}; ${cast.split("\n").find((l) => l.startsWith("result:")) ?? "no result yet"}`);
       return cast;
+    },
+
+    /** The planets' maps as the game has them: for the web application's place picker. */
+    maps: (refresh?: boolean, signal?: AbortSignal) => maps(refresh === true, signal),
+
+    /** The map's places that match a search, as lines for an agent (nge_catalog kind=place). */
+    async mapSearch(query: string, max: number, signal?: AbortSignal): Promise<string[]> {
+      let have: PlanetMap[];
+      try {
+        have = await maps(false, signal);
+      } catch {
+        return [];
+      }
+      const found = searchMaps(have, query);
+      if (!found.length) return [];
+      return [
+        `[map] ${found.length} place(s) on the planets' own maps (what a player sees on the map in game); use as a story step's, a quest task's or a world change's planet, x and z`,
+        ...found.slice(0, max).map((p) => `  ${placeLine(p)}`),
+        ...(found.length > max ? [`  (${found.length - max} more not shown; add a word, such as the town's name, or raise max)`] : []),
+      ];
     },
 
     /** nge_actor: one action for one actor. Not journalled: a scene is many small actions. */
