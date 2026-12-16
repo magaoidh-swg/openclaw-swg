@@ -6,6 +6,25 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### News and voices from the resource report (issue #171)
+
+Nothing to do for a running server. No store migration. A server with the resource report on
+starts writing these headlines at its next reading.
+
+- **Headlines by rule from two readings**, with no model: a type players worked (harvesters ran on
+  it, or it was on offer) or of rare quality is gone from a planet, and what of its class came there;
+  a type of rare quality (an attribute in the top tenth of its class) was found, or comes within two
+  days of its end; a type's lowest asking price moved by more than a third. Each is for one planet,
+  written once, and news for one to three days (a price for one). Four at most from one reading;
+  none from a first reading or from one the game did not save before.
+- **Two at most in an edition**, so the stories' news comes first.
+- **A character that answers by itself knows the prices**: what it is told of the world has its
+  planet's lines of the report (the type a player named by its name or class, those of rare
+  quality, those that leave soon, the five most on offer), with asking prices only where three or
+  more sellers stand behind them.
+- Nobody is named: the report holds no owner and no seller. The News page names the source "the
+  resource report" and links the Resources page.
+
 ### A model writes the news, and a person publishes it (issue #131)
 
 Nothing changes until a person turns the new switch on. No store migration.

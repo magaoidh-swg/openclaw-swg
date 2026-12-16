@@ -232,6 +232,8 @@ export interface GmDeps {
   pump?: (signal?: AbortSignal) => Promise<void>;
   /** What the resource report says about a planet, for the situation report (resources.ts); none when there is no report. */
   resourceLines?: (planet: string) => Promise<string[]>;
+  /** What a character that answers by itself is told of the resource report on its planet, with what a player asked about (resources.ts); none when there is no report. */
+  resourceVoice?: (planet: string, asked: string) => Promise<string[]>;
 }
 
 function num(v: unknown): number | undefined {
@@ -1320,6 +1322,7 @@ export function createGm(d: GmDeps) {
         now: d.now ?? (() => Date.now()),
         ask: d.voice,
         news: async (planet) => editionText(await editionFor(planet)),
+        ...(d.resourceVoice ? { resources: d.resourceVoice } : {}),
         say: async (actor, text, player) => {
           try {
             await readVerb("actor", { oid: actor, do: "say", text, target: player });

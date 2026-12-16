@@ -56,6 +56,13 @@ function Source({ h }: { h: Headline }) {
       </span>
     );
   }
+  if (h.sourceKind === "resources") {
+    return (
+      <span>
+        {writtenBy(h)} <Link className="underline underline-offset-4" to="/resources">{h.sourceId}</Link>
+      </span>
+    );
+  }
   if (h.sourceKind === "story") {
     return (
       <span>
@@ -305,7 +312,7 @@ export function NewsPage() {
   return (
     <Page
       title="News"
-      hint="What this server tells everyone: its NewsNet, and the game's login message. A headline is written by rule when an arc starts, a phase ends, a count passes half, or a character finishes a playable story; you can write one too, and change or remove any. An edition is the newest six for a planet, with those for everywhere."
+      hint="What this server tells everyone: its NewsNet, and the game's login message. A headline is written by rule when an arc starts, a phase ends, a count passes half, a character finishes a playable story, or the resource report sees a type come, go or change its price; you can write one too, and change or remove any. An edition is the newest six for a planet, with those for everywhere."
     >
       <Loading of={news}>
         {(data: News) => (

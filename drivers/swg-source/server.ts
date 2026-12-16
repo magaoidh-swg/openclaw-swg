@@ -344,6 +344,8 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
     now: () => clock.now(),
     minutes: settings.resourceMinutes,
     timeScale: settings.resourceTimeScale,
+    // a reading that wrote news: the terminals are sent it now (the game master is made on first use)
+    newsChanged: () => void gmInstance?.syncNews(),
   });
 
   async function online(signal?: AbortSignal): Promise<OnlineReplay> {
@@ -619,6 +621,7 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
       now: () => clock.now(),
       pump: (signal) => pump(signal),
       resourceLines: (planet) => resources.situation(planet),
+      resourceVoice: (planet, asked) => resources.voice(planet, asked),
     }));
 
   // ── backup and restart ─────────────────────────────────────────────────────

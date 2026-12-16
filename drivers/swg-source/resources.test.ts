@@ -351,3 +351,46 @@ describe("who holds the tool, and the crate that nobody but the developer is giv
     expect(gm.tools.find((t) => t.name === "resources")?.description).toContain("name nobody");
   });
 });
+
+describe("the news from the resource report (issue #171)", () => {
+  it("a reading writes the headlines of what changed, once, for the planets' editions; a character that answers is told the prices", async () => {
+    const { server, resources, state, store } = await boot();
+    await resources.readNow();
+    // a first reading is not news
+    expect(await store.listNews()).toEqual([]);
+    expect(await resources.voice("naboo", "What is Oxaxis going for?")).toEqual([
+      "What the surveyors and the bazaar say on naboo (as of 2026-12-16 12:00 UTC; asking prices across the galaxy, nobody's sales):",
+      "- Oxaxis, a Kammris Iron: of rare quality (quality), about 7 days left; on offer from 4 to 9.50 credits a unit (6 lots, middle price 5.25).",
+      "- Lowpet, a Polymer: leaves within 2 days; nobody is selling it.",
+    ]);
+
+    state.now += 7 * 24 * 60 * MIN;
+    state.game = { ...madeUpGame(), gameTime: GAME_TIME + 7 * 86_400, types: [VENDU, QUADRENE], harvesters: [], market: [[VENDU.id, "4", "2", "2.5", "3"]] };
+    await resources.readNow();
+    const news = await store.listNews();
+    expect(news.map((h) => `${h.planet}: ${h.text}`).sort()).toEqual([
+      "naboo: Oxaxis, a Kammris Iron, is gone from Naboo. Nothing has taken its place yet.",
+      "tatooine: Oxaxis, a Kammris Iron, is gone from Tatooine. Quadrene has taken its place.",
+      "tatooine: Quadrene, a Kammris Iron of rare quality, has been found on Tatooine.",
+    ]);
+    expect(news.every((h) => h.sourceKind === "resources")).toBe(true);
+    // agents read it in the planet's edition
+    expect(await server.gm.news({ planet: "tatooine" })).toContain("Quadrene, a Kammris Iron of rare quality, has been found on Tatooine.");
+
+    // the game saved again and the price doubled: one headline, for a day; a reading that changes nothing writes nothing
+    state.now += 15 * MIN;
+    state.game = { ...state.game, gameTime: state.game.gameTime + 900, market: [[VENDU.id, "4", "4", "4.5", "6"]] };
+    await resources.readNow();
+    state.now += 15 * MIN;
+    state.game = { ...state.game, gameTime: state.game.gameTime + 900 };
+    await resources.readNow();
+    // a reading the game did not save before (it may be down) writes nothing, whatever moved
+    state.now += 15 * MIN;
+    state.game = { ...state.game, market: [[VENDU.id, "4", "9", "9", "9"]] };
+    await resources.readNow();
+    const price = (await store.listNews()).filter((h) => h.text.startsWith("Vendu"));
+    expect(price.map((h) => `${h.planet} ${h.expires}: ${h.text}`)).toEqual(["naboo 2026-12-24T12:15:00.000Z: Vendu, a Nabooian Fiberplast, is offered from 4 credits a unit, up from 2."]);
+    // a character asked about it quotes the newest asking prices
+    expect(await resources.voice("naboo", "Vendu?")).toContain("- Vendu, a Nabooian Fiberplast: about 5 days left; on offer from 9 to 9 credits a unit (4 lots, middle price 9).");
+  });
+});

@@ -441,7 +441,7 @@ export interface Headline {
   text: string;
   /** The planet it is news on; empty for everywhere. */
   planet: string;
-  sourceKind: "arc" | "story" | "operator" | "agent";
+  sourceKind: "arc" | "story" | "operator" | "agent" | "resources";
   sourceId: string;
   /** The arc's or the story's title, when it came from one. */
   sourceTitle?: string;

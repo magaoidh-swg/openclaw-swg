@@ -25,5 +25,6 @@ describe("the News page", () => {
     expect(writtenBy({ sourceKind: "arc", byModel: true })).toBe("written again by a model, from the rule-made headline of");
     expect(writtenBy({ sourceKind: "operator" })).toBe("written here by a person");
     expect(writtenBy({ sourceKind: "agent" })).toBe("written by an agent");
+    expect(writtenBy({ sourceKind: "resources" })).toBe("made by rule from the resource report, about");
   });
 });

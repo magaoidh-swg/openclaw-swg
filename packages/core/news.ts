@@ -16,6 +16,8 @@ import type { Headline, NewsSource, Store } from "./store.js";
 export const NEWS_TEXT_MAX = 200;
 /** Headlines in one edition. */
 export const EDITION_SIZE = 6;
+/** Headlines from the resource report in one edition, at most (issue #171). */
+export const EDITION_RESOURCES_MAX = 2;
 /** An edition as text stays under this: what one bridge call carries, and what a window shows without much scrolling. */
 export const EDITION_TEXT_MAX = 900;
 /** Days a headline is news when nothing else is said. */
@@ -238,13 +240,17 @@ export function arcPlanet(phases: readonly ArcPhase[]): string {
 
 /**
  * The edition for a planet: the newest published headlines that are still news, those for the
- * planet and those for everywhere together. With no planet: those for everywhere only.
+ * planet and those for everywhere together. With no planet: those for everywhere only. Of the
+ * headlines from the resource report, the newest two at most: a planet has dozens of types, and the
+ * stories come first.
  */
 export function edition(all: readonly Headline[], planet: string | undefined, nowMs: number, size: number = EDITION_SIZE): Headline[] {
   const here = planet ?? "";
+  let resources = 0;
   return all
     .filter((h) => h.state === "published" && Date.parse(h.expires) > nowMs && (h.planet === "" || h.planet === here))
     .sort((a, b) => (a.created === b.created ? (a.id < b.id ? 1 : -1) : a.created < b.created ? 1 : -1))
+    .filter((h) => h.sourceKind !== "resources" || ++resources <= EDITION_RESOURCES_MAX)
     .slice(0, size);
 }
 
