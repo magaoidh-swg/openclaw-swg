@@ -420,6 +420,7 @@ holds no tool that changes the game, and it cannot rewrite approved content.
 | Web application | Builds; its API is tested; the pages have not had a person's review |
 | The operator's actions in the web application | Automated tests; driven in a real browser against the three images, and read-only against a live server |
 | Arcs | Automated tests of the clock, counts, suspension and a long stop, on SQLite and PostgreSQL; driven in a real browser. Not yet run over days with players |
+| Things to find (`nge_prop`, find tasks) and the fuller picture of a character | Played in game with a test character: a crate opened in the client completed its task, and not before; a developer-strength weapon was marked, a normal one was not |
 | An in-game agent running a whole story from a plain request | Done in game with a test character: situation, brief, a quest with a journey, an actor that heard the player and answered, an ending with a thread left open |
 | A live scene waking the agent; chronicle events; rewards and chains | Played in game with a test character |
 

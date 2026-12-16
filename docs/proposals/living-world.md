@@ -409,12 +409,17 @@ Each is small and answers one question.
 | 3 | Does an actor hear and answer? | A spawned NPC answers what the player says nearby | **Yes.** Every actor in earshot reported the spoken line, with no setup call, and answered in spatial chat |
 | 4 | Does a pre-loaded reaction fire in a fight? | An actor speaks and flees at half health with no model call | **Yes.** The reaction ran in the same second as the hit. Thresholds fire in order even when one hit crosses several. Whether an actor survives to react depends on balance: see the note below |
 | 5 | Does a town change survive a restart when reapplied? | A swapped spawner and a persisted prop are both back after a restart | Open |
-| 6 | Do guards follow a GCW nudge? | A town's guards change side after points are added | Open |
-| 7 | Does a login event arrive on planet change? | The event file shows it | Open |
+| 6 | Do guards follow a GCW nudge? | A town's guards change side after points are added | **The score follows; the guards were not looked at.** 5,000 points for one side changed nothing for the first 20 seconds; at the game's next recalculation (within half an hour) the region read 100% for that side and its planet 52%. The same number of points for the other side was added afterwards |
+| 7 | Does a login event arrive on planet change? | The event file shows it | **Yes.** A `login` event with the new planet is written about a minute after the character lands |
 
 Also proven while running these: a system message, a pop-up window and an in-game mail from a
 made-up sender all show free text; an actor takes a runtime name; "near" fires when an actor is
 spawned next to a player.
+
+Also learned with a test client left alone: a client that sends no chat and does not act for
+about ten minutes stops receiving the game, and the chat server logs its avatar out, while the
+game keeps the character in the world and writes no logout for it. So "who is online" is read
+from both the chat server and the game's own events, and the union is used.
 
 On balance: the test character carries a weapon with developer-level damage and killed a
 level-90 boss-strength actor (130,000 health) in one hit. The event showed exactly that
