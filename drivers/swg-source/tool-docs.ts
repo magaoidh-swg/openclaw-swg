@@ -162,6 +162,14 @@ export const TOOL_DOCS: ToolDocs = {
       { ask: "Did my last grant arrive?", args: { types: ["result"], tail: 5 } },
     ],
   },
+  nge_activity: {
+    when: "To see what agents did and why something went wrong: which calls were made for a story, what a tool answered, what was refused. Not for changes to the game that can be undone (nge_journal), and not for what the game reported (nge_events).",
+    examples: [
+      { ask: "What went wrong in the last hour?", args: { errors_only: true, since: "1h" } },
+      { ask: "Everything that was done for this story.", args: { story: "the-well-at-dusk-k3f9", limit: 100 } },
+      { ask: "What did the stage manager tell that actor to say?", args: { tool: "nge_actor", role: "stage", full: true, limit: 10 } },
+    ],
+  },
   nge_story: {
     when: "At the start of every storytelling session (list), before the first change of a new story (open, with your brief), after each beat (note), and when it ends (close). It is how a story survives your conversation ending, a server restart, or the player being away for a week.",
     examples: [

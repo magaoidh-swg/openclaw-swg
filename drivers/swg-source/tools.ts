@@ -37,7 +37,7 @@ import {
   TELL_MAX,
 } from "./bridge.js";
 import { EVAL_CODE_MAX, EVAL_KEEP_DEFAULT, EVAL_MODES } from "./eval.js";
-import { STORY_BRIEF_MAX, STORY_NOTE_MAX, STORY_OPEN_MAX } from "../../packages/core/story-store.js";
+import { STORY_BRIEF_MAX, STORY_NOTE_MAX, STORY_OPEN_MAX } from "../../packages/core/store.js";
 import { guideTool } from "./guides.js";
 import { docLines } from "./tool-docs.js";
 import { CONSOLE_ALLOWED, Refusal } from "./parse.js";
@@ -85,6 +85,7 @@ type PluginCfg = {
   evalKeep?: unknown;
   journalFile?: unknown;
   storyFile?: unknown;
+  databaseUrl?: unknown;
 };
 
 /** Character first names from config: strings, trimmed, letters ' and - only. */
@@ -159,6 +160,8 @@ export function resolveSettings(raw: unknown): NgeSettings {
   if (journalFile) settings.journalFile = journalFile;
   const storyFile = opt(cfg.storyFile);
   if (storyFile) settings.storyFile = storyFile;
+  const databaseUrl = opt(cfg.databaseUrl);
+  if (databaseUrl) settings.databaseUrl = databaseUrl;
   return settings;
 }
 
@@ -735,6 +738,33 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
     tool(
       server,
       {
+        name: "nge_activity",
+        label: "Agent activity",
+        description: [
+          "Read-only. What agents have done through this server: every tool call, newest first, with who made it (role and client), its arguments, what came back, whether it failed and how long it took.",
+          "Filter by tool, role, story, player, errors only, or how far back. Arguments and results are shortened unless full=true.",
+          `${settings.databaseUrl || settings.storyFile ? "The log is kept by the server's store." : "No state folder is configured: the log is in memory and starts empty when this server restarts."}`,
+        ].join("\n"),
+        parameters: {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            tool: { type: "string", description: "Only this tool, e.g. nge_actor." },
+            role: { type: "string", description: "Only this role: gm (the main token), director, stage, storyteller, companion." },
+            story: { type: "string", description: "Only calls that named this story id." },
+            player: { type: "string", description: "Only calls that named this character." },
+            errors_only: { type: "boolean", description: "Only calls that failed or were refused." },
+            since: { type: "string", description: "How far back: 30m, 6h, 2d." },
+            limit: { type: "integer", minimum: 1, maximum: 200, description: "Most calls to return. Default 20." },
+            full: { type: "boolean", description: "Arguments and results in full." },
+          },
+        },
+      },
+      (s, p) => s.gm.activity(p),
+    ),
+    tool(
+      server,
+      {
         name: "nge_story",
         label: "Story memory",
         description: [
@@ -746,7 +776,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           "- brief: replace the brief when the plan changes.",
           "- close: end a story with its outcome.",
           "Pass story=<id> to nge_scene and nge_chronicle and what they create is logged for you.",
-          `A character can have ${STORY_OPEN_MAX} open stories. ${settings.storyFile ? "Stories are kept on disk." : "No state folder is configured: stories are kept in memory and are lost when this server restarts."}`,
+          `A character can have ${STORY_OPEN_MAX} open stories. ${settings.databaseUrl ? "Stories are kept in the server's database." : settings.storyFile ? "Stories are kept on disk." : "No state folder is configured: stories are kept in memory and are lost when this server restarts."}`,
         ].join("\n"),
         parameters: {
           type: "object",

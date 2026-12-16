@@ -1,6 +1,6 @@
 {
   "name": "swg-gamemaster",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "private": true,
   "description": "MCP server for Star Wars Galaxies game servers (one driver per engine), its skills and system prompts, and the OpenClaw channel plugins",
   "scripts": {
@@ -11,11 +11,13 @@
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
+    "@types/pg": "^8.23.1",
     "esbuild": "^0.25.0",
     "typescript": "^5.7.0",
     "vitest": "^3.0.0"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.2"
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "pg": "^8.23.1"
   }
 }

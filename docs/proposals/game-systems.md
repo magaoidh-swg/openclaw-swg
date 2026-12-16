@@ -78,11 +78,12 @@ put one on any task (**built**). On another planet it lights up when the player 
 | Chronicle tokens | Silver always, gold by chance, for quests made by someone else | **Deliberately off** |
 | A grant on completion | `nge_grant` when the game master sees the quest complete | **Built** (the agent does it by hand today) |
 
-**A flaw found and fixed.** The game decides "someone else's quest" by comparing account ids. A
-quest credited to a made-up author counts as someone else's, so on completion the game opens its
-rating window, and the rating pays chronicler experience and tokens to the author's object id,
-which was the player. A game-master quest now carries the player's own account id: no rating, no
-tokens, half quest experience, and the chronicler's name in the journal is unchanged.
+**Why a game-master quest carries the player's own account id.** The game decides "someone else's
+quest" by comparing account ids. A quest credited to an author with no account counts as someone
+else's: on completion the game opens its rating window, and the rating pays chronicler experience
+and tokens to the author's object id, which is the player. With the player's own account id there
+is no rating and no tokens, quest experience is half, and the journal still shows the chronicler's
+name.
 
 **The catch with items in the quest:** because the player is on record as the author, they can open
 the quest and take the items out before finishing. Until the bridge can credit a quest to an

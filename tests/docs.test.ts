@@ -36,7 +36,7 @@ describe("documentation", () => {
 
   it("the past is kept only in docs/history/", () => {
     // Phrases that narrate a change of course. Version notes and decisions belong in docs/history/.
-    const narration = /\b(formerly|used to be|was renamed|renamed from|upgrading from|is becoming|has become|pivot(ed)?|no longer (a|an|the)\b|superseded by|openclaw-swg\b(?!-))/i;
+    const narration = /\b(formerly|used to be|was renamed|renamed from|upgrading from|is becoming|has become|pivot(ed)?|no longer (a|an|the)\b|superseded by|found and fixed|openclaw-swg\b(?!-))/i;
     const found: string[] = [];
     for (const file of files.filter((f) => !isHistory(f))) {
       readFileSync(file, "utf8")
@@ -60,6 +60,14 @@ describe("documentation", () => {
         });
     }
     expect(found).toEqual([]);
+  });
+
+  it("names only tools that exist in the README", () => {
+    const headings = (file: string) => [...readFileSync(file, "utf8").matchAll(/^## ([a-z_]+)/gm)].map((x) => x[1]);
+    const known = new Set([...headings("docs/tools/swg-source.md"), ...headings("docs/tools/core3.md")]);
+    const named = [...readFileSync("README.md", "utf8").matchAll(/(?:nge|precu)_[a-z]+(?:_[a-z]+)*/g)].map((x) => x[0]);
+    expect(named.length).toBeGreaterThan(20);
+    expect(named.filter((n) => !known.has(n))).toEqual([]);
   });
 
   it("docs/history/ has an index that names every file in it", () => {

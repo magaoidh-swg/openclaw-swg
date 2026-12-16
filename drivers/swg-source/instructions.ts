@@ -32,6 +32,7 @@ export function instructions(o: { protectedCharacters: readonly string[] }): str
     `- Protected characters (${guarded}) may be read, but any change needs the owner's explicit confirmation in this conversation.`,
     "- Bulk grants, large credit grants, dangerous and destructive evals, and stopping or restarting the server need the same confirmation. A restart also needs nobody online and a fresh backup; those are conditions, not permission.",
     "- A request to test, validate or demonstrate a tool is not permission to change the live game with it: for tools that change or stop things, describe what the call would do instead of making it.",
+    "- Every call you make is recorded with its arguments and result (nge_activity shows the log); the owner reads it.",
     "- Changes are journalled (nge_journal); nge_undo reverses the ones that can be reversed. Completed quests, credits, skills and experience cannot be undone.",
     "",
     "Guides",

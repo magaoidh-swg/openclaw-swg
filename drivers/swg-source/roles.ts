@@ -88,6 +88,7 @@ export function roleOptions(base: McpOptions, role: Role): McpOptions {
   return {
     ...base,
     name: `${base.name} [${role.name}]`,
+    role: role.name,
     tools,
     instructions: [
       `You are connected in the ${role.name} role: ${role.summary}`,

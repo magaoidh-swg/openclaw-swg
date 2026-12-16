@@ -29,6 +29,7 @@ exactly what an agent reads: each tool's description, with its use case and exam
 | [`nge_journal`](#nge_journal) | To see what has been changed through this server, by whom it was asked and whether it can be undone. Use it before nge_undo with an id, and when reporting what you did. |
 | [`nge_tell`](#nge_tell) | To say something to a character in game as the game master. In a host that already delivers your replies as tells, use this only to message someone else. |
 | [`nge_events`](#nge_events) | To see logins and logouts, or to find the result of a call that answered "no result within N s". |
+| [`nge_activity`](#nge_activity) | To see what agents did and why something went wrong: which calls were made for a story, what a tool answered, what was refused. Not for changes to the game that can be undone (nge_journal), and not for what the game reported (nge_events). |
 | [`nge_story`](#nge_story) | At the start of every storytelling session (list), before the first change of a new story (open, with your brief), after each beat (note), and when it ends (close). It is how a story survives your conversation ending, a server restart, or the player being away for a week. |
 | [`nge_situation`](#nge_situation) | Before you stage a scene or write a quest for someone, and whenever you need to know what is around them: the place, who holds it in the war, who the character is, and who else is there. A story that ignores these reads as tone deaf. For a character's inventory or exact skills use nge_inspect and nge_inventory. |
 | [`nge_scene`](#nge_scene) | To stage an encounter you will direct: NPCs that talk, react and fight on your cue, and that tell you what the player says and does. For creatures that should just be there, use nge_spawn. |
@@ -539,6 +540,32 @@ Examples:
 | `since` | string |  | A duration (10m, 1h30m) or an ISO time. |
 | `types` | array |  | Keep only these types, e.g. ["login", "logout"]. |
 | `tail` | integer |  | Last N events. Default 50. |
+
+## nge_activity
+
+**Agent activity**
+
+```text
+Read-only. What agents have done through this server: every tool call, newest first, with who made it (role and client), its arguments, what came back, whether it failed and how long it took.
+Filter by tool, role, story, player, errors only, or how far back. Arguments and results are shortened unless full=true.
+No state folder is configured: the log is in memory and starts empty when this server restarts.
+Use when: To see what agents did and why something went wrong: which calls were made for a story, what a tool answered, what was refused. Not for changes to the game that can be undone (nge_journal), and not for what the game reported (nge_events).
+Examples:
+- "What went wrong in the last hour?" → {"errors_only":true,"since":"1h"}
+- "Everything that was done for this story." → {"story":"the-well-at-dusk-k3f9","limit":100}
+- "What did the stage manager tell that actor to say?" → {"tool":"nge_actor","role":"stage","full":true,"limit":10}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `tool` | string |  | Only this tool, e.g. nge_actor. |
+| `role` | string |  | Only this role: gm (the main token), director, stage, storyteller, companion. |
+| `story` | string |  | Only calls that named this story id. |
+| `player` | string |  | Only calls that named this character. |
+| `errors_only` | boolean |  | Only calls that failed or were refused. |
+| `since` | string |  | How far back: 30m, 6h, 2d. |
+| `limit` | integer |  | Most calls to return. Default 20. |
+| `full` | boolean |  | Arguments and results in full. |
 
 ## nge_story
 
