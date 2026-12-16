@@ -1,7 +1,9 @@
 // The news: a headline from a fact, who is named and who is described, and an edition for a planet.
 import { describe, expect, it } from "vitest";
 import {
+  addedNumbers,
   arcPlanet,
+  byModel,
   checkDays,
   checkHeadline,
   checkPlanet,
@@ -15,13 +17,20 @@ import {
   NEWS_ID,
   NEWS_TEXT_MAX,
   newsId,
+  newsModelSince,
   newsNames,
   newsPeople,
   newsPlanets,
   passedHalf,
   postNews,
   professionWord,
+  publishWaiting,
+  REWRITE_TRIES,
+  REWRITES_AT_ONCE,
+  rewriteNews,
   sentence,
+  setNewsModel,
+  toRewrite,
   whoText,
 } from "./news.ts";
 import { openStore, type Headline } from "./store.ts";
@@ -224,6 +233,88 @@ describe("the news in the store", () => {
     expect(await newsNames(store, false)).toBe(false);
     await store.kvSet("news:names", "off");
     expect(await newsNames(store, true)).toBe(false);
+    await store.close();
+  });
+});
+
+describe("a model's voice", () => {
+  const rule = (n: number, over: Partial<Headline> = {}) => headline(n, { sourceKind: "arc", sourceId: "an-arc-0000", key: `an-arc-0000:${n}:end`, ...over });
+
+  it("is off until a person turns it on, and then only news written since is given to it", async () => {
+    const store = await openStore({});
+    expect(await newsModelSince(store)).toBeUndefined();
+    await setNewsModel(store, true, iso(NOW));
+    expect(await newsModelSince(store)).toBe(iso(NOW));
+    // turned on again: it keeps the first time
+    await setNewsModel(store, true, iso(NOW + HOUR));
+    expect(await newsModelSince(store)).toBe(iso(NOW));
+    await setNewsModel(store, false, iso(NOW + HOUR));
+    expect(await newsModelSince(store)).toBeUndefined();
+    await store.close();
+  });
+
+  it("is given the rule-made headlines that are news, oldest first, a few at a time, each once and tried a few times", () => {
+    const since = iso(NOW - 10 * HOUR);
+    const all = [
+      rule(1),
+      rule(2),
+      rule(3),
+      rule(4),
+      rule(5),
+      // older than the switch
+      rule(11),
+      // a person's, an agent's: not the rules'
+      headline(6, { sourceKind: "operator" }),
+      headline(7, { sourceKind: "agent" }),
+      // no longer news, removed
+      rule(8, { expires: iso(NOW - 1) }),
+      rule(9, { state: "removed" }),
+      // already rewritten, even when a person removed what the model wrote
+      rule(10, { key: "an-arc-0000:10:end" }),
+      headline(12, { sourceKind: "arc", key: "an-arc-0000:10:end:model", state: "removed" }),
+    ];
+    expect(toRewrite(all, since, new Map(), NOW).map((h) => h.id)).toEqual(["n-00000005", "n-00000004", "n-00000003"]);
+    expect(REWRITES_AT_ONCE).toBe(3);
+    const tried = new Map([["an-arc-0000:5:end", REWRITE_TRIES]]);
+    expect(toRewrite(all, since, tried, NOW).map((h) => h.id)).toEqual(["n-00000004", "n-00000003", "n-00000002"]);
+    expect(byModel({ key: "an-arc-0000:10:end:model" })).toBe(true);
+    expect(byModel({ key: "an-arc-0000:10:end" })).toBe(false);
+  });
+
+  it("may change the words, never a number", () => {
+    expect(addedNumbers("All 30 raider camps cleared!", ["The raids: all 30 raider camps cleared."])).toEqual([]);
+    expect(addedNumbers("300 raiders beaten in 2 days", ["The raids: all 30 raider camps cleared."])).toEqual(["300", "2"]);
+  });
+
+  it("keeps what the model wrote as a headline that waits; a person publishes it in the place of the rule-made one", async () => {
+    const store = await openStore({});
+    await store.addNews({ id: "n-rule0000", text: "The raids: all 30 raider camps cleared. Next in The Smuggler War: Aftermath.", planet: "tatooine", sourceKind: "arc", sourceId: "an-arc-0000", key: "an-arc-0000:0:end", expires: iso(NOW + 24 * HOUR) }, iso(NOW));
+    const [r] = await store.listNews();
+    const asked: unknown[] = [];
+    const write = (text: string) => async (ask: unknown) => {
+      asked.push(ask);
+      return { text, model: "test" };
+    };
+    const facts = ["The story told across the server: The Smuggler War"];
+    // the same words, nothing, a number it was not given: nothing is kept
+    expect(await rewriteNews(store, r as Headline, facts, write(r?.text ?? ""), iso(NOW))).toBe("same");
+    expect(await rewriteNews(store, r as Headline, facts, write("   "), iso(NOW))).toBe("nothing");
+    expect(await rewriteNews(store, r as Headline, facts, write("x".repeat(201)), iso(NOW))).toBe("nothing");
+    expect(await rewriteNews(store, r as Headline, facts, write("Thirty camps down: 31 smugglers in irons."), iso(NOW))).toBe("added a number");
+    expect(asked[0]).toEqual({ headline: r?.text, place: "tatooine", facts });
+    expect(await store.listNews({ states: ["waiting"] })).toEqual([]);
+
+    expect(await rewriteNews(store, r as Headline, facts, write("All 30 raider camps cleared! The Smuggler War turns to its aftermath."), iso(NOW + 1000))).toBe("kept");
+    expect(await rewriteNews(store, r as Headline, facts, write("Again."), iso(NOW + 2000))).toBe("already");
+    const [w] = await store.listNews({ states: ["waiting"] });
+    expect(w).toMatchObject({ text: "All 30 raider camps cleared! The Smuggler War turns to its aftermath.", planet: "tatooine", sourceKind: "arc", sourceId: "an-arc-0000", key: "an-arc-0000:0:end:model", expires: iso(NOW + 24 * HOUR) });
+    // waiting: in no edition
+    expect(edition(await store.listNews(), "tatooine", NOW).map((h) => h.id)).toEqual(["n-rule0000"]);
+
+    await expect(publishWaiting(store, "n-rule0000", iso(NOW))).rejects.toThrow(/only a headline that waits/);
+    expect(await publishWaiting(store, w?.id ?? "", iso(NOW + 3000))).toMatchObject({ state: "published" });
+    expect((await store.getNews("n-rule0000"))?.state).toBe("removed");
+    expect(edition(await store.listNews(), "tatooine", NOW + 4000).map((h) => h.text)).toEqual(["All 30 raider camps cleared! The Smuggler War turns to its aftermath."]);
     await store.close();
   });
 });

@@ -11,6 +11,7 @@ import { logFrames, startFakeDocker, type ExecReply, type FakeContainer } from "
 import { asPerson } from "../../packages/core/approvals.ts";
 import { givenTotals } from "../../packages/core/budget.ts";
 import { openStore, sharedStore } from "../../packages/core/store.ts";
+import { setNewsModel } from "../../packages/core/news.ts";
 import { runTool, type McpOptions } from "../../packages/core/mcp.ts";
 import { changesSomething, withApprovals } from "./approvals.ts";
 import { callLog } from "../../packages/core/calllog.ts";
@@ -3476,5 +3477,82 @@ describe("zones that come and go", () => {
     expect(status).toMatch(/zones not running now: corellia, .*dantooine.* \(one starts when a player travels there; what is for it waits and is placed when it is up\)/);
     const situation = await server.gm.situation({ player: "kira" });
     expect(situation).toContain("ZONES\nup: naboo, tatooine\nnot running now: ");
+  });
+});
+
+describe("a model writes the news (issue #131)", () => {
+  it("while the News page's switch is on, each new rule-made headline is given to the Studio once, and what it writes waits for a person", async () => {
+    const asked: Array<{ path?: string; auth?: string; body: Record<string, unknown> }> = [];
+    let answer: { status: number; body: Record<string, unknown> } = { status: 200, body: { text: "Lanterns lit at the Harvest Fair, and the parade is next!", seconds: 0.4, model: "test model" } };
+    const studio = createHttpServer((req, res) => {
+      let raw = "";
+      req.on("data", (chunk) => (raw += String(chunk)));
+      req.on("end", () => {
+        asked.push({ path: req.url, auth: req.headers.authorization, body: JSON.parse(raw) as Record<string, unknown> });
+        res.statusCode = answer.status;
+        res.setHeader("content-type", "application/json");
+        res.end(JSON.stringify(answer.body));
+      });
+    });
+    await new Promise<void>((resolve) => studio.listen(0, "127.0.0.1", resolve));
+    closers.push(() => new Promise<void>((resolve) => void studio.close(() => resolve())));
+    // the news is written at the voice's address with /news for /voice
+    const voiceUrl = `http://127.0.0.1:${(studio.address() as AddressInfo).port}/studio/voice`;
+    const file = join(mkdtempSync(join(tmpdir(), "swg-newsmodel-")), "stories.db");
+    const { server } = await boot(file, ["kira"], false, { voiceUrl, voiceToken: "author-token" });
+    const store = await sharedStore({ file }, {});
+    const at = (ms: number) => new Date(ms).toISOString();
+    const rule = (id: string, key: string, text: string, created: number) =>
+      store.addNews({ id, text, planet: "naboo", sourceKind: "arc", sourceId: "harvest-fair-0000", key, expires: at(created + 7 * 86_400_000) }, at(created));
+
+    // off: nothing is asked
+    await rule("n-before00", "harvest-fair-0000:0:start", "The Harvest Fair has begun: Tents on the plaza.", tick);
+    expect(await server.gm.rewriteNews()).toEqual([]);
+    expect(asked).toEqual([]);
+
+    // on: only what was written since the switch was turned on
+    await setNewsModel(store, true, at(tick + 1000));
+    tick += 2000;
+    await rule("n-ended000", "harvest-fair-0000:0:end", "The lanterns are lit. Next in The Harvest Fair: The parade.", tick);
+    expect(await server.gm.rewriteNews()).toEqual(["n-ended000: kept"]);
+    expect(asked).toEqual([
+      {
+        path: "/studio/news",
+        auth: "Bearer author-token",
+        body: { headline: "The lanterns are lit. Next in The Harvest Fair: The parade.", place: "naboo", facts: [] },
+      },
+    ]);
+    const waiting = (await store.listNews({ states: ["waiting"] }))[0];
+    expect(waiting).toMatchObject({ text: "Lanterns lit at the Harvest Fair, and the parade is next!", planet: "naboo", sourceKind: "arc", key: "harvest-fair-0000:0:end:model", state: "waiting" });
+    // it waits: no player reads it, agents do not either
+    expect(await server.gm.news({ planet: "naboo" })).not.toContain("Lanterns lit");
+    // asked once
+    expect(await server.gm.rewriteNews()).toEqual([]);
+    expect(asked).toHaveLength(1);
+
+    // a model that adds a number changes the news: nothing is kept, and it is asked again a few times only
+    answer = { status: 200, body: { text: "300 raiders were beaten at the river mouth.", model: "test model" } };
+    tick += 1000;
+    await rule("n-counted0", "harvest-fair-0000:1:half", "The Harvest Fair: 12 of 20 stalls raised.", tick);
+    expect(await server.gm.rewriteNews()).toEqual(["n-counted0: added a number"]);
+    expect(await server.gm.rewriteNews()).toEqual(["n-counted0: added a number"]);
+    expect(await server.gm.rewriteNews()).toEqual(["n-counted0: added a number"]);
+    expect(await server.gm.rewriteNews()).toEqual([]);
+
+    // a Studio that fails: the rule-made headline stands, and nothing waits
+    answer = { status: 502, body: { detail: "RuntimeError: the model went away" } };
+    tick += 1000;
+    await rule("n-failed00", "harvest-fair-0000:2:start", "The parade has begun.", tick);
+    expect(await server.gm.rewriteNews()).toEqual(["n-failed00: RuntimeError: the model went away"]);
+    expect((await store.getNews("n-failed00"))?.state).toBe("published");
+    expect(await store.listNews({ states: ["waiting"] })).toHaveLength(1);
+
+    // off again: nothing is asked
+    await setNewsModel(store, false, at(tick));
+    tick += 1000;
+    await rule("n-afteroff", "harvest-fair-0000:3:start", "The fireworks have begun.", tick);
+    const before = asked.length;
+    expect(await server.gm.rewriteNews()).toEqual([]);
+    expect(asked).toHaveLength(before);
   });
 });

@@ -298,3 +298,97 @@ export async function newsPeople(players: readonly string[], o: NewsOptions | un
   }
   return out;
 }
+
+// ---------------------------------------------------------------- a model's voice
+
+/**
+ * Whether a model writes the news again in a bulletin's voice: the News page's switch, off until a
+ * person turns it on. Kept as the time it was turned on, so that only news from then on is
+ * rewritten. What a model writes waits for a person; it is never published by itself.
+ */
+export const NEWS_MODEL_KEY = "news:model";
+export async function newsModelSince(store: Store): Promise<string | undefined> {
+  const set = await store.kvGet(NEWS_MODEL_KEY);
+  return set && !Number.isNaN(Date.parse(set)) ? set : undefined;
+}
+export async function setNewsModel(store: Store, on: boolean, now: string): Promise<void> {
+  if (on && (await newsModelSince(store))) return;
+  await store.kvSet(NEWS_MODEL_KEY, on ? now : "off");
+}
+
+/** A model's headline carries the key of the rule-made one it rewrites, with this after it. */
+export const BY_MODEL = ":model";
+export const byModel = (h: Pick<Headline, "key">): boolean => h.key.endsWith(BY_MODEL);
+/** A headline the rules made: it has a key, and is not a model's. */
+const byRule = (h: Pick<Headline, "key" | "sourceKind">): boolean => !!h.key && !byModel(h) && (h.sourceKind === "arc" || h.sourceKind === "story");
+
+/** What a model is given to write one headline: the rule-made one, where it is news, and what it was made from. */
+export interface NewsAsk {
+  headline: string;
+  /** The planet, or "" for everywhere. */
+  place: string;
+  facts: string[];
+}
+
+/** Asks a model (the Studio's job "Writing the news") for a headline in a bulletin's voice. Empty text: nothing usable. */
+export type WriteNews = (ask: NewsAsk, signal?: AbortSignal) => Promise<{ text: string; model: string }>;
+
+/** Rule-made headlines asked about in one look, at most: news comes a few a day, and a model's call takes seconds. */
+export const REWRITES_AT_ONCE = 3;
+/** How often a headline is asked about before it is left as the rules wrote it. */
+export const REWRITE_TRIES = 3;
+
+/**
+ * The rule-made headlines a model is to write again now: published and still news, written since
+ * the switch was turned on, without a model's headline yet (in any state: one a person removed is
+ * not asked for again), and not tried too often. Oldest first.
+ */
+export function toRewrite(all: readonly Headline[], since: string, tries: ReadonlyMap<string, number>, nowMs: number): Headline[] {
+  const done = new Set(all.filter(byModel).map((h) => h.key.slice(0, -BY_MODEL.length)));
+  return all
+    .filter((h) => byRule(h) && h.state === "published" && Date.parse(h.expires) > nowMs && h.created >= since && !done.has(h.key) && (tries.get(h.key) ?? 0) < REWRITE_TRIES)
+    .sort((a, b) => (a.created < b.created ? -1 : a.created > b.created ? 1 : 0))
+    .slice(0, REWRITES_AT_ONCE);
+}
+
+/** Numbers in a model's headline that are not in what it was given: a model that added one changed the news. */
+export function addedNumbers(text: string, given: readonly string[]): string[] {
+  const known = new Set(given.join(" ").match(/\d+/g) ?? []);
+  return [...new Set(text.match(/\d+/g) ?? [])].filter((n) => !known.has(n));
+}
+
+/**
+ * Ask a model for a rule-made headline in a bulletin's voice, and keep what it wrote as a headline
+ * that waits for a person, beside the rule-made one: same planet, source and end. Answers what
+ * happened in a few words. Throws what the model's call threw.
+ */
+export async function rewriteNews(store: Store, rule: Headline, facts: string[], write: WriteNews, now: string, signal?: AbortSignal, random: () => number = Math.random): Promise<"kept" | "nothing" | "same" | "added a number" | "already"> {
+  const reply = await write({ headline: rule.text, place: rule.planet, facts }, signal);
+  let text: string;
+  try {
+    text = checkHeadline(reply.text);
+  } catch {
+    return "nothing";
+  }
+  if (text === rule.text) return "same";
+  if (addedNumbers(text, [rule.text, ...facts]).length) return "added a number";
+  const kept = await store.addNews({ id: newsId(random), text, planet: rule.planet, sourceKind: rule.sourceKind, sourceId: rule.sourceId, key: `${rule.key}${BY_MODEL}`, state: "waiting", expires: rule.expires }, now);
+  return kept ? "kept" : "already";
+}
+
+/**
+ * A person publishes a headline that waits. A model's takes the place of the rule-made headline it
+ * rewrites, which is removed. Throws NewsProblem for one that does not wait.
+ */
+export async function publishWaiting(store: Store, id: string, now: string): Promise<Headline> {
+  const h = await store.getNews(id);
+  if (!h || h.state !== "waiting") throw new NewsProblem("only a headline that waits for a person can be published");
+  await store.updateNews(id, { state: "published" }, now);
+  if (byModel(h)) {
+    const base = h.key.slice(0, -BY_MODEL.length);
+    for (const rule of await store.listNews({ states: ["published"], limit: 500 })) {
+      if (rule.key === base) await store.updateNews(rule.id, { state: "removed" }, now);
+    }
+  }
+  return (await store.getNews(id)) as Headline;
+}

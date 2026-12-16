@@ -15,6 +15,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { api, type Headline, type News } from "@/lib/api";
 import { loginKept, loginNow, loginWords, type LoginView } from "@/lib/login";
+import { modelWords, terminalWords, waitingOf, writtenBy } from "@/lib/news";
 import { ago, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
 import { NEWS_PLANETS, planetLabel } from "@/lib/words";
@@ -47,26 +48,27 @@ function PlanetMenu({ id, value, onChange, also }: { id?: string; value: string;
 
 /** Where a headline came from, with a link to the arc or the story. */
 function Source({ h }: { h: Headline }) {
+  const by = h.byModel ? `${writtenBy(h)} ` : "";
   if (h.sourceKind === "arc") {
     return (
       <span>
-        the arc <Link className="underline underline-offset-4" to={`/arcs/${h.sourceId}`}>{h.sourceTitle ?? h.sourceId}</Link>
+        {by}the arc <Link className="underline underline-offset-4" to={`/arcs/${h.sourceId}`}>{h.sourceTitle ?? h.sourceId}</Link>
       </span>
     );
   }
   if (h.sourceKind === "story") {
     return (
       <span>
-        the story <Link className="underline underline-offset-4" to={`/stories/${h.sourceId}`}>{h.sourceTitle ?? h.sourceId}</Link>
+        {by}the story <Link className="underline underline-offset-4" to={`/stories/${h.sourceId}`}>{h.sourceTitle ?? h.sourceId}</Link>
       </span>
     );
   }
-  return <span className="text-muted-foreground">{h.sourceKind === "operator" ? "written here by a person" : "written by an agent"}</span>;
+  return <span className="text-muted-foreground">{writtenBy(h)}</span>;
 }
 
 function HeadlineState({ h }: { h: Headline }) {
   if (h.state === "removed") return <Badge variant="outline">removed</Badge>;
-  if (h.state === "waiting") return <Badge variant="secondary">waiting for approval</Badge>;
+  if (h.state === "waiting") return <Badge variant="secondary">waits for you</Badge>;
   return h.live ? <Badge>news</Badge> : <Badge variant="secondary">no longer news</Badge>;
 }
 
@@ -135,6 +137,11 @@ function HeadlineRow({ h, onChanged }: { h: Headline; onChanged: () => void }) {
       <TableCell>
         {h.state !== "removed" && !editing ? (
           <div className="flex gap-2">
+            {h.state === "waiting" ? (
+              <Button size="sm" disabled={busy} onClick={() => run(() => api.publishNews(h.id), h.byModel ? "Published: it takes the place of the rule-made headline" : "Headline published")}>
+                Publish
+              </Button>
+            ) : null}
             <Button size="sm" variant="outline" disabled={busy} onClick={open}>
               Edit
             </Button>
@@ -277,6 +284,15 @@ function LoginMessage({ login, onChanged }: { login: LoginView; onChanged: () =>
 export function NewsPage() {
   const [all, setAll] = useState(false);
   const news = useLoad(() => api.news(all), [all]);
+  async function setModel(on: boolean) {
+    try {
+      await api.setNewsModel(on);
+      toast.success(on ? "A model writes each new headline again, for you to publish" : "Headlines are written by rule only");
+      news.reload();
+    } catch (e) {
+      toast.error(says(e));
+    }
+  }
   async function setNames(names: boolean) {
     try {
       await api.setNewsNames(names);
@@ -317,6 +333,32 @@ export function NewsPage() {
                 ))}
               </div>
             </Section>
+            {waitingOf(data.headlines).length ? (
+              <Section title="Waiting for you">
+                <p className="text-sm text-muted-foreground">Headlines a model wrote. None reaches players until you publish it; publishing one takes the place of the rule-made headline it was written from. Edit it first if a word is wrong, or remove it.</p>
+                <Card>
+                  <CardContent>
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>State</TableHead>
+                          <TableHead>Headline, and where it came from</TableHead>
+                          <TableHead>Where</TableHead>
+                          <TableHead>Written</TableHead>
+                          <TableHead>News until</TableHead>
+                          <TableHead />
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {waitingOf(data.headlines).map((h) => (
+                          <HeadlineRow key={h.id} h={h} onChanged={news.reload} />
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </CardContent>
+                </Card>
+              </Section>
+            ) : null}
             {data.login ? (
               <Section title="For everyone at login">
                 <LoginMessage login={data.login} onChanged={news.reload} />
@@ -334,6 +376,14 @@ export function NewsPage() {
                   </span>
                 </span>
               </label>
+              {data.model ? (
+                <label className="flex items-start gap-2 text-sm">
+                  <input className="mt-1" type="checkbox" checked={data.model.since !== null} onChange={(e) => void setModel(e.target.checked)} />
+                  <span>
+                    A model writes the news. <span className="text-muted-foreground">{modelWords(data.model)}</span>
+                  </span>
+                </label>
+              ) : null}
             </Section>
             <Section title="Every headline">
               <label className="flex items-center gap-2 text-sm">
@@ -371,10 +421,13 @@ export function NewsPage() {
                 <CardHeader>
                   <CardTitle className="text-base">Told by characters, read by agents, shown on NewsNet terminals</CardTitle>
                   <CardDescription>
-                    A character that answers by itself knows the edition of its planet, so a player can ask it for news. Agents read the edition in the situation report. The NewsNet terminals in the starports show it under Read Headline when the game&apos;s bridge is version 1 or later (the Now page says which it runs);
+                    A character that answers by itself knows the edition of its planet, so a player can ask it for news. Agents read the edition in the situation report. The NewsNet terminals in the starports show it under Read Headline when the game&apos;s bridge is version 1 or later;
                     on an older one, and whenever there is no news, a terminal shows the game&apos;s own war headline. The game keeps an edition in memory only: it is sent again after a restart.
                   </CardDescription>
                 </CardHeader>
+                <CardContent className="text-sm" aria-label="This game's NewsNet terminals">
+                  {terminalWords(data.bridge)}
+                </CardContent>
               </Card>
             </Section>
           </>

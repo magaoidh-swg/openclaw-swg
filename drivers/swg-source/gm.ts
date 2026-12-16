@@ -134,13 +134,17 @@ import {
   newsId,
   newsNames,
   newsPeople,
+  newsModelSince,
   newsPlanets,
   NewsProblem,
   passedHalf,
   postNews,
   professionWord,
+  rewriteNews,
+  toRewrite,
   type NewsFact,
   type NewsOptions,
+  type WriteNews,
 } from "../../packages/core/news.js";
 import type { Headline } from "../../packages/core/store.js";
 import { ANSWERS_ID, checkWorldSpec, WorldProblem, worldId, worldText, type WorldSpec } from "../../packages/core/world.js";
@@ -220,6 +224,8 @@ export interface GmDeps {
   actorGone?: (oid: string) => string | undefined;
   /** Asks a model for the line a character says back to a player. Unset: no character answers by itself. */
   voice?: AskVoice;
+  /** Asks a model to write a rule-made headline again in a bulletin's voice (the Studio's job "Writing the news"). Unset: the News page's switch has nothing to turn on. */
+  writeNews?: WriteNews;
   /** The time, for what is counted by the hour. */
   now?: () => number;
   /** Read what the game has reported since the last look (the event intake's one reader). */
@@ -357,6 +363,9 @@ export function createGm(d: GmDeps) {
   const newsSent = new Map<string, { boot: string; text: string; at: number }>();
   /** The start of the game whose bridge was found to have no `news` verb (hello.ts): said once for each start, and the verb is not called. */
   let noNewsSaid: string | undefined;
+  /** How often each rule-made headline was given to a model to write again, in this run of the service. */
+  const rewriteTries = new Map<string, number>();
+  let rewriting: Promise<string[]> = Promise.resolve([]);
   /** A planet's edition is sent again after this long even when it did not change: a planet's game server can restart alone. */
   const NEWS_RESEND_MS = 10 * 60 * 1000;
   /** A change the game refused is tried again after this long. */
@@ -700,6 +709,36 @@ export function createGm(d: GmDeps) {
     } catch (e) {
       console.error(`[swg-gamemaster] a headline could not be written: ${e instanceof Error ? e.message : String(e)}`);
     }
+  }
+
+  async function rewriteNewsNow(signal?: AbortSignal): Promise<string[]> {
+    const did: string[] = [];
+    if (!d.writeNews) return did;
+    try {
+      const store = await stories();
+      const since = await newsModelSince(store);
+      if (!since) return did;
+      const nowIso = d.iso();
+      const all = await store.listNews({ states: ["published", "waiting", "removed"], limit: 500 });
+      for (const rule of toRewrite(all, since, rewriteTries, Date.parse(nowIso))) {
+        rewriteTries.set(rule.key, (rewriteTries.get(rule.key) ?? 0) + 1);
+        // the model is told what the headline is about by its source's title: never a phase's text
+        const source = rule.sourceKind === "arc" ? await store.getContent(rule.sourceId) : await store.getStory(rule.sourceId);
+        const facts = source ? [rule.sourceKind === "arc" ? `The story told across the server: ${source.title}` : `The story a character finished: ${source.title}`] : [];
+        try {
+          const how = await rewriteNews(store, rule, facts, d.writeNews, nowIso, signal);
+          if (how !== "kept" && how !== "already") console.error(`[swg-gamemaster] the model's headline for ${rule.id} was not kept: ${how}`);
+          did.push(`${rule.id}: ${how}`);
+        } catch (e) {
+          const why = e instanceof Error ? e.message : String(e);
+          console.error(`[swg-gamemaster] the model could not write the news for ${rule.id} (the rule-made headline stands): ${why}`);
+          did.push(`${rule.id}: ${why}`);
+        }
+      }
+    } catch (e) {
+      console.error(`[swg-gamemaster] the news could not be given to a model: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    return did;
   }
 
   /** A playable story that was played to its end is news: who finished it, and its title, on the planet it was played on. */
@@ -2330,6 +2369,19 @@ export function createGm(d: GmDeps) {
         console.error(`[swg-gamemaster] the news could not be sent to the game: ${e instanceof Error ? e.message : String(e)}`);
       }
       return did;
+    },
+
+    /**
+     * While the News page's switch is on, a model writes each new rule-made headline again in a
+     * bulletin's voice, and what it writes waits for a person on the News page. Called by the clock
+     * every minute; a few headlines a look, each tried a few times. Never throws; answers what it did.
+     */
+    rewriteNews(signal?: AbortSignal): Promise<string[]> {
+      rewriting = rewriting.then(
+        () => rewriteNewsNow(signal),
+        () => rewriteNewsNow(signal),
+      );
+      return rewriting;
     },
 
     /** world: what the game master has put into the world for everyone; place and remove by hand. */

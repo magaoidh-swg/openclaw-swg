@@ -38,7 +38,7 @@ import { modesView, roleContext, saveMode } from "./modes.js";
 import { REQUIRED_KEYS, type NgeServer } from "./server.js";
 import { createTools, resolveSettings } from "./tools.js";
 import { withApprovals } from "./approvals.js";
-import { voiceCeilings } from "./voice.js";
+import { newsUrlOf, voiceCeilings } from "./voice.js";
 import { callLog } from "../../packages/core/calllog.js";
 import { createTellIntake } from "./tells.js";
 import { createTurnDesk, runnerRoutes, type TurnDesk } from "./turns.js";
@@ -71,6 +71,12 @@ function readConfig(env: NodeJS.ProcessEnv): Record<string, unknown> {
     config.voiceUrl = env.SWG_MCP_VOICE_URL;
     const token = env.SWG_MCP_VOICE_TOKEN?.trim() || readRoleToken(env, "author");
     if (token) config.voiceToken = token;
+  }
+  // A model that writes the news again in a bulletin's voice (the News page's switch). Unset: the voice's address with /news.
+  if (env.SWG_MCP_NEWS_URL) {
+    config.newsUrl = env.SWG_MCP_NEWS_URL;
+    const token = env.SWG_MCP_VOICE_TOKEN?.trim() || readRoleToken(env, "author");
+    if (token && config.voiceToken === undefined) config.voiceToken = token;
   }
   if (env.SWG_MCP_STATE_DIR && config.storyFile === undefined) config.storyFile = `${env.SWG_MCP_STATE_DIR.replace(/\/+$/, "")}/stories.db`;
   return config;
@@ -269,6 +275,8 @@ async function main(): Promise<void> {
         groundPlanets: CHRONICLE_PLANETS,
         checkPlace: async (planet, x, z) => (await game?.gm.checkPlace(planet, x, z)) ?? { state: "unchecked", x, z, why: "this server has no game to ask" },
         newsNames: settings.newsNames,
+        newsModel: newsUrlOf(settings) !== undefined,
+        newsBridge: async () => game?.gm.bridgeView(),
         newsChanged: () => void game?.gm.syncNews(),
         // The login message on the News page: read from the game, set and cleared through the news tool as the operator, and its switch.
         login: {
@@ -351,6 +359,8 @@ async function main(): Promise<void> {
         void game?.gm.syncWorld();
         // The NewsNet terminals hold the edition in the game's memory: it is sent when it changed, and again after a restart.
         void game?.gm.syncNews();
+        // While the News page's switch is on, a model writes each new rule-made headline again, for a person to publish.
+        void game?.gm.rewriteNews();
         // A question nobody answered in its time is recorded as "no answer": the game says nothing when a player logs out.
         void game?.gm.sweepAsks();
         // The login message follows the running arc's phase when the owner switched that on.

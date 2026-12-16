@@ -102,6 +102,7 @@ type PluginCfg = {
   tellIntake?: unknown;
   voiceUrl?: unknown;
   voiceToken?: unknown;
+  newsUrl?: unknown;
   newsNames?: unknown;
   setting?: unknown;
   protectedCharacters?: unknown;
@@ -242,6 +243,8 @@ export function resolveSettings(raw: unknown): NgeSettings {
   const voiceToken = opt(cfg.voiceToken);
   if (voiceUrl) settings.voiceUrl = voiceUrl;
   if (voiceToken) settings.voiceToken = voiceToken;
+  const newsUrl = opt(cfg.newsUrl);
+  if (newsUrl) settings.newsUrl = newsUrl;
   const journalFile = opt(cfg.journalFile);
   if (journalFile) settings.journalFile = journalFile;
   const storyFile = opt(cfg.storyFile);
