@@ -3,6 +3,18 @@
 Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions are tags
 `<plugin id>-v<version>`.
 
+## Server 0.12.0
+
+- **Fix: a game-master chronicle no longer opens the rating window.** The quest was credited to an
+  author with no account, so the game treated it as another player's: it asked the player to rate
+  it and paid the chronicler's share to the player, with chronicle tokens on top. The bridge now
+  gives the quest the player's own account id (swgsource-dsrc at 0c57c03). The journal still shows
+  the chronicler's name. Quest experience is half what it was; other rewards are granted by the
+  game master.
+- Two proposals: `docs/proposals/platform.md` (a web application, PostgreSQL, one address) and
+  `docs/proposals/game-systems.md` (what the engine lets a game master drive, checked in its code).
+- The chronicles skill says what the game pays, how a kill counts, and what a logout breaks.
+
 ## Server 0.11.0
 
 - **The repository is `swg-gamemaster`** (it was `swg-mcp`), and the image is

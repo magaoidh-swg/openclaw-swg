@@ -22,3 +22,5 @@ content has moved into the documents above.
 | Document | What it covers |
 |---|---|
 | [proposals/living-world.md](proposals/living-world.md) | AI-directed scenes, AI-written Chronicles quests, towns that change, and story arcs that run for weeks: what the game offers today, the design, and the order of building |
+| [proposals/platform.md](proposals/platform.md) | The supporting service: a web application to see what the AI is doing and what is stored, a PostgreSQL database, and one address for people (`/`) and agents (`/mcp`). What stays in the game and what stays out, the records, the pages, and the order of building |
+| [proposals/game-systems.md](proposals/game-systems.md) | What the game engine lets a game master drive, checked in its code: how far Chronicles go (tasks, waypoints, rewards, chains), the other systems worth using, what can be known about a player, and what a design must not assume |

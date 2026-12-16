@@ -72,7 +72,7 @@ flowchart TB
 | **A console line per call** into the game | The game already has an admin console that can run a script method. Nothing is added to the engine, and there is no new network port |
 | **Java scripts for the bridge** | The game's own script layer: reloadable without a rebuild, and it can call what the game's GM commands call |
 | **An event file** for what comes back | Scripts can append to a file but cannot open sockets or query the database. The MCP server tails it |
-| **The game's Chronicles system** for quests | It already gives journal entries, tasks, waypoints, counters and rewards, saved by the game. Nothing to build or keep in step |
+| **The game's Chronicles system** for quests | It already gives journal entries, tasks, waypoints and counters, saved by the game. Nothing to build or keep in step. What it allows and where it stops is in [game-systems.md](../proposals/game-systems.md) |
 | **SQLite** for the story store | One file in the server's state folder, through Node's built-in SQLite: no database service and no extra dependency, backed up by copying it. Kept apart from the game's database on purpose. Node 22 still marks its SQLite module experimental; the store uses plain tables and a few statements, so it can move to another SQLite binding without a change to the data |
 | **The game's database is never touched** | It belongs to the game. Reading it live gives stale answers and writing to it corrupts state the engine holds in memory |
 
@@ -298,6 +298,9 @@ the quest was written to meet a scene, or for a task the AI completes itself (`a
 | A world-wide arc with phases | Nothing yet; planned for the same store |
 
 ## 9. What is still open
+
+The supporting service (a web application, a PostgreSQL database, one address) is proposed in
+[platform.md](../proposals/platform.md).
 
 Planned in the [proposal](../proposals/living-world.md), section 4, on top of the story store:
 

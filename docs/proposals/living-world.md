@@ -91,8 +91,8 @@ owns.
 - Title, description, per-task title and description, and the custom message on loot and comm
   tasks are free text, stored on the server and sent to the client.
 - The creator can be credited to a named persona, so the journal shows a chronicler of our
-  choosing. If that persona is not the player's own account, the player earns the normal
-  completion rewards and is asked to rate the quest.
+  choosing. The game decides "someone else's quest" by account id; the bridge gives the player's
+  own, so there is no rating window and no token payout ([why](game-systems.md)).
 - After creation, a kill or craft task can be pointed at any creature or item by setting values on
   the holocron.
 - `pgc_quests.activateQuestHolocron` starts it. Progress is readable, and a task or the whole quest

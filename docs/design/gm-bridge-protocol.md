@@ -124,7 +124,9 @@ A quest is too long for one console line, so it is built in steps kept on the pl
 | `advance` | `oid` | Completes the current task of that chronicle |
 | `abandon` | `oid` | Abandons it and destroys the holocron |
 
-The quest is credited to `by` with station id 0, so the player earns the normal completion rewards.
+The quest shows `by` as its chronicler and carries the player's own station id, so the game treats
+it as self-made: no rating window (its chronicler payout would go to the player), no chronicle
+tokens, half the quest experience. Rewards beyond that are the game master's to grant.
 
 ### `eval`
 
