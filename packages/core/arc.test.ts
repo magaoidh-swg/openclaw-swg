@@ -70,6 +70,9 @@ function behaves(name: string, open: () => Promise<Store>) {
       expect(started).toMatchObject({ arc: id, state: "running", phase: 0, count: 0, phaseStarted: iso(T0) });
       await expect(s.startArcRun(id, iso(T0))).rejects.toThrow();
       expect(standing(started, phases, T0)).toBe('phase 1 of 3 "Rumours": 3 d left');
+      expect(standing(started, phases, T0 + 3 * DAY - 5 * 3_600_000)).toBe('phase 1 of 3 "Rumours": 5 h left');
+      expect(standing(started, phases, T0 + 3 * DAY - 12 * 60_000)).toBe('phase 1 of 3 "Rumours": 12 min left');
+      expect(standing(started, phases, T0 + 3 * DAY - 5_000)).toBe('phase 1 of 3 "Rumours": 1 min left');
       expect(phaseOver(started, phases, T0 + 2 * DAY)).toBeUndefined();
 
       expect((await tickArcs(s, T0 + 2 * DAY)).filter((m) => m.arc === id)).toEqual([]);

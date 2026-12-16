@@ -326,8 +326,9 @@ export function createGm(d: GmDeps) {
       const actors = /actors=([0-9,]+)/.exec(reply.text)?.[1];
       const result = spec.kind === "gcw" ? reply.text : actors ? `actors ${actors}` : "placed";
       await store.updateWorldChange(c.id, { state: "applied", objects: JSON.stringify(objects), boot, result }, now);
-      if (c.arc) await store.addArcLog(c.arc, "world", `${c.state === "applied" ? "put back after the game restarted" : "in the game"}: ${worldText(spec)}`, now);
-      return `${c.state === "applied" ? "put back" : "placed"} ${c.id}: ${worldText(spec)}`;
+      const again = c.state !== "applied" ? "" : c.boot === boot ? "put back (it was gone from the game)" : "put back after the game restarted";
+      if (c.arc) await store.addArcLog(c.arc, "world", `${again || "in the game"}: ${worldText(spec)}`, now);
+      return `${again ? "put back" : "placed"} ${c.id}: ${worldText(spec)}`;
     } catch (e) {
       const why = (e instanceof Error ? e.message : String(e)).slice(0, 300);
       await store.updateWorldChange(c.id, { state: "failed", objects: "[]", boot, result: why }, now);
@@ -1294,7 +1295,10 @@ export function createGm(d: GmDeps) {
       out.push(runs.length ? `suspended ${runs.length} arc(s): ${runs.map((r) => r.arc).join(", ")}. nge_arc action=resume continues each.` : "no arc was running");
       // every scene that can still be alive: staged in the last three hours, and not ended since
       const ended = new Set(journal.filter((e) => e.tool === "undo" && e.ok !== false && e.undoes).map((e) => e.undoes));
-      const live = journal.filter((e) => e.tool === "scene" && e.undoable && e.ok !== false && !ended.has(e.id) && Date.parse(now) - Date.parse(e.t) < SCENE_LIFE_MAX_MS);
+      // Its own minutes are in what was journalled ("…, 30 min"); an actor the game reported gone is not counted.
+      const life = (e: JournalEntry) => Math.min(SCENE_LIFE_MAX_MS, Number(/, (\d+) min$/.exec(e.detail)?.[1] ?? 180) * 60 * 1000);
+      const standing = (e: JournalEntry) => !e.objects?.length || e.objects.some((oid) => !d.actorGone?.(oid));
+      const live = journal.filter((e) => e.tool === "scene" && e.undoable && e.ok !== false && !ended.has(e.id) && Date.parse(now) - Date.parse(e.t) < life(e) && standing(e));
       let actors = 0;
       const failed: string[] = [];
       for (const scene of live) {
@@ -1384,7 +1388,9 @@ export function createGm(d: GmDeps) {
             if (spec.kind === "gcw") continue; // the game keeps the score over a restart
             if (c.boot === boot && (unknown.has(spec.planet ?? "") || objectsOf(c).every((o) => alive.has(o)))) continue;
           }
-          if (c.state === "failed" && c.boot === boot && Date.parse(now) - Date.parse(c.updated) < WORLD_RETRY_MS) continue;
+          // Refused by the game: tried again after ten minutes. A planet whose game server is not up
+          // (yet, after a restart) is asked for again at every look.
+          if (c.state === "failed" && c.boot === boot && Date.parse(now) - Date.parse(c.updated) < WORLD_RETRY_MS && !/^no game server runs /.test(c.result ?? "")) continue;
           did.push(await putIn(store, c, spec, boot, signal));
         }
       } catch (e) {

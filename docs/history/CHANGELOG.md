@@ -3,6 +3,19 @@
 Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions are tags
 `<plugin id>-v<version>`.
 
+## Server 0.23.1
+
+Found when 0.23.0 ran against a live game.
+
+- The arc's log says why a world change was put back: the game restarted, or only the thing was
+  gone from the game.
+- `nge_stop` counts and ends only scenes that can still be standing: within their own minutes,
+  and not ones whose actors the game reported gone.
+- A world change on a planet whose game server is not up is tried again every minute, so after
+  a restart it is back as soon as the planet is; other refusals are still retried after ten.
+- Under an hour, the time left in a phase is said in minutes (it read "1 h left" with five
+  minutes to go).
+
 ## Server 0.23.0, plugin `swg-source-nge` 0.9.0
 
 A world that changes with an arc. Store migration 8. Needs the GM bridge at swgsource-dsrc with

@@ -342,6 +342,10 @@ describe("the stop switch, and a returning player's story", () => {
     expect((await store.getArcRun(id))?.state).toBe("suspended");
     expect(await server.gm.arc({ action: "read", arc: id })).toContain("[suspended] suspended: a scene got out of hand");
     expect(calls.filter((c) => c.method === "destroy").map((c) => c.params.oids)).toEqual(["501"]);
+    // a scene whose minutes are over is not counted, nor one whose actors the game reported gone
+    await server.gm.scene({ player: "kira", scene: "old-one", mobile: "tusken_raider", minutes: 1 });
+    tick += 2 * 60 * 1000;
+    expect(await server.gm.stop({ confirmed_by_owner: true })).toContain("no scene was live");
     // again: nothing is left to stop
     expect(await server.gm.stop({ confirmed_by_owner: true })).toBe("no arc was running\nno scene was live\nleft as they are: what arcs put into the world (nge_world), quests in players' journals, and every story's memory.");
   });
@@ -390,6 +394,10 @@ describe("nge_world", () => {
     const unknown = await server.gm.world({ action: "place", kind: "npc", mobile: "no_such_creature", planet: "naboo", x: 1, z: 2, confirmed_by_owner: true });
     expect(unknown).toContain("NOT in the game: the character could not be created (unknown mobile?)");
     expect(await server.gm.world({ action: "list" })).toMatch(/NOT placed {2}placed by hand {2}no_such_creature/);
+    // at the next look the planet is asked for again (its server may only be late), the unknown creature is not
+    const before = calls.filter((c) => c.method === "world" && c.params.action === "place").length;
+    expect((await server.gm.syncWorld()).join(" ")).toMatch(/could not place w-[a-z0-9]{8} .*dantooine.*: no game server runs dantooine now/);
+    expect(calls.filter((c) => c.method === "world" && c.params.action === "place").length).toBe(before);
 
     await expect(server.gm.world({ action: "remove", change: id })).rejects.toThrow(/needs confirmed_by_owner=true/);
     expect(await server.gm.world({ action: "remove", change: id, confirmed_by_owner: true })).toContain(`removed ${id}`);
@@ -445,7 +453,9 @@ describe("nge_world", () => {
     const back = await server.gm.syncWorld();
     expect(back).toHaveLength(2);
     expect(places().slice(5)).toEqual(["13 place npc", "13 place object"]);
-    expect(await server.gm.arc({ action: "read", arc: id })).toContain("[world] put back after the game restarted: 6 x tusken_raider");
+    const log = await server.gm.arc({ action: "read", arc: id });
+    expect(log).toContain("[world] put back after the game restarted: 6 x tusken_raider");
+    expect(log).toContain("[world] put back (it was gone from the game): 6 x tusken_raider");
     // nothing of the old start is asked to be removed: it went with it
     expect(removes()).toHaveLength(2);
 
