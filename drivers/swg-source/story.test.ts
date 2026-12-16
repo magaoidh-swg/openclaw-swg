@@ -244,6 +244,58 @@ describe("nge_arc", () => {
     await expect(server.gm.arc({ action: "note", arc: id, text: "late" })).rejects.toThrow(/is ended/);
   });
 
+  it("keeps a ledger of who took part, pays them when the phase ends, and holds a payout until the player is online", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-arc-")), "stories.db");
+    const online = ["kira"];
+    const { server, calls } = await boot(file, online);
+    const store = await sharedStore({ file }, {});
+    const grants = () => calls.filter((c) => c.method === "grant").map((c) => `${c.params.player}: ${c.params.kind} ${c.params.name ?? ""} ${c.params.count ?? ""}`.replace(/\s+/g, " ").trim());
+    const rewards = [{ kind: "credits", count: 500 }, { kind: "static_item", name: "item_stimpack_a_02_01" }];
+    await expect(server.gm.draft({ ...arc, data: { phases: [{ title: "A", text: "x", rewards: [{ kind: "gold" }] }] } })).rejects.toThrow(/phase 1 reward 1 kind must be one of/);
+    const id = /draft (\S+) saved/.exec(await server.gm.draft({ ...arc, data: { phases: [{ ...arc.data.phases[0], rewards }, arc.data.phases[1]] } }))?.[1] ?? "";
+    await store.setContentState(id, "approved", "operator", "2026-12-16T12:00:00.000Z");
+    await expect(server.gm.chronicle({ player: "kira", action: "create", title: "Scout", text: "Look.", by: "Dravis", arc: id, tasks: [{ relic: "relic_comm_trandoshan_male", title: "Call", text: "He calls.", message: "Go." }] })).rejects.toThrow(/is not running, so a quest cannot count for it/);
+    await server.gm.arc({ action: "start", arc: id, confirmed_by_owner: true });
+    expect(await server.gm.arc({ action: "read", arc: id })).toContain("NOW 1. The raids, until 6 raiders defeated by anyone; pays those who took part: 500 credits, item_stimpack_a_02_01");
+
+    expect(await server.gm.arc({ action: "count", arc: id, n: 4, player: "Kira", text: "the north camp" })).toBe("counted: 4 of 6 raiders defeated by anyone");
+    await expect(server.gm.arc({ action: "credit", arc: id })).rejects.toThrow(/credit needs player/);
+    expect(await server.gm.arc({ action: "credit", arc: id, player: "tobin", text: "carried the warning" })).toBe('tobin is in the ledger for phase 1 "The raids"; they are paid when it ends');
+    expect(await server.gm.arc({ action: "read", arc: id })).toContain("IN THE LEDGER FOR THIS PHASE: tobin, kira");
+
+    // a quest written for the arc: completing it is taking part
+    await server.gm.chronicle({ player: "vess", action: "create", title: "Scout", text: "Look.", by: "Dravis", arc: id, tasks: [{ relic: "relic_comm_trandoshan_male", title: "Call", text: "He calls.", message: "Go." }] });
+    const done = { ts: "2026-12-16T12:10:00Z", type: "chronicle", player: "vess", oid: "700", kind: "complete", title: "Scout" };
+    await server.gm.gameEvents([{ ...done, raw: JSON.stringify(done) }]);
+    expect(grants()).toEqual([]);
+
+    expect(await server.gm.arc({ action: "count", arc: id, n: 2, player: "kira" })).toContain('phase 2 of 2 "The paymaster" began');
+    await server.gm.payPending();
+    // only kira is online: she is paid now, the others at their next login
+    expect(grants()).toEqual(["kira: credits 500", "kira: static_item item_stimpack_a_02_01 1"]);
+    expect(await server.gm.playerHistory({ arc: id })).toContain('phase 1 "The raids": kira (6), vess, tobin; payouts: 1 settled, 2 waiting for the player to be online');
+    expect(await server.gm.playerHistory({ arc: id })).toContain('phase 2 "The paymaster": nobody in the ledger');
+    const kira = await server.gm.playerHistory({ player: "Kira" });
+    expect(kira).toContain(`${id} phase 1: counted 6`);
+    expect(kira).toMatch(new RegExp(`${id} phase 1: settled .*: 500 credits paid, item_stimpack_a_02_01 paid`));
+    expect(await server.gm.playerHistory({ player: "tobin" })).toContain(`${id} phase 1: waiting until they are online`);
+    expect(await server.gm.playerHistory({ player: "vess" })).toContain(`${id} phase 1: took part`);
+
+    online.push("tobin");
+    const login = { ts: "2026-12-16T13:00:00Z", type: "login", player: "Tobin", oid: "2", scene: "tatooine" };
+    await server.gm.gameEvents([{ ...login, raw: JSON.stringify(login) }]);
+    expect(grants().slice(2)).toEqual(["tobin: credits 500", "tobin: static_item item_stimpack_a_02_01 1"]);
+    await server.gm.gameEvents([{ ...login, raw: JSON.stringify(login) }]);
+    await server.gm.payPending();
+    expect(grants()).toHaveLength(4);
+    const read = await server.gm.arc({ action: "read", arc: id });
+    expect(read).toContain("[ledger] phase 1: 3 took part; 3 payout(s) queued, paid to each when they are online");
+    expect(read).toContain("[payout] tobin, for phase 1: 500 credits paid, item_stimpack_a_02_01 paid");
+    expect((await store.payouts({ arc: id, pending: true })).map((x) => x.player)).toEqual(["vess"]);
+    await expect(server.gm.playerHistory({})).rejects.toThrow(/player must be a character's first name/);
+    await expect(server.gm.playerHistory({ arc: "missing-0000" })).rejects.toThrow(/no arc/);
+  });
+
   it("cancels only with the owner's yes, and refuses what is not an arc", async () => {
     const file = join(mkdtempSync(join(tmpdir(), "swg-arc-")), "stories.db");
     const { server } = await boot(file);

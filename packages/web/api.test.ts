@@ -226,6 +226,18 @@ describe("arcs in the web API", () => {
     // the test's clock is 13:00, an hour into a three-day phase
     expect(one).toMatchObject({ run: { state: "running", phase: 0 }, standing: 'phase 1 of 2 "Rumours": 3 d left', log: [{ kind: "started" }] });
     expect((await fetch(`${base}/api/arcs/the-well-0000`, { headers: { cookie } })).status).toBe(404);
+    // who took part and what they are owed
+    expect(one).toMatchObject({ ledger: [], payouts: [] });
+    await store.addParticipation({ ts: "2026-12-16T12:30:00.000Z", player: "kira", arc: made.id, phase: 0, what: "credit", amount: 0, text: "heard the rumour" });
+    await store.addPayout({ player: "kira", arc: made.id, phase: 0, rewards: '[{"kind":"credits","count":500}]' }, "2026-12-16T12:40:00.000Z");
+    expect(await get(`arcs/${made.id}`)).toMatchObject({ ledger: [{ player: "kira", what: "credit" }], payouts: [{ player: "kira", phase: 0 }] });
+    // told again: a new draft with the same words
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const copy: any = await (await post(`content/${made.id}/copy`, {})).json();
+    expect(copy).toMatchObject({ kind: "arc", title: "The Smuggler War", state: "draft", version: 1 });
+    expect(copy.id).not.toBe(made.id);
+    expect(copy.data).toBe((await get(`content/${made.id}`)).content?.data ?? copy.data);
+    expect((await post("content/missing-0000/copy", {})).status).toBe(404);
   });
 });
 

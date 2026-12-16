@@ -223,6 +223,8 @@ interface ChronicleRecord {
   /** The owner's confirmation given when the chain was written; it covers the chain's rewards and quests. */
   confirmed: boolean;
   spec: Pick<ChronicleSpec, "title" | "rewards" | "then">;
+  /** The arc it was written for: completing it puts the player in that arc's ledger. */
+  arc?: string;
   ended?: "complete" | "abandoned";
 }
 
@@ -230,6 +232,8 @@ const rewardText = (r: ChronicleReward) => (r.kind === "credits" ? `${r.count} c
 
 export function createGm(d: GmDeps) {
   const s = d.settings;
+  /** Payouts are paid one run at a time: a login and the clock can ask at the same moment. */
+  let paying: Promise<number> = Promise.resolve(0);
   const journal: JournalEntry[] = loadJournal(s.journalFile);
   const kept = s.journalFile ? "it is kept on disk" : "it lives in memory and starts empty when the server restarts";
 
@@ -992,7 +996,11 @@ export function createGm(d: GmDeps) {
           "PREMISE",
           arc.text,
           "PHASES",
-          ...phases.map((ph, i) => `${run && run.phase === i && (run.state === "running" || run.state === "suspended") ? "NOW " : "    "}${i + 1}. ${ph.title}${ph.days ? `, ${ph.days} day(s)` : ""}${ph.count ? `, until ${ph.count} ${ph.counts}` : ""}${!ph.days && !ph.count ? ", until advanced" : ""}\n       ${ph.text}`),
+          ...phases.map(
+            (ph, i) =>
+              `${run && run.phase === i && (run.state === "running" || run.state === "suspended") ? "NOW " : "    "}${i + 1}. ${ph.title}${ph.days ? `, ${ph.days} day(s)` : ""}${ph.count ? `, until ${ph.count} ${ph.counts}` : ""}${!ph.days && !ph.count ? ", until advanced" : ""}${ph.rewards?.length ? `; pays those who took part: ${ph.rewards.map(rewardText).join(", ")}` : ""}\n       ${ph.text}`,
+          ),
+          ...(run ? [`IN THE LEDGER FOR THIS PHASE: ${[...new Set((await store.participation({ arc: id, phase: run.phase })).map((r) => r.player))].join(", ") || "nobody yet"}`] : []),
           `LOG (${log.length} newest)`,
           ...(log.length ? log.map((l) => `${l.ts} [${l.kind}] ${l.text}`) : ["(nothing yet)"]),
         ].join("\n");
@@ -1037,18 +1045,129 @@ export function createGm(d: GmDeps) {
         return `arc ${id} suspended: its clock stands still and agents are told so. action=resume continues it.`;
       }
       const phase = phases[run.phase];
+      // who did it: written to the ledger, which decides who is paid when the phase ends
+      const who = p.player === undefined || p.player === null || p.player === "" ? undefined : playerArg(p.player);
+      const why = typeof p.text === "string" && p.text.trim() ? p.text.trim().slice(0, 200) : "";
+      if (action === "credit") {
+        if (!who) throw new Refusal("credit needs player: the character who took part");
+        await store.addParticipation({ ts: nowIso, player: who, arc: id, phase: run.phase, what: "credit", amount: 0, text: why });
+        return `${who} is in the ledger for phase ${run.phase + 1} "${phase?.title}"${phase?.rewards?.length ? "; they are paid when it ends" : ""}`;
+      }
       if (action === "count") {
-        if (!phase?.count) throw new Refusal(`phase ${run.phase + 1} "${phase?.title}" counts nothing: it ends ${phase?.days ? "by time" : "when advanced"}`);
+        if (!phase?.count) throw new Refusal(`phase ${run.phase + 1} "${phase?.title}" counts nothing: it ends ${phase?.days ? "by time" : "when advanced"}. To record that a player took part, use action=credit`);
         const n = wholeIn(p.n, "n", 1, 1000, 1);
         const total = run.count + n;
+        if (who) await store.addParticipation({ ts: nowIso, player: who, arc: id, phase: run.phase, what: "counted", amount: n, text: why });
         await store.updateArcRun(id, { count: total }, nowIso);
         await store.addArcLog(id, "count", `+${n} ${phase.counts} (${Math.min(total, phase.count)} of ${phase.count})${typeof p.text === "string" && p.text.trim() ? `: ${p.text.trim().slice(0, 200)}` : ""}`, nowIso);
         const moved = await tickArcs(store, now);
+        if (moved.length) void api.payPending();
         return moved.length ? `counted: ${total} of ${phase.count} ${phase.counts}. ${moved.map((m) => m.text).join(" ")}` : `counted: ${total} of ${phase.count} ${phase.counts}`;
       }
       // advance
       if (typeof p.text !== "string" || !p.text.trim() || p.text.trim().length > ARC_NOTE_MAX) throw new Refusal(`text: why the phase is over (the outcome), 1 to ${ARC_NOTE_MAX} characters`);
-      return (await advanceArc(store, arc, run, phases, p.text.trim(), nowIso)).text;
+      const moved = await advanceArc(store, arc, run, phases, p.text.trim(), nowIso);
+      void api.payPending();
+      return moved.text;
+    },
+
+    /**
+     * Pay what is owed for arc phases that have ended, to each player who is online now. Called
+     * when a phase ends, when a player logs in, and by the clock. Never throws; each payout is
+     * claimed before its grants are sent, so nothing is paid twice.
+     */
+    payPending(only?: string, signal?: AbortSignal): Promise<number> {
+      paying = paying.then(() => api.payNow(only, signal));
+      return paying;
+    },
+
+    async payNow(only?: string, signal?: AbortSignal): Promise<number> {
+      let paid = 0;
+      try {
+        const store = await stories();
+        const pending = await store.payouts({ pending: true, ...(only ? { player: only } : {}) });
+        const online = new Map<string, boolean>();
+        for (const due of pending) {
+          if (!online.has(due.player)) {
+            const reply = await d.bridge("whois", { player: due.player }, signal).catch(() => undefined);
+            online.set(due.player, reply?.ok === true && /online=1/.test(reply.text));
+          }
+          if (!online.get(due.player)) continue;
+          const rewards = JSON.parse(due.rewards) as ChronicleReward[];
+          if (!(await store.claimPayout(due.n, d.iso()))) continue;
+          const done: string[] = [];
+          for (const r of rewards) {
+            try {
+              // The arc was approved by a person, rewards and all: that is the owner's confirmation.
+              const out = await api.grant({ player: due.player, kind: r.kind, name: r.name, count: r.count, confirmed_by_owner: true }, signal);
+              done.push(`${rewardText(r)} ${/result: .* ok /.test(out) ? "paid" : "sent, result not seen"}`);
+            } catch (e) {
+              done.push(`${rewardText(r)} NOT paid (${e instanceof Error ? e.message : String(e)})`);
+            }
+          }
+          await store.markPayoutPaid(due.n, done.join(", "), d.iso());
+          await store.addArcLog(due.arc, "payout", `${due.player}, for phase ${due.phase + 1}: ${done.join(", ")}`, d.iso());
+          paid += 1;
+        }
+      } catch (e) {
+        console.error(`[swg-gamemaster] payouts could not be paid: ${e instanceof Error ? e.message : String(e)}`);
+      }
+      return paid;
+    },
+
+    /** nge_history: what the game master knows a player has done, or who took part in an arc. Read-only. */
+    async playerHistory(p: Record<string, unknown>): Promise<string> {
+      const store = await stories();
+      if (p.arc !== undefined && p.arc !== null && p.arc !== "") {
+        const id = nameArg(p.arc, CONTENT_ID, "arc: an arc's id (nge_arc action=list all=true)");
+        const arc = await store.getContent(id);
+        if (!arc || arc.kind !== "arc") throw new Refusal(`no arc ${id}`);
+        const phases = phasesOf(arc);
+        const rows = await store.participation({ arc: id, limit: 2000 });
+        const payouts = await store.payouts({ arc: id });
+        const out = [`arc ${id}: "${arc.title}" (${arc.state})`];
+        phases.forEach((ph, i) => {
+          const mine = rows.filter((r) => r.phase === i);
+          const totals = new Map<string, number>();
+          for (const r of mine) totals.set(r.player, (totals.get(r.player) ?? 0) + r.amount);
+          const names = [...totals.entries()].sort((a, b) => b[1] - a[1]).map(([name, n]) => (n ? `${name} (${n})` : name));
+          const paid = payouts.filter((x) => x.phase === i);
+          out.push(`phase ${i + 1} "${ph.title}": ${names.length ? names.join(", ") : "nobody in the ledger"}${paid.length ? `; payouts: ${paid.filter((x) => x.paid).length} settled, ${paid.filter((x) => !x.paid).length} waiting for the player to be online` : ""}`);
+        });
+        return out.join("\n");
+      }
+      const player = playerArg(p.player);
+      const out: string[] = [`what the game master knows of ${player}`];
+      const all = await store.listStories({ player, archived: "with" });
+      out.push("STORIES", ...(all.length ? all.map((st) => `${st.id}  ${st.status}${st.result ? ` (${st.result})` : ""}  "${st.title}"  opened ${st.created.slice(0, 10)}, ${st.notes} note(s)`) : ["(none)"]));
+      const quests = (await store.events({ type: "chronicle", player, limit: 400 })).filter((e) => e.kind === "complete" || e.kind === "abandoned");
+      const title = (raw: string, key: string) => {
+        try {
+          return String((JSON.parse(raw) as Record<string, unknown>)[key] ?? "?");
+        } catch {
+          return "?";
+        }
+      };
+      out.push("QUESTS OF YOURS", ...(quests.length ? quests.slice(0, 20).map((e) => `${e.ts.slice(0, 16)}Z ${e.kind}: "${title(e.raw, "title")}"`) : ["(none finished or abandoned)"]));
+      const finds = (await store.events({ type: "prop", player, limit: 200 })).filter((e) => e.kind === "found");
+      if (finds.length) out.push("FOUND", ...finds.slice(0, 10).map((e) => `${e.ts.slice(0, 16)}Z "${title(e.raw, "name")}"`));
+      const logins = await store.events({ type: "login", player, limit: 400 });
+      const planets = new Map<string, { times: number; last: string }>();
+      for (const e of logins) {
+        const planet = title(e.raw, "scene");
+        const seen = planets.get(planet);
+        planets.set(planet, { times: (seen?.times ?? 0) + 1, last: seen?.last ?? e.ts });
+      }
+      out.push("PLANETS (arrivals the game reported)", ...(planets.size ? [...planets.entries()].map(([planet, v]) => `${planet}: ${v.times} time(s), last ${v.last.slice(0, 16)}Z`) : ["(none reported)"]));
+      const ledger = await store.participation({ player, limit: 1000 });
+      if (ledger.length) {
+        const per = new Map<string, number>();
+        for (const r of ledger) per.set(`${r.arc} phase ${r.phase + 1}`, (per.get(`${r.arc} phase ${r.phase + 1}`) ?? 0) + Math.max(r.amount, 0));
+        out.push("ARCS (the ledger)", ...[...per.entries()].map(([where, n]) => `${where}${n ? `: counted ${n}` : ": took part"}`));
+      }
+      const owed = await store.payouts({ player });
+      if (owed.length) out.push("PAYOUTS", ...owed.map((x) => `${x.arc} phase ${x.phase + 1}: ${x.paid ? `settled ${x.paid.slice(0, 16)}Z: ${x.result ?? ""}` : "waiting until they are online"}`));
+      return out.join("\n");
     },
 
     /** nge_situation: where a player is, the war there, who they are and who is near, with the server's setting note. */
@@ -1168,6 +1287,12 @@ export function createGm(d: GmDeps) {
       const spec = chronicleSpec(p, confirmed, 0);
       const { title, text, by, tasks } = spec;
       const story = p.story === undefined || p.story === null || p.story === "" ? undefined : (await openStory(p.story)).id;
+      let forArc: string | undefined;
+      if (p.arc !== undefined && p.arc !== null && p.arc !== "") {
+        forArc = nameArg(p.arc, CONTENT_ID, "arc: an arc's id (nge_arc action=list)");
+        const run = await (await stories()).getArcRun(forArc);
+        if (!run || run.state !== "running") throw new Refusal(`arc ${forArc} is not running, so a quest cannot count for it (nge_arc action=list)`);
+      }
       guardProtected(player, p.confirmed_by_owner, `a chronicle for ${player}`);
       await readVerb("chronicle", { player, action: "draft", title, text, by }, signal);
       for (const [i, t] of tasks.entries()) {
@@ -1185,7 +1310,7 @@ export function createGm(d: GmDeps) {
       const promised = spec.rewards.length || spec.then ? `\nwhen it completes this server ${[spec.rewards.length ? `pays ${spec.rewards.map(rewardText).join(", ")}` : "", spec.then ? `starts "${spec.then.title}"` : ""].filter(Boolean).join(" and ")}, with no agent needed` : "";
       if (!oid) return `${started}${promised ? "\nno object id came back, so its rewards and the quest that follows are NOT set up: pay and continue by hand when it completes" : ""}`;
       try {
-        const record: ChronicleRecord = { player, ...(story ? { story } : {}), confirmed, spec: { title: spec.title, rewards: spec.rewards, ...(spec.then ? { then: spec.then } : {}) } };
+        const record: ChronicleRecord = { player, ...(story ? { story } : {}), ...(forArc ? { arc: forArc } : {}), confirmed, spec: { title: spec.title, rewards: spec.rewards, ...(spec.then ? { then: spec.then } : {}) } };
         await (await stories()).kvSet(`chronicle:${oid}`, JSON.stringify(record));
       } catch (e) {
         return `${started}\nit could not be remembered (${e instanceof Error ? e.message : String(e)}): its progress will not reach the story${promised ? ", and its rewards and the quest that follows are NOT set up" : ""}`;
@@ -1237,6 +1362,10 @@ export function createGm(d: GmDeps) {
      */
     async gameEvents(events: readonly AgentEvent[], signal?: AbortSignal): Promise<void> {
       for (const ev of events) {
+        if (ev.type === "login" && ev.player) {
+          await api.payPending(ev.player.toLowerCase(), signal); // what an arc owes them from while they were away
+          continue;
+        }
         if (ev.type === "prop" && ev.oid && (ev.kind === "found" || ev.kind === "expired")) {
           try {
             const saved = await (await stories()).kvGet(`prop:${ev.oid}`);
@@ -1269,6 +1398,13 @@ export function createGm(d: GmDeps) {
           if (ev.kind !== "complete") continue;
           // Marked first: whatever happens next, it is never paid twice.
           await store.kvSet(key, JSON.stringify({ ...record, ended: "complete" }));
+          // A quest written for an arc: finishing it is taking part in the phase the arc is in now.
+          let arcRunning = false;
+          if (record.arc) {
+            const run = await store.getArcRun(record.arc);
+            arcRunning = run?.state === "running";
+            if (run && arcRunning) await store.addParticipation({ ts: d.iso(), player: record.player, arc: record.arc, phase: run.phase, what: "quest", amount: 0, text: `completed "${title}"` });
+          }
           const paid: string[] = [];
           for (const r of record.spec.rewards) {
             try {
@@ -1282,7 +1418,7 @@ export function createGm(d: GmDeps) {
           if (record.spec.then) {
             try {
               const open = record.story ? (await store.getStory(record.story))?.status === "open" : false;
-              await api.chronicle({ ...record.spec.then, action: "create", player: record.player, ...(open ? { story: record.story } : {}), confirmed_by_owner: record.confirmed }, signal);
+              await api.chronicle({ ...record.spec.then, action: "create", player: record.player, ...(open ? { story: record.story } : {}), ...(arcRunning ? { arc: record.arc } : {}), confirmed_by_owner: record.confirmed }, signal);
               next = `; the next quest was started: "${record.spec.then.title}"`;
             } catch (e) {
               next = `; the next quest, "${record.spec.then.title}", could NOT be started: ${e instanceof Error ? e.message : String(e)}`;

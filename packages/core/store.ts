@@ -141,6 +141,33 @@ export interface ArcRun {
   ended?: string;
 }
 
+/** One line of the ledger: a player took part in a phase of an arc. */
+export interface Participation {
+  ts: string;
+  player: string;
+  arc: string;
+  /** The phase it happened in, counted from 0. */
+  phase: number;
+  /** counted (added to the phase's count), quest (completed a quest written for the arc), credit (named by an agent or a person). */
+  what: string;
+  amount: number;
+  text: string;
+}
+
+/** What a player is owed for a phase they took part in. Paid when they are next online. */
+export interface Payout {
+  n: number;
+  player: string;
+  arc: string;
+  phase: number;
+  /** The phase's rewards, as JSON. */
+  rewards: string;
+  created: string;
+  paid?: string;
+  /** What was granted, or why not. */
+  result?: string;
+}
+
 export interface ArcLogEntry {
   ts: string;
   kind: string;
@@ -209,6 +236,16 @@ export interface Store {
   addArcLog(arc: string, kind: string, text: string, now: string): Promise<void>;
   /** The newest `last` entries, oldest first. */
   arcLog(arc: string, last: number): Promise<ArcLogEntry[]>;
+  addParticipation(p: Participation): Promise<void>;
+  /** Newest first. */
+  participation(filter: { arc?: string; phase?: number; player?: string; limit?: number }): Promise<Participation[]>;
+  /** Queue a payout; one per player, arc and phase. False when it was already there. */
+  addPayout(p: { player: string; arc: string; phase: number; rewards: string }, now: string): Promise<boolean>;
+  /** Oldest first. */
+  payouts(filter: { player?: string; arc?: string; pending?: boolean; limit?: number }): Promise<Payout[]>;
+  /** Take a pending payout to pay it. False when someone else already has: then leave it alone. */
+  claimPayout(n: number, now: string): Promise<boolean>;
+  markPayoutPaid(n: number, result: string, now: string): Promise<void>;
   addEvents(events: ReadonlyArray<Omit<GameEvent, "n">>): Promise<void>;
   events(filter: EventFilter): Promise<GameEvent[]>;
   kvGet(key: string): Promise<string | undefined>;
@@ -344,6 +381,21 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
          count integer not null, started text not null, updated text not null, suspended_at text, ended text)`,
       `create table arc_log (n bigserial primary key, arc text not null, ts text not null, kind text not null, text text not null)`,
       `create index arc_log_arc on arc_log (arc, n)`,
+    ],
+  },
+  {
+    id: 7,
+    sqlite: [
+      `create table participation (n integer primary key autoincrement, ts text not null, player text not null, arc text not null, phase integer not null, what text not null, amount integer not null, text text not null)`,
+      `create index participation_arc on participation (arc, phase)`,
+      `create index participation_player on participation (player)`,
+      `create table payout (n integer primary key autoincrement, player text not null, arc text not null, phase integer not null, rewards text not null, created text not null, paid text, result text, unique (player, arc, phase))`,
+    ],
+    postgres: [
+      `create table participation (n bigserial primary key, ts text not null, player text not null, arc text not null, phase integer not null, what text not null, amount integer not null, text text not null)`,
+      `create index participation_arc on participation (arc, phase)`,
+      `create index participation_player on participation (player)`,
+      `create table payout (n bigserial primary key, player text not null, arc text not null, phase integer not null, rewards text not null, created text not null, paid text, result text, unique (player, arc, phase))`,
     ],
   },
 ];
@@ -649,6 +701,66 @@ function build(db: Db, kind: string, where: string): Store {
     async arcLog(arc, last) {
       const rows = await db.all<ArcLogEntry>("select ts, kind, text from arc_log where arc = ? order by n desc limit ?", [arc, last]);
       return rows.reverse();
+    },
+
+    async addParticipation(p) {
+      await db.run("insert into participation (ts, player, arc, phase, what, amount, text) values (?, ?, ?, ?, ?, ?, ?)", [p.ts, p.player, p.arc, p.phase, p.what, p.amount, p.text]);
+    },
+
+    async participation(f) {
+      const where: string[] = [];
+      const args: unknown[] = [];
+      if (f.arc) {
+        where.push("arc = ?");
+        args.push(f.arc);
+      }
+      if (f.phase !== undefined) {
+        where.push("phase = ?");
+        args.push(f.phase);
+      }
+      if (f.player) {
+        where.push("player = ?");
+        args.push(f.player);
+      }
+      args.push(Math.max(1, Math.min(2000, f.limit ?? 500)));
+      const rows = await db.all<Participation>(`select ts, player, arc, phase, what, amount, text from participation${where.length ? ` where ${where.join(" and ")}` : ""} order by n desc limit ?`, args);
+      return rows.map((r) => ({ ...r, phase: Number(r.phase), amount: Number(r.amount) }));
+    },
+
+    async addPayout(p, now) {
+      if ((await db.all("select n from payout where player = ? and arc = ? and phase = ?", [p.player, p.arc, p.phase])).length) return false;
+      await db.run("insert into payout (player, arc, phase, rewards, created) values (?, ?, ?, ?, ?)", [p.player, p.arc, p.phase, p.rewards, now]);
+      return true;
+    },
+
+    async payouts(f) {
+      const where: string[] = [];
+      const args: unknown[] = [];
+      if (f.player) {
+        where.push("player = ?");
+        args.push(f.player);
+      }
+      if (f.arc) {
+        where.push("arc = ?");
+        args.push(f.arc);
+      }
+      if (f.pending !== undefined) where.push(f.pending ? "paid is null" : "paid is not null");
+      args.push(Math.max(1, Math.min(2000, f.limit ?? 500)));
+      const rows = await db.all<{ n: number | string; player: string; arc: string; phase: number | string; rewards: string; created: string; paid: string | null; result: string | null }>(
+        `select n, player, arc, phase, rewards, created, paid, result from payout${where.length ? ` where ${where.join(" and ")}` : ""} order by n asc limit ?`,
+        args,
+      );
+      return rows.map((r) => ({ n: Number(r.n), player: r.player, arc: r.arc, phase: Number(r.phase), rewards: r.rewards, created: r.created, ...(r.paid ? { paid: r.paid } : {}), ...(r.result ? { result: r.result } : {}) }));
+    },
+
+    async claimPayout(n, now) {
+      const mine = `being paid ${Math.random().toString(36).slice(2)}`;
+      await db.run("update payout set paid = ?, result = ? where n = ? and paid is null", [now, mine, n]);
+      return (await db.all<{ result: string | null }>("select result from payout where n = ?", [n]))[0]?.result === mine;
+    },
+
+    async markPayoutPaid(n, result, now) {
+      await db.run("update payout set paid = ?, result = ? where n = ?", [now, result, n]);
     },
 
     async addEvents(events) {

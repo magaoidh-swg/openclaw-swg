@@ -20,11 +20,22 @@ you stage inside it are what players meet.
 3. Write each player's story **inside the current phase**. If the phase says raiders are hitting
    the farms around Anchorhead, a story for a smuggler in Mos Eisley is about that: a farmer who
    hid her cargo, a raider who wants to talk. Do not stage what a later phase holds.
-4. When something the phase counts happens, count it: `action=count n=<how many> text=<who, where>`.
-   Count what you saw in the scene's events, not what you hoped for.
+4. When something the phase counts happens, count it:
+   `action=count n=<how many> player=<who did it> text=<where>`. Count what you saw in the scene's
+   events, not what you hoped for. Naming the player puts them in the phase's **ledger**.
+   A player who took part without anything being counted (played the scene, carried the message)
+   goes in with `action=credit player=<name> text=<what they did>`. A quest you write for the arc
+   takes `arc=<id>` on `nge_chronicle`: completing it puts the player in the ledger by itself.
 5. When something happens that the rest of the server should know, `action=note`.
 6. When an outcome ends the phase before its time (the players exposed the paymaster),
    `action=advance text=<the outcome>`. The owner can do the same from the web application.
+
+**Who is paid.** A phase can carry rewards, written and approved with the arc. When the phase
+ends, everyone in its ledger is paid them: at once when online, otherwise at their next login. You
+do not pay them yourself, and you do not grant a second time. So the ledger is what you owe your
+care to: one line for every character who really took part, none for one who stood nearby.
+`nge_history arc=<id>` shows who is in it and what is still owed; `nge_history player=<name>` shows
+everything a character has done with you, which is the best material for their next story.
 
 Starting and cancelling an arc need the owner's yes (`confirmed_by_owner=true`): it changes the
 story for everyone.
@@ -58,7 +69,10 @@ they are winning together, and days on the phases that are mood.
 ## Drafting an arc
 
 `nge_draft kind=arc` with `title`, `summary`, `text` (the premise: who wants what, and why now) and
-`data.phases`: a list of `{title, text, days?, count?, counts?}` in order. It is a draft until a
+`data.phases`: a list of `{title, text, days?, count?, counts?, rewards?}` in order. `rewards` is
+what everyone who took part in the phase is paid when it ends: up to five of
+`{kind: static_item|credits|xp|buff, name, count}`, with names from `nge_catalog`. Keep them
+modest and in scale with the players' level: they are paid to everyone in the ledger. It is a draft until a
 person approves it; then the owner starts it.
 
 ```json
@@ -80,7 +94,9 @@ person approves it; then the owner starts it.
 
 ## Limits
 
-- The arc does not spawn, grant or change towns. Stage what the phase says with `nge_scene`,
-  `nge_chronicle` and `nge_narrate`, per player.
+- The arc does not spawn or change towns, and it grants only a phase's own rewards. Stage what
+  the phase says with `nge_scene`, `nge_chronicle` and `nge_narrate`, per player.
+- A payout is made once. A reward the game refused is recorded as not paid and is not retried:
+  tell the owner.
 - The game does not report kills to the arc. A count moves only when an agent or the owner counts.
-- One run per arc.
+- One run per arc. To tell it again, the owner writes it again as a new draft from the arc's page.

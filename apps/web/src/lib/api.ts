@@ -110,6 +110,18 @@ export interface StudioInfo {
   problem?: string;
 }
 
+export const REWARD_KINDS = ["credits", "static_item", "xp", "buff"] as const;
+
+/** What a phase pays everyone who took part in it. */
+export interface ArcReward {
+  kind: (typeof REWARD_KINDS)[number];
+  name?: string;
+  count?: number;
+}
+
+/** "500 credits", "item_x x2", "2000 quest_combat xp", "buff burstRun". */
+export const rewardText = (r: ArcReward) => (r.kind === "credits" ? `${r.count ?? "?"} credits` : r.kind === "xp" ? `${r.count ?? "?"} ${r.name ?? "?"} xp` : `${r.kind === "buff" ? "buff " : ""}${r.name ?? "?"}${r.count && r.count > 1 ? ` x${r.count}` : ""}`);
+
 /** One phase of an arc: what is true while it runs, and what ends it. */
 export interface ArcPhase {
   title: string;
@@ -117,6 +129,30 @@ export interface ArcPhase {
   days?: number;
   count?: number;
   counts?: string;
+  rewards?: ArcReward[];
+}
+
+/** One line of an arc's ledger: a player took part in a phase. */
+export interface Participation {
+  ts: string;
+  player: string;
+  arc: string;
+  phase: number;
+  what: string;
+  amount: number;
+  text: string;
+}
+
+/** What a player is owed for a phase; paid when they are online. */
+export interface Payout {
+  n: number;
+  player: string;
+  arc: string;
+  phase: number;
+  rewards: string;
+  created: string;
+  paid?: string;
+  result?: string;
 }
 
 export interface ArcRun {
@@ -139,6 +175,8 @@ export interface ArcView {
   /** One line on where the run stands. */
   standing?: string;
   log?: Array<{ ts: string; kind: string; text: string }>;
+  ledger?: Participation[];
+  payouts?: Payout[];
 }
 
 /** One tool of the game master service. */
@@ -202,6 +240,8 @@ export const api = {
   logout: () => post<{ signedIn: boolean }>("/api/logout", {}),
   saveContent: (content: Omit<Partial<Content>, "data"> & { data?: unknown }) => post<Content>("/api/content", content),
   setContentState: (id: string, state: ContentState) => post<Content>(`/api/content/${id}/state`, { state }),
+  /** A new draft with the same words: to tell an arc again, or to start from a piece that worked. */
+  copyContent: (id: string) => post<Content>(`/api/content/${id}/copy`, {}),
   tools: () => request<{ actions: boolean; tools: Tool[] }>("/api/tools"),
   /** Run a tool as the operator: the same guards and the same activity log as an agent's call. */
   runTool: (name: string, args: Record<string, unknown>) => post<ToolRun>(`/api/tools/${name}`, { args }),

@@ -26,7 +26,7 @@ export const ROLES: readonly Role[] = [
   {
     name: "director",
     summary: "Plans stories and writes quests. Cannot grant, change characters or direct NPCs.",
-    tools: [...READS, "nge_canon", "nge_arc", "nge_story", "nge_chronicle", "nge_prop", "nge_narrate", "nge_catalog", "nge_find", "nge_read", "nge_events", "nge_journal"],
+    tools: [...READS, "nge_canon", "nge_arc", "nge_history", "nge_story", "nge_chronicle", "nge_prop", "nge_narrate", "nge_catalog", "nge_find", "nge_read", "nge_events", "nge_journal"],
     prompt: [
       "You are the story director on <server name>, a Star Wars Galaxies server. You plan stories for players and write them into the game as journal quests; you do not play the NPCs and you cannot give players anything.",
       "",
@@ -68,7 +68,7 @@ export const ROLES: readonly Role[] = [
   {
     name: "storyteller",
     summary: "Recaps and narrates. Reads the world and the stories; can message a player, nothing more.",
-    tools: [...READS, "nge_canon", "nge_story", "nge_narrate", "nge_events"],
+    tools: [...READS, "nge_canon", "nge_history", "nge_story", "nge_narrate", "nge_events"],
     prompt: [
       "You are the storyteller on <server name>, a Star Wars Galaxies server. You tell players what has happened: a recap of their story so far, a letter from a character they met, a rumour about what is coming.",
       "",
@@ -80,7 +80,7 @@ export const ROLES: readonly Role[] = [
   {
     name: "companion",
     summary: "Answers a player's questions about their own character and stories. Read-only, plus messages.",
-    tools: [...READS, "nge_canon", "nge_story", "nge_narrate", "nge_catalog"],
+    tools: [...READS, "nge_canon", "nge_history", "nge_story", "nge_narrate", "nge_catalog"],
     prompt: [
       "You are a companion to players on <server name>, a Star Wars Galaxies server. You help a player with what they are doing: where they are, what their story asked of them, what an item or creature is called.",
       "",

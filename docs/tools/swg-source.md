@@ -34,6 +34,7 @@ exactly what an agent reads: each tool's description, with its use case and exam
 | [`nge_activity`](#nge_activity) | To see what agents did and why something went wrong: which calls were made for a story, what a tool answered, what was refused. Not for changes to the game that can be undone (nge_journal), and not for what the game reported (nge_events). |
 | [`nge_story`](#nge_story) | At the start of every storytelling session (list), before the first change of a new story (open, with your brief), after each beat (note), and when it ends (close). It is how a story survives your conversation ending, a server restart, or the player being away for a week. |
 | [`nge_arc`](#nge_arc) | At the start of a storytelling session (list), before writing a story while an arc runs (read: your story belongs inside its current phase), when something the phase counts just happened (count), when an outcome ends a phase early (advance), and when the owner asks to start or stop an arc. |
+| [`nge_history`](#nge_history) | Before you write for a player you have met before: what they have already done with you is the best material for what comes next. Also when a player asks what they did, and when the owner asks who took part in an arc. |
 | [`nge_situation`](#nge_situation) | Before you stage a scene or write a quest for someone, and whenever you need to know what is around them: the place, who holds it in the war, who the character is, and who else is there. A story that ignores these reads as tone deaf. For a character's inventory or exact skills use nge_inspect and nge_inventory. |
 | [`nge_scene`](#nge_scene) | To stage an encounter you will direct: NPCs that talk, react and fight on your cue, and that tell you what the player says and does. For creatures that should just be there, use nge_spawn. |
 | [`nge_actor`](#nge_actor) | During a scene, for every line an actor speaks and every move it makes. Load reactions (do=react) right after nge_scene for anything that must happen at once, such as what an actor shouts at half health. |
@@ -575,6 +576,7 @@ Examples:
 ```text
 Write a piece of content for the canon as a draft, or a new version of a draft (pass its id). It changes nothing in the game, and in-game agents do not see it until a person approves it in the web application.
 Give title, a summary an agent can skim (one or two sentences), and text: the content itself, written for a game master who has not met you. data takes structured fields for the kind, as an object (a place: planet, x, z; a cast member: creature, home, faction; a template: its tasks or lines).
+A phase of an arc can pay those who took part in it: rewards, a list of up to five {kind, name, count} (static_item, credits, xp, buff), given to everyone in the phase's ledger when it ends.
 An arc needs data.phases: a list of phases in order, each {title, text, days?, count?, counts?}. text says what is true in that phase and what the game master should stage; days ends the phase by the clock; count with counts ("raiders defeated by anyone") ends it when that many are counted; with neither, it ends when someone advances it.
 A server event needs starts (and ends when known). Approved content cannot be rewritten by a draft: write a new one and say what it replaces.
 Kinds: setting, theme, event, cast, place, story_template, scene_template, chronicle_template, arc.
@@ -665,7 +667,9 @@ An arc is a story for the whole server in phases, over days or weeks. A person w
 - list: arcs that are running or suspended, and approved arcs waiting to start. all=true adds the ended ones.
 - read: the premise, every phase with the current one marked, and the arc's log.
 - start: begin an approved arc at its first phase. Needs confirmed_by_owner=true. An arc runs once.
-- count: add to what the current phase counts (n, default 1), when you saw it happen. The phase ends by itself when its count is reached.
+- count: add to what the current phase counts (n, default 1), when you saw it happen. Name the player who did it: that puts them in the ledger. The phase ends by itself when its count is reached.
+- credit: put a player in the ledger for the current phase without counting anything: they took part (played the scene, carried the message).
+When a phase ends, everyone in its ledger is paid the phase's rewards, if the arc gives it any: at once when they are online, otherwise at their next login. nge_history shows the ledger.
 - note: one line in the arc's log: what happened in the world, for whoever continues.
 - advance: end the current phase now because of an outcome, with the reason in text. After the last phase the arc ends.
 - suspend / resume: stop and continue the arc's clock.
@@ -676,18 +680,39 @@ Examples:
 - "Is a server-wide story running?" → {"action":"list"}
 - "What does the smuggler war arc say right now?" → {"action":"read","arc":"the-smuggler-war-k3f9"}
 - "The owner said: start the smuggler war tonight." → {"action":"start","arc":"the-smuggler-war-k3f9","confirmed_by_owner":true}
-- "Kira's group just cleared a raider camp of six." → {"action":"count","arc":"the-smuggler-war-k3f9","n":6,"text":"kira's group, the camp north of Anchorhead"}
+- "Kira just cleared a raider camp of six." → {"action":"count","arc":"the-smuggler-war-k3f9","n":6,"player":"kira","text":"the camp north of Anchorhead"}
+- "Tobin carried the warning to the farmers: he took part." → {"action":"credit","arc":"the-smuggler-war-k3f9","player":"tobin","text":"carried the warning to the farms"}
 - "The players exposed Dravis: the raids phase is over." → {"action":"advance","arc":"the-smuggler-war-k3f9","text":"Dravis was named in the cantina in front of a dozen players."}
 ```
 
 | Parameter | Type | Required | |
 |---|---|---|---|
-| `action` | `list` / `read` / `start` / `count` / `note` / `advance` / `suspend` / `resume` / `cancel` | yes |  |
+| `action` | `list` / `read` / `start` / `count` / `credit` / `note` / `advance` / `suspend` / `resume` / `cancel` | yes |  |
 | `arc` | string |  | Every action but list: the arc's id. |
 | `n` | integer |  | count: how many to add. Default 1. |
+| `player` | string |  | count, credit: the character who did it. They go into the ledger for the current phase. |
 | `text` | string |  | note: what happened. advance: the outcome that ends the phase. count, suspend, cancel: an optional reason. Up to 600 characters. |
 | `all` | boolean |  | list: include ended and cancelled arcs. |
 | `confirmed_by_owner` | boolean |  | start, cancel: true only when the owner asked for exactly this in this conversation. |
+
+## nge_history
+
+**What a player has done**
+
+```text
+Read-only. What this game master knows a character has done, from its own records: their stories and how each ended, the quests of yours they finished or abandoned, what they found, the planets the game reported them arriving on, the arc phases they took part in, and what they were paid. The character need not be online.
+With arc=<id> instead: who took part in each phase of that arc, with what each counted, and how many payouts are paid or waiting.
+It knows only what passed through this game master. For the character as the game has them now (level, gear, quests of the game's own) use nge_situation full=true and nge_inspect.
+Use when: Before you write for a player you have met before: what they have already done with you is the best material for what comes next. Also when a player asks what they did, and when the owner asks who took part in an arc.
+Examples:
+- "What has kira done with us so far?" → {"player":"kira"}
+- "Who took part in the smuggler war?" → {"arc":"the-smuggler-war-k3f9"}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `player` | string |  | The character's first name. Or give arc. |
+| `arc` | string |  | An arc's id: who took part in each phase. |
 
 ## nge_situation
 
@@ -875,6 +900,7 @@ Examples:
 | `chronicle` | string |  | advance, abandon: the chronicle's object id, from action=status. |
 | `task` | integer |  | advance: the number of the task to complete, counting from 1. It must be open. Default: the first open task. |
 | `story` | string |  | create: a story id from nge_story: the quest is logged there. |
+| `arc` | string |  | create: the id of a running arc this quest belongs to. Completing it puts the player in the ledger for the arc's current phase, and so does each quest that follows it. |
 | `confirmed_by_owner` | boolean |  | true only when the owner asked for exactly this in this conversation. Needed for protected characters and bulk grants. |
 
 ## nge_prop

@@ -14,6 +14,15 @@ export const ARC_PHASE_TEXT_MAX = 1500;
 export const ARC_PHASE_DAYS_MAX = 60;
 export const ARC_COUNT_MAX = 100_000;
 export const ARC_COUNTS_MAX = 60;
+export const ARC_REWARDS_MAX = 5;
+/** What a phase can pay those who took part: the same kinds a quest can pay. */
+export const ARC_REWARD_KINDS = ["static_item", "credits", "xp", "buff"] as const;
+
+export interface ArcReward {
+  kind: (typeof ARC_REWARD_KINDS)[number];
+  name?: string;
+  count?: number;
+}
 
 export interface ArcPhase {
   title: string;
@@ -25,6 +34,28 @@ export interface ArcPhase {
   count?: number;
   /** What is counted, in a few words: "raiders defeated by anyone". */
   counts?: string;
+  /** What everyone who took part in this phase is paid when it ends. */
+  rewards?: ArcReward[];
+}
+
+function checkRewards(value: unknown, n: number): ArcReward[] {
+  if (!Array.isArray(value) || value.length > ARC_REWARDS_MAX) throw new ArcProblem(`phase ${n} rewards: a list of up to ${ARC_REWARDS_MAX} rewards, each {kind, name, count}`);
+  return value.map((raw, i) => {
+    const what = `phase ${n} reward ${i + 1}`;
+    if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new ArcProblem(`${what}: an object with kind, and name or count`);
+    const r = raw as Record<string, unknown>;
+    if (typeof r.kind !== "string" || !(ARC_REWARD_KINDS as readonly string[]).includes(r.kind)) throw new ArcProblem(`${what} kind must be one of ${ARC_REWARD_KINDS.join(", ")}`);
+    const kind = r.kind as ArcReward["kind"];
+    const count = typeof r.count === "string" && /^[0-9]+$/.test(r.count.trim()) ? Number(r.count) : r.count;
+    if (count !== undefined && count !== null && (typeof count !== "number" || !Number.isInteger(count) || count < 1 || count > 2_000_000_000)) throw new ArcProblem(`${what} count: a whole number of 1 or more`);
+    if (kind === "credits") {
+      if (typeof count !== "number") throw new ArcProblem(`${what}: credits need count, the amount`);
+      return { kind, count };
+    }
+    if (typeof r.name !== "string" || !/^[A-Za-z0-9_./:-]{1,200}$/.test(r.name.trim())) throw new ArcProblem(`${what} name: the item, xp type or buff`);
+    if (kind === "xp" && typeof count !== "number") throw new ArcProblem(`${what}: xp needs count, the amount`);
+    return { kind, name: r.name.trim(), ...(typeof count === "number" && kind !== "buff" ? { count } : {}) };
+  });
 }
 
 export class ArcProblem extends Error {}
@@ -58,6 +89,10 @@ export function checkPhases(data: unknown): ArcPhase[] {
       if (typeof p.counts !== "string" || !p.counts.trim() || p.counts.trim().length > ARC_COUNTS_MAX) throw new ArcProblem(`phase ${n} counts: what is counted, in a few words (needed with count)`);
       phase.count = p.count;
       phase.counts = p.counts.trim();
+    }
+    if (p.rewards !== undefined && p.rewards !== null) {
+      const rewards = checkRewards(p.rewards, n);
+      if (rewards.length) phase.rewards = rewards;
     }
     return phase;
   });
@@ -117,6 +152,7 @@ export interface ArcMove {
  * content is marked ended with it. `why` goes into the arc's log.
  */
 export async function advanceArc(store: Store, arc: Content, run: ArcRun, phases: readonly ArcPhase[], why: string, now: string): Promise<ArcMove> {
+  await queuePayouts(store, arc, run, phases, now);
   const next = run.phase + 1;
   if (next >= phases.length) {
     await store.updateArcRun(run.arc, { state: "ended", ended: now }, now);
@@ -128,6 +164,26 @@ export async function advanceArc(store: Store, arc: Content, run: ArcRun, phases
   const text = `phase ${next + 1} of ${phases.length} "${phases[next]?.title ?? ""}" began (${why})`;
   await store.addArcLog(run.arc, "phase", text, now);
   return { arc: arc.id, title: arc.title, what: "phase", text: `"${arc.title}": ${text}` };
+}
+
+/**
+ * The phase that is ending owes its rewards to everyone in the ledger for it. The payouts are
+ * queued here; whoever can reach the game pays them when each player is online.
+ */
+export async function queuePayouts(store: Store, arc: Content, run: ArcRun, phases: readonly ArcPhase[], now: string): Promise<number> {
+  const rewards = phases[run.phase]?.rewards;
+  const players = [...new Set((await store.participation({ arc: arc.id, phase: run.phase, limit: 2000 })).map((p) => p.player))];
+  if (!players.length) return 0;
+  if (!rewards?.length) {
+    await store.addArcLog(arc.id, "ledger", `phase ${run.phase + 1}: ${players.length} took part (${players.slice(0, 20).join(", ")}${players.length > 20 ? ", …" : ""}); the phase pays nothing`, now);
+    return 0;
+  }
+  let queued = 0;
+  for (const player of players) {
+    if (await store.addPayout({ player, arc: arc.id, phase: run.phase, rewards: JSON.stringify(rewards) }, now)) queued += 1;
+  }
+  if (queued) await store.addArcLog(arc.id, "ledger", `phase ${run.phase + 1}: ${players.length} took part; ${queued} payout(s) queued, paid to each when they are online`, now);
+  return queued;
 }
 
 /**

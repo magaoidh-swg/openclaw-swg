@@ -7,7 +7,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { api, type Character, type GameEvent, type Overview, type Story, type StoryNote, type ToolCall } from "@/lib/api";
+import { api, type Character, type GameEvent, type Overview, type Participation, type Payout, type Story, type StoryNote, type ToolCall } from "@/lib/api";
 import { ago, eventText, pretty, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
 import { CharacterActions, StoryActions } from "@/pages/operate";
@@ -225,9 +225,48 @@ export function CharactersPage() {
   );
 }
 
+/** The arcs a character took part in: one line per arc and phase, with what they counted and whether they were paid. */
+function ArcsOf({ ledger, payouts }: { ledger: Participation[]; payouts: Payout[] }) {
+  const rows = new Map<string, { arc: string; phase: number; amount: number }>();
+  for (const l of ledger) {
+    const key = `${l.arc} ${l.phase}`;
+    const row = rows.get(key) ?? { arc: l.arc, phase: l.phase, amount: 0 };
+    row.amount += l.amount;
+    rows.set(key, row);
+  }
+  if (!rows.size) return <Empty>This character has not taken part in an arc.</Empty>;
+  return (
+    <Table>
+      <TableHeader>
+        <TableRow>
+          <TableHead>Arc</TableHead>
+          <TableHead>Phase</TableHead>
+          <TableHead>What</TableHead>
+          <TableHead>Payout</TableHead>
+        </TableRow>
+      </TableHeader>
+      <TableBody>
+        {[...rows.values()].map((r) => {
+          const pay = payouts.find((x) => x.arc === r.arc && x.phase === r.phase);
+          return (
+            <TableRow key={`${r.arc} ${r.phase}`}>
+              <TableCell>
+                <Link to={`/arcs/${r.arc}`}>{r.arc}</Link>
+              </TableCell>
+              <TableCell className="tabular-nums">{r.phase + 1}</TableCell>
+              <TableCell>{r.amount ? `counted ${r.amount}` : "took part"}</TableCell>
+              <TableCell>{pay ? (pay.paid ? `${when(pay.paid)}: ${pay.result ?? ""}` : "at their next login") : <span className="text-muted-foreground">none</span>}</TableCell>
+            </TableRow>
+          );
+        })}
+      </TableBody>
+    </Table>
+  );
+}
+
 export function CharacterPage() {
   const { name = "" } = useParams();
-  const detail = useLoad(() => api.get<{ player: string; stories: Story[]; calls: ToolCall[]; events: GameEvent[] }>(`characters/${encodeURIComponent(name)}`), [name]);
+  const detail = useLoad(() => api.get<{ player: string; stories: Story[]; calls: ToolCall[]; events: GameEvent[]; ledger?: Participation[]; payouts?: Payout[] }>(`characters/${encodeURIComponent(name)}`), [name]);
   return (
     <Loading of={detail}>
       {(d) => (
@@ -237,6 +276,9 @@ export function CharacterPage() {
           </Section>
           <Section title="Stories">
             <StoriesTable stories={d.stories} />
+          </Section>
+          <Section title="Arcs they took part in">
+            <ArcsOf ledger={d.ledger ?? []} payouts={d.payouts ?? []} />
           </Section>
           <Section title="What the game master did for this character">
             <CallsTable calls={d.calls} />

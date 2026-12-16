@@ -6,7 +6,8 @@
 store (section 4: `nge_story`, the brief and log of a story); see the
 [tool reference](../tools/swg-source.md) and [how it fits together](../design/game-master.md).
 Roles (section 5.6) are built as scoped tokens; see [the server page](../mcp-server.md).
-Not built: arcs and phases, town changes and the ledger. It
+Arcs and phases (section 5.1) and the ledger with its payouts (section 5.5) are built as `nge_arc`
+and `nge_history`. Not built: town changes. It
 records what the game already offers, what that makes possible, and a design to build on it. It
 covers SWG Source (NGE) first; Core3 differences are in the last section.
 
@@ -438,7 +439,8 @@ been tried.
    multi-day arc with phases.
 4. **Towns.** World changes with undo. Result: a town that visibly changes with the arc.
 5. **Ledger, rewards and history.** Result: participation is remembered and paid; arcs can be
-   archived and replayed.
+   archived and replayed. **Built**: a phase's rewards, payouts held until the next login,
+   `nge_history`, and an ended arc written again as a new draft.
 6. **Roles.** Scoped tokens, per-role prompts and skills.
 
 Each step is usable without the next.

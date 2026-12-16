@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { api, CONTENT_KINDS, type ArcPhase, type Content, type ContentHistory, type ContentKind, type ContentState } from "@/lib/api";
+import { api, CONTENT_KINDS, REWARD_KINDS, type ArcPhase, type ArcReward, type Content, type ContentHistory, type ContentKind, type ContentState } from "@/lib/api";
 import { ago, kindLabel, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
 
@@ -140,10 +140,21 @@ function PhasesEditor({ data, onChange }: { data: string; onChange: (data: strin
           delete merged.count;
           delete merged.counts;
         }
+        if (!merged.rewards?.length) delete merged.rewards;
         return merged;
       }),
     );
   const number = (value: string) => (value === "" || Number.isNaN(Number(value)) ? undefined : Number(value));
+  const reward = (i: number, r: number, patch: Partial<ArcReward>) =>
+    change(i, {
+      rewards: (phases[i]?.rewards ?? []).map((old, n) => {
+        if (n !== r) return old;
+        const merged: ArcReward = { ...old, ...patch };
+        if (merged.kind === "credits") delete merged.name;
+        if (merged.kind === "buff" || merged.count === undefined) delete merged.count;
+        return merged;
+      }),
+    });
   return (
     <div className="flex flex-col gap-3">
       <div>
@@ -167,6 +178,48 @@ function PhasesEditor({ data, onChange }: { data: string; onChange: (data: strin
             <Input aria-label={`Phase ${i + 1} count`} className="w-24" type="number" min={1} step={1} value={p.count ?? ""} onChange={(e) => change(i, { count: number(e.target.value), counts: p.counts ?? "" })} />
             <Input aria-label={`Phase ${i + 1} counts`} className="w-64" placeholder="raiders defeated by anyone" maxLength={60} disabled={p.count === undefined} value={p.counts ?? ""} onChange={(e) => change(i, { counts: e.target.value })} />
             <span className="text-muted-foreground">have been counted.</span>
+          </div>
+          <div className="flex flex-col gap-2 text-sm">
+            <span className="text-muted-foreground">
+              {p.rewards?.length ? "When it ends, everyone who took part is paid:" : "When it ends, those who took part are paid nothing."}
+            </span>
+            {(p.rewards ?? []).map((r, n) => (
+              <div key={n} className="flex flex-wrap items-center gap-2">
+                <Select value={r.kind} onValueChange={(v) => reward(i, n, { kind: v as ArcReward["kind"] })}>
+                  <SelectTrigger className="w-36" aria-label={`Phase ${i + 1} reward ${n + 1} kind`}>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {REWARD_KINDS.map((k) => (
+                      <SelectItem key={k} value={k}>
+                        {k === "static_item" ? "item" : k}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                {r.kind === "credits" ? null : (
+                  <Input
+                    aria-label={`Phase ${i + 1} reward ${n + 1} name`}
+                    className="w-64"
+                    placeholder={r.kind === "static_item" ? "item_stimpack_a_02_01" : r.kind === "xp" ? "quest_combat" : "a buff name"}
+                    maxLength={200}
+                    value={r.name ?? ""}
+                    onChange={(e) => reward(i, n, { name: e.target.value })}
+                  />
+                )}
+                {r.kind === "buff" ? null : (
+                  <Input aria-label={`Phase ${i + 1} reward ${n + 1} amount`} className="w-28" type="number" min={1} step={1} placeholder={r.kind === "static_item" ? "how many" : "amount"} value={r.count ?? ""} onChange={(e) => reward(i, n, { count: number(e.target.value) })} />
+                )}
+                <Button type="button" variant="ghost" size="sm" onClick={() => change(i, { rewards: (p.rewards ?? []).filter((_, x) => x !== n) })}>
+                  Remove
+                </Button>
+              </div>
+            ))}
+            <div>
+              <Button type="button" variant="outline" size="sm" disabled={(p.rewards?.length ?? 0) >= 5} onClick={() => change(i, { rewards: [...(p.rewards ?? []), { kind: "credits" }] })}>
+                Add a reward
+              </Button>
+            </div>
           </div>
         </div>
       ))}

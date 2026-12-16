@@ -171,6 +171,14 @@ export function createWeb(o: WebOptions): WebHandler {
         throw e;
       }
     }
+    // Tell it again: a new draft with the same words, for an arc that has ended or a piece worth reusing.
+    const copyOf = /^\/api\/content\/([a-z0-9-]{3,60})\/copy$/.exec(path);
+    if (copyOf && req.method === "POST") {
+      const old = await store.getContent(copyOf[1] ?? "");
+      if (!old) return json(res, 404, { error: "no such content" });
+      const id = storyId(old.title, Math.random());
+      return json(res, 200, await store.saveContent({ id, kind: old.kind, title: old.title, summary: old.summary, text: old.text, data: old.data, author: old.author, starts: undefined, ends: undefined }, "operator", new Date(now()).toISOString()));
+    }
     const stateOf = /^\/api\/content\/([a-z0-9-]{3,60})\/state$/.exec(path);
     if (stateOf && req.method === "POST") {
       const body = await readBody(req).catch(() => ({}) as Record<string, unknown>);
@@ -248,7 +256,15 @@ export function createWeb(o: WebOptions): WebHandler {
       if (!arc || arc.kind !== "arc") return json(res, 404, { error: "no such arc" });
       const run = await store.getArcRun(id);
       const phases = phasesOf(arc);
-      return json(res, 200, { arc, run, phases, standing: run ? standing(run, phases, now()) : undefined, log: run ? await store.arcLog(id, 200) : [] });
+      return json(res, 200, {
+        arc,
+        run,
+        phases,
+        standing: run ? standing(run, phases, now()) : undefined,
+        log: run ? await store.arcLog(id, 200) : [],
+        ledger: await store.participation({ arc: id, limit: 1000 }),
+        payouts: await store.payouts({ arc: id }),
+      });
     }
 
     if (path === "/api/overview") {
@@ -303,7 +319,14 @@ export function createWeb(o: WebOptions): WebHandler {
     if (path.startsWith("/api/characters/")) {
       const name = decodeURIComponent(path.slice("/api/characters/".length)).toLowerCase();
       if (!NAME.test(name)) return json(res, 404, { error: "no such character" });
-      return json(res, 200, { player: name, stories: await store.listStories({ player: name, archived: "with" }), calls: await store.calls({ player: name, limit: 200 }), events: await store.events({ player: name, limit: 300 }) });
+      return json(res, 200, {
+        player: name,
+        stories: await store.listStories({ player: name, archived: "with" }),
+        calls: await store.calls({ player: name, limit: 200 }),
+        events: await store.events({ player: name, limit: 300 }),
+        ledger: await store.participation({ player: name, limit: 500 }),
+        payouts: await store.payouts({ player: name }),
+      });
     }
     if (path === "/api/stream") {
       res.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store", connection: "keep-alive", "x-accel-buffering": "no" });
