@@ -243,7 +243,8 @@ describe("situation", () => {
     const { server, calls } = await boot(() => ({ ok: true, detail: "WHERE\nplanet: tatooine\ncity: Mos Eisley" }));
     const text = await server.gm.situation({ player: "Kira", range: 32 });
     expect(calls[0]).toMatchObject({ method: "situation", params: { player: "kira", range: "32" } });
-    expect(text).toBe("WHERE\nplanet: tatooine\ncity: Mos Eisley");
+    // the report, then which zones are up: this made-up game lists none
+    expect(text).toMatch(/^WHERE\nplanet: tatooine\ncity: Mos Eisley\nZONES\nup: none\nnot running now: /);
     expect(server.gm.journalEntries()).toHaveLength(0);
     await expect(server.gm.situation({ player: "kira", range: 500 })).rejects.toThrow(/16 to 128/);
   });

@@ -193,6 +193,7 @@ is, and the detail of how far it was tried:
 | Names checked before a tool sends anything: one the game does not have is refused with close names | Built; tested against a made-up game, not yet run against a live one |
 | A character's voice kept to what it knows; six questions that try the chosen model | Built; the grading is tested, the questions have not been put to a real model |
 | The place picker names the planets that have not started | Built; the API is tested, the page has not been tried in a browser |
+| Zones that come and go: what is for a zone that is not up waits and is placed when it is; one zone's restart puts back that zone's things; a zone can be switched to "do not use" | Built as a first version; tested against the made-up game, and the Zones card looked at in a browser with no game. Not yet seen with a zone going down on a live game |
 | A placed character that answers players by itself, with a model of your choice and no agent awake | Built as a first version; talked to in game with a test character |
 | The news: headlines by rule when an arc or a story moves, an edition for each planet, the News page | Built as a first version; tested, not yet tried with players. The NewsNet terminals in the game do not show it yet: that needs a change to the game's scripts (issue #131, step 2) |
 

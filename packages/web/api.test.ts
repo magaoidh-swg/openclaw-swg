@@ -8,6 +8,7 @@ import { openStore, type Store } from "../core/store.ts";
 import { createApprovals, needsApproval, type Approvals } from "../core/approvals.ts";
 import { createWeb, ModeProblem, type WebMode } from "./api.ts";
 import { createAgents, tokenHash } from "../core/agents.ts";
+import { createZones, parseOff, ZONES_OFF_KEY } from "../core/zones.ts";
 
 const TOKEN = "t".repeat(32);
 const PASSWORD = "correct horse battery";
@@ -751,5 +752,73 @@ describe("the news in the web API", () => {
     expect(await (await post("news/names", { names: false })).json()).toEqual({ names: false });
     expect((await get("news")).names).toBe(false);
     expect((await get("overview")).heads.news).toBe("2026-12-16T13:00:00.000Z");
+  });
+});
+
+describe("zones", () => {
+  async function serve(more: Partial<Parameters<typeof createWeb>[0]> = {}) {
+    const store = await openStore({});
+    const web = createWeb({ store: async () => store, info: async () => ({ version: "9.9.9" }), groundPlanets: ["naboo", "tatooine", "dantooine"], now: () => Date.parse("2026-12-16T13:00:00.000Z"), ...more });
+    const http = await serveHttp(OPTIONS, { port: 0, host: "127.0.0.1", token: TOKEN, web });
+    closers.push(() => new Promise((r) => http.close(r)));
+    closers.push(() => store.close());
+    const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+    const get = async (path: string) => (await fetch(`${base}/api/${path}`)).json() as Promise<Record<string, any>>;
+    const post = (path: string, body: unknown) => fetch(`${base}/api/${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+    return { store, get, post };
+  }
+
+  it("lists every zone with whether it is up, since when, and what waits for it; the switch is kept and told", async () => {
+    const tracker = createZones({ ask: async () => ({ boot: "2026-12-16T06:00:00Z", rows: [{ scene: "naboo", pid: "10" }, { scene: "space_naboo", pid: "11" }] }), off: async () => parseOff(await store.kvGet(ZONES_OFF_KEY)), now: () => Date.parse("2026-12-16T12:59:00.000Z") });
+    let changed = 0;
+    const { store, get, post } = await serve({ zones: (fresh) => tracker.look(fresh), zonesChanged: () => void changed++ });
+    // a world change of an arc and a story's step, both waiting for tatooine
+    await store.addWorldChange({ id: "w-aaaaaaaa", key: "the-fair-0000:0:0", arc: "the-fair-0000", phase: 0, kind: "object", spec: JSON.stringify({ kind: "object", template: "object/static/x.iff", planet: "tatooine", x: 1, z: 2 }) }, "2026-12-16T12:00:00.000Z");
+    await store.updateWorldChange("w-aaaaaaaa", { state: "wanted", result: "waiting for tatooine" }, "2026-12-16T12:00:00.000Z");
+    await store.addWorldChange({ id: "w-bbbbbbbb", key: "w-bbbbbbbb", kind: "object", spec: JSON.stringify({ kind: "object", template: "object/static/x.iff", planet: "naboo", x: 1, z: 2 }) }, "2026-12-16T12:00:00.000Z");
+    const plan = { quests: [{ title: "Q", text: "x", steps: [{ kind: "find", title: "The letter", text: "x", planet: "tatooine", x: 1, z: 2, place: "The lake", thing: { name: "A letter", text: "x" } }], rewards: [] }] };
+    await store.kvSet("runs:active", JSON.stringify(["a-letter-0000"]));
+    await store.kvSet("run:a-letter-0000", JSON.stringify({ story: "a-letter-0000", content: "a-letter", version: 1, player: "kira", plan, quest: 0, task: 1, state: "running", waiting: { task: 1, zone: "tatooine", why: "down", since: "2026-12-16T12:30:00.000Z" } }));
+
+    const zones = await get("zones");
+    expect(zones).toMatchObject({ known: true, game: true, asked: "2026-12-16T12:59:00.000Z" });
+    expect(zones.zones.map((z: { zone: string; state: string }) => `${z.zone} ${z.state}`)).toEqual(["dantooine down", "naboo up", "space_naboo up", "tatooine down"]);
+    expect(zones.zones.find((z: { zone: string }) => z.zone === "tatooine")).toMatchObject({ ground: true, use: true, waiting: { changes: 1, arcs: ["the-fair-0000"], stories: ["a-letter-0000"] } });
+    expect(zones.zones.find((z: { zone: string }) => z.zone === "naboo")).toMatchObject({ since: "2026-12-16T12:59:00.000Z", processes: 1, waiting: { changes: 0, arcs: [], stories: [] } });
+    // the story's page is told that its step waits, and why
+    expect((await get("runs"))[0]).toMatchObject({ story: "a-letter-0000", waiting: { zone: "tatooine", why: "down", since: "2026-12-16T12:30:00.000Z" } });
+
+    // the switch
+    expect((await post("zones/use", { zone: "Not A Zone", use: false })).status).toBe(400);
+    expect((await post("zones/use", { zone: "naboo" })).status).toBe(400);
+    expect(await (await post("zones/use", { zone: "naboo", use: false })).json()).toEqual({ zone: "naboo", use: false });
+    expect(await store.kvGet(ZONES_OFF_KEY)).toBe('["naboo"]');
+    expect(changed).toBe(1);
+    expect((await get("zones?fresh=1")).zones.find((z: { zone: string }) => z.zone === "naboo")).toMatchObject({ state: "off", use: false, up: true });
+    expect((await get("places")).problem).toBe("this server has no map to read");
+    await post("zones/use", { zone: "naboo", use: true });
+    expect(await store.kvGet(ZONES_OFF_KEY)).toBe("[]");
+  });
+
+  it("without a game to ask it says so, and still shows and keeps the switches", async () => {
+    const { get, post } = await serve();
+    await post("zones/use", { zone: "dantooine", use: false });
+    const zones = await get("zones");
+    expect(zones).toMatchObject({ known: false, game: false, problem: "This server has no game to ask, so it is not known which zones are up. The switches are kept." });
+    expect(zones.zones.map((z: { zone: string; state: string }) => `${z.zone} ${z.state}`)).toEqual(["dantooine off", "naboo unknown", "tatooine unknown"]);
+  });
+
+  it("a story that needs a zone which was switched off since it was saved is not approved, with the reason", async () => {
+    const problems: string[] = [];
+    const { store, post } = await serve({ verifyStory: async () => problems });
+    const plan = { quests: [{ title: "Q", text: "x", steps: [{ kind: "go", title: "There", text: "x", planet: "naboo", x: 1, z: 2, place: "The lake" }], rewards: [] }] };
+    const saved = (await (await post("content", { kind: "story", title: "The Lake", summary: "S", text: "X", data: plan })).json()) as { id: string };
+    problems.push('naboo is switched off on this server (Zones, on the World page: "do not use"). Nothing is placed there: a step there can never be played (planets this server uses: tatooine)');
+    const refused = await post(`content/${saved.id}/state`, { state: "approved" });
+    expect(refused.status).toBe(400);
+    expect(((await refused.json()) as { error: string }).error).toBe(`The story cannot be played on this server as it is now, so it was not approved. 1. ${problems[0]}`);
+    expect((await store.getContent(saved.id))?.state).toBe("draft");
+    problems.length = 0;
+    expect((await post(`content/${saved.id}/state`, { state: "approved" })).status).toBe(200);
   });
 });

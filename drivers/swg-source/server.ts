@@ -571,6 +571,11 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
       mainPath: inMain,
       sleep: clock.sleep ? (ms) => (clock.sleep as (ms: number) => Promise<void>)(ms) : undefined,
       scenes: async (signal) => parseEnumerate(await consoleRaw("game enumerate", signal)).map((row) => row.scene),
+      zoneRows: async (signal) => {
+        // the same answer tells bridgeAt which process runs a planet: one that was started again has a new number
+        gameServers = { at: clock.now(), rows: parseEnumerate(await consoleRaw("game enumerate", signal)) };
+        return gameServers.rows.map((row) => ({ scene: row.scene, pid: row.pid }));
+      },
       voice: settings.voiceUrl ? askOver(settings.voiceUrl, settings.voiceToken) : undefined,
       now: () => clock.now(),
     }));
@@ -631,6 +636,8 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
           const scenes = games.filter((g) => g.scene !== "database").length;
           return `${state || "?"}, ${planets || "?"} planet servers, ${scenes} game servers`;
         });
+        // which zones are up, in the words every tool uses for one that is not
+        for (const line of await gm().zoneLines(signal).catch(() => [])) lines.push("  " + line);
         await part("online", async () => {
           const r = await online(signal);
           return r.online.length ? `${r.online.length} (${r.online.map((a) => a.name).join(", ")})` : "nobody";

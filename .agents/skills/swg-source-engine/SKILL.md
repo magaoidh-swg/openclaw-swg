@@ -27,6 +27,9 @@ requests, with the smallest diff: they are forks of an upstream project.
 zone, and login, chat and database processes. `game enumerate` on the console lists the game
 servers that run, with a pid for each. A zone nobody has travelled to may not run at all:
 [planets start when first visited](../../../docs/knowledge/planets-start-when-first-visited.md).
+A zone that was started again is listed under a number it never had:
+[a zone's restart is told by its process number](../../../docs/knowledge/a-zones-restart-is-a-new-process-number.md).
+The service keeps which zones are up in one place, `packages/core/zones.ts`.
 
 **Scripts and triggers.** A script is a Java class under `script/` that extends
 `script.base_script`. Scripts are attached to objects (by a template, by a table row, or by
