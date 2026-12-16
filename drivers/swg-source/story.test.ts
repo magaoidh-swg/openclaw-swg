@@ -18,7 +18,10 @@ afterEach(async () => {
   while (closers.length) await closers.pop()?.();
 });
 
-async function boot(storyFile?: string, online: string[] = ["kira"]) {
+/** The names the made-up game's tables do not have; everything else exists. */
+const UNKNOWN = ["no_such_creature", "crime_lord", "item_made_up"];
+
+async function boot(storyFile?: string, online: string[] = ["kira"], fast = false) {
   const engine = await startFakeDocker();
   closers.push(() => engine.close());
   const calls: Array<{ method: string; params: Record<string, string>; target?: string }> = [];
@@ -50,9 +53,18 @@ async function boot(storyFile?: string, online: string[] = ["kira"]) {
           return { code: 0, stdout: `OK ${params.id} objects=${made}${params.kind === "npc" ? ` actors=${++world.next}` : ""}\n` };
         }
         if (m[1] === "whois") return { code: 0, stdout: `OK ${params.id} oid=1 online=${online.includes(params.player ?? "") ? 1 : 0}\n` };
-        const objects = m[1] === "scene" ? ["501"] : m[1] === "prop" ? ["900"] : params.action === "start" ? ["700"] : undefined;
+        // a story the server runs names its scenes st-…: each of its actors gets an id of its own
+        const cast = m[1] === "scene" && (params.scene ?? "").startsWith("st-") ? Array.from({ length: Number(params.count ?? 1) }, () => String(++world.next)) : undefined;
+        const objects = cast ?? (m[1] === "scene" ? ["501"] : m[1] === "prop" ? ["900"] : params.action === "start" ? ["700"] : undefined);
         file = Buffer.concat([file, Buffer.from(`${JSON.stringify({ ts: new Date(NOW).toISOString(), type: "result", id: params.id, ok: true, detail: "done", objects })}\n`)]);
         return { code: 0, stdout: `OK ${params.id} accepted\n` };
+      }
+      if (cmd[0] === "awk") {
+        // a lookup in one of the game's tables: is the name there, or which names are like it
+        const name = cmd.find((c) => c.startsWith("n="))?.slice(2);
+        const word = cmd.find((c) => c.startsWith("w="))?.slice(2);
+        if (name !== undefined) return { code: UNKNOWN.includes(name) ? 1 : 0, stdout: "" };
+        if (word !== undefined) return { code: 0, stdout: word === "crime" ? "criminal\ncrimelord_guard\n" : "" };
       }
       if (cmd[0] === "sh" && cmd[2]?.includes("SIZE")) {
         const offset = Number(cmd[5]);
@@ -64,7 +76,8 @@ async function boot(storyFile?: string, online: string[] = ["kira"]) {
   };
   engine.set("nge", cluster);
   const settings = resolveSettings({ serverContainer: "nge", socketPath: engine.socketPath, resultWaitMs: 2000, pollIntervalMs: 5, storyFile });
-  const server = createServer(settings, createDockerClient({ socketPath: engine.socketPath, timeoutMs: 5000 }), { now: () => (tick += 100) });
+  const clock = fast ? { now: () => (tick += 100), sleep: async (ms: number) => void (tick += ms) } : { now: () => (tick += 100) };
+  const server = createServer(settings, createDockerClient({ socketPath: engine.socketPath, timeoutMs: 5000 }), clock);
   return { server, calls, cluster, world };
 }
 
@@ -323,6 +336,184 @@ describe("nge_arc", () => {
     const theme = /draft (\S+) saved/.exec(await server.gm.draft({ kind: "theme", title: "Dust", summary: "Dust everywhere.", text: "Dust." }))?.[1] ?? "";
     await expect(server.gm.arc({ action: "read", arc: theme })).rejects.toThrow(/no arc/);
     await expect(server.gm.arc({ action: "read", arc: "missing-0000" })).rejects.toThrow(/no arc/);
+  });
+});
+
+describe("a playable story", () => {
+  const story = {
+    kind: "story",
+    title: "What Pell Owes",
+    summary: "A debt, a talk that turns into an ambush, a letter.",
+    text: "Dravis wants his money back from Pell. Pell pretends to be sorry, laughs, and eight of his men jump out. On his body there is a letter.",
+    data: {
+      by: "Dravis",
+      quests: [
+        {
+          title: "What Pell Owes",
+          text: "Dravis wants his money. Pell was last seen at the cantina in Mos Eisley.",
+          steps: [
+            { kind: "message", title: "Dravis calls", text: "Hear what Dravis wants.", message: "Pell owes me four thousand. Find him." },
+            {
+              kind: "scene",
+              title: "Pell at the cantina",
+              text: "Find Pell outside the cantina.",
+              planet: "tatooine",
+              x: 3470,
+              z: -4850,
+              place: "The cantina",
+              cast: [
+                { id: "pell", creature: "smuggler", name: "Pell", fights: true },
+                { id: "thugs", creature: "thug", name: "one of Pell's men", count: 8, fights: true, enters: "ambush" },
+              ],
+              beats: [{ actor: "pell", say: "You. Dravis sent you, did he?" }, { wait: 3 }, { actor: "pell", say: "I am sorry. Truly." }, { actor: "pell", emote: "laugh" }, { narrate: "He is laughing." }, { ambush: "thugs" }, { actor: "thugs", say: "Take the offworlder!" }],
+            },
+            { kind: "find", title: "What he carried", text: "Search what Pell dropped.", planet: "tatooine", x: 3472, z: -4853, place: "Outside the cantina", thing: { name: "A folded letter", text: "A letter, never sent.", letter: "If you read this, I did not get away. Forget the money." } },
+            { kind: "hunt", title: "The rest of them", text: "Pell's crew camp north of town.", planet: "tatooine", x: 3600, z: -4300, place: "Pell's camp", creature: "thug", count: 6 },
+            { kind: "go", title: "Back to Dravis", text: "Report at the starport.", planet: "tatooine", x: 3600, z: -4780, place: "The starport" },
+          ],
+          rewards: [{ kind: "credits", count: 4000 }],
+        },
+      ],
+    },
+  };
+  const quest = (kind: string, extra: Record<string, unknown> = {}) => {
+    const raw = { ts: "2026-12-16T12:10:00Z", type: "chronicle", player: "kira", oid: "700", kind, title: "What Pell Owes", tasks: 6, ...extra };
+    return { ...raw, raw: JSON.stringify(raw) };
+  };
+  const until = async (ok: () => Promise<boolean>) => {
+    for (let i = 0; i < 400 && !(await ok()); i++) await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(await ok()).toBe(true);
+  };
+
+  it("is refused while it names what the game does not have, and saved once, not twice", async () => {
+    const { server } = await boot();
+    const broken = structuredClone(story);
+    (broken.data.quests[0]!.steps[3] as { creature: string }).creature = "crime_lord";
+    (broken.data.quests[0]!.steps[4] as { planet: string }).planet = "dantooine";
+    broken.data.quests[0]!.rewards = [{ kind: "static_item", name: "item_made_up" } as never];
+    const refused = await server.gm.draft(broken).catch((e: Error) => e.message);
+    expect(refused).toContain("the story is not complete: it names things this game does not have. Nothing was saved.");
+    expect(refused).toContain("no game server runs dantooine on this server: a step there can never be played (running now: naboo, tatooine)");
+    expect(refused).toContain('the game has no creature named "crime_lord". Names with "crime": criminal, crimelord_guard.');
+    expect(refused).toContain('the game has no item named "item_made_up".');
+    expect(await server.gm.canon({ kind: "story", drafts: true })).toBe("(no story in the canon or in draft)");
+    // what the plan itself cannot say is refused before the game is asked
+    await expect(server.gm.draft({ ...story, data: { quests: [{ title: "T", text: "x", steps: [{ kind: "go", title: "A", text: "x", planet: "tatooine", x: 12345, z: 67890, place: "Nowhere" }] }] } })).rejects.toThrow(/the story is not complete\. 2 things are wrong:\n1\. quest 1 step 1 x: a whole number from -8000 to 8000/);
+
+    const saved = await server.gm.draft(story);
+    expect(saved).toContain("Every creature, item, relic and planet in it was checked against the game.");
+    const id = /draft (\S+) saved/.exec(saved)?.[1] ?? "";
+    await expect(server.gm.draft(story)).rejects.toThrow(new RegExp(`a draft called "What Pell Owes" already exists: ${id}\\. To change it, send it again with id=${id}`));
+    expect(await server.gm.draft({ ...story, id, summary: "A debt and a letter." })).toContain("version 2");
+  });
+
+  it("is started for a character and played to the end by the game's own events, with nobody directing it", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-run-")), "stories.db");
+    const { server, calls } = await boot(file, ["kira"], true);
+    const store = await sharedStore({ file }, {});
+    const id = /draft (\S+) saved/.exec(await server.gm.draft(story))?.[1] ?? "";
+    await expect(server.gm.story({ action: "start", plan: id, player: "kira" })).rejects.toThrow(/is draft: a person approves a story/);
+    await store.setContentState(id, "approved", "operator", "2026-12-16T12:00:00.000Z");
+    const started = await server.gm.story({ action: "start", plan: id, player: "Kira" });
+    const run = /as story (\S+):/.exec(started)?.[1] ?? "";
+    expect(started).toContain('"What Pell Owes" started for kira');
+    await expect(server.gm.story({ action: "start", plan: id, player: "kira" })).rejects.toThrow(/is already playing/);
+
+    // the quest in the journal: six tasks, a scene being its journey and itself
+    const tasks = calls.filter((c) => c.method === "chronicle" && c.params.action === "task").map((c) => `${c.params.relic} ${c.params.title}${c.params.target ? ` [${c.params.target}]` : ""}`);
+    expect(tasks).toEqual([
+      "relic_comm_message_box Dravis calls",
+      "relic_goto_global_generic To The cantina",
+      "relic_destroy_tusken_raider Pell at the cantina [gm_scene]",
+      "relic_destroy_tusken_raider What he carried [gm_find]",
+      "relic_destroy_tusken_raider The rest of them [thug]",
+      "relic_goto_global_generic Back to Dravis",
+    ]);
+    expect(calls.find((c) => c.method === "chronicle" && c.params.action === "draft")?.params).toMatchObject({ title: "What Pell Owes", by: "Dravis" });
+    const read = async () => server.gm.story({ action: "read", story: run });
+    expect(await read()).toContain(`RUN BY THE SERVER from ${id} (version 1): running`);
+    expect(await read()).toContain('quest 1 of 1 "What Pell Owes", journal task 1 of 6: [message] Dravis calls');
+    expect(await read()).toContain("THIS STORY IS RUN BY THE SERVER for kira");
+
+    // the message is heard, the player travels: nothing is placed for either
+    await server.gm.gameEvents([quest("task", { task: 1 })]);
+    expect(await read()).toContain("journal task 2 of 6: [scene] Pell at the cantina (on the way there)");
+    expect(calls.filter((c) => c.method === "scene")).toEqual([]);
+
+    // arrival: the scene is cast and played in order, then everyone who fights attacks
+    await server.gm.gameEvents([quest("task", { task: 2 })]);
+    await until(async () => (await server.gm.storyRun(run))?.staged?.scene?.played === true);
+    const cast = calls.filter((c) => c.method === "scene").map((c) => `${c.params.mobile} x${c.params.count} hold=${c.params.hold} ${c.params.name}`);
+    expect(cast).toEqual(["smuggler x1 hold=1 Pell", "thug x6 hold=0 one of Pell's men", "thug x2 hold=0 one of Pell's men"]);
+    const acts = calls.filter((c) => c.method === "actor" || c.method === "narrate").map((c) => (c.method === "narrate" ? `narrate: ${c.params.text}` : `${c.params.oid} ${c.params.do}${c.params.text ? `: ${c.params.text}` : ""}`));
+    expect(acts.slice(0, 5)).toEqual(["9001 say: You. Dravis sent you, did he?", "9001 say: I am sorry. Truly.", "9001 emote: laugh", "narrate: He is laughing.", "9002 attack"]);
+    expect(acts).toContain("9002 say: Take the offworlder!");
+    expect(acts.filter((a) => a.endsWith(" attack")).length).toBeGreaterThanOrEqual(9);
+    const scene = (await server.gm.storyRun(run))?.staged?.scene;
+    expect(scene?.fighters).toHaveLength(9);
+    expect(await read()).toContain("the scene is played; 9 still to defeat");
+
+    // the fight: the task is completed for the player when the last of them falls, and not before
+    const fall = (actor: string) => ({ ts: "t", type: "scene", scene: scene?.id, actor, kind: "defeated", who: "kira", raw: "{}" });
+    await server.gm.gameEvents((scene?.fighters ?? []).slice(0, 8).map(fall));
+    expect(calls.filter((c) => c.method === "chronicle" && c.params.action === "advance")).toEqual([]);
+    await server.gm.gameEvents([fall(scene?.fighters[8] ?? "")]);
+    expect(calls.filter((c) => c.method === "chronicle" && c.params.action === "advance").map((c) => `${c.params.oid} task ${c.params.task}`)).toEqual(["700 task 3"]);
+
+    // the letter: placed at its waypoint for the find task, and read in a window when found
+    await server.gm.gameEvents([quest("task", { task: 3 })]);
+    expect(calls.filter((c) => c.method === "prop").map((c) => `${c.params.name} at ${c.params.x} ${c.params.z} for task ${c.params.task} of ${c.params.chronicle}`)).toEqual(["A folded letter at 3472 -4853 for task 4 of 700"]);
+    await server.gm.gameEvents([{ ts: "t", type: "prop", player: "kira", oid: "900", kind: "found", raw: "{}" }]);
+    expect(calls.filter((c) => c.method === "narrate" && c.params.how === "box").map((c) => `${c.params.title}: ${c.params.text}`)).toEqual(["A folded letter: If you read this, I did not get away. Forget the money."]);
+
+    // the hunt: its creatures are kept at the place while the step is open, and taken out when it is done
+    await server.gm.gameEvents([quest("task", { task: 4 })]);
+    const kept = calls.filter((c) => c.method === "world" && c.params.action === "place");
+    expect(kept.map((c) => `${c.target} ${c.params.mobile} x${c.params.count} attackable=${c.params.attackable} at ${c.params.x} ${c.params.z}`)).toEqual(["13 thug x6 attackable=1 at 3600 -4300"]);
+    expect(await server.gm.world({ action: "list" })).toContain(`story ${run}  6 x thug`);
+    await server.gm.gameEvents([quest("task", { task: 5 })]);
+    expect(calls.filter((c) => c.method === "world" && c.params.action === "remove")).toHaveLength(1);
+    expect(await server.gm.world({ action: "list" })).toContain("put nothing into the world");
+
+    // the end: paid by the quest, closed as done, and remembered
+    await server.gm.gameEvents([quest("task", { task: 6 }), quest("complete")]);
+    expect(calls.filter((c) => c.method === "grant").map((c) => `${c.params.kind} ${c.params.count}`)).toEqual(["credits 4000"]);
+    const end = await read();
+    expect(end).toContain("(closed, done)");
+    expect(end).toContain("RUN BY THE SERVER");
+    expect(end).toContain("[closed] played to the end");
+    expect(await server.gm.storyRuns()).toEqual([]);
+  });
+
+  it("waits for a character who is offline, sets the open step up again on request, and ends when the quest is abandoned", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-run-")), "stories.db");
+    const online: string[] = [];
+    const { server, calls } = await boot(file, online, true);
+    const store = await sharedStore({ file }, {});
+    const id = /draft (\S+) saved/.exec(await server.gm.draft(story))?.[1] ?? "";
+    await store.setContentState(id, "approved", "operator", "2026-12-16T12:00:00.000Z");
+    expect(await server.gm.story({ action: "start", plan: id, player: "kira" })).toBe('kira is not online: "What Pell Owes" starts when they next log in.');
+    expect(calls.filter((c) => c.method === "chronicle")).toEqual([]);
+    online.push("kira");
+    const login = { ts: "2026-12-16T13:00:00Z", type: "login", player: "Kira", oid: "2", scene: "tatooine" };
+    await server.gm.gameEvents([{ ...login, raw: JSON.stringify(login) }]);
+    const run = (await server.gm.storyRuns())[0]?.story ?? "";
+    expect(run).not.toBe("");
+    expect(calls.filter((c) => c.method === "chronicle" && c.params.action === "start")).toHaveLength(1);
+
+    // the thing to find, placed again when someone asks
+    await server.gm.gameEvents([quest("task", { task: 1 }), quest("task", { task: 2 })]);
+    await until(async () => (await server.gm.storyRun(run))?.staged?.scene?.played === true);
+    await server.gm.gameEvents([quest("task", { task: 3 })]);
+    expect(calls.filter((c) => c.method === "prop")).toHaveLength(1);
+    expect(await server.gm.story({ action: "restage", story: run })).toBe('task 4 of "What Pell Owes" (find: What he carried) was set up again for kira');
+    expect(calls.filter((c) => c.method === "prop")).toHaveLength(2);
+
+    await server.gm.gameEvents([quest("abandoned")]);
+    const read = await server.gm.story({ action: "read", story: run });
+    expect(read).toContain("(closed, abandoned)");
+    expect(read).toContain('[closed] the player abandoned "What Pell Owes"');
+    await expect(server.gm.story({ action: "restage", story: run })).rejects.toThrow(/is abandoned/);
   });
 });
 

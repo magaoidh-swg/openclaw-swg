@@ -88,7 +88,7 @@ export interface CharacterSummary {
 }
 
 /** What a piece of content is. */
-export const CONTENT_KINDS = ["setting", "theme", "event", "cast", "place", "story_template", "scene_template", "chronicle_template", "arc"] as const;
+export const CONTENT_KINDS = ["setting", "theme", "event", "cast", "place", "story", "story_template", "scene_template", "chronicle_template", "arc"] as const;
 export type ContentKind = (typeof CONTENT_KINDS)[number];
 /** draft: being written. approved: agents may use it. active: in force now. ended, archived: kept, not used. */
 export const CONTENT_STATES = ["draft", "approved", "active", "ended", "archived"] as const;

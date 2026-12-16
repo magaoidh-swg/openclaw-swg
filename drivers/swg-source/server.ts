@@ -382,7 +382,8 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
       for (const ev of events) remember(ev);
       // Rewards and the next quest of a chain: started here, not awaited. They send bridge calls of
       // their own, whose results this same reader delivers.
-      const quests = events.filter((ev) => ev.type === "chronicle" || ev.type === "prop" || ev.type === "login");
+      // a scene's defeats and expiries too: a story the server runs ends a fight scene on them
+      const quests = events.filter((ev) => ev.type === "chronicle" || ev.type === "prop" || ev.type === "login" || (ev.type === "scene" && (ev.kind === "defeated" || ev.kind === "expired")));
       if (quests.length) void gm().gameEvents(quests);
       try {
         const s = await store();
@@ -543,6 +544,9 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
         return { ok: lastBackup?.ok === true, text };
       },
       scriptDirs: { src: inMain(SCRIPT_SRC_DIR), data: inMain(SCRIPT_DATA_DIR) },
+      mainPath: inMain,
+      sleep: clock.sleep ? (ms) => (clock.sleep as (ms: number) => Promise<void>)(ms) : undefined,
+      scenes: async (signal) => parseEnumerate(await consoleRaw("game enumerate", signal)).map((row) => row.scene),
     }));
 
   // ── backup and restart ─────────────────────────────────────────────────────
@@ -920,6 +924,28 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
         let hits = 0;
         for (const k of kinds) {
           const table = CATALOG_KINDS[k];
+          if (k === "place") {
+            // one table per planet; a row is: name, circle or rectangle, centre x, centre z, radius
+            const found = await run(name, ["grep", "-r", "-i", "-F", "--include=region_*.tab", "-e", text, "--", inMain(table.path)], { signal, allowFail: true });
+            const rows: string[] = [];
+            for (const line of found.stdout.split("\n")) {
+              const m = /region_([a-z0-9_]+)\.tab:(.*)$/.exec(line);
+              const cells = m?.[2]?.split("\t") ?? [];
+              const [region, shape, x, z, radius] = cells;
+              if (!m || !region || shape !== "circle" || !x || !z || Number.isNaN(Number(x)) || Number.isNaN(Number(z))) continue;
+              rows.push(`${region.replace(/^@[a-z0-9_]+:/, "")}  | planet ${m[1]}, x ${Math.round(Number(x))}, z ${Math.round(Number(z))}, radius ${Math.round(Number(radius ?? 0))} m`);
+            }
+            if (!rows.length) continue;
+            hits += rows.length;
+            const room = Math.max(0, limit - total);
+            // the big named areas first: a city's centre is more use than one of its delivery spots
+            rows.sort((a, b) => Number(/radius (\d+)/.exec(b)?.[1] ?? 0) - Number(/radius (\d+)/.exec(a)?.[1] ?? 0));
+            out.push(`[place] ${rows.length} match(es); use as ${table.use}`);
+            for (const row of rows.slice(0, room)) out.push(`  ${row}`);
+            if (rows.length > room) out.push(`  (${rows.length - room} more not shown; narrow the query or raise max)`);
+            total += Math.min(rows.length, room);
+            continue;
+          }
           const r = await run(name, ["grep", "-n", "-i", "-F", "-e", text, "--", inMain(table.path)], { signal, allowFail: true });
           if (r.code === 2) {
             out.push(`[${k}] cannot read ${table.path}: ${clip(r.stderr, 200)}`);

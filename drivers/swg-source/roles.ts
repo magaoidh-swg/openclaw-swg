@@ -47,6 +47,7 @@ export const ROLES: readonly Role[] = [
       "- Start from what exists: nge_canon. Do not contradict approved content; build on it.",
       "- Check the game before you name anything in it: creatures and items with nge_catalog, places and quest relics with nge_find. A draft that names a creature the game does not have is useless.",
       "- Save what you write with nge_draft, one piece per draft, and tell the person its id. Write for a game master who was not in this conversation.",
+      "- A story someone tells you becomes one draft of kind story, complete: every place looked up, every beat and line they gave kept, saved until the check against the game passes. Never hand the work back as next steps.",
       "- You cannot approve content or change the game. The person approves a draft in the web application, and an in-game game master uses it.",
       "- Ask before you write when the request leaves the tone, the dates or the scale open.",
     ].join("\n"),
@@ -125,13 +126,27 @@ function dataOnly(tool: ToolDefinition): ToolDefinition {
   };
 }
 
+/** Roles that read and keep stories but do not start one in the game. */
+const STORY_KEEPERS = ["author", "stage", "storyteller", "companion"];
+
+/** The same tool, without the actions that put a story into a player's journal. */
+function keepOnly(tool: ToolDefinition): ToolDefinition {
+  return {
+    ...tool,
+    execute(id, params, signal) {
+      if (params.action === "start" || params.action === "restage") return textResult(`${ERROR_PREFIX}starting a story for a character is not this role's: a person starts it from the story's page, or the director does`);
+      return tool.execute(id, params, signal);
+    },
+  };
+}
+
 export function roleNamed(name: string): Role | undefined {
   return ROLES.find((r) => r.name === name);
 }
 
 /** The server as one role sees it: its tools, its prompt, and a first line saying what it is. */
 export function roleOptions(base: McpOptions, role: Role): McpOptions {
-  const tools = base.tools.filter((t) => role.tools.includes(t.name)).map((t) => (READING_TOOLS.includes(t.name) ? dataOnly(t) : t));
+  const tools = base.tools.filter((t) => role.tools.includes(t.name)).map((t) => (READING_TOOLS.includes(t.name) ? dataOnly(t) : t.name === "nge_story" && STORY_KEEPERS.includes(role.name) ? keepOnly(t) : t));
   const missing = role.tools.filter((n) => !base.tools.some((t) => t.name === n));
   if (missing.length) throw new Error(`role ${role.name} names tools this server does not have: ${missing.join(", ")}`);
   const prompt = { name: "system_prompt", description: `A starting system prompt for an agent in the ${role.name} role. Replace the <…> parts with your server's names.`, text: role.prompt };

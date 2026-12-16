@@ -1,0 +1,144 @@
+// A playable story: what a plan may say, how it reads, which names it carries, and how its steps map to journal tasks.
+import { describe, expect, it } from "vitest";
+import { checkContent } from "./content.ts";
+import { checkPlan, planOutline, planRefs, PlanProblem, stepOfTask, taskOfStep } from "./plan.ts";
+
+/** A debt collected in Mos Eisley: a call, a journey, a talk that turns into an ambush, a letter, a call. */
+export const PLAN = {
+  for: "Kira",
+  by: "Dravis",
+  quests: [
+    {
+      title: "What Pell Owes",
+      text: "Dravis wants his money. Pell was last seen at the cantina in Mos Eisley.",
+      steps: [
+        { kind: "message", title: "Dravis calls", text: "Hear what Dravis wants.", message: "Pell owes me four thousand. Find him. Do not be gentle.", speaker: "relic_comm_trandoshan_male" },
+        {
+          kind: "scene",
+          title: "Pell at the cantina",
+          text: "Find Pell outside the cantina and make him pay.",
+          planet: "tatooine",
+          x: 3470,
+          z: -4850,
+          place: "The cantina",
+          cast: [
+            { id: "pell", creature: "smuggler", name: "Pell", fights: true },
+            { id: "thugs", creature: "thug", name: "one of Pell's men", count: 8, fights: true, enters: "ambush" },
+          ],
+          beats: [
+            { actor: "pell", say: "You. Dravis sent you, did he?" },
+            { wait: 3 },
+            { actor: "pell", emote: "shrug" },
+            { actor: "pell", say: "I am sorry. Truly." },
+            { narrate: "He is laughing." },
+            { ambush: "thugs" },
+            { actor: "thugs", say: "Take the offworlder!" },
+          ],
+        },
+        { kind: "find", title: "What he carried", text: "Search what Pell dropped.", planet: "tatooine", x: 3472, z: -4853, place: "Outside the cantina", thing: { name: "A folded letter", text: "A letter, never sent.", letter: "If you read this, I did not get away. Forget the money." } },
+        { kind: "hunt", title: "The rest of them", text: "Pell's crew camp north of town.", planet: "tatooine", x: 3600, z: -4300, place: "Pell's camp", creature: "thug", count: "6", level: 12 },
+        { kind: "go", title: "Back to Dravis", text: "Report at the starport.", planet: "tatooine", x: 3600, z: -4780, place: "The starport" },
+      ],
+      rewards: [{ kind: "credits", count: 4000 }, { kind: "static_item", name: "item_stimpack_a_02_01", count: 2 }],
+    },
+  ],
+};
+
+describe("a playable story", () => {
+  it("is checked, with defaults filled in", () => {
+    const plan = checkPlan(PLAN);
+    expect(plan.for).toBe("kira");
+    expect(plan.by).toBe("Dravis");
+    const scene = plan.quests[0]?.steps[1];
+    expect(scene).toMatchObject({ kind: "scene", cast: [{ id: "pell", count: 1, fights: true, enters: "start" }, { id: "thugs", count: 8, enters: "ambush" }] });
+    expect(plan.quests[0]?.steps[3]).toMatchObject({ kind: "hunt", count: 6, spawn: true, level: 12 });
+    // checking again changes nothing: it is stored as checked
+    expect(checkPlan(plan)).toEqual(plan);
+  });
+
+  it("lists everything that is wrong at once, each with where it is", () => {
+    const broken = {
+      quests: [
+        {
+          title: "",
+          text: "x",
+          steps: [
+            { kind: "go", title: "A", text: "x", planet: "corellia", x: 12345, z: 67890, place: "The hideout" },
+            { kind: "hunt", title: "B", text: "x", planet: "corellia", x: 1, z: 2, place: "Somewhere", creature: "Crime Lord", count: 99 },
+            { kind: "find", title: "C", text: "x", planet: "corellia", x: 1, z: 2, place: "Somewhere" },
+            { kind: "scene", title: "D", text: "x", planet: "corellia", x: 1, z: 2, place: "Somewhere", cast: [{ id: "lord", creature: "noble" }, { id: "men", creature: "thug", enters: "ambush" }], beats: [{ actor: "nobody", say: "hello" }, { actor: "men", say: "too early" }, { ambush: "lord" }, { actor: "lord", emote: "spreads his hands" }] },
+            { kind: "dance", title: "E", text: "x" },
+          ],
+          rewards: [{ kind: "gold" }, { kind: "credits" }],
+        },
+      ],
+    };
+    let problems: string[] = [];
+    try {
+      checkPlan(broken);
+    } catch (e) {
+      if (e instanceof PlanProblem) problems = e.problems;
+    }
+    expect(problems).toEqual([
+      "quest 1 title: one line of 1 to 60 characters",
+      "quest 1 step 1 x: a whole number from -8000 to 8000",
+      "quest 1 step 1 z: a whole number from -8000 to 8000",
+      "quest 1 step 2 creature: a creature name of lower-case letters, digits and _",
+      "quest 1 step 2 count: a whole number from 1 to 30",
+      "quest 1 step 3 thing: what is found there, {name, text} (text is what the player reads when they open it)",
+      "quest 1 step 4 cast 2: a group that enters as an ambush fights (fights: true)",
+      "quest 1 step 4 beat 1 actor: one of the cast ids of this scene (lord, men)",
+      'quest 1 step 4 beat 2: "men" has not entered yet: it enters as an ambush, so put its line after the {ambush: "men"} beat',
+      "quest 1 step 4 beat 3 ambush: the id of a cast group that enters as an ambush",
+      "quest 1 step 4 beat 4 emote: one of laugh, nod, shake_head, shrug, bow, wave, point (say anything else with narrate)",
+      "quest 1 step 5 kind must be one of message, go, hunt, find, scene",
+      "quest 1 reward 1 kind must be one of static_item, credits, xp, buff",
+      "quest 1 reward 2 count (the amount): a whole number from 1 to 2000000000",
+    ]);
+    expect(() => checkPlan({})).toThrow(/quests: a list of 1 to 5 quests/);
+    expect(() => checkPlan("a story")).toThrow(/a story needs data/);
+    // twelve journal tasks, and a scene takes two
+    const scene = PLAN.quests[0]?.steps[1];
+    expect(() => checkPlan({ quests: [{ title: "T", text: "x", steps: new Array(7).fill(scene) }] })).toThrow(/need 14 journal tasks and the game allows 12/);
+  });
+
+  it("reads as an outline a person can approve", () => {
+    const text = planOutline(checkPlan(PLAN));
+    expect(text).toContain("Written for kira.");
+    expect(text).toContain("QUEST 1 of 1: What Pell Owes");
+    expect(text).toContain('1. [message] Dravis calls: A message from relic_comm_trandoshan_male: "Pell owes me four thousand. Find him. Do not be gentle."');
+    expect(text).toContain("2. [scene] Pell at the cantina: A scene at The cantina (tatooine 3470, -4850). The player travels there; then:");
+    expect(text).toContain("Cast: Pell [smuggler] (fights); 8 x one of Pell's men [thug] (ambush) (fights)");
+    expect(text).toContain('Pell: "I am sorry. Truly."');
+    expect(text).toContain("(He is laughing.)");
+    expect(text).toContain("one of Pell's men appear and attack.");
+    expect(text).toContain("Then Pell and one of Pell's men attack. The step is done when all of them are defeated.");
+    expect(text).toContain('3. [find] What he carried: Find "A folded letter" at Outside the cantina (tatooine 3472, -4853). Opened, it reads: "A letter, never sent.", then a window with: "If you read this, I did not get away. Forget the money."');
+    expect(text).toContain("4. [hunt] The rest of them: Defeat 6 x thug at Pell's camp (tatooine 3600, -4300); they are put there when the step opens.");
+    expect(text).toContain("Pays: 4000 credits, item_stimpack_a_02_01 x2");
+  });
+
+  it("names what must exist in the game, and maps steps to journal tasks", () => {
+    const plan = checkPlan(PLAN);
+    expect(planRefs(plan)).toEqual({ planets: ["tatooine"], creatures: ["smuggler", "thug"], items: ["item_stimpack_a_02_01"], buffs: [], relics: ["relic_comm_trandoshan_male"], templates: [] });
+    const quest = plan.quests[0]!;
+    // message 1; scene: its journey 2 and itself 3; find 4; hunt 5; go 6
+    expect(quest.steps.map((_, i) => taskOfStep(quest, i))).toEqual([1, 3, 4, 5, 6]);
+    expect(stepOfTask(quest, 1)).toMatchObject({ index: 0, journey: false });
+    expect(stepOfTask(quest, 2)).toMatchObject({ index: 1, journey: true });
+    expect(stepOfTask(quest, 3)).toMatchObject({ index: 1, journey: false });
+    expect(stepOfTask(quest, 6)).toMatchObject({ index: 4, journey: false });
+    expect(stepOfTask(quest, 7)).toBeUndefined();
+  });
+
+  it("is a kind of content: refused when it is not complete, and a place must be on the map", () => {
+    const base = { kind: "story", title: "What Pell Owes", summary: "A debt, a talk that turns, a letter.", text: "Dravis wants his money back from Pell…" };
+    expect(JSON.parse(checkContent({ ...base, data: PLAN }, "what-pell-owes-0000").data).quests[0].steps).toHaveLength(5);
+    expect(() => checkContent({ ...base, data: {} }, "what-pell-owes-0000")).toThrow(/the story is not complete\. quests: a list of 1 to 5 quests/);
+    expect(() => checkContent(base, "what-pell-owes-0000")).toThrow(/the story is not complete/);
+    const place = { kind: "place", title: "The hideout", summary: "S", text: "X" };
+    expect(() => checkContent({ ...place, data: { planet: "corellia", x: 12345, z: 67890 } }, "the-hideout-0000")).toThrow(/a place needs data: planet .* x and z from -8000 to 8000/);
+    expect(() => checkContent(place, "the-hideout-0000")).toThrow(/a place needs data/);
+    expect(checkContent({ ...place, data: { planet: "corellia", x: -178, z: -4504 } }, "the-hideout-0000").kind).toBe("place");
+  });
+});

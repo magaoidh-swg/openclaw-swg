@@ -203,6 +203,8 @@ export const TOOL_DOCS: ToolDocs = {
   nge_story: {
     when: "At the start of every storytelling session (list), before the first change of a new story (open, with your brief), after each beat (note), and when it ends (close). It is how a story survives your conversation ending, a server restart, or the player being away for a week.",
     examples: [
+      { ask: "Start the story about Pell's debt for kira.", args: { action: "start", plan: "what-pell-owes-k3f9", player: "kira" } },
+      { ask: "Kira says the men at the cantina are gone and her quest will not move.", args: { action: "restage", story: "what-pell-owes-x2b7" } },
       { ask: "What stories are in progress?", args: { action: "list" } },
       {
         ask: "Start a story for kira.",
