@@ -1,14 +1,15 @@
 /**
- * The web side of the server: the application's files at /, and a read API
- * under /api for a signed-in operator. It reads the same store the tools
- * write, so the pages show exactly what the agents did. Nothing here changes
- * the game.
+ * The data API of the server, under /api, for the web application. It reads the
+ * same store the tools write, so the pages show exactly what the agents did, and
+ * it lets the operator write and approve content. Nothing here changes the game.
+ *
+ * With a password, a browser signs in and holds a session cookie. Without one the
+ * API is open: for a server that is only reachable on a trusted network.
  */
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { checkContent, ContentProblem } from "../core/content.js";
 import { CONTENT_ID, CONTENT_KINDS, CONTENT_STATES, SCHEMA_VERSION, storyId, type ContentKind, type ContentState, type Store } from "../core/store.js";
-import { ASSETS } from "./assets.generated.js";
 
 /** Shortest operator password the web application accepts. */
 export const WEB_PASSWORD_MIN = 12;
@@ -19,8 +20,8 @@ const CONTENT_BODY_MAX = 64 * 1024;
 const STREAM_POLL_MS = 2000;
 
 export interface WebOptions {
-  /** The operator's password. */
-  password: string;
+  /** The operator's password. Undefined: no sign-in, everyone who can reach the API is the operator. */
+  password?: string;
   store: () => Promise<Store>;
   /** What the overview shows about this server besides the store: version, world, who is online. */
   info: () => Promise<Record<string, unknown>>;
@@ -65,11 +66,13 @@ function cookie(req: IncomingMessage, name: string): string | undefined {
 }
 
 export function createWeb(o: WebOptions): WebHandler {
-  if (o.password.length < WEB_PASSWORD_MIN) throw new Error(`the web password must be at least ${WEB_PASSWORD_MIN} characters`);
+  if (o.password !== undefined && o.password.length < WEB_PASSWORD_MIN) throw new Error(`the web password must be at least ${WEB_PASSWORD_MIN} characters`);
+  const password = o.password;
   const now = o.now ?? Date.now;
   const sessions = new Map<string, number>();
 
   const signedIn = (req: IncomingMessage): boolean => {
+    if (password === undefined) return true;
     const token = cookie(req, SESSION_COOKIE);
     const until = token ? sessions.get(token) : undefined;
     if (!token || until === undefined) return false;
@@ -93,18 +96,14 @@ export function createWeb(o: WebOptions): WebHandler {
   const WHEN = /^\d{4}-\d{2}-\d{2}T[\d:.]+Z$/;
 
   return async (req, res, path) => {
-    const asset = ASSETS[path === "/" ? "/index.html" : path];
-    if (asset && req.method === "GET") {
-      res.writeHead(200, { "content-type": asset.type, "cache-control": "no-cache", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'self'; frame-ancestors 'none'" }).end(asset.body);
-      return true;
-    }
     if (!path.startsWith("/api/")) return false;
     const url = new URL(req.url ?? "/", "http://local");
     const q = url.searchParams;
 
     if (path === "/api/login" && req.method === "POST") {
       const body = await readBody(req).catch(() => ({}) as Record<string, unknown>);
-      if (typeof body.password !== "string" || !sameSecret(body.password, o.password)) {
+      if (password === undefined) return json(res, 200, { signedIn: true, auth: false });
+      if (typeof body.password !== "string" || !sameSecret(body.password, password)) {
         await new Promise((r) => setTimeout(r, 400));
         return json(res, 401, { error: "wrong password" });
       }
@@ -119,7 +118,7 @@ export function createWeb(o: WebOptions): WebHandler {
       if (token) sessions.delete(token);
       return json(res, 200, { signedIn: false }, { "set-cookie": `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Strict; Max-Age=0` });
     }
-    if (path === "/api/me") return json(res, 200, { signedIn: signedIn(req) });
+    if (path === "/api/me") return json(res, 200, { signedIn: signedIn(req), auth: password !== undefined });
     if (!signedIn(req)) return json(res, 401, { error: "sign in first" });
     const store = await o.store();
 

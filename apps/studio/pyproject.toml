@@ -1,0 +1,53 @@
+[project]
+name = "swg-gamemaster-studio"
+version = "0.15.0"
+description = "The studio service of swg-gamemaster: a chat with an authoring agent that drafts content for a Star Wars Galaxies server."
+requires-python = ">=3.15"
+license = "MIT"
+dependencies = [
+    "assistant-stream>=0.0.41",
+    "fastapi>=0.168.1",
+    "httpx>=0.29.0",
+    "psycopg[binary,pool]>=3.3.10",
+    "pydantic-settings>=2.16.4",
+    "strands-agents[anthropic,ollama,openai]>=1.70.0",
+    "uvicorn[standard]>=0.57.0",
+]
+
+[build-system]
+requires = ["uv_build>=0.13.16,<0.14.0"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "studio"
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+    "pytest-asyncio>=1.5.0",
+    "ruff>=0.17.7",
+    "ty>=1.4.0",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py315"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "BLE", "SIM", "ANN", "ASYNC", "RUF", "PL"]
+ignore = ["PLR2004"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/*" = ["ANN", "PLR"]
+
+[tool.ty.environment]
+python-version = "3.15"
+
+[tool.ty.rules]
+possibly-unresolved-reference = "error"
+unused-ignore-comment = "warn"
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+testpaths = ["tests"]

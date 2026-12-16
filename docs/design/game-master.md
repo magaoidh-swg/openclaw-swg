@@ -1,10 +1,10 @@
 # How the game master works
 
-The storytelling side of this server on SWG Source: what the parts are, which technology each
+The storytelling side of swg-gamemaster on SWG Source: what the parts are, which technology each
 uses, where every piece of state lives, and what happens across a restart or a long absence.
 
-Each part is marked **built** (in this repository and run in game) or **planned** (designed in
-[proposals/living-world.md](../proposals/living-world.md), not written).
+Each part is marked **built** or **planned** (designed in [proposals/](../README.md#proposals),
+not written). Built parts differ in how far they have been tried, and section 10 says how far.
 
 ## 1. The short version
 
@@ -15,7 +15,10 @@ Each part is marked **built** (in this repository and run in game) or **planned*
 - A **scene** (NPCs that talk and react) is live theatre. The AI drives it moment to moment, and it
   exists only while it is being played.
 - The AI's **plan** (why this story, what comes next) and its **log** of what has happened are
-  kept by this server in a small story store, so any agent can pick a story up on another day.
+  kept by this server, so any agent can pick a story up on another day.
+- People write the **canon**: the setting, themes, server-wide events, recurring characters,
+  places and templates. They write it by hand or in a chat with an authoring AI, and approve it.
+  In-game agents read the canon before they invent anything.
 - This server never reads or writes the game's database. Whatever must last in the game is saved
   by the game itself, as game objects.
 
@@ -23,41 +26,50 @@ Each part is marked **built** (in this repository and run in game) or **planned*
 
 ```mermaid
 flowchart TB
+    people["Owner, admins<br/>browser"]
     subgraph host["Agent host (any MCP client)"]
-        agent["AI agent<br/>plans, writes, decides"]
-        guides["Guides it loads:<br/>storytelling, chronicles, scenes"]
+        agent["In-game AI agents<br/>plan, write, decide"]
+        guides["Guides they load:<br/>storytelling, chronicles, scenes"]
     end
-    subgraph mcp["swg-gamemaster server (this repository)"]
-        tools["Tools: nge_situation, nge_chronicle,<br/>nge_scene, nge_actor, nge_scene_events, nge_narrate"]
-        guard["Checks: input, protected characters,<br/>owner confirmation"]
+    subgraph stack["swg-gamemaster (this repository)"]
+        web["Web application<br/>React: pages, Canon editor, Studio chat"]
+        studio["Studio service<br/>Python: the authoring agent"]
+        core["Game master service<br/>Node: MCP endpoint, tools, guards, data API"]
+        store[("PostgreSQL<br/>stories, activity, events, canon, conversations")]
         journal[("Change journal<br/>file on disk")]
-        store[("Store: stories, activity log<br/>PostgreSQL or a SQLite file")]
     end
+    model["Model provider"]
     subgraph game["Game server (SWG Source)"]
         bridge["GM bridge<br/>Java scripts: gm_bridge, gm_bridge_player, gm_actor"]
         engine["Game engine<br/>combat AI, quests, waypoints, rewards"]
         events[("Event file<br/>what the bridge and actors report")]
         db[("Game database (Oracle)<br/>written only by the game")]
     end
-    agent -- "MCP over HTTP (stateless)" --> tools
+    people --> web
+    web -- "/api" --> core
+    web -- "/studio" --> studio
+    studio -- "/mcp, role author" --> core
+    studio --> model
+    studio --> store
+    agent -- "/mcp (stateless HTTP)" --> core
     guides -.-> agent
-    tools --> guard
-    guard -- "one console line per call" --> bridge
+    core --> store
+    core --> journal
+    core -- "one console line per call" --> bridge
     bridge --> engine
     bridge --> events
-    events -- "read" --> tools
+    events -- "read" --> core
     engine --> db
-    tools --> journal
-    tools --> store
 ```
 
 | Layer | What it is | What it knows | Status |
 |---|---|---|---|
 | Agent | A language model on any MCP client. One with the main token holds every tool; one with a role's token (director, stage, storyteller, companion) holds only that role's | The story: premise, cast, what has happened in this conversation | Built (the host's part) |
 | Guides | Three skills served by this server | How to read a situation, plan, write a chronicle, run a scene | Built |
-| MCP server | TypeScript on Node, one instance per game server | It validates, forwards, reports, and journals changes | Built |
-| Store | PostgreSQL, or one SQLite file beside the MCP server | Per story: the player, the brief, and a log of what happened (`nge_story`). Every tool call an agent made (`nge_activity`). Every event the game reported | Built |
-| Web application | Pages and an API served by the same process, for the owner | Nothing of its own: it reads the store | Built, read-only |
+| Game master service | TypeScript on Node, one instance per game server: the MCP endpoint, the tools and their guards, and a data API for the web application | It validates, forwards, reports, and journals changes | Built |
+| Store | PostgreSQL, or one SQLite file when the game master service runs alone | Stories (`nge_story`), every tool call (`nge_activity`), every event the game reported, the canon (`nge_canon`, `nge_draft`) | Built |
+| Web application | React, shadcn/ui and assistant-ui, built with Bun; served by the stack's entry, which also routes `/api`, `/studio` and `/mcp` | Nothing of its own: it shows the store, edits the canon, and holds the chat | Built |
+| Studio service | Python on FastAPI with Strands Agents: the authoring agent behind the chat. An MCP client of the game master service with the `author` role | Its conversations. What it writes are drafts in the canon | Built |
 | Arcs in the store | More tables in the same file | Arcs, phases, cast, world changes with their undo, who took part | Planned |
 | GM bridge | Java scripts inside the game | How to do one safe thing per call: read the situation, build a chronicle, spawn an actor, make it speak | Built |
 | Game engine | The game itself | Everything it always did: fights, quest tracking, waypoints, rewards, saving | Unchanged |
@@ -69,6 +81,9 @@ flowchart TB
 | **MCP** as the interface | Any agent can connect, not one product. Tools describe themselves; guides and instructions travel with the server |
 | **Stateless HTTP** for MCP | No per-client session: every call stands alone, so clients and agents can come and go. The server's own data sits behind the interface, as with any web service |
 | **Roles by token** | A stage manager on a small model, or a storyteller facing players, gets a token that opens only its tools. The limit is in the server, not in the prompt |
+| **A second service in Python for the chat's agent** | The authoring agent is not on the tool path and gains from the Python agent libraries. It knows the game only through `/mcp`, with a role that can read and write drafts, so nothing about the game exists twice and the guards and the activity log apply to it |
+| **Drafts need a person** | An agent's draft becomes canon only when a person approves it. An authoring agent that could publish by itself could change the tone of a server on a misread request |
+| **React, shadcn/ui, assistant-ui, Bun** for the web application | Components the repository owns, and a chat thread that shows text and tool calls as they stream |
 | **Typed tools, not code** | One wrong call into the game engine stops a planet. Each tool takes checked values and maps to one bridge verb that validates again before touching the engine |
 | **A console line per call** into the game | The game already has an admin console that can run a script method. Nothing is added to the engine, and there is no new network port |
 | **Java scripts for the bridge** | The game's own script layer: reloadable without a rebuild, and it can call what the game's GM commands call |
@@ -125,6 +140,8 @@ flowchart LR
 | The change journal (what was done, for undo) | A file in the MCP state folder | Yes | Yes | Yes |
 | The AI's brief and the log of a story | The store | Yes | Yes | Yes |
 | The activity log: every tool call, its arguments and result | The store | Yes | Yes | Yes |
+| The canon: content, its versions and its state | The store | Yes | Yes | Yes |
+| Conversations with the authoring agent | The store (the studio's own schema) | Yes | Yes | Yes |
 | What the AI did not write down | The agent's conversation on the host | Yes | Yes | Only if the host keeps that conversation |
 | Arcs, phases, cast, ledger (planned) | The same store | Yes | Yes | Yes |
 
@@ -300,7 +317,57 @@ the quest was written to meet a scene, or for a task the AI completes itself (`a
 | A story across several quests and scenes | The story store: its brief and its log |
 | A world-wide arc with phases | Nothing yet; planned for the same store |
 
-## 9. What is still open
+## 9. The canon and the studio
+
+```mermaid
+sequenceDiagram
+    participant P as Admin
+    participant W as Web application
+    participant S as Studio service
+    participant C as Game master service
+    participant A as In-game agent
+    P->>W: "Draft a weekend event around the races"
+    W->>S: chat turn (streamed)
+    S->>C: nge_canon, nge_catalog (role author)
+    C-->>S: what exists
+    S->>C: nge_draft
+    C-->>S: saved as a draft
+    S-->>W: the answer, with the tool calls as they happen
+    P->>W: reads the draft on the Canon page, edits, approves
+    W->>C: state = approved
+    A->>C: nge_canon / nge_situation
+    C-->>A: the event, among what is in force
+```
+
+```mermaid
+stateDiagram-v2
+    [*] --> Draft: a person writes it, or the authoring agent does
+    Draft --> Draft: edited (a new version)
+    Draft --> Approved: a person approves
+    Approved --> Active: switched on
+    Active --> Ended
+    Approved --> Draft: sent back
+    Ended --> Archived
+    Archived --> Draft: reopened
+```
+
+In-game agents see content that is approved or active. A server event is announced from two weeks
+before it starts until it ends. The authoring agent can read the game and write drafts; its role
+holds no tool that changes the game, and it cannot rewrite approved content.
+
+## 10. How far each part has been tried
+
+| Part | Tried |
+|---|---|
+| Scenes, narration, situation report, chronicles | Played in game with a character on a live server |
+| Story store, activity log, event intake | Automated tests on SQLite and PostgreSQL; run on a live server |
+| Roles | Automated tests |
+| Canon tools, content API | Automated tests; drafts written by the authoring agent on a real model |
+| Studio service | Automated tests with a scripted agent; one real chat turn end to end on a local model |
+| Web application | Builds; its API is tested; the pages have not had a person's review |
+| An in-game agent running a whole story from a plain request | Not yet |
+
+## 11. What is still open
 
 The rest of the supporting service (actions in the web application, more records, one address)
 is proposed in [platform.md](../proposals/platform.md), and content written by people with an

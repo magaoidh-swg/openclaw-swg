@@ -58,11 +58,70 @@ jobs:
             fi
           done
 
-  # The MCP server image: main -> :edge, a v* tag -> :<version> and :latest.
+  # The studio service: Python 3.15, locked with uv, strict about types.
+  studio:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/studio
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_PASSWORD: test
+          POSTGRES_DB: gm
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_DATABASE_URL: postgres://postgres:test@127.0.0.1:5432/gm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          enable-cache: true
+      - run: uv sync --locked
+      - run: uv run ruff format --check src tests
+      - run: uv run ruff check src tests
+      - run: uv run ty check src tests
+      - run: uv run pytest -q
+
+  # The web application: React, built with Bun.
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: apps/web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - run: bun run build
+
+  # The images: main -> :edge, a v* tag -> :<version> and :latest.
+  #   swg-gamemaster          the game master service (MCP endpoint, tools, data API)
+  #   swg-gamemaster-studio   the authoring agent behind the chat
+  #   swg-gamemaster-web      the web application and the stack's one entry
   image:
     if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
-    needs: check
+    needs: [check, studio, web]
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - suffix: ""
+            context: .
+            description: The swg-gamemaster game master service - MCP server for Star Wars Galaxies game servers
+          - suffix: "-studio"
+            context: apps/studio
+            description: The swg-gamemaster studio service - the authoring agent behind the chat
+          - suffix: "-web"
+            context: apps/web
+            description: The swg-gamemaster web application and entry proxy
     permissions:
       contents: read
       packages: write
@@ -76,7 +135,7 @@ jobs:
       - id: tags
         run: |
           set -euo pipefail
-          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          image="ghcr.io/${GITHUB_REPOSITORY,,}${{ matrix.suffix }}"
           if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
             version="${GITHUB_REF_NAME#v}"
             want=$(node -p "require('./package.json').version")
@@ -90,12 +149,12 @@ jobs:
           fi
       - uses: docker/build-push-action@v6
         with:
-          context: .
+          context: ${{ matrix.context }}
           push: true
           tags: ${{ steps.tags.outputs.tags }}
           labels: |
             org.opencontainers.image.source=https://github.com/${{ github.repository }}
-            org.opencontainers.image.description=MCP server for Star Wars Galaxies game servers
+            org.opencontainers.image.description=${{ matrix.description }}
             org.opencontainers.image.licenses=MIT
 
   # An OpenClaw adapter plugin: tag <plugin id>-v<version>.

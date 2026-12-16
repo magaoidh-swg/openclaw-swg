@@ -1,0 +1,41 @@
+export function when(ts: string | undefined): string {
+  if (!ts) return "";
+  const d = new Date(ts);
+  return Number.isNaN(d.getTime()) ? ts : d.toLocaleString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+}
+
+export function ago(ts: string | undefined): string {
+  if (!ts) return "";
+  const s = Math.round((Date.now() - new Date(ts).getTime()) / 1000);
+  if (!Number.isFinite(s)) return "";
+  if (s < 90) return `${Math.max(s, 0)} s ago`;
+  if (s < 5400) return `${Math.round(s / 60)} min ago`;
+  if (s < 129600) return `${Math.round(s / 3600)} h ago`;
+  return `${Math.round(s / 86400)} d ago`;
+}
+
+export function pretty(json: string): string {
+  try {
+    return JSON.stringify(JSON.parse(json), null, 2);
+  } catch {
+    return json;
+  }
+}
+
+/** A short reading of one stored game event. */
+export function eventText(raw: string, hasScene: boolean): string {
+  try {
+    const v = JSON.parse(raw) as Record<string, unknown>;
+    const parts: string[] = [];
+    for (const k of ["kind", "who", "text", "detail", "id", "scene"]) {
+      if (v[k] === undefined || (k === "scene" && hasScene)) continue;
+      parts.push(k === "kind" || k === "text" || k === "detail" ? String(v[k]) : `${k}=${String(v[k])}`);
+    }
+    if (v.ok === false) parts.push("FAILED");
+    return parts.join(" · ");
+  } catch {
+    return raw;
+  }
+}
+
+export const kindLabel = (kind: string) => kind.replace(/_/g, " ");

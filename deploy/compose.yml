@@ -1,0 +1,79 @@
+# swg-gamemaster as one stack beside a SWG Source game server.
+#
+#   web      the one address: the web application, and the routes to the other two
+#   core     the game master service: MCP endpoint, tools, data API
+#   studio   the authoring agent behind the chat
+#   db       the game master's own PostgreSQL (never the game's database)
+#
+# Copy .env.example to .env, set the values, then: docker compose up -d
+# People open http://<host>:${GM_PORT:-8080}/ ; agents use http://<host>:${GM_PORT:-8080}/mcp
+
+name: swg-gamemaster
+
+services:
+  web:
+    image: ghcr.io/magaoidh-swg/swg-gamemaster-web:${GM_VERSION:-latest}
+    restart: unless-stopped
+    depends_on: [core, studio]
+    ports:
+      - "${GM_PORT:-8080}:8080"
+
+  core:
+    image: ghcr.io/magaoidh-swg/swg-gamemaster:${GM_VERSION:-latest}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      SWG_MCP_DRIVER: swg-source
+      # The main token: every tool. Give it only to an agent you would give a shell on this host.
+      SWG_MCP_TOKEN: ${GM_TOKEN:?set GM_TOKEN in .env}
+      # The authoring agent's token: it can read the game and write drafts, nothing else.
+      SWG_MCP_TOKEN_AUTHOR: ${GM_TOKEN_AUTHOR:?set GM_TOKEN_AUTHOR in .env}
+      SWG_MCP_SERVER_CONTAINER: ${GAME_SERVER_CONTAINER:?set GAME_SERVER_CONTAINER in .env}
+      SWG_MCP_DATABASE_CONTAINER: ${GAME_DATABASE_CONTAINER:-}
+      SWG_MCP_DB_CONNECT: ${GAME_DB_CONNECT:-}
+      SWG_MCP_DATABASE_URL: postgres://gamemaster:${GM_DB_PASSWORD:?set GM_DB_PASSWORD in .env}@db:5432/gamemaster
+      # The web application's data API. "open" means no sign-in: for a trusted network only.
+      # To require a password instead, remove this and set SWG_MCP_WEB_PASSWORD.
+      SWG_MCP_WEB: ${GM_WEB:-open}
+    volumes:
+      # How the game master reaches the game server: console, logs, script compiler.
+      - /var/run/docker.sock:/var/run/docker.sock
+      - gm-state:/state
+
+  studio:
+    image: ghcr.io/magaoidh-swg/swg-gamemaster-studio:${GM_VERSION:-latest}
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      STUDIO_DATABASE_URL: postgres://gamemaster:${GM_DB_PASSWORD}@db:5432/gamemaster
+      STUDIO_CORE_URL: http://core:8080
+      STUDIO_MCP_TOKEN: ${GM_TOKEN_AUTHOR}
+      STUDIO_SERVER_NAME: ${GM_SERVER_NAME:-this server}
+      # The model behind the authoring agent: anthropic, openai, or ollama.
+      STUDIO_MODEL_PROVIDER: ${GM_MODEL_PROVIDER:-ollama}
+      STUDIO_MODEL_ID: ${GM_MODEL_ID:-gpt-oss:20b}
+      STUDIO_MODEL_BASE_URL: ${GM_MODEL_BASE_URL:-}
+      STUDIO_MODEL_API_KEY: ${GM_MODEL_API_KEY:-}
+
+  db:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: gamemaster
+      POSTGRES_DB: gamemaster
+      POSTGRES_PASSWORD: ${GM_DB_PASSWORD}
+    volumes:
+      - gm-db:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gamemaster -d gamemaster"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  gm-state:
+  gm-db:

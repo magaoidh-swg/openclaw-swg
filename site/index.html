@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>swg-gamemaster: an AI game master for Star Wars Galaxies servers</title>
+<meta name="description" content="An add-on for Star Wars Galaxies servers: AI agents run stories in the game through typed tools, and the people who run the server watch and write the world in a web application.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#top">swg-gamemaster</a>
+  <nav>
+    <a href="#vision">Vision</a>
+    <a href="#story">A story</a>
+    <a href="#how">How it works</a>
+    <a href="#game">Game systems</a>
+    <a href="#features">Features</a>
+    <a href="#phase">Where it is</a>
+    <a class="button" href="https://github.com/magaoidh-swg/swg-gamemaster">GitHub</a>
+  </nav>
+</header>
+
+<main id="top">
+  <section class="hero">
+    <p class="eyebrow">An add-on for Star Wars Galaxies servers</p>
+    <h1>An AI game master that tells stories in the game, with the game's own systems.</h1>
+    <p class="lead">AI agents connect over MCP and act in the game through typed, guarded tools. The people who run the server watch everything the AI does and write the world it works from. The game server itself gets one small bridge, and nothing else.</p>
+    <p class="actions">
+      <a class="button primary" href="https://github.com/magaoidh-swg/swg-gamemaster#run-it">Run it</a>
+      <a class="button" href="https://github.com/magaoidh-swg/swg-gamemaster/blob/main/docs/design/game-master.md">Read the design</a>
+    </p>
+    <p class="status">Current phase: <strong>working first version</strong> on one private server. <a href="#phase">What is built and what is not</a>.</p>
+  </section>
+
+  <section id="vision">
+    <h2>Vision</h2>
+    <div class="two">
+      <div>
+        <p>Star Wars Galaxies was at its best when the world answered back: a game master appeared, an event unfolded, a rumour turned into a hunt. Private servers rarely have the staff for that.</p>
+        <p>swg-gamemaster gives a server a game master that is always there. It knows where a player is and who they are. It can stage an encounter with characters who listen and talk, send the player on a journey that shows in their journal, and remember what happened so the story continues next week.</p>
+        <p>The people who run the server stay in charge. They decide what is true of their world, and they can see every move the AI makes.</p>
+      </div>
+      <div class="panel">
+        <h3>Goals</h3>
+        <ul class="checks">
+          <li><strong>Stories that fit.</strong> No event is staged blind: the AI reads the place, the war, the character and the canon first.</li>
+          <li><strong>Use the game, do not replace it.</strong> Quests, combat, waypoints and rewards are the game's own.</li>
+          <li><strong>An add-on.</strong> No client patch, no engine change, no table in the game's database.</li>
+          <li><strong>People write the world.</strong> Alone, or in a chat with an authoring AI. Nothing an AI drafts is used until a person approves it.</li>
+          <li><strong>Everything visible.</strong> Every tool call an agent makes is recorded with its arguments and result.</li>
+          <li><strong>Any agent.</strong> It is an MCP server; any MCP client can connect.</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section id="story">
+    <h2>What a story looks like</h2>
+    <p class="chat">/tell Holocron a bounty hunter is after me, make it a story</p>
+    <ol class="steps">
+      <li><span>1</span><div><h3>Read the canon</h3><p>What the server's owner has written and approved: the setting, the themes in force, server events that are running, recurring characters.</p></div></li>
+      <li><span>2</span><div><h3>Look at the situation</h3><p>Where the player is, who holds the city in the Galactic Civil War, their profession, faction and level, who is nearby.</p></div></li>
+      <li><span>3</span><div><h3>Write a brief</h3><p>Premise, hook, journey, turn, two endings. Saved, so any agent can pick the story up another day.</p></div></li>
+      <li><span>4</span><div><h3>Give a quest</h3><p>A quest in the player's journal, written by the AI and run by the game: a comm call, a place to travel to, something to hunt. A waypoint on every step.</p></div></li>
+      <li><span>5</span><div><h3>Stage the scene</h3><p>NPCs at the destination, balanced to the player. They hear what the player says, answer in character, and fight or yield on cue.</p></div></li>
+      <li><span>6</span><div><h3>Close and remember</h3><p>A narrated ending, a letter from a character, and a note in the story's log with the thread left hanging.</p></div></li>
+    </ol>
+  </section>
+
+  <section id="how">
+    <h2>How it works</h2>
+    <div class="layers">
+      <div class="row">
+        <div class="box people"><h3>People</h3><p>Owner and admins, in a browser</p></div>
+        <div class="box agents"><h3>AI agents</h3><p>Any MCP client: game master, director, stage manager</p></div>
+      </div>
+      <div class="arrow">one address</div>
+      <div class="group">
+        <p class="group-title">swg-gamemaster</p>
+        <div class="row">
+          <div class="box"><h3>Web application</h3><p>What the AI is doing. The canon editor. A chat with an authoring AI.</p><p class="tech">React · shadcn/ui · assistant-ui · Bun</p></div>
+          <div class="box"><h3>Studio service</h3><p>The authoring agent behind the chat. Drafts themes, events, characters, templates.</p><p class="tech">Python 3.15 · FastAPI · Strands Agents</p></div>
+          <div class="box strong"><h3>Game master service</h3><p>The MCP endpoint. Typed tools with guards, roles, the activity log.</p><p class="tech">TypeScript · Node · MCP SDK</p></div>
+        </div>
+        <div class="box store"><h3>PostgreSQL</h3><p>Stories, the activity log, the game's events as reported, the canon, conversations. Never the game's database.</p></div>
+      </div>
+      <div class="arrow">one console line per call · events read back</div>
+      <div class="group game">
+        <p class="group-title">The game server (unchanged engine)</p>
+        <div class="row">
+          <div class="box"><h3>GM bridge</h3><p>A few script files inside the game: do one safe thing per call.</p></div>
+          <div class="box"><h3>Game engine</h3><p>Fights, quest tracking, waypoints, rewards, saving. As it always did.</p></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="three">
+      <div class="panel">
+        <h3>Live</h3>
+        <p>What an NPC says in answer to a player, when a fight starts and stops, the closing narration. The AI decides, seconds at a time.</p>
+      </div>
+      <div class="panel">
+        <h3>Written once, run by the game</h3>
+        <p>A quest's texts, tasks and waypoints. A reaction loaded on an NPC ("at half health, yield"). The AI writes it; the game runs it with no AI present.</p>
+      </div>
+      <div class="panel">
+        <h3>The game's own</h3>
+        <p>Combat, counting kills, arriving at a waypoint, paying rewards, saving. A quest survives restarts and a player's absence like any other quest.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="game">
+    <h2>The game systems it uses</h2>
+    <p>Nothing here invents a quest system or an NPC system. The game master drives what the game already ships.</p>
+    <div class="table">
+      <table>
+        <thead><tr><th>In the game</th><th>Used for</th></tr></thead>
+        <tbody>
+          <tr><td>Chronicles, the player-made quest builder</td><td>Quests the AI writes: journal entries, tasks, waypoints, kill and craft counters. Saved by the game.</td></tr>
+          <tr><td>Creature AI and combat</td><td>NPCs of a scene fight by the game's own rules, at its strength classes: normal, elite, boss.</td></tr>
+          <tr><td>Spatial chat, emotes, comm calls, mail, pop-up windows</td><td>How NPCs speak and how a story is narrated to one player.</td></tr>
+          <tr><td>Script triggers: speech heard, players near, damage, death, gifts</td><td>How the AI learns what a player said and did.</td></tr>
+          <tr><td>Regions, cities and the Galactic Civil War score</td><td>The situation report: where a player is and which side holds the place.</td></tr>
+          <tr><td>Professions, factions, guilds, badges, collections</td><td>Who the story is for.</td></tr>
+          <tr><td>The admin console and script reloading</td><td>How the tools reach the game, with nothing added to the engine.</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <h3 class="sub">Supported servers</h3>
+    <div class="two">
+      <div class="panel">
+        <h3>SWG Source <span class="tag good">full</span></h3>
+        <p>The NGE-era server code: C++ engine, Java scripts. Everything on this page: 39 tools, storytelling, the web application and the studio. A CU-hybrid server on the same engine uses the same driver.</p>
+      </div>
+      <div class="panel">
+        <h3>Core3 (SWGEmu, Pre-CU) <span class="tag">support tools</span></h3>
+        <p>18 tools that read the server and run Lua on it, each change with its undo. Core3 is an emulator of an earlier version of the game, and several systems the storytelling side builds on are not in it: the Chronicles quest builder, collections, regional war scores. So Core3 gets game-master support and Lua-run events, not journal quests, the canon or the studio.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="features">
+    <h2>Features</h2>
+    <div class="cards">
+      <div class="card"><h3>Situation report</h3><p>One read tells an agent the place, the war standing there, the character, and who is near.</p></div>
+      <div class="card"><h3>Journal quests</h3><p>AI-written quests in the game's own journal, with a waypoint on every step and counters the game keeps.</p></div>
+      <div class="card"><h3>Directed scenes</h3><p>NPCs that speak, listen, move and fight on cue, with instant reactions loaded in advance.</p></div>
+      <div class="card"><h3>Story memory</h3><p>The plan and a log of each story, so it outlasts a conversation, a restart, and a week away.</p></div>
+      <div class="card"><h3>The canon</h3><p>Setting, themes, server-wide events, recurring characters, places, templates. Versioned, approved by a person.</p></div>
+      <div class="card"><h3>The Studio</h3><p>A chat with an authoring AI that checks the game for what exists and saves drafts for you to approve.</p></div>
+      <div class="card"><h3>Roles</h3><p>A token per role. A storyteller or a stage manager cannot grant credits, whatever its prompt is talked into.</p></div>
+      <div class="card"><h3>Activity log</h3><p>Every tool call an agent made, with arguments, result, duration, and whether it was refused.</p></div>
+      <div class="card"><h3>Support tools</h3><p>Help a player, grant, move, fix a quest, read logs, back up, restart. Journalled, with undo.</p></div>
+      <div class="card"><h3>Guards</h3><p>Protected characters, owner confirmation for risky actions, input checked before the game sees it.</p></div>
+      <div class="card"><h3>Guides for agents</h3><p>How-to guides served with the tools: storytelling, quests, scenes, incidents, operations.</p></div>
+      <div class="card"><h3>Local models</h3><p>The Studio runs on Anthropic, OpenAI, or a local Ollama. Nothing has to leave your network.</p></div>
+    </div>
+  </section>
+
+  <section id="phase">
+    <h2>Where it is</h2>
+    <p>A working first version, run on one private server. Honest about how far each part has been tried.</p>
+    <div class="table">
+      <table>
+        <thead><tr><th>Part</th><th>State</th></tr></thead>
+        <tbody>
+          <tr><td>Game-master support tools, both server kinds</td><td><span class="tag good">in use</span></td></tr>
+          <tr><td>Scenes, the situation report, journal quests</td><td><span class="tag good">built</span> played in game</td></tr>
+          <tr><td>Story memory, activity log, event intake, roles</td><td><span class="tag good">built</span> tested</td></tr>
+          <tr><td>The canon, the web application, the Studio</td><td><span class="tag warn">first version</span> not yet used by anyone but its author</td></tr>
+          <tr><td>An agent running a whole story by itself from a plain request</td><td><span class="tag">not yet done</span></td></tr>
+          <tr><td>Quest chains and rewards, things to find, a fuller picture of the player</td><td><span class="tag">designed</span></td></tr>
+          <tr><td>Story arcs over weeks, towns that change with them</td><td><span class="tag">designed</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+    <div class="two">
+      <div class="panel">
+        <h3>Next</h3>
+        <ol>
+          <li>One story run end to end by an agent, from a player's plain request.</li>
+          <li>The game telling the game master when a quest completes, for rewards and chains.</li>
+          <li>Actions from the web application: abandon a quest, end a scene, undo.</li>
+          <li>Arcs: a story for the whole server, in phases, over weeks.</li>
+        </ol>
+      </div>
+      <div class="panel">
+        <h3>Read more</h3>
+        <ul>
+          <li><a href="https://github.com/magaoidh-swg/swg-gamemaster/blob/main/docs/design/game-master.md">How the game master works</a>: layers, state, flows, diagrams</li>
+          <li><a href="https://github.com/magaoidh-swg/swg-gamemaster/blob/main/docs/stack.md">Running the whole stack</a></li>
+          <li><a href="https://github.com/magaoidh-swg/swg-gamemaster/blob/main/docs/tools/swg-source.md">Every tool</a>, as an agent reads it</li>
+          <li><a href="https://github.com/magaoidh-swg/swg-gamemaster/blob/main/docs/proposals/game-systems.md">What the game engine allows</a>, checked in its code</li>
+          <li><a href="https://github.com/magaoidh-swg/swg-gamemaster/blob/main/docs/proposals/living-world.md">The living-world design</a>: arcs, towns, factions</li>
+        </ul>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <p>swg-gamemaster is open source under the MIT licence. It is a fan project for private servers and is not affiliated with Lucasfilm, Disney, Sony Online Entertainment or Daybreak. Star Wars Galaxies and Star Wars are trademarks of their owners.</p>
+</footer>
+</body>
+</html>

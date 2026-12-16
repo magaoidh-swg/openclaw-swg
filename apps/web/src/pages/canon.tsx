@@ -1,0 +1,267 @@
+// The canon: what people and the authoring AI have written about the world, and its state.
+import { useState } from "react";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { toast } from "sonner";
+import { Empty, Loading, Page, Section, StateBadge } from "@/components/rows";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Textarea } from "@/components/ui/textarea";
+import { api, CONTENT_KINDS, type Content, type ContentHistory, type ContentKind, type ContentState } from "@/lib/api";
+import { ago, kindLabel, when } from "@/lib/format";
+import { useLoad } from "@/lib/live";
+
+const KIND_HELP: Record<ContentKind, string> = {
+  setting: "What is true of this server's world.",
+  theme: "A tone or subject running for a while; colours every story.",
+  event: "Something happening to the whole server, with dates.",
+  cast: "A recurring character: name, voice, what they want and know.",
+  place: "A named spot with coordinates.",
+  story_template: "A story's shape with the names left open.",
+  scene_template: "A cast, their lines and reactions, and a place.",
+  chronicle_template: "A quest's tasks with the places and targets left open.",
+  arc: "A story for the whole server in phases over weeks.",
+};
+
+/** What a person can do with a piece of content in each state. */
+const NEXT: Record<ContentState, Array<{ to: ContentState; label: string }>> = {
+  draft: [{ to: "approved", label: "Approve" }, { to: "archived", label: "Archive" }],
+  approved: [{ to: "active", label: "Switch on" }, { to: "draft", label: "Send back to draft" }, { to: "archived", label: "Archive" }],
+  active: [{ to: "ended", label: "End" }],
+  ended: [{ to: "archived", label: "Archive" }, { to: "active", label: "Switch on again" }],
+  archived: [{ to: "draft", label: "Reopen as draft" }],
+};
+
+export function CanonPage() {
+  const [params, setParams] = useSearchParams();
+  const state = params.get("state") ?? "all";
+  const content = useLoad(() => api.get<Content[]>(`content${state === "all" ? "" : `?state=${state}`}`), [state]);
+  return (
+    <Page
+      title="Canon"
+      hint="What the people who run this server, and the authoring AI, have written about its world. In-game agents see what is approved or active."
+      actions={
+        <div className="flex items-center gap-2">
+          <Select value={state} onValueChange={(v) => setParams({ state: v })}>
+            <SelectTrigger className="w-36">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {["all", "draft", "approved", "active", "ended", "archived"].map((s) => (
+                <SelectItem key={s} value={s}>
+                  {s}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Button asChild>
+            <Link to="/canon/new">Write</Link>
+          </Button>
+        </div>
+      }
+    >
+      <Loading of={content}>
+        {(rows) =>
+          rows.length ? (
+            CONTENT_KINDS.filter((k) => rows.some((c) => c.kind === k)).map((kind) => (
+              <Section key={kind} title={`${kindLabel(kind)} — ${KIND_HELP[kind]}`}>
+                <div className="grid gap-3 md:grid-cols-2">
+                  {rows
+                    .filter((c) => c.kind === kind)
+                    .map((c) => (
+                      <Link key={c.id} to={`/canon/${c.id}`} className="group">
+                        <Card className="h-full transition-colors group-hover:border-primary">
+                          <CardHeader>
+                            <CardTitle className="flex items-center justify-between gap-2 text-base">
+                              <span>{c.title}</span>
+                              <StateBadge state={c.state} />
+                            </CardTitle>
+                            <CardDescription>{c.summary}</CardDescription>
+                          </CardHeader>
+                          <CardContent className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                            <Badge variant="outline">written by {c.author}</Badge>
+                            {c.starts ? <span>{when(c.starts)}{c.ends ? ` to ${when(c.ends)}` : ""}</span> : null}
+                            <span>updated {ago(c.updated)}</span>
+                          </CardContent>
+                        </Card>
+                      </Link>
+                    ))}
+                </div>
+              </Section>
+            ))
+          ) : (
+            <Empty>Nothing written yet. Write the first piece here, or ask the authoring AI in the Studio.</Empty>
+          )
+        }
+      </Loading>
+    </Page>
+  );
+}
+
+interface Draft {
+  kind: ContentKind;
+  title: string;
+  summary: string;
+  text: string;
+  data: string;
+  starts: string;
+  ends: string;
+}
+
+const toLocal = (iso?: string) => (iso ? new Date(new Date(iso).getTime() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) : "");
+const fromLocal = (local: string) => (local ? new Date(local).toISOString() : undefined);
+
+function Editor({ initial, id, onSaved }: { initial: Draft; id?: string; onSaved: (c: Content) => void }) {
+  const [draft, setDraft] = useState(initial);
+  const [saving, setSaving] = useState(false);
+  const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((d) => ({ ...d, [key]: value }));
+  const dated = draft.kind === "event" || draft.kind === "arc";
+  async function save() {
+    setSaving(true);
+    try {
+      let data: unknown;
+      try {
+        data = draft.data.trim() ? JSON.parse(draft.data) : undefined;
+      } catch {
+        throw new Error("Structured fields: not valid JSON");
+      }
+      const saved = await api.saveContent({ id, kind: draft.kind, title: draft.title, summary: draft.summary, text: draft.text, data, starts: fromLocal(draft.starts), ends: fromLocal(draft.ends) });
+      toast.success(id ? "Saved as a new version" : "Draft created");
+      onSaved(saved);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <Card>
+      <CardContent className="flex flex-col gap-4">
+        {id ? null : (
+          <div className="flex flex-col gap-1.5">
+            <Label>Kind</Label>
+            <Select value={draft.kind} onValueChange={(v) => set("kind", v as ContentKind)}>
+              <SelectTrigger className="w-64">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {CONTENT_KINDS.map((k) => (
+                  <SelectItem key={k} value={k}>
+                    {kindLabel(k)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="text-xs text-muted-foreground">{KIND_HELP[draft.kind]}</p>
+          </div>
+        )}
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="title">Title</Label>
+          <Input id="title" maxLength={80} value={draft.title} onChange={(e) => set("title", e.target.value)} />
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="summary">Summary</Label>
+          <Input id="summary" maxLength={300} value={draft.summary} onChange={(e) => set("summary", e.target.value)} />
+          <p className="text-xs text-muted-foreground">One or two sentences. This is what an agent sees when it skims the canon.</p>
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="text">Text</Label>
+          <Textarea id="text" rows={12} maxLength={8000} value={draft.text} onChange={(e) => set("text", e.target.value)} />
+          <p className="text-xs text-muted-foreground">Written for a game master who was not in the room when you decided this.</p>
+        </div>
+        {dated ? (
+          <div className="grid gap-4 md:grid-cols-2">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="starts">Starts</Label>
+              <Input id="starts" type="datetime-local" value={draft.starts} onChange={(e) => set("starts", e.target.value)} />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="ends">Ends</Label>
+              <Input id="ends" type="datetime-local" value={draft.ends} onChange={(e) => set("ends", e.target.value)} />
+            </div>
+          </div>
+        ) : null}
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="data">Structured fields (JSON, optional)</Label>
+          <Textarea id="data" rows={4} className="font-mono text-xs" value={draft.data} onChange={(e) => set("data", e.target.value)} placeholder='{"planet": "tatooine", "x": 3900, "z": -4600}' />
+        </div>
+        <div>
+          <Button onClick={save} disabled={saving}>
+            {id ? "Save a new version" : "Create draft"}
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+export function CanonNewPage() {
+  const navigate = useNavigate();
+  return (
+    <Page title="Write for the canon" hint="It starts as a draft. In-game agents see it once you approve it.">
+      <Editor initial={{ kind: "theme", title: "", summary: "", text: "", data: "", starts: "", ends: "" }} onSaved={(c) => navigate(`/canon/${c.id}`)} />
+    </Page>
+  );
+}
+
+export function CanonItemPage() {
+  const { id = "" } = useParams();
+  const detail = useLoad(() => api.get<{ content: Content; history: ContentHistory[] }>(`content/${id}`), [id]);
+  async function move(to: ContentState) {
+    try {
+      await api.setContentState(id, to);
+      toast.success(`Now ${to}`);
+      detail.reload();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    }
+  }
+  return (
+    <Loading of={detail}>
+      {({ content: c, history }) => (
+        <Page
+          title={
+            <span className="inline-flex items-center gap-2">
+              {c.title} <StateBadge state={c.state} />
+            </span>
+          }
+          hint={
+            <>
+              {kindLabel(c.kind)} · version {c.version} · written by {c.author} · updated {ago(c.updated)} · <span className="font-mono text-xs">{c.id}</span>
+            </>
+          }
+          actions={
+            <div className="flex flex-wrap gap-2">
+              {NEXT[c.state].map((n, i) => (
+                <Button key={n.to} variant={i === 0 ? "default" : "outline"} onClick={() => move(n.to)}>
+                  {n.label}
+                </Button>
+              ))}
+            </div>
+          }
+        >
+          <p className="text-sm text-muted-foreground">
+            {c.state === "draft" ? "A draft: in-game agents do not see it." : c.state === "approved" || c.state === "active" ? "In the canon: in-game agents read it." : "Kept, but not shown to in-game agents."}
+          </p>
+          <Editor key={c.version} id={c.id} initial={{ kind: c.kind, title: c.title, summary: c.summary, text: c.text, data: c.data === "{}" ? "" : JSON.stringify(JSON.parse(c.data), null, 2), starts: toLocal(c.starts), ends: toLocal(c.ends) }} onSaved={() => detail.reload()} />
+          <Section title="History">
+            <Card>
+              <CardContent className="flex flex-col divide-y text-sm">
+                {history.map((h, i) => (
+                  <div key={`${h.ts}-${i}`} className="flex flex-wrap items-center gap-3 py-2">
+                    <span className="text-muted-foreground tabular-nums">{when(h.ts)}</span>
+                    <Badge variant="secondary">{h.what}</Badge>
+                    <span className="text-muted-foreground">by {h.who}</span>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          </Section>
+        </Page>
+      )}
+    </Loading>
+  );
+}

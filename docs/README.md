@@ -5,6 +5,7 @@ notes) is kept only in [history/](history/README.md).
 
 | Document | What it covers |
 |---|---|
+| [stack.md](stack.md) | Running everything together: the web application, the game master service, the studio and their database behind one address; the pages; the model behind the Studio; sign-in; backup |
 | [mcp-server.md](mcp-server.md) | Running the server for either driver, every setting, connecting a client |
 | [tools/swg-source.md](tools/swg-source.md) | Every SWG Source tool as an agent reads it: description, use case, examples, parameters (generated) |
 | [tools/core3.md](tools/core3.md) | The same for Core3 (generated) |

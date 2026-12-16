@@ -5,19 +5,20 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, normalize } from "node:path";
 import { describe, expect, it } from "vitest";
 
-const SKIP = new Set(["node_modules", ".git", "dist"]);
+const SKIP = new Set(["node_modules", ".git", "dist", ".venv"]);
 
-function markdownFiles(dir: string, out: string[] = []): string[] {
+function markdownFiles(dir: string, out: string[] = [], ext = ".md"): string[] {
   for (const name of readdirSync(dir)) {
     if (SKIP.has(name)) continue;
     const path = join(dir, name);
-    if (statSync(path).isDirectory()) markdownFiles(path, out);
-    else if (name.endsWith(".md")) out.push(path.replace(/\\/g, "/"));
+    if (statSync(path).isDirectory()) markdownFiles(path, out, ext);
+    else if (name.endsWith(ext)) out.push(path.replace(/\\/g, "/"));
   }
   return out;
 }
 
-const files = markdownFiles(".");
+// The project site is documentation too: the same two wording rules apply to its pages.
+const files = [...markdownFiles("."), ...markdownFiles("site", [], ".html")];
 const isHistory = (f: string) => f.startsWith("docs/history/");
 
 describe("documentation", () => {

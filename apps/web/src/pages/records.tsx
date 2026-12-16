@@ -1,0 +1,301 @@
+// The read pages: Now, Stories, one story, Characters, one character, Activity, Events.
+import { useState } from "react";
+import { Link, useParams, useSearchParams } from "react-router";
+import { CallsTable, Empty, EventsTable, Expand, Code, Loading, Page, PlayerLink, Section, StateBadge, StoriesTable } from "@/components/rows";
+import { Badge } from "@/components/ui/badge";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { api, type Character, type GameEvent, type Overview, type Story, type StoryNote, type ToolCall } from "@/lib/api";
+import { ago, eventText, pretty, when } from "@/lib/format";
+import { useLoad } from "@/lib/live";
+
+const Stat = ({ value, label }: { value: number; label: string }) => (
+  <Card>
+    <CardHeader>
+      <CardDescription>{label}</CardDescription>
+      <CardTitle className="text-2xl tabular-nums">{value}</CardTitle>
+    </CardHeader>
+  </Card>
+);
+
+export function NowPage() {
+  const overview = useLoad(() => api.get<Overview>("overview"), []);
+  const stories = useLoad(() => api.get<Story[]>("stories?status=open"), []);
+  const calls = useLoad(() => api.get<ToolCall[]>("calls?limit=15"), []);
+  const events = useLoad(() => api.get<GameEvent[]>("events?limit=15"), []);
+  return (
+    <Page title="Now" hint="What the game master is doing on this server.">
+      <Loading of={overview}>
+        {(o) => (
+          <>
+            <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+              <Stat value={o.last24h.openStories} label="open stories" />
+              <Stat value={o.last24h.calls} label="tool calls, 24 h" />
+              <Stat value={o.last24h.failedCalls} label="failed or refused, 24 h" />
+              <Stat value={o.last24h.events} label="game events, 24 h" />
+            </div>
+            <Card>
+              <CardHeader>
+                <CardTitle className="text-base">Server</CardTitle>
+                <CardDescription>
+                  swg-gamemaster {o.version} · driver {o.driver} · {o.tools} tools · store: {o.store.kind} ({o.store.where}), schema {o.store.schema}
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-2 text-sm">
+                <div className="text-muted-foreground">Roles with a token: {o.roles?.length ? o.roles.join(", ") : "none"}</div>
+                {o.online ? <Code>{o.online}</Code> : null}
+                {o.error ? <div className="text-muted-foreground">Server details unavailable: {o.error}</div> : null}
+              </CardContent>
+            </Card>
+          </>
+        )}
+      </Loading>
+      <Section title="Open stories">
+        <Loading of={stories}>{(s) => <StoriesTable stories={s} empty="No open stories." />}</Loading>
+      </Section>
+      <Section title="Latest tool calls">
+        <Loading of={calls}>{(c) => <CallsTable calls={c} />}</Loading>
+      </Section>
+      <Section title="Latest game events">
+        <Loading of={events}>{(e) => <EventsTable events={e} />}</Loading>
+      </Section>
+    </Page>
+  );
+}
+
+export function StoriesPage() {
+  const [params, setParams] = useSearchParams();
+  const status = params.get("status") ?? "open";
+  const stories = useLoad(() => api.get<Story[]>(`stories?status=${status}`), [status]);
+  return (
+    <Page
+      title="Stories"
+      hint="Each story is an agent's plan for one character, and the log of what happened."
+      actions={
+        <Select value={status} onValueChange={(v) => setParams({ status: v })}>
+          <SelectTrigger className="w-32">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="open">Open</SelectItem>
+            <SelectItem value="closed">Closed</SelectItem>
+            <SelectItem value="all">All</SelectItem>
+          </SelectContent>
+        </Select>
+      }
+    >
+      <Loading of={stories}>{(s) => <StoriesTable stories={s} />}</Loading>
+    </Page>
+  );
+}
+
+interface StoryDetail {
+  story: Story;
+  notes: StoryNote[];
+  calls: ToolCall[];
+  events: GameEvent[];
+}
+
+export function StoryPage() {
+  const { id = "" } = useParams();
+  const detail = useLoad(() => api.get<StoryDetail>(`stories/${id}`), [id]);
+  return (
+    <Loading of={detail}>
+      {(d) => {
+        const items = [
+          ...d.notes.map((n) => ({ ts: n.ts, kind: n.kind, body: <span className="whitespace-pre-wrap">{n.text}</span> })),
+          ...d.calls.map((c) => ({
+            ts: c.ts,
+            kind: "call",
+            body: (
+              <Expand
+                summary={
+                  <span className="inline-flex items-center gap-2">
+                    <span className="font-mono text-xs">{c.tool}</span>
+                    <Badge variant="outline">{c.role}</Badge>
+                    <StateBadge state={c.isError ? "failed" : "ok"} />
+                  </span>
+                }
+              >
+                <Code>{pretty(c.args)}</Code>
+                <Code>{c.result}</Code>
+              </Expand>
+            ),
+          })),
+          ...d.events.map((e) => ({ ts: e.ts, kind: e.type, body: <span>{eventText(e.raw, Boolean(e.scene))}</span> })),
+        ].sort((a, b) => (a.ts < b.ts ? -1 : a.ts > b.ts ? 1 : 0));
+        return (
+          <Page
+            title={
+              <span className="inline-flex items-center gap-2">
+                {d.story.title} <StateBadge state={d.story.status} />
+              </span>
+            }
+            hint={
+              <>
+                For <PlayerLink player={d.story.player} /> · opened {when(d.story.created)} · last activity {ago(d.story.updated)} · <span className="font-mono text-xs">{d.story.id}</span>
+              </>
+            }
+          >
+            <Section title="Brief">
+              <Card>
+                <CardContent className="text-sm whitespace-pre-wrap">{d.story.brief}</CardContent>
+              </Card>
+            </Section>
+            <Section title={`Timeline (${items.length})`}>
+              {items.length ? (
+                <Card>
+                  <CardContent className="flex flex-col divide-y">
+                    {items.map((item, i) => (
+                      <div key={`${item.ts}-${i}`} className="grid gap-1 py-2 text-sm md:grid-cols-[11rem_6rem_1fr] md:gap-3">
+                        <span className="text-muted-foreground tabular-nums" title={item.ts}>
+                          {when(item.ts)}
+                        </span>
+                        <span>
+                          <Badge variant="secondary">{item.kind}</Badge>
+                        </span>
+                        <div className="min-w-0">{item.body}</div>
+                      </div>
+                    ))}
+                  </CardContent>
+                </Card>
+              ) : (
+                <Empty>Nothing has happened yet.</Empty>
+              )}
+            </Section>
+          </Page>
+        );
+      }}
+    </Loading>
+  );
+}
+
+export function CharactersPage() {
+  const characters = useLoad(() => api.get<Character[]>("characters"), []);
+  return (
+    <Page title="Characters" hint="Characters the game master has dealt with: named in a story, a tool call or a game event.">
+      <Loading of={characters}>
+        {(rows) =>
+          rows.length ? (
+            <div className="rounded-lg border">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Character</TableHead>
+                    <TableHead>Stories</TableHead>
+                    <TableHead>Tool calls</TableHead>
+                    <TableHead>Game events</TableHead>
+                    <TableHead>Last seen</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {rows.map((c) => (
+                    <TableRow key={c.player}>
+                      <TableCell>
+                        <PlayerLink player={c.player} />
+                      </TableCell>
+                      <TableCell>
+                        {c.stories}
+                        {c.openStories ? ` (${c.openStories} open)` : ""}
+                      </TableCell>
+                      <TableCell>{c.calls}</TableCell>
+                      <TableCell>{c.events}</TableCell>
+                      <TableCell className="text-muted-foreground" title={c.lastSeen}>
+                        {ago(c.lastSeen)}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          ) : (
+            <Empty>No characters yet.</Empty>
+          )
+        }
+      </Loading>
+    </Page>
+  );
+}
+
+export function CharacterPage() {
+  const { name = "" } = useParams();
+  const detail = useLoad(() => api.get<{ player: string; stories: Story[]; calls: ToolCall[]; events: GameEvent[] }>(`characters/${encodeURIComponent(name)}`), [name]);
+  return (
+    <Loading of={detail}>
+      {(d) => (
+        <Page title={d.player} hint={<Link to="/characters">All characters</Link>}>
+          <Section title="Stories">
+            <StoriesTable stories={d.stories} />
+          </Section>
+          <Section title="What the game master did for this character">
+            <CallsTable calls={d.calls} />
+          </Section>
+          <Section title="What the game reported">
+            <EventsTable events={d.events} />
+          </Section>
+        </Page>
+      )}
+    </Loading>
+  );
+}
+
+function Filter({ name, placeholder, params, setParams }: { name: string; placeholder: string; params: URLSearchParams; setParams: (p: URLSearchParams) => void }) {
+  const [value, setValue] = useState(params.get(name) ?? "");
+  const apply = () => {
+    const next = new URLSearchParams(params);
+    if (value.trim()) next.set(name, value.trim());
+    else next.delete(name);
+    setParams(next);
+  };
+  return <Input className="w-44" placeholder={placeholder} value={value} onChange={(e) => setValue(e.target.value)} onBlur={apply} onKeyDown={(e) => e.key === "Enter" && apply()} />;
+}
+
+export function ActivityPage() {
+  const [params, setParams] = useSearchParams();
+  const query = new URLSearchParams(params);
+  query.set("limit", "200");
+  const calls = useLoad(() => api.get<ToolCall[]>(`calls?${query}`), [params.toString()]);
+  return (
+    <Page title="Activity" hint="Every tool call an agent made, newest first, with its arguments and what came back.">
+      <div className="flex flex-wrap items-center gap-2">
+        <Filter name="tool" placeholder="tool, e.g. nge_actor" params={params} setParams={setParams} />
+        <Filter name="role" placeholder="role" params={params} setParams={setParams} />
+        <Filter name="player" placeholder="character" params={params} setParams={setParams} />
+        <Filter name="story" placeholder="story id" params={params} setParams={setParams} />
+        <label className="flex items-center gap-2 text-sm">
+          <input
+            type="checkbox"
+            checked={params.get("errors") === "1"}
+            onChange={(e) => {
+              const next = new URLSearchParams(params);
+              if (e.target.checked) next.set("errors", "1");
+              else next.delete("errors");
+              setParams(next);
+            }}
+          />
+          failed only
+        </label>
+      </div>
+      <Loading of={calls}>{(c) => <CallsTable calls={c} empty="No calls match." />}</Loading>
+    </Page>
+  );
+}
+
+export function EventsPage() {
+  const [params, setParams] = useSearchParams();
+  const query = new URLSearchParams(params);
+  query.set("limit", "300");
+  const events = useLoad(() => api.get<GameEvent[]>(`events?${query}`), [params.toString()]);
+  return (
+    <Page title="Events" hint="What the game reported through the bridge: logins, results of calls, what scene actors sensed.">
+      <div className="flex flex-wrap items-center gap-2">
+        <Filter name="type" placeholder="type: login, scene, result" params={params} setParams={setParams} />
+        <Filter name="player" placeholder="character" params={params} setParams={setParams} />
+        <Filter name="scene" placeholder="scene id" params={params} setParams={setParams} />
+      </div>
+      <Loading of={events}>{(e) => <EventsTable events={e} empty="No events match." />}</Loading>
+    </Page>
+  );
+}

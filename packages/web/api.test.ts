@@ -39,22 +39,30 @@ async function signIn(base: string): Promise<string> {
 }
 
 describe("web application", () => {
-  it("serves its files without a session, with a content policy", async () => {
+  it("is the API only: no pages", async () => {
     const { base } = await start();
-    const page = await fetch(`${base}/`);
-    expect(page.status).toBe(200);
-    expect(page.headers.get("content-type")).toContain("text/html");
-    expect(page.headers.get("content-security-policy")).toContain("default-src 'self'");
-    expect(await page.text()).toContain("swg-gamemaster");
-    expect((await fetch(`${base}/app.js`)).headers.get("content-type")).toContain("javascript");
-    expect((await fetch(`${base}/style.css`)).status).toBe(200);
-    expect((await fetch(`${base}/nope.js`)).status).toBe(404);
+    expect((await fetch(`${base}/`)).status).toBe(404);
+    expect((await fetch(`${base}/app.js`)).status).toBe(404);
+  });
+
+  it("with no password, everyone who can reach it is the operator", async () => {
+    const store = await openStore({});
+    const web = createWeb({ store: async () => store, info: async () => ({ version: "9.9.9" }) });
+    const http = await serveHttp(OPTIONS, { port: 0, host: "127.0.0.1", token: TOKEN, web });
+    closers.push(() => new Promise((r) => http.close(r)));
+    closers.push(() => store.close());
+    const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+    expect(await (await fetch(`${base}/api/me`)).json()).toEqual({ signedIn: true, auth: false });
+    expect((await fetch(`${base}/api/overview`)).status).toBe(200);
+    expect((await fetch(`${base}/api/content`, { method: "POST", body: JSON.stringify({ kind: "theme", title: "T", summary: "S", text: "X" }) })).status).toBe(200);
+    // the MCP endpoint still needs its token
+    expect((await fetch(`${base}/mcp`, { method: "POST", body: "{}" })).status).toBe(401);
   });
 
   it("answers nothing from the store without signing in, and refuses a wrong password", async () => {
     const { base } = await start();
     for (const path of ["overview", "stories", "stories/the-well-0000", "calls", "events", "characters", "stream"]) expect((await fetch(`${base}/api/${path}`)).status, path).toBe(401);
-    expect(await (await fetch(`${base}/api/me`)).json()).toEqual({ signedIn: false });
+    expect(await (await fetch(`${base}/api/me`)).json()).toEqual({ signedIn: false, auth: true });
     expect((await fetch(`${base}/api/login`, { method: "POST", body: JSON.stringify({ password: "wrong horse battery" }) })).status).toBe(401);
     expect((await fetch(`${base}/api/login`, { method: "POST", body: "not json" })).status).toBe(401);
     expect((await fetch(`${base}/api/overview`, { headers: { cookie: "gm_session=forged" } })).status).toBe(401);
@@ -66,7 +74,7 @@ describe("web application", () => {
     expect(cookie).toMatch(/^gm_session=[0-9a-f]{64}$/);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const get = async (path: string): Promise<any> => (await fetch(`${base}/api/${path}`, { headers: { cookie } })).json();
-    expect(await get("me")).toEqual({ signedIn: true });
+    expect(await get("me")).toEqual({ signedIn: true, auth: true });
     const overview = await get("overview");
     expect(overview).toMatchObject({ version: "9.9.9", tools: 3, store: { kind: "memory" }, last24h: { openStories: 1, calls: 2, failedCalls: 1, events: 2 } });
     expect((await get("stories?status=open")).map((s: { id: string }) => s.id)).toEqual(["the-well-0000"]);

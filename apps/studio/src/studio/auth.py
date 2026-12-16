@@ -1,0 +1,44 @@
+"""Who may use the studio: whoever the game master service counts as its operator.
+
+The game master service owns sign-in. The studio passes the request's session cookie on and asks;
+when that service runs without a password, it answers yes to everyone, and so does the studio.
+There is one place that decides.
+"""
+
+from typing import Annotated, cast
+
+import httpx
+from fastapi import Cookie, Depends, HTTPException, Request, status
+
+SESSION_COOKIE = "gm_session"
+
+
+class SessionChecker:
+    """Asks the game master service whether a request is from its operator."""
+
+    def __init__(self, client: httpx.AsyncClient, core_url: str) -> None:
+        self._client = client
+        self._me = f"{core_url.rstrip('/')}/api/me"
+
+    async def signed_in(self, cookie: str | None) -> bool:
+        headers = {"cookie": f"{SESSION_COOKIE}={cookie}"} if cookie else {}
+        try:
+            response = await self._client.get(self._me, headers=headers, timeout=10)
+        except httpx.HTTPError as error:
+            raise HTTPException(
+                status.HTTP_503_SERVICE_UNAVAILABLE, "the game master service cannot be reached to check the session"
+            ) from error
+        if response.status_code != httpx.codes.OK:
+            return False
+        body: object = response.json()
+        return isinstance(body, dict) and cast("dict[str, object]", body).get("signedIn") is True
+
+
+async def require_operator(request: Request, gm_session: Annotated[str | None, Cookie()] = None) -> None:
+    """A FastAPI dependency: 401 unless the game master service says this is its operator."""
+    checker: SessionChecker = request.app.state.sessions
+    if not await checker.signed_in(gm_session):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "sign in to the game master's web application first")
+
+
+Operator = Annotated[None, Depends(require_operator)]
