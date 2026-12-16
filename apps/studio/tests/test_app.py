@@ -1,0 +1,196 @@
+"""The studio's API with a scripted agent and a stand-in for the game master service.
+
+The database is real: set TEST_DATABASE_URL to a PostgreSQL the tests may write to.
+"""
+
+import json
+import os
+from collections.abc import AsyncGenerator, AsyncIterator, Sequence
+
+import httpx
+import pytest
+from pydantic import SecretStr
+
+from studio.agent import ChatEvent, RunnerInfo, TextDelta, ToolFinished, ToolStarted, Turn
+from studio.app import ChatMessage, Part, create_app, last_user_text
+from studio.config import Settings
+from studio.db import Database
+
+DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
+pytestmark = pytest.mark.skipif(not DATABASE_URL, reason="set TEST_DATABASE_URL to run the studio's tests")
+
+GOOD_COOKIE = "a-valid-session"
+
+
+class ScriptedRunner:
+    """An agent that looks one thing up, saves a draft and says so."""
+
+    def __init__(self) -> None:
+        self.seen: list[tuple[list[Turn], str]] = []
+        self.fail = False
+
+    def info(self) -> RunnerInfo:
+        return RunnerInfo(provider="test", model="scripted", tools=["nge_canon", "nge_draft"], ready=True)
+
+    async def run(self, history: Sequence[Turn], prompt: str) -> AsyncIterator[ChatEvent]:
+        self.seen.append((list(history), prompt))
+        yield TextDelta("Looking at the canon. ")
+        yield ToolStarted("call-1", "nge_canon", {})
+        yield ToolFinished("call-1", "SETTING\n(nothing written yet)", False)
+        if self.fail:
+            raise RuntimeError("the model went away")
+        yield ToolStarted("call-2", "nge_draft", {"kind": "theme", "title": "The Spice Shortage"})
+        yield ToolFinished("call-2", "draft the-spice-shortage-k3f9 saved", False)
+        yield TextDelta("Saved a draft theme: The Spice Shortage.")
+
+
+def core_service() -> httpx.AsyncClient:
+    """The game master service's /api/me: one cookie is a valid session."""
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        signed_in = f"gm_session={GOOD_COOKIE}" in request.headers.get("cookie", "")
+        return httpx.Response(200, json={"signedIn": signed_in})
+
+    return httpx.AsyncClient(transport=httpx.MockTransport(handle))
+
+
+@pytest.fixture
+async def stack() -> AsyncGenerator[tuple[httpx.AsyncClient, ScriptedRunner]]:
+    assert DATABASE_URL
+    settings = Settings(database_url=DATABASE_URL, mcp_token=SecretStr("t" * 32), core_url="http://core")
+    runner = ScriptedRunner()
+    async with Database.open(DATABASE_URL) as database:
+        app = create_app(settings, runner=runner, database=database, core=core_service())
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://studio") as client,
+        ):
+            yield client, runner
+
+
+def signed_in(client: httpx.AsyncClient) -> httpx.AsyncClient:
+    client.cookies.set("gm_session", GOOD_COOKIE)
+    return client
+
+
+async def test_health_needs_no_session(stack: tuple[httpx.AsyncClient, ScriptedRunner]) -> None:
+    client, _ = stack
+    response = await client.get("/studio/health")
+    assert response.status_code == 200
+    assert response.json() == {"ok": True, "database": True, "agent": True}
+
+
+async def test_everything_else_needs_a_session(stack: tuple[httpx.AsyncClient, ScriptedRunner]) -> None:
+    client, _ = stack
+    for method, path in [("GET", "/studio/info"), ("GET", "/studio/conversations"), ("POST", "/studio/conversations")]:
+        assert (await client.request(method, path, json={})).status_code == 401, path
+    client.cookies.set("gm_session", "forged")
+    assert (await client.get("/studio/conversations")).status_code == 401
+    chat = await client.post("/studio/chat", json={"messages": [], "conversation": "x"})
+    assert chat.status_code == 401
+
+
+async def test_a_conversation_is_kept_with_what_the_agent_did(stack: tuple[httpx.AsyncClient, ScriptedRunner]) -> None:
+    client, runner = stack
+    signed_in(client)
+    assert (await client.get("/studio/info")).json()["tools"] == ["nge_canon", "nge_draft"]
+    conversation = (await client.post("/studio/conversations", json={})).json()
+    assert conversation["title"] == "New conversation"
+
+    body = {
+        "conversation": conversation["id"],
+        "messages": [{"role": "user", "content": [{"type": "text", "text": "Draft a theme about a spice shortage."}]}],
+        "tools": {},
+        "runConfig": {},
+    }
+    response = await client.post("/studio/chat", json=body)
+    assert response.status_code == 200
+    stream = response.text
+    # assistant-ui's data stream: text deltas, tool calls with their arguments, tool results
+    assert '0:"Looking at the canon. "' in stream
+    assert '"toolName":"nge_draft"' in stream.replace(" ", "")
+    assert "draft the-spice-shortage-k3f9 saved" in stream
+    assert "Saved a draft theme" in stream
+
+    detail = (await client.get(f"/studio/conversations/{conversation['id']}")).json()
+    assert detail["conversation"]["title"] == "Draft a theme about a spice shortage."
+    user, assistant = detail["messages"]
+    assert (user["role"], user["text"]) == ("user", "Draft a theme about a spice shortage.")
+    assert assistant["text"] == "Looking at the canon. Saved a draft theme: The Spice Shortage."
+    assert [part["type"] for part in assistant["parts"]] == ["tool-call", "tool-result", "tool-call", "tool-result"]
+    assert assistant["parts"][2]["args"] == {"kind": "theme", "title": "The Spice Shortage"}
+
+    # the next turn gives the agent the stored history, not what the browser sends
+    body["messages"] = [{"role": "user", "content": "Make it darker."}]
+    await client.post("/studio/chat", json=body)
+    history, prompt = runner.seen[-1]
+    assert prompt == "Make it darker."
+    assert [(turn.role, turn.text[:20]) for turn in history] == [
+        ("user", "Draft a theme about "),
+        ("assistant", "Looking at the canon"),
+    ]
+
+    listed = (await client.get("/studio/conversations")).json()
+    assert conversation["id"] in [item["id"] for item in listed]
+    assert (await client.delete(f"/studio/conversations/{conversation['id']}")).json() == {"deleted": True}
+    assert (await client.get(f"/studio/conversations/{conversation['id']}")).status_code == 404
+
+
+async def test_a_failing_agent_is_reported_and_the_turn_is_still_stored(
+    stack: tuple[httpx.AsyncClient, ScriptedRunner],
+) -> None:
+    client, runner = stack
+    signed_in(client)
+    runner.fail = True
+    conversation = (await client.post("/studio/conversations", json={"title": "Failing"})).json()
+    body = {"conversation": conversation["id"], "messages": [{"role": "user", "content": "Go."}]}
+    response = await client.post("/studio/chat", json=body)
+    assert response.status_code == 200
+    assert "the model went away" in response.text
+    messages = (await client.get(f"/studio/conversations/{conversation['id']}")).json()["messages"]
+    assert "(The authoring agent stopped: RuntimeError: the model went away)" in messages[1]["text"]
+    await client.delete(f"/studio/conversations/{conversation['id']}")
+
+
+async def test_chat_refuses_an_unknown_conversation_and_an_empty_message(
+    stack: tuple[httpx.AsyncClient, ScriptedRunner],
+) -> None:
+    client, _ = stack
+    signed_in(client)
+    missing = await client.post("/studio/chat", json={"conversation": "nope", "messages": []})
+    assert missing.status_code == 404
+    conversation = (await client.post("/studio/conversations", json={})).json()
+    empty = await client.post(
+        "/studio/chat", json={"conversation": conversation["id"], "messages": [{"role": "user", "content": "  "}]}
+    )
+    assert empty.status_code == 422
+    await client.delete(f"/studio/conversations/{conversation['id']}")
+
+
+def test_last_user_text_reads_text_parts_only() -> None:
+    messages = [
+        ChatMessage(role="user", content="first"),
+        ChatMessage(role="assistant", content=[Part(type="text", text="an answer")]),
+        ChatMessage(
+            role="user", content=[Part(type="text", text="second"), Part(type="file"), Part(type="text", text="line")]
+        ),
+    ]
+    assert last_user_text(messages) == "second\nline"
+    assert last_user_text([]) == ""
+    assert json.loads(ChatMessage(role="user", content="x").model_dump_json())["content"] == "x"
+
+
+async def test_with_no_operator_password_everyone_is_the_operator() -> None:
+    """The game master service decides: when it runs open, the studio needs no cookie either."""
+    assert DATABASE_URL
+    settings = Settings(database_url=DATABASE_URL, mcp_token=SecretStr("t" * 32), core_url="http://core")
+    open_core = httpx.AsyncClient(
+        transport=httpx.MockTransport(lambda _: httpx.Response(200, json={"signedIn": True, "auth": False}))
+    )
+    async with Database.open(DATABASE_URL) as database:
+        app = create_app(settings, runner=ScriptedRunner(), database=database, core=open_core)
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://studio") as client,
+        ):
+            assert (await client.get("/studio/info")).status_code == 200

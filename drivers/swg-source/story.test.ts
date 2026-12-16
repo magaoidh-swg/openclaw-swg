@@ -126,3 +126,49 @@ describe("nge_activity", () => {
     await expect(server.gm.activity({ since: "yesterday" })).rejects.toThrow(/30m, 6h or 2d/);
   });
 });
+
+describe("nge_draft and nge_canon", () => {
+  const event = { kind: "event", title: "Boonta Eve Races", summary: "Three days of podracing fever in Mos Espa.", text: "Mos Espa fills with racing crews, gamblers and Hutt enforcers.", starts: "2026-12-16T18:00:00Z", ends: "2026-12-18T23:00:00Z", data: { planet: "tatooine" } };
+
+  it("a draft is not canon until a person approves it; then agents see it, and the situation names it", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-canon-")), "stories.db");
+    const { server } = await boot(file);
+    const saved = await server.gm.draft(event);
+    const id = /draft (\S+) saved \(event, version 1\)/.exec(saved)?.[1] ?? "";
+    expect(id).toMatch(/^boonta-eve-races-[a-z0-9]{4}$/);
+    expect(saved).toContain("not canon");
+    expect(await server.gm.canon({})).toContain("(none running or near)");
+    expect(await server.gm.canon({ kind: "event" })).toBe("(no event in the canon)");
+    expect(await server.gm.canon({ kind: "event", drafts: true })).toContain("(DRAFT: not approved)");
+    await expect(server.gm.canon({ id })).rejects.toThrow(/no such content in the canon/);
+
+    expect(await server.gm.draft({ id, title: "Boonta Eve Races", summary: "Three days of racing, bets and sabotage.", text: "Rewritten.", starts: event.starts })).toContain("version 2");
+    const store = await sharedStore({ file }, {});
+    await store.setContentState(id, "approved", "operator", "2026-12-16T12:30:00.000Z");
+    const canon = await server.gm.canon({});
+    expect(canon).toMatch(new RegExp(`upcoming: ${id}  \\[event\\] Boonta Eve Races \\(2026-12-16T18:00Z\\): Three days of racing, bets and sabotage\\.`));
+    expect(await server.gm.canon({ id })).toContain("Rewritten.");
+    await expect(server.gm.draft({ id, title: "x", summary: "y", text: "z", starts: event.starts })).rejects.toThrow(/is approved, not a draft/);
+    expect(await server.gm.situation({ player: "kira" })).toContain("upcoming event: Boonta Eve Races (2026-12-16T18:00Z)");
+    expect((await store.contentHistory(id)).map((h) => h.what)).toEqual(["draft -> approved", "edited", "created"]);
+  });
+
+  it("lists the setting, themes and other kinds, and refuses a draft that is not well formed", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-canon-")), "stories.db");
+    const { server } = await boot(file);
+    const store = await sharedStore({ file }, {});
+    const theme = /draft (\S+) saved/.exec(await server.gm.draft({ kind: "theme", title: "The Spice Shortage", summary: "Prices up, tempers short.", text: "Spice is scarce on Tatooine." }))?.[1] ?? "";
+    const cast = /draft (\S+) saved/.exec(await server.gm.draft({ kind: "cast", title: "Vess Tarkin", summary: "A moisture farmer who owes Dravis money.", text: "Nervous, proud." }))?.[1] ?? "";
+    await store.setContentState(theme, "active", "operator", "2026-12-16T12:10:00.000Z");
+    await store.setContentState(cast, "approved", "operator", "2026-12-16T12:10:00.000Z");
+    const canon = await server.gm.canon({});
+    expect(canon).toContain(`The Spice Shortage: Prices up, tempers short.  (${theme})`);
+    expect(canon).toContain("cast: 1");
+    expect(await server.gm.canon({ kind: "cast" })).toContain("[cast] Vess Tarkin: A moisture farmer who owes Dravis money.");
+    await expect(server.gm.draft({ kind: "dragon", title: "x", summary: "y", text: "z" })).rejects.toThrow(/kind must be one of/);
+    await expect(server.gm.draft({ kind: "event", title: "x", summary: "y", text: "z" })).rejects.toThrow(/needs starts/);
+    await expect(server.gm.draft({ kind: "theme", title: "x", summary: "y", text: "" })).rejects.toThrow(/text/);
+    await expect(server.gm.draft({ kind: "theme", title: "x", summary: "y", text: "z", data: [1] })).rejects.toThrow(/data: an object/);
+    await expect(server.gm.draft({ id: "nope-0000", title: "x", summary: "y", text: "z" })).rejects.toThrow(/no content nope-0000/);
+  });
+});

@@ -1,8 +1,11 @@
 # The studio: people and AI write the world together
 
-**Status: proposal. Nothing in this document is built.** It adds two things to the
-[platform](platform.md): the web application the owner asked for (React, Bun, assistant-ui,
-shadcn), and a way for people to author content that the in-game AI then uses.
+**Status: proposal, built as a first working version.** Built: content records with versions and
+approval, `nge_canon` and `nge_draft`, the `author` role, the React application with its Canon
+editor and Studio chat, and the studio service on Strands Agents
+([how to run it](../stack.md), [how it fits together](../design/game-master.md)). Not built: the
+Calendar and Templates pages, checking a draft's names against the game before approval, arcs,
+and accounts for admins who may write but not approve.
 
 ## 1. What it is for
 
@@ -68,8 +71,10 @@ as to everyone, and its calls appear in the activity log with its role.
 | **The agent reaches the game only through `/mcp`** | One set of tools, one set of guards, one activity log | A second, direct path from Python to the game |
 | **Drafts are approved by a person before the in-game AI can use them** | An authoring agent that can publish by itself is an agent that can change the tone of the server because a prompt was unclear | Auto-publish |
 
-**Which agent SDK** is open (section 9). Both candidates fit the design, because both take a
-streamable-HTTP MCP server as a tool source:
+**Which agent SDK:** Strands Agents is the one in use, because Anthropic, OpenAI and a local
+Ollama are all first-party providers in it, and the owner's models are on the first and the last.
+The agent sits behind one small interface in the studio, so the choice can be revisited. Both
+candidates fit the design, because both take a streamable-HTTP MCP server as a tool source:
 
 | | OpenAI Agents SDK | Strands Agents |
 |---|---|---|
@@ -78,7 +83,6 @@ streamable-HTTP MCP server as a tool source:
 | Multiple agents | Handoffs between agents | Agents as tools, and multi-agent patterns |
 | Tracing | Built in, to OpenAI's dashboard or elsewhere | OpenTelemetry |
 
-The choice follows the model the owner wants to pay for, more than anything in this design.
 
 ## 4. Content people write
 
@@ -184,11 +188,9 @@ Step 1 does not depend on any decision below.
 
 ## 9. Open questions
 
-- **Which model and agent SDK** for the studio: OpenAI Agents SDK, or Strands with Anthropic or
-  Bedrock. Which account pays for it.
+- **Which model** for the studio in the long run. A local model works and costs nothing; a larger
+  hosted model writes better.
 - **Who may approve.** One operator today. Admins who can draft but not approve would need
   accounts and roles in the web application.
 - **How much the in-game AI may deviate** from a template: fill in the blanks only, or adapt
   freely within the theme.
-- **Where the React build is served from**: the Node service, as static files baked at build time
-  (as the plain pages are today), or the reverse proxy.

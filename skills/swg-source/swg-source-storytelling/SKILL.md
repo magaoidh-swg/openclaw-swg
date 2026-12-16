@@ -30,7 +30,12 @@ stage again what their current task needs.
 
 ## 1. Look
 
-`nge_situation player=<name>` before anything else. Read every part.
+`nge_canon` first: what the people who run this server have written about its world. The setting,
+the themes in force, server events that are running or near, and how many characters, places and
+templates there are to use (`kind=cast`, `kind=place`, `kind=story_template`, …). Use a character
+who exists before you invent one, and do not contradict a theme or an event.
+
+Then `nge_situation player=<name>`. Read every part.
 
 | You read | It tells you |
 |---|---|
@@ -38,6 +43,7 @@ stage again what their current task needs.
 | WAR | Who holds this place. Under an Imperial hold, stormtroopers patrol and Rebels whisper; under a Rebel hold the reverse. Contested ground is tense, and a story can be about that |
 | CHARACTER | Who the story is for. Profession, faction, species and what they are doing now |
 | NEARBY | Who would see it. Other players, guards, vendors, hostile creatures |
+| IN FORCE | Themes and server events from the canon that apply now. Colour the story with them |
 | SETTING | What the owner says is true of this server's world. It overrides your assumptions |
 
 Add `nge_inspect` and `nge_quest action=list` when the story should pick up what the player has

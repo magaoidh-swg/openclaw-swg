@@ -3,6 +3,26 @@
 Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions are tags
 `<plugin id>-v<version>`.
 
+## Server 0.15.0
+
+The studio: people and an authoring AI write the world, and in-game agents use it.
+
+- **The canon.** Content records (setting, theme, server event, cast, place, story, scene and
+  chronicle templates, arc) with versions and states. `nge_canon` reads what is approved;
+  `nge_draft` writes a draft; a person approves. `nge_situation` names the themes and server
+  events in force. 39 tools.
+- **The `author` role**: reads the game and the canon, writes drafts, nothing else.
+- **The web application is React** (shadcn/ui, assistant-ui, built with Bun), in its own image,
+  `swg-gamemaster-web`, which is also the stack's one entry: `/`, `/api`, `/studio`, `/mcp`.
+  Pages: Now, Studio, Canon, Stories, Characters, Activity, Events. The plain HTML pages that the
+  game master service carried in 0.14 are gone.
+- **The studio service**, a third image, `swg-gamemaster-studio`: Python 3.15, FastAPI, Strands
+  Agents, typed and checked with ty. A chat with an authoring agent that is an MCP client of the
+  game master service. Models: Anthropic, OpenAI, or a local Ollama.
+- **The data API can run without sign-in** (`SWG_MCP_WEB=open`) for a trusted network; the
+  operator password is optional.
+- `deploy/compose.yml`: the whole stack with its own PostgreSQL.
+
 ## Server 0.14.1
 
 No code change. Adds `docs/proposals/studio.md`: the web application in React, shadcn and

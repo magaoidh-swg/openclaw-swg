@@ -1,0 +1,101 @@
+/**
+ * Content: what people and the AI write about the world for in-game agents to
+ * use (the setting, themes, server events, cast, places, templates). The same
+ * checks apply whoever writes it: an agent's draft tool, or the web application.
+ */
+import { CONTENT_ID, CONTENT_KINDS, CONTENT_SUMMARY_MAX, CONTENT_TEXT_MAX, CONTENT_TITLE_MAX, type Content, type ContentKind } from "./store.js";
+
+export const CONTENT_DATA_MAX = 8000;
+/** How far ahead an approved server event is announced before it starts. */
+export const EVENT_LOOKAHEAD_MS = 14 * 24 * 60 * 60 * 1000;
+
+/** What each kind is for, as agents and people are told. */
+export const CONTENT_KIND_HELP: Readonly<Record<ContentKind, string>> = {
+  setting: "what is true of this server's world",
+  theme: "a tone or subject running for a while; colours every story",
+  event: "something happening to the whole server, with dates",
+  cast: "a recurring character: name, voice, what they want and know",
+  place: "a named spot with coordinates",
+  story_template: "a story's shape with the names left open: hook, journey, turn, endings",
+  scene_template: "a cast, their lines and reactions, and a place",
+  chronicle_template: "a quest's tasks with the places and targets left open",
+  arc: "a story for the whole server in phases over weeks",
+};
+
+export class ContentProblem extends Error {}
+
+export type ContentInput = Omit<Content, "state" | "created" | "updated" | "version" | "author">;
+
+function line(value: unknown, what: string, max: number, required = true): string {
+  if (value === undefined || value === null || value === "") {
+    if (required) throw new ContentProblem(`${what} is required`);
+    return "";
+  }
+  if (typeof value !== "string" || /[\r\n]/.test(value) || value.trim().length > max || !value.trim()) throw new ContentProblem(`${what}: one line of 1 to ${max} characters`);
+  return value.trim();
+}
+
+function when(value: unknown, what: string): string | undefined {
+  if (value === undefined || value === null || value === "") return undefined;
+  const t = typeof value === "string" ? Date.parse(value) : Number.NaN;
+  if (Number.isNaN(t)) throw new ContentProblem(`${what}: a date and time such as 2026-12-19T18:00:00Z`);
+  return new Date(t).toISOString();
+}
+
+/** Check what was sent and put it in the store's shape. `id` is used as given; the caller makes one for new content. */
+export function checkContent(raw: Record<string, unknown>, id: string): ContentInput {
+  if (!CONTENT_ID.test(id)) throw new ContentProblem("id: lower-case letters, digits and -, 3 to 60 characters");
+  if (typeof raw.kind !== "string" || !(CONTENT_KINDS as readonly string[]).includes(raw.kind)) throw new ContentProblem(`kind must be one of ${CONTENT_KINDS.join(", ")}`);
+  const kind = raw.kind as ContentKind;
+  const title = line(raw.title, "title", CONTENT_TITLE_MAX);
+  const summary = line(raw.summary, "summary (one or two sentences an agent can skim)", CONTENT_SUMMARY_MAX);
+  if (typeof raw.text !== "string" || !raw.text.trim() || raw.text.trim().length > CONTENT_TEXT_MAX) throw new ContentProblem(`text: the content itself, 1 to ${CONTENT_TEXT_MAX} characters`);
+  let data = "{}";
+  if (raw.data !== undefined && raw.data !== null && raw.data !== "") {
+    const value = typeof raw.data === "string" ? safeParse(raw.data) : raw.data;
+    if (typeof value !== "object" || value === null || Array.isArray(value)) throw new ContentProblem("data: an object of structured fields for this kind");
+    data = JSON.stringify(value);
+    if (data.length > CONTENT_DATA_MAX) throw new ContentProblem(`data is longer than ${CONTENT_DATA_MAX} characters`);
+  }
+  const starts = when(raw.starts, "starts");
+  const ends = when(raw.ends, "ends");
+  if (starts && ends && starts > ends) throw new ContentProblem("ends is before starts");
+  if (kind === "event" && !starts) throw new ContentProblem("a server event needs starts (when it begins)");
+  return { id, kind, title, summary, text: raw.text.trim(), data, starts, ends };
+}
+
+function safeParse(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new ContentProblem("data is not valid JSON");
+  }
+}
+
+/** Whether a piece of canon applies at `now`: an event runs or is near; everything else applies while it is canon. */
+export function appliesNow(c: Content, now: number): "running" | "upcoming" | "always" | "no" {
+  if (c.kind !== "event" && c.kind !== "arc") return "always";
+  const starts = c.starts ? Date.parse(c.starts) : Number.NaN;
+  const ends = c.ends ? Date.parse(c.ends) : Number.NaN;
+  if (!Number.isNaN(ends) && ends < now) return "no";
+  if (Number.isNaN(starts) || starts <= now) return c.state === "active" || !Number.isNaN(starts) ? "running" : "always";
+  return starts - now <= EVENT_LOOKAHEAD_MS ? "upcoming" : "no";
+}
+
+export function formatContentLine(c: Content): string {
+  const dates = c.starts ? ` (${c.starts.slice(0, 16)}Z${c.ends ? ` to ${c.ends.slice(0, 16)}Z` : ""})` : "";
+  return `${c.id}  [${c.kind}] ${c.title}${dates}: ${c.summary}`;
+}
+
+export function formatContentFull(c: Content): string {
+  return [
+    `${c.id}  [${c.kind}, ${c.state}, version ${c.version}, written by ${c.author}] ${c.title}`,
+    c.starts ? `runs ${c.starts}${c.ends ? ` to ${c.ends}` : ""}` : undefined,
+    c.summary,
+    "",
+    c.text,
+    c.data && c.data !== "{}" ? `\nDATA\n${c.data}` : undefined,
+  ]
+    .filter((l) => l !== undefined)
+    .join("\n");
+}

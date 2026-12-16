@@ -1,0 +1,139 @@
+// The game master service's data API (/api) and the studio service's API (/studio), typed.
+
+export interface Story {
+  id: string;
+  player: string;
+  title: string;
+  status: "open" | "closed";
+  brief: string;
+  created: string;
+  updated: string;
+  notes?: number;
+  lastNote?: string;
+}
+
+export interface StoryNote {
+  ts: string;
+  kind: string;
+  text: string;
+}
+
+export interface ToolCall {
+  ts: string;
+  role: string;
+  client: string;
+  tool: string;
+  args: string;
+  result: string;
+  isError: boolean;
+  ms: number;
+  story?: string;
+  player?: string;
+}
+
+export interface GameEvent {
+  n: number;
+  ts: string;
+  type: string;
+  player?: string;
+  scene?: string;
+  actor?: string;
+  kind?: string;
+  raw: string;
+}
+
+export interface Character {
+  player: string;
+  stories: number;
+  openStories: number;
+  calls: number;
+  events: number;
+  lastSeen: string;
+}
+
+export const CONTENT_KINDS = ["setting", "theme", "event", "cast", "place", "story_template", "scene_template", "chronicle_template", "arc"] as const;
+export type ContentKind = (typeof CONTENT_KINDS)[number];
+export const CONTENT_STATES = ["draft", "approved", "active", "ended", "archived"] as const;
+export type ContentState = (typeof CONTENT_STATES)[number];
+
+export interface Content {
+  id: string;
+  kind: ContentKind;
+  title: string;
+  summary: string;
+  text: string;
+  data: string;
+  state: ContentState;
+  author: string;
+  starts?: string;
+  ends?: string;
+  created: string;
+  updated: string;
+  version: number;
+}
+
+export interface ContentHistory {
+  ts: string;
+  who: string;
+  what: string;
+  title: string;
+  text: string;
+}
+
+export interface Overview {
+  version?: string;
+  driver?: string;
+  tools?: number;
+  roles?: string[];
+  setting?: string;
+  online?: string;
+  error?: string;
+  store: { kind: string; where: string; schema: number };
+  last24h: { openStories: number; closedStories: number; calls: number; failedCalls: number; events: number };
+}
+
+export interface Conversation {
+  id: string;
+  title: string;
+  created: string;
+  updated: string;
+}
+
+export interface StudioInfo {
+  provider: string;
+  model: string;
+  tools: string[];
+  ready: boolean;
+  problem?: string;
+}
+
+export class SignedOut extends Error {}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(path, { credentials: "same-origin", ...init });
+  if (response.status === 401) throw new SignedOut("signed out");
+  const body: unknown = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const message = typeof body === "object" && body !== null && "error" in body ? String((body as { error: unknown }).error) : typeof body === "object" && body !== null && "detail" in body ? String((body as { detail: unknown }).detail) : `request failed (${response.status})`;
+    throw new Error(message);
+  }
+  return body as T;
+}
+
+const post = <T>(path: string, body: unknown) => request<T>(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+
+export const api = {
+  get: <T>(path: string) => request<T>(`/api/${path}`),
+  me: () => request<{ signedIn: boolean; auth?: boolean }>("/api/me"),
+  login: (password: string) => post<{ signedIn: boolean }>("/api/login", { password }),
+  logout: () => post<{ signedIn: boolean }>("/api/logout", {}),
+  saveContent: (content: Omit<Partial<Content>, "data"> & { data?: unknown }) => post<Content>("/api/content", content),
+  setContentState: (id: string, state: ContentState) => post<Content>(`/api/content/${id}/state`, { state }),
+};
+
+export const studio = {
+  info: () => request<StudioInfo>("/studio/info"),
+  conversations: () => request<Conversation[]>("/studio/conversations"),
+  create: (title: string) => post<Conversation>("/studio/conversations", { title }),
+  remove: (id: string) => request<{ deleted: boolean }>(`/studio/conversations/${id}`, { method: "DELETE" }),
+};

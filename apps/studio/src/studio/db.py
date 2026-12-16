@@ -1,0 +1,175 @@
+"""The studio's own tables: conversations with the authoring agent and their messages.
+
+They live in a schema of their own (``studio``) in the game master's database. Content the agent
+drafts is not written here: it goes through the game master's MCP tools, like any agent's work.
+"""
+
+from collections.abc import AsyncGenerator
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime
+from typing import Literal, LiteralString
+from uuid import uuid4
+
+from psycopg import AsyncConnection
+from psycopg.rows import DictRow, dict_row
+from psycopg.types.json import Jsonb
+from psycopg_pool import AsyncConnectionPool
+from pydantic import BaseModel, JsonValue
+
+type Role = Literal["user", "assistant"]
+
+MIGRATIONS: tuple[tuple[int, tuple[LiteralString, ...]], ...] = (
+    (
+        1,
+        (
+            "create table studio.conversation ("
+            " id text primary key, title text not null, created timestamptz not null, updated timestamptz not null)",
+            "create table studio.message ("
+            " n bigserial primary key,"
+            " conversation text not null references studio.conversation (id) on delete cascade,"
+            " role text not null, text text not null, parts jsonb not null, created timestamptz not null)",
+            "create index message_conversation on studio.message (conversation, n)",
+        ),
+    ),
+)
+
+
+class Conversation(BaseModel):
+    """A chat with the authoring agent."""
+
+    id: str
+    title: str
+    created: datetime
+    updated: datetime
+
+
+class Message(BaseModel):
+    """One turn. ``parts`` keeps what the agent did besides text: the tools it called and what came back."""
+
+    n: int
+    role: Role
+    text: str
+    parts: list[JsonValue]
+    created: datetime
+
+
+def now() -> datetime:
+    return datetime.now(UTC)
+
+
+class Database:
+    """The studio's storage on a PostgreSQL connection pool."""
+
+    def __init__(self, pool: AsyncConnectionPool[AsyncConnection[DictRow]]) -> None:
+        self._pool = pool
+
+    @classmethod
+    @asynccontextmanager
+    async def open(cls, url: str) -> AsyncGenerator[Database]:
+        """Connect, bring the schema up to date, and close the pool on exit."""
+        pool = AsyncConnectionPool(
+            url,
+            min_size=1,
+            max_size=5,
+            open=False,
+            connection_class=AsyncConnection[DictRow],
+            kwargs={"row_factory": dict_row},
+        )
+        await pool.open(wait=True, timeout=30)
+        try:
+            db = cls(pool)
+            await db.migrate()
+            yield db
+        finally:
+            await pool.close()
+
+    async def migrate(self) -> None:
+        """Apply the migrations that have not run yet, each in its own transaction."""
+        async with self._pool.connection() as conn:
+            await conn.execute("create schema if not exists studio")
+            await conn.execute(
+                "create table if not exists studio.schema_migration"
+                " (id integer primary key, applied timestamptz not null)"
+            )
+            rows = await (await conn.execute("select id from studio.schema_migration")).fetchall()
+            done = {int(row["id"]) for row in rows}
+        for number, statements in MIGRATIONS:
+            if number in done:
+                continue
+            async with self._pool.connection() as conn, conn.transaction():
+                for statement in statements:
+                    await conn.execute(statement)
+                await conn.execute("insert into studio.schema_migration (id, applied) values (%s, %s)", (number, now()))
+
+    async def ping(self) -> bool:
+        async with self._pool.connection() as conn:
+            row = await (await conn.execute("select 1 as ok")).fetchone()
+            return row is not None
+
+    async def create_conversation(self, title: str) -> Conversation:
+        at = now()
+        conversation = Conversation(id=uuid4().hex, title=title[:120] or "New conversation", created=at, updated=at)
+        async with self._pool.connection() as conn:
+            await conn.execute(
+                "insert into studio.conversation (id, title, created, updated) values (%s, %s, %s, %s)",
+                (conversation.id, conversation.title, at, at),
+            )
+        return conversation
+
+    async def list_conversations(self, limit: int = 100) -> list[Conversation]:
+        async with self._pool.connection() as conn:
+            rows = await (
+                await conn.execute(
+                    "select id, title, created, updated from studio.conversation order by updated desc limit %s",
+                    (limit,),
+                )
+            ).fetchall()
+        return [Conversation.model_validate(row) for row in rows]
+
+    async def get_conversation(self, conversation_id: str) -> Conversation | None:
+        async with self._pool.connection() as conn:
+            row = await (
+                await conn.execute(
+                    "select id, title, created, updated from studio.conversation where id = %s", (conversation_id,)
+                )
+            ).fetchone()
+        return Conversation.model_validate(row) if row else None
+
+    async def rename_conversation(self, conversation_id: str, title: str) -> None:
+        async with self._pool.connection() as conn:
+            await conn.execute(
+                "update studio.conversation set title = %s, updated = %s where id = %s",
+                (title[:120], now(), conversation_id),
+            )
+
+    async def delete_conversation(self, conversation_id: str) -> bool:
+        async with self._pool.connection() as conn:
+            done = await conn.execute("delete from studio.conversation where id = %s", (conversation_id,))
+            return done.rowcount > 0
+
+    async def add_message(self, conversation_id: str, role: Role, text: str, parts: list[JsonValue]) -> Message:
+        at = now()
+        async with self._pool.connection() as conn, conn.transaction():
+            row = await (
+                await conn.execute(
+                    "insert into studio.message (conversation, role, text, parts, created)"
+                    " values (%s, %s, %s, %s, %s) returning n",
+                    (conversation_id, role, text, Jsonb(parts), at),
+                )
+            ).fetchone()
+            await conn.execute("update studio.conversation set updated = %s where id = %s", (at, conversation_id))
+        if row is None:  # pragma: no cover - an insert returning nothing is a driver fault
+            raise RuntimeError("the message was not stored")
+        return Message(n=int(row["n"]), role=role, text=text, parts=parts, created=at)
+
+    async def messages(self, conversation_id: str, limit: int = 500) -> list[Message]:
+        """The conversation's messages, oldest first; at most the newest ``limit``."""
+        async with self._pool.connection() as conn:
+            rows = await (
+                await conn.execute(
+                    "select n, role, text, parts, created from studio.message where conversation = %s"
+                    " order by n desc limit %s",
+                    (conversation_id, limit),
+                )
+            ).fetchall()
+        return [Message.model_validate(row) for row in reversed(rows)]

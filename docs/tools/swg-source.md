@@ -29,6 +29,8 @@ exactly what an agent reads: each tool's description, with its use case and exam
 | [`nge_journal`](#nge_journal) | To see what has been changed through this server, by whom it was asked and whether it can be undone. Use it before nge_undo with an id, and when reporting what you did. |
 | [`nge_tell`](#nge_tell) | To say something to a character in game as the game master. In a host that already delivers your replies as tells, use this only to message someone else. |
 | [`nge_events`](#nge_events) | To see logins and logouts, or to find the result of a call that answered "no result within N s". |
+| [`nge_canon`](#nge_canon) | Before you plan a story, stage a scene or write a quest: it is what the people who run this server have decided about its world. Also to find a recurring character, a named place or a template to work from. |
+| [`nge_draft`](#nge_draft) | When a person asks you to write or revise content for their world (a theme, a server event, a character, a place, a template), or when a story you ran produced something worth keeping, such as a character players liked. It is a proposal: a person approves it. |
 | [`nge_activity`](#nge_activity) | To see what agents did and why something went wrong: which calls were made for a story, what a tool answered, what was refused. Not for changes to the game that can be undone (nge_journal), and not for what the game reported (nge_events). |
 | [`nge_story`](#nge_story) | At the start of every storytelling session (list), before the first change of a new story (open, with your brief), after each beat (note), and when it ends (close). It is how a story survives your conversation ending, a server restart, or the player being away for a week. |
 | [`nge_situation`](#nge_situation) | Before you stage a scene or write a quest for someone, and whenever you need to know what is around them: the place, who holds it in the war, who the character is, and who else is there. A story that ignores these reads as tone deaf. For a character's inventory or exact skills use nge_inspect and nge_inventory. |
@@ -540,6 +542,54 @@ Examples:
 | `since` | string |  | A duration (10m, 1h30m) or an ISO time. |
 | `types` | array |  | Keep only these types, e.g. ["login", "logout"]. |
 | `tail` | integer |  | Last N events. Default 50. |
+
+## nge_canon
+
+**The canon**
+
+```text
+Read-only. What the server's owner and admins have written and approved about this world, for you to work from: the setting, the themes in force, server events that are running or near, recurring characters, named places, and templates for stories, scenes and quests.
+Without arguments: the setting, active themes and current server events, and how much else there is. kind=<kind>: that kind, one line each. id=<id>: one piece in full.
+Read it before you invent. Use a character who exists before making a new one, and do not contradict a theme or an event in force.
+Kinds: setting (what is true of this server's world); theme (a tone or subject running for a while; colours every story); event (something happening to the whole server, with dates); cast (a recurring character: name, voice, what they want and know); place (a named spot with coordinates); story_template (a story's shape with the names left open: hook, journey, turn, endings); scene_template (a cast, their lines and reactions, and a place); chronicle_template (a quest's tasks with the places and targets left open); arc (a story for the whole server in phases over weeks).
+Use when: Before you plan a story, stage a scene or write a quest: it is what the people who run this server have decided about its world. Also to find a recurring character, a named place or a template to work from.
+Examples:
+- "What is going on in this world right now?" → {}
+- "Who are the recurring characters?" → {"kind":"cast"}
+- "Read the Boonta Eve event in full." → {"id":"boonta-eve-races-k3f9"}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `kind` | `setting` / `theme` / `event` / `cast` / `place` / `story_template` / `scene_template` / `chronicle_template` / `arc` |  | List one kind. |
+| `id` | string |  | Read one piece in full. |
+| `drafts` | boolean |  | Include drafts that are not approved yet (for an author checking its own work). |
+
+## nge_draft
+
+**Write a draft**
+
+```text
+Write a piece of content for the canon as a draft, or a new version of a draft (pass its id). It changes nothing in the game, and in-game agents do not see it until a person approves it in the web application.
+Give title, a summary an agent can skim (one or two sentences), and text: the content itself, written for a game master who has not met you. data takes structured fields for the kind, as an object (a place: planet, x, z; a cast member: creature, home, faction; a template: its tasks or lines).
+A server event needs starts (and ends when known). Approved content cannot be rewritten by a draft: write a new one and say what it replaces.
+Kinds: setting, theme, event, cast, place, story_template, scene_template, chronicle_template, arc.
+Use when: When a person asks you to write or revise content for their world (a theme, a server event, a character, a place, a template), or when a story you ran produced something worth keeping, such as a character players liked. It is a proposal: a person approves it.
+Examples:
+- "Draft a weekend event around the Boonta Eve races." → {"kind":"event","title":"Boonta Eve Races","summary":"Three days of podracing fever in Mos Espa: bets, sabotage and a missing champion.","text":"From Friday evening to Sunday night Mos Espa fills with racing crews, gamblers and Hutt enforcers. Game masters: point players at the arena, colour every scene with the races, and use the missing champion as a hook for smugglers and bounty hunters.","starts":"2026-12-19T18:00:00Z","ends":"2026-12-21T23:00:00Z","data":{"planet":"tatooine","city":"mos_espa"}}
+- "Keep Vess Tarkin as a recurring character." → {"kind":"cast","title":"Vess Tarkin","summary":"A moisture farmer east of Mos Eisley who owes money to the smuggler Dravis.","text":"Nervous, proud, speaks in short sentences. Wants to be left alone and cannot afford to be. Knows which caravans Dravis pays the raiders to hit.","data":{"creature":"commoner","planet":"tatooine","faction":"neutral"}}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `id` | string |  | The id of a draft to rewrite. Leave out for a new draft. |
+| `kind` | `setting` / `theme` / `event` / `cast` / `place` / `story_template` / `scene_template` / `chronicle_template` / `arc` |  | Required for a new draft. |
+| `title` | string | yes | Up to 80 characters. |
+| `summary` | string | yes | One or two sentences, up to 300 characters. |
+| `text` | string | yes | The content, up to 8000 characters. |
+| `data` | object |  | Structured fields for the kind. |
+| `starts` | string |  | Events and arcs: when it begins, e.g. 2026-12-19T18:00:00Z. |
+| `ends` | string |  | Events and arcs: when it ends. |
 
 ## nge_activity
 

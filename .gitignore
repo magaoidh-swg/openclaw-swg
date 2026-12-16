@@ -3,3 +3,8 @@ node_modules/
 *.sha256
 plugins/*/dist/
 /dist/
+apps/web/dist/
+.venv/
+__pycache__/
+.ruff_cache/
+.pytest_cache/

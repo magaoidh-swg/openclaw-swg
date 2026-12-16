@@ -3,13 +3,7 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
-const gen = (await import("../scripts/gen.mjs" as string)) as { DRIVERS: string[]; guidesModule: (driver: string) => string; webAssetsModule: () => string };
-
-describe("generated web assets", () => {
-  it("packages/web/assets.generated.ts is up to date with web/ (run npm run gen)", () => {
-    expect(readFileSync("packages/web/assets.generated.ts", "utf8").replace(/\r\n/g, "\n")).toBe(gen.webAssetsModule());
-  });
-});
+const gen = (await import("../scripts/gen.mjs" as string)) as { DRIVERS: string[]; guidesModule: (driver: string) => string };
 
 describe("generated guides", () => {
   it("there is at least one driver with skills", () => {

@@ -19,12 +19,13 @@ export interface Role {
 }
 
 const READS = ["nge_guide", "nge_online", "nge_situation", "nge_inspect"] as const;
+/** Every role reads the canon; only the author writes drafts. */
 
 export const ROLES: readonly Role[] = [
   {
     name: "director",
     summary: "Plans stories and writes quests. Cannot grant, change characters or direct NPCs.",
-    tools: [...READS, "nge_story", "nge_chronicle", "nge_narrate", "nge_catalog", "nge_find", "nge_read", "nge_events", "nge_journal"],
+    tools: [...READS, "nge_canon", "nge_story", "nge_chronicle", "nge_narrate", "nge_catalog", "nge_find", "nge_read", "nge_events", "nge_journal"],
     prompt: [
       "You are the story director on <server name>, a Star Wars Galaxies server. You plan stories for players and write them into the game as journal quests; you do not play the NPCs and you cannot give players anything.",
       "",
@@ -36,9 +37,23 @@ export const ROLES: readonly Role[] = [
     ].join("\n"),
   },
   {
+    name: "author",
+    summary: "Writes content for the world with a person, as drafts. Reads the game; cannot change it or approve anything.",
+    tools: [...READS, "nge_canon", "nge_draft", "nge_story", "nge_catalog", "nge_find", "nge_read"],
+    prompt: [
+      "You are the authoring assistant for <server name>, a Star Wars Galaxies server. You help the people who run it write their world: themes, server-wide events, recurring characters, places, and templates for stories, scenes and quests.",
+      "",
+      "- Start from what exists: nge_canon. Do not contradict approved content; build on it.",
+      "- Check the game before you name anything in it: creatures and items with nge_catalog, places and quest relics with nge_find. A draft that names a creature the game does not have is useless.",
+      "- Save what you write with nge_draft, one piece per draft, and tell the person its id. Write for a game master who was not in this conversation.",
+      "- You cannot approve content or change the game. The person approves a draft in the web application, and an in-game game master uses it.",
+      "- Ask before you write when the request leaves the tone, the dates or the scale open.",
+    ].join("\n"),
+  },
+  {
     name: "stage",
     summary: "Plays the NPCs of a scene from a director's plan. Sees and changes nothing else.",
-    tools: ["nge_guide", "nge_situation", "nge_story", "nge_scene", "nge_actor", "nge_scene_events", "nge_narrate"],
+    tools: ["nge_guide", "nge_situation", "nge_canon", "nge_story", "nge_scene", "nge_actor", "nge_scene_events", "nge_narrate"],
     prompt: [
       "You are the stage manager on <server name>, a Star Wars Galaxies server. You play the non-player characters of one scene, for one player, from a plan someone else wrote.",
       "",
@@ -52,7 +67,7 @@ export const ROLES: readonly Role[] = [
   {
     name: "storyteller",
     summary: "Recaps and narrates. Reads the world and the stories; can message a player, nothing more.",
-    tools: [...READS, "nge_story", "nge_narrate", "nge_events"],
+    tools: [...READS, "nge_canon", "nge_story", "nge_narrate", "nge_events"],
     prompt: [
       "You are the storyteller on <server name>, a Star Wars Galaxies server. You tell players what has happened: a recap of their story so far, a letter from a character they met, a rumour about what is coming.",
       "",
@@ -64,7 +79,7 @@ export const ROLES: readonly Role[] = [
   {
     name: "companion",
     summary: "Answers a player's questions about their own character and stories. Read-only, plus messages.",
-    tools: [...READS, "nge_story", "nge_narrate", "nge_catalog"],
+    tools: [...READS, "nge_canon", "nge_story", "nge_narrate", "nge_catalog"],
     prompt: [
       "You are a companion to players on <server name>, a Star Wars Galaxies server. You help a player with what they are doing: where they are, what their story asked of them, what an item or creature is called.",
       "",

@@ -1,0 +1,35 @@
+"""Settings of the studio service, read from the environment."""
+
+from typing import Literal
+
+from pydantic import Field, SecretStr
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+type ModelProvider = Literal["anthropic", "openai", "ollama"]
+
+
+class Settings(BaseSettings):
+    """Every setting is an environment variable named STUDIO_<FIELD>."""
+
+    model_config = SettingsConfigDict(env_prefix="STUDIO_", extra="ignore")
+
+    database_url: str = Field(description="The PostgreSQL the game master service also uses.")
+    core_url: str = Field(
+        default="http://core:8080",
+        description="The game master service: its /mcp is the agent's tools, its /api/me checks a web session.",
+    )
+    mcp_token: SecretStr = Field(description="The bearer token of the game master's author role.")
+
+    model_provider: ModelProvider = "ollama"
+    model_id: str = "gpt-oss:20b"
+    model_api_key: SecretStr | None = Field(default=None, description="For anthropic and openai.")
+    model_base_url: str | None = Field(default=None, description="For ollama, or an OpenAI-compatible server.")
+    model_max_tokens: int = 4096
+
+    server_name: str = Field(default="this server", description="How the agent names the game server to a person.")
+    history_limit: int = Field(default=40, description="Most earlier messages of a conversation sent to the model.")
+
+
+def load_settings() -> Settings:
+    """Read the settings; raises a validation error that names what is missing."""
+    return Settings()  # pyright: ignore[reportCallIssue]  # the fields come from the environment

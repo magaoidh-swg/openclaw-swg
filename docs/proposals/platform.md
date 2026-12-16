@@ -1,14 +1,10 @@
 # The game master platform: web application, database, one address
 
-**Status: proposal, partly built.** Built: the store on PostgreSQL or a SQLite file, the activity
-log, the event intake, the web API with operator sign-in, and a first read-only web application
-in plain HTML ([how to switch it on](../mcp-server.md#the-web-application)). Not built: the web
-application proper (React, shadcn, assistant-ui, built with Bun), the studio where people write
-content with the AI ([studio.md](studio.md)), actions, the remaining records, and the single
-address. Today the game master
-is one MCP server per game server ([how it works now](../design/game-master.md)). This
-proposes the supporting service around it: a database, a web application to see what the AI is
-doing and what is stored, and one address for people and agents.
+**Status: proposal, mostly built.** Built: the store on PostgreSQL or a SQLite file, the activity
+log, the event intake, the data API with optional operator sign-in, the web application in React,
+and one stack with one address ([how to run it](../stack.md)). Not built: actions on the game from
+the pages (abandon a quest, end a scene, undo), chronicles, scenes and situations as records of
+their own, `/mcp/<world>` for a second game server, and the local network name.
 
 ## 1. What it is for
 
@@ -92,7 +88,7 @@ and the same database.
 | **Its own database container** in the stack | The platform can be started, stopped, backed up and removed as one unit; nothing else on the host depends on it | A shared database server |
 | **One Node process (TypeScript)** for web API and MCP | One code base, already tested; the tools, guards and store are reused as they are | A second service in another language that would re-implement the store |
 | **A plain HTTP API with a live stream (server-sent events)** | The pages are lists, details and one live feed; nothing needs more | GraphQL, websockets |
-| **React, shadcn/ui and assistant-ui, built with Bun**, for the web application | The owner's choice: clean components the repository owns, and a ChatGPT-like chat for writing content with the AI ([studio.md](studio.md)). Served as static files | The plain HTML pages in the server today: a first read-only view with no build step, kept until the React application replaces them |
+| **React, shadcn/ui and assistant-ui, built with Bun**, for the web application | The owner's choice: clean components the repository owns, and a ChatGPT-like chat for writing content with the AI ([studio.md](studio.md)). Served as static files by the stack's entry | Pages baked into the game master service |
 | **A second service in Python (FastAPI, an agent SDK)** for the chat's agent | The authoring agent is not on the tool path and gains from the Python agent SDKs. It uses this server's `/mcp` for everything it knows about the game | Building the chat agent into the Node process |
 | **Migrations as numbered SQL files run at start** | The schema is small and must be readable | An ORM |
 | **The host's existing reverse proxy** for the address | One rule maps the name to the container; TLS and other names can be added there | A proxy inside the stack |
@@ -257,11 +253,13 @@ are as documented in [the server page](../mcp-server.md).
    saved position; scene events are served from the database. **Built.**
 3. **Web API and sign-in.** Read endpoints for every record, a live stream, the operator session.
    **Built** for the records that exist: stories, notes, tool calls, events, characters.
-4. **Web application, read-only.** Now, Stories, Story, Characters, Activity, Events. **Built** as
-   plain pages; to be rebuilt in React with the studio ([studio.md](studio.md), step 2).
+4. **Web application, read-only.** Now, Stories, Story, Characters, Activity, Events. **Built**, in
+   React.
 5. **Actions.** Edit a brief, mark failed, archive, refresh a chronicle, abandon, end a scene,
    undo. Chronicles, Scenes, Changes, Agents and Developer pages.
-6. **One address.** The stack with its database, the proxy rule, `/mcp/<world>` for more than one
+6. **One address.** (**Built** as a stack with an entry that routes `/`, `/api`, `/studio` and
+   `/mcp`; the local network name and `/mcp/<world>` are not.)
+    The stack with its database, the proxy rule, `/mcp/<world>` for more than one
    game server.
 
 Each step leaves a working system.

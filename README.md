@@ -1,34 +1,82 @@
 # swg-gamemaster
 
-An AI game master for Star Wars Galaxies servers, as an MCP server. Any MCP client can connect:
-OpenClaw, Claude, Codex, or your own.
+An AI game master for Star Wars Galaxies servers.
 
-It gives an agent two kinds of work on a live server:
+It sits beside a game server as an add-on. AI agents connect to it over MCP and act in the game
+through its tools; the people who run the server watch what the AI does, and write the world it
+works from, in a web application.
 
-- **Game-master support.** Read the server, help a player, change the game, undo it.
-- **Storytelling** (SWG Source). Look at where a player is and who they are, write a quest into
-  their journal, stage NPCs that talk and fight on cue, and remember the story for another day.
+**[Project site](https://magaoidh-swg.github.io/swg-gamemaster/)** · [How it works](docs/design/game-master.md) · [Run the stack](docs/stack.md) · [Tools](docs/tools/swg-source.md)
 
 ```text
-/tell Holocron spawn three womp rats near me, level 5
-Holocron tells you: Three lesser desert womp rats (level 5) are within 10 m of you. Say "undo" and I will remove them.
+/tell Holocron a bounty hunter is after me, make it a story
 ```
 
-It is an add-on. The game server gets a small bridge in its scripts and nothing else: no client
-files, no engine change, no table in the game's database.
+What happens next on a SWG Source server: the agent reads the canon the owner wrote and the
+player's situation (where they are, who holds the city in the war, their profession and faction,
+who is nearby), writes a short quest into the player's journal with a waypoint on every step,
+stages NPCs at the destination that talk, listen and fight on cue, narrates the ending, and
+records the story so another agent can continue it next week.
+
+## What it is made of
+
+| Part | What it does | Built with |
+|---|---|---|
+| **Game master service** | The MCP endpoint agents connect to: typed tools with guards, an activity log, a data API | TypeScript, Node, the official MCP SDK |
+| **Web application** | See what the AI is doing; write and approve the canon; chat with an authoring AI | React, shadcn/ui, assistant-ui, Bun |
+| **Studio service** | The authoring agent behind the chat: drafts themes, server events, characters and templates | Python 3.15, FastAPI, Strands Agents |
+| **Database** | Everything the game master knows that the game does not | PostgreSQL |
+| **GM bridge** | The small endpoint inside the game that the tools call | The game's own scripts (kept with the game, not here) |
+
+The game server gets the bridge and nothing else: no client files, no engine change, no table in
+the game's database. Quests the AI writes are ordinary quests the game runs and saves by itself.
 
 ## Supported servers
 
-One driver per game engine. The engines differ too much to share game-master tools, so each driver
-has its own.
+| Server | Driver | What is supported |
+|---|---|---|
+| **SWG Source** (NGE; C++ engine, Java scripts, Oracle) | `swg-source` | Everything: 39 `nge_*` tools ([reference](docs/tools/swg-source.md)), storytelling, the web application and the studio |
+| **Core3** (SWGEmu Pre-CU; C++ engine, Lua scripts, MariaDB) | `core3` | Game-master support: 18 `precu_*` tools ([reference](docs/tools/core3.md)) that read the server and run Lua on it, each change with its undo |
 
-| Server | Driver | Tools | How the agent changes the game |
-|---|---|---|---|
-| **SWG Source** (NGE; C++ engine, Java scripts, Oracle) | `swg-source` | 37 `nge_*` tools: [reference](docs/tools/swg-source.md) | Typed tools over a small game-master endpoint in the game's scripts |
-| **Core3** (SWGEmu Pre-CU; C++ engine, Lua scripts, MariaDB) | `core3` | 18 `precu_*` tools: [reference](docs/tools/core3.md) | Lua run on the live server, each change with its undo |
+Core3 is an emulator of an earlier version of the game, and several systems the storytelling side
+builds on are not in it: the Chronicles quest builder, collections, and regional war scores. The
+Core3 driver therefore covers support and events run by Lua, not the journal quests, the canon or
+the studio. A CU-hybrid server built on the SWG Source engine uses the `swg-source` driver.
 
-A CU-hybrid server built on the SWG Source engine uses the `swg-source` driver with its own
-configuration.
+## What the game already had, and what is used
+
+Nothing here invents a quest system or an NPC system. The game master drives what the game ships:
+
+| Game system | Used for |
+|---|---|
+| Chronicles (player-made quests) | Quests the AI writes: journal entries, tasks, waypoints, kill and craft counters, saved by the game |
+| Creature AI and combat | NPCs of a scene fight by the game's own rules, at the game's own strength classes (normal, elite, boss) |
+| Spatial chat, emotes, comm calls, mail, pop-ups | How NPCs speak and how a story is narrated |
+| Script triggers (speech heard, players near, damage, death, gifts) | How the AI learns what a player said and did |
+| Regions, cities and the Galactic Civil War score | The situation report: where a player is and who holds the place |
+| Admin console and script reload | How the tools reach the game, with nothing added to the engine |
+
+What the engine allows beyond this, and where it stops: [docs/proposals/game-systems.md](docs/proposals/game-systems.md).
+
+## Run it
+
+The whole stack, beside a game server on the same Docker host:
+
+```bash
+cd deploy
+cp .env.example .env     # tokens, database password, the game server's containers, the model
+docker compose up -d
+```
+
+- People open `http://<host>:8080/`.
+- Agents connect to `http://<host>:8080/mcp` with `Authorization: Bearer <token>`.
+
+Details, the pages, the model behind the Studio, sign-in and backup: [docs/stack.md](docs/stack.md).
+The game master service alone, without the web application (either driver):
+[docs/mcp-server.md](docs/mcp-server.md).
+
+The game master service reaches the game through the host's Docker socket. That is host-level
+access: give the main token only to an agent you would give a shell on that host.
 
 ## What the SWG Source driver can do
 
@@ -37,65 +85,25 @@ configuration.
 | See the server | `nge_status`, `nge_online`, `nge_logs`, `nge_console`, `nge_sql`, `nge_events` |
 | Look things up | `nge_catalog`, `nge_find`, `nge_read`, `nge_guide` |
 | Help a character | `nge_inspect`, `nge_inventory`, `nge_grant`, `nge_player`, `nge_quest`, `nge_faction`, `nge_badge`, `nge_collection`, `nge_lots`, `nge_objvar`, `nge_tell`, `nge_broadcast`, `nge_spawn` |
-| Tell a story | `nge_situation` (place, war standing, the character, who is near), `nge_chronicle` (a quest in the journal, with waypoints), `nge_scene`, `nge_actor`, `nge_scene_events` (NPCs it directs), `nge_narrate`, `nge_story` (the plan and the log, kept between sessions) |
+| Know the world | `nge_canon` (what the owner wrote and approved), `nge_situation` (place, war standing, the character, who is near) |
+| Tell a story | `nge_chronicle` (a quest in the journal), `nge_scene`, `nge_actor`, `nge_scene_events` (NPCs it directs), `nge_narrate`, `nge_story` (the plan and the log, kept between sessions) |
+| Write the world | `nge_draft` (a draft for the canon; a person approves it) |
 | Keep it safe | `nge_journal`, `nge_undo`, `nge_activity` (every call an agent made), `nge_backup`, `nge_restart` |
 | Last resort | `nge_eval`, `nge_qatool` |
 
-How the storytelling side fits together, with diagrams of its layers, state and flows:
-[docs/design/game-master.md](docs/design/game-master.md).
-
-## Run it
-
-```bash
-docker run -d --name swg-gamemaster \
-  -v /var/run/docker.sock:/var/run/docker.sock \
-  -v swg-gamemaster-state:/state \
-  -e SWG_MCP_DRIVER=swg-source \
-  -e SWG_MCP_TOKEN=<a long random token> \
-  -e SWG_MCP_SERVER_CONTAINER=<game server container> \
-  -e SWG_MCP_DATABASE_CONTAINER=<database container> \
-  -e SWG_MCP_DB_CONNECT='<user>/<password>@localhost/FREEPDB1' \
-  -p 8080:8080 ghcr.io/magaoidh-swg/swg-gamemaster:latest
-```
-
-Then point a client at `http://<host>:8080/mcp` with `Authorization: Bearer <token>`. One instance
-serves one game server. Settings, the Core3 variant and client examples:
-[docs/mcp-server.md](docs/mcp-server.md).
-
-The server reaches the game through the Docker socket of the host that runs it (console, script
-compiler, database client, logs). That is host-level access: give the main token only to an agent
-you would give a shell on that host.
-
-## See what it is doing
-
-With an operator password set, the same port serves a web application at `/`: open stories and
-who is online, every story with its plan and a timeline of what was done for it, every tool call
-an agent made with its arguments and result, and the game's events, live. It is read-only.
-Setting it up: [docs/mcp-server.md](docs/mcp-server.md#the-web-application).
-
 ## Roles
 
-The main token opens every tool. On SWG Source, a second kind of token opens a narrower view for
-an agent that should hold less:
+The main token opens every tool. A role's token opens fewer, for an agent that should hold less:
 
 | Role | For | Holds |
 |---|---|---|
-| `director` | Planning stories, writing quests | Reads, the story memory, chronicles, narration |
-| `stage` | Playing a scene's NPCs from a director's plan | Scenes, actors, narration, the story memory |
-| `storyteller` | Recaps and narration to players | Reads, the story memory, narration |
-| `companion` | Answering a player about their own character and stories | Reads, the story memory, narration |
+| `author` | The studio's authoring agent | Reads, the canon, drafts |
+| `director` | Planning stories, writing quests | Reads, the canon, the story memory, chronicles, narration |
+| `stage` | Playing a scene's NPCs from a director's plan | The canon, scenes, actors, narration, the story memory |
+| `storyteller` | Recaps and narration to players | Reads, the canon, the story memory, narration |
+| `companion` | Answering a player about their own character and stories | Reads, the canon, the story memory, narration |
 
-No role can grant, change a character, run code or stop the server. Setting them up:
-[docs/mcp-server.md](docs/mcp-server.md#roles).
-
-## What an agent gets
-
-| | From | Written in |
-|---|---|---|
-| The rules that hold on this server | Server instructions, sent on connect | `drivers/<driver>/instructions.ts` |
-| What each tool does, when to use it, worked examples | Each tool's description | `drivers/<driver>/tools.ts`, `tool-docs.ts`; printed in [docs/tools/](docs/tools/) |
-| How-to guides for multi-step work | The guide tool (`nge_guide`, `precu_guide`) and MCP resources `swg://skills/<name>` | [skills/](skills/README.md) |
-| A starting system prompt, for the game master or for a role | MCP prompt `system_prompt`, resource `swg://prompts/system` | [prompts/](prompts/README.md), `drivers/swg-source/roles.ts` |
+No role can grant, change a character, run code or stop the server.
 
 ## Where state lives
 
@@ -103,22 +111,36 @@ No role can grant, change a character, run code or stop the server. Setting them
 |---|---|
 | Quests the game master wrote, and a player's progress in them | In the game, as ordinary game objects the game saves |
 | NPCs of a scene | In the game's memory only; they expire |
-| The change journal, for undo | `journal.jsonl` in the state folder |
-| Stories (the plan and the log), the activity log (every tool call) and the game's events as they were reported | The store: PostgreSQL when a database URL is set, otherwise `stories.db` (SQLite) in the state folder |
+| Stories, the activity log, the game's events as reported, the canon, the studio's conversations | The game master's PostgreSQL (a SQLite file when the service runs alone) |
+| The change journal, for undo | A file in the state folder |
 | The game's database | Read on request (`nge_sql`); never written |
 
 ## Safety
 
 - **Protected characters** can be read, but changing them needs the owner's confirmation.
-- **Journal and undo.** Every change is recorded on disk. Granted objects, spawned creatures and
-  scripted changes can be undone.
+- **Journal and undo.** Every change is recorded. Granted objects, spawned creatures and scripted
+  changes can be undone.
+- **Everything is logged.** Every tool call, with its arguments and result, is in the activity log.
 - **Owner confirmation** for large grants, wide broadcasts, dangerous code, and stopping or
   restarting the server. A restart also needs nobody online and a fresh backup.
 - **Validated before the game sees it.** Tools check names and values first; a typed tool cannot
   stop the game server. Running agent-written code in the game (`nge_eval`, `precu_eval`) can, so
   it is a last resort, and on SWG Source the server must switch it on.
-- **Scenes are opt-in**, balanced to the player's level, and remove themselves.
+- **The authoring agent cannot publish.** Its drafts become canon only when a person approves.
 - **No secrets in this repository.** Every deployment value is configuration.
+
+## State of the project
+
+A working first version, run on one private server.
+
+| | State |
+|---|---|
+| Game-master support tools, both drivers | In use |
+| Scenes, the situation report, journal quests | Built; played in game |
+| Story memory, activity log, event intake, roles | Built; tested |
+| The canon, the web application, the studio | Built as a first version; not yet used by people other than its author |
+| An agent running a whole story by itself from a plain request | Not yet done |
+| Story arcs over weeks, towns that change, quest chains and rewards | Designed, not built: [docs/proposals/](docs/README.md#proposals) |
 
 ## In-game tells (OpenClaw)
 
@@ -133,54 +155,45 @@ plugins in `plugins/` add that as a channel, so players talk to the agent with `
 ## Layout
 
 ```text
-packages/core/           MCP server, tool type, guides, tool documentation checks, guards, the store
-packages/web/            the web application's API
-web/                     the web application's pages (plain HTML, CSS and JavaScript)
+drivers/swg-source/      the game master service for SWG Source: tools, roles, instructions
+drivers/core3/           the game master service for Core3
+packages/core/           MCP server, the store, content checks, guides, guards
+packages/web/            the data API for the web application
 packages/server-driver/  what every driver can be asked: status, logs, find, read, sql, backup, restart
 packages/docker-engine/  Docker Engine socket client, and a fake engine for tests
-drivers/swg-source/      SWG Source: bridge client, tools, roles, instructions, entry point
-drivers/core3/           Core3: Lua, console, MariaDB, tools, instructions, entry point
+apps/web/                the web application (React, Bun) and the stack's entry
+apps/studio/             the studio service (Python)
+deploy/                  the stack as a compose file
 plugins/                 OpenClaw adapters: in-game tells channels
 skills/                  how-to guides for agents, baked into each driver
-prompts/                 system prompt examples, one per kind of server
+prompts/                 system prompt examples
+site/                    the project site (GitHub Pages)
 docs/                    how to run it, tool reference, design
 docs/proposals/          designs for what is not built yet
 docs/history/            decisions, earlier plans and release notes: the only place the past is kept
 ```
 
-The game-side endpoint for SWG Source lives with the game's scripts
-([protocol](docs/design/gm-bridge-protocol.md)), not in this repository.
-
-## Proposed next
-
-Not built; each is a design in [docs/proposals/](docs/README.md#proposals):
-
-- **The rest of the platform around the server**: the web application in React, actions in it
-  (edit a brief, abandon a quest, undo), more records, and one address for people and agents.
-- **A studio**: admins write themes, server-wide events, characters and templates in a chat with
-  an authoring AI, approve them, and the in-game AI uses them.
-- **More of the game's own systems**: quest chains and rewards, things to find, a fuller picture
-  of the player.
-- **A living world**: story arcs with phases, towns that change.
-
 ## Develop
 
-Node 22.
-
 ```bash
-npm ci
-npm run typecheck
-npm test          # the Docker tests need a Unix socket: run on Linux, macOS or WSL
-npm run gen       # after editing skills/ or prompts/
-npm run build     # dist/<driver>-mcp.mjs and each plugin's dist/
+# the game master service (Node 22)
+npm ci && npm run typecheck && npm test      # the Docker tests need a Unix socket: Linux, macOS or WSL
+npm run gen                                  # after editing skills/ or prompts/
+
+# the web application (Bun)
+cd apps/web && bun install && bun dev
+
+# the studio service (Python 3.15, uv)
+cd apps/studio && uv sync && uv run ruff check src tests && uv run ty check src tests && uv run pytest
 ```
 
 Tests keep the documentation honest: every tool must have a use case and examples that fit its
 schema, the pages in `docs/tools/` are generated from the tools (`UPDATE_DOCS=1 npm test`), every
 link must resolve, and nothing outside `docs/history/` may tell how the repository got here.
 
-Releases: a tag `v<version>` publishes the image `ghcr.io/magaoidh-swg/swg-gamemaster:<version>`; a tag
-`<plugin id>-v<version>` publishes that plugin's tarball.
+Releases: a tag `v<version>` publishes the three images (`swg-gamemaster`, `swg-gamemaster-web`,
+`swg-gamemaster-studio`) under that version; a tag `<plugin id>-v<version>` publishes that plugin's
+tarball.
 
 ## License
 

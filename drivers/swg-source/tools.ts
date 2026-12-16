@@ -37,7 +37,8 @@ import {
   TELL_MAX,
 } from "./bridge.js";
 import { EVAL_CODE_MAX, EVAL_KEEP_DEFAULT, EVAL_MODES } from "./eval.js";
-import { STORY_BRIEF_MAX, STORY_NOTE_MAX, STORY_OPEN_MAX } from "../../packages/core/store.js";
+import { CONTENT_KIND_HELP } from "../../packages/core/content.js";
+import { CONTENT_KINDS, CONTENT_SUMMARY_MAX, CONTENT_TEXT_MAX, CONTENT_TITLE_MAX, STORY_BRIEF_MAX, STORY_NOTE_MAX, STORY_OPEN_MAX } from "../../packages/core/store.js";
 import { guideTool } from "./guides.js";
 import { docLines } from "./tool-docs.js";
 import { CONSOLE_ALLOWED, Refusal } from "./parse.js";
@@ -735,6 +736,58 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
         },
       },
       (s, p, signal) => s.events({ since: p.since, types: p.types, tail: p.tail }, signal),
+    ),
+    tool(
+      server,
+      {
+        name: "nge_canon",
+        label: "The canon",
+        description: [
+          "Read-only. What the server's owner and admins have written and approved about this world, for you to work from: the setting, the themes in force, server events that are running or near, recurring characters, named places, and templates for stories, scenes and quests.",
+          "Without arguments: the setting, active themes and current server events, and how much else there is. kind=<kind>: that kind, one line each. id=<id>: one piece in full.",
+          "Read it before you invent. Use a character who exists before making a new one, and do not contradict a theme or an event in force.",
+          `Kinds: ${CONTENT_KINDS.map((k) => `${k} (${CONTENT_KIND_HELP[k]})`).join("; ")}.`,
+        ].join("\n"),
+        parameters: {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            kind: { type: "string", enum: [...CONTENT_KINDS], description: "List one kind." },
+            id: { type: "string", description: "Read one piece in full." },
+            drafts: { type: "boolean", description: "Include drafts that are not approved yet (for an author checking its own work)." },
+          },
+        },
+      },
+      (s, p) => s.gm.canon(p),
+    ),
+    tool(
+      server,
+      {
+        name: "nge_draft",
+        label: "Write a draft",
+        description: [
+          "Write a piece of content for the canon as a draft, or a new version of a draft (pass its id). It changes nothing in the game, and in-game agents do not see it until a person approves it in the web application.",
+          "Give title, a summary an agent can skim (one or two sentences), and text: the content itself, written for a game master who has not met you. data takes structured fields for the kind, as an object (a place: planet, x, z; a cast member: creature, home, faction; a template: its tasks or lines).",
+          "A server event needs starts (and ends when known). Approved content cannot be rewritten by a draft: write a new one and say what it replaces.",
+          `Kinds: ${CONTENT_KINDS.join(", ")}.`,
+        ].join("\n"),
+        parameters: {
+          type: "object",
+          additionalProperties: false,
+          required: ["title", "summary", "text"],
+          properties: {
+            id: { type: "string", description: "The id of a draft to rewrite. Leave out for a new draft." },
+            kind: { type: "string", enum: [...CONTENT_KINDS], description: "Required for a new draft." },
+            title: { type: "string", description: `Up to ${CONTENT_TITLE_MAX} characters.` },
+            summary: { type: "string", description: `One or two sentences, up to ${CONTENT_SUMMARY_MAX} characters.` },
+            text: { type: "string", description: `The content, up to ${CONTENT_TEXT_MAX} characters.` },
+            data: { type: "object", description: "Structured fields for the kind.", additionalProperties: true },
+            starts: { type: "string", description: "Events and arcs: when it begins, e.g. 2026-12-19T18:00:00Z." },
+            ends: { type: "string", description: "Events and arcs: when it ends." },
+          },
+        },
+      },
+      (s, p) => s.gm.draft(p),
     ),
     tool(
       server,
