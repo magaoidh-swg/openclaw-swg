@@ -53,7 +53,7 @@ flowchart TB
 
 | Layer | What it is | What it knows | Status |
 |---|---|---|---|
-| Agent | A language model on any MCP client | The story: premise, cast, what has happened in this conversation | Built (the host's part) |
+| Agent | A language model on any MCP client. One with the main token holds every tool; one with a role's token (director, stage, storyteller, companion) holds only that role's | The story: premise, cast, what has happened in this conversation | Built (the host's part) |
 | Guides | Three skills served by this server | How to read a situation, plan, write a chronicle, run a scene | Built |
 | MCP server | TypeScript on Node, one instance per game server | It validates, forwards, reports, and journals changes | Built |
 | Story store | One SQLite file beside the MCP server | Per story: the player, the brief, and a log of what happened (`nge_story`) | Built |
@@ -67,6 +67,7 @@ flowchart TB
 |---|---|
 | **MCP** as the interface | Any agent can connect, not one product. Tools describe themselves; guides and instructions travel with the server |
 | **Stateless HTTP** for MCP | No per-client session: every call stands alone, so clients and agents can come and go. The server's own data sits behind the interface, as with any web service |
+| **Roles by token** | A stage manager on a small model, or a storyteller facing players, gets a token that opens only its tools. The limit is in the server, not in the prompt |
 | **Typed tools, not code** | One wrong call into the game engine stops a planet. Each tool takes checked values and maps to one bridge verb that validates again before touching the engine |
 | **A console line per call** into the game | The game already has an admin console that can run a script method. Nothing is added to the engine, and there is no new network port |
 | **Java scripts for the bridge** | The game's own script layer: reloadable without a rebuild, and it can call what the game's GM commands call |

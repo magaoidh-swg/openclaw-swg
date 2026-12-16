@@ -7,17 +7,19 @@
  * Settings: the JSON file named by SWG_MCP_CONFIG (the keys of resolveSettings
  * in tools.ts), with SWG_MCP_SERVER_CONTAINER, SWG_MCP_DATABASE_CONTAINER and
  * SWG_MCP_DB_CONNECT on top. SWG_MCP_STATE_DIR: a directory for the journal and the story store. Token: SWG_MCP_TOKEN, or the file SWG_MCP_TOKEN_FILE.
+ * Roles (roles.ts): SWG_MCP_TOKEN_<ROLE> or SWG_MCP_TOKEN_<ROLE>_FILE gives that role its own token.
  */
 import { readFileSync } from "node:fs";
 import { serveHttp, serveStdio, type McpOptions } from "../../packages/core/mcp.js";
 import { createDockerClient } from "../../packages/docker-engine/docker.js";
 import { guidePrompts, guideResources } from "./guides.js";
 import { instructions } from "./instructions.js";
+import { roleOptions, ROLES } from "./roles.js";
 import { REQUIRED_KEYS } from "./server.js";
 import { createTools, resolveSettings } from "./tools.js";
 
 /** The repository's version (package.json); tests/version.test.ts holds them together. */
-export const VERSION = "0.9.0";
+export const VERSION = "0.10.0";
 
 function fail(message: string): never {
   console.error(`[swg-mcp] ${message}`);
@@ -54,6 +56,19 @@ function readToken(env: NodeJS.ProcessEnv): string {
   return fail("set SWG_MCP_TOKEN or SWG_MCP_TOKEN_FILE (or run with --stdio)");
 }
 
+/** A role's token from SWG_MCP_TOKEN_<ROLE> or the file SWG_MCP_TOKEN_<ROLE>_FILE; undefined when the role is not switched on. */
+function readRoleToken(env: NodeJS.ProcessEnv, role: string): string | undefined {
+  const key = `SWG_MCP_TOKEN_${role.toUpperCase()}`;
+  if (env[key]) return env[key]?.trim();
+  const file = env[`${key}_FILE`];
+  if (!file) return undefined;
+  try {
+    return readFileSync(file, "utf8").trim();
+  } catch (e) {
+    return fail(`cannot read ${key}_FILE: ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
+
 async function main(): Promise<void> {
   const env = process.env;
   const settings = resolveSettings(readConfig(env));
@@ -78,8 +93,12 @@ async function main(): Promise<void> {
   }
   const port = Number(env.SWG_MCP_PORT ?? 8080);
   if (!Number.isInteger(port) || port < 1 || port > 65535) fail("SWG_MCP_PORT must be a port number");
-  const http = await serveHttp(options, { port, host: env.SWG_MCP_HOST, token: readToken(env) });
-  console.error(`[swg-mcp] listening on ${env.SWG_MCP_HOST ?? "0.0.0.0"}:${port}/mcp`);
+  const roles = ROLES.flatMap((role) => {
+    const token = readRoleToken(env, role.name);
+    return token ? [{ name: role.name, token, options: roleOptions(options, role) }] : [];
+  });
+  const http = await serveHttp(options, { port, host: env.SWG_MCP_HOST, token: readToken(env), roles });
+  console.error(`[swg-mcp] listening on ${env.SWG_MCP_HOST ?? "0.0.0.0"}:${port}/mcp${roles.length ? `; roles with a token: ${roles.map((r) => `${r.name} (${r.options.tools.length} tools)`).join(", ")}` : ""}`);
   for (const sig of ["SIGTERM", "SIGINT"] as const) process.on(sig, () => http.close(() => process.exit(0)));
 }
 

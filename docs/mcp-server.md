@@ -91,6 +91,28 @@ Settings in the JSON file:
 Endpoints: `POST /mcp` (Streamable HTTP, stateless, `Authorization: Bearer <token>`) and
 `GET /healthz` (no token; says only that the process is up).
 
+## Roles
+
+The main token opens the whole server. On the `swg-source` driver, further tokens each open a
+narrower view, for an agent that should not hold a game master's tools. A role sees only its tools;
+any other tool does not exist for it, whatever its prompt is talked into.
+
+| Role | Token variable | Its tools | For |
+|---|---|---|---|
+| `director` | `SWG_MCP_TOKEN_DIRECTOR` | story, situation, inspect, online, chronicle, narrate, catalog, find, read, events, journal, guide | Planning stories and writing quests. Cannot grant, change characters or direct NPCs |
+| `stage` | `SWG_MCP_TOKEN_STAGE` | story, situation, scene, actor, scene_events, narrate, guide | Playing the NPCs of a scene from a director's plan. A small, fast model fits |
+| `storyteller` | `SWG_MCP_TOKEN_STORYTELLER` | story, situation, inspect, online, narrate, events, guide | Recaps and narration. Can message a player, nothing more |
+| `companion` | `SWG_MCP_TOKEN_COMPANION` | story, situation, inspect, online, narrate, catalog, guide | Answering a player's questions about their own character and stories |
+
+A role is on when its variable (or `<variable>_FILE`) is set; each token must be its own, at least
+24 characters. A role's agent receives instructions that begin with what the role is and which
+tools it has, and the MCP prompt `system_prompt` is a starting prompt written for that role
+(`drivers/swg-source/roles.ts`). The roles share the story store, which is how a director's plan
+reaches the stage manager who plays it.
+
+A role limits tools, not what a tool may do: `nge_narrate` in any role can message any online
+player, and `nge_story` in any role can add a note to any story.
+
 ## Connect a client
 
 Any MCP client that speaks Streamable HTTP with a header:
