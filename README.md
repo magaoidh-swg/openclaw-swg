@@ -24,7 +24,7 @@ records the story so another agent can continue it next week.
 |---|---|---|
 | **Game master service** | The MCP endpoint agents connect to: typed tools with guards, an activity log, a data API | TypeScript, Node, the official MCP SDK |
 | **Web application** | See what the AI is doing; write and approve the canon; chat with an authoring AI; step in: add a note to a story, end a scene, undo a change | React, shadcn/ui, assistant-ui, Bun |
-| **Studio service** | The authoring agent behind the chat: turns a story you tell it into a complete, playable one, and drafts themes, server events, arcs and characters | Python 3.15, FastAPI, Strands Agents |
+| **Studio service** | The authoring agent behind the chat: turns a story you tell it into a complete, playable one, and drafts themes, server events, arcs and characters. Its models are chosen on the Settings page: a provider, a model and an effort for each job | Python 3.15, FastAPI, Strands Agents |
 | **Database** | Everything the game master knows that the game does not | PostgreSQL |
 | **GM bridge** | The small endpoint inside the game that the tools call | The game's own scripts (kept with the game, not here) |
 
@@ -71,7 +71,7 @@ docker compose up -d
 - People open `http://<host>:8080/`.
 - Agents connect to `http://<host>:8080/mcp` with `Authorization: Bearer <token>`.
 
-Details, the pages, the model behind the Studio, sign-in and backup: [docs/stack.md](docs/stack.md).
+Details, the pages, the models and their API keys, sign-in and backup: [docs/stack.md](docs/stack.md).
 The game master service alone, without the web application (either driver):
 [docs/mcp-server.md](docs/mcp-server.md).
 
@@ -146,7 +146,8 @@ A working first version, run on one private server.
 | An agent running a whole story by itself from a plain request; quest events, rewards, chains, things to find and objectives open together; a scene that wakes the agent | Built; played in game with a test character |
 | Acting from the web application; arcs with phases, a clock, a ledger of who took part and payouts held until a player's next login | Built as a first version; tested, not yet run over days with players |
 | A complete, playable story from one description: written by the Studio, checked against the game, approved by a person, started for a character and run by the server with no model | Built as a first version; see the changelog for how far it has been played |
-| Towns that change with an arc: characters, patrols, objects and war score pushes that a phase places and takes out again; the stop switch; an agent woken when a player with an open story returns | Built as a first version; placed, lost, put back and removed in game with a test character. Not yet watched across a restart of the whole game |
+| Towns that change with an arc: characters, patrols, objects and war score pushes that a phase places and takes out again; the stop switch; an agent woken when a player with an open story returns | Built as a first version; placed, lost, put back and removed in game with a test character, and put back after a restart of the whole game |
+| Settings: API keys for Anthropic, OpenAI, xAI, a compatible server or a local Ollama, and a model with an effort for each job | Built as a first version; tried in a browser against a local model |
 
 ## In-game tells (OpenClaw)
 

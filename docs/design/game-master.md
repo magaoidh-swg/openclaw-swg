@@ -506,6 +506,36 @@ In-game agents see content that is approved or active. A server event is announc
 before it starts until it ends. The authoring agent can read the game and write drafts; its role
 holds no tool that changes the game, and it cannot rewrite approved content.
 
+### Which model does which job
+
+The Studio service does three jobs with a model: the chat, writing a story, writing an arc. The
+Settings page stores, for each job, a provider, one of its models and an effort. The person says
+in the Studio what they are making, and that names the job.
+
+```mermaid
+flowchart TD
+    turn["A chat turn, with the job the person chose"] --> own{"Is a model chosen<br/>for this job?"}
+    own -- yes --> use["That provider, model and effort"]
+    own -- no --> chat{"Is one chosen<br/>for Studio chat?"}
+    chat -- yes --> use
+    chat -- no --> env["The server's variables:<br/>one model for every job"]
+    use --> reach["The provider's key and address:<br/>what the page saved, else the server's variables<br/>for that same provider, else the provider's default"]
+    env --> reach
+    reach --> model["The model is built for this one turn"]
+```
+
+| Question | Answer |
+|---|---|
+| Where are the choices kept? | In the stack's database, schema `studio`: one row for each provider, one for each job |
+| Where are the keys kept? | In the same row, encrypted (Fernet) with a key derived from the author token. The service decrypts one only to call the provider. The API never returns a key: only whether one is set and its last four characters |
+| What happens on a restart? | Nothing is lost and nothing has to be set again. The model is built for each turn from what is stored |
+| What happens when the author token changes? | The stored keys can no longer be read. The page shows them as not set, and they are entered again |
+| Can a person sign in with a subscription? | No. The providers allow other applications an API key only |
+| What is effort? | Anthropic: `output_config.effort`. OpenAI, xAI and compatible servers: `reasoning_effort`. Ollama has none. "The provider's default" sends nothing |
+
+A turn stops when the same tool call is refused three times in a row for the same reason. The
+person is told what was refused and that nothing more was saved.
+
 ### A playable story
 
 A person tells the Studio a story in one message. What comes back is one draft of kind `story`:
@@ -610,8 +640,8 @@ Played on a live server with a test character on 2026-12-16 (0.23.0 and 0.23.1):
 - **The stop switch** suspended the running test arc and left its world in place; resume
   continued it.
 
-Not yet seen in game: world changes placed again after a restart of the whole game. A player was
-online when the restart was due, and the game is restarted only with nobody online.
+- **A restart of the whole game.** With nobody online the game was restarted. It answered again
+  after its start, and 58 seconds later the service had placed the world changes again.
 
 ## 11. What is still open
 

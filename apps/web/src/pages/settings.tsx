@@ -1,0 +1,286 @@
+// Settings: where the models come from, and which model does which job.
+//
+// A provider is reached with an API key, or for a local one with its address. A key is stored on
+// the server, encrypted, and is never sent back here: the page shows only whether one is set and
+// how it ends. Each job then names a provider, one of the models it lists, and an effort.
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
+import { Empty, Page, Section } from "@/components/rows";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { studio, type JobSetting, type ProviderSetting, type StudioSettings } from "@/lib/api";
+
+const EFFORT_LABEL: Record<string, string> = { default: "the provider's default", low: "low: fastest, cheapest", medium: "medium", high: "high", xhigh: "extra high", max: "maximum: slowest, dearest" };
+const SOURCE_LABEL: Record<string, string> = { settings: "chosen here", inherited: "follows Studio chat", environment: "from the server's own configuration" };
+
+/** One provider: its key and its address. The key field is write-only. */
+function ProviderCard({ provider, onSaved }: { provider: ProviderSetting; onSaved: (s: StudioSettings) => void }) {
+  const [key, setKey] = useState("");
+  const [url, setUrl] = useState(provider.base_url ?? "");
+  const [busy, setBusy] = useState(false);
+  const save = async (change: { api_key?: string; base_url?: string; clear_key?: boolean }, done: string) => {
+    setBusy(true);
+    try {
+      onSaved(await studio.saveProvider(provider.id, change));
+      setKey("");
+      toast.success(done);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  const usable = (!provider.needs_key || provider.has_key) && (!provider.needs_url || Boolean(provider.base_url));
+  const showKey = provider.needs_key || provider.id === "compatible";
+  const showUrl = provider.needs_url || provider.default_url !== null;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex flex-wrap items-center gap-2 text-base">
+          {provider.label} <Badge variant={usable ? "default" : "outline"}>{usable ? "ready" : "not set up"}</Badge>
+        </CardTitle>
+        <CardDescription>{provider.help}</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        {showKey ? (
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={`key-${provider.id}`}>
+              API key{" "}
+              {provider.key_source === "settings" ? <span className="font-normal text-muted-foreground">(one is set, ending {provider.key_hint})</span> : null}
+              {provider.key_source === "environment" ? <span className="font-normal text-muted-foreground">(from the server's own configuration; a key saved here is used instead)</span> : null}
+            </Label>
+            <div className="flex flex-wrap gap-2">
+              <Input
+                id={`key-${provider.id}`}
+                className="max-w-md"
+                type="password"
+                autoComplete="off"
+                placeholder={provider.has_key ? "Paste a new key to replace it" : "Paste the key"}
+                value={key}
+                onChange={(e) => setKey(e.target.value)}
+              />
+              <Button disabled={busy || !key.trim()} onClick={() => save({ api_key: key.trim() }, "Key saved")}>
+                Save key
+              </Button>
+              {provider.key_source === "settings" ? (
+                <Button variant="outline" disabled={busy} onClick={() => save({ clear_key: true }, "Key removed")}>
+                  Remove
+                </Button>
+              ) : null}
+            </div>
+          </div>
+        ) : null}
+        {showUrl ? (
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={`url-${provider.id}`}>Address</Label>
+            <div className="flex flex-wrap gap-2">
+              <Input id={`url-${provider.id}`} className="max-w-md" placeholder={provider.default_url ?? "http://…"} value={url} onChange={(e) => setUrl(e.target.value)} />
+              <Button variant="outline" disabled={busy || url.trim() === (provider.base_url ?? "")} onClick={() => save({ base_url: url.trim() }, "Address saved")}>
+                Save address
+              </Button>
+            </div>
+          </div>
+        ) : null}
+      </CardContent>
+    </Card>
+  );
+}
+
+/** One job: which provider, which of its models, how much effort; and a button that tries it. */
+function JobCard({ job, providers, onSaved }: { job: JobSetting; providers: ProviderSetting[]; onSaved: (s: StudioSettings) => void }) {
+  const [provider, setProvider] = useState(job.provider);
+  const [model, setModel] = useState(job.model);
+  const [effort, setEffort] = useState(job.effort);
+  const [models, setModels] = useState<string[]>([]);
+  const [problem, setProblem] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const [tried, setTried] = useState<{ ok: boolean; seconds: number; text: string }>();
+  const kind = providers.find((p) => p.id === provider);
+  useEffect(() => {
+    let current = true;
+    setProblem(undefined);
+    studio.models(provider).then(
+      (list) => {
+        if (!current) return;
+        setModels(list.models);
+        setProblem(list.problem ?? undefined);
+      },
+      (e: unknown) => current && setProblem(e instanceof Error ? e.message : String(e)),
+    );
+    return () => {
+      current = false;
+    };
+  }, [provider]);
+  const changed = provider !== job.provider || model !== job.model || effort !== job.effort || job.source !== "settings";
+  const efforts = kind?.efforts ?? ["default"];
+  const act = async (work: () => Promise<StudioSettings>, done: string) => {
+    setBusy(true);
+    try {
+      onSaved(await work());
+      setTried(undefined);
+      toast.success(done);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex flex-wrap items-center gap-2 text-base">
+          {job.label} <Badge variant="secondary">{SOURCE_LABEL[job.source] ?? job.source}</Badge>
+          {job.ready ? null : <Badge variant="destructive">cannot run</Badge>}
+        </CardTitle>
+        <CardDescription>{job.help}</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        {job.problem ? <p className="text-sm text-destructive">{job.problem}</p> : null}
+        <div className="grid gap-3 md:grid-cols-3">
+          <div className="flex flex-col gap-1.5">
+            <Label>Provider</Label>
+            <Select
+              value={provider}
+              onValueChange={(v) => {
+                setProvider(v as JobSetting["provider"]);
+                setModel("");
+                setEffort("default");
+              }}
+            >
+              <SelectTrigger aria-label={`${job.label} provider`}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {providers.map((p) => (
+                  <SelectItem key={p.id} value={p.id}>
+                    {p.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={`model-${job.job}`}>Model</Label>
+            {models.length ? (
+              <Select value={models.includes(model) ? model : ""} onValueChange={setModel}>
+                <SelectTrigger id={`model-${job.job}`} aria-label={`${job.label} model`}>
+                  <SelectValue placeholder={model || "Choose a model"} />
+                </SelectTrigger>
+                <SelectContent>
+                  {models.map((m) => (
+                    <SelectItem key={m} value={m}>
+                      {m}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            ) : (
+              <Input id={`model-${job.job}`} aria-label={`${job.label} model`} placeholder="The model's id" value={model} onChange={(e) => setModel(e.target.value)} />
+            )}
+            {problem ? <span className="text-xs text-muted-foreground">Its models could not be listed: {problem}</span> : null}
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label>Effort</Label>
+            <Select value={efforts.includes(effort) ? effort : "default"} onValueChange={(v) => setEffort(v as JobSetting["effort"])}>
+              <SelectTrigger aria-label={`${job.label} effort`}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {efforts.map((e) => (
+                  <SelectItem key={e} value={e}>
+                    {EFFORT_LABEL[e] ?? e}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <Button disabled={busy || !model.trim() || !changed} onClick={() => act(() => studio.saveJob(job.job, { provider, model: model.trim(), effort }), "Saved")}>
+            Save
+          </Button>
+          <Button
+            variant="outline"
+            disabled={busy || changed}
+            title={changed ? "Save first" : undefined}
+            onClick={async () => {
+              setBusy(true);
+              setTried(undefined);
+              try {
+                setTried(await studio.tryJob(job.job));
+              } catch (e) {
+                toast.error(e instanceof Error ? e.message : String(e));
+              } finally {
+                setBusy(false);
+              }
+            }}
+          >
+            {busy ? "Working…" : "Try it"}
+          </Button>
+          {job.source === "settings" ? (
+            <Button variant="ghost" disabled={busy} onClick={() => act(() => studio.clearJob(job.job), job.job === "chat" ? "Back to the server's own configuration" : "It follows Studio chat again")}>
+              {job.job === "chat" ? "Use the server's own configuration" : "Follow Studio chat"}
+            </Button>
+          ) : null}
+        </div>
+        {tried ? (
+          <p className={tried.ok ? "text-sm" : "text-sm text-destructive"}>
+            {tried.ok ? `It answered in ${tried.seconds} s: ` : `It did not answer (${tried.seconds} s): `}
+            {tried.text}
+          </p>
+        ) : null}
+      </CardContent>
+    </Card>
+  );
+}
+
+export function SettingsPage() {
+  const [settings, setSettings] = useState<StudioSettings>();
+  const [problem, setProblem] = useState<string>();
+  useEffect(() => {
+    studio.settings().then(setSettings, (e: unknown) => setProblem(e instanceof Error ? e.message : String(e)));
+  }, []);
+  return (
+    <Page title="Settings" hint="Where the models come from, and which model does which job. Changes apply to the next request; nothing needs a restart.">
+      {problem ? <Empty>The studio service is not answering: {problem}</Empty> : null}
+      {settings ? (
+        <>
+          <Section title="A model for each job">
+            <div className="flex flex-col gap-3">
+              {settings.jobs.map((job) => (
+                // remount when what is stored changes, so the fields show it
+                <JobCard key={`${job.job}-${job.provider}-${job.model}-${job.effort}-${job.source}`} job={job} providers={settings.providers} onSaved={setSettings} />
+              ))}
+            </div>
+          </Section>
+          <Section title="Providers">
+            <p className="text-sm text-muted-foreground">
+              A key is stored on the server, encrypted, and is never shown again: this page only says whether one is set. Signing in with a consumer subscription (Claude, ChatGPT, Grok) is not possible: those providers allow other applications an API key only.
+            </p>
+            <div className="grid gap-3 lg:grid-cols-2">
+              {settings.providers.map((provider) => (
+                <ProviderCard key={`${provider.id}-${provider.has_key}-${provider.key_hint}-${provider.base_url}`} provider={provider} onSaved={setSettings} />
+              ))}
+            </div>
+          </Section>
+          <Section title="Set elsewhere">
+            <Card>
+              <CardContent className="flex flex-col divide-y text-sm">
+                {settings.elsewhere.map(([what, where]) => (
+                  <div key={what} className="grid gap-1 py-2 md:grid-cols-[18rem_1fr] md:gap-3">
+                    <span className="font-medium">{what}</span>
+                    <span className="text-muted-foreground">{where}</span>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          </Section>
+        </>
+      ) : null}
+    </Page>
+  );
+}

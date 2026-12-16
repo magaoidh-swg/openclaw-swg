@@ -77,6 +77,11 @@ def test_a_job_uses_what_the_page_chose_then_the_chat_model_then_the_environment
     # an arc has nothing of its own: it follows the chat job, with xAI's own address
     arc = choose(SETTINGS, vault, "arc", jobs, providers)
     assert (arc.provider, arc.model, arc.base_url) == ("xai", "grok-4", "https://api.x.ai/v1")
+    # the server's own provider keeps its address until the page sets another
+    local: dict[JobId, JobSaved] = {"story": JobSaved(job="story", provider="ollama", model="gpt-oss:20b")}
+    assert choose(SETTINGS, vault, "story", local, {}).base_url == "http://ollama:11434"
+    moved: dict[ProviderId, ProviderSaved] = {"ollama": ProviderSaved(id="ollama", base_url="http://other:11434")}
+    assert choose(SETTINGS, vault, "story", local, moved).base_url == "http://other:11434"
     # an effort the provider does not have is not sent
     odd: dict[JobId, JobSaved] = {"chat": JobSaved(job="chat", provider="xai", model="grok-4", effort="max")}
     assert choose(SETTINGS, vault, "chat", odd, providers).effort == "default"

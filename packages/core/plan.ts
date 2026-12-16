@@ -264,7 +264,10 @@ export function checkPlan(data: unknown): Plan {
               const beat = obj(rawBeat);
               if (!beat) return bad(`${b}: one of {actor, say}, {actor, emote}, {narrate}, {wait}, {ambush}`);
               const kinds = ["say", "emote", "narrate", "wait", "ambush"].filter((k) => given(beat[k]));
-              if (kinds.length !== 1) return bad(`${b}: exactly one of say, emote, narrate, wait, ambush`);
+              if (kinds.length === 0) {
+                return bad(`${b}: it has none of say, emote, narrate, wait, ambush (it has: ${Object.keys(beat).join(", ") || "nothing"}). A spoken line is {actor, say}; a line of narration is {narrate}`);
+              }
+              if (kinds.length > 1) return bad(`${b}: it has ${kinds.join(" and ")} together. A beat is one thing: make them ${kinds.length} beats, one after the other`);
               if (kinds[0] === "say" || kinds[0] === "emote") {
                 const actor = typeof beat.actor === "string" ? beat.actor.trim() : "";
                 if (!ids.has(actor)) return bad(`${b} actor: one of the cast ids of this scene (${[...ids].join(", ") || "none"})`);

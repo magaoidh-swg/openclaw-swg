@@ -9,7 +9,7 @@ import re
 import time
 from collections.abc import AsyncGenerator, Sequence
 from contextlib import asynccontextmanager
-from typing import Annotated
+from typing import Annotated, Literal
 
 import httpx
 from assistant_stream import RunController, create_run
@@ -39,6 +39,7 @@ from studio.models import (
     from_environment,
     hint,
     list_models,
+    reach,
 )
 
 TITLE_FROM_FIRST_MESSAGE = 60
@@ -96,6 +97,7 @@ class ProviderView(BaseModel):
     default_url: str | None
     has_key: bool
     key_hint: str | None
+    key_source: Literal["settings", "environment"] | None
     efforts: list[Effort]
 
 
@@ -181,14 +183,14 @@ async def choice_for(request: Request, settings: Settings, job: JobId) -> ModelC
     return choose(settings, vault, job, jobs, providers)
 
 
-def settings_routes(api: APIRouter, settings: Settings) -> None:  # noqa: PLR0915 - one function holds the routes
+def settings_routes(api: APIRouter, settings: Settings) -> None:
     async def view(request: Request) -> SettingsView:
         jobs, providers = await stored(_database(request))
         vault: Vault = request.app.state.vault
         shown: list[ProviderView] = []
         for pid, kind in PROVIDERS.items():
-            saved = providers.get(pid)
-            key = vault.open(saved.key if saved else None)
+            # what the server's own variables give this provider counts as set, until the page sets its own
+            base_url, key = reach(settings, vault, pid, providers)
             shown.append(
                 ProviderView(
                     id=pid,
@@ -196,10 +198,17 @@ def settings_routes(api: APIRouter, settings: Settings) -> None:  # noqa: PLR091
                     help=kind.help,
                     needs_key=kind.needs_key,
                     needs_url=kind.needs_url,
-                    base_url=saved.base_url if saved else None,
+                    base_url=base_url if base_url != kind.default_url else None,
                     default_url=kind.default_url,
                     has_key=key is not None,
                     key_hint=hint(key),
+                    key_source=(
+                        None
+                        if key is None
+                        else "settings"
+                        if pid in providers and vault.open(providers[pid].key) is not None
+                        else "environment"
+                    ),
                     efforts=list(kind.efforts),
                 )
             )
@@ -255,11 +264,10 @@ def settings_routes(api: APIRouter, settings: Settings) -> None:  # noqa: PLR091
     @api.get("/settings/providers/{provider}/models")
     async def models_of(request: Request, _: Operator, provider: ProviderId) -> ModelList:
         vault: Vault = request.app.state.vault
-        base_url, key = (await _database(request).providers()).get(provider, (None, None))
-        if provider == settings.model_provider and not base_url:
-            base_url = settings.model_base_url  # the server's own Ollama, before anything is set on the page
+        providers = (await stored(_database(request)))[1]
+        base_url, key = reach(settings, vault, provider, providers)
         try:
-            return ModelList(models=await list_models(provider, base_url, vault.open(key)))
+            return ModelList(models=await list_models(provider, base_url, key))
         except Exception as error:  # noqa: BLE001 - whatever the provider said is shown to the person
             return ModelList(models=[], problem=explain(error))
 
@@ -509,7 +517,7 @@ def create_app(
 
     app = FastAPI(
         title="swg-gamemaster studio",
-        version="0.24.1",
+        version="0.25.0",
         lifespan=lifespan,
         docs_url="/studio/docs",
         openapi_url="/studio/openapi.json",

@@ -3,6 +3,26 @@
 Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions are tags
 `<plugin id>-v<version>`.
 
+## Server 0.25.0
+
+Settings: where models come from, and which model does which job. No tool changed.
+
+- **A Settings page.** Providers: Anthropic, OpenAI, xAI, another OpenAI-compatible server, Ollama.
+  A provider gets an API key (or, for a local one, an address). Each job (Studio chat, writing a
+  story, writing an arc) gets a provider, one of its models from the provider's own list, and an
+  effort. "Try it" sends one short request and shows the answer and how long it took.
+- Keys are encrypted before they are stored and are never sent to the browser.
+- Signing in with a Claude, ChatGPT or Grok subscription is not offered: the providers allow other
+  applications an API key only.
+- **The Studio asks what you are making** (anything, a story, an arc) and uses that job's model.
+- The Studio stops a turn when the same step is refused three times in a row for the same reason.
+  A local model had spent nine minutes and 28 attempts on one draft.
+- A refused scene beat says what it holds ("it has say and emote together", "it has none of ...
+  (it has: actor, text)"), which is what that model could not work out.
+- The Studio's instructions: no hunt for the enemies a scene already fights, no level or reward
+  the person did not ask for, and a last read of the telling against what was saved.
+- Watched since 0.23.1: world changes were put back after a restart of the whole game.
+
 ## Server 0.24.1, plugin `swg-source-nge` 0.9.1
 
 What the first story played in game showed.

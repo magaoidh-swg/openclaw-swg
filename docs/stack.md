@@ -68,18 +68,57 @@ One stack serves one game server; a second game server gets a second stack and i
 | Characters, and one character | Everyone the game master has dealt with | Ask the game for the character's situation, sheet and journal quests; abandon a quest the game master wrote |
 | Changes | What the game master changed in the game: scenes, quests, grants, spawns | End a scene, undo a change |
 | Tools, and one tool | Every tool, what an agent is told about it, and which roles hold it | Run it with a form |
+| Settings | Where models come from, and which model does which job | Save a provider's API key or address; choose a provider, a model and an effort for each job; try it |
 | Activity | Every tool call an agent made, with arguments and result | Filter by tool, role, character, story, failed |
 | Events | The game's events as stored | Filter |
 
-## The model behind the Studio
+## Models: the Settings page
 
-| Provider | Set |
+The Settings page says where models come from and which model does which job. A change applies to
+the next request. Nothing is restarted.
+
+| Job | What the model does |
 |---|---|
-| `ollama` | `GM_MODEL_BASE_URL` to the Ollama address and `GM_MODEL_ID` to a model that supports tools. Nothing leaves your network |
+| Studio chat | Talks with you in the Studio: questions, themes, events, characters, places |
+| Writing a story | Turns a story you tell into a complete, playable one. The most demanding job: give it the strongest model you have |
+| Writing an arc | Writes a story for the whole server in phases |
+
+In the Studio you say what you are making (anything, a story, an arc), and that chooses the job.
+A job with nothing chosen follows Studio chat. Each job also takes an effort where the provider
+has one: higher thinks longer and costs more.
+
+| Provider | Needs | Effort |
+|---|---|---|
+| Anthropic (Claude) | An API key | low, medium, high, xhigh, max |
+| OpenAI | An API key | low, medium, high |
+| xAI (Grok) | An API key | low, high |
+| Another OpenAI-compatible server | Its address, and a key when it wants one | low, medium, high |
+| Ollama | Its address. Nothing leaves your network | none |
+
+The model list of a job comes from the provider itself, with the key you saved.
+
+**Keys.** A key is encrypted before it is stored in the stack's database, and it is never sent
+back to the browser: the page says only that one is set and how it ends. The encryption key is
+derived from `GM_TOKEN_AUTHOR`. Change that token and the saved keys have to be entered again. A
+copy of the database alone does not give anyone the keys.
+
+**No sign-in with a subscription.** Anthropic, OpenAI and xAI let other applications use an API
+key only. A Claude, ChatGPT or Grok subscription cannot be used here.
+
+**Before anything is set on the page**, the server uses the variables in `.env`, one model for
+every job:
+
+| `GM_MODEL_PROVIDER` | Set |
+|---|---|
+| `ollama` | `GM_MODEL_BASE_URL` to the Ollama address and `GM_MODEL_ID` to a model that supports tools |
 | `anthropic` | `GM_MODEL_API_KEY` and `GM_MODEL_ID` |
 | `openai` | `GM_MODEL_API_KEY` and `GM_MODEL_ID`; `GM_MODEL_BASE_URL` for a compatible server |
 
-The Studio page shows whether the agent is ready, and why not when it is not.
+Two jobs are not set on this page. The in-game game master is an agent on your agent host, and
+its model is set there. A placed character that answers a player is, today, that same agent.
+
+When the same step of a draft is refused three times in a row for the same reason, the Studio
+stops the turn and says so, instead of trying for minutes.
 
 The authoring agent's work is tool calls with long, structured arguments, and that is where small
 models fail. Tried on one server with a 24 GB graphics card, one request each:
@@ -88,6 +127,10 @@ models fail. Tried on one server with a 24 GB graphics card, one request each:
 |---|---|---|
 | `qwen3:14b` | Looked at the canon, saved the draft | Saved in one call; left out the count it was asked for |
 | `gpt-oss:20b` | Looked things up in the game, saved the draft | Failed: its tool call was not valid JSON |
+
+A whole story told in a paragraph was too much for `qwen3:14b`: it needed 28 attempts and nine
+minutes to save a draft, and the draft left out parts of what it was told. Choose a hosted model
+for the job "Writing a story".
 
 A hosted model writes better content and follows the canon more closely. Whatever the model, what
 it saves is a draft, and a person reads it before approving.

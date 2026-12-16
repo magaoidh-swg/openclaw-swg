@@ -203,6 +203,7 @@ async def test_settings_keep_a_key_secret_and_give_each_job_its_model(
     saved = (await client.put("/studio/settings/providers/anthropic", json={"api_key": key})).json()
     anthropic = next(p for p in saved["providers"] if p["id"] == "anthropic")
     assert (anthropic["has_key"], anthropic["key_hint"]) == (True, "…mnop")
+    assert anthropic["key_source"] == "settings"
     assert key not in json.dumps(saved)
     # another change keeps the key that is set
     kept = (await client.put("/studio/settings/providers/anthropic", json={})).json()

@@ -72,7 +72,7 @@ PROVIDERS: dict[ProviderId, ProviderKind] = {
     ),
     "ollama": ProviderKind(
         label="Ollama (a model on your own machine)",
-        help="The address of the Ollama server, such as http://192.168.1.10:11434. No key.",
+        help="The address of the Ollama server, such as http://my-machine:11434. No key.",
         needs_key=False,
         needs_url=True,
         efforts=("default",),
@@ -203,15 +203,34 @@ def choose(
     if saved is None:
         return from_environment(settings, job)
     kind = PROVIDERS[saved.provider]
-    stored = providers.get(saved.provider)
+    base_url, api_key = reach(settings, vault, saved.provider, providers)
     return ModelChoice(
         job=job,
         provider=saved.provider,
         model=saved.model,
         effort=saved.effort if saved.effort in kind.efforts else "default",
-        base_url=(stored.base_url if stored and stored.base_url else kind.default_url),
-        api_key=vault.open(stored.key if stored else None),
+        base_url=base_url,
+        api_key=api_key,
         max_tokens=JOBS[job].max_tokens,
+    )
+
+
+def has_value(secret: SecretStr | None) -> bool:
+    """An empty variable is no key."""
+    return secret is not None and bool(secret.get_secret_value().strip())
+
+
+def reach(
+    settings: Settings, vault: Vault, provider: ProviderId, providers: dict[ProviderId, ProviderSaved]
+) -> tuple[str | None, SecretStr | None]:
+    """A provider's address and key: what the page set, else what the server's variables give that same provider."""
+    stored = providers.get(provider)
+    own = provider == settings.model_provider
+    base_url = stored.base_url if stored and stored.base_url else None
+    key = vault.open(stored.key if stored else None)
+    return (
+        base_url or (settings.model_base_url if own else None) or PROVIDERS[provider].default_url,
+        key or (settings.model_api_key if own and has_value(settings.model_api_key) else None),
     )
 
 

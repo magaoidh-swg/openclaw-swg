@@ -107,12 +107,18 @@ def system_prompt(server_name: str) -> str:
             " A journey with nothing at its end: go. A scene, a find and a hunt each carry their own waypoint, so"
             " do not put a go in front of them. Start with a message that gives the player a reason. At most ten"
             " steps in a quest: begin a new quest where the story changes planet or chapter.",
+            "   A fight that follows a conversation belongs to that scene (its cast fights): do not add a hunt for"
+            " the same enemies. Leave level and toughness out unless the person asked for them: the game then"
+            " matches the character. Give a quest rewards only when the person asked for a reward, and then exactly"
+            " that. One beat is one thing: a line, or a gesture, or narration, or a pause, never two at once.",
             "4. Save it with nge_draft, kind story: text is the person's telling in full, summary is one or two"
             " sentences, data holds for (the character, when they named one), by, and quests.",
             "5. When a save is refused, the answer lists what is wrong. Fix every item, looking up what you need,"
             " and save again. Keep going until it is saved. A refusal is never where you stop, and never something"
             " to hand to the person.",
             "6. One story is one draft. To change it, save it again with its id. Never save a second copy.",
+            "7. Before you finish, read the telling once more, sentence by sentence, against what you saved. Every"
+            " event, every person and every line must be in a step. If one is missing, add it and save again.",
             "",
             "HOW TO FINISH",
             "End every turn with a message to the person, after your last tool call. For a story: its title and id;"
@@ -136,6 +142,23 @@ def system_prompt(server_name: str) -> str:
 
 # How often the same call may be refused for the same reason before the turn is stopped.
 REPEATS_MAX = 3
+
+
+class Refusals:
+    """Counts one tool refused for one reason, again and again: a model that cannot fix what it is told."""
+
+    def __init__(self, limit: int = REPEATS_MAX) -> None:
+        self.limit = limit
+        self._last = ""
+        self._count = 0
+
+    def stuck(self, tool: str, answer: str, *, failed: bool) -> bool:
+        """Record one tool result. True when the same refusal has now come `limit` times in a row."""
+        refusal = f"{tool}: {answer}" if failed else ""
+        self._count = self._count + 1 if refusal and refusal == self._last else (1 if refusal else 0)
+        self._last = refusal
+        return self._count >= self.limit
+
 
 # A turn that ends on a tool call says nothing to the person: the agent is asked once more for its closing message.
 CLOSING = (
@@ -232,8 +255,7 @@ class StrandsRunner:
         closed = False
         # The same call refused for the same reason, again and again, is a model that cannot fix it: stop.
         names: dict[str, str] = {}
-        last_refusal = ""
-        repeats = 0
+        refusals = Refusals()
         for ask in (prompt, CLOSING):
             if ask is CLOSING and closed:
                 break
@@ -268,10 +290,7 @@ class StrandsRunner:
                         answer = _text_of(done.get("content"))
                         failed = done.get("status") == "error" or answer.startswith("error:")
                         yield ToolFinished(str(done.get("toolUseId", "")), answer, failed)
-                        refusal = f"{names.get(str(done.get('toolUseId', '')), '')}: {answer}" if failed else ""
-                        repeats = repeats + 1 if refusal and refusal == last_refusal else (1 if refusal else 0)
-                        last_refusal = refusal
-                        if repeats >= REPEATS_MAX:
+                        if refusals.stuck(names.get(str(done.get("toolUseId", "")), ""), answer, failed=failed):
                             yield TextDelta(
                                 f"\n\nI am stopping here. The same step was refused {REPEATS_MAX} times in a row"
                                 f" for the same reason, and I could not fix it:\n\n{answer[:600]}\n\n"
