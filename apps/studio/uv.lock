@@ -1016,7 +1016,7 @@ openai = [
 
 [[package]]
 name = "swg-gamemaster-studio"
-version = "0.17.1"
+version = "0.17.2"
 source = { editable = "." }
 dependencies = [
     { name = "assistant-stream" },

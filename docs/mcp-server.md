@@ -152,8 +152,11 @@ tools it has, and the MCP prompt `system_prompt` is a starting prompt written fo
 (`drivers/swg-source/roles.ts`). The roles share the story store, which is how a director's plan
 reaches the stage manager who plays it.
 
-A role limits tools, not what a tool may do: `nge_narrate` in any role can message any online
-player, and `nge_story` in any role can add a note to any story.
+A role limits tools, and for the most part not what a tool may do: `nge_narrate` in any role can
+message any online player, and `nge_story` in any role can add a note to any story. The one
+exception is reading: a role's `nge_read` and `nge_find` reach the game's data (`dsrc/`,
+`serverdata/`) and not the server's runtime folder with its configuration, which stays with the
+main token.
 
 ## Connect a client
 
