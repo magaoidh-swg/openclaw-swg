@@ -24,6 +24,10 @@ error above its last line has failed.
   run that file alone before you look further. CI is the judge.
 - **The Docker tests need a Unix socket**: run on Linux, macOS or WSL, not in a Windows shell.
 - One test file: `npx vitest run drivers/swg-source/roles.test.ts`. One test: add `-t "<name>"`.
+- **Mermaid is not checked by any test.** Parse every block you add or change: load
+  `mermaid.min.js` in a headless browser and call `mermaid.parse` on each block of the file. A `;`
+  in a sequence diagram's message ends the statement, and a second `:` in a state diagram's
+  transition label is an error; GitHub then shows the diagram as an error box.
 
 ## Generated files
 
@@ -69,6 +73,11 @@ answers the service's `docker exec` calls, and the test decides what the game sa
 - **To extend it**: add the reply of your verb or action to `onExec`, next to the others, as
   the real game answers it ([the protocol](../../../docs/design/gm-bridge-protocol.md)). Keep
   every name made up. Then assert on `calls` (what was sent) and on the tool's text.
+- **The runner of the turns** is played by the test: `inside()` in `drivers/swg-source/story.test.ts`
+  ("the runner's turns") puts the tell intake, the turn desk, the agents, `/mcp` and `/runner` together
+  over HTTP; the test writes inbox lines, claims a turn, calls tools with the turn's token through
+  the MCP client as a model would, and reports the end. The Studio's own runner is tested with a
+  scripted model (skill `gm-studio`).
 - `drivers/swg-source/gm.test.ts` has a smaller `boot({ script })` for one verb's replies and
   events.
 - `drivers/swg-source/tells.test.ts` has `game()`: the made-up chat server's inbox file (`tell`

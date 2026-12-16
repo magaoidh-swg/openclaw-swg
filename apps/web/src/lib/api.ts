@@ -76,8 +76,58 @@ export interface TellName {
   characters: string[];
   on: boolean;
   greeting: string;
+  /** This application answers its tells itself (the runner); off: they are recorded only. */
+  answers: boolean;
+  /** The limits of its turns. */
+  limits: TurnLimits;
   updated?: string;
   updatedBy?: string;
+}
+
+/** The limits of a name's turns (packages/core/turns.ts). */
+export interface TurnLimits {
+  seconds: number;
+  calls: number;
+  tokens: number;
+  perDay: number;
+  /** 0: no limit. */
+  dayTokens: number;
+}
+
+/** One answer of a name to a player, run by this application's runner. */
+export interface Turn {
+  n: number;
+  kind: string;
+  name: string;
+  mode: string;
+  player: string;
+  state: string;
+  tells: number[];
+  text: string;
+  reply?: string;
+  why?: string;
+  created: string;
+  started?: string;
+  ended?: string;
+  calls: number;
+  tokensIn?: number;
+  tokensOut?: number;
+  model?: string;
+  agent?: string;
+  stoppedBy?: string;
+}
+
+export interface TurnList {
+  /** Whether this server lets the web application stop a turn. */
+  actions: boolean;
+  turns: Turn[];
+}
+
+export interface TurnDetail {
+  actions: boolean;
+  turn: Turn;
+  /** The calls the service recorded for this turn, newest first. */
+  calls: ToolCall[];
 }
 
 export interface NameList {
@@ -88,7 +138,7 @@ export interface NameList {
   /** The one name the game's chat server writes tells for today. */
   chatName: string;
   /** What a name can be bound to. everyTool: never for a name everyone may use. */
-  modes: Array<{ name: string; title: string; everyTool: boolean }>;
+  modes: Array<{ name: string; title: string; everyTool: boolean; inside?: boolean }>;
   names: TellName[];
 }
 
@@ -253,7 +303,7 @@ export interface Overview {
   voiceCeilings?: Array<{ scene: string; character?: string; ts: string }>;
   error?: string;
   store: { kind: string; where: string; schema: number };
-  last24h: { openStories: number; closedStories: number; calls: number; failedCalls: number; events: number; tells?: number };
+  last24h: { openStories: number; closedStories: number; calls: number; failedCalls: number; events: number; tells?: number; turnsRunning?: number };
 }
 
 export interface Conversation {
@@ -781,8 +831,16 @@ export const api = {
   /** The names players can tell in game, what a name can be bound to, and what the service does with the game's tells. */
   names: () => request<NameList>("/api/names"),
   /** Add a name, or change the one with this name. */
-  saveName: (name: { name: string; mode: string; access: string; characters: string; on: boolean; greeting: string }) => post<{ names: TellName[] }>("/api/names", name),
+  saveName: (name: { name: string; mode: string; access: string; characters: string; on: boolean; greeting: string; answers: boolean; limits: Partial<TurnLimits> }) => post<{ names: TellName[] }>("/api/names", name),
   removeName: (name: string) => post<{ names: TellName[] }>(`/api/names/${encodeURIComponent(name)}/remove`, {}),
+  /** The runner's turns, newest first. */
+  turns: (filter: { name?: string; state?: string; player?: string } = {}) => {
+    const q = new URLSearchParams(Object.entries(filter).filter((e): e is [string, string] => typeof e[1] === "string" && e[1] !== ""));
+    return request<TurnList>(`/api/turns${q.size ? `?${q.toString()}` : ""}`);
+  },
+  turn: (n: number) => request<TurnDetail>(`/api/turns/${n}`),
+  /** Stop a turn: its token dies at once, and the player is told. */
+  stopTurn: (n: number) => post<{ turn: Turn }>(`/api/turns/${n}/stop`, {}),
   /** Support tickets: the open ones, the closed ones, or all; newest first. */
   tickets: (state: "open" | "closed" | "all") => request<TicketList>(`/api/tickets?state=${state}`),
   ticket: (id: number) => request<TicketDetail>(`/api/tickets/${id}`),

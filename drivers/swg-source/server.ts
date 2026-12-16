@@ -218,6 +218,8 @@ export interface NgeEventsOptions {
 
 /** The NGE driver: the shared ServerDriver calls, the read-only console, and the agent bridge. */
 export interface NgeServer extends ServerDriver<NgeBackup> {
+  /** The names of the characters online now, lower case: from the chat server and the game's own login events. */
+  onlineNames(signal?: AbortSignal): Promise<string[]>;
   logs(opts: NgeLogsOptions, signal?: AbortSignal): Promise<string>;
   console(command: unknown, signal?: AbortSignal): Promise<string>;
   /** One bridge call (§1): the parsed reply, after checking its id. */
@@ -690,6 +692,11 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
     async online(signal) {
       await requireRunning(signal);
       return formatOnline(await online(signal));
+    },
+
+    async onlineNames(signal) {
+      await requireRunning(signal);
+      return (await online(signal)).online.map((a) => a.name.trim().toLowerCase());
     },
 
     async logs(opts, signal) {

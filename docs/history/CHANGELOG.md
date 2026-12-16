@@ -6,6 +6,43 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### A name can be answered here: turns, a token for each, Stop, the Turns page (issue #177, first half)
+
+**Read this before you update a running server.**
+
+- **Store migration 21**: a table `turn`, and the columns `name.answers`, `name.limits` and
+  `tool_call.turn`; applied at the first start. Migrations 19 and 20 are held by issue #191.
+- Nothing changes until a person switches **Answered here** on for a name on the Names page: every
+  name starts off, and its tells are recorded as before.
+
+What is new:
+
+- **Answered here**, a switch for a name in a mode this application can answer (Support). A routed
+  tell to it becomes a turn in that player's lane; what the player writes while it waits is added to
+  it. The name's greeting opens a conversation.
+- **A token for each turn.** The runner claims a turn at `POST /runner/claim` with the key the
+  Studio holds (`SWG_MCP_TOKEN_AUTHOR`) and gets a token (`swgt_…`) that opens the name's mode at
+  `/mcp`, as the mode's own agent, for the player who asked and nobody else. It dies when the turn
+  ends: the next call with it gets 401.
+- **Acts on the asker only.** In a turn, a changing call that names another character is refused
+  and not kept for approval, and a support ticket is the asker's: opened for them whatever the
+  model wrote; another player's ticket is not read or worked.
+- **Limits the service holds**, for each name on the Names page: tool calls in one answer (the call
+  over it is refused and the turn ends), seconds (the token dies 30 seconds after), answers for one
+  player in a day and tokens of the name in a day (the tell is not queued and the player is told),
+  four turns at once. Tokens in one answer are the runner's to hold.
+- **Stop** on the Turns page; the stop switch and switching an agent off stop its turns too. The
+  player is told. A restart ends a running turn as interrupted and tells its player; it is not run
+  again. A turn nobody claims within ten minutes expires.
+- **Working notices** ("On it.", "Still working on it.") are sent from the name while a turn runs,
+  and the answer is sent as tells from the name, only to a player who is online: the game's `tell`
+  verb answers "sent" to an offline player too, so such an answer is kept as undelivered.
+- **The Turns page** (Records): who asked, what they wrote, the answer, how it ended and why, the
+  tool calls the service recorded for it, the tokens. The Tells page links a tell to its turn; Now
+  counts the turns running.
+- The runner in the Studio is the second half of issue #177: until it is there, a turn waits ten
+  minutes and expires.
+
 ### The engine facts are kept once, in the shared SWG server skills (issue #185)
 
 Nothing changes for a running server.

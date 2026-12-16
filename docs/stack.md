@@ -88,7 +88,8 @@ application uses, with an example for each.
 |---|---|---|
 | Agent activity | Every tool call an agent or an operator made, with who made it (the agent by name), arguments and result | Filter by agent, tool, role, character, story, failed |
 | Game log | What the game server reported: logins, finished quests, what a scene's characters heard and said | Filter |
-| Tells | Every tell a player sent to one of this server's names: who sent it, where from when the game said, the name it would go to and that name's mode, or why it was refused, and whether the sender was told why | Filter by name and by decision |
+| Tells | Every tell a player sent to one of this server's names: who sent it, where from when the game said, the name it went or would go to and that name's mode, or why it was refused, and whether the sender was told why | Filter by name and by decision |
+| Turns | Every answer this application's own agent gave to a player: who asked, what they wrote, the answer, how it ended and why, the tool calls the service recorded, the tokens | Filter by name and by how it stands; stop a turn that waits or runs |
 | Changes | What the game master changed in the game: scenes, quests, grants, spawns | End a scene, undo a change |
 | Given | Everything the game master gave or promised: totals by day, by agent and by character, the largest receivers, each gift with what it is worth and a link to its story, arc and approval, and today's budgets with what is left of each | Choose today, 7, 30 or 90 days |
 | Model use | What the application's own model calls used in the last 7 or 30 days: by job, by model and by day, with runs, failures, tokens in and out and an estimated cost; the models whose price is not known; the price list and its date | |
@@ -99,7 +100,7 @@ application uses, with an example for each.
 |---|---|---|
 | Modes | Each mode as a card: what it is for, its tools, its limits, what waits for a person, who it may act on, and whether a token is set for it | Choose a mode's approval policy; set the test characters QA may change. Saved in the database; used from the agent's next call on |
 | Agents | This server's agents, one for each mode: what each is for, where it runs, whether it is on, how it connects, its last use | Switch one off or on; connect a program as one (its key is shown once), make a new key, take the key away |
-| Names | The names players can tell in game: each one's mode, who may use it (everyone, the server's team, or the characters you list), whether it is switched on, its greeting; and which names the game's chat server does not write tells for yet | Add a name, change one, switch one off, remove one, each with a form. A mode that holds every tool cannot be saved for everyone |
+| Names | The names players can tell in game: each one's mode, who may use it (everyone, the server's team, or the characters you list), whether it is switched on, whether this application answers it and its limits, its greeting; and which names the game's chat server does not write tells for yet | Add a name, change one, switch one off, remove one, each with a form; switch "Answered here" on for a name in a mode this application can answer, and set its limits. A mode that holds every tool cannot be saved for everyone |
 | Tools, and one tool | Every tool, what an agent is told about it, and the modes whose key can use it, by title, each opening the Modes page | Run it with a form drawn from the tool's own description of its arguments: a list is rows, a group is its fields, and only the fields of the chosen action show |
 | Studio | Conversations with the authoring agent, and above each one what you are making and its model | Talk; choose the provider, the model, the effort and thinking for the conversation |
 | Settings | Where models come from, and which model does which job | Save a provider's API key or address; choose a provider, a model and an effort for each job (for the Studio's jobs, what a new conversation starts with); try it |
@@ -263,8 +264,21 @@ support, game master, author or narrator. What each may do is on the **Modes** p
 The service reads the tells players send to the game's agent name (the chat server's
 `agentChatName`) and keeps each one with where it would go. Open **Names** (under Setup), add that
 name and bind it to a mode; from then on **Tells** (under Records) shows each tell as "would go to
-Support (support)" or as refused, with the reason. Nothing answers a player from here yet: the
-agent that answers is still the one on your agent host.
+Support (support)" or as refused, with the reason. For those names nothing answers a player from
+here: the agent that answers is the one on your agent host.
+
+A name can be **answered here** instead: switch it on in the name's form (Support is the mode this
+application can answer). Its tells become turns of this application's own agent, each with the
+limits set below the switch, and each answer is on **Turns** (under Records), with **Stop** for
+one that runs. Two things must be true for a turn to run:
+
+- The Studio's runner signs in to `/runner` with the key the Studio already holds: set
+  `SWG_MCP_TOKEN_AUTHOR` on the game master service (the stack does). Without it every turn waits
+  ten minutes and expires.
+- The mode's agent is switched on on the **Agents** page. Switching it off stops its turns.
+
+On a server whose agent host also answers that name through its plugin, the player would get two
+answers: switch "Answered here" on only for a name the host does not answer.
 
 - **With an agent host and its channel plugin**, leave `tellIntake` at `record` (the default). The
   plugin and the service read the same file, each from its own place, and only the host's agent

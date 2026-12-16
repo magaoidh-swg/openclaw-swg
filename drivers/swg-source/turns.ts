@@ -1,0 +1,388 @@
+/**
+ * The turn desk: the game master service's side of this application's runner
+ * (packages/core/turns.ts has the rules; the runner is the Studio's). It
+ *
+ *   - queues a routed tell to a name that this application answers, in that player's lane, or says
+ *     why it does not (the mode's agent is off, the player's turns for the day, the name's tokens);
+ *   - hands the runner the next turn it may run, with a token made for that turn alone;
+ *   - opens `/mcp` to that token as the turn's mode, for the player who asked, counting its calls;
+ *   - takes the runner's report, sends the reply as tells from the name, and kills the token;
+ *   - stops a turn for a person, for the stop switch, and when its agent is switched off;
+ *   - ends what a restart interrupted, what waited too long and what ran too long.
+ *
+ * The working notices ("On it", "Still working") are sent from here while a turn runs.
+ */
+import { createHash, timingSafeEqual } from "node:crypto";
+import type { IncomingMessage, ServerResponse } from "node:http";
+import { offText, type AgentIdentity } from "../../packages/core/agents.js";
+import type { McpOptions, Refused } from "../../packages/core/mcp.js";
+import { findName, type TellName } from "../../packages/core/route.js";
+import type { Store, Tell, Turn } from "../../packages/core/store.js";
+import {
+  dayStart,
+  endNotice,
+  laneOf,
+  limitsOf,
+  newTurnToken,
+  notQueued,
+  REPLY_MAX,
+  RUNNER_ENDS,
+  SESSION_MS,
+  SESSION_TURNS,
+  sessionMessages,
+  TURN_KEEP_DAYS,
+  TURN_TOKEN_GRACE_MS,
+  TURN_WAIT_MS,
+  TURNS_RUNNING_MAX,
+  turnHeader,
+  turnTokenHash,
+  type RunnerEnd,
+  type TurnLimits,
+} from "../../packages/core/turns.js";
+import { startWorkingNotices } from "./activity.js";
+
+export interface TurnDeskDeps {
+  store: () => Promise<Store>;
+  /** The defined agent of a mode: the turn runs as it, and only while it is on. */
+  agentOf: (mode: string) => Promise<AgentIdentity | undefined>;
+  /** The server as a mode sees it (its tools and limits); undefined for a mode the runner may not run. */
+  view: (mode: string) => McpOptions | undefined;
+  /** The mode's own prompt (roles.ts). */
+  prompt: (mode: string) => string;
+  /** Send a tell to a player, from a name. Throws when it was not sent (the player is offline, the game is down). */
+  sendTell: (from: string, to: string, text: string) => Promise<unknown>;
+  /**
+   * Whether a player is online now; undefined when it cannot be said. The game's `tell` verb answers
+   * "sent" to an offline player too, so a reply is only sent to a player this does not call offline.
+   */
+  online?: (player: string) => Promise<boolean | undefined>;
+  /** The working notices: after `ackAfterMs` with nothing sent, "On it"; then every `stillWorkingMs`, at most five. */
+  notices?: { ackAfterMs: number; stillWorkingMs: number; setTimer?: (fn: () => void, ms: number) => unknown; clearTimer?: (h: unknown) => void };
+  now?: () => number;
+  log?: (message: string) => void;
+}
+
+/** What the runner gets when it claims a turn. The token is given here and nowhere else. */
+export interface ClaimedTurn {
+  n: number;
+  kind: string;
+  name: string;
+  mode: string;
+  player: string;
+  /** What the player wrote: one tell, or the tells that waited, together. */
+  text: string;
+  /** The earlier turns of this lane, oldest first: the session. */
+  history: Array<{ role: "user" | "assistant"; text: string }>;
+  /** The service's header, then the mode's own prompt. `<server name>` is the runner's to fill in. */
+  system: string;
+  token: string;
+  limits: TurnLimits;
+  /** The mode's agent, as the records name it. */
+  agent?: string;
+}
+
+/** What the runner reports at the end of a turn. */
+export interface TurnReport {
+  state: RunnerEnd;
+  reply?: string;
+  why?: string;
+  tokensIn?: number;
+  tokensOut?: number;
+  model?: string;
+}
+
+export interface TurnDesk {
+  /** A routed tell to a name this application answers: queue it, or the sentence that tells the player why not. */
+  take(tell: Tell, name: TellName): Promise<{ turn?: Turn; refused?: string }>;
+  /** The next turn the runner may run, with its token; undefined when there is none. */
+  claim(): Promise<ClaimedTurn | undefined>;
+  /** The view a turn's token opens: its mode for the player who asked. Undefined: no running turn has it. */
+  open(token: string): Promise<{ agent?: { id: string; name: string }; options: McpOptions; asker: string; turn: number } | Refused | undefined>;
+  /** The runner says how a turn ended. The reply is sent; a turn that had ended already (Stop) is left as it is. */
+  report(n: number, r: TurnReport): Promise<Turn | undefined>;
+  get(n: number): Promise<Turn | undefined>;
+  /** A person stops a turn: its token dies at once and the player is told. */
+  stop(n: number, by: string): Promise<Turn | undefined>;
+  /** Stop every queued and running turn (the stop switch), or those of one mode (its agent was switched off). How many. */
+  stopAll(by: string, why: string, mode?: string): Promise<number>;
+  /** At start: a turn that was running when the service stopped is interrupted, and its player told. How many. */
+  recover(): Promise<number>;
+  /** Every minute: turns that waited too long expire, turns that ran too long time out, old turns are forgotten. */
+  sweep(): Promise<void>;
+}
+
+const ACK_TEXT = "On it.";
+const STILL_TEXT = "Still working on it.";
+
+export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
+  const now = deps.now ?? Date.now;
+  const iso = () => new Date(now()).toISOString();
+  /** The working notices of each running turn: stopped when it ends. */
+  const notices = new Map<number, () => void>();
+
+  const names = async () => (await deps.store()).tellNames();
+  const limitsFor = async (name: string) => findName(await names(), name)?.limits ?? limitsOf(undefined);
+  const told = (from: string, to: string, text: string) =>
+    deps.sendTell(from, to, text).then(
+      () => true,
+      (e: unknown) => {
+        deps.log?.(`could not tell ${to} from ${from}: ${e instanceof Error ? e.message : String(e)}`);
+        return false;
+      },
+    );
+
+  function quiet(n: number): void {
+    notices.get(n)?.();
+    notices.delete(n);
+  }
+
+  /** End a turn the service ends (Stop, a restart, a time limit), telling the player when there is something to say. */
+  async function close(t: Turn, state: Turn["state"], why: string, by?: string): Promise<boolean> {
+    quiet(t.n);
+    const store = await deps.store();
+    const done = await store.endTurn(t.n, { state, now: iso(), why, ...(by ? { stoppedBy: by } : {}) });
+    if (done && t.state === "running") {
+      const say = endNotice(state, t.name);
+      if (say) await told(t.name, t.player, say);
+    }
+    return done;
+  }
+
+  return {
+    async take(tell, name) {
+      const store = await deps.store();
+      const agent = await deps.agentOf(name.mode).catch(() => undefined);
+      if (!agent || agent.off || !deps.view(name.mode)) return { refused: notQueued("agent_off", name.name) };
+      const lane = laneOf(name.name, tell.from);
+      const since = dayStart(now());
+      if ((await store.laneTurnsSince(lane, since)) >= name.limits.perDay) return { refused: notQueued("per_day", name.name) };
+      if (name.limits.dayTokens > 0 && (await store.nameTokensSince(name.name, since)) >= name.limits.dayTokens) return { refused: notQueued("day_tokens", name.name) };
+      const { turn } = await store.queueTurn({ kind: "tell", name: name.name, mode: name.mode, player: tell.from, lane, tell: tell.n, text: tell.text }, iso());
+      return { turn };
+    },
+
+    async claim() {
+      const store = await deps.store();
+      const at = now();
+      const all = await names();
+      // Which modes may run now: their agent is on, and the runner may run them.
+      const agents = new Map<string, AgentIdentity | undefined>();
+      for (const n of all) if (!agents.has(n.mode)) agents.set(n.mode, deps.view(n.mode) ? await deps.agentOf(n.mode).catch(() => undefined) : undefined);
+      const token = newTurnToken();
+      const t = await store.claimTurn({
+        now: new Date(at).toISOString(),
+        running: TURNS_RUNNING_MAX,
+        tokenHash: turnTokenHash(token),
+        expires: (q) => new Date(at + (findName(all, q.name)?.limits ?? limitsOf(undefined)).seconds * 1000 + TURN_TOKEN_GRACE_MS).toISOString(),
+        agent: (q) => agents.get(q.mode)?.id,
+        may: (q) => {
+          const a = agents.get(q.mode);
+          return a !== undefined && !a.off && at - Date.parse(q.created) <= TURN_WAIT_MS;
+        },
+      });
+      if (!t) return undefined;
+      const name = findName(all, t.name);
+      const limits = name?.limits ?? limitsOf(undefined);
+      const earlier = await store.laneHistory(t.lane, SESSION_TURNS);
+      const history = sessionMessages(earlier, at);
+      // A conversation that starts (nothing in its window) opens with the name's greeting, which also tells the player it was heard.
+      const fresh = !earlier.some((e) => e.ended !== undefined && Date.parse(e.ended) >= at - SESSION_MS);
+      if (fresh && name?.greeting) await told(t.name, t.player, name.greeting);
+      const stop = startWorkingNotices({
+        name: t.player,
+        ackAfterMs: deps.notices?.ackAfterMs ?? 6000,
+        ackText: ACK_TEXT,
+        stillWorkingMs: deps.notices?.stillWorkingMs ?? 45_000,
+        stillWorkingText: STILL_TEXT,
+        send: (text) => deps.sendTell(t.name, t.player, text),
+        now,
+        ...(deps.notices?.setTimer ? { setTimer: deps.notices.setTimer } : {}),
+        ...(deps.notices?.clearTimer ? { clearTimer: deps.notices.clearTimer } : {}),
+        onError: () => undefined,
+      });
+      notices.set(t.n, stop);
+      const agent = agents.get(t.mode);
+      return {
+        n: t.n,
+        kind: t.kind,
+        name: t.name,
+        mode: t.mode,
+        player: t.player,
+        text: t.text,
+        history,
+        system: `${turnHeader({ name: t.name, player: t.player, limits })}${deps.prompt(t.mode)}`,
+        token,
+        limits,
+        ...(agent ? { agent: agent.name } : {}),
+      };
+    },
+
+    async open(token) {
+      const store = await deps.store();
+      const t = await store.turnByToken(turnTokenHash(token));
+      if (!t) return undefined;
+      if (t.expires && Date.parse(t.expires) < now()) {
+        await close(t, "timed_out", "its time ran out");
+        return undefined;
+      }
+      const agent = await deps.agentOf(t.mode).catch(() => undefined);
+      if (agent?.off) return { refused: offText(agent.name) };
+      const view = deps.view(t.mode);
+      if (!view) return undefined;
+      const limits = await limitsFor(t.name);
+      const options: McpOptions = {
+        ...view,
+        // Every call of the turn is counted by the service, and the one over the limit ends it.
+        limits: async (tool, args, signal, by) => {
+          const calls = await store.countTurnCall(t.n);
+          if (calls === undefined) return `turn ${t.n} has ended: nothing more is done in it`;
+          if (calls > limits.calls) {
+            const now = (await store.getTurn(t.n)) ?? t;
+            await close(now, "over_limit", `it made more than its ${limits.calls} tool calls`);
+            return `turn ${t.n} has made its ${limits.calls} tool calls, and it is over: this call was not made`;
+          }
+          return view.limits?.(tool, args, signal, { ...by, asker: t.player, turn: t.n });
+        },
+      };
+      return { ...(agent ? { agent: { id: agent.id, name: agent.name } } : {}), options, asker: t.player, turn: t.n };
+    },
+
+    async report(n, r) {
+      const store = await deps.store();
+      const t = await store.getTurn(n);
+      if (!t || t.state !== "running") return t;
+      quiet(n);
+      const reply = (r.reply ?? "").trim().slice(0, REPLY_MAX);
+      const tokens = { ...(r.tokensIn !== undefined ? { tokensIn: r.tokensIn } : {}), ...(r.tokensOut !== undefined ? { tokensOut: r.tokensOut } : {}), ...(r.model ? { model: r.model.slice(0, 120) } : {}) };
+      const state = r.state === "done" && !reply ? "failed" : r.state;
+      const why = (r.why ?? (state === "done" ? "the model answered" : state === "failed" && r.state === "done" ? "the model answered nothing" : "")).slice(0, 300);
+      // The end is written first: a turn a person stopped meanwhile is not answered.
+      if (!(await store.endTurn(n, { state, now: iso(), why, ...(reply ? { reply } : {}), ...tokens }))) return store.getTurn(n);
+      if (state === "done") {
+        const on = await (deps.online?.(t.player) ?? Promise.resolve(undefined)).catch(() => undefined);
+        if (on === false) await store.turnUndelivered(n, `${t.player} was offline when the answer was ready`, iso());
+        else if (!(await told(t.name, t.player, reply))) await store.turnUndelivered(n, `the game did not take the answer for ${t.player}`, iso());
+      } else {
+        const say = endNotice(state, t.name);
+        if (say) await told(t.name, t.player, say);
+      }
+      return store.getTurn(n);
+    },
+
+    async get(n) {
+      return (await deps.store()).getTurn(n);
+    },
+
+    async stop(n, by) {
+      const store = await deps.store();
+      const t = await store.getTurn(n);
+      if (!t) return undefined;
+      if (t.state === "queued" || t.state === "running") await close(t, "stopped", `stopped by ${by}`, by);
+      return store.getTurn(n);
+    },
+
+    async stopAll(by, why, mode) {
+      const store = await deps.store();
+      let count = 0;
+      for (const state of ["running", "queued"] as const) {
+        for (const t of await store.turns({ state, limit: 1000 })) {
+          if (mode !== undefined && t.mode !== mode) continue;
+          if (await close(t, "stopped", why, by)) count += 1;
+        }
+      }
+      return count;
+    },
+
+    async recover() {
+      const store = await deps.store();
+      let count = 0;
+      for (const t of await store.turns({ state: "running", limit: 1000 })) {
+        if (await close(t, "interrupted", "the service stopped while it ran. It is not run again: it may have changed the game")) count += 1;
+      }
+      return count;
+    },
+
+    async sweep() {
+      const store = await deps.store();
+      const at = now();
+      for (const t of await store.turns({ state: "queued", limit: 1000 })) {
+        // Nobody claimed it in time (no runner, or its agent was off): the player has moved on, and is not answered.
+        if (at - Date.parse(t.created) > TURN_WAIT_MS) await store.endTurn(t.n, { state: "expired", now: iso(), why: "nothing claimed it within ten minutes: is the Studio's runner up, and the mode's agent on?" });
+      }
+      for (const t of await store.turns({ state: "running", limit: 1000 })) {
+        if (t.expires && Date.parse(t.expires) < at) await close(t, "timed_out", "its time ran out before the runner reported an end");
+      }
+      await store.forgetTurns(new Date(at - TURN_KEEP_DAYS * 86_400_000).toISOString());
+    },
+  };
+}
+
+// ------------------------------------------------------------ the runner's routes
+
+/** Where the runner asks for work. Not under /api (the operator's): the runner signs in with the secret the two services share. */
+export const RUNNER_PATH = "/runner";
+const BODY_MAX = 64 * 1024;
+
+function reply(res: ServerResponse, status: number, body: unknown): true {
+  res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" }).end(JSON.stringify(body));
+  return true;
+}
+
+async function body(req: IncomingMessage): Promise<Record<string, unknown>> {
+  let size = 0;
+  const parts: Buffer[] = [];
+  for await (const chunk of req) {
+    size += (chunk as Buffer).length;
+    if (size > BODY_MAX) throw new Error("too large");
+    parts.push(chunk as Buffer);
+  }
+  const v: unknown = JSON.parse(Buffer.concat(parts).toString("utf8") || "{}");
+  if (typeof v !== "object" || v === null || Array.isArray(v)) throw new Error("not an object");
+  return v as Record<string, unknown>;
+}
+
+const digest = (s: string) => createHash("sha256").update(s).digest();
+
+/**
+ * The runner's routes: `POST /runner/claim` (the next turn, or 204), `GET /runner/turns/<n>` (its
+ * state, so the runner learns of a Stop between two calls), `POST /runner/turns/<n>/end` (how it
+ * ended). `secret`: what the runner must send as its bearer token, the key the Studio already holds
+ * (the author mode's); undefined: the runner cannot be served, and each route says why.
+ */
+export function runnerRoutes(desk: TurnDesk, secret: string | undefined): (req: IncomingMessage, res: ServerResponse, path: string) => Promise<boolean> {
+  return async (req, res, path) => {
+    if (path !== RUNNER_PATH && !path.startsWith(`${RUNNER_PATH}/`)) return false;
+    if (!secret) return reply(res, 503, { error: "this service has no key for the Studio's runner: set SWG_MCP_TOKEN_AUTHOR, the key the Studio connects with" });
+    if (!timingSafeEqual(digest(req.headers.authorization ?? ""), digest(`Bearer ${secret}`))) return reply(res, 401, { error: "the runner signs in with the Studio's key" });
+    if (path === `${RUNNER_PATH}/claim` && req.method === "POST") {
+      const t = await desk.claim();
+      if (!t) {
+        res.writeHead(204).end();
+        return true;
+      }
+      return reply(res, 200, { turn: t });
+    }
+    const one = /^\/runner\/turns\/(\d{1,12})(\/end)?$/.exec(path);
+    if (!one) return reply(res, 404, { error: "no such route of the runner" });
+    const n = Number(one[1]);
+    if (!one[2] && req.method === "GET") {
+      const t = await desk.get(n);
+      return t ? reply(res, 200, { n, state: t.state }) : reply(res, 404, { error: `no turn ${n}` });
+    }
+    if (one[2] && req.method === "POST") {
+      const b = await body(req).catch(() => undefined);
+      if (!b || typeof b.state !== "string" || !(RUNNER_ENDS as readonly string[]).includes(b.state)) return reply(res, 400, { error: `state: one of ${RUNNER_ENDS.join(", ")}` });
+      const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.round(v) : undefined);
+      const str = (v: unknown) => (typeof v === "string" ? v : undefined);
+      const r: TurnReport = { state: b.state as RunnerEnd };
+      if (str(b.reply) !== undefined) r.reply = str(b.reply);
+      if (str(b.why) !== undefined) r.why = str(b.why);
+      if (num(b.tokensIn) !== undefined) r.tokensIn = num(b.tokensIn);
+      if (num(b.tokensOut) !== undefined) r.tokensOut = num(b.tokensOut);
+      if (str(b.model) !== undefined) r.model = str(b.model);
+      const t = await desk.report(n, r);
+      return t ? reply(res, 200, { n, state: t.state }) : reply(res, 404, { error: `no turn ${n}` });
+    }
+    return reply(res, 405, { error: "method not allowed" });
+  };
+}

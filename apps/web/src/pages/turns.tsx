@@ -1,0 +1,176 @@
+// Turns: every answer this application's own agent gave, or is giving, to a player who told one of
+// the names that are answered here. Who asked, what they wrote, how it ended, what it used, and
+// the tool calls the service recorded for it. Stop ends a running turn at once.
+import { useState } from "react";
+import { Link, useSearchParams } from "react-router";
+import { toast } from "sonner";
+import { CallsTable, Empty, Expand, Loading, Page, PlayerLink } from "@/components/rows";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { api, type Turn } from "@/lib/api";
+import { when } from "@/lib/format";
+import { useLoad } from "@/lib/live";
+import { TURN_STATE_WORDS, turnStateWords } from "@/lib/names";
+import { ActionsOff } from "@/pages/operate";
+
+const ANY = "any";
+
+const seconds = (t: Turn) => (t.started && t.ended ? Math.max(0, Math.round((Date.parse(t.ended) - Date.parse(t.started)) / 1000)) : undefined);
+
+/** The calls the service recorded for one turn: read when a person opens it. */
+function TurnCalls({ n }: { n: number }) {
+  const detail = useLoad(() => api.turn(n), [n]);
+  return <Loading of={detail}>{(d) => <CallsTable calls={d.calls} empty="It made no tool calls." />}</Loading>;
+}
+
+function TurnCard({ turn, actions, onChanged }: { turn: Turn; actions: boolean; onChanged: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const words = turnStateWords(turn.state);
+  const live = turn.state === "queued" || turn.state === "running";
+  const took = seconds(turn);
+  const stop = async () => {
+    setBusy(true);
+    try {
+      await api.stopTurn(turn.n);
+      toast.success(`Turn ${turn.n} is stopped. ${turn.player} is told that a person stopped it.`);
+      onChanged();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    }
+    setBusy(false);
+  };
+  return (
+    <li className="flex flex-col gap-2 p-4" id={`turn-${turn.n}`}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="font-medium">Turn {turn.n}</span>
+        <Badge variant={turn.state === "failed" || turn.state === "timed_out" || turn.state === "over_limit" ? "destructive" : live ? "default" : "secondary"} title={words.means}>
+          {words.label}
+        </Badge>
+        <span className="text-sm">
+          <PlayerLink player={turn.player} /> to{" "}
+          <Link className="underline underline-offset-4" to={`/names#${turn.name.toLowerCase()}`}>
+            {turn.name}
+          </Link>{" "}
+          <span className="text-muted-foreground">({turn.mode})</span>
+        </span>
+        <span className="text-sm text-muted-foreground" title={turn.created}>
+          {when(turn.created)}
+        </span>
+        {live && actions ? (
+          <Button size="sm" variant="destructive" disabled={busy} onClick={() => void stop()}>
+            Stop
+          </Button>
+        ) : null}
+      </div>
+      <p className="text-sm whitespace-pre-wrap break-words">
+        <span className="text-muted-foreground">They wrote: </span>
+        {turn.text}
+      </p>
+      {turn.reply ? (
+        <p className="text-sm whitespace-pre-wrap break-words">
+          <span className="text-muted-foreground">{turn.state === "done" ? `${turn.name} answered: ` : "The answer, not sent: "}</span>
+          {turn.reply}
+        </p>
+      ) : null}
+      <p className="text-sm text-muted-foreground">
+        {words.means}
+        {turn.why && turn.state !== "done" ? ` ${turn.why.charAt(0).toUpperCase()}${turn.why.slice(1).replace(/\.$/, "")}.` : ""}
+      </p>
+      <p className="text-xs text-muted-foreground">
+        {turn.calls} tool call{turn.calls === 1 ? "" : "s"}
+        {took !== undefined ? `, ${took} s` : ""}
+        {turn.tokensIn !== undefined || turn.tokensOut !== undefined ? `, ${(turn.tokensIn ?? 0).toLocaleString("en")} tokens in and ${(turn.tokensOut ?? 0).toLocaleString("en")} out` : ""}
+        {turn.model ? `, ${turn.model}` : ""}
+        {turn.tells.length > 1 ? `; ${turn.tells.length} tells answered together` : ""}
+      </p>
+      {turn.calls > 0 ? (
+        <Expand summary="What it did">
+          <TurnCalls n={turn.n} />
+        </Expand>
+      ) : null}
+    </li>
+  );
+}
+
+export function TurnsPage() {
+  const [params, setParams] = useSearchParams();
+  const name = params.get("name") ?? "";
+  const state = params.get("state") ?? "";
+  const player = params.get("player") ?? "";
+  const turns = useLoad(() => api.turns({ name, state, player }), [params.toString()]);
+  const names = useLoad(() => api.names().catch(() => undefined), []);
+  const pick = (key: string, value: string) => {
+    const next = new URLSearchParams(params);
+    if (value && value !== ANY) next.set(key, value);
+    else next.delete(key);
+    setParams(next);
+  };
+  const answered = (names.data?.names ?? []).filter((n) => n.answers);
+  return (
+    <Page
+      title="Turns"
+      hint="Every answer this application's own agent gave to a player who told a name that is answered here, newest first. A turn acts for the player who asked and nobody else, within its name's limits. Stop ends one at once: its next tool call is refused."
+    >
+      {names.data && !answered.length ? (
+        <p className="text-sm text-muted-foreground">
+          No name is answered here yet. Switch &quot;Answered here&quot; on for a name on the{" "}
+          <Link className="underline underline-offset-4" to="/names">
+            Names page
+          </Link>
+          , and the Studio&apos;s runner answers its tells.
+        </p>
+      ) : null}
+      <div className="flex flex-wrap items-center gap-2">
+        <Select value={name || ANY} onValueChange={(v) => pick("name", v)}>
+          <SelectTrigger className="w-52" aria-label="Name">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={ANY}>Every name</SelectItem>
+            {(names.data?.names ?? []).map((n) => (
+              <SelectItem key={n.name} value={n.name}>
+                {n.name}
+              </SelectItem>
+            ))}
+            {name && !names.data?.names.some((n) => n.name.toLowerCase() === name.toLowerCase()) ? <SelectItem value={name}>{name}</SelectItem> : null}
+          </SelectContent>
+        </Select>
+        <Select value={state || ANY} onValueChange={(v) => pick("state", v)}>
+          <SelectTrigger className="w-52" aria-label="How it stands">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={ANY}>However it stands</SelectItem>
+            {Object.entries(TURN_STATE_WORDS).map(([key, w]) => (
+              <SelectItem key={key} value={key}>
+                {w.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        {player ? (
+          <Button size="sm" variant="outline" onClick={() => pick("player", "")}>
+            Only {player}: show everyone
+          </Button>
+        ) : null}
+      </div>
+      <Loading of={turns}>
+        {(list) =>
+          list.turns.length ? (
+            <>
+              <ul className="flex flex-col divide-y rounded-lg border">
+                {list.turns.map((t) => (
+                  <TurnCard key={t.n} turn={t} actions={list.actions} onChanged={turns.reload} />
+                ))}
+              </ul>
+              {list.actions ? null : <ActionsOff />}
+            </>
+          ) : (
+            <Empty>{name || state || player ? "No turns match." : "No turn has run yet. A tell to a name answered here becomes a turn as soon as it is read."}</Empty>
+          )
+        }
+      </Loading>
+    </Page>
+  );
+}

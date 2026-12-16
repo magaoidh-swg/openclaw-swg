@@ -281,7 +281,7 @@ stateDiagram-v2
     On --> Off: a person switches it off
     Off --> On: a person switches it on
     Off --> Off: every request of it is refused (403)
-    On --> Withdrawn: only an agent made by hand: a person withdraws it
+    On --> Withdrawn: only an agent made by hand, which a person withdraws
     Withdrawn --> [*]: it stays in the list, so the log still names it
 ```
 
@@ -310,6 +310,7 @@ stateDiagram-v2
 | The game's events, and which scene events an agent has been given | The store, read from the event file with its place saved | Yes | Yes | Yes |
 | The event file | A log file in the game's folder | Yes | Yes | Yes |
 | The tells players sent to a name, each with what was decided about it; the names players can tell; where the reader of the inbox stands | The store (tables `tell`, `name`; the key `inbox_position`) | Yes | Yes: tells written meanwhile are read from the saved place | Yes |
+| The runner's turns: each with its state, the tells it answers, the reply, how it ended, its calls and tokens; a name's switch "answered here" and its limits | The store (table `turn`, columns of `name` and `tool_call`). A turn's token only as a hash, while it runs | Yes | A running turn ends as interrupted; queued ones wait | Yes: a reply to an offline player is kept, not sent later |
 | The inbox file | A log file in the game's folder, written by the chat server | Yes, unless the container is new | Yes | Yes |
 | The change journal (what was done, for undo) | A file in the MCP state folder | Yes | Yes | Yes |
 | The AI's brief and the log of a story | The store | Yes | Yes | Yes |
@@ -1027,8 +1028,10 @@ support fix moved their belongings to.
 A player writes `/tell <name> ...`. The game's chat server appends the tell to the inbox file
 ([the protocol](gm-bridge-protocol.md#4-tells-to-the-bridge)), and the game master service takes
 it in: it keeps the tell once, decides from the names table where it would go, and records the
-decision. No model runs and nothing answers: a routed tell is recorded as "would go to Support
-(support)". It is the first step of [running the agents inside](../proposals/agents-inside.md).
+decision. For most names no model runs and nothing answers: a routed tell is recorded as "would go to
+Support (support)". A tell to a name that is answered here becomes a turn of this application's own
+agent ([a turn of the runner](#a-turn-of-the-runner)). It is the start of [running the agents
+inside](../proposals/agents-inside.md).
 
 ```mermaid
 flowchart TB
@@ -1064,7 +1067,7 @@ flowchart TB
 
 **The names.** A name is what a player types after `/tell`. It is bound to one mode (a role of
 `drivers/swg-source/roles.ts`), says who may use it, can be switched off, and has a greeting line
-that is kept for when a name answers. The game's chat server writes tells for one name today
+that is sent when a name answered here starts a conversation. The game's chat server writes tells for one name today
 (`agentChatName`); the table holds a list because issue #178 adds more, and the Names page says
 which names the game does not write for yet.
 
@@ -1094,7 +1097,7 @@ says it before the form is sent.
 | Value | What the service does |
 |---|---|
 | `off` | Does not read the inbox. The Names and Tells pages are not shown |
-| `record` (the default) | Reads, keeps and routes every tell. Says nothing to any player |
+| `record` (the default) | Reads, keeps and routes every tell. Says nothing to any player, except through a name answered here |
 | `answer-refusals` | The same, and a refused tell to a name that exists (switched off, or not for this sender) gets one tell back saying why: "Writer answers the server's team only." At most once per sender in ten minutes, and not for a tell that waited more than ten minutes to be read |
 
 | Question | Answer |
@@ -1104,9 +1107,108 @@ says it before the form is sent.
 | What is read at the very first start? | Nothing that was written before it: the reader starts at the end of the file and saves that place at once |
 | What if the store cannot be written? | The reader goes back to where the round began and reads the lines again next time. It says so once in the service's log |
 | What if an external host's plugin reads the inbox too? | Both work. The file is only read, never cut, and each reader keeps its own place, so neither takes a tell from the other. With `record` the service says nothing, so the host's agent is the one voice. With `answer-refusals` both may tell a refused sender why (the plugin by its own `access` setting): keep `record` on such a server. The two decide by different settings: the Tells page shows what this service would do, not what the host did |
-| Does a tell wake an agent? | Not from here. An external host's plugin still does that. A turn started by a routed tell is issue #177 |
+| Does a tell wake an agent? | A tell to a name answered here becomes a turn of this application's runner ([a turn of the runner](#a-turn-of-the-runner)). For any other name, not from here: an external host's plugin still does that |
 | Two tells with the same words in the same second? | From one sender to one name they are one tell: the chat server's time has whole seconds |
 | Where can a person see it? | The Tells page (every tell, by name and by decision), the Names page, and the count of the last day on Now |
+
+### A turn of the runner
+
+A name can be **answered here**: a switch on the Names page, for a name bound to a mode the runner
+knows (Support today, `inside` in `drivers/swg-source/roles.ts`). A routed tell to such a name
+becomes a **turn** in that player's lane, and this application answers it with its own agent:
+the runner in the Studio service claims the turn, runs the model with the mode's tools through
+`/mcp`, and reports how it ended. The service sends the answer as tells from the name. Nothing
+here runs for a name that is not answered here: its tells are recorded, and an agent host may
+answer them as before. The runner's side (the model's loop, its limits on time and tokens) is
+[the Studio's](#which-model-does-which-job); this section is the service's side, which holds
+every limit a model cannot argue with. The runner is not in the Studio yet: until it is, nothing
+claims a turn, and each one expires after ten minutes.
+
+```mermaid
+sequenceDiagram
+    participant P as Player
+    participant I as Intake and turn desk
+    participant D as Store
+    participant R as Runner (Studio)
+    participant M as /mcp
+    P->>I: /tell Support my datapad is gone (the inbox file)
+    I->>D: the tell, routed: to Support (support), answered here
+    I->>D: a turn, queued in the lane support:kira (or added to the one that waits)
+    R->>I: POST /runner/claim, with the Studio's key
+    I->>D: the oldest turn whose lane runs nothing, and whose agent is on: running, with its token's hash
+    I-->>P: the name's greeting, when nothing was said in two hours
+    I-->>R: the tell, the session, the header and the mode's prompt, the limits, the token
+    loop until the model answers in words, or a limit is reached
+        R->>M: a tool call, with the turn's token
+        M->>M: the turn is running? count the call, and over the limit refuse it and end the turn
+        M->>M: the mode's limits, and "acts on kira only"
+        M-->>R: the result
+    end
+    I-->>P: "On it." after six seconds, "Still working on it." every 45 (at most five)
+    R->>I: POST /runner/turns/n/end: done, the reply, the tokens
+    I->>D: done (once: an end is final). The token is dead
+    I->>P: the reply, as tells from Support (when the player is online)
+```
+
+| Layer | Where | What it does |
+|---|---|---|
+| The rules | `packages/core/turns.ts` | A turn's states, the limits and their defaults, a token's prefix and hash, the session the next turn reads, what the player is told at each end, the header before the mode's prompt. Pure, with unit tests |
+| The desk | `drivers/swg-source/turns.ts` | Queues a routed tell (or says why not), hands the runner the next turn with its token, opens `/mcp` to that token, takes the runner's report and sends the reply, stops turns, ends what a restart interrupted and what waited or ran too long. The runner's routes under `/runner` |
+| The token's door | `packages/core/mcp.ts` (`HttpOptions.turn`) | A bearer token with the prefix `swgt_` is asked of the desk. It opens the turn's mode, names the turn's agent, and carries the asker and the turn with every call |
+| Who it acts on | `refusal` in `drivers/swg-source/roles.ts`, the ticket desk | A changing call that names anyone but the asker is refused, not parked. A ticket is the asker's: opened for them whatever the model wrote, and another player's ticket is not read or worked |
+| The store | Table `turn`; columns `name.answers`, `name.limits`, `tool_call.turn` (migration 21) | Each turn with its state, its tells, the reply, how it ended, its calls and tokens, the hash of its token while it runs |
+| The pages | Turns (Records), the switch and the limits on Names, a count on Now while one runs | Stop is the operator's action |
+
+```mermaid
+stateDiagram-v2
+    [*] --> queued: a routed tell to a name answered here
+    queued --> queued: the player writes again, added to the same turn
+    queued --> running: the runner claimed it; its token is made
+    queued --> expired: nothing claimed it within ten minutes
+    queued --> stopped: Stop, the stop switch, its agent switched off
+    running --> done: the model answered, and the reply was sent
+    running --> undelivered: the model answered, and the player was offline
+    running --> failed: the model or its key could not be used, or it answered nothing
+    running --> timed_out: past its seconds
+    running --> over_limit: one call too many, or too many tokens
+    running --> stopped: Stop, the stop switch, its agent switched off
+    running --> interrupted: the service stopped while it ran
+    done --> undelivered: the reply could not be sent
+```
+
+**The limits**, for each name, on the Names page (defaults in `TURN_LIMITS_DEFAULT`):
+
+| Limit | Default | Held by | When it is reached |
+|---|---|---|---|
+| Seconds for one answer | 180 | The runner cancels its loop; the token stops working 30 seconds after, whatever the runner does | `timed_out`; the player is told it took too long |
+| Tool calls in one answer | 25 | The service: each call with the token is counted before it runs | The call over the limit is refused, the turn ends as `over_limit`, the player is told |
+| Tokens in one answer | 200,000 | The runner, after each model request (the service never sees the model) | `over_limit` |
+| Answers for one player in a day (UTC) | 40 | The service, when a tell is queued | Not queued; the player is told to come back tomorrow, at most once in ten minutes |
+| Tokens of the name in a day (UTC) | none (0) | The service, when a tell is queued, from the tokens the turns reported | Not queued; the player is told the name is not available today |
+| Turns at once, every name together | 4 | The service, when the runner claims | The rest wait in their lanes |
+
+**Who it runs as.** A turn runs as its mode's own agent (`DEFINED_AGENTS`): the activity log, the
+approvals and the budgets name it, and every call is in the log with the turn's number. While the
+agent is switched off on the Agents page, no tell to its names is queued (the player hears the
+name is not available) and none is claimed; switching it off also stops its running and waiting
+turns.
+
+**Who it acts on.** The player who asked, and nobody else: the service reads that from the
+turn's token, never from the model's arguments. A tell to another player, a ticket for another
+player, a plan's call for another player: refused, and not kept for approval. Reading another
+player is allowed, as for the mode outside a turn.
+
+| Question | Answer |
+|---|---|
+| What survives a restart of the service? | Every turn (rows), queued ones too: they are claimed when the runner asks again, unless they waited more than ten minutes. A turn that was running is marked `interrupted` at the start, and its player is told "I was interrupted": it is not run again, because it may have changed the game. A ticket it was working says how far its plan got. The working notices are memory only: they stop |
+| What survives a restart of the Studio (the runner)? | The turns are the service's rows. A turn the runner was running keeps its token until its seconds and 30 more, then the minute's sweep ends it as `timed_out` and tells the player. Queued turns wait for the runner to come back |
+| What survives a restart of the game? | The turns. A reply that is ready while the game is down, or while the player is offline, is kept on the turn as `undelivered` and not sent later. The game's `tell` verb answers "sent" to an offline player too ([note](../knowledge/a-tell-to-an-offline-player-is-sent.md)), so the service asks who is online first |
+| What happens to a turn's token when it ends? | Its hash is cleared from the row in the same statement that ends the turn: the next call with it is answered 401 by `/mcp`. That is what makes Stop real: the loop may be slow to notice, and the service refuses its next call at once |
+| Two tells from one player before the first is answered? | One lane, one turn at a time. A tell that comes while a turn of the lane waits is added to that turn; one that comes while a turn runs starts the next turn, which waits until the running one ends |
+| Two players at once? | Two lanes, run together, up to four turns at once |
+| The stop switch? | It also stops every running and waiting turn. Tells that come after it are queued as usual: switch the name or its agent off to keep it quiet |
+| Is the Studio's key enough to run tools? | No. The runner signs in to `/runner` with the key the Studio already holds (the author mode's, `SWG_MCP_TOKEN_AUTHOR`), and gets one token for each turn. That token opens one mode, for one player, until the turn ends |
+| Where can a person see it? | The Turns page: who asked, what they wrote, the reply, how it ended and why, the tool calls the service recorded, the tokens. Stop on a running or waiting turn. The Tells page links a routed tell to its turn; Now counts the turns running |
 
 ### An approval
 

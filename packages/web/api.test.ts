@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { runTool, serveHttp, type McpOptions } from "../core/mcp.ts";
 import { ERROR_PREFIX, textResult } from "../core/tool.ts";
 import { openStore, type Store } from "../core/store.ts";
+import { TURN_LIMITS_DEFAULT } from "../core/turns.ts";
 import { createApprovals, needsApproval, type Approvals } from "../core/approvals.ts";
 import { createWeb, ModeProblem, type WebMode } from "./api.ts";
 import { createAgents, tokenHash } from "../core/agents.ts";
@@ -809,10 +810,11 @@ describe("names and tells in the data API", () => {
     { name: "support", title: "Support", everyTool: false },
     { name: "author", title: "Author", everyTool: false },
   ];
-  async function startWith(names: boolean, actions = true) {
+  async function startWith(names: boolean, actions = true, stopped: number[] = []) {
     const store = await openStore({});
     const tools = () => [{ name: "tell", description: "", parameters: {}, roles: [] }];
-    const web = createWeb({ store: async () => store, info: async () => ({}), tools, now: () => Date.parse("2026-12-16T13:00:00.000Z"), ...(names ? { names: { intake: "record", chatName: "Holocron", actions, modes: MODES } } : {}) });
+    const turns = { stop: actions ? async (n: number) => { const t = await store.getTurn(n); if (t) stopped.push(n); return t; } : undefined };
+    const web = createWeb({ store: async () => store, info: async () => ({}), tools, now: () => Date.parse("2026-12-16T13:00:00.000Z"), ...(names ? { names: { intake: "record", chatName: "Holocron", actions, modes: MODES }, turns } : {}) });
     const http = await serveHttp(OPTIONS, { port: 0, host: "127.0.0.1", token: TOKEN, web });
     closers.push(() => new Promise((r) => http.close(r)));
     closers.push(() => store.close());
@@ -825,10 +827,10 @@ describe("names and tells in the data API", () => {
   it("adds a name with a form's fields, changes it, and removes it", async () => {
     const { get, post } = await startWith(true);
     expect(await get("names")).toEqual({ actions: true, intake: "record", chatName: "Holocron", modes: MODES, names: [] });
-    expect((await get("tools")).features).toEqual(["tells", "names"]);
+    expect((await get("tools")).features).toEqual(["tells", "names", "turns"]);
     const made = await post("names", { name: "Holocron", mode: "support", access: "everyone", greeting: "Hello. What is the problem?" });
     expect(made.status).toBe(200);
-    const held = { name: "Holocron", mode: "support", access: "everyone", characters: [], on: true, greeting: "Hello. What is the problem?", updated: "2026-12-16T13:00:00.000Z", updatedBy: "operator" };
+    const held = { name: "Holocron", mode: "support", access: "everyone", characters: [], on: true, greeting: "Hello. What is the problem?", answers: false, limits: TURN_LIMITS_DEFAULT, updated: "2026-12-16T13:00:00.000Z", updatedBy: "operator" };
     expect(await made.json()).toEqual({ names: [held] });
     // the same name again is a change, not a second name
     expect((await post("names", { name: "holocron", mode: "author", access: "list", characters: "Kira, Tobin", on: false })).status).toBe(200);
@@ -873,6 +875,31 @@ describe("names and tells in the data API", () => {
     // a filter that is not one is left out
     expect(await list("?decision=maybe&limit=1")).toEqual(["kira -> Nobody: refused"]);
     expect(((await get("overview")) as { last24h: { tells: number } }).last24h.tells).toBe(2);
+  });
+
+  it("lists the runner's turns, shows one with the calls the service recorded for it, and stops one as the operator", async () => {
+    const stopped: number[] = [];
+    const { store, get, post } = await startWith(true, true, stopped);
+    const q = (player: string, tell: number) => store.queueTurn({ kind: "tell", name: "Support", mode: "support", player, lane: `support:${player}`, tell, text: "help" }, "2026-12-16T12:00:00.000Z");
+    const a = await q("kira", 1);
+    const b = await q("tobin", 2);
+    await store.endTurn(b.turn.n, { state: "done", now: "2026-12-16T12:01:00.000Z", reply: "There you go." });
+    await store.recordCall({ ts: "2026-12-16T12:00:30.000Z", role: "support", client: "swg-gamemaster-studio", tool: "inspect", args: "{}", result: "ok", isError: false, ms: 3, turn: b.turn.n });
+    const listed = (await get("turns")) as { actions: boolean; turns: Array<{ n: number; state: string }> };
+    expect(listed.actions).toBe(true);
+    expect(listed.turns.map((t) => [t.n, t.state])).toEqual([[b.turn.n, "done"], [a.turn.n, "queued"]]);
+    expect(((await get("turns?state=queued")) as { turns: unknown[] }).turns).toHaveLength(1);
+    expect(((await get("turns?player=TOBIN")) as { turns: unknown[] }).turns).toHaveLength(1);
+    const one = (await get(`turns/${b.turn.n}`)) as { turn: { reply: string }; calls: Array<{ tool: string }> };
+    expect(one.turn.reply).toBe("There you go.");
+    expect(one.calls.map((c) => c.tool)).toEqual(["inspect"]);
+    expect((await post("turns/999/stop")).status).toBe(404);
+    expect((await post(`turns/${a.turn.n}/stop`)).status).toBe(200);
+    expect(stopped).toEqual([a.turn.n]);
+    // with the operator's actions off the page only shows them
+    const shown = await startWith(true, false);
+    expect((await shown.post("turns/1/stop")).status).toBe(403);
+    expect(((await shown.get("turns")) as { actions: boolean }).actions).toBe(false);
   });
 });
 

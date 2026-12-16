@@ -60,6 +60,13 @@ export interface Caller {
   approval?: number;
   /** The reasons that would have parked this call, had a person not stood behind it. */
   passed: string[];
+  /**
+   * The player whose tell started the turn this call is made in (packages/core/turns.ts), lower
+   * case. Only a turn's token sets it: the service then holds that the call acts on this player only.
+   */
+  asker?: string;
+  /** The turn this call is made in. */
+  turn?: number;
 }
 
 const current = new AsyncLocalStorage<Caller | "service">();

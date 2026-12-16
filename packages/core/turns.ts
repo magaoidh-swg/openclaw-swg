@@ -1,0 +1,156 @@
+/**
+ * A turn: one answer of a name in game to a player, run by this application's own agent (the
+ * runner in the Studio service). A routed tell to a name that this application answers becomes a
+ * turn in that player's lane; the runner claims it, gets a token made for it alone, runs the model
+ * with the mode's tools through `/mcp`, and reports how it ended. The token names the mode and the
+ * player who asked, and dies when the turn ends, so the service can hold "acts on the asker only",
+ * count the turn's calls, and make Stop real: a call after the end is refused.
+ *
+ * Pure: no I/O, no clock. The desk that keeps turns, makes tokens and tells players is
+ * drivers/swg-source/turns.ts; the runner is apps/studio/src/studio/runner.py.
+ * Design: docs/proposals/agents-inside.md, section 5.
+ */
+import { createHash, randomBytes } from "node:crypto";
+import { characterKey } from "./tells.js";
+
+/** Where a turn stands. Every state but `queued` and `running` is an end, and an end is final. */
+export const TURN_STATES = ["queued", "running", "done", "undelivered", "expired", "timed_out", "over_limit", "failed", "stopped", "interrupted"] as const;
+export type TurnState = (typeof TURN_STATES)[number];
+export const TURN_ENDS: readonly TurnState[] = TURN_STATES.filter((s) => s !== "queued" && s !== "running");
+export const isEnd = (s: string): boolean => (TURN_ENDS as readonly string[]).includes(s);
+
+/** How a runner may say a turn ended. The others are the service's own: delivery, expiry, Stop, a restart. */
+export const RUNNER_ENDS = ["done", "failed", "timed_out", "over_limit"] as const;
+export type RunnerEnd = (typeof RUNNER_ENDS)[number];
+
+/** What started a turn. Only tells today; events (a scene, a quest, a decided approval) are later kinds. */
+export type TurnKind = "tell";
+
+/** The limits of one name's turns. Each is a number the service holds, set on the Names page. */
+export interface TurnLimits {
+  /** Longest a turn may run, in seconds. The turn's token dies then, whatever the runner does. */
+  seconds: number;
+  /** Most tool calls in one turn. The next one is refused, and the turn ends as over the limit. */
+  calls: number;
+  /** Most tokens (in and out) one turn may use. The runner checks after each model request. */
+  tokens: number;
+  /** Most turns one player may start with this name in a day (UTC). The next tell is not queued. */
+  perDay: number;
+  /** Most tokens all of this name's turns may use in a day (UTC); 0: no limit. */
+  dayTokens: number;
+}
+
+export const TURN_LIMITS_DEFAULT: TurnLimits = { seconds: 180, calls: 25, tokens: 200_000, perDay: 40, dayTokens: 0 };
+/** What a person may set each limit to: the least and the most. */
+export const TURN_LIMITS_RANGE: Readonly<Record<keyof TurnLimits, readonly [number, number]>> = {
+  seconds: [30, 900],
+  calls: [1, 100],
+  tokens: [10_000, 2_000_000],
+  perDay: [1, 500],
+  dayTokens: [0, 100_000_000],
+};
+/** Turns running at once, all names together. More wait in their lanes. */
+export const TURNS_RUNNING_MAX = 4;
+/** A turn that waited longer than this to be claimed is not run: the player has moved on. */
+export const TURN_WAIT_MS = 10 * 60_000;
+/** A token lives this long past its turn's time limit, so the runner can still report the end. */
+export const TURN_TOKEN_GRACE_MS = 30_000;
+/** What a session gives the model: at most this many earlier turns of the lane, and none older than this. */
+export const SESSION_TURNS = 12;
+export const SESSION_MS = 2 * 3600_000;
+/** Turns are kept this long for people to read. */
+export const TURN_KEEP_DAYS = 30;
+/** Longest reply that is sent to a player: four tells. */
+export const REPLY_MAX = 2000;
+/** Longest text of a turn: everything a player wrote while it waited, together. */
+export const TURN_TEXT_MAX = 4000;
+
+/** The prefix of a turn's token, so that the MCP endpoint knows to ask the turns about it. */
+export const TURN_TOKEN_PREFIX = "swgt_";
+export const newTurnToken = (): string => TURN_TOKEN_PREFIX + randomBytes(32).toString("base64url");
+export const turnTokenHash = (token: string): string => createHash("sha256").update(token).digest("hex");
+
+/** One player's conversation with one name: turns in the same lane run one after another. */
+export const laneOf = (name: string, player: string): string => `${characterKey(name)}:${characterKey(player)}`;
+
+/** The limits a name has, with the default for each that is not set. */
+export function limitsOf(saved: Partial<TurnLimits> | undefined): TurnLimits {
+  const out = { ...TURN_LIMITS_DEFAULT };
+  for (const key of Object.keys(TURN_LIMITS_DEFAULT) as Array<keyof TurnLimits>) {
+    const v = saved?.[key];
+    const [lo, hi] = TURN_LIMITS_RANGE[key];
+    if (typeof v === "number" && Number.isInteger(v) && v >= lo && v <= hi) out[key] = v;
+  }
+  return out;
+}
+
+/** A person's limits, checked: undefined when they are fine, else a sentence that says which one is wrong. */
+export function limitsProblem(input: unknown): string | undefined {
+  if (input === undefined || input === null) return undefined;
+  if (typeof input !== "object" || Array.isArray(input)) return "The limits are numbers: seconds, calls, tokens, turns a day and tokens a day.";
+  const words: Record<keyof TurnLimits, string> = { seconds: "Seconds for one turn", calls: "Tool calls in one turn", tokens: "Tokens in one turn", perDay: "Turns by one player in a day", dayTokens: "Tokens of the name in a day" };
+  for (const key of Object.keys(TURN_LIMITS_DEFAULT) as Array<keyof TurnLimits>) {
+    const v = (input as Record<string, unknown>)[key];
+    if (v === undefined || v === null) continue;
+    const [lo, hi] = TURN_LIMITS_RANGE[key];
+    if (typeof v !== "number" || !Number.isInteger(v) || v < lo || v > hi) return `${words[key]}: a whole number from ${lo} to ${hi.toLocaleString("en")}.`;
+  }
+  return undefined;
+}
+
+/** What the player is told when a turn ends without an answer of the model's, by how it ended. */
+export function endNotice(state: TurnState, name: string): string | undefined {
+  switch (state) {
+    case "timed_out":
+      return `That took me too long, and I stopped. Nothing more will happen from it. Ask me again, or ask a person.`;
+    case "over_limit":
+      return `I had to stop: that needed more than I may do in one go. Ask me again in fewer steps, or ask a person.`;
+    case "failed":
+      return `${name} cannot answer right now. A person can see what went wrong. Try again later, or ask a person.`;
+    case "stopped":
+      return `A person stopped me while I was working on that. What was already done stays done; ask me again if you still need it.`;
+    case "interrupted":
+      return `I was interrupted. What I was doing may be half done: ask me again.`;
+    default:
+      return undefined;
+  }
+}
+
+/** Why a tell to a name this application answers was not queued, as the player hears it. Undefined: it was queued. */
+export function notQueued(why: "agent_off" | "per_day" | "day_tokens", name: string): string {
+  if (why === "agent_off") return `${name} is not available right now.`;
+  if (why === "per_day") return `You have asked ${name} a lot today. Come back tomorrow, or ask a person.`;
+  return `${name} is not available any more today. Try again tomorrow, or ask a person.`;
+}
+
+/** The start of a day (UTC) as ISO text: what "in a day" counts from. */
+export function dayStart(now: number): string {
+  const d = new Date(now);
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate())).toISOString();
+}
+
+/** The earlier turns of a lane, as messages for the model: the player's words and the name's reply. Oldest first. */
+export function sessionMessages(turns: ReadonlyArray<{ text: string; reply?: string; state: string; ended?: string }>, now: number): Array<{ role: "user" | "assistant"; text: string }> {
+  const since = now - SESSION_MS;
+  const kept = turns.filter((t) => isEnd(t.state) && t.state !== "expired" && (t.ended === undefined || Date.parse(t.ended) >= since)).slice(-SESSION_TURNS);
+  const out: Array<{ role: "user" | "assistant"; text: string }> = [];
+  for (const t of kept) {
+    out.push({ role: "user", text: t.text });
+    out.push({ role: "assistant", text: t.reply?.trim() ? t.reply : `(no answer: the turn ended as ${t.state.replace("_", " ")})` });
+  }
+  return out;
+}
+
+/**
+ * What the runner's model is told before the mode's own prompt: who it answers, as which name, and
+ * that its answer is the reply. The limits are the service's; this says them so the model can keep
+ * inside them, not so that they hold.
+ */
+export function turnHeader(o: { name: string; player: string; limits: TurnLimits }): string {
+  return [
+    `You answer tells in game as ${o.name}. This turn was started by ${o.player}: you act for ${o.player} and nobody else, and this server refuses a change to anyone else.`,
+    `Your last message in this turn is sent to ${o.player} as tells from ${o.name}, split at 512 characters: write it for the player, short and plain, with no markup. Do not send it with the tell tool as well.`,
+    `This turn may make ${o.limits.calls} tool calls and run ${o.limits.seconds} seconds; it is stopped when it reaches either. A person can stop it at any time.`,
+    "",
+  ].join("\n");
+}

@@ -1,6 +1,7 @@
 // Names and Tells. A name is what a player types after /tell: it is bound to one mode and says who
 // may use it. The service reads the game's tells itself and records, for each, the name it would
-// go to or why it was refused. No name answers a player from here yet: the record is what there is.
+// go to or why it was refused. A name set to be answered here is answered by this application's
+// own agent (the Turns page); the others are recorded only.
 import { useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router";
 import { toast } from "sonner";
@@ -15,12 +16,25 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { api, type NameList, type Tell, type TellName } from "@/lib/api";
 import { when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
-import { ACCESS, ACCESS_WORDS, accessText, accessWords, decisionText, intakeText, nameProblem } from "@/lib/names";
+import { ACCESS, ACCESS_WORDS, accessText, accessWords, answeredHere, decisionText, intakeText, LIMIT_WORDS, nameProblem } from "@/lib/names";
 import { ActionsOff } from "@/pages/operate";
 
-type Form = { name: string; mode: string; access: string; characters: string; on: boolean; greeting: string };
-const EMPTY: Form = { name: "", mode: "", access: "everyone", characters: "", on: true, greeting: "" };
-const formOf = (n: TellName): Form => ({ name: n.name, mode: n.mode, access: n.access, characters: n.characters.join(", "), on: n.on, greeting: n.greeting });
+type Limits = Record<(typeof LIMIT_WORDS)[number]["key"], string>;
+type Form = { name: string; mode: string; access: string; characters: string; on: boolean; greeting: string; answers: boolean; limits: Limits };
+const NO_LIMITS: Limits = { seconds: "", calls: "", tokens: "", perDay: "", dayTokens: "" };
+const EMPTY: Form = { name: "", mode: "", access: "everyone", characters: "", on: true, greeting: "", answers: false, limits: NO_LIMITS };
+const formOf = (n: TellName): Form => ({
+  name: n.name,
+  mode: n.mode,
+  access: n.access,
+  characters: n.characters.join(", "),
+  on: n.on,
+  greeting: n.greeting,
+  answers: n.answers,
+  limits: { seconds: String(n.limits.seconds), calls: String(n.limits.calls), tokens: String(n.limits.tokens), perDay: String(n.limits.perDay), dayTokens: String(n.limits.dayTokens) },
+});
+/** The limits a person typed, as numbers; an empty box keeps the default. */
+const limitsOfForm = (l: Limits) => Object.fromEntries(Object.entries(l).filter(([, v]) => v.trim() !== "").map(([k, v]) => [k, Number(v)]));
 
 /** The form a name is added and changed with. `old`: the name being changed, whose name stays as it is. */
 function NameForm({ list, old, onSaved, onCancel }: { list: NameList; old?: TellName; onSaved: () => void; onCancel?: () => void }) {
@@ -28,12 +42,13 @@ function NameForm({ list, old, onSaved, onCancel }: { list: NameList; old?: Tell
   const [busy, setBusy] = useState(false);
   const set = (change: Partial<Form>) => setForm((f) => ({ ...f, ...change }));
   const problem = nameProblem(form, list.modes);
+  const inside = list.modes.find((m) => m.name === form.mode)?.inside === true;
   const id = old ? `name-${old.name}` : "name-new";
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
     try {
-      await api.saveName({ name: form.name.trim(), mode: form.mode, access: form.access, characters: form.access === "list" ? form.characters : "", on: form.on, greeting: form.greeting });
+      await api.saveName({ name: form.name.trim(), mode: form.mode, access: form.access, characters: form.access === "list" ? form.characters : "", on: form.on, greeting: form.greeting, answers: form.answers, limits: limitsOfForm(form.limits) });
       toast.success(old ? `${form.name} is saved.` : `${form.name.trim()} is added.`);
       if (!old) setForm(EMPTY);
       onSaved();
@@ -95,7 +110,29 @@ function NameForm({ list, old, onSaved, onCancel }: { list: NameList; old?: Tell
       <div className="flex flex-col gap-1.5">
         <Label htmlFor={`${id}-greeting`}>Greeting</Label>
         <Input id={`${id}-greeting`} className="max-w-xl" maxLength={200} placeholder="Hello. Tell me what happened, and I will look into it." value={form.greeting} onChange={(e) => set({ greeting: e.target.value })} />
-        <span className="text-xs text-muted-foreground">One line the name opens a conversation with. It is kept for when a name answers from this application: nothing says it yet.</span>
+        <span className="text-xs text-muted-foreground">One line the name opens a conversation with, when this application answers it and nothing was said in the last two hours.</span>
+      </div>
+      <div className="flex flex-col gap-2 rounded-md border p-3">
+        <label className="flex items-center gap-2 text-sm font-medium">
+          <input type="checkbox" checked={form.answers} disabled={!inside && !form.answers} onChange={(e) => set({ answers: e.target.checked })} />
+          Answered here
+        </label>
+        <p className="text-sm text-muted-foreground">
+          {inside
+            ? "This application's own agent answers the name's tells, with the mode's tools, for the player who asked and nobody else. Off: its tells are recorded only, and an agent host may answer them."
+            : "This application can answer a name only in a mode its runner knows (Support). Its tells are recorded only."}
+        </p>
+        {form.answers ? (
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {LIMIT_WORDS.map((l) => (
+              <div key={l.key} className="flex flex-col gap-1.5">
+                <Label htmlFor={`${id}-${l.key}`}>{l.label}</Label>
+                <Input id={`${id}-${l.key}`} type="number" inputMode="numeric" min={l.min} max={l.max} placeholder="default" value={form.limits[l.key]} onChange={(e) => set({ limits: { ...form.limits, [l.key]: e.target.value } })} />
+                <span className="text-xs text-muted-foreground">{l.means}</span>
+              </div>
+            ))}
+          </div>
+        ) : null}
       </div>
       {problem && (form.name || form.mode) ? (
         <p className="text-sm text-amber-700 dark:text-amber-400" role="alert">
@@ -139,6 +176,7 @@ function NameRow({ name, list, onChanged }: { name: TellName; list: NameList; on
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className="text-base font-medium">{name.name}</span>
         {name.on ? <Badge>switched on</Badge> : <Badge variant="outline">switched off</Badge>}
+        {name.answers ? <Badge variant="secondary">answered here</Badge> : <Badge variant="outline">recorded only</Badge>}
         <span className="text-sm">
           <Link className="underline underline-offset-4" to={`/modes#${name.mode}`}>
             {mode?.title ?? name.mode}
@@ -148,7 +186,17 @@ function NameRow({ name, list, onChanged }: { name: TellName; list: NameList; on
         <Link className="text-sm text-muted-foreground underline-offset-4 hover:underline" to={`/tells?name=${encodeURIComponent(name.name)}`}>
           its tells
         </Link>
+        {name.answers ? (
+          <Link className="text-sm text-muted-foreground underline-offset-4 hover:underline" to={`/turns?name=${encodeURIComponent(name.name)}`}>
+            its turns
+          </Link>
+        ) : null}
       </div>
+      {name.answers ? (
+        <p className="text-sm text-muted-foreground">
+          Each answer at most {name.limits.seconds} seconds and {name.limits.calls} tool calls; {name.limits.perDay} answers for one player in a day{name.limits.dayTokens ? `; ${name.limits.dayTokens.toLocaleString("en")} tokens a day for the name` : ""}.
+        </p>
+      ) : null}
       {name.greeting ? <p className="text-sm text-muted-foreground">Greeting: {name.greeting}</p> : null}
       {written ? null : (
         <p className="text-sm text-amber-700 dark:text-amber-400">
@@ -263,7 +311,7 @@ export function TellsPage() {
     setParams(next);
   };
   return (
-    <Page title="Tells" hint="Every tell a player sent to one of this server's names, newest first: who sent it, the name it would go to, or why it was refused. A record: no name answers from this application yet.">
+    <Page title="Tells" hint="Every tell a player sent to one of this server's names, newest first: who sent it, the name it went or would go to, or why it was refused. A tell to a name answered here became a turn: its answer is on the Turns page.">
       {names.data ? <p className="text-sm text-muted-foreground">{intakeText(names.data.intake)}</p> : null}
       <div className="flex flex-wrap items-center gap-2">
         <Select value={name || ANY} onValueChange={(v) => pick("name", v)}>
@@ -320,7 +368,15 @@ export function TellsPage() {
                       <TableCell className="whitespace-normal">
                         <Badge variant={t.decision === "routed" ? "default" : "outline"}>{decisionText(t)}</Badge>
                         <div className="pt-1 text-sm text-muted-foreground">
-                          {t.decision === "routed" ? "Recorded only: nothing answered." : `${t.note.charAt(0).toUpperCase()}${t.note.slice(1)}.`}
+                          {answeredHere(t) ? (
+                            <Link className="underline underline-offset-4" to={`/turns?player=${encodeURIComponent(t.from)}`}>
+                              Answered by this application: its turn
+                            </Link>
+                          ) : t.decision === "routed" ? (
+                            "Recorded only: nothing answered."
+                          ) : (
+                            `${t.note.charAt(0).toUpperCase()}${t.note.slice(1)}.`
+                          )}
                           {t.answered ? ` The sender was told why at ${when(t.answered)}.` : ""}
                         </div>
                       </TableCell>

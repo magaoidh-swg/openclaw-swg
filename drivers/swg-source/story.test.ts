@@ -18,6 +18,14 @@ import { saveMode, modesView, roleContext } from "./modes.ts";
 import { MODES, roleNamed, roleOptions } from "./roles.ts";
 import { createServer } from "./server.ts";
 import { createTools, resolveSettings } from "./tools.ts";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
+import { createAgents } from "../../packages/core/agents.ts";
+import { MCP_PATH, serveHttp } from "../../packages/core/mcp.ts";
+import { limitsOf } from "../../packages/core/turns.ts";
+import { createTellIntake } from "./tells.ts";
+import { createTurnDesk, runnerRoutes, type ClaimedTurn } from "./turns.ts";
+import { INSIDE_MODES } from "./roles.ts";
 
 const NOW = Date.parse("2026-12-16T12:00:00Z");
 let tick = NOW;
@@ -2077,6 +2085,226 @@ describe("approvals: a risky action waits for a person", () => {
     it("the budgets and the caps are settings, with defaults that fit the game's own rewards", () => {
       expect(resolveSettings({})).toMatchObject({ creditsCap: 10_000, bulkCount: 5, budgetCharacterDay: 100_000, budgetAgentDay: 300_000, budgetArc: 500_000 });
       expect(resolveSettings({ creditsCap: 2500, budgetCharacterDay: 5000, budgetArc: -1, budgetAgentDay: "lots" })).toMatchObject({ creditsCap: 2500, budgetCharacterDay: 5000, budgetAgentDay: 300_000, budgetArc: 500_000 });
+    });
+  });
+
+  describe("the runner's turns: a tell to Support is answered by this application, with no external host", () => {
+    const GRANT = { tool: "grant", args: { player: "kira", kind: "static_item", name: "item_quest_datapad" } };
+    const SECRET = "the-studio-key-of-these-tests-0123456789";
+
+    /**
+     * The service as main.ts puts it together, over the made-up game: the tell intake, the turn desk,
+     * the agents, and /mcp and /runner over HTTP. The test plays the runner: it claims a turn, calls
+     * the tools with the turn's token as the model would, and reports the end.
+     */
+    async function inside(o: { limits?: Record<string, number>; online?: string[] } = {}) {
+      const s = await service(undefined, { bridge0: true });
+      const store = s.store;
+      const agents = createAgents({ store: async () => store, role: (n) => MODES.some((r) => r.name === n) });
+      await agents.define();
+      const told: string[] = [];
+      const online = o.online ?? ["kira", "tobin", "testa"];
+      const desk = createTurnDesk({
+        store: async () => store,
+        agentOf: (mode) => agents.ofMode(mode),
+        view: (mode) => (INSIDE_MODES.includes(mode) ? roleOptions(s.options, roleNamed(mode)!, s.context) : undefined),
+        prompt: (mode) => roleNamed(mode)?.prompt ?? "",
+        sendTell: async (from, to, text) => void told.push(`${from} -> ${to}: ${text}`),
+        online: async (player) => online.includes(player),
+        notices: { ackAfterMs: 0, stillWorkingMs: 0 },
+      });
+      await store.saveTellName({ name: "Support", mode: "support", access: "everyone", characters: [], on: true, greeting: "Support here.", answers: true, limits: limitsOf(o.limits) }, "operator", new Date().toISOString());
+      // The game's chat server: lines in the inbox file, read by the service's own intake.
+      let inbox = Buffer.alloc(0);
+      const intake = createTellIntake({
+        settings: { ...s.settings, tellIntake: "record", agentChatName: "Support" },
+        store: async () => store,
+        exec: async (cmd) => {
+          const offset = Number(cmd[5]);
+          const body = offset < inbox.length ? inbox.subarray(offset, offset + Number(cmd[6])) : Buffer.alloc(0);
+          return { code: 0, stdout: `SIZE ${inbox.length} 7\n${body.toString("utf8")}`, stderr: "" };
+        },
+        inspect: async () => "admin=false",
+        sendTell: async (to, text, _signal, from) => void told.push(`${from ?? "Support"} -> ${to}: ${text}`),
+        turns: desk,
+      });
+      await intake.round();
+      const tell = async (from: string, text: string) => {
+        inbox = Buffer.concat([inbox, Buffer.from(`${JSON.stringify({ ts: new Date().toISOString(), type: "tell", from, to: "Support", text })}\n`)]);
+        return intake.round();
+      };
+      const http = await serveHttp(s.options, { port: 0, host: "127.0.0.1", token: "the-main-token-of-these-tests-0123", turn: (t) => desk.open(t), web: runnerRoutes(desk, SECRET) });
+      closers.push(() => new Promise((done) => http.close(() => done(undefined))));
+      const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+      const runner = (path: string, body?: unknown, key = SECRET) => fetch(base + path, { method: body === undefined ? "GET" : "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
+      const claim = async (): Promise<ClaimedTurn | undefined> => {
+        const r = await runner("/runner/claim", {});
+        return r.status === 204 ? undefined : ((await r.json()) as { turn: ClaimedTurn }).turn;
+      };
+      /** The runner's MCP connection for one turn: the turn's token and nothing else. */
+      const connect = async (t: ClaimedTurn) => {
+        const client = new Client({ name: "swg-gamemaster-studio", version: "0.0.0" });
+        await client.connect(new StreamableHTTPClientTransport(new URL(base + MCP_PATH), { requestInit: { headers: { authorization: `Bearer ${t.token}` } } }));
+        closers.push(() => client.close());
+        const call = async (name: string, args: Record<string, unknown>) => {
+          const r = (await client.callTool({ name, arguments: args })) as { content: Array<{ text: string }> };
+          await s.log();
+          return r.content.map((c) => c.text).join("\n");
+        };
+        return { client, call };
+      };
+      const end = async (n: number, body: Record<string, unknown>) => (await runner(`/runner/turns/${n}/end`, body)).json() as Promise<{ state: string }>;
+      return { ...s, agents, desk, intake, tell, told, claim, connect, end, runner, base };
+    }
+
+    it("a test character's problem goes from a tell to a closed ticket, and a turn's token dies with its turn", async () => {
+      const { tell, claim, connect, end, told, store, approvals, sent, runner } = await inside();
+      // The runner signs in with the Studio's key, and with nothing else.
+      expect((await runner("/runner/claim", {}, "a-guess-of-a-key-that-is-long-enough")).status).toBe(401);
+      expect(await claim()).toBeUndefined();
+
+      // kira writes to Support: the tell becomes a turn in her lane, not an answer of an external host
+      expect(await tell("Kira", "I lost the datapad for the Legacy quest when I died.")).toBe(1);
+      expect((await store.tells())[0]).toMatchObject({ from: "kira", decision: "routed", note: "to Support (support), answered here" });
+      const first = await claim();
+      expect(first).toMatchObject({ n: 1, name: "Support", mode: "support", player: "kira", text: "I lost the datapad for the Legacy quest when I died.", history: [], agent: "Support", limits: { calls: 25, seconds: 180 } });
+      expect(first?.token).toMatch(/^swgt_/);
+      expect(first?.system).toMatch(/^You answer tells in game as Support\. This turn was started by kira: you act for kira and nobody else/);
+      expect(first?.system).toContain("You are the support agent on <server name>");
+      // a conversation that starts opens with the name's greeting
+      expect(told).toEqual(["Support -> kira: Support here."]);
+      // one turn of a lane runs at a time
+      expect(await claim()).toBeUndefined();
+
+      // the model, through /mcp with the turn's token: the support role's tools, for kira only
+      const one = await connect(first as ClaimedTurn);
+      const tools = (await one.client.listTools()).tools.map((t) => t.name);
+      expect(tools).toContain("ticket");
+      expect(tools).not.toContain("eval");
+      expect(await one.call("ticket", { action: "open", player: "tobin", text: "his datapad too" })).toBe("error: this turn was started by kira: it works kira's tickets only, and tobin has to write in themselves");
+      expect(await one.call("tell", { to: "tobin", text: "hello from support" })).toBe("error: this turn was started by kira, and it acts on kira only: tell for tobin is refused, and not kept for approval");
+      // the ticket is the asker's even when the model leaves the player out
+      expect(await one.call("ticket", { action: "open", text: "I lost the datapad for the Legacy quest when I died." })).toMatch(/^ticket 1 opened for kira:/);
+      await one.call("inspect", { player: "kira" });
+      await one.call("quest", { player: "kira", action: "status", name: "legacy_head_start" });
+      expect(await one.call("ticket", { action: "verify", ticket: 1, text: "legacy_head_start is active; no item_quest_datapad in the inventory." })).toContain("read call(s) are kept with it");
+      const planned = await one.call("ticket", { action: "plan", ticket: 1, text: "Give the quest's datapad back, once.", calls: [GRANT] });
+      expect(planned).toMatch(/waits for a person: approval (\d+)/);
+      const approval = Number(/approval (\d+)/.exec(planned)?.[1]);
+      expect(await end(1, { state: "done", reply: "I have asked a person to approve giving your datapad back.", tokensIn: 1200, tokensOut: 90, model: "made-up model" })).toEqual({ n: 1, state: "done" });
+      expect(told.at(-1)).toBe("Support -> kira: I have asked a person to approve giving your datapad back.");
+      // its token is dead: the next call is refused at the door
+      await expect(one.call("inspect", { player: "kira" })).rejects.toThrow(/401|unauthorized/i);
+      // every call of the turn is in the activity log under the turn and the Support agent
+      const calls = await store.calls({ turn: 1, limit: 50 });
+      expect(calls.length).toBe(7);
+      expect(new Set(calls.map((c) => c.agentName))).toEqual(new Set(["Support"]));
+      expect(await store.getTurn(1)).toMatchObject({ state: "done", calls: 7, tokensIn: 1200, tokensOut: 90, model: "made-up model" });
+
+      // a person approves the plan, as on the Approvals page
+      await approvals.approve(approval, "operator");
+      // kira asks again: the next turn reads the first as its session, makes the fix, and asks her
+      await tell("kira", "Any news about my datapad?");
+      const second = (await claim()) as ClaimedTurn;
+      expect(second.history).toEqual([
+        { role: "user", text: "I lost the datapad for the Legacy quest when I died." },
+        { role: "assistant", text: "I have asked a person to approve giving your datapad back." },
+      ]);
+      const two = await connect(second);
+      expect(await two.call("ticket", { action: "act", ticket: 1 })).toMatch(/^ticket 1: call 1 of 1 ran: grant player=kira/);
+      expect(sent("grant").map((c) => c.params)).toMatchObject([{ player: "kira", name: "item_quest_datapad" }]);
+      await two.call("inspect", { player: "kira" });
+      await two.call("ticket", { action: "verify", ticket: 1, text: "The datapad is in the inventory again." });
+      expect(await two.call("ticket", { action: "ask", ticket: 1 })).toContain("was asked by tell whether it is fixed");
+      await end(second.n, { state: "done", reply: "Your datapad is back. Is it fixed now?" });
+
+      // she says yes: the third turn records it and closes the ticket as fixed
+      await tell("kira", "yes, it is fixed, thank you");
+      const third = (await claim()) as ClaimedTurn;
+      const three = await connect(third);
+      await three.call("ticket", { action: "confirm", ticket: 1, fixed: true, text: "yes, it is fixed, thank you" });
+      expect(await three.call("ticket", { action: "close", ticket: 1, closed_as: "fixed", text: "The Legacy datapad was lost at death; given back once after approval; kira confirmed." })).toMatch(/^ticket 1 closed as fixed/);
+      await end(third.n, { state: "done", reply: "Glad it is sorted." });
+      expect(await store.getTicket(1)).toMatchObject({ state: "closed", closedAs: "fixed", player: "kira" });
+      expect((await store.turns()).map((t) => [t.n, t.state])).toEqual([
+        [3, "done"],
+        [2, "done"],
+        [1, "done"],
+      ]);
+    });
+
+    it("a stopped turn's next call is refused, its player is told, and the runner's late answer is not sent", async () => {
+      const { tell, claim, connect, end, told, desk, store } = await inside();
+      await tell("kira", "I am stuck in a wall.");
+      const t = (await claim()) as ClaimedTurn;
+      const c = await connect(t);
+      expect(await c.call("inspect", { player: "kira" })).not.toMatch(/^error/);
+      await desk.stop(t.n, "operator");
+      expect(told.at(-1)).toBe("Support -> kira: A person stopped me while I was working on that. What was already done stays done; ask me again if you still need it.");
+      await expect(c.call("inspect", { player: "kira" })).rejects.toThrow(/401|unauthorized/i);
+      expect(await end(t.n, { state: "done", reply: "You are free now." })).toEqual({ n: t.n, state: "stopped" });
+      expect(told.filter((l) => l.includes("You are free now"))).toEqual([]);
+      expect(await store.getTurn(t.n)).toMatchObject({ state: "stopped", stoppedBy: "operator", why: "stopped by operator" });
+    });
+
+    it("holds its limits: calls, the player's turns in a day, one lane at a time, an agent that is off, an offline player", async () => {
+      const { tell, claim, connect, end, told, store, agents } = await inside({ limits: { calls: 2, perDay: 2 }, online: ["kira"] });
+      await tell("kira", "first");
+      // what she writes while it waits is answered together
+      await tell("kira", "second");
+      const t = (await claim()) as ClaimedTurn;
+      expect(t.text).toBe("first\n\nsecond");
+      expect((await store.getTurn(t.n))?.tells).toHaveLength(2);
+      const c = await connect(t);
+      await c.call("inspect", { player: "kira" });
+      await c.call("inspect", { player: "kira" });
+      expect(await c.call("inspect", { player: "kira" })).toBe(`error: turn ${t.n} has made its 2 tool calls, and it is over: this call was not made`);
+      expect(await store.getTurn(t.n)).toMatchObject({ state: "over_limit", calls: 3 });
+      expect(told.at(-1)).toMatch(/^Support -> kira: I had to stop/);
+      expect(await end(t.n, { state: "done", reply: "late" })).toMatchObject({ state: "over_limit" });
+
+      // tobin is offline when his answer is ready: it is kept, and not sent
+      await tell("tobin", "where is the cantina?");
+      const u = (await claim()) as ClaimedTurn;
+      await end(u.n, { state: "done", reply: "In the north of the town." });
+      expect(await store.getTurn(u.n)).toMatchObject({ state: "undelivered", reply: "In the north of the town." });
+      expect(told.filter((l) => l.includes("north of the town"))).toEqual([]);
+
+      // the model or its key failed: the player hears that Support cannot answer, the page says why
+      await tell("kira", "third");
+      const f = (await claim()) as ClaimedTurn;
+      await end(f.n, { state: "failed", why: "Anthropic (Claude) has no API key: add one on the Settings page" });
+      expect(told.at(-1)).toBe("Support -> kira: Support cannot answer right now. A person can see what went wrong. Try again later, or ask a person.");
+      expect(await store.getTurn(f.n)).toMatchObject({ state: "failed", why: "Anthropic (Claude) has no API key: add one on the Settings page" });
+
+      // her fourth turn today is not queued: she is told, once
+      await tell("kira", "fourth");
+      expect(told.at(-1)).toBe("Support -> kira: You have asked Support a lot today. Come back tomorrow, or ask a person.");
+      expect(await claim()).toBeUndefined();
+
+      // Support's agent switched off: nothing is queued for it, and the player hears it is not available
+      const support = (await agents.list()).find((a) => a.defined === "support")!;
+      await agents.setOn(support.id, false, "operator");
+      await tell("testa", "help");
+      expect((await store.turns({ player: "testa" })).length).toBe(0);
+    });
+
+    it("a restart ends a running turn as interrupted and tells its player; a turn nobody claims expires", async () => {
+      const { tell, claim, connect, told, desk, store } = await inside();
+      await tell("kira", "hello?");
+      const t = (await claim()) as ClaimedTurn;
+      const c = await connect(t);
+      // the service stopped while it ran: at the next start it is not run again
+      expect(await desk.recover()).toBe(1);
+      expect(await store.getTurn(t.n)).toMatchObject({ state: "interrupted" });
+      expect(told.at(-1)).toBe("Support -> kira: I was interrupted. What I was doing may be half done: ask me again.");
+      await expect(c.call("inspect", { player: "kira" })).rejects.toThrow(/401|unauthorized/i);
+      // tobin's tell waits, and no runner comes for ten minutes
+      await tell("tobin", "anyone there?");
+      const queued = (await store.turns({ state: "queued" }))[0]!;
+      const later = createTurnDesk({ store: async () => store, agentOf: async () => undefined, view: () => undefined, prompt: () => "", sendTell: async () => undefined, now: () => Date.parse(queued.created) + 11 * 60_000 });
+      await later.sweep();
+      expect(await store.getTurn(queued.n)).toMatchObject({ state: "expired" });
     });
   });
 

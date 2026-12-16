@@ -18,12 +18,13 @@ import { checkDays, checkHeadline, checkPlanet, edition, editionText, editionTit
 import { categoriesOf, categoryLabel, type PlanetMap } from "../core/places.js";
 import { isWaiting, parseOff, ZONE_NAME, ZONES_OFF_KEY, zoneTable, type ZoneView, type ZoneWaiting } from "../core/zones.js";
 import { branchQuest, checkPlan, choiceOf, planOutline, stepOfTask, type Plan } from "../core/plan.js";
-import { AGENT_ID, APPROVAL_STATES, CONTENT_ID, CONTENT_KINDS, CONTENT_STATES, SCHEMA_VERSION, storyId, type Agent, type Approval, type ApprovalState, type ContentKind, type ContentState, type Store, type WorldChange } from "../core/store.js";
+import { AGENT_ID, APPROVAL_STATES, CONTENT_ID, CONTENT_KINDS, CONTENT_STATES, SCHEMA_VERSION, storyId, type Agent, type Approval, type ApprovalState, type ContentKind, type ContentState, type Store, type Turn, type WorldChange } from "../core/store.js";
 import { ApprovalProblem } from "../core/approvals.js";
 import { AgentProblem, type AgentView } from "../core/agents.js";
 import { entryData, planOf, TICKET_STATES, TicketProblem, type Ticket, type TicketEntry, type TicketState } from "../core/ticket.js";
 import { featuresOf } from "./features.js";
 import { checkName, findName, NameProblem, NAMES_MAX, TELL_DECISIONS, type TellDecision } from "../core/route.js";
+import { TURN_STATES, type TurnState } from "../core/turns.js";
 import { arcCost, BUDGET_DEFAULTS, dayStart, fmt, givenTotals, left, type Budgets } from "../core/budget.js";
 
 /** The phases of an arc's data; none when they cannot be read (the content check says what is wrong with them). */
@@ -277,7 +278,12 @@ export interface WebOptions {
    * `everyTool` marks a mode that is never bound to a name everyone may use. `actions` false: the
    * page only shows the names (the operator's actions are off).
    */
-  names?: { intake: string; chatName: string; actions: boolean; modes: Array<{ name: string; title: string; everyTool: boolean }> };
+  names?: { intake: string; chatName: string; actions: boolean; modes: Array<{ name: string; title: string; everyTool: boolean; inside?: boolean }> };
+  /**
+   * The turns of this application's runner (drivers/swg-source/turns.ts). Unset: this server has no
+   * Turns page. `stop` undefined: the page only shows them (the operator's actions are off).
+   */
+  turns?: { stop?: (n: number) => Promise<Turn | undefined> };
   /** The change journal, oldest first. */
   changes?: () => readonly WebChange[];
   /** What is wrong with a story's plan against the game as it is now; none when the game cannot be asked. */
@@ -634,7 +640,7 @@ export function createWeb(o: WebOptions): WebHandler {
       }
       try {
         const body = await readBody(req).catch(() => ({}) as Record<string, unknown>);
-        const name = checkName(body, { modes: o.names.modes.map((m) => m.name), ownerOnly: o.names.modes.filter((m) => m.everyTool).map((m) => m.name) });
+        const name = checkName(body, { modes: o.names.modes.map((m) => m.name), ownerOnly: o.names.modes.filter((m) => m.everyTool).map((m) => m.name), inside: o.names.modes.filter((m) => m.inside).map((m) => m.name) });
         const held = await store.tellNames();
         if (!findName(held, name.name) && held.length >= NAMES_MAX) throw new NameProblem(`This server keeps at most ${NAMES_MAX} names. Remove one first.`, 409);
         await store.saveTellName(name, "operator", new Date(now()).toISOString());
@@ -644,7 +650,34 @@ export function createWeb(o: WebOptions): WebHandler {
         throw e;
       }
     }
+    // Stop a turn of the runner: its token dies at once, and the player is told.
+    const stopTurn = /^\/api\/turns\/(\d{1,12})\/stop$/.exec(path);
+    if (stopTurn && req.method === "POST") {
+      if (!o.turns) return json(res, 404, { error: "this server keeps no turns" });
+      if (!o.turns.stop) return json(res, 403, { error: "this server does not let the web application stop a turn (SWG_MCP_WEB_ACTIONS)" });
+      const t = await o.turns.stop(Number(stopTurn[1]));
+      return t ? json(res, 200, { turn: t }) : json(res, 404, { error: "no such turn" });
+    }
     if (req.method !== "GET") return json(res, 405, { error: "read only" });
+
+    if (path === "/api/turns") {
+      if (!o.turns) return json(res, 200, { actions: false, turns: [] });
+      const state = q.get("state");
+      const turns = await store.turns({
+        name: text(q, "name", /^[A-Za-z][A-Za-z0-9'-]{1,39}$/),
+        state: (TURN_STATES as readonly string[]).includes(state ?? "") ? (state as TurnState) : undefined,
+        player: text(q, "player", NAME)?.toLowerCase(),
+        limit: limit(q, 100, 500),
+      });
+      return json(res, 200, { actions: o.turns.stop !== undefined, turns });
+    }
+    const oneTurn = /^\/api\/turns\/(\d{1,12})$/.exec(path);
+    if (oneTurn) {
+      const t = o.turns ? await store.getTurn(Number(oneTurn[1])) : undefined;
+      if (!t) return json(res, 404, { error: "no such turn" });
+      // The calls are the service's own record of the turn, not what the runner said it did.
+      return json(res, 200, { actions: o.turns?.stop !== undefined, turn: t, calls: await store.calls({ turn: t.n, limit: 200 }) });
+    }
 
     if (path === "/api/names") {
       if (!o.names) return json(res, 200, { actions: false, intake: "off", chatName: "", modes: [], names: [] });
@@ -740,7 +773,7 @@ export function createWeb(o: WebOptions): WebHandler {
       const tools = o.tools?.() ?? [];
       // What this server has: the web application shows the pages for these and no others.
       const resources = o.resources ? await o.resources.on().catch(() => false) : false;
-      const features = featuresOf({ tools: tools.map((t) => t.name), modes: o.modes !== undefined, agents: o.agents !== undefined, maps: o.maps !== undefined, changes: o.changes !== undefined, resources, tells: o.names !== undefined });
+      const features = featuresOf({ tools: tools.map((t) => t.name), modes: o.modes !== undefined, agents: o.agents !== undefined, maps: o.maps !== undefined, changes: o.changes !== undefined, resources, tells: o.names !== undefined, turns: o.turns !== undefined });
       return json(res, 200, { ...(o.driver ? { driver: o.driver } : {}), features, actions: o.runTool !== undefined, tools });
     }
     if (path === "/api/changes") {

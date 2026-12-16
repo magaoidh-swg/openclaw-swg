@@ -8,6 +8,7 @@ import { openStore, type Store } from "../../packages/core/store.ts";
 import type { TellName } from "../../packages/core/route.ts";
 import { createTellIntake, INBOX_POSITION_KEY, parseTellIntake, type TellIntakeMode } from "./tells.ts";
 import { resolveSettings } from "./tools.ts";
+import { limitsOf } from "../../packages/core/turns.ts";
 
 const NOW = Date.parse("2026-12-16T12:00:00Z");
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -52,9 +53,9 @@ function game() {
 }
 
 const NAMES: TellName[] = [
-  { name: "Support", mode: "support", access: "everyone", characters: [], on: true, greeting: "" },
-  { name: "Writer", mode: "author", access: "staff", characters: [], on: true, greeting: "" },
-  { name: "Closed", mode: "support", access: "everyone", characters: [], on: false, greeting: "" },
+  { name: "Support", mode: "support", access: "everyone", characters: [], on: true, greeting: "", answers: false, limits: limitsOf(undefined) },
+  { name: "Writer", mode: "author", access: "staff", characters: [], on: true, greeting: "", answers: false, limits: limitsOf(undefined) },
+  { name: "Closed", mode: "support", access: "everyone", characters: [], on: false, greeting: "", answers: false, limits: limitsOf(undefined) },
 ];
 
 async function boot(mode: TellIntakeMode = "record", file?: string, g = game()) {

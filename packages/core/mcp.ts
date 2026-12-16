@@ -21,6 +21,7 @@ import {
 } from "@modelcontextprotocol/sdk/types.js";
 import { asCaller, NeedsApproval, type AgentRef, type ApprovalCall, type ApprovalPolicy, type Caller } from "./approvals.js";
 import { ERROR_PREFIX, type PromptDefinition, type ResourceDefinition, type ToolDefinition } from "./tool.js";
+import { TURN_TOKEN_PREFIX } from "./turns.js";
 
 export interface McpOptions {
   name: string;
@@ -37,7 +38,7 @@ export interface McpOptions {
    * Told about every tool call after it finishes. Must not throw. `person` is set when a person
    * stood behind a call that needed one (with `approval`, the number of the parked call they approved).
    */
-  onCall?: (call: { tool: string; args: Record<string, unknown>; result: string; isError: boolean; ms: number; role: string; client: string; agent?: AgentRef; person?: string; approval?: number; ticket?: number }) => void;
+  onCall?: (call: { tool: string; args: Record<string, unknown>; result: string; isError: boolean; ms: number; role: string; client: string; agent?: AgentRef; person?: string; approval?: number; ticket?: number; turn?: number }) => void;
   /** Where a call that needs a person is kept until one decides. Unset: such a call is refused. */
   approvals?: ApprovalGate;
   /**
@@ -46,7 +47,7 @@ export interface McpOptions {
    * call it refuses is never parked and never run. `by.ticket` is set when the call is the next
    * call of that support ticket's approved plan, which only the service can say (`runTool`'s `by`).
    */
-  limits?: (tool: string, args: Record<string, unknown>, signal?: AbortSignal, by?: { ticket?: number }) => Promise<string | undefined> | string | undefined;
+  limits?: (tool: string, args: Record<string, unknown>, signal?: AbortSignal, by?: { ticket?: number; asker?: string; turn?: number }) => Promise<string | undefined> | string | undefined;
 }
 
 /** What `runTool` needs of the approvals (approvals.ts). */
@@ -84,6 +85,12 @@ export interface HttpOptions {
    * the configuration's tokens do not depend on the store.
    */
   roleAgent?: (role: string) => Promise<{ agent: AgentRef } | Refused | undefined>;
+  /**
+   * The turn a turn's token belongs to (packages/core/turns.ts): the view of its mode, its agent,
+   * the player who asked, and the turn's number. Asked only for a token with the turn prefix.
+   * Undefined: no running turn has it (it ended, was stopped, or never was), and the request gets 401.
+   */
+  turn?: (token: string) => Promise<{ agent?: AgentRef; options: McpOptions; asker: string; turn: number } | Refused | undefined>;
 }
 
 /** A token that is known and may not be used now: the request is refused with this sentence (403). */
@@ -96,7 +103,7 @@ export const TOKEN_MIN = 24;
 export const MCP_PATH = "/mcp";
 export const HEALTH_PATH = "/healthz";
 
-export function createMcpServer(o: McpOptions, agent?: AgentRef): Server {
+export function createMcpServer(o: McpOptions, agent?: AgentRef, turn?: { asker: string; turn: number }): Server {
   const names = new Set<string>();
   for (const t of o.tools) {
     if (names.has(t.name)) throw new Error(`duplicate tool name ${t.name}`);
@@ -117,7 +124,7 @@ export function createMcpServer(o: McpOptions, agent?: AgentRef): Server {
     })),
   }));
   server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
-    const done = await runTool(o, request.params.name, request.params.arguments ?? {}, { id: String(extra.requestId), client: server.getClientVersion()?.name || callerOf(extra.requestInfo?.headers?.["user-agent"]), signal: extra.signal, ...(agent ? { agent } : {}) });
+    const done = await runTool(o, request.params.name, request.params.arguments ?? {}, { id: String(extra.requestId), client: server.getClientVersion()?.name || callerOf(extra.requestInfo?.headers?.["user-agent"]), signal: extra.signal, ...(agent ? { agent } : {}), ...(turn ? { asker: turn.asker, turn: turn.turn } : {}) });
     return { content: done.content, isError: done.isError };
   });
   if (resources.length) {
@@ -184,6 +191,10 @@ export async function runTool(
     agent?: AgentRef;
     /** The support ticket whose approved plan this call is the next call of. Only the ticket's own service sets it. */
     ticket?: number;
+    /** The player whose tell started the turn this call is made in. Only a turn's token sets it (serveHttp). */
+    asker?: string;
+    /** That turn's number. */
+    turn?: number;
   },
 ): Promise<{ content: Array<{ type: "text"; text: string }>; text: string; isError: boolean }> {
   const started = Date.now();
@@ -193,7 +204,7 @@ export async function runTool(
   const role = by.role ?? o.role ?? "gm";
   const gate = o.approvals;
   // The policy is read inside the try: until it is known, the strictest stands.
-  const caller: Caller = { tool: name, args, role, client: by.client, ...(by.agent ? { agent: by.agent } : {}), policy: "all", person: by.person, ...(by.approval !== undefined ? { approval: by.approval } : {}), passed: [] };
+  const caller: Caller = { tool: name, args, role, client: by.client, ...(by.agent ? { agent: by.agent } : {}), policy: "all", person: by.person, ...(by.approval !== undefined ? { approval: by.approval } : {}), passed: [], ...(by.asker !== undefined ? { asker: by.asker, turn: by.turn } : {}) };
   const asked: ApprovalCall = { tool: name, args, role, client: by.client, ...(by.agent ? { agent: by.agent } : {}) };
   let content: Array<{ type: "text"; text: string }>;
   if (!tool) {
@@ -202,7 +213,7 @@ export async function runTool(
   } else {
     try {
       // The view's limits come first: what a role may never do is refused, not kept for a person.
-      const refused = await o.limits?.(name, args, by.signal, { ticket: by.ticket });
+      const refused = await o.limits?.(name, args, by.signal, { ticket: by.ticket, ...(by.asker !== undefined ? { asker: by.asker, turn: by.turn } : {}) });
       if (refused !== undefined) throw new Error(refused);
       caller.policy = (await gate?.policy(role)) ?? "risky";
       if (caller.person === undefined && caller.policy === "all" && gate?.changes?.(name, args, role)) throw new NeedsApproval("it changes something, and a person approves every change this role makes");
@@ -226,7 +237,7 @@ export async function runTool(
   }
   const stoodBehind = by.person !== undefined && (by.approval !== undefined || caller.passed.length > 0);
   try {
-    o.onCall?.({ tool: name, args, result: text, isError, ms: Date.now() - started, role, client: by.client, ...(by.agent ? { agent: by.agent } : {}), ...(stoodBehind ? { person: by.person } : {}), ...(by.approval !== undefined ? { approval: by.approval } : {}), ...(by.ticket !== undefined ? { ticket: by.ticket } : {}) });
+    o.onCall?.({ tool: name, args, result: text, isError, ms: Date.now() - started, role, client: by.client, ...(by.agent ? { agent: by.agent } : {}), ...(stoodBehind ? { person: by.person } : {}), ...(by.approval !== undefined ? { approval: by.approval } : {}), ...(by.ticket !== undefined ? { ticket: by.ticket } : {}), ...(by.turn !== undefined ? { turn: by.turn } : {}) });
   } catch (e) {
     console.error(`[mcp] onCall failed: ${e instanceof Error ? e.message : String(e)}`);
   }
@@ -262,7 +273,7 @@ export function serveHttp(o: McpOptions, http: HttpOptions): Promise<HttpServer>
    * The view the request's token opens: the whole server, a role's, an agent's, or none. Every
    * token of the configuration is compared; a token that is none of them is asked of the agents.
    */
-  const viewFor = async (header: string | undefined): Promise<{ options: McpOptions; agent?: AgentRef } | Refused | undefined> => {
+  const viewFor = async (header: string | undefined): Promise<{ options: McpOptions; agent?: AgentRef; turn?: { asker: string; turn: number } } | Refused | undefined> => {
     let view = sameToken(header, http.token) ? o : undefined;
     let roleName = view ? o.role : undefined;
     for (const role of roles)
@@ -276,6 +287,12 @@ export function serveHttp(o: McpOptions, http: HttpOptions): Promise<HttpServer>
       return { options: view, ...(own ? { agent: own.agent } : {}) };
     }
     const bearer = /^Bearer (\S{1,200})$/.exec(header ?? "")?.[1];
+    // A turn's token opens its mode for the length of one turn, for the player who asked.
+    if (bearer?.startsWith(TURN_TOKEN_PREFIX)) {
+      const found = http.turn ? await http.turn(bearer) : undefined;
+      if (!found || "refused" in found) return found;
+      return { options: found.options, ...(found.agent ? { agent: found.agent } : {}), turn: { asker: found.asker, turn: found.turn } };
+    }
     return bearer && http.agent ? http.agent(bearer) : undefined;
   };
   const handle = async (req: IncomingMessage, res: ServerResponse): Promise<void> => {
@@ -293,7 +310,7 @@ export function serveHttp(o: McpOptions, http: HttpOptions): Promise<HttpServer>
     if (!view) return plain(res, 401, "unauthorized\n", { "www-authenticate": "Bearer" });
     if ("refused" in view) return plain(res, 403, `${view.refused}\n`);
     if (req.method !== "POST") return plain(res, 405, "method not allowed\n", { allow: "POST" });
-    const server = createMcpServer(view.options, view.agent);
+    const server = createMcpServer(view.options, view.agent, view.turn);
     const transport = new StreamableHTTPServerTransport({ sessionIdGenerator: undefined });
     res.on("close", () => {
       void transport.close();

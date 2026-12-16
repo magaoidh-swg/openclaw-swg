@@ -96,6 +96,21 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
           "What a player types after /tell to reach this server's AI: Support, for example. On the Names page a name is bound to one mode and says who may use it: everyone, the server's team (the game's own admins), or the characters you list. Example: Support is bound to the support mode for everyone, and Writer to the author mode for the server's team. The service decides where a tell goes from this, never from what the tell says. A mode that holds every tool can never be bound to a name everyone may use.",
       },
       {
+        word: "Answered here",
+        means:
+          "A name whose tells this application answers with its own agent, instead of only recording them. Each tell becomes a turn of the Studio's runner, with the mode's tools, for the player who asked and nobody else. Only a mode the runner knows can be answered here: Support. Example: Support is answered here, so kira's \"my quest item is gone\" is answered by Support from this application; a name that is not is recorded only, and an agent host may answer it.",
+      },
+      {
+        word: "Turn",
+        means:
+          "One answer of a name to one player, run by this application's own agent: from the tell (or the tells the player wrote while they waited) to the reply. A turn gets a key of its own that opens its mode for that player alone and stops working when the turn ends, so Stop is real: its next tool call is refused. It has limits: seconds, tool calls and tokens for one answer, answers for one player in a day. Example: turn 12, kira to Support, 6 tool calls, answered in 40 seconds.",
+      },
+      {
+        word: "Stop (a turn)",
+        means:
+          "Ends a running turn at once, on the Turns page. Its key dies, its next tool call is refused, and the player is told a person stopped it. What it had already done stays done. The stop switch and switching the mode's agent off stop every turn of theirs too. Example: a turn that keeps reading the same thing is stopped after a minute.",
+      },
+      {
         word: "Connection key",
         means:
           "The secret a program outside this application uses to act as one of its agents: your agent host, or a coding tool. Connect a program on the Agents page and the key is shown once, with the configuration to paste into the program; the server keeps only a fingerprint of it, so nobody can read it back, not even here. Example: you connect a program as Support, paste the configuration into OpenClaw, and hide the key. If it is lost or leaked, make a new one: the old one stops working. Also called a token.",
@@ -252,7 +267,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Tell",
         means:
-          "A private message in game, sent with /tell. The Tells page lists every tell a player sent to one of this server's names, with what was decided: routed (it would go to that name and its mode) or refused, with the reason. Example: kira to Support, \"my quest item is gone\": would go to Support (support). tobin to Writer: refused, the sender may not use this name. No name answers from this application yet, so a routed tell is a record of where it would go.",
+          "A private message in game, sent with /tell. The Tells page lists every tell a player sent to one of this server's names, with what was decided: routed (it would go to that name and its mode) or refused, with the reason. Example: kira to Support, \"my quest item is gone\": would go to Support (support). tobin to Writer: refused, the sender may not use this name. A routed tell to a name answered here becomes a turn, and its answer is on the Turns page; for any other name it is a record of where it would go.",
       },
       { word: "Game log", means: "What the game server reported: a login, a finished quest, what a scene's character heard. Not the same as a server event, which is something you plan and write in the canon." },
       { word: "Changes", means: "The things the game master changed in the game: scenes cast, quests written, items granted. Many can be undone." },
