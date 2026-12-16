@@ -12,7 +12,7 @@ import pytest
 from pydantic import SecretStr
 
 from studio.agent import ChatEvent, RunnerInfo, TextDelta, ToolFinished, ToolStarted, Turn
-from studio.app import ChatMessage, Part, create_app, last_user_text
+from studio.app import ChatMessage, Part, create_app, explain, last_user_text
 from studio.config import Settings
 from studio.db import Database
 
@@ -165,6 +165,16 @@ async def test_chat_refuses_an_unknown_conversation_and_an_empty_message(
     )
     assert empty.status_code == 422
     await client.delete(f"/studio/conversations/{conversation['id']}")
+
+
+def test_a_model_failure_is_explained_for_a_person() -> None:
+    unreadable = explain(
+        RuntimeError("error parsing tool call: raw='{kind: arc' err=invalid character (status code: 500)")
+    )
+    assert "could not be read" in unreadable
+    assert "raw=" not in unreadable
+    assert explain(ValueError("no such model")) == "ValueError: no such model"
+    assert len(explain(RuntimeError("x" * 5000))) < 340
 
 
 def test_last_user_text_reads_text_parts_only() -> None:

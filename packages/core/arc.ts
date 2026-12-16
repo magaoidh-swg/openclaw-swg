@@ -40,7 +40,12 @@ export function checkPhases(data: unknown): ArcPhase[] {
   return phases.map((raw, i) => {
     const n = i + 1;
     if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new ArcProblem(`phase ${n}: an object with title and text`);
-    const p = raw as Record<string, unknown>;
+    const p = { ...(raw as Record<string, unknown>) };
+    // A model often sends a number as text: "3" is taken as 3.
+    for (const key of ["days", "count"] as const) {
+      const value = p[key];
+      if (typeof value === "string" && /^[0-9]+([.][0-9]+)?$/.test(value.trim())) p[key] = Number(value);
+    }
     if (typeof p.title !== "string" || !p.title.trim() || p.title.trim().length > ARC_PHASE_TITLE_MAX || /[\r\n]/.test(p.title)) throw new ArcProblem(`phase ${n} title: one line of 1 to ${ARC_PHASE_TITLE_MAX} characters`);
     if (typeof p.text !== "string" || !p.text.trim() || p.text.trim().length > ARC_PHASE_TEXT_MAX) throw new ArcProblem(`phase ${n} text: what is true in this phase and what to stage, 1 to ${ARC_PHASE_TEXT_MAX} characters`);
     const phase: ArcPhase = { title: p.title.trim(), text: p.text.trim() };
