@@ -4,6 +4,7 @@ The database is real: set TEST_DATABASE_URL to a PostgreSQL the tests may write 
 """
 
 import asyncio
+import hashlib
 import json
 import os
 from collections.abc import AsyncGenerator, AsyncIterator, Callable, Sequence
@@ -12,7 +13,7 @@ import httpx
 import pytest
 from pydantic import JsonValue, SecretStr
 
-from studio.agent import ChatEvent, RunnerInfo, TextDelta, Thought, ToolFinished, ToolStarted, Turn
+from studio.agent import ChatEvent, RunnerInfo, TextDelta, Thought, ToolFinished, ToolStarted, Turn, builtin_prompt
 from studio.app import (
     ChatMessage,
     Part,
@@ -40,13 +41,17 @@ class ScriptedRunner:
         self.seen: list[tuple[list[Turn], str]] = []
         self.models: list[tuple[str, str, str, str]] = []
         self.thinking: list[str] = []
+        self.instructions: list[str | None] = []
         self.fail = False
 
     def info(self, choice: ModelChoice) -> RunnerInfo:
         return RunnerInfo(provider=choice.provider, model=choice.model, tools=["canon", "draft"], ready=True)
 
-    async def run(self, history: Sequence[Turn], prompt: str, choice: ModelChoice) -> AsyncIterator[ChatEvent]:
+    async def run(
+        self, history: Sequence[Turn], prompt: str, choice: ModelChoice, instructions: str | None = None
+    ) -> AsyncIterator[ChatEvent]:
         self.seen.append((list(history), prompt))
+        self.instructions.append(instructions)
         self.models.append((choice.job, choice.provider, choice.model, choice.effort))
         self.thinking.append(choice.thinking)
         yield Thought("The canon first, then a draft.")
@@ -60,10 +65,23 @@ class ScriptedRunner:
         yield TextDelta("Saved a draft theme: The Spice Shortage.")
 
 
+# The live prompt of each job, as the game master service keeps it: (version, text); a job not here is built-in.
+LIVE: dict[str, tuple[int, str]] = {}
+# When set, the game master service does not answer the runner's question about prompts.
+PROMPTS_DOWN: list[bool] = []
+
+
 def core_service() -> httpx.AsyncClient:
-    """The game master service's /api/me: one cookie is a valid session."""
+    """The game master service's /api/me (one cookie is a valid session) and its /runner/prompt/job/<job>."""
 
     def handle(request: httpx.Request) -> httpx.Response:
+        if request.url.path.startswith("/runner/prompt/job/"):
+            if PROMPTS_DOWN or request.headers.get("authorization") != f"Bearer {'t' * 32}":
+                return httpx.Response(503, json={"error": "down"})
+            job = request.url.path.rsplit("/", 1)[-1]
+            live = LIVE.get(job)
+            body = {"slot": f"job:{job}", "version": live[0], "text": live[1]} if live else {"slot": f"job:{job}"}
+            return httpx.Response(200, json=body | ({} if live else {"version": None}))
         signed_in = f"gm_session={GOOD_COOKIE}" in request.headers.get("cookie", "")
         return httpx.Response(200, json={"signedIn": signed_in})
 
@@ -155,6 +173,48 @@ async def test_a_conversation_is_kept_with_what_the_agent_did(stack: tuple[httpx
     assert conversation["id"] in [item["id"] for item in listed]
     assert (await client.delete(f"/studio/conversations/{conversation['id']}")).json() == {"deleted": True}
     assert (await client.get(f"/studio/conversations/{conversation['id']}")).status_code == 404
+
+
+async def test_a_run_uses_the_live_version_of_its_jobs_prompt_and_records_it(
+    stack: tuple[httpx.AsyncClient, ScriptedRunner],
+) -> None:
+    client, runner = stack
+    signed_in(client)
+    built = (await client.get("/studio/prompts")).json()
+    assert [p["slot"] for p in built] == ["job:chat", "job:story", "job:arc"]
+    story = next(p for p in built if p["job"] == "story")
+    assert story["text"] == builtin_prompt("this server")
+    assert story["hash"] == hashlib.sha256(story["text"].encode()).hexdigest()[:16]
+    conversation = (await client.post("/studio/conversations", json={"title": "Prompts"})).json()
+
+    async def ask(job: str) -> None:
+        body = {"conversation": conversation["id"], "job": job, "messages": [{"role": "user", "content": "Go."}]}
+        assert (await client.post("/studio/chat", json=body)).status_code == 200
+
+    # nothing live: the built-in one, and the run's row says so
+    LIVE.clear()
+    await ask("story")
+    assert runner.instructions[-1] is None
+    # a person made version 2 of the story job's prompt live: the next story run uses it, a chat run does not
+    LIVE["story"] = (2, "Write every story as a ballad.")
+    await ask("story")
+    assert runner.instructions[-1] == "Write every story as a ballad."
+    await ask("chat")
+    assert runner.instructions[-1] is None
+    # the game master service cannot be asked: the built-in one, said in the row
+    PROMPTS_DOWN.append(True)
+    try:
+        await ask("story")
+    finally:
+        PROMPTS_DOWN.clear()
+        LIVE.clear()
+    assert runner.instructions[-1] is None
+    runs = next(p for p in (await client.get("/studio/prompts")).json() if p["job"] == "story")["runs"]
+    assert [r["prompt"] for r in runs[:3]] == [
+        "built-in (the live one could not be read: HTTPStatusError)",
+        "v2",
+        "built-in",
+    ]
 
 
 async def test_a_failing_agent_is_reported_and_the_turn_is_still_stored(

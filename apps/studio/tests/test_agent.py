@@ -1,6 +1,19 @@
-"""The guard that stops a turn going round in a circle."""
+"""The authoring agent's system prompt, and the guard that stops a turn going round in a circle."""
 
-from studio.agent import REPEATS_MAX, Refusals
+from studio.agent import HEADER, REPEATS_MAX, Refusals, builtin_prompt, system_prompt
+
+
+def test_the_system_prompt_is_the_services_header_then_the_live_text_or_the_built_in_one() -> None:
+    built = system_prompt("Test Server")
+    assert built.startswith(HEADER)
+    assert builtin_prompt("Test Server") in built
+    assert "Test Server" in builtin_prompt("Test Server")
+    edited = system_prompt("Test Server", "Write every story as a ballad.")
+    # the header stays above whatever a version says, and the built-in text is not sent with it
+    assert edited.startswith(f"{HEADER}\n\nWrite every story as a ballad.\n\nNow: ")
+    assert builtin_prompt("Test Server") not in edited
+    # an empty version is not sent: the built-in text stands
+    assert system_prompt("Test Server", "   ").split("Now: ")[0] == built.split("Now: ")[0]
 
 
 def test_the_same_refusal_in_a_row_stops_the_turn() -> None:

@@ -171,6 +171,9 @@ class ModelCall(BaseModel):
     # For a turn of the runner: the in-game name it answered for, and the turn's number in the game master's store.
     name: str | None = None
     turn: int | None = None
+    # For a job whose prompt can be edited: the version it ran with ("v3"), or "built-in", and why when it could not
+    # read the live one.
+    prompt: str | None = None
 
 
 class Sum(BaseModel):

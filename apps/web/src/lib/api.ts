@@ -540,6 +540,40 @@ export interface ArcRun {
   suspendedBy?: string;
 }
 
+/** One version of a job's prompt, kept by the game master service. */
+export interface PromptVersion {
+  slot: string;
+  version: number;
+  text: string;
+  /** The hash of the built-in text it was written from. */
+  baseHash: string;
+  by: string;
+  created: string;
+  why?: string;
+}
+
+/** One job's prompt: its versions, newest first, and which is live (none: the built-in one). */
+export interface PromptSlotView {
+  slot: string;
+  live?: { version: number; by: string; since: string };
+  versions: PromptVersion[];
+}
+
+export interface PromptsView {
+  actions: boolean;
+  slots: PromptSlotView[];
+}
+
+/** A job's built-in prompt as the Studio has it, and what its newest runs used. */
+export interface BuiltInPrompt {
+  slot: string;
+  job: "chat" | "story" | "arc";
+  label: string;
+  text: string;
+  hash: string;
+  runs: Array<{ at: string; prompt: string; ok: boolean }>;
+}
+
 /** An arc's place on the roadmap: armed by a person, and what the schedule made of it. */
 export interface ArcScheduleRow {
   arc: string;
@@ -874,6 +908,12 @@ export const api = {
   /** The schedule's settings: whether arcs start and end by their schedules, how many at once, and whether Stop everything holds it. */
   schedule: () => request<ScheduleView>("/api/schedule"),
   saveSchedule: (change: { on?: boolean; atOnce?: number }) => post<ScheduleView>("/api/schedule", change),
+  /** The versions of each job's prompt, and which is live. */
+  prompts: () => request<PromptsView>("/api/prompts"),
+  /** Keep an edit as a new version (not live yet). `base`: the hash of the built-in text it was written from. */
+  savePrompt: (job: string, version: { text: string; base: string; why?: string }) => post<PromptSlotView>(`/api/prompts/job/${job}`, version),
+  /** Make a version live; null: back to the built-in one. */
+  setLivePrompt: (job: string, version: number | null) => post<PromptSlotView>(`/api/prompts/job/${job}/live`, { version }),
   news: (all = false) => request<News>(`/api/news${all ? "?all=1" : ""}`),
   addNews: (headline: { text: string; planet: string; days: number }) => post<Headline>("/api/news", headline),
   editNews: (id: string, change: { text?: string; planet?: string; days?: number }) => post<Headline>(`/api/news/${id}`, change),
@@ -999,6 +1039,8 @@ export const studio = {
   clearJob: (job: JobId) => send<StudioSettings>("DELETE", `/studio/settings/jobs/${job}`),
   tryJob: (job: JobId) => send<{ ok: boolean; seconds: number; text: string }>("POST", `/studio/settings/jobs/${job}/try`),
   examVoice: () => send<VoiceExam>("POST", "/studio/settings/jobs/voice/exam"),
+  /** The built-in prompt of each job whose prompt can be edited, and what its newest runs used. */
+  prompts: () => request<BuiltInPrompt[]>("/studio/prompts"),
   info: () => request<StudioInfo>("/studio/info"),
   /** What the application's own model calls used in the last days, by day, by job and by model. */
   usage: (days: number) => request<ModelUse>(`/studio/usage?days=${days}`),

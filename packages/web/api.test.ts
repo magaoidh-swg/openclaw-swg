@@ -12,6 +12,7 @@ import { createAgents, tokenHash } from "../core/agents.ts";
 import { createZones, parseOff, ZONES_OFF_KEY } from "../core/zones.ts";
 import { advanceArc, phasesOf } from "../core/arc.ts";
 import { armArc, scheduleSettings } from "../core/arc-clock.ts";
+import { liveText } from "../core/prompts.ts";
 import { checkContent } from "../core/content.ts";
 
 const TOKEN = "t".repeat(32);
@@ -376,6 +377,34 @@ describe("the operator's actions", () => {
     expect((await fetch(`${base}/api/content/spring-market-0000/state`, { method: "POST", body: JSON.stringify({ state: "draft" }) })).status).toBe(200);
     expect(await one()).toMatchObject({ armed: { state: "disarmed", status: "taken off the roadmap by operator (it is draft now)" } });
     expect((await one()).place).toBeUndefined();
+  });
+
+  it("keeps the versions of a job's prompt, makes one live, and goes back to the built-in one, while actions are on", async () => {
+    const { base, store } = await startWith(true);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const list = async (at = base): Promise<any> => (await fetch(`${at}/api/prompts`)).json();
+    expect(await list()).toMatchObject({ actions: true, slots: [{ slot: "job:chat", versions: [] }, { slot: "job:story", versions: [] }, { slot: "job:arc", versions: [] }] });
+    const save = (path: string, body: unknown, at = base) => fetch(`${at}/api/prompts/job/${path}`, { method: "POST", body: JSON.stringify(body) });
+    const made = { text: "Write every story as a ballad.", base: "0123456789abcdef", why: "the owner likes songs" };
+    expect((await save("voice", made)).status).toBe(404);
+    expect(((await (await save("story", { ...made, text: " " })).json()) as { error: string }).error).toContain("cannot be empty");
+    expect((await save("story", { ...made, base: "x" })).status).toBe(400);
+    expect(await (await save("story", made)).json()).toMatchObject({ slot: "job:story", versions: [{ version: 1, text: "Write every story as a ballad.", by: "operator", why: "the owner likes songs" }] });
+    await save("story", { ...made, text: "Write every story as a sonnet.", why: undefined });
+    // written is not live: a second click makes it live, and an earlier one again is the undo
+    expect((await list()).slots[1].live).toBeUndefined();
+    expect((await save("story/live", { version: 7 })).status).toBe(400);
+    expect(await (await save("story/live", { version: 2 })).json()).toMatchObject({ live: { version: 2, by: "operator" } });
+    expect(await liveText(store, "job:story")).toEqual({ version: 2, text: "Write every story as a sonnet." });
+    await save("story/live", { version: 1 });
+    expect(await liveText(store, "job:story")).toMatchObject({ version: 1 });
+    // back to the built-in one: nothing is deleted
+    expect(((await (await save("story/live", { version: null })).json()) as { live?: unknown }).live).toBeUndefined();
+    expect(await liveText(store, "job:story")).toBeUndefined();
+    expect((await list()).slots[1].versions).toHaveLength(2);
+    const off = await startWith(false);
+    expect((await list(off.base)).actions).toBe(false);
+    expect((await save("story", made, off.base)).status).toBe(403);
   });
 
   it("shows the change journal newest first, with what has been undone", async () => {

@@ -27,6 +27,7 @@ import { readFileSync } from "node:fs";
 import { runTool, serveHttp, serveStdio, type McpOptions } from "../../packages/core/mcp.js";
 import { createAgents, offText } from "../../packages/core/agents.js";
 import { clockArcs } from "../../packages/core/arc-clock.js";
+import { isSlot, liveText } from "../../packages/core/prompts.js";
 import { openStore, sharedStore } from "../../packages/core/store.js";
 import { createDockerClient } from "../../packages/docker-engine/docker.js";
 import { CHRONICLE_PLANETS } from "./bridge.js";
@@ -211,7 +212,10 @@ async function main(): Promise<void> {
   turnDesk = desk;
   const turns = await desk.recover().catch(() => 0);
   if (turns) console.error(`[swg-gamemaster] turns: ${turns} turn(s) were running when the service stopped; they are marked interrupted and are not run again`);
-  const runner = runnerRoutes(desk, readRoleToken(env, "author"));
+  // The Studio's runner, and the live prompt of each of its jobs, read at the start of each run.
+  const runner = runnerRoutes(desk, readRoleToken(env, "author"), {
+    prompt: async (slot) => (isSlot(slot) ? liveText(await sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings), slot) : undefined),
+  });
   // Switching an agent off also ends the turns it runs, and those that wait for it.
   const setAgentOn = async (id: string, on: boolean) => {
     const agent = await agents.setOn(id, on, OPERATOR_ROLE);

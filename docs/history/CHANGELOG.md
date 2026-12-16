@@ -6,6 +6,29 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### Prompt versions for the Studio's jobs (issue #144, slice 2)
+
+**Read this before you update a running server.**
+
+- **Store migration 24** (the table `prompt_version`) is applied at the first start of the game
+  master service, and **Studio migration 6** (`studio.model_call.prompt`) at the Studio's. Back up
+  the database first. Nothing changes for a server that edits no prompt: every job uses its
+  built-in text, as before.
+- The Studio now asks the game master service for each job's live prompt at the start of a run
+  (`GET /runner/prompt/job/<job>`, with the key it already holds); when it cannot, it uses the
+  built-in text and says so in the run's row.
+
+What it adds:
+
+- **The Prompts page** (Setup): for Studio chat, a story and an arc, the text the job works from.
+  Save an edit as a version (with why), compare a version with the live one or the built-in one
+  line by line, make one live, go back to an earlier one or the built-in one. Nothing is deleted.
+  When a release changes the built-in text under a live version, the page says so and shows what
+  changed.
+- Each run records which prompt it used (`v2`, `built-in`); the page lists each job's latest runs.
+- A header the service writes stays above the editable text: what a job may do is its tools', and
+  no version changes it.
+
 ### The schedule runs (issue #191, slice 3)
 
 **Read this before you update a running server.**

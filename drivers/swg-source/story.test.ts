@@ -27,6 +27,7 @@ import { limitsOf } from "../../packages/core/turns.ts";
 import { createTellIntake } from "./tells.ts";
 import { answer as resourceAnswer, GAME_TIME, LOWPET, madeUpGame, VENDU } from "../../packages/core/resources.fixture.ts";
 import { createTurnDesk, runnerRoutes, type ClaimedTurn } from "./turns.ts";
+import { isSlot, liveKey, liveText } from "../../packages/core/prompts.ts";
 import { INSIDE_MODES } from "./roles.ts";
 
 const NOW = Date.parse("2026-12-16T12:00:00Z");
@@ -2408,7 +2409,7 @@ describe("approvals: a risky action waits for a person", () => {
         inbox = Buffer.concat([inbox, Buffer.from(`${JSON.stringify({ ts: new Date().toISOString(), type: "tell", from, to, text })}\n`)]);
         return intake.round();
       };
-      const http = await serveHttp(s.options, { port: 0, host: "127.0.0.1", token: "the-main-token-of-these-tests-0123", turn: (t) => desk.open(t), web: runnerRoutes(desk, SECRET) });
+      const http = await serveHttp(s.options, { port: 0, host: "127.0.0.1", token: "the-main-token-of-these-tests-0123", turn: (t) => desk.open(t), web: runnerRoutes(desk, SECRET, { prompt: async (slot) => (isSlot(slot) ? liveText(store, slot) : undefined) }) });
       closers.push(() => new Promise((done) => http.close(() => done(undefined))));
       const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
       const runner = (path: string, body?: unknown, key = SECRET) => fetch(base + path, { method: body === undefined ? "GET" : "POST", headers: { authorization: `Bearer ${key}`, "content-type": "application/json" }, ...(body === undefined ? {} : { body: JSON.stringify(body) }) });
@@ -2431,6 +2432,18 @@ describe("approvals: a risky action waits for a person", () => {
       const end = async (n: number, body: Record<string, unknown>) => (await runner(`/runner/turns/${n}/end`, body)).json() as Promise<{ state: string }>;
       return { ...s, agents, desk, intake, tell, told, claim, connect, end, runner, base };
     }
+
+    it("the Studio reads the live prompt of its jobs with its key: a version's text, or nothing for the built-in one", async () => {
+      const { runner, store } = await inside();
+      expect((await runner("/runner/prompt/job/story", undefined, "a-guess-of-a-key-that-is-long-enough")).status).toBe(401);
+      expect(await (await runner("/runner/prompt/job/story")).json()).toEqual({ slot: "job:story", version: null });
+      const v = await store.addPromptVersion({ slot: "job:story", text: "Write every story as a ballad.", baseHash: "0123456789abcdef", by: "operator" }, "2026-12-16T12:00:00.000Z");
+      await store.setSetting(liveKey("job:story"), String(v.version), "operator", "2026-12-16T12:00:00.000Z");
+      expect(await (await runner("/runner/prompt/job/story")).json()).toEqual({ slot: "job:story", version: 1, text: "Write every story as a ballad." });
+      // another job is still the built-in one, and a job that has no editable prompt is not one
+      expect(await (await runner("/runner/prompt/job/arc")).json()).toEqual({ slot: "job:arc", version: null });
+      expect(await (await runner("/runner/prompt/job/voice")).json()).toEqual({ slot: "job:voice", version: null });
+    });
 
     it("a test character's problem goes from a tell to a closed ticket, and a turn's token dies with its turn", async () => {
       const { tell, claim, connect, end, told, store, approvals, sent, runner } = await inside();

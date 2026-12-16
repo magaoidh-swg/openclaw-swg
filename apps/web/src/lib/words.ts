@@ -164,6 +164,21 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
           "What an arc says about when it may start, when it must end and when it stands still, written and approved with it: not before, start by (else it is missed), end by, at most days, players online, the arcs it follows and with which outcome, arcs it does not run with, an event it runs during. Unknown is never taken for true: when nobody knows who is online, it waits. Example: \"The Reprisal\" starts not before 1 March, three days after \"Smugglers' Winter\" ended with \"Driven out\", when at least 3 characters have been online for 10 minutes.",
       },
       {
+        word: "Prompt (of a job)",
+        means:
+          "The text one of the Studio's jobs works from: how it writes, in what order it works, what it looks up first. Edited on the Prompts page. Below a header the service writes, which no edit changes: what the job may do is held by its tools, not by its prompt. Example: the story job's prompt says to keep every line a person gave a character in their own words.",
+      },
+      {
+        word: "Version (of a prompt), live",
+        means:
+          "An edit of a prompt, kept with who wrote it, when and why. Saving one changes nothing; making it live does, from the next run. An earlier version can be made live again, and \"Back to the built-in one\" returns to the text the release ships. Nothing is deleted. Example: version 2 of the story job asks for shorter scenes; you make it live, and the next story is written with it.",
+      },
+      {
+        word: "Built-in prompt",
+        means:
+          "The text a job uses when no version is live: the one this release of the application ships. When a release changes it, the Prompts page says so beside a live version written from the older one, and shows what changed. Example: after an update the story job's built-in text gains a rule about choices; your live version 2 does not have it until you write it in.",
+      },
+      {
         word: "Roadmap (put an arc on it)",
         means:
           "The arcs this server starts by itself. A person puts an approved arc on it on the arc's page; from then on the service's clock starts it the minute its schedule allows, with nobody connected, ends it at its end by date or after its most days, and marks it missed when its window closes first. An agent may ask to put one there: that waits for you. Taking one off asks nobody. Example: \"Spring Market\" is approved with not before 1 April; you put it on the roadmap in March, and it starts on 1 April at the first minute the game answers.",

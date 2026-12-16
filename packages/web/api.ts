@@ -12,6 +12,7 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { audienceOf, checkPhases, correctOutcome, followersStarted, OutcomeProblem, outcomesOf, phasesOf, standing, type ArcPhase } from "../core/arc.js";
 import { scheduleProblemsIn, scheduleRefusal, wouldRun } from "../core/schedule.js";
+import { checkBase, checkPromptText, checkWhy, isSlot, liveKey, liveOf, PROMPT_SLOTS, PromptProblem } from "../core/prompts.js";
 import { ARCS_AT_ONCE_KEY, ARCS_AT_ONCE_MAX, disarmArc, roadmapState, SCHEDULE_ON_KEY, scheduleSettings } from "../core/arc-clock.js";
 import { placeSentence, unchecked, type PlaceVerdict } from "../core/placecheck.js";
 import { checkContent, ContentProblem } from "../core/content.js";
@@ -377,6 +378,12 @@ function cookie(req: IncomingMessage, name: string): string | undefined {
   return undefined;
 }
 
+/** One prompt's versions, newest first, and which is live (none: the built-in one). */
+async function promptsView(store: Store, slot: string) {
+  const live = liveOf(await store.settings(), slot);
+  return { slot, ...(live ? { live } : {}), versions: await store.promptVersions(slot) };
+}
+
 /** The schedule's settings and how many arcs are on the roadmap, as the Settings and Now pages show them. */
 async function scheduleView(store: Store) {
   const settings = scheduleSettings(await store.settings());
@@ -637,6 +644,34 @@ export function createWeb(o: WebOptions): WebHandler {
         return json(res, 200, ticketDo[2] === "note" ? await o.tickets.note(id, body.text) : await o.tickets.close(id, body.as, body.summary));
       } catch (e) {
         if (e instanceof TicketProblem) return json(res, /^no ticket/.test(e.message) ? 404 : 400, { error: e.message });
+        throw e;
+      }
+    }
+    // Prompts on a page (issue #144): a new version of a slot's text, and which version is live. A person's, as approvals are.
+    const promptOf = /^\/api\/prompts\/(job)\/([a-z]{1,20})(\/live)?$/.exec(path);
+    if (promptOf && req.method === "POST") {
+      if (!o.runTool) return json(res, 403, { error: "this server does not let the web application change its prompts (SWG_MCP_WEB_ACTIONS)" });
+      const slot = `${promptOf[1]}:${promptOf[2]}`;
+      if (!isSlot(slot)) return json(res, 404, { error: `no prompt ${slot}: the prompts are ${PROMPT_SLOTS.join(", ")}` });
+      const body = await readBody(req, CONTENT_BODY_MAX).catch(() => undefined);
+      if (!body) return json(res, 400, { error: "the prompt is too long" });
+      const at = new Date(now()).toISOString();
+      try {
+        if (promptOf[3]) {
+          // null: back to the built-in one. Nothing is deleted.
+          if (body.version === null) {
+            await store.setSetting(liveKey(slot), undefined, "operator", at);
+          } else {
+            const n = body.version;
+            if (typeof n !== "number" || !Number.isInteger(n) || !(await store.getPromptVersion(slot, n))) return json(res, 400, { error: `version: one of the versions of ${slot}, or null for the built-in one` });
+            await store.setSetting(liveKey(slot), String(n), "operator", at);
+          }
+        } else {
+          await store.addPromptVersion({ slot, text: checkPromptText(body.text), baseHash: checkBase(body.base), by: "operator", ...(checkWhy(body.why) ? { why: checkWhy(body.why) } : {}) }, at);
+        }
+        return json(res, 200, await promptsView(store, slot));
+      } catch (e) {
+        if (e instanceof PromptProblem) return json(res, 400, { error: e.message });
         throw e;
       }
     }
@@ -1027,6 +1062,7 @@ export function createWeb(o: WebOptions): WebHandler {
       const rows = (await store.worldChanges(all ? { states: ["wanted", "applied", "failed", "removed"], limit: 500 } : {})).map(worldRow);
       return json(res, 200, await Promise.all(rows.map((row) => withSaid(store, row))));
     }
+    if (path === "/api/prompts") return json(res, 200, { actions: o.runTool !== undefined, slots: await Promise.all(PROMPT_SLOTS.map((slot) => promptsView(store, slot))) });
     if (path === "/api/schedule") return json(res, 200, { ...(await scheduleView(store)), actions: o.runTool !== undefined });
     if (path === "/api/arcs") {
       const runs = await store.listArcRuns();
