@@ -6,7 +6,7 @@ exactly what an agent reads: each tool's description, with its use case and exam
 | Tool | Use when |
 |---|---|
 | [`precu_status`](#precu_status) | First call of a session, before a restart, and whenever something seems wrong with the server. Not for one character (precu_eval mode=read). |
-| [`precu_find`](#precu_find) | To explore what the game contains: mobile and object templates, screenplays, manager settings, the Lua API. This is how you find a name or a function before you write Lua. |
+| [`precu_find`](#precu_find) | To explore the server's scripts: mobile and object templates, screenplays, manager settings, and how existing Lua calls a function. This is how you find a name before you write Lua. The Lua API reference is not under scripts/: read it with precu_read. |
 | [`precu_online`](#precu_online) | To see who is in the world and where, before acting on someone and before a restart (it must be empty). |
 | [`precu_lua`](#precu_lua) | To call one named Lua function that already exists on the server, such as the dungeon-master module's spawn and sweep. For anything that needs your own code use precu_eval. |
 | [`precu_console`](#precu_console) | For a server console command that is not Lua, such as `info`. For Lua use precu_lua or precu_eval; to stop the server use precu_restart. |
@@ -46,10 +46,10 @@ Read-only. Search the server's Lua scripts under /core3/bin/scripts (object temp
 `pattern` is a fixed string unless `regex` is true (then a POSIX extended regex, as grep -E). One line only.
 `path` narrows the search to a file or folder under scripts/, e.g. `object/weapon` or `mobile/tatooine`; relative, no `..`.
 Returns at most `max` lines (default 50) and says how many more there were. Use it to check a template, mobile, skill or location name exists before using it.
-Use when: To explore what the game contains: mobile and object templates, screenplays, manager settings, the Lua API. This is how you find a name or a function before you write Lua.
+Use when: To explore the server's scripts: mobile and object templates, screenplays, manager settings, and how existing Lua calls a function. This is how you find a name before you write Lua. The Lua API reference is not under scripts/: read it with precu_read.
 Examples:
-- "What is the mobile template for a rancor?" → {"pattern":"rancor","path":"scripts/mobile","max":30}
-- "Which Lua functions give credits?" → {"pattern":"add(Cash|Bank)Credits","regex":true,"path":"doc/lua-api"}
+- "What is the mobile template for a rancor?" → {"pattern":"rancor","path":"mobile","max":30}
+- "How do existing screenplays give credits?" → {"pattern":"add(Cash|Bank)Credits","regex":true,"path":"screenplays","max":10}
 ```
 
 | Parameter | Type | Required | |

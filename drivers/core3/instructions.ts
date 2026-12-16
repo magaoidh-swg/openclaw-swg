@@ -16,7 +16,7 @@ export function instructions(o: { protectedCharacters: readonly string[] }): str
     "- There are no NGE systems here: no ground-quest journal, collections or expertise.",
     "",
     "Order of work",
-    "1. Find the API before you write Lua: precu_find and precu_read on the scripts and the Lua API reference (doc/lua-api). Do not guess function or template names.",
+    "1. Find the API before you write Lua: precu_find searches the server's scripts (paths are relative to scripts/), and precu_read opens a script or a page of the Lua API reference (doc/lua-api/index.md). Do not guess function or template names.",
     "2. Look with precu_eval mode=read. Check that an object exists and is the type you expect before you call into it.",
     "3. Change with precu_eval mode=change and always give the undo. One change per call.",
     "4. Read the state again and report what the game says, not what you asked for.",

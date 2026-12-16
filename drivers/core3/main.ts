@@ -20,7 +20,7 @@ import { REQUIRED_KEYS } from "./server.js";
 import { createTools, resolveSettings, withDocs } from "./tools.js";
 
 /** The repository's version (package.json); tests/version.test.ts holds them together. */
-export const VERSION = "0.6.1";
+export const VERSION = "0.6.2";
 
 function fail(message: string): never {
   console.error(`[swg-mcp] ${message}`);
