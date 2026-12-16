@@ -10,7 +10,7 @@
 import { Refusal } from "./parse.js";
 
 export const BRIDGE_SCRIPT = "gm.gm_bridge";
-export const BRIDGE_METHODS = ["ping", "whois", "inspect", "quest", "faction", "badge", "collection", "objvar", "inventory", "lots", "broadcast", "grant", "act", "spawn", "destroy", "tell", "qatool", "eval"] as const;
+export const BRIDGE_METHODS = ["ping", "whois", "inspect", "quest", "faction", "badge", "collection", "objvar", "inventory", "lots", "broadcast", "grant", "act", "spawn", "destroy", "tell", "qatool", "eval", "scene", "actor", "narrate"] as const;
 export type BridgeMethod = (typeof BRIDGE_METHODS)[number];
 
 /** §1: the query string is one line of at most 2000 bytes. */
@@ -89,6 +89,11 @@ export interface AgentEvent {
   scene?: string;
   detail?: string;
   objects?: string[];
+  /** Scene events (type "scene"): the actor's object id, what it sensed, who caused it, and any text. */
+  actor?: string;
+  kind?: string;
+  who?: string;
+  text?: string;
   /** The line as written, for display. */
   raw: string;
 }
@@ -115,6 +120,10 @@ export function parseEventLine(line: string): AgentEvent | undefined {
   if (typeof v.oid === "string" || typeof v.oid === "number") ev.oid = String(v.oid);
   if (typeof v.scene === "string") ev.scene = v.scene;
   if (typeof v.detail === "string") ev.detail = v.detail;
+  if (typeof v.actor === "string") ev.actor = v.actor;
+  if (typeof v.kind === "string") ev.kind = v.kind;
+  if (typeof v.who === "string") ev.who = v.who;
+  if (typeof v.text === "string") ev.text = v.text;
   if (Array.isArray(v.objects)) {
     ev.objects = v.objects.filter((o) => typeof o === "string" || typeof o === "number").map(String).filter((o) => /^-?\d+$/.test(o));
   }
@@ -137,6 +146,10 @@ export function formatEvent(ev: AgentEvent): string {
   if (ev.player) parts.push(`player=${ev.player}`);
   if (ev.oid) parts.push(`oid=${ev.oid}`);
   if (ev.scene) parts.push(`scene=${ev.scene}`);
+  if (ev.actor) parts.push(`actor=${ev.actor}`);
+  if (ev.kind) parts.push(ev.kind);
+  if (ev.who) parts.push(`who=${ev.who}`);
+  if (ev.text) parts.push(JSON.stringify(ev.text));
   if (ev.detail) parts.push(ev.detail);
   if (ev.objects?.length) parts.push(`objects=${ev.objects.join(",")}`);
   return parts.join(" ");
@@ -260,6 +273,24 @@ export const OBJVAR_NAME = /^[A-Za-z0-9_.]{1,100}$/;
 export const OBJVAR_VALUE_MAX = 500;
 export const BROADCAST_MAX = 400;
 
+/** A scene id: the name that ties a scene's actors and events together. */
+export const SCENE_ID = /^[a-z0-9_-]{1,32}$/;
+export const SCENE_ACTORS_MAX = 6;
+/** How strong an actor is for its level: the game's normal, elite and boss health and damage. */
+export const TOUGHNESS = ["normal", "elite", "boss"] as const;
+export const ACTOR_ACTIONS = ["say", "emote", "mood", "name", "move", "follow", "stay", "face", "attack", "calm", "flee", "react", "leave"] as const;
+/** Actions that need a target player. */
+export const ACTOR_NEEDS_TARGET: readonly string[] = ["follow", "face", "attack"];
+export const REACT_WHEN = ["near", "attacked", "half", "low", "defeated"] as const;
+export const REACT_THEN = ["attack", "calm", "flee", "leave"] as const;
+export const ACTOR_TEXT_MAX = 400;
+export const NARRATE_HOW = ["message", "box", "comm", "mail"] as const;
+export const NARRATE_MAX = { message: 400, box: 1000, comm: 500, mail: 1000 } as const;
+/** An object id as the bridge prints it. */
+export const OBJECT_ID = /^[1-9][0-9]{0,18}$/;
+/** What an actor reports, for the tool descriptions. */
+export const SCENE_EVENT_KINDS = "heard (a player spoke nearby; text is what they said), near and left (a player came within 16 m or went), attacked, half and low (first hit, half health, a quarter; text gives the hit's damage and the actor's health), defeated, gift, emote, reacted (a pre-loaded reaction ran), expired, left_scene";
+
 /** §2: spawn count 1–20. */
 export const SPAWN_MAX = 20;
 /** Most objects one grant may make, whatever the confirmation (Java caps too). */
@@ -290,7 +321,7 @@ export interface JournalEntry {
   t: string;
   /** The bridge request id. */
   id: string;
-  tool: "grant" | "spawn" | "player" | "quest" | "faction" | "badge" | "collection" | "objvar" | "lots" | "broadcast" | "qatool" | "tell" | "undo" | "eval";
+  tool: "grant" | "spawn" | "player" | "quest" | "faction" | "badge" | "collection" | "objvar" | "lots" | "broadcast" | "qatool" | "tell" | "undo" | "eval" | "scene" | "narrate";
   player?: string;
   detail: string;
   /** true/false from the result event; undefined while no result has arrived. */

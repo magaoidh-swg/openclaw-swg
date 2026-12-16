@@ -29,6 +29,10 @@ exactly what an agent reads: each tool's description, with its use case and exam
 | [`nge_journal`](#nge_journal) | To see what has been changed through this server, by whom it was asked and whether it can be undone. Use it before nge_undo with an id, and when reporting what you did. |
 | [`nge_tell`](#nge_tell) | To say something to a character in game as the game master. In a host that already delivers your replies as tells, use this only to message someone else. |
 | [`nge_events`](#nge_events) | To see logins and logouts, or to find the result of a call that answered "no result within N s". |
+| [`nge_scene`](#nge_scene) | To stage an encounter you will direct: NPCs that talk, react and fight on your cue, and that tell you what the player says and does. For creatures that should just be there, use nge_spawn. |
+| [`nge_actor`](#nge_actor) | During a scene, for every line an actor speaks and every move it makes. Load reactions (do=react) right after nge_scene for anything that must happen at once, such as what an actor shouts at half health. |
+| [`nge_scene_events`](#nge_scene_events) | While a scene is live, to learn what the player said to an actor, who came near, and how a fight is going. Not for the result of your own calls (they answer directly). |
+| [`nge_narrate`](#nge_narrate) | To tell one player a piece of story: a line of narration, a pop-up, a comm call from a character, or a mail they keep. For a plain message from you as game master, use nge_tell. |
 | [`nge_qatool`](#nge_qatool) | Only when a staff character with god mode on asks for a QA tool function on their look-at target that no typed tool covers. |
 | [`nge_eval`](#nge_eval) | Last resort, when no typed tool can do the job. Never to look things up, never in a loop. Say what you are about to run first. The server must have eval switched on. |
 | [`nge_backup`](#nge_backup) | Before anything risky (the tools that require one take it themselves), before a restart, and when the owner asks for one. |
@@ -518,7 +522,7 @@ Examples:
 **Bridge events**
 
 ```text
-Read-only. Recent events the bridge wrote to exe/linux/logs/gm-bridge-events.jsonl: result (outcome of a grant/act/spawn/destroy/qatool, with object ids), login, logout.
+Read-only. Recent events the bridge wrote to exe/linux/logs/gm-bridge-events.jsonl: result (outcome of a grant/act/spawn/destroy/qatool, with object ids), login, logout, scene (what a scene's actors sensed; nge_scene_events is the way to follow a live scene).
 Use when: To see logins and logouts, or to find the result of a call that answered "no result within N s".
 Examples:
 - "Who logged in during the last hour?" → {"since":"1h","types":["login","logout"]}
@@ -530,6 +534,120 @@ Examples:
 | `since` | string |  | A duration (10m, 1h30m) or an ISO time. |
 | `types` | array |  | Keep only these types, e.g. ["login", "logout"]. |
 | `tail` | integer |  | Last N events. Default 50. |
+
+## nge_scene
+
+**Start a scene**
+
+```text
+Spawn 1-6 actors next to a character: NPCs you direct with nge_actor and that report what happens around them (read with nge_scene_events). All actors and events of one encounter share the scene id you choose.
+By default an actor holds: it stands where it is and cannot be attacked until you tell it to attack. Pass hold=false for creatures that should behave as the game makes them.
+Balance: actors are spawned at the character's own level unless you set level. toughness sets how strong they are for that level: normal dies in a few hits to a player of the same level, elite (twice the health, three times the damage) is a real duel for one player, boss (eight times the health) is a long fight or one for a group. Several fighters at once are harder than one.
+Actors remove themselves after minutes (default 30) and do not survive a server restart.
+Characters in config protectedCharacters are refused unless confirmed_by_owner=true. Journalled; nge_undo removes the actors. Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
+Use when: To stage an encounter you will direct: NPCs that talk, react and fight on your cue, and that tell you what the player says and does. For creatures that should just be there, use nge_spawn.
+Examples:
+- "Set up a nervous informant who wants to talk to kira." → {"player":"kira","scene":"informant","mobile":"commoner","name":"Vess Tarkin","radius":4,"minutes":20}
+- "Three thugs close in on kira, ready to fight when I say." → {"player":"kira","scene":"alley-ambush","mobile":"thug","count":3,"radius":12}
+- "A lone bounty hunter, a little tougher than kira (who is level 40)." → {"player":"kira","scene":"hunter","mobile":"bounty_hunter","level":43,"toughness":"elite","radius":20,"hold":false}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `player` | string | yes | The character's first name (as in game; case does not matter). |
+| `scene` | string | yes | Scene id you choose: a-z, 0-9, _ and -, up to 32 characters. Reuse it to add more actors to the same scene. |
+| `mobile` | string | yes | Creature name from creatures.tab (nge_catalog kind=creature). |
+| `name` | string |  | Display name for the actors, up to 40 characters. Omit to keep the creature's own name. |
+| `count` | integer |  | Default 1. |
+| `radius` | integer |  | Metres from the character. Default 6. |
+| `level` | integer |  | Default: the character's own level, so a fight is a fair one. Set it only to make an actor deliberately weaker or stronger. |
+| `toughness` | `normal` / `elite` / `boss` |  | Health and damage class for the level. Default: the creature's own (normal for most). Use elite for an actor one player is meant to fight. |
+| `minutes` | integer |  | Lifetime. Default 30. |
+| `hold` | boolean |  | Default true: stand still and be safe from attack until told to attack. |
+| `confirmed_by_owner` | boolean |  | true only when the owner asked for exactly this in this conversation. Needed for protected characters and bulk grants. |
+
+## nge_actor
+
+**Direct an actor**
+
+```text
+Make one actor of a scene do one thing. Actions (do):
+- say: speak text aloud in spatial chat (up to 400 characters); with target, face them first.
+- emote: play an animation, text = its name (e.g. wave1, bow, nod_head_once, point_accusingly, laugh). mood: text = a mood name (e.g. nervous, angry, happy).
+- name: change the display name.
+- move: walk to target, or dx/dz metres from where it stands; run=true to run. follow / stay. face: turn to target.
+- attack: fight target (the actor can now be hurt). calm: stop fighting, safe from attack again. flee: run away and vanish after 20 s.
+- react: load a reaction in advance so it happens at once, with no call from you: when = near, attacked, half, low, defeated; text = the line to say; then = attack, calm, flee, leave.
+- leave: remove the actor.
+The engine fights for the actor; you decide when a fight starts and stops. Not journalled. The actor must exist: a wrong id gives no result.
+Use when: During a scene, for every line an actor speaks and every move it makes. Load reactions (do=react) right after nge_scene for anything that must happen at once, such as what an actor shouts at half health.
+Examples:
+- "The informant greets kira." → {"actor":"4398046511104","do":"say","text":"You came. Good. Keep your voice down.","target":"kira"}
+- "The thug attacks kira." → {"actor":"4398046511105","do":"attack","target":"kira"}
+- "At half health the thug gives up and runs." → {"actor":"4398046511105","do":"react","when":"half","text":"Enough! I yield!","then":"flee"}
+- "The informant walks ten metres north." → {"actor":"4398046511104","do":"move","dz":10}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `actor` | string | yes | The actor's object id, from nge_scene's result (objects=…). |
+| `do` | `say` / `emote` / `mood` / `name` / `move` / `follow` / `stay` / `face` / `attack` / `calm` / `flee` / `react` / `leave` | yes |  |
+| `text` | string |  | The line (say, react), the name (name), or the animation or mood name (emote, mood). |
+| `target` | string |  | An online character's first name, within 200 m of the actor. Needed for follow, face and attack. |
+| `dx` | integer |  | move: metres east (negative = west). |
+| `dz` | integer |  | move: metres north (negative = south). |
+| `run` | boolean |  | move: run instead of walk. |
+| `when` | `near` / `attacked` / `half` / `low` / `defeated` |  | react: the moment the reaction fires. |
+| `then` | `attack` / `calm` / `flee` / `leave` |  | react: the action taken after the line. |
+| `confirmed_by_owner` | boolean |  | true only when the owner asked for exactly this in this conversation. Needed for protected characters and bulk grants. |
+
+## nge_scene_events
+
+**Wait for scene events**
+
+```text
+Read-only. What the actors of a scene have sensed since your last call for that scene; waits up to wait_seconds (default 20, at most 50) for the first event. Each event is returned once.
+Kinds: heard (a player spoke nearby; text is what they said), near and left (a player came within 16 m or went), attacked, half and low (first hit, half health, a quarter; text gives the hit's damage and the actor's health), defeated, gift, emote, reacted (a pre-loaded reaction ran), expired, left_scene.
+Several actors near the same player each report what they hear, so one spoken line can appear once per actor.
+Call it in a loop while a scene is live: read, decide, act with nge_actor, read again.
+Use when: While a scene is live, to learn what the player said to an actor, who came near, and how a fight is going. Not for the result of your own calls (they answer directly).
+Examples:
+- "What has happened in the ambush scene?" → {"scene":"alley-ambush"}
+- "Anything new, without waiting?" → {"scene":"informant","wait_seconds":0}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `scene` | string | yes | The scene id given to nge_scene. |
+| `wait_seconds` | integer |  | How long to wait for the first event. Default 20; 0 returns at once. |
+
+## nge_narrate
+
+**Narrate to a player**
+
+```text
+Show one online character text you wrote. how:
+- message: a line in their chat window (up to 400 characters).
+- box: a pop-up window with an OK button, with an optional title (up to 1000).
+- comm: a comm call that shows a speaker's portrait for some seconds (up to 500); portrait = a server object template of the speaker.
+- mail: an in-game mail they keep, from a sender name you give (up to 1000).
+Text goes through the game's text filter. Journalled. Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
+Use when: To tell one player a piece of story: a line of narration, a pop-up, a comm call from a character, or a mail they keep. For a plain message from you as game master, use nge_tell.
+Examples:
+- "Narrate the end of the fight to kira." → {"player":"kira","how":"message","text":"The last thug drops his blade and bolts into the dunes. The alley is quiet again."}
+- "Send kira a mail from the informant." → {"player":"kira","how":"mail","from":"Vess Tarkin","title":"What I could not say","text":"They were listening. Meet me at the old well outside Anchorhead after dark."}
+- "A comm call from an Imperial officer." → {"player":"kira","how":"comm","text":"Citizen. You were seen in the alley. Report to the garrison.","portrait":"object/mobile/dressed_imperial_officer_m.iff"}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `player` | string | yes | The character's first name (as in game; case does not matter). |
+| `how` | `message` / `box` / `comm` / `mail` | yes |  |
+| `text` | string | yes | What the player reads. |
+| `title` | string |  | box: the window title. mail: the subject. Up to 60 characters. |
+| `portrait` | string |  | comm: server object template of the speaker, e.g. object/mobile/dressed_commoner_tatooine_rodian_male_01.iff (find them with nge_find under object/mobile). |
+| `seconds` | integer |  | comm: how long the call stays up. Default 12. |
+| `from` | string |  | mail: the sender name shown. Default Holocron. |
 
 ## nge_qatool
 
@@ -629,6 +747,7 @@ Guides:
 - swg-source-incident: What to do on a SWG Source (NGE) server when a game server stops, the GM bridge stops answering, a tool reports no result, or a character is stuck after a crash. Use when a tool fails in a way that suggests the server itself is in trouble, or a player reports being stuck, frozen or disconnected.
 - swg-source-operations: Running a SWG Source (NGE) server through the swg-mcp tools - reading status, taking Oracle backups, and the rules for stopping, starting and restarting the galaxy. Use when asked about server health, backups, saves, or a restart.
 - swg-source-quests: Ground quests on a SWG Source (NGE) server - how a quest chain is stored in the quest tables, how to read the next quest and its branches from disk, and how to move a character along a chain with nge_quest without skipping rewards. Use when asked to complete, skip, fix, reset or explain quests or a quest line such as Legacy.
+- swg-source-scenes: Running a directed role-play scene on a SWG Source (NGE) server through the swg-mcp tools - spawn actors, load instant reactions, follow what the player says and does, speak and act for the NPCs, start and stop a fight on cue, narrate the ending, clean up. Use when asked to stage an encounter, play an NPC, or tell a player a piece of story.
 Use when: Before multi-step work you have not done in this conversation: a quest chain, looking something up, a server that misbehaves, a restart. Call it with no topic to see what guides exist.
 Examples:
 - "What guides are there?" → {}
@@ -637,4 +756,4 @@ Examples:
 
 | Parameter | Type | Required | |
 |---|---|---|---|
-| `topic` | `swg-source-explore` / `swg-source-game-master` / `swg-source-incident` / `swg-source-operations` / `swg-source-quests` |  | The guide to read. Omit to list them. |
+| `topic` | `swg-source-explore` / `swg-source-game-master` / `swg-source-incident` / `swg-source-operations` / `swg-source-quests` / `swg-source-scenes` |  | The guide to read. Omit to list them. |

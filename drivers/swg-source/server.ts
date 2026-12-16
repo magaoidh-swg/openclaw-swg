@@ -15,6 +15,7 @@ import {
   parseEventLine,
   parseEvents,
   REQUEST_ID,
+  SCENE_ID,
   requestId,
   type AgentEvent,
   type BridgeMethod,
@@ -147,7 +148,12 @@ export const EVENTS_DEFAULT = 50;
 export const CATALOG_DEFAULT = 30;
 /** Result events remembered by id while waiting (results for other ids arrive in between). */
 const SEEN_RESULTS_MAX = 200;
-const ASYNC_METHODS: readonly BridgeMethod[] = ["inspect", "quest", "faction", "badge", "collection", "objvar", "inventory", "lots", "broadcast", "grant", "act", "spawn", "destroy", "qatool", "eval"];
+/** Scene events kept per scene, and scenes kept, until an agent reads them. */
+const SCENE_QUEUE_MAX = 200;
+const SCENE_QUEUES_MAX = 50;
+export const SCENE_WAIT_DEFAULT_S = 20;
+export const SCENE_WAIT_MAX_S = 50;
+const ASYNC_METHODS: readonly BridgeMethod[] = ["inspect", "quest", "faction", "badge", "collection", "objvar", "inventory", "lots", "broadcast", "grant", "act", "spawn", "destroy", "qatool", "eval", "scene", "actor", "narrate"];
 
 export interface NgeBackup extends BackupRecordBase {
   /** expdp exited 0 and reported the job successfully completed. */
@@ -174,6 +180,8 @@ export interface NgeServer extends ServerDriver<NgeBackup> {
   /** Wait for the `result` event with this id (default resultWaitMs). */
   waitForResult(id: string, timeoutMs?: number, signal?: AbortSignal): Promise<AgentEvent | undefined>;
   events(opts: NgeEventsOptions, signal?: AbortSignal): Promise<string>;
+  /** Events of one scene that no call has returned yet; waits for the first. */
+  sceneEvents(scene: unknown, waitSeconds: unknown, signal?: AbortSignal): Promise<string>;
   catalog(query: unknown, kind: unknown, max: unknown, signal?: AbortSignal): Promise<string>;
   /** The game-master verbs and the journal (gm.ts). */
   gm: Gm;
@@ -288,7 +296,18 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
   const seen = new Map<string, AgentEvent>();
   let seq = 0;
 
+  // Scene events not yet handed to an agent, by scene id. They are kept in memory only.
+  const sceneQueues = new Map<string, AgentEvent[]>();
+
   function remember(ev: AgentEvent): void {
+    if (ev.type === "scene" && ev.scene) {
+      const q = sceneQueues.get(ev.scene) ?? [];
+      q.push(ev);
+      while (q.length > SCENE_QUEUE_MAX) q.shift();
+      sceneQueues.set(ev.scene, q);
+      while (sceneQueues.size > SCENE_QUEUES_MAX) sceneQueues.delete(sceneQueues.keys().next().value as string);
+      return;
+    }
     if (ev.type !== "result" || !ev.id) return;
     seen.set(ev.id, ev);
     while (seen.size > SEEN_RESULTS_MAX) seen.delete(seen.keys().next().value as string);
@@ -334,6 +353,36 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
       const found = seen.get(id);
       if (found) return found;
       if (clock.now() >= deadline) return undefined;
+      await sleep(settings.pollIntervalMs);
+    }
+  }
+
+  /** The scene's events since the last call, waiting up to waitMs for the first one. */
+  async function sceneEvents(scene: unknown, wait: unknown, signal?: AbortSignal): Promise<string> {
+    if (typeof scene !== "string" || !SCENE_ID.test(scene)) throw new Refusal("scene: the scene id given to nge_scene");
+    const seconds = wait === undefined || wait === null ? SCENE_WAIT_DEFAULT_S : wait;
+    if (typeof seconds !== "number" || !Number.isInteger(seconds) || seconds < 0 || seconds > SCENE_WAIT_MAX_S) {
+      throw new Refusal(`wait_seconds must be a whole number from 0 to ${SCENE_WAIT_MAX_S}`);
+    }
+    await requireRunning(signal);
+    if (!eventsTail.primed) await eventsTail.prime("end", signal);
+    const deadline = clock.now() + seconds * 1000;
+    for (;;) {
+      if (signal?.aborted) throw new Refusal("aborted");
+      try {
+        for (const line of await eventsTail.read(signal)) {
+          const ev = parseEventLine(line);
+          if (ev) remember(ev);
+        }
+      } catch {
+        // An unreadable events file is the same as no event yet.
+      }
+      const q = sceneQueues.get(scene);
+      if (q?.length) {
+        sceneQueues.delete(scene);
+        return q.map(formatEvent).join("\n");
+      }
+      if (clock.now() >= deadline) return `(no events for scene ${scene} in ${seconds} s)`;
       await sleep(settings.pollIntervalMs);
     }
   }
@@ -677,6 +726,7 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
 
     bridge,
     waitForResult,
+    sceneEvents,
 
     async events(opts, signal) {
       const name = need("serverContainer");
