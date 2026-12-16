@@ -80,6 +80,41 @@ export interface CharacterSummary {
   lastSeen: string;
 }
 
+/** What a piece of content is. */
+export const CONTENT_KINDS = ["setting", "theme", "event", "cast", "place", "story_template", "scene_template", "chronicle_template", "arc"] as const;
+export type ContentKind = (typeof CONTENT_KINDS)[number];
+/** draft: being written. approved: agents may use it. active: in force now. ended, archived: kept, not used. */
+export const CONTENT_STATES = ["draft", "approved", "active", "ended", "archived"] as const;
+export type ContentState = (typeof CONTENT_STATES)[number];
+/** The states in which in-game agents see a piece of content. */
+export const CANON_STATES: readonly ContentState[] = ["approved", "active"];
+export const CONTENT_TITLE_MAX = 80;
+export const CONTENT_SUMMARY_MAX = 300;
+export const CONTENT_TEXT_MAX = 8000;
+export const CONTENT_ID = /^[a-z0-9-]{3,60}$/;
+
+/** A piece of the world written by a person, the AI, or both: a theme, a server event, a character, a template. */
+export interface Content {
+  id: string;
+  kind: ContentKind;
+  title: string;
+  /** One or two sentences: what an agent needs when it only skims. */
+  summary: string;
+  /** The content itself, as prose. */
+  text: string;
+  /** Structured fields for the kind (dates, coordinates, a cast list), as JSON. */
+  data: string;
+  state: ContentState;
+  /** Who wrote the current version: "human", "ai" or "both". */
+  author: string;
+  /** For events and arcs: when it runs (ISO), when known. */
+  starts?: string;
+  ends?: string;
+  created: string;
+  updated: string;
+  version: number;
+}
+
 export const STORY_OPEN_MAX = 5;
 export const STORY_BRIEF_MAX = 4000;
 export const STORY_NOTE_MAX = 1000;
@@ -123,6 +158,13 @@ export interface Store {
   recordCall(call: ToolCall): Promise<void>;
   /** Newest first. */
   calls(filter: CallFilter): Promise<ToolCall[]>;
+  /** Create a piece of content as a draft, or write a new version of an existing one (its state is kept). */
+  saveContent(c: Omit<Content, "state" | "created" | "updated" | "version">, by: string, now: string): Promise<Content>;
+  getContent(id: string): Promise<Content | undefined>;
+  listContent(filter: { kind?: ContentKind; states?: readonly ContentState[] }): Promise<Content[]>;
+  setContentState(id: string, state: ContentState, by: string, now: string): Promise<void>;
+  /** Earlier versions and state changes, newest first. */
+  contentHistory(id: string): Promise<Array<{ ts: string; who: string; what: string; title: string; text: string }>>;
   addEvents(events: ReadonlyArray<Omit<GameEvent, "n">>): Promise<void>;
   events(filter: EventFilter): Promise<GameEvent[]>;
   kvGet(key: string): Promise<string | undefined>;
@@ -211,6 +253,31 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
       `create index game_event_scene on game_event (scene, n)`,
       `create index game_event_player on game_event (player, n)`,
       `create table kv (k text primary key, v text not null)`,
+    ],
+  },
+  {
+    id: 4,
+    sqlite: [
+      `create table content (
+         id text primary key, kind text not null, title text not null, summary text not null, text text not null,
+         data text not null, state text not null, author text not null, starts text, ends text,
+         created text not null, updated text not null, version integer not null)`,
+      `create index content_kind on content (kind, state)`,
+      `create table content_history (
+         n integer primary key autoincrement, content text not null references content (id), ts text not null,
+         who text not null, what text not null, title text not null, text text not null)`,
+      `create index content_history_content on content_history (content, n)`,
+    ],
+    postgres: [
+      `create table content (
+         id text primary key, kind text not null, title text not null, summary text not null, text text not null,
+         data text not null, state text not null, author text not null, starts text, ends text,
+         created text not null, updated text not null, version integer not null)`,
+      `create index content_kind on content (kind, state)`,
+      `create table content_history (
+         n bigserial primary key, content text not null references content (id), ts text not null,
+         who text not null, what text not null, title text not null, text text not null)`,
+      `create index content_history_content on content_history (content, n)`,
     ],
   },
 ];
@@ -391,6 +458,54 @@ function build(db: Db, kind: string, where: string): Store {
         story: r.story ?? undefined,
         player: r.player ?? undefined,
       }));
+    },
+
+    async saveContent(c, by, now) {
+      const old = (await db.all<Content>("select * from content where id = ?", [c.id]))[0];
+      if (!old) {
+        await db.run("insert into content (id, kind, title, summary, text, data, state, author, starts, ends, created, updated, version) values (?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, 1)", [
+          c.id, c.kind, c.title, c.summary, c.text, c.data, c.author, c.starts ?? null, c.ends ?? null, now, now,
+        ]);
+        await db.run("insert into content_history (content, ts, who, what, title, text) values (?, ?, ?, ?, ?, ?)", [c.id, now, by, "created", c.title, c.text]);
+      } else {
+        if (old.kind !== c.kind) throw new Error(`${c.id} is a ${old.kind}; a piece of content keeps its kind`);
+        await db.run("update content set title = ?, summary = ?, text = ?, data = ?, author = ?, starts = ?, ends = ?, updated = ?, version = version + 1 where id = ?", [
+          c.title, c.summary, c.text, c.data, c.author, c.starts ?? null, c.ends ?? null, now, c.id,
+        ]);
+        await db.run("insert into content_history (content, ts, who, what, title, text) values (?, ?, ?, ?, ?, ?)", [c.id, now, by, "edited", c.title, c.text]);
+      }
+      return (await this.getContent(c.id)) as Content;
+    },
+
+    async getContent(id) {
+      const r = (await db.all<Content & { starts: string | null; ends: string | null }>("select * from content where id = ?", [id]))[0];
+      return r ? { ...r, version: Number(r.version), starts: r.starts ?? undefined, ends: r.ends ?? undefined } : undefined;
+    },
+
+    async listContent(f) {
+      const where: string[] = [];
+      const args: unknown[] = [];
+      if (f.kind) {
+        where.push("kind = ?");
+        args.push(f.kind);
+      }
+      if (f.states?.length) {
+        where.push(`state in (${f.states.map(() => "?").join(", ")})`);
+        args.push(...f.states);
+      }
+      const rows = await db.all<Content & { starts: string | null; ends: string | null }>(`select * from content${where.length ? ` where ${where.join(" and ")}` : ""} order by kind, updated desc limit 500`, args);
+      return rows.map((r) => ({ ...r, version: Number(r.version), starts: r.starts ?? undefined, ends: r.ends ?? undefined }));
+    },
+
+    async setContentState(id, state, by, now) {
+      const old = await this.getContent(id);
+      if (!old) throw new Error(`no content ${id}`);
+      await db.run("update content set state = ?, updated = ? where id = ?", [state, now, id]);
+      await db.run("insert into content_history (content, ts, who, what, title, text) values (?, ?, ?, ?, ?, ?)", [id, now, by, `${old.state} -> ${state}`, old.title, ""]);
+    },
+
+    async contentHistory(id) {
+      return db.all("select ts, who, what, title, text from content_history where content = ? order by n desc limit 100", [id]);
     },
 
     async addEvents(events) {

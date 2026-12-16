@@ -22,8 +22,8 @@ const base: McpOptions = {
 const GAME_MASTER_ONLY = ["nge_grant", "nge_player", "nge_quest", "nge_faction", "nge_badge", "nge_collection", "nge_objvar", "nge_lots", "nge_spawn", "nge_undo", "nge_eval", "nge_qatool", "nge_sql", "nge_console", "nge_backup", "nge_restart", "nge_broadcast", "nge_tell", "nge_activity"];
 
 describe("roles", () => {
-  it("are director, stage, storyteller and companion", () => {
-    expect(ROLES.map((r) => r.name)).toEqual(["director", "stage", "storyteller", "companion"]);
+  it("are director, author, stage, storyteller and companion", () => {
+    expect(ROLES.map((r) => r.name)).toEqual(["director", "author", "stage", "storyteller", "companion"]);
   });
 
   for (const role of ROLES) {
@@ -46,7 +46,10 @@ describe("roles", () => {
     expect(holders("nge_actor")).toEqual(["stage"]);
     expect(holders("nge_scene")).toEqual(["stage"]);
     expect(holders("nge_chronicle")).toEqual(["director"]);
-    expect(holders("nge_story")).toEqual(["director", "stage", "storyteller", "companion"]);
+    expect(holders("nge_story")).toEqual(["director", "author", "stage", "storyteller", "companion"]);
+    expect(holders("nge_canon")).toEqual(["director", "author", "stage", "storyteller", "companion"]);
+    expect(holders("nge_draft")).toEqual(["author"]);
+    expect(holders("nge_narrate")).not.toContain("author");
   });
 
   it("refuses a role that names a tool the server does not have", () => {

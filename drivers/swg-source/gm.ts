@@ -83,6 +83,8 @@ import {
   type EvalMode,
 } from "./eval.js";
 import { Refusal } from "./parse.js";
+import { appliesNow, checkContent, CONTENT_KIND_HELP, ContentProblem, formatContentFull, formatContentLine } from "../../packages/core/content.js";
+import { CANON_STATES, CONTENT_ID, CONTENT_KINDS, type ContentKind } from "../../packages/core/store.js";
 import { sharedStore, STORY_BRIEF_MAX, STORY_ID, STORY_NOTE_MAX, STORY_OPEN_MAX, storyId, type Store } from "../../packages/core/store.js";
 
 /** Entries kept in memory; the oldest go first. */
@@ -653,6 +655,58 @@ export function createGm(d: GmDeps) {
       return asyncVerb("qatool", { player, command }, { tool: "qatool", player, detail: `/qatool ${command}`, undoable: false }, signal);
     },
 
+    /** nge_canon: the approved content that applies now, a kind of it, or one piece in full. Read-only. */
+    async canon(p: Record<string, unknown>): Promise<string> {
+      const store = await stories();
+      const drafts = p.drafts === true;
+      const states = drafts ? (["draft", ...CANON_STATES] as const) : CANON_STATES;
+      if (p.id !== undefined && p.id !== null && p.id !== "") {
+        const c = await store.getContent(nameArg(p.id, CONTENT_ID, "id: a content id from nge_canon"));
+        if (!c || !(states as readonly string[]).includes(c.state)) throw new Refusal("no such content in the canon (nge_canon lists it; drafts=true includes drafts)");
+        return formatContentFull(c);
+      }
+      if (p.kind !== undefined && p.kind !== null && p.kind !== "") {
+        const kind = oneOf(p.kind, CONTENT_KINDS, "kind");
+        const rows = await store.listContent({ kind, states });
+        if (!rows.length) return `(no ${kind} in the canon${drafts ? " or in draft" : ""})`;
+        return rows.map((c) => `${formatContentLine(c)}${c.state === "draft" ? "  (DRAFT: not approved)" : ""}`).join("\n");
+      }
+      const now = Date.parse(d.iso());
+      const all = await store.listContent({ states: CANON_STATES });
+      const of = (kind: ContentKind) => all.filter((c) => c.kind === kind);
+      const out: string[] = ["SETTING"];
+      if (s.setting) out.push(s.setting);
+      for (const c of of("setting")) out.push(`${c.title}: ${c.text}`);
+      if (out.length === 1) out.push("(nothing written yet)");
+      out.push("THEMES");
+      out.push(...(of("theme").length ? of("theme").map((c) => `${c.title}: ${c.summary}  (${c.id})`) : ["(none)"]));
+      out.push("SERVER EVENTS");
+      const events = [...of("event"), ...of("arc")].map((c) => ({ c, at: appliesNow(c, now) })).filter((e) => e.at !== "no");
+      out.push(...(events.length ? events.map(({ c, at }) => `${at === "upcoming" ? "upcoming" : "running"}: ${formatContentLine(c)}`) : ["(none running or near)"]));
+      const rest = CONTENT_KINDS.filter((k) => !["setting", "theme", "event", "arc"].includes(k)).map((k) => `${k}: ${of(k).length}`);
+      out.push("ALSO IN THE CANON (nge_canon kind=<kind> lists them, id=<id> reads one)", rest.join(", "));
+      return out.join("\n");
+    },
+
+    /** nge_draft: write a draft piece of content, or a new version of a draft. A person approves it. */
+    async draft(p: Record<string, unknown>): Promise<string> {
+      const store = await stories();
+      const given = p.id !== undefined && p.id !== null && p.id !== "";
+      const id = given ? nameArg(p.id, CONTENT_ID, "id: the id of a draft to rewrite") : storyId(typeof p.title === "string" ? p.title : "content", Math.random());
+      const old = given ? await store.getContent(id) : undefined;
+      if (given && !old) throw new Refusal(`no content ${id}: leave id out to write a new draft`);
+      if (old && old.state !== "draft") throw new Refusal(`${id} is ${old.state}, not a draft: only the owner changes approved content. Write a new draft and say which piece it replaces.`);
+      let input;
+      try {
+        input = checkContent({ ...p, kind: old ? old.kind : p.kind }, id);
+      } catch (e) {
+        if (e instanceof ContentProblem) throw new Refusal(e.message);
+        throw e;
+      }
+      const saved = await store.saveContent({ ...input, author: old && old.author !== "ai" ? "both" : "ai" }, "agent", d.iso());
+      return `draft ${saved.id} saved (${saved.kind}, version ${saved.version}): "${saved.title}". It is not canon: in-game agents see it only after a person approves it.`;
+    },
+
     /** nge_activity: the tool calls agents have made through this server, newest first. Read-only. */
     async activity(p: Record<string, unknown>): Promise<string> {
       const store = await stories();
@@ -746,7 +800,20 @@ export function createGm(d: GmDeps) {
       const player = playerArg(p.player);
       const range = p.range === undefined || p.range === null ? undefined : wholeIn(p.range, "range (m)", 16, 128);
       const report = await readVerb("situation", { player, range }, signal);
-      return s.setting ? `${report}\nSETTING\n${s.setting}` : report;
+      // What the people who run the server have decided is in force, so an agent that only looks here still sees it.
+      const world: string[] = [];
+      try {
+        const now = Date.parse(d.iso());
+        const canon = await (await stories()).listContent({ states: CANON_STATES });
+        for (const c of canon.filter((c) => c.kind === "theme")) world.push(`theme: ${c.title}: ${c.summary}`);
+        for (const c of canon.filter((c) => c.kind === "event" || c.kind === "arc")) {
+          const at = appliesNow(c, now);
+          if (at !== "no") world.push(`${at === "upcoming" ? "upcoming event" : "event"}: ${c.title}${c.starts ? ` (${c.starts.slice(0, 16)}Z${c.ends ? ` to ${c.ends.slice(0, 16)}Z` : ""})` : ""}: ${c.summary}`);
+        }
+      } catch {
+        // No store: the report stands without it.
+      }
+      return [report, ...(world.length ? ["IN FORCE (nge_canon has the rest)", ...world] : []), ...(s.setting ? ["SETTING", s.setting] : [])].join("\n");
     },
 
     /** nge_scene: spawn the actors of a scene next to a player. Journalled; undo removes them. */

@@ -162,6 +162,35 @@ export const TOOL_DOCS: ToolDocs = {
       { ask: "Did my last grant arrive?", args: { types: ["result"], tail: 5 } },
     ],
   },
+  nge_canon: {
+    when: "Before you plan a story, stage a scene or write a quest: it is what the people who run this server have decided about its world. Also to find a recurring character, a named place or a template to work from.",
+    examples: [
+      { ask: "What is going on in this world right now?", args: {} },
+      { ask: "Who are the recurring characters?", args: { kind: "cast" } },
+      { ask: "Read the Boonta Eve event in full.", args: { id: "boonta-eve-races-k3f9" } },
+    ],
+  },
+  nge_draft: {
+    when: "When a person asks you to write or revise content for their world (a theme, a server event, a character, a place, a template), or when a story you ran produced something worth keeping, such as a character players liked. It is a proposal: a person approves it.",
+    examples: [
+      {
+        ask: "Draft a weekend event around the Boonta Eve races.",
+        args: {
+          kind: "event",
+          title: "Boonta Eve Races",
+          summary: "Three days of podracing fever in Mos Espa: bets, sabotage and a missing champion.",
+          text: "From Friday evening to Sunday night Mos Espa fills with racing crews, gamblers and Hutt enforcers. Game masters: point players at the arena, colour every scene with the races, and use the missing champion as a hook for smugglers and bounty hunters.",
+          starts: "2026-12-19T18:00:00Z",
+          ends: "2026-12-21T23:00:00Z",
+          data: { planet: "tatooine", city: "mos_espa" },
+        },
+      },
+      {
+        ask: "Keep Vess Tarkin as a recurring character.",
+        args: { kind: "cast", title: "Vess Tarkin", summary: "A moisture farmer east of Mos Eisley who owes money to the smuggler Dravis.", text: "Nervous, proud, speaks in short sentences. Wants to be left alone and cannot afford to be. Knows which caravans Dravis pays the raiders to hit.", data: { creature: "commoner", planet: "tatooine", faction: "neutral" } },
+      },
+    ],
+  },
   nge_activity: {
     when: "To see what agents did and why something went wrong: which calls were made for a story, what a tool answered, what was refused. Not for changes to the game that can be undone (nge_journal), and not for what the game reported (nge_events).",
     examples: [

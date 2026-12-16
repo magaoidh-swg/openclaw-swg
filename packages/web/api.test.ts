@@ -115,3 +115,31 @@ describe("web application", () => {
     expect(() => createWeb({ password: "short", store: async () => openStore({}), info: async () => ({}) })).toThrow(/at least 12/);
   });
 });
+
+describe("content in the web API", () => {
+  it("lets a signed-in operator write, edit, approve and read content, and nobody else", async () => {
+    const { base, store } = await start();
+    const body = { kind: "theme", title: "The Spice Shortage", summary: "Prices up, tempers short.", text: "Spice is scarce." };
+    expect((await fetch(`${base}/api/content`, { method: "POST", body: JSON.stringify(body) })).status).toBe(401);
+    const cookie = await signIn(base);
+    const post = async (path: string, data: unknown) => fetch(`${base}/api/${path}`, { method: "POST", headers: { cookie }, body: JSON.stringify(data) });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const made: any = await (await post("content", body)).json();
+    expect(made).toMatchObject({ kind: "theme", state: "draft", author: "human", version: 1 });
+    expect((await post("content", { ...body, kind: "event" })).status).toBe(400);
+    const edited: unknown = await (await post("content", { ...body, id: made.id, text: "Spice is very scarce." })).json();
+    expect(edited).toMatchObject({ id: made.id, version: 2, text: "Spice is very scarce." });
+    expect((await post(`content/${made.id}/state`, { state: "published" })).status).toBe(400);
+    expect((await post("content/missing-0000/state", { state: "approved" })).status).toBe(404);
+    expect(await (await post(`content/${made.id}/state`, { state: "approved" })).json()).toMatchObject({ state: "approved" });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const get = async (path: string): Promise<any> => (await fetch(`${base}/api/${path}`, { headers: { cookie } })).json();
+    expect((await get("content?kind=theme&state=approved")).map((c: { id: string }) => c.id)).toEqual([made.id]);
+    expect(await get("content?state=draft")).toEqual([]);
+    const one = await get(`content/${made.id}`);
+    expect(one.history.map((h: { what: string }) => h.what)).toEqual(["draft -> approved", "edited", "created"]);
+    // an agent's draft edited by a person is by both
+    await store.saveContent({ id: "ai-made-0000", kind: "cast", title: "Dravis", summary: "A smuggler.", text: "Pays raiders.", data: "{}", author: "ai" }, "agent", "2026-12-16T12:00:00.000Z");
+    expect(await (await post("content", { id: "ai-made-0000", title: "Dravis", summary: "A smuggler.", text: "Pays raiders well." })).json()).toMatchObject({ author: "both" });
+  });
+});

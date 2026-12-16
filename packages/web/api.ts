@@ -6,7 +6,8 @@
  */
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { SCHEMA_VERSION, type Store } from "../core/store.js";
+import { checkContent, ContentProblem } from "../core/content.js";
+import { CONTENT_ID, CONTENT_KINDS, CONTENT_STATES, SCHEMA_VERSION, storyId, type ContentKind, type ContentState, type Store } from "../core/store.js";
 import { ASSETS } from "./assets.generated.js";
 
 /** Shortest operator password the web application accepts. */
@@ -14,6 +15,7 @@ export const WEB_PASSWORD_MIN = 12;
 const SESSION_COOKIE = "gm_session";
 const SESSION_MS = 12 * 60 * 60 * 1000;
 const BODY_MAX = 4096;
+const CONTENT_BODY_MAX = 64 * 1024;
 const STREAM_POLL_MS = 2000;
 
 export interface WebOptions {
@@ -33,12 +35,12 @@ function json(res: ServerResponse, status: number, body: unknown, headers: Recor
   return true;
 }
 
-async function readBody(req: IncomingMessage): Promise<Record<string, unknown>> {
+async function readBody(req: IncomingMessage, max = BODY_MAX): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = [];
   let size = 0;
   for await (const chunk of req) {
     size += (chunk as Buffer).length;
-    if (size > BODY_MAX) throw new Error("request body too large");
+    if (size > max) throw new Error("request body too large");
     chunks.push(chunk as Buffer);
   }
   try {
@@ -119,9 +121,50 @@ export function createWeb(o: WebOptions): WebHandler {
     }
     if (path === "/api/me") return json(res, 200, { signedIn: signedIn(req) });
     if (!signedIn(req)) return json(res, 401, { error: "sign in first" });
+    const store = await o.store();
+
+    // Content is the one thing a signed-in operator writes here: drafts, edits, and its state.
+    if (path === "/api/content" && req.method === "POST") {
+      const body = await readBody(req, CONTENT_BODY_MAX).catch(() => undefined);
+      if (!body) return json(res, 400, { error: "the content is too long" });
+      const id = typeof body.id === "string" && body.id ? body.id : storyId(typeof body.title === "string" ? body.title : "content", Math.random());
+      try {
+        const old = await store.getContent(id);
+        const input = checkContent({ ...body, kind: old ? old.kind : body.kind }, id);
+        return json(res, 200, await store.saveContent({ ...input, author: old ? (old.author === "human" ? "human" : "both") : "human" }, "operator", new Date(now()).toISOString()));
+      } catch (e) {
+        if (e instanceof ContentProblem) return json(res, 400, { error: e.message });
+        throw e;
+      }
+    }
+    const stateOf = /^\/api\/content\/([a-z0-9-]{3,60})\/state$/.exec(path);
+    if (stateOf && req.method === "POST") {
+      const body = await readBody(req).catch(() => ({}) as Record<string, unknown>);
+      if (typeof body.state !== "string" || !(CONTENT_STATES as readonly string[]).includes(body.state)) return json(res, 400, { error: `state must be one of ${CONTENT_STATES.join(", ")}` });
+      if (!(await store.getContent(stateOf[1] ?? ""))) return json(res, 404, { error: "no such content" });
+      await store.setContentState(stateOf[1] ?? "", body.state as ContentState, "operator", new Date(now()).toISOString());
+      return json(res, 200, await store.getContent(stateOf[1] ?? ""));
+    }
     if (req.method !== "GET") return json(res, 405, { error: "read only" });
 
-    const store = await o.store();
+    if (path === "/api/content") {
+      const kind = q.get("kind");
+      const state = q.get("state");
+      return json(
+        res,
+        200,
+        await store.listContent({
+          kind: kind && (CONTENT_KINDS as readonly string[]).includes(kind) ? (kind as ContentKind) : undefined,
+          states: state && (CONTENT_STATES as readonly string[]).includes(state) ? [state as ContentState] : undefined,
+        }),
+      );
+    }
+    if (path.startsWith("/api/content/")) {
+      const id = path.slice("/api/content/".length);
+      const content = CONTENT_ID.test(id) ? await store.getContent(id) : undefined;
+      if (!content) return json(res, 404, { error: "no such content" });
+      return json(res, 200, { content, history: await store.contentHistory(id) });
+    }
 
     if (path === "/api/overview") {
       const since = new Date(now() - 24 * 60 * 60 * 1000).toISOString();
