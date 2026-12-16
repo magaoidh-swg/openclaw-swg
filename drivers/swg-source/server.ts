@@ -38,6 +38,8 @@ import {
   readOnlyQuery,
   Refusal,
   replayOnline,
+  replayWorldOnline,
+  mergeOnline,
   rootedPath,
   sqlScript,
   type OnlineReplay,
@@ -291,7 +293,16 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
       { signal, allowFail: true },
     );
     if (avatars.code !== 0) throw new Refusal(`cannot read the chat database ${settings.chatDb}: ${clip(avatars.stderr)}`, 5);
-    return replayOnline(log.stdout, parseAvatars(avatars.stdout));
+    const chat = replayOnline(log.stdout, parseAvatars(avatars.stdout));
+    // The game's own word, when the bridge has written any: nobody in the world is missed.
+    try {
+      const events = await run(name, ["grep", "-E", '"type":"(login|logout)"', "--", eventsPath()], { signal, allowFail: true });
+      if (events.code > 1) return chat;
+      const started = Date.parse((await docker.inspect(name, call(signal))).startedAt ?? "");
+      return mergeOnline(chat, replayWorldOnline(events.stdout, Number.isNaN(started) ? 0 : started));
+    } catch {
+      return chat;
+    }
   }
 
   async function logLinesSince(container: string, since: string, signal?: AbortSignal): Promise<string[]> {

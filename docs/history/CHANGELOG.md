@@ -3,6 +3,14 @@
 Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions are tags
 `<plugin id>-v<version>`.
 
+## Server 0.20.1
+
+- **`nge_online` no longer misses a character who is idle in chat.** The chat server logs an
+  avatar out after about ten minutes without chat, while the character is still in the world;
+  the tool read only the chat server's log, so it could say "nobody online" with someone in the
+  game. It now also reads the game's own login and logout events and shows the union. The
+  restart guard uses the same list.
+
 ## Server 0.20.0, plugin `swg-source-nge` 0.8.0
 
 Things to find. Needs the GM bridge at swgsource-dsrc 6679f36 (the `prop` verb).

@@ -16,8 +16,10 @@ export class Refusal extends Error {
 
 export interface OnlineAvatar {
   name: string;
-  /** The chat log's own timestamp, as written (container local time). */
+  /** The chat log's own timestamp, as written (container local time); or the game's, in UTC, for a character the chat server does not show. */
   since: string;
+  /** True when only the game says they are in the world: the chat server has logged them out. */
+  worldOnly?: boolean;
 }
 
 export interface OnlineReplay {
@@ -66,6 +68,44 @@ export function replayOnline(chatLog: string, avatars: Map<number, string>): Onl
   return { online: [...online.values()], chatStarted };
 }
 
+/**
+ * Who the game itself says is in the world. The bridge's player script writes `login` when a
+ * character has loaded into a planet and `logout` when it leaves; `eventLines` are those lines of
+ * its events file. Events from before `sinceMs` (when the game container started) are ignored:
+ * whoever was in the world then is gone.
+ */
+export function replayWorldOnline(eventLines: string, sinceMs: number): OnlineAvatar[] {
+  const online = new Map<string, OnlineAvatar>();
+  for (const line of eventLines.split("\n")) {
+    if (!line.trim().startsWith("{")) continue;
+    let v: { type?: unknown; player?: unknown; ts?: unknown };
+    try {
+      v = JSON.parse(line) as typeof v;
+    } catch {
+      continue;
+    }
+    if ((v.type !== "login" && v.type !== "logout") || typeof v.player !== "string" || !v.player.trim()) continue;
+    const ts = typeof v.ts === "string" ? v.ts : "";
+    const at = Date.parse(ts);
+    if (!Number.isNaN(at) && at < sinceMs) continue;
+    const name = v.player.trim();
+    if (v.type === "login") online.set(name.toLowerCase(), { name, since: ts });
+    else online.delete(name.toLowerCase());
+  }
+  return [...online.values()];
+}
+
+/**
+ * Both sources together. The chat server logs an avatar out when its chat connection idles,
+ * while the character is still in the world; the game's events miss nobody who is in the world.
+ * A check that must not miss anyone (before a restart) needs the union.
+ */
+export function mergeOnline(chat: OnlineReplay, world: readonly OnlineAvatar[]): OnlineReplay {
+  const seen = new Set(chat.online.map((a) => a.name.toLowerCase()));
+  const extra = world.filter((a) => !seen.has(a.name.toLowerCase())).map((a) => ({ ...a, worldOnly: true }));
+  return { ...chat, online: [...chat.online, ...extra] };
+}
+
 /** `sqlite3 <db> "select id || '|' || name from avatar"` output to a map. */
 export function parseAvatars(stdout: string): Map<number, string> {
   const map = new Map<number, string>();
@@ -82,7 +122,7 @@ export function parseAvatars(stdout: string): Map<number, string> {
 export function formatOnline(r: OnlineReplay): string {
   const head = r.online.length ? `${r.online.length} online` : "nobody online";
   const lines = [r.chatStarted ? `${head} (chat log since ${r.chatStarted})` : head];
-  for (const a of r.online) lines.push(`  ${a.name}  since ${a.since || "?"}`);
+  for (const a of r.online) lines.push(`  ${a.name}  since ${a.since || "?"}${a.worldOnly ? "  (in the world; the chat server shows them logged out)" : ""}`);
   return lines.join("\n");
 }
 
