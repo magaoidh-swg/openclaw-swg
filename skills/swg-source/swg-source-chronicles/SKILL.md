@@ -5,6 +5,14 @@ description: Writing a quest into a player's journal on a SWG Source (NGE) serve
 
 # Writing a chronicle
 
+**Quests that pay and continue by themselves.** Give `rewards` (items, credits, xp, a buff) and
+the server grants them the moment the game reports the quest complete, once, with no agent
+connected. Give `then` (a whole quest: title, text, by, tasks, its own rewards and then) and it
+starts when this one completes, up to five in a chain. Promise in a quest's text only what its
+rewards hold. An abandoned quest pays nothing and ends the chain. With `story=<id>`, each task
+done, the payment and the next quest are logged in the story, so you can read later how far the
+player got.
+
 Chronicles is the game's player-made quest system. A chronicle shows in the player's journal with
 your title and text, runs its tasks strictly in order, and pays quest experience when it
 completes. Each task is built on a **relic**, which fixes what the player has to

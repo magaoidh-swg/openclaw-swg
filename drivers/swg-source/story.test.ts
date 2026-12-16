@@ -259,3 +259,76 @@ describe("nge_arc", () => {
     await expect(server.gm.arc({ action: "read", arc: "missing-0000" })).rejects.toThrow(/no arc/);
   });
 });
+
+describe("chronicle rewards and chains", () => {
+  const quest = {
+    player: "kira",
+    action: "create",
+    title: "Eyes on the Camp",
+    text: "Find the raider camp. Dravis pays 500 credits.",
+    by: "Dravis",
+    tasks: [{ relic: "relic_goto_global_generic", title: "Find the camp", text: "Get close.", planet: "tatooine", x: 120, z: -5200, place: "Raider camp" }],
+    rewards: [{ kind: "credits", count: 500 }, { kind: "static_item", name: "item_stimpack_a_02_01" }],
+    then: {
+      title: "Break the Camp",
+      text: "Five of them, and the job is done.",
+      by: "Dravis",
+      tasks: [{ relic: "relic_destroy_tusken_raider", title: "Drive them off", text: "Defeat the raiders.", count: 5 }],
+      rewards: [{ kind: "xp", name: "quest_combat", count: 2000 }],
+    },
+  };
+  const event = (kind: string, extra: Record<string, unknown> = {}) => {
+    const raw = { ts: "2026-12-16T12:10:00Z", type: "chronicle", player: "kira", oid: "700", kind, title: "x", tasks: 1, ...extra };
+    return { ...raw, raw: JSON.stringify(raw) };
+  };
+
+  it("pays a completed quest once, starts the quest that follows, and logs it all in the story", async () => {
+    const { server, calls } = await boot();
+    const story = /story (\S+) opened/.exec(await server.gm.story({ action: "open", player: "kira", title: "The Camp", brief: BRIEF }))?.[1] ?? "";
+    const started = await server.gm.chronicle({ ...quest, story });
+    expect(started).toContain('when it completes this server pays 500 credits, item_stimpack_a_02_01 and starts "Break the Camp", with no agent needed');
+    const grants = () => calls.filter((c) => c.method === "grant").map((c) => `${c.params.kind} ${c.params.name ?? ""} ${c.params.count ?? ""}`.replace(/\s+/g, " ").trim());
+    const starts = () => calls.filter((c) => c.method === "chronicle" && c.params.action === "draft").map((c) => c.params.title);
+    expect(grants()).toEqual([]);
+
+    await server.gm.gameEvents([event("activated"), event("task", { task: 1 })]);
+    expect(grants()).toEqual([]);
+    await server.gm.gameEvents([event("complete")]);
+    expect(grants()).toEqual(["credits 500", "static_item item_stimpack_a_02_01 1"]);
+    expect(starts()).toEqual(["Eyes on the Camp", "Break the Camp"]);
+    const log = await server.gm.story({ action: "read", story });
+    expect(log).toContain('[chronicle] "Eyes on the Camp": task 1 of 1 done');
+    expect(log).toContain('[chronicle] "Eyes on the Camp" complete; rewards: 500 credits paid, item_stimpack_a_02_01 paid; the next quest was started: "Break the Camp"');
+
+    // the second quest has the same object id in this test: completing it pays its own reward, and nothing follows
+    await server.gm.gameEvents([event("complete")]);
+    expect(grants()).toEqual(["credits 500", "static_item item_stimpack_a_02_01 1", "xp quest_combat 2000"]);
+    expect(starts()).toHaveLength(2);
+    // reported again (a reader that restarted): nothing is paid twice
+    await server.gm.gameEvents([event("complete"), event("task", { task: 1 })]);
+    expect(grants()).toHaveLength(3);
+  });
+
+  it("pays nothing for an abandoned quest, and ignores quests it did not write", async () => {
+    const { server, calls } = await boot();
+    const story = /story (\S+) opened/.exec(await server.gm.story({ action: "open", player: "kira", title: "The Camp", brief: BRIEF }))?.[1] ?? "";
+    await server.gm.gameEvents([event("complete")]);
+    await server.gm.chronicle({ ...quest, story });
+    await server.gm.gameEvents([event("abandoned"), event("complete")]);
+    expect(calls.filter((c) => c.method === "grant")).toEqual([]);
+    expect(await server.gm.story({ action: "read", story })).toContain('"Eyes on the Camp" was abandoned; nothing was paid and the quest that would follow was not started');
+  });
+
+  it("checks rewards by the grant rules, and the length of a chain", async () => {
+    const { server } = await boot();
+    const make = (extra: Record<string, unknown>) => server.gm.chronicle({ ...quest, then: undefined, ...extra });
+    await expect(make({ rewards: [{ kind: "skill", name: "x" }] })).rejects.toThrow(/reward 1 kind must be one of static_item, credits, xp, buff/);
+    await expect(make({ rewards: [{ kind: "credits", count: 5_000_000 }] })).rejects.toThrow(/above the cap .* needs confirmed_by_owner=true/);
+    await expect(make({ rewards: [{ kind: "static_item" }] })).rejects.toThrow(/reward 1 name/);
+    await expect(make({ rewards: Array.from({ length: 6 }, () => ({ kind: "credits", count: 1 })) })).rejects.toThrow(/up to 5 rewards/);
+    const link = (n: number): Record<string, unknown> => ({ title: `Part ${n}`, text: "x", tasks: quest.tasks, ...(n < 6 ? { then: link(n + 1) } : {}) });
+    await expect(server.gm.chronicle({ player: "kira", action: "create", ...link(1) })).rejects.toThrow(/a chain is at most 5 quests/);
+    await expect(make({ then: { title: "Next", text: "x", tasks: [] } })).rejects.toThrow(/quest 2 of the chain: tasks/);
+    expect(await make({ rewards: [{ kind: "credits", count: 5_000_000 }], confirmed_by_owner: true })).toContain("pays 5000000 credits");
+  });
+});

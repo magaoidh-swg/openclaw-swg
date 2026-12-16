@@ -39,6 +39,16 @@ describe("scene messages", () => {
     expect(sceneMessages([scene("near", "kira"), scene("expired", "kira"), scene("reacted", "kira")], "Holocron", () => false)).toEqual([]);
   });
 
+  it("tells the agent once when a quest of its own is completed or abandoned", () => {
+    const quest = (kind: string) => JSON.stringify({ ts: "2026-12-16T06:44:41Z", type: "chronicle", player: "Aibrolk", oid: "700", kind, title: "The Owed Crate", tasks: 3 });
+    const out = sceneMessages([quest("activated"), quest("task"), quest("complete")], "Holocron", () => true).map((l) => parseInboxLine(l));
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ from: "aibrolk", to: "Holocron" });
+    expect(out[0]?.text).toContain("(quest The Owed Crate) This is not a tell. The game reports that Aibrolk completed this quest of yours.");
+    expect(isSceneMessage(out[0]?.text ?? "")).toBe(true);
+    expect(parseInboxLine(sceneMessages([quest("abandoned")], "Holocron", () => false)[0] ?? "")?.text).toContain("abandoned this quest");
+  });
+
   it("knows its own messages from a player's tell", () => {
     expect(isSceneMessage("(scene dunes) This is not a tell.")).toBe(true);
     expect(isSceneMessage("a bounty hunter is after me")).toBe(false);

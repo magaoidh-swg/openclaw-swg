@@ -43,6 +43,11 @@ player, in the player's own conversation:
   "working on it" notices: the actor answers. The same `allowFrom` and `access` rules apply.
 - Events from before the gateway started are not replayed.
 
+The same goes for a quest the game master wrote: when the game reports it completed or abandoned,
+the agent gets one message that starts with `(quest <title>)`, so the story can go on. The server
+pays the quest's rewards and starts the quest that follows by itself; the message is for whatever
+else should happen.
+
 ## Channel settings
 
 `channels.swg-source-nge` in `openclaw.json`:

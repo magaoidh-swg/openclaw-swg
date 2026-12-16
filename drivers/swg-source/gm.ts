@@ -41,6 +41,9 @@ import {
   SCENE_ACTORS_MAX,
   STORY_ACTIONS,
   CHRONICLE_ACTIONS,
+  CHRONICLE_CHAIN_MAX,
+  CHRONICLE_REWARD_KINDS,
+  CHRONICLE_REWARDS_MAX,
   ARC_ACTIONS,
   ARC_NOTE_MAX,
   CHRONICLE_PLANETS,
@@ -191,6 +194,34 @@ function nameArg(value: unknown, pattern: RegExp, what: string): string {
   return value.trim();
 }
 
+interface ChronicleReward {
+  kind: string;
+  name?: string;
+  count?: number;
+}
+
+/** A chronicle as it is written: what the game is given, and what this server does when it completes. */
+interface ChronicleSpec {
+  title: string;
+  text: string;
+  by: string;
+  tasks: Array<Record<string, string | number | undefined>>;
+  rewards: ChronicleReward[];
+  then?: ChronicleSpec;
+}
+
+/** What is kept about a started chronicle, under the key chronicle:<object id>. */
+interface ChronicleRecord {
+  player: string;
+  story?: string;
+  /** The owner's confirmation given when the chain was written; it covers the chain's rewards and quests. */
+  confirmed: boolean;
+  spec: Pick<ChronicleSpec, "title" | "rewards" | "then">;
+  ended?: "complete" | "abandoned";
+}
+
+const rewardText = (r: ChronicleReward) => (r.kind === "credits" ? `${r.count} credits` : r.kind === "xp" ? `${r.count} ${r.name} xp` : `${r.kind === "buff" ? "buff " : ""}${r.name}${r.count && r.count > 1 ? ` x${r.count}` : ""}`);
+
 export function createGm(d: GmDeps) {
   const s = d.settings;
   const journal: JournalEntry[] = loadJournal(s.journalFile);
@@ -235,6 +266,72 @@ export function createGm(d: GmDeps) {
       out.push(`${arc.title}, ${standing(run, phases, now)}. ${text.length > textMax ? `${text.slice(0, textMax)}…` : text}  (${arc.id})`);
     }
     return out;
+  }
+
+  /** A chronicle's rewards, checked by the grant rules they will be paid under. */
+  function chronicleRewards(value: unknown, confirmed: boolean, where: string): ChronicleReward[] {
+    if (value === undefined || value === null) return [];
+    if (!Array.isArray(value) || value.length > CHRONICLE_REWARDS_MAX) throw new Refusal(`${where}rewards: a list of up to ${CHRONICLE_REWARDS_MAX} rewards, each {kind, name, count}`);
+    return value.map((raw, i) => {
+      const n = `${where}reward ${i + 1}`;
+      if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new Refusal(`${n}: an object with kind, and name or count`);
+      const r = raw as Record<string, unknown>;
+      const kind = oneOf(r.kind, CHRONICLE_REWARD_KINDS, `${n} kind`);
+      if (kind === "credits") {
+        const count = wholeIn(r.count, `${n} count (the number of credits)`, 1, 2_000_000_000);
+        if (count > s.creditsCap && !confirmed) throw new Refusal(`${n}: ${count} credits is above the cap of ${s.creditsCap}: needs confirmed_by_owner=true (ask the owner first)`);
+        return { kind, count };
+      }
+      if (typeof r.name !== "string" || !ITEM_NAME.test(r.name.trim())) throw new Refusal(`${n} name: the ${kind === "xp" ? "xp type" : kind === "buff" ? "buff name" : "item name from master_item.tab"} (nge_catalog)`);
+      const name = r.name.trim();
+      if (kind === "xp") return { kind, name, count: wholeIn(r.count, `${n} count (the amount of xp)`, 1, 100_000_000) };
+      if (kind === "buff") return { kind, name };
+      const count = wholeIn(r.count, `${n} count`, 1, GRANT_ITEM_MAX, 1);
+      if (count > s.bulkCount && !confirmed) throw new Refusal(`${n}: ${count} objects is a bulk grant (more than ${s.bulkCount}): needs confirmed_by_owner=true (ask the owner first)`);
+      return { kind, name, count };
+    });
+  }
+
+  /** One chronicle of a chain, checked: its texts and tasks, what it pays, and the quest that follows it. */
+  function chronicleSpec(p: Record<string, unknown>, confirmed: boolean, depth: number): ChronicleSpec {
+    const where = depth ? `quest ${depth + 1} of the chain: ` : "";
+    const title = oneLine(p.title, `${where}title`, 60);
+    const text = block(p.text, `${where}text (the quest description)`, 500);
+    const by = nameArg(p.by ?? s.agentChatName, /^[A-Za-z][A-Za-z '-]{1,30}$/, `${where}by: the chronicler's name shown in the journal, letters, 2 to 31 characters`);
+    if (!Array.isArray(p.tasks) || p.tasks.length < 1 || p.tasks.length > CHRONICLE_TASKS_MAX) {
+      throw new Refusal(`${where}tasks: a list of 1 to ${CHRONICLE_TASKS_MAX} tasks, done in order`);
+    }
+    const tasks = p.tasks.map((raw, i) => {
+      const n = `${where}task ${i + 1}`;
+      if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new Refusal(`${n}: an object with relic, title and text`);
+      const t = raw as Record<string, unknown>;
+      const relic = nameArg(t.relic, RELIC_NAME, `${n} relic: a relic name (nge_catalog kind=relic)`);
+      const out: Record<string, string | number | undefined> = {
+        relic,
+        title: oneLine(t.title, `${n} title`, 60),
+        text: block(t.text, `${n} text`, 300),
+      };
+      if (t.count !== undefined && t.count !== null) out.count = wholeIn(t.count, `${n} count`, 1, 50);
+      if (t.message !== undefined && t.message !== null) out.message = block(t.message, `${n} message`, 500);
+      if (t.drop !== undefined && t.drop !== null) out.drop = wholeIn(t.drop, `${n} drop (percent)`, 1, 100);
+      const waypoint = [t.planet, t.x, t.z, t.place].some((v) => v !== undefined && v !== null);
+      if (relic === RELIC_GOTO_ANYWHERE || waypoint) {
+        out.planet = oneOf(t.planet, CHRONICLE_PLANETS, `${n} planet (a waypoint needs planet, x, z and place)`);
+        out.x = wholeIn(t.x, `${n} x`, -8000, 8000);
+        out.z = wholeIn(t.z, `${n} z`, -8000, 8000);
+        out.place = oneLine(t.place, `${n} place (the waypoint's name)`, 40);
+      }
+      if (t.target !== undefined && t.target !== null) out.target = nameArg(t.target, RELIC_NAME, `${n} target: a creature name (nge_catalog kind=creature)`);
+      return out;
+    });
+    const rewards = chronicleRewards(p.rewards, confirmed, where);
+    let then: ChronicleSpec | undefined;
+    if (p.then !== undefined && p.then !== null) {
+      if (typeof p.then !== "object" || Array.isArray(p.then)) throw new Refusal(`${where}then: the quest that follows, with the same fields as this one`);
+      if (depth + 2 > CHRONICLE_CHAIN_MAX) throw new Refusal(`a chain is at most ${CHRONICLE_CHAIN_MAX} quests`);
+      then = chronicleSpec(p.then as Record<string, unknown>, confirmed, depth + 1);
+    }
+    return { title, text, by, tasks, rewards, ...(then ? { then } : {}) };
   }
 
   /** Write the journal whole (at most JOURNAL_MAX entries); a failure is logged, never thrown at the agent. */
@@ -1031,35 +1128,9 @@ export function createGm(d: GmDeps) {
         guardProtected(player, p.confirmed_by_owner, `${action === "advance" ? "completing a chronicle task" : "abandoning a chronicle"} for ${player}`);
         return asyncVerb("chronicle", { player, action, oid }, { tool: "chronicle", player, detail: `chronicle ${action} ${oid} for ${player}`, undoable: false }, signal);
       }
-      const title = oneLine(p.title, "title", 60);
-      const text = block(p.text, "text (the quest description)", 500);
-      const by = nameArg(p.by ?? s.agentChatName, /^[A-Za-z][A-Za-z '-]{1,30}$/, "by: the chronicler's name shown in the journal, letters, 2 to 31 characters");
-      if (!Array.isArray(p.tasks) || p.tasks.length < 1 || p.tasks.length > CHRONICLE_TASKS_MAX) {
-        throw new Refusal(`tasks: a list of 1 to ${CHRONICLE_TASKS_MAX} tasks, done in order`);
-      }
-      const tasks = p.tasks.map((raw, i) => {
-        const n = i + 1;
-        if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new Refusal(`task ${n}: an object with relic, title and text`);
-        const t = raw as Record<string, unknown>;
-        const relic = nameArg(t.relic, RELIC_NAME, `task ${n} relic: a relic name (nge_catalog kind=relic)`);
-        const out: Record<string, string | number | undefined> = {
-          relic,
-          title: oneLine(t.title, `task ${n} title`, 60),
-          text: block(t.text, `task ${n} text`, 300),
-        };
-        if (t.count !== undefined && t.count !== null) out.count = wholeIn(t.count, `task ${n} count`, 1, 50);
-        if (t.message !== undefined && t.message !== null) out.message = block(t.message, `task ${n} message`, 500);
-        if (t.drop !== undefined && t.drop !== null) out.drop = wholeIn(t.drop, `task ${n} drop (percent)`, 1, 100);
-        const waypoint = [t.planet, t.x, t.z, t.place].some((v) => v !== undefined && v !== null);
-        if (relic === RELIC_GOTO_ANYWHERE || waypoint) {
-          out.planet = oneOf(t.planet, CHRONICLE_PLANETS, `task ${n} planet (a waypoint needs planet, x, z and place)`);
-          out.x = wholeIn(t.x, `task ${n} x`, -8000, 8000);
-          out.z = wholeIn(t.z, `task ${n} z`, -8000, 8000);
-          out.place = oneLine(t.place, `task ${n} place (the waypoint's name)`, 40);
-        }
-        if (t.target !== undefined && t.target !== null) out.target = nameArg(t.target, RELIC_NAME, `task ${n} target: a creature name (nge_catalog kind=creature)`);
-        return out;
-      });
+      const confirmed = p.confirmed_by_owner === true;
+      const spec = chronicleSpec(p, confirmed, 0);
+      const { title, text, by, tasks } = spec;
       const story = p.story === undefined || p.story === null || p.story === "" ? undefined : (await openStory(p.story)).id;
       guardProtected(player, p.confirmed_by_owner, `a chronicle for ${player}`);
       await readVerb("chronicle", { player, action: "draft", title, text, by }, signal);
@@ -1073,7 +1144,72 @@ export function createGm(d: GmDeps) {
       const detail = `chronicle "${title}" by ${by} for ${player}, ${tasks.length} task(s)`;
       const started = await asyncVerb("chronicle", { player, action: "start" }, { tool: "chronicle", player, detail, undoable: false }, signal);
       await logToStory(story, "chronicle", `${detail}: ${tasks.map((t, i) => `${i + 1}. ${t.title}`).join("; ")}; ${started.split("\n").find((l) => l.startsWith("result:")) ?? "no result yet"}`);
-      return started;
+      // Remember it by the quest's object id: the game's events about it are matched to this.
+      const oid = /objects=(\d+)/.exec(started)?.[1];
+      const promised = spec.rewards.length || spec.then ? `\nwhen it completes this server ${[spec.rewards.length ? `pays ${spec.rewards.map(rewardText).join(", ")}` : "", spec.then ? `starts "${spec.then.title}"` : ""].filter(Boolean).join(" and ")}, with no agent needed` : "";
+      if (!oid) return `${started}${promised ? "\nno object id came back, so its rewards and the quest that follows are NOT set up: pay and continue by hand when it completes" : ""}`;
+      try {
+        const record: ChronicleRecord = { player, ...(story ? { story } : {}), confirmed, spec: { title: spec.title, rewards: spec.rewards, ...(spec.then ? { then: spec.then } : {}) } };
+        await (await stories()).kvSet(`chronicle:${oid}`, JSON.stringify(record));
+      } catch (e) {
+        return `${started}\nit could not be remembered (${e instanceof Error ? e.message : String(e)}): its progress will not reach the story${promised ? ", and its rewards and the quest that follows are NOT set up" : ""}`;
+      }
+      return `${started}${promised}`;
+    },
+
+    /**
+     * What the game reports about chronicles this server wrote (the bridge's "chronicle" events):
+     * progress goes into the story's log, and a completed chronicle pays its rewards and starts the
+     * quest that follows it, once. Called by the event intake; never throws.
+     */
+    async gameEvents(events: readonly AgentEvent[], signal?: AbortSignal): Promise<void> {
+      for (const ev of events) {
+        if (ev.type !== "chronicle" || !ev.oid || !ev.kind) continue;
+        try {
+          const store = await stories();
+          const key = `chronicle:${ev.oid}`;
+          const saved = await store.kvGet(key);
+          if (!saved) continue; // not one of ours, or written before this server remembered them
+          const record = JSON.parse(saved) as ChronicleRecord;
+          const title = record.spec.title;
+          if (record.ended) continue;
+          if (ev.kind === "task") {
+            const raw = JSON.parse(ev.raw) as { task?: number; tasks?: number };
+            await logToStory(record.story, "chronicle", `"${title}": task ${raw.task ?? "?"} of ${raw.tasks ?? "?"} done`);
+            continue;
+          }
+          if (ev.kind === "abandoned" || ev.kind === "destroyed") {
+            await store.kvSet(key, JSON.stringify({ ...record, ended: "abandoned" }));
+            await logToStory(record.story, "chronicle", `"${title}" was abandoned${record.spec.rewards.length || record.spec.then ? "; nothing was paid and the quest that would follow was not started" : ""}`);
+            continue;
+          }
+          if (ev.kind !== "complete") continue;
+          // Marked first: whatever happens next, it is never paid twice.
+          await store.kvSet(key, JSON.stringify({ ...record, ended: "complete" }));
+          const paid: string[] = [];
+          for (const r of record.spec.rewards) {
+            try {
+              const out = await api.grant({ player: record.player, kind: r.kind, name: r.name, count: r.count, confirmed_by_owner: record.confirmed }, signal);
+              paid.push(`${rewardText(r)} ${/result: .* ok /.test(out) ? "paid" : "sent, result not seen"}`);
+            } catch (e) {
+              paid.push(`${rewardText(r)} NOT paid (${e instanceof Error ? e.message : String(e)})`);
+            }
+          }
+          let next = "";
+          if (record.spec.then) {
+            try {
+              const open = record.story ? (await store.getStory(record.story))?.status === "open" : false;
+              await api.chronicle({ ...record.spec.then, action: "create", player: record.player, ...(open ? { story: record.story } : {}), confirmed_by_owner: record.confirmed }, signal);
+              next = `; the next quest was started: "${record.spec.then.title}"`;
+            } catch (e) {
+              next = `; the next quest, "${record.spec.then.title}", could NOT be started: ${e instanceof Error ? e.message : String(e)}`;
+            }
+          }
+          await logToStory(record.story, "chronicle", `"${title}" complete${paid.length ? `; rewards: ${paid.join(", ")}` : ""}${next}`);
+        } catch (e) {
+          console.error(`[swg-gamemaster] a chronicle event was not handled: ${e instanceof Error ? e.message : String(e)}`);
+        }
+      }
     },
 
     /**
