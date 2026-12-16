@@ -136,8 +136,8 @@ function Waiting({ a, label, labels, actions, onDecided }: { a: Approval; label?
   );
 }
 
-function Decided({ rows, labels }: { rows: Approval[]; labels: Map<string, string | undefined> }) {
-  if (!rows.length) return <Empty>Nothing has been decided yet.</Empty>;
+function Decided({ rows, labels, unasked = false }: { rows: Approval[]; labels: Map<string, string | undefined>; unasked?: boolean }) {
+  if (!rows.length) return <Empty>{unasked ? "Nothing has run without asking. When a mode may act alone (Modes page), what it did shows here." : "Nothing has been decided yet."}</Empty>;
   return (
     <div className="rounded-lg border">
       <Table>
@@ -145,8 +145,8 @@ function Decided({ rows, labels }: { rows: Approval[]; labels: Map<string, strin
           <TableRow>
             <TableHead>No.</TableHead>
             <TableHead>How it ended</TableHead>
-            <TableHead>Asked by</TableHead>
-            <TableHead>Decided by</TableHead>
+            <TableHead>{unasked ? "Made by" : "Asked by"}</TableHead>
+            <TableHead>{unasked ? "Let through by" : "Decided by"}</TableHead>
             <TableHead>When</TableHead>
             <TableHead className="w-1/2">What</TableHead>
           </TableRow>
@@ -157,7 +157,7 @@ function Decided({ rows, labels }: { rows: Approval[]; labels: Map<string, strin
               <TableCell className="tabular-nums">{a.id}</TableCell>
               <TableCell>
                 {/* a plan's approval runs nothing: "done" means it was approved */}
-                <Badge variant={STATE[a.state].variant}>{a.ticket !== undefined && a.state === "done" ? "approved" : STATE[a.state].label}</Badge>
+                <Badge variant={STATE[a.state].variant}>{a.how === "autonomy" ? (a.state === "done" ? "done" : "failed") : a.ticket !== undefined && a.state === "done" ? "approved" : STATE[a.state].label}</Badge>
               </TableCell>
               <TableCell>
                 <Asker a={a} />
@@ -184,7 +184,7 @@ function Decided({ rows, labels }: { rows: Approval[]; labels: Map<string, strin
                   }
                 >
                   <p className="text-sm">
-                    <span className="font-medium">Why it needed a person:</span> {ended(a.reason)}
+                    <span className="font-medium">{a.how === "autonomy" ? "What would have made it wait:" : "Why it needed a person:"}</span> {ended(a.reason)}
                   </p>
                   {a.plan ? (
                     <>
@@ -213,11 +213,13 @@ function Decided({ rows, labels }: { rows: Approval[]; labels: Map<string, strin
 export function ApprovalsPage() {
   const waiting = useLoad(() => api.approvals("waiting"), []);
   const decided = useLoad(() => api.approvals("decided"), []);
+  const unasked = useLoad(() => api.approvals("unasked"), []);
   const tools = useTools();
   const labels = new Map((tools?.tools ?? []).map((t) => [t.name, t.label]));
   const reload = () => {
     waiting.reload();
     decided.reload();
+    unasked.reload();
   };
   return (
     <Page
@@ -246,14 +248,20 @@ export function ApprovalsPage() {
           <CardHeader>
             <CardTitle className="text-base">An agent cannot say yes for you</CardTitle>
             <CardDescription>
-              A large grant, a change to a protected character, a broadcast to a planet or the galaxy, starting or cancelling an arc, a change to the world, the stop switch, a dangerous eval, and stopping or restarting the server wait here when an agent asks for
-              them. So does the plan of a support ticket, as one approval for all its calls: approving it runs nothing by itself, and the agent then makes exactly those calls. The agent is told the approval&apos;s number and tells the player a person is being asked. What you do yourself in this application runs at once and is listed below as approved by you.
+              A large grant, a change to a protected character, a broadcast to a planet or the galaxy, a headline, the login message, starting or cancelling an arc, a change to the world outside a running arc&apos;s phase, the stop switch, a dangerous eval, and stopping or restarting the server wait here when an agent asks for
+              them, whatever its mode may do alone: they are held for a person. So does the plan of a support ticket, as one approval for all its calls: approving it runs nothing by itself, and the agent then makes exactly those calls. The agent is told the approval&apos;s number and tells the player a person is being asked. What you do yourself in this application runs at once and is listed below as approved by you.
             </CardDescription>
           </CardHeader>
         </Card>
       </Section>
       <Section title="Decided">
         <Loading of={decided}>{(list: ApprovalList) => <Decided rows={list.approvals} labels={labels} />}</Loading>
+      </Section>
+      <Section title="Ran without asking">
+        <p className="text-sm text-muted-foreground">
+          What a mode did alone because you chose &quot;acts alone inside its list&quot; for it on the <Link to="/modes">Modes page</Link>: each call would have waited for you under &quot;risky actions wait&quot;. Pause a mode there to make it ask again.
+        </p>
+        <Loading of={unasked}>{(list: ApprovalList) => <Decided rows={list.approvals} labels={labels} unasked />}</Loading>
       </Section>
     </Page>
   );

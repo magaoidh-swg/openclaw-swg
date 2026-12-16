@@ -8,7 +8,7 @@ import { runTool, type McpOptions } from "../../packages/core/mcp.js";
 import { sharedStore, type Approval, type ApprovalState, type Store } from "../../packages/core/store.js";
 import { ERROR_PREFIX, textResult, type ToolDefinition } from "../../packages/core/tool.js";
 import { changesSomething } from "./changes.js";
-import { policyFrom, policyNow, roleContext } from "./modes.js";
+import { autonomyNow, policyFrom, policyNow, roleContext } from "./modes.js";
 import { namesOf, roleNamed, roleOptions, type RoleContext } from "./roles.js";
 import { openDesk, type TicketDesk } from "./tickets.js";
 import type { NgeSettings } from "./server.js";
@@ -127,6 +127,8 @@ export function withApprovals(options: McpOptions, settings: ApprovalSettings, n
   desk = openDesk(settings, { store: () => store(settings), approvals, view: viewOf, now });
   // A role's own words to a player are not a change a person has to approve.
   const changes = (tool: string, args: Record<string, unknown>, role: string) => !roleNamed(role)?.free?.includes(tool) && changesSomething(tool, args);
-  gated = { ...options, approvals: { policy: approvals.policy, changes, park: approvals.park, ranByPerson: approvals.ranByPerson } };
+  // Under `autonomous`: the mode's list, its pause and today's count, read from the store before each call.
+  const autonomy = (role: string, tool: string, args: Record<string, unknown>) => autonomyNow(settings, role, tool, args, (now ?? Date.now)());
+  gated = { ...options, approvals: { policy: approvals.policy, changes, park: approvals.park, ranByPerson: approvals.ranByPerson, autonomy, ranUnasked: approvals.ranUnasked } };
   return { options: gated, approvals, tickets: desk };
 }

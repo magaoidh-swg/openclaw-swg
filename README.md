@@ -130,7 +130,7 @@ mode's agent's. The activity log, the approvals and the budgets name the agent.
 | `qa` | Developers and testers | Every read; the tools that change a character; `qatool`; `eval` in read and change modes | Nothing | Test characters only |
 | `support` | A player with a problem | The ticket (`ticket`); reads of a player's state; move, heal, revive, unfreeze; quest fixes; one quest item; `tell`. Never credits, skills or experience, and no change outside a ticket's approved plan | A ticket's plan, as a whole | Any player, through a ticket whose plan was approved |
 | `staff` | The server's team, asking in game for themselves (a name such as GM) | Reads; move, heal, revive, clear buffs, a waypoint; grant, spawn, collection, badge, faction, quest, lots; `tell`. No code, database, world, arc or story | A gift over the reward table, a cap or a budget; a protected character | The one who asked, only, in a turn of this application |
-| `gamemaster` | Every player, as story | Stories, scenes, actors, chronicles, props, narration, arcs, the world, the canon, a headline for the news (with a person's approval) | The risky actions | Any player |
+| `gamemaster` | Every player, as story | Stories, scenes, actors, chronicles, props, narration, arcs, the world, the canon, a headline for the news (with a person's approval) | The risky and held actions; with "acts alone inside its list", a world change inside a running arc's phase does not wait (3 a day) | Any player |
 | `author` | The studio's authoring agent | Reads, the canon, drafts | Nothing it can do | Nobody |
 | `narrator` | Recaps, and a player's questions about their own story | Reads, the canon, the story memory, narration | The risky actions | Any player, with words |
 
@@ -158,6 +158,8 @@ A person in the web application acts through the same tools, recorded as `operat
   broadcast to a planet or the galaxy, starting an arc, a change to the world, dangerous code,
   and stopping or restarting the server are not run when an agent asks: the service parks the
   call, tells the agent its number, and runs it when a person approves it on the Approvals page.
+  What touches the economy, a protected character or everyone is held: it waits under every
+  policy but the developer's and QA's, even for a mode a person lets act alone inside its list.
   No tool takes anyone's yes as an argument (`swg-source`; Core3 still takes
   `confirmed_by_owner`). A restart also needs nobody online and a fresh backup.
 - **Journal and undo.** Every change is recorded. Granted objects, spawned creatures and scripted
@@ -191,6 +193,7 @@ is, and the detail of how far it was tried:
 | A playable story from one description: written by the Studio, checked against the game, approved by a person, run by the server with no model | Built as a first version; see the changelog for how far it has been played |
 | Towns that change with an arc; the stop switch; an agent woken when a player with an open story returns | Built as a first version; placed, lost, put back and removed in game with a test character, and put back after a restart of the whole game |
 | Approvals: a risky action is parked and runs only after a person's click; a policy for each role | Built as a first version; tested, not yet used in a browser or in game |
+| Risky and held: held reasons wait under every policy but the developer's and QA's; the policy "acts alone inside its list" for the game master, its count, "ran without asking" on the Approvals page, Pause and Resume (issue #144, slice 1) | Built; tested against the made-up game, and the pages tried in a browser against a stack built from the branch. Not yet deployed or tried in game |
 | Support tickets: verify by reading, a plan of exact calls, one approval, the player's answer; the Tickets pages | Built as a first version; tested against the made-up game, and the pages driven in a browser against the service with no game. Not yet used in game with an agent and a player. The player answers by tell: a window with buttons (issue #151) and the game's own `/report` are not built |
 | Budgets: every gift recorded and counted against a reward table by level and budgets for a character's day, an agent's day and an arc; the Given page | Built as a first version; tested, and the pages looked at in a browser with made-up records; not yet used in game |
 | A token for each agent: shown once, kept as a hash, named in every record, withdrawn alone | Built; tested over HTTP, and driven in a browser with no game. Not yet used by an agent on a live server |

@@ -5,7 +5,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import { APPROVALS_WAITING_MAX, ApprovalProblem, approvalText, asPerson, asService, callerNow, createApprovals, NeedsApproval, needsApproval, type Approvals } from "./approvals.ts";
+import { APPROVALS_WAITING_MAX, ApprovalProblem, approvalText, asPerson, asService, callerNow, createApprovals, NeedsApproval, needsApproval, needsPerson, type Approvals } from "./approvals.ts";
 import { runTool, type McpOptions } from "./mcp.ts";
 import { openStore, type Approval, type Store } from "./store.ts";
 import { textResult, type ToolDefinition } from "./tool.ts";
@@ -44,6 +44,18 @@ function kept(name: string, open: () => Promise<Store>, reopen?: () => Promise<S
       expect((await s.approvals({ role })).map((x) => x.id)).toEqual([b.id, a.id]);
       expect((await s.approvals({ role, states: ["done", "refused"] })).length).toBe(0);
       expect((await s.heads()).approval).not.toBe("");
+    });
+
+    it("lists what ran without asking (migration 23) apart from what a person decided, since a time", async () => {
+      const s = await get();
+      const base = { role: `${role}u`, client: "c", tool: "world", args: '{"action":"place"}', reason: "r", expires: at(0) };
+      await s.addApproval(base, at(-60 * 24), { state: "done", by: "the gamemaster mode's autonomy", result: "ok", how: "autonomy" });
+      await s.addApproval(base, at(1), { state: "failed", by: "the gamemaster mode's autonomy", result: "no", how: "autonomy" });
+      await s.addApproval(base, at(2), { state: "done", by: "operator", result: "ok" });
+      await s.addApproval(base, at(3));
+      expect((await s.approvals({ role: base.role, unasked: true })).map((a) => `${a.created} ${a.state} ${a.how}`)).toEqual([`${at(1)} failed autonomy`, `${at(-60 * 24)} done autonomy`]);
+      expect((await s.approvals({ role: base.role, unasked: true, since: at(0) })).map((a) => a.created)).toEqual([at(1)]);
+      expect((await s.approvals({ role: base.role, unasked: false })).map((a) => `${a.created} ${a.how ?? "-"}`)).toEqual([`${at(3)} -`, `${at(2)} -`]);
     });
 
     it("is decided once: the second decision changes nothing", async () => {
@@ -282,5 +294,84 @@ describe("from parked to done, refused or expired", () => {
     expect(a.result).toContain("the service stopped while this call ran");
     await expect(approvals.approve(n, "operator")).rejects.toThrow(/is failed, not waiting/);
     expect(reached).toEqual([]);
+  });
+});
+
+describe("risky and held: what a policy may waive", () => {
+  // One tool with a held reason (more than 1,000: the economy) and a risky one (more than 100), and
+  // a mode whose autonomy says yes to `give` only while `open` is true.
+  async function setup(policy: "none" | "autonomous" | "risky" | "all") {
+    const store = await openStore({});
+    const reached: number[] = [];
+    let open = true;
+    const give: ToolDefinition = {
+      name: "give",
+      description: "Gives credits.",
+      parameters: { type: "object", properties: {} },
+      execute: (_id, p) => {
+        const count = Number(p.count);
+        if (count > 1000) needsPerson(`${count} credits is above the budget`);
+        if (count > 100) needsApproval(`${count} credits is above the cap of 100`);
+        reached.push(count);
+        return textResult(`gave ${count}`);
+      },
+    };
+    let approvals: Approvals | undefined;
+    const options: McpOptions = {
+      name: "test",
+      version: "0.0.0",
+      instructions: "",
+      tools: [give],
+      approvals: {
+        policy: () => policy,
+        changes: () => true,
+        park: (call, reason) => (approvals as Approvals).park(call, reason),
+        ranByPerson: (call, person, reasons, result) => (approvals as Approvals).ranByPerson(call, person, reasons, result),
+        autonomy: async () => (open ? { ok: true } : { ok: false, why: "the mode's autonomy is paused" }),
+        ranUnasked: (call, reasons, result) => (approvals as Approvals).ranUnasked(call, reasons, result),
+      },
+    };
+    approvals = createApprovals({ store: async () => store, policy: () => policy, hours: () => 24, now: () => T0, run: async () => ({ text: "ran", isError: false }) });
+    const agent = (count: number) => runTool(options, "give", { count }, { id: "1", client: "an-agent", role: "gamemaster" });
+    return { store, agent, reached, close: () => (open = false) };
+  }
+
+  it("under autonomous, a risky reason on the mode's list runs and is recorded as ran without asking; a held one waits", async () => {
+    const { store, agent, reached, close } = await setup("autonomous");
+    expect((await agent(500)).text).toBe("gave 500");
+    const [row] = await store.approvals({ unasked: true });
+    expect(row).toMatchObject({ state: "done", how: "autonomy", decidedBy: "the gamemaster mode's autonomy", tool: "give", reason: "500 credits is above the cap of 100", result: "gave 500" });
+    expect(approvalText(row as Approval)).toContain("Nobody was asked: it ran at");
+    expect(await store.approvals({ unasked: false })).toEqual([]);
+    // held: the economy waits under every policy but none
+    expect((await agent(5000)).text).toMatch(/^waiting for approval \d+/);
+    // not on the list now (paused): it waits, and the reason says why
+    close();
+    const waits = await agent(500);
+    expect(waits.text).toContain("Why: 500 credits is above the cap of 100; it waits because the mode's autonomy is paused.");
+    expect(reached).toEqual([500]);
+    // nothing risky: nothing to record
+    expect((await agent(50)).text).toBe("gave 50");
+    expect(await store.approvals({ unasked: true })).toHaveLength(1);
+  });
+
+  it("under risky and all, risky and held both wait; under none, neither does", async () => {
+    for (const policy of ["risky", "all"] as const) {
+      const { agent, reached } = await setup(policy);
+      expect((await agent(500)).text).toMatch(/^waiting for approval/);
+      expect((await agent(5000)).text).toMatch(/^waiting for approval/);
+      expect(reached).toEqual([]);
+    }
+    const { agent, reached, store } = await setup("none");
+    expect((await agent(5000)).text).toBe("gave 5000");
+    expect(reached).toEqual([5000]);
+    expect(await store.approvals({})).toEqual([]);
+  });
+
+  it("a person and the service go past both, and nobody known goes past neither", async () => {
+    expect(() => needsPerson("held")).toThrow(NeedsApproval);
+    expect(() => needsApproval("risky")).toThrow(NeedsApproval);
+    expect(asService(() => needsPerson("held"))).toBeUndefined();
+    expect(asPerson("operator", () => (needsPerson("held"), callerNow()?.passed))).toEqual(["held"]);
   });
 });

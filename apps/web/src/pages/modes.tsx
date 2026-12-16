@@ -11,12 +11,13 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { api, type Mode, type ModeList } from "@/lib/api";
 import { when } from "@/lib/format";
 import { useScrollToHash } from "@/hooks/use-scroll-to-hash";
 import { useLoad } from "@/lib/live";
-import { ACTS_WORDS, parseNames, POLICIES, POLICY_WORDS, policySource, policyWords, toolLabel } from "@/lib/modes";
+import { ACTS_WORDS, autonomyConfirm, countLine, parseNames, POLICIES, POLICY_WORDS, policySource, policyWords, toolLabel } from "@/lib/modes";
 import { ActionsOff, useTools } from "@/pages/operate";
 
 const Part = ({ title, children }: { title: string; children: ReactNode }) => (
@@ -29,7 +30,10 @@ const Part = ({ title, children }: { title: string; children: ReactNode }) => (
 /** What of the mode's calls waits for a person, and the choice of another. */
 function Policy({ mode, actions, onSaved }: { mode: Mode; actions: boolean; onSaved: (list: ModeList) => void }) {
   const [busy, setBusy] = useState(false);
+  // Acting alone is confirmed once, with the list it allows in front of the person.
+  const [confirming, setConfirming] = useState(false);
   const save = async (policy: string | null) => {
+    setConfirming(false);
     setBusy(true);
     try {
       onSaved(await api.saveMode(mode.name, { policy }));
@@ -47,12 +51,12 @@ function Policy({ mode, actions, onSaved }: { mode: Mode; actions: boolean; onSa
           <Label htmlFor={`policy-${mode.name}`} className="sr-only">
             Approval policy of {mode.title}
           </Label>
-          <Select value={mode.policy} disabled={busy} onValueChange={(v) => void save(v)}>
+          <Select value={confirming ? "autonomous" : mode.policy} disabled={busy} onValueChange={(v) => (v === "autonomous" && mode.policy !== "autonomous" ? setConfirming(true) : void save(v))}>
             <SelectTrigger id={`policy-${mode.name}`} className="w-56" aria-label={`Approval policy of ${mode.title}`}>
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              {POLICIES.map((p) => (
+              {POLICIES.filter((p) => (mode.policies ?? POLICIES).includes(p) || p === mode.policy).map((p) => (
                 <SelectItem key={p} value={p}>
                   {POLICY_WORDS[p].label}
                 </SelectItem>
@@ -68,7 +72,25 @@ function Policy({ mode, actions, onSaved }: { mode: Mode; actions: boolean; onSa
       ) : (
         <p className="text-sm font-medium">{words.label}</p>
       )}
+      {confirming && mode.autonomy ? (
+        <div className="flex flex-col gap-2 rounded-md border border-amber-500/50 p-3" role="alertdialog" aria-label={`Let ${mode.title} act alone`}>
+          <p className="text-sm whitespace-pre-line">{autonomyConfirm(mode.title, mode.autonomy.may, mode.autonomy.counts)}</p>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" disabled={busy} onClick={() => void save("autonomous")}>
+              Let it act alone
+            </Button>
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => setConfirming(false)}>
+              Keep it as it is
+            </Button>
+          </div>
+        </div>
+      ) : null}
       <p className="text-sm">{words.means}</p>
+      {mode.policySaid ? (
+        <p className="text-sm text-amber-600 dark:text-amber-400">
+          &quot;{policyWords(mode.policySaid).label}&quot; was chosen for this mode, which only the developer and QA are offered: it is held to &quot;{words.label.toLowerCase()}&quot; instead, so large rewards, protected characters and what reaches everyone still wait for you.
+        </p>
+      ) : null}
       {mode.throughTickets ? (
         <p className="text-sm">
           This mode changes the game only through a ticket: it writes the fix as a plan, and what waits for you is the plan as a whole, on the Approvals page and on the ticket&apos;s page. A change it tries to make any other way is refused.
@@ -84,6 +106,65 @@ function Policy({ mode, actions, onSaved }: { mode: Mode; actions: boolean; onSa
         <p className="text-xs text-muted-foreground">
           Safe only while no player&apos;s message can reach an agent that holds this token. If players can still write to it, choose &quot;Risky actions wait&quot; until a second agent answers them.
         </p>
+      ) : null}
+    </Part>
+  );
+}
+
+/** What a mode may do alone, its counts today, and the switch that pauses it. */
+function Autonomy({ mode, actions, onSaved }: { mode: Mode; actions: boolean; onSaved: (list: ModeList) => void }) {
+  const [why, setWhy] = useState("");
+  const [busy, setBusy] = useState(false);
+  const auto = mode.autonomy;
+  if (!auto) return null;
+  const pause = async (paused: boolean) => {
+    setBusy(true);
+    try {
+      onSaved(await api.saveMode(mode.name, { paused, ...(paused && why.trim() ? { why: why.trim() } : {}) }));
+      toast.success(paused ? `${mode.title} asks again for everything risky, until it is resumed.` : `${mode.title} acts alone inside its list again.`);
+      setWhy("");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    }
+    setBusy(false);
+  };
+  return (
+    <Part title="What it may do alone">
+      <ul className="flex list-disc flex-col gap-1 pl-5 text-sm">
+        {auto.may.map((m) => (
+          <li key={m}>{m}</li>
+        ))}
+      </ul>
+      {auto.counts.map((c) => (
+        <p key={c.words} className="text-sm">
+          {countLine(c)}
+          {c.used >= c.perDay ? ": the rest of today waits for you." : "."}
+        </p>
+      ))}
+      <p className="text-xs text-muted-foreground">
+        Used only when its approval policy is &quot;{POLICY_WORDS.autonomous.label.toLowerCase()}&quot;. The list is the mode&apos;s own and is not changed here. What it did is on the <Link to="/approvals">Approvals page</Link>, under ran without asking.
+      </p>
+      {auto.paused ? (
+        <p className="text-sm text-amber-600 dark:text-amber-400" role="status">
+          Paused by {auto.paused.by}, {when(auto.paused.at)}
+          {auto.paused.why ? `: ${auto.paused.why}` : ""}. Until it is resumed, it asks as under &quot;risky actions wait&quot;.
+        </p>
+      ) : null}
+      {actions ? (
+        auto.paused ? (
+          <div>
+            <Button size="sm" disabled={busy} onClick={() => void pause(false)}>
+              Resume
+            </Button>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center gap-2">
+            <Input className="w-full md:w-72" aria-label={`Why ${mode.title} is paused`} placeholder="Why (shown beside Resume)" maxLength={300} value={why} onChange={(e) => setWhy(e.target.value)} />
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => void pause(true)}>
+              Pause
+            </Button>
+          </div>
+        )
       ) : null}
     </Part>
   );
@@ -184,6 +265,7 @@ function ModeCard({ mode, actions, labels, onSaved }: { mode: Mode; actions: boo
         </div>
         <div className="flex flex-col gap-5">
           <Policy mode={mode} actions={actions} onSaved={onSaved} />
+          <Autonomy mode={mode} actions={actions} onSaved={onSaved} />
           <Part title={mode.everyTool ? `Its tools: all ${mode.tools.length}` : `Its tools: ${mode.tools.length}`}>
             {mode.everyTool ? (
               <p className="text-sm">

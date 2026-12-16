@@ -142,6 +142,16 @@ export function phasesOf(arc: Content): ArcPhase[] {
   }
 }
 
+/**
+ * Does this phase place a change like this one: a character or an object (never a push on a war
+ * score), on a planet where the phase itself places one of that kind? A game master's change by
+ * hand that does is a risky reason a mode's autonomy may waive; any other is held for a person.
+ */
+export function phasePlaces(phase: Pick<ArcPhase, "world"> | undefined, spec: Pick<WorldSpec, "kind" | "planet">): boolean {
+  if (!phase?.world || spec.kind === "gcw" || !spec.planet) return false;
+  return phase.world.some((w) => w.kind === spec.kind && w.planet === spec.planet);
+}
+
 /** When the current phase ends by the clock; undefined when it has no days, or the run is not running. */
 export function phaseEnds(run: ArcRun, phases: readonly ArcPhase[]): number | undefined {
   const days = phases[run.phase]?.days;

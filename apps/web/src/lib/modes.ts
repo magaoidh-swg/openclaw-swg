@@ -2,15 +2,27 @@
 // policy comes from, and how a typed list of names is read. No imports, so it is tested as it is
 // (packages/web/modes.test.ts).
 
-export const POLICIES = ["none", "risky", "all"] as const;
+export const POLICIES = ["none", "autonomous", "risky", "all"] as const;
 export type Policy = (typeof POLICIES)[number];
 
 /** Each policy as a person chooses it. */
 export const POLICY_WORDS: Record<Policy, { label: string; means: string }> = {
-  none: { label: "Nothing waits", means: "Every call runs at once. Nobody is asked." },
+  none: { label: "Nothing waits", means: "Every call runs at once. Nobody is asked. Only the developer and QA modes are offered this." },
+  autonomous: {
+    label: "Acts alone inside its list",
+    means: "What is on the mode's list below runs with nobody asked, up to its counts for the day, and is listed on the Approvals page as ran without asking. Everything else that is risky waits for you, and so does everything held: large rewards, protected characters, arcs, broadcasts, headlines.",
+  },
   risky: { label: "Risky actions wait", means: "A large grant, a change to a protected character, a broadcast, an arc, a change to the world wait for you. The rest runs at once." },
   all: { label: "Every change waits", means: "Reading runs at once. Anything that changes the game waits for you on the Approvals page." },
 };
+
+/** The sentence a person confirms before a mode acts alone: its list, in words. */
+export function autonomyConfirm(title: string, may: readonly string[], counts: ReadonlyArray<{ words: string; perDay: number }>): string {
+  return [`${title} will do this with nobody asked:`, ...may.map((m) => `- ${m}`), ...counts.map((c) => `At most ${c.perDay} ${c.words} in a day; more wait for you.`), "Everything held still waits for you. Go on?"].join("\n");
+}
+
+/** A count of a mode's autonomy and today's use, as a line: "1 of 3 world changes placed by hand today". */
+export const countLine = (c: { words: string; perDay: number; used: number }) => `${c.used} of ${c.perDay} ${c.words} today`;
 
 export const policyWords = (policy: string) => POLICY_WORDS[(POLICIES as readonly string[]).includes(policy) ? (policy as Policy) : "risky"];
 

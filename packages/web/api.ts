@@ -183,8 +183,17 @@ export interface WebMode {
   /** Who it may act on: anyone, test (the test characters only) or nobody. */
   acts: string;
   actsText: string;
-  /** What of its calls waits for a person now: none, risky or all. */
+  /** What of its calls waits for a person now: none, autonomous, risky or all. */
   policy: string;
+  /** The policy as it was saved or set in the settings file, when the mode is held to another: a `none` this mode is not offered. */
+  policySaid?: string;
+  /** The policies a person may choose for it. */
+  policies: string[];
+  /**
+   * What it may do alone at the policy `autonomous`, in words; its counts with today's use; and its
+   * pause, when it is paused. Only a mode that has such a list.
+   */
+  autonomy?: { may: string[]; counts: Array<{ words: string; perDay: number; used: number }>; paused?: { by: string; at: string; why: string } };
   /** Where that policy comes from: saved on the page, the settings file, or built in. */
   policyFrom: "saved" | "file" | "built in";
   policyBuiltIn: string;
@@ -254,7 +263,7 @@ export interface WebOptions {
    * The modes of this server. `save` keeps a person's choice for one mode (its approval policy,
    * the test characters); undefined: the page only shows them (the operator's actions are off).
    */
-  modes?: { list: () => Promise<WebMode[]>; save?: (role: string, change: { policy?: unknown; testCharacters?: unknown }) => Promise<void> };
+  modes?: { list: () => Promise<WebMode[]>; save?: (role: string, change: { policy?: unknown; testCharacters?: unknown; paused?: unknown; why?: unknown }) => Promise<void> };
   /**
    * The agents of this server: the ones the product defines, one for each mode, and any made by
    * hand (agents.ts). `fixed`: the modes whose key is set in the server's configuration, with the
@@ -582,7 +591,7 @@ export function createWeb(o: WebOptions): WebHandler {
       const body = await readBody(req).catch(() => undefined);
       if (!body) return json(res, 400, { error: "the list is too long" });
       try {
-        await o.modes.save(mode[1] ?? "", { policy: body.policy, testCharacters: body.testCharacters });
+        await o.modes.save(mode[1] ?? "", { policy: body.policy, testCharacters: body.testCharacters, paused: body.paused, why: body.why });
         return json(res, 200, { actions: true, modes: await o.modes.list() });
       } catch (e) {
         if (e instanceof ModeProblem) return json(res, e.status, { error: e.message });
@@ -706,11 +715,13 @@ export function createWeb(o: WebOptions): WebHandler {
     if (path === "/api/modes") return json(res, 200, { actions: o.modes?.save !== undefined, modes: (await o.modes?.list()) ?? [] });
 
     if (path === "/api/approvals") {
-      // What waits for a person (state=waiting), what was decided (state=decided), one state, or all.
+      // What waits for a person (state=waiting), what a person decided (state=decided), what ran
+      // without asking by a mode's autonomy (state=unasked), one state, or all.
       await store.expireApprovals(new Date(now()).toISOString());
       const state = q.get("state");
       const states = state === "decided" ? APPROVAL_STATES.filter((s) => s !== "waiting") : state && (APPROVAL_STATES as readonly string[]).includes(state) ? [state as ApprovalState] : undefined;
-      const rows = await store.approvals({ states, limit: limit(q, 100, 500) });
+      const unasked = state === "unasked" ? true : state === "decided" ? false : undefined;
+      const rows = await store.approvals({ states, ...(unasked !== undefined ? { unasked } : {}), limit: limit(q, 100, 500) });
       // A ticket's plan is shown with its ticket: what the player said, what was verified, each call.
       return json(res, 200, { actions: o.approvals !== undefined, approvals: await Promise.all(rows.map(async (a) => (a.ticket === undefined ? a : { ...a, plan: await planView(store, a) }))) });
     }

@@ -6,6 +6,8 @@
  * next call on, in every process that shares the store.
  */
 import { APPROVAL_POLICIES, type ApprovalPolicy } from "../../packages/core/approvals.js";
+import { decide, pausedKey, pauseOf, pauseValue, usedOf, type AutonomyDecision } from "../../packages/core/autonomy.js";
+import { dayStart } from "../../packages/core/budget.js";
 import { sharedStore, type Agent, type Store, type StoredSetting } from "../../packages/core/store.js";
 import { ModeProblem, type WebMode } from "../../packages/web/api.js";
 import { MODES, roleNamed, tokenVariable, type Role, type RoleContext } from "./roles.js";
@@ -28,11 +30,42 @@ const store = (settings: ModeSettings): Promise<Store> => sharedStore({ database
  * role's own entry, under its name or one it had before, else the file's `default`), else the
  * role's built-in policy.
  */
-export function policyFrom(settings: Pick<NgeSettings, "approvalPolicy">, name: string, saved: Record<string, StoredSetting> = {}): { policy: ApprovalPolicy; from: WebMode["policyFrom"] } {
+export function policyFrom(settings: Pick<NgeSettings, "approvalPolicy">, name: string, saved: Record<string, StoredSetting> = {}): { policy: ApprovalPolicy; from: WebMode["policyFrom"]; said?: ApprovalPolicy } {
   const found = policyGiven(settings, name, saved);
-  // A mode that gives the one who asks what they ask for never asks nobody: the budgets, the caps and
-  // the protected characters wait for a person whatever the settings file says (principle 6).
-  return roleNamed(name)?.forStaff && found.policy === "none" ? { ...found, policy: "risky" } : found;
+  const read = policyRead(name, found.policy);
+  return read === found.policy ? found : { ...found, policy: read, said: found.policy };
+}
+
+/**
+ * The policy a mode is held to for one that was saved or set in the settings file. Only the
+ * developer and QA ask nobody: for any other mode `none` is read as `autonomous` when the mode
+ * has a list of what it may do alone, else as `risky`, so the held reasons (the economy, the
+ * protected characters, the whole server) always wait for a person (principle 6). `autonomous`
+ * for a mode without a list is read as `risky`.
+ */
+export function policyRead(name: string, policy: ApprovalPolicy): ApprovalPolicy {
+  const role = roleNamed(name);
+  if (!role) return policy;
+  if (policy === "none" && !role.mayAskNobody) return role.autonomy ? "autonomous" : "risky";
+  if (policy === "autonomous" && !role.autonomy) return "risky";
+  return policy;
+}
+
+/** The policies a person may choose for a mode on the Modes page. */
+export function policiesOffered(role: Role): ApprovalPolicy[] {
+  return APPROVAL_POLICIES.filter((p) => (p === "none" ? role.mayAskNobody === true : p === "autonomous" ? role.autonomy !== undefined : true));
+}
+
+/**
+ * May this call of a mode at `autonomous` pass its risky reasons with nobody asked? Read from the
+ * store now: the pause, and the calls of the mode that ran without asking today.
+ */
+export async function autonomyNow(settings: ModeSettings, name: string, tool: string, args: Record<string, unknown>, nowMs: number): Promise<AutonomyDecision> {
+  const role = roleNamed(name);
+  if (!role?.autonomy) return decide({ mode: name, rows: [], tool, args });
+  const s = await store(settings);
+  const rows = await s.approvals({ role: role.name, unasked: true, since: dayStart(nowMs), limit: 500 });
+  return decide({ mode: role.name, autonomy: role.autonomy, pause: pauseOf(await s.settings(), role.name), rows, tool, args });
 }
 
 function policyGiven(settings: Pick<NgeSettings, "approvalPolicy">, name: string, saved: Record<string, StoredSetting>): { policy: ApprovalPolicy; from: WebMode["policyFrom"] } {
@@ -93,12 +126,16 @@ export function roleContext(settings: ModeSettings, questItem?: RoleContext["que
  * configuration, with the old name it was set under, if it was. `agents`: the agents made in the
  * web application; the ones that are not withdrawn are counted for their mode.
  */
-export async function modesView(settings: ModeSettings, tokens: Readonly<Record<string, { as?: string }>>, allTools: readonly string[], agents: readonly Agent[] = []): Promise<WebMode[]> {
-  const saved = await (await store(settings)).settings();
+export async function modesView(settings: ModeSettings, tokens: Readonly<Record<string, { as?: string }>>, allTools: readonly string[], agents: readonly Agent[] = [], nowMs: number = Date.now()): Promise<WebMode[]> {
+  const s = await store(settings);
+  const saved = await s.settings();
   const test = savedNames(saved);
+  const unasked = MODES.some((r) => r.autonomy) ? await s.approvals({ unasked: true, since: dayStart(nowMs), limit: 500 }) : undefined;
   return MODES.map((role: Role) => {
-    const { policy, from } = policyFrom(settings, role.name, saved);
+    const { policy, from, said } = policyFrom(settings, role.name, saved);
     const kept = saved[policyKey(role.name)];
+    const pause = pauseOf(saved, role.name);
+    const today = role.autonomy ? (unasked ?? []).filter((a) => a.role === role.name) : [];
     return {
       name: role.name,
       title: role.title,
@@ -113,6 +150,17 @@ export async function modesView(settings: ModeSettings, tokens: Readonly<Record<
       policy,
       policyFrom: from,
       policyBuiltIn: role.policy,
+      ...(said ? { policySaid: said } : {}),
+      policies: policiesOffered(role),
+      ...(role.autonomy
+        ? {
+            autonomy: {
+              may: role.autonomy.may.map((m) => m.words),
+              counts: role.autonomy.counts.map((c) => ({ words: c.words, perDay: c.perDay, used: usedOf(c, today) })),
+              ...(pause ? { paused: pause } : {}),
+            },
+          }
+        : {}),
       ...(from === "saved" && kept ? { policySavedBy: kept.by, policySavedAt: kept.updated } : {}),
       free: [...(role.free ?? [])],
       ...(role.changes === "ticket" ? { throughTickets: true } : {}),
@@ -131,13 +179,14 @@ export async function modesView(settings: ModeSettings, tokens: Readonly<Record<
  * settings file's or the built-in one. `testCharacters` (the QA mode's): the whole list, or null
  * to go back to the settings file's.
  */
-export async function saveMode(settings: ModeSettings, name: string, change: { policy?: unknown; testCharacters?: unknown }, by: string, now: string): Promise<void> {
+export async function saveMode(settings: ModeSettings, name: string, change: { policy?: unknown; testCharacters?: unknown; paused?: unknown; why?: unknown }, by: string, now: string): Promise<void> {
   const role = MODES.find((r) => r.name === name);
   if (!role) throw new ModeProblem(`no mode ${name}`, 404);
   const writes: Array<[string, string | undefined]> = [];
   if (change.policy !== undefined) {
     if (change.policy !== null && !isPolicy(change.policy)) throw new ModeProblem(`policy must be one of ${APPROVAL_POLICIES.join(", ")}`);
-    if (role.forStaff && change.policy === "none") throw new ModeProblem(`the ${role.name} mode cannot ask nobody: what it gives over the reward table, a cap or a budget, and anything for a protected character, waits for a person. Choose risky or all`);
+    if (change.policy === "none" && !role.mayAskNobody) throw new ModeProblem(`the ${role.name} mode cannot ask nobody: what it gives over the reward table, a cap or a budget, anything for a protected character, and what reaches the whole server wait for a person. Only the developer and QA modes ask nobody. Choose ${policiesOffered(role).filter((p) => p !== "none").join(", ")}`);
+    if (change.policy === "autonomous" && !role.autonomy) throw new ModeProblem(`the ${role.name} mode has no list of what it may do alone, so it cannot be autonomous. Choose ${policiesOffered(role).join(", ")}`);
     writes.push([policyKey(role.name), change.policy === null ? undefined : change.policy]);
   }
   if (change.testCharacters !== undefined) {
@@ -155,7 +204,13 @@ export async function saveMode(settings: ModeSettings, name: string, change: { p
       writes.push([TEST_KEY, JSON.stringify(unique)]);
     }
   }
-  if (!writes.length) throw new ModeProblem("nothing to save: give policy or testCharacters");
+  if (change.paused !== undefined) {
+    if (!role.autonomy) throw new ModeProblem(`the ${role.name} mode has no autonomy to pause`);
+    if (typeof change.paused !== "boolean") throw new ModeProblem("paused must be true or false");
+    if (change.why !== undefined && typeof change.why !== "string") throw new ModeProblem("why must be text");
+    writes.push([pausedKey(role.name), change.paused ? pauseValue(typeof change.why === "string" && change.why.trim() ? change.why : "paused on the Modes page") : undefined]);
+  }
+  if (!writes.length) throw new ModeProblem("nothing to save: give policy, testCharacters or paused");
   const s = await store(settings);
   for (const [key, value] of writes) await s.setSetting(key, value, by, now);
 }

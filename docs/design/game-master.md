@@ -1272,21 +1272,29 @@ flowchart TD
 A risky action waits for a person. No tool takes anyone's yes as an argument: a call that needs
 one is **parked** by the service, and runs when a person approves it in the web application.
 
-What is risky is decided in code, where the tool checks it (`needsApproval(reason)` in
-`packages/core/approvals.ts`):
+What waits is decided in code, where the tool checks it, and there are two kinds of reason
+(`packages/core/approvals.ts`):
 
-| Risky | The reason the person reads |
-|---|---|
-| A grant of more objects than `bulkCount`, or more credits than `creditsCap`; the same in a quest's rewards | How many, to whom, and the cap |
-| A gift above the reward table for the character's level, or over a budget (a character's day, the agent's day, the arc): a grant, a quest's rewards when it is written, a playable story when it is started for a character ([Budgets](#budgets)) | The numbers: "this would bring kira to 104,000 of 100,000 credits today" |
-| A line in an arc's ledger for a character the service knows nothing of in that phase | Who, which phase, what it pays, and that nothing was reported |
-| Any change to a protected character: a grant, an action, a quest, a spawn, a scene, an attack, a chronicle, a thing placed, a story started for them, an eval | The character, and what the call does to them |
-| A broadcast to a planet or the galaxy | Who reads it |
-| Starting or cancelling an arc | The arc and its first phase |
-| Placing or removing a world change by hand | What and where |
-| The stop switch | What it suspends and ends |
-| An eval that is dangerous or destructive, or whose code names a protected character | What the mode allows, and the summary |
-| Stopping or restarting the game | That everyone is disconnected |
+- **Held** (`needsPerson(reason)`): it waits for a person under every policy except the
+  developer's and QA's `none`. Nothing a mode may do alone waives it. A reason that touches the
+  economy, a protected character or everyone on a planet is held.
+- **Risky** (`needsApproval(reason)`): it waits under `risky` and `all`, and under `autonomous`
+  unless the call is on the mode's list of what it may do alone and inside its counts
+  ([A mode that acts alone](#a-mode-that-acts-alone)).
+
+| Reason | Kind | The reason the person reads |
+|---|---|---|
+| A grant of more objects than `bulkCount`, or more credits than `creditsCap`; the same in a quest's rewards | Held | How many, to whom, and the cap |
+| A gift above the reward table for the character's level, or over a budget (a character's day, the agent's day, the arc): a grant, a quest's rewards when it is written, a playable story when it is started for a character ([Budgets](#budgets)) | Held | The numbers: "this would bring kira to 104,000 of 100,000 credits today" |
+| Any change to a protected character: a grant, an action, a quest, a spawn, a scene, an attack, a chronicle, a thing placed, a story started for them, an eval | Held | The character, and what the call does to them |
+| A broadcast to a planet or the galaxy; a headline; the login message | Held | Who reads it, and the words |
+| Starting or cancelling an arc | Held | The arc and its first phase |
+| Placing a world change by hand outside the running phase of an arc that places that kind on that planet; a push on a war score; removing one by hand | Held | What and where |
+| The stop switch | Held | What it suspends and ends |
+| An eval that is dangerous or destructive, or whose code names a protected character | Held | What the mode allows, and the summary |
+| Stopping or restarting the game | Held | That everyone is disconnected |
+| Placing a character or an object by hand while an approved arc's phase runs that places the same kind on the same planet | Risky | What and where, and the phase it fits |
+| A line in an arc's ledger for a character the service knows nothing of in that phase | Risky | Who, which phase, what it pays, and that nothing was reported |
 
 Layers:
 
@@ -1294,10 +1302,10 @@ Layers:
 |---|---|---|
 | The rule | `packages/core/approvals.ts` | Who a risky call stops for; parking, approving, refusing, expiring. No I/O but the store |
 | The caller | `runTool` in `packages/core/mcp.ts` | Says who is behind each call for its whole length (Node's `AsyncLocalStorage`), parks a call that stops, records a person's own risky call |
-| The store | table `approval` (migration 9) in `packages/core/store.ts` | One row per parked call: who asked, the tool, the arguments as sent, the reason, the state, who decided, the result, when it expires |
+| The store | table `approval` (migration 9) in `packages/core/store.ts` | One row per parked call: who asked, the tool, the arguments as sent, the reason, the state, who decided, the result, when it expires; and how it was decided (`how`, migration 23): `autonomy` for a call that ran without asking |
 | The driver | `drivers/swg-source/approvals.ts` | Each role's policy and hours from the settings, which calls change something, the tool `approval`, and running a parked call as the role that asked |
 | The data API | `packages/web/api.ts` | `GET /api/approvals?state=`, `POST /api/approvals/:id/approve`, `POST /api/approvals/:id/refuse` |
-| The page | `apps/web/src/pages/approvals.tsx` | What waits, with who asked, the reason and the arguments as lines to read; Approve and Refuse; what was decided |
+| The page | `apps/web/src/pages/approvals.tsx` | What waits, with who asked, the reason and the arguments as lines to read; Approve and Refuse; what was decided; what ran without asking |
 
 Why the caller is not an argument: a tool's arguments are written by the model, and the model
 reads text from strangers. Who is calling is known to the service from the token and from where
@@ -1364,13 +1372,82 @@ Who is behind a call, and what a risky action does for each:
 | Can it run twice? | No. Approving is one statement that only changes a waiting row. Of two clicks, one wins and the other is told it is already decided |
 | What does the activity log show? | The agent's call with "waiting for approval 17", and later the run under the asker's role, its result beginning "[approval 17: approved by operator]". The operator's own risky call begins "[made by operator, a person: no approval was waited for]" |
 | What if the agent asks again? | The same call (same role, tool and arguments) while one waits is the same approval. A role can have 50 waiting; more are refused until some are decided |
-| What does a role's policy change? | The policy chosen for the mode on the Modes page, else `approvalPolicy` in the settings, else the mode's own (developer and QA `none`, support `all`, the others `risky`). `risky` parks what the table above lists. `all` parks every call that changes something in the game or reaches a player, before the tool sees it; an agent's own notes and drafts are not parked. The support mode is the exception: its changes are not parked one by one but refused outside a ticket, and the ticket's plan waits as one approval ([A support ticket](#a-support-ticket)). `none` parks nothing: for a developer alone on their own server |
+| What does a role's policy change? | The policy chosen for the mode on the Modes page, else `approvalPolicy` in the settings, else the mode's own (developer and QA `none`, support `all`, the others `risky`). Only the developer and QA may ask nobody: a `none` saved or set for any other mode is read as `autonomous` when the mode has a list of what it may do alone, else as `risky`, and the Modes page says so. `autonomous` parks every held reason and every risky one that is not on the mode's list ([A mode that acts alone](#a-mode-that-acts-alone)). `risky` parks what the table above lists. `all` parks every call that changes something in the game or reaches a player, before the tool sees it; an agent's own notes and drafts are not parked. The support mode is the exception: its changes are not parked one by one but refused outside a ticket, and the ticket's plan waits as one approval ([A support ticket](#a-support-ticket)). `none` parks nothing: for a developer alone on their own server |
 | Is a refused call undone? | There is nothing to undo: it never ran |
 | Who may approve? | Whoever is signed in to the web application. Named people come with a token for each agent (issue #141) |
 
 Not here yet: telling a person that something waits (the page shows a count beside "Approvals" on
-every page, and nothing is sent anywhere), and a page for the policy (it is a setting in the
-server's file until issue #135).
+every page, and nothing is sent anywhere).
+
+#### A mode that acts alone
+
+A person can let a mode do some risky things with nobody asked, by choosing the policy
+`autonomous` ("acts alone inside its list") for it on the Modes page. What the mode may do alone is
+the role's own definition in code (`autonomy` in `drivers/swg-source/roles.ts`): a page chooses
+whether to use it, never what it says. A mode without a list is not offered `autonomous`.
+
+| Mode | What it may do alone | Its count |
+|---|---|---|
+| Game master | Place a character or an object in the world by hand while an approved arc's phase runs, on a planet where that phase places one of the same kind | 3 world changes placed by hand in a UTC day |
+| Support | Nothing yet: its plans keep waiting for a person (issue #144, slice 6) | |
+| Staff | Not offered: it never asks nobody, and its `risky` already holds the budgets | |
+| Developer, QA | Not offered: they keep `none` | |
+
+How a call that changes something is decided:
+
+```mermaid
+flowchart TD
+    call["An agent's call that changes something"] --> refusal{"The role's refusal: tools, only, acts on, tickets"}
+    refusal -- "refused" --> no["Refused, not parked"]
+    refusal -- "allowed" --> pol{"The mode's policy now (store unreadable: all)"}
+    pol -- "all" --> park["Parked: waiting for approval n"]
+    pol -- "none: developer, QA" --> run["Runs"]
+    pol -- "risky or autonomous" --> held{"A held reason? needsPerson"}
+    held -- "yes" --> park
+    held -- "no" --> risky{"A risky reason? needsApproval"}
+    risky -- "no" --> run
+    risky -- "yes, policy risky" --> park
+    risky -- "yes, policy autonomous" --> list{"On the mode's list, inside its counts, not paused?"}
+    list -- "no" --> park
+    list -- "yes" --> unasked["Runs, and is recorded as ran without asking"]
+```
+
+```mermaid
+stateDiagram-v2
+    [*] --> Asking: the mode's policy is all or risky
+    Asking --> Autonomous: a person chooses autonomous on the Modes page, after reading its list
+    Autonomous --> Asking: a person chooses risky or all
+    Autonomous --> Paused: Pause on the Modes page, or Stop everything
+    Paused --> Autonomous: a person clicks Resume (Modes page or Now page)
+    Paused --> Asking: a person chooses risky or all
+    Autonomous --> Autonomous: a count is reached, so calls wait until the next UTC day
+```
+
+- **Where it is decided.** `runTool` (`packages/core/mcp.ts`) asks, before a call of a mode at
+  `autonomous` runs, whether it is on the list, inside its counts and not paused
+  (`autonomyNow` in `drivers/swg-source/modes.ts`, the rule in `packages/core/autonomy.ts`). A
+  risky reason the call then meets passes; a held one parks. A count or a pause that cannot be read
+  makes the call wait.
+- **What is recorded.** A call that passed a risky reason this way is a row of `approval`, state
+  `done` (or `failed`), `how` = `autonomy`, decided by "the gamemaster mode's autonomy", with the
+  reason it would have waited for. The Approvals page lists these as **ran without asking**; the
+  activity log's entry begins "[ran without asking, by the gamemaster mode's autonomy]".
+- **The counts** are counted from those rows (state `done`) since the start of the UTC day: a call
+  the game refused is not counted.
+- **Pause** is a setting row (`autonomy.paused.<mode>`) with who, when and why. While paused, the
+  mode asks as under `risky`. "Stop everything" (the `stop` tool) pauses every mode that has a
+  list. Only a person resumes: Resume on the Modes page, or on the Now page's warning.
+- **What the person sees.** The Modes page shows each list in words, the counts with today's use,
+  who paused it and why, and asks once, naming the list, before `autonomous` is chosen. The Now
+  page has a line for each mode that acts alone and a warning for each that is paused.
+
+| What survives | Where | A restart of the service | A restart of the game |
+|---|---|---|---|
+| A mode's policy, `autonomous` included | Table `setting`, `mode.policy.<mode>` | Yes | Yes |
+| Whether it is paused, by whom, why | Table `setting`, `autonomy.paused.<mode>` | Yes: a paused mode stays paused | Yes |
+| The counts | Nowhere: counted from today's `approval` rows | Yes: counted again, so a count reached today stays reached | Yes |
+| A call that ran without asking | Table `approval`, `how` = `autonomy` | Yes | Yes |
+| A call that was running when the service stopped | Its row is written when it ends: one cut off by a stop is not recorded and not counted. What it did is in the journal | | |
 
 ### A support ticket
 

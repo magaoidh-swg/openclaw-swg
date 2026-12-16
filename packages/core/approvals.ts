@@ -17,10 +17,15 @@
  * No I/O here but the store.
  */
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { Approval, ApprovalState, Store } from "./store.js";
+import { autonomyBy } from "./autonomy.js";
+import type { Approval, ApprovalFilter, Store } from "./store.js";
 
-/** What of a role's calls waits for a person: nothing, the risky ones, or every call that changes something. */
-export const APPROVAL_POLICIES = ["none", "risky", "all"] as const;
+/**
+ * What of a role's calls waits for a person: nothing (the developer's and QA's only); the held
+ * reasons and the risky ones that are not on the mode's list of what it may do alone
+ * (`autonomous`); every risky and held reason; or every call that changes something.
+ */
+export const APPROVAL_POLICIES = ["none", "autonomous", "risky", "all"] as const;
 export type ApprovalPolicy = (typeof APPROVAL_POLICIES)[number];
 export const APPROVAL_POLICY_DEFAULT: ApprovalPolicy = "risky";
 /** How long a waiting approval can still be approved. */
@@ -60,6 +65,13 @@ export interface Caller {
   approval?: number;
   /** The reasons that would have parked this call, had a person not stood behind it. */
   passed: string[];
+  /**
+   * Under the policy `autonomous`: whether this call may pass its risky reasons with nobody asked
+   * (on the mode's list, inside its counts, not paused), as the service decided before it ran.
+   */
+  autonomy?: { ok: true } | { ok: false; why: string };
+  /** The risky reasons this call passed by the mode's autonomy: it is recorded as ran without asking. */
+  unasked?: string[];
   /**
    * The player whose tell started the turn this call is made in (packages/core/turns.ts), lower
    * case. Only a turn's token sets it: the service then holds that the call acts on this player only.
@@ -101,10 +113,33 @@ export function isService(): boolean {
 }
 
 /**
- * This action is risky: it goes on only with a person behind it. Call it before anything is sent
- * to the game. `reason` is read by the person who decides: say what is risky about it.
+ * This action is risky: it goes on with a person behind it, under the policy `none`, or under
+ * `autonomous` when the mode may make this call alone (it is then recorded as ran without asking).
+ * Call it before anything is sent to the game. `reason` is read by the person who decides: say
+ * what is risky about it. A reason that touches the economy, a protected character or everyone on
+ * a planet is not risky but held: `needsPerson`.
  */
 export function needsApproval(reason: string): void {
+  const c = current.getStore();
+  if (c === "service") return;
+  if (c && (c.person !== undefined || c.policy === "none")) {
+    c.passed.push(reason);
+    return;
+  }
+  if (c?.policy === "autonomous" && c.autonomy?.ok) {
+    (c.unasked ??= []).push(reason);
+    return;
+  }
+  throw new NeedsApproval(c?.policy === "autonomous" && c.autonomy && !c.autonomy.ok ? `${reason}; it waits because ${c.autonomy.why}` : reason);
+}
+
+/**
+ * This action is held: it goes on only with a person behind it (or under the developer's and QA's
+ * `none`), whatever else the mode's policy waives. The economy (the reward table, the budgets, the
+ * caps), a protected character, an arc's start and end, a change to the world by hand, anything
+ * every player on a planet sees, the stop switch, a restart and a dangerous eval are held.
+ */
+export function needsPerson(reason: string): void {
   const c = current.getStore();
   if (c === "service") return;
   if (c && (c.person !== undefined || c.policy === "none")) {
@@ -149,8 +184,10 @@ export interface Approvals {
   ask(call: ApprovalCall, reason: string): Promise<Approval>;
   /** Record a risky call a person made themselves: it ran at once. */
   ranByPerson(call: ApprovalCall, person: string, reasons: readonly string[], result: { text: string; isError: boolean }): Promise<void>;
+  /** Record a risky call that ran without asking, by its mode's autonomy: the Approvals page lists it, and the counts read it. */
+  ranUnasked(call: ApprovalCall, reasons: readonly string[], result: { text: string; isError: boolean }): Promise<void>;
   get(id: number): Promise<Approval | undefined>;
-  list(filter?: { states?: readonly ApprovalState[]; role?: string; limit?: number }): Promise<Approval[]>;
+  list(filter?: ApprovalFilter): Promise<Approval[]>;
   /** A person says yes: the parked call runs now, once, with its parked arguments. */
   approve(id: number, by: string): Promise<Approval>;
   /** A person says no: it never runs. */
@@ -193,6 +230,7 @@ export function approvalText(a: Approval): string {
     case "expired":
       return [head, why, `Nobody decided before ${a.expires}. It was not done. Ask again only if it is still wanted.`].join("\n");
     case "done":
+      if (a.how === "autonomy") return [head, `What would have made it wait: ${ended(a.reason)}`, `Nobody was asked: it ran at ${a.decidedAt ?? "?"} by ${a.decidedBy ?? "its mode's autonomy"}. The call answered:`, a.result ?? ""].join("\n");
       return [head, why, `Approved by ${a.decidedBy ?? "a person"} at ${a.decidedAt ?? "?"} and done. The call answered:`, a.result ?? ""].join("\n");
     case "failed":
       return [head, why, `Approved by ${a.decidedBy ?? "a person"} at ${a.decidedAt ?? "?"}, but the call failed. It answered:`, a.result ?? ""].join("\n");
@@ -233,6 +271,12 @@ export function createApprovals(o: ApprovalsOptions): Approvals {
       const store = await o.store();
       const t = iso();
       await store.addApproval({ role: call.role, client: call.client, ...(call.agent ? { agent: call.agent.id } : {}), tool: call.tool, args: JSON.stringify(call.args), reason: reasons.join("; "), expires: t }, t, { state: result.isError ? "failed" : "done", by: person, result: result.text });
+    },
+
+    async ranUnasked(call, reasons, result) {
+      const store = await o.store();
+      const t = iso();
+      await store.addApproval({ role: call.role, client: call.client, ...(call.agent ? { agent: call.agent.id } : {}), tool: call.tool, args: JSON.stringify(call.args), reason: reasons.join("; "), expires: t }, t, { state: result.isError ? "failed" : "done", by: autonomyBy(call.role), result: result.text, how: "autonomy" });
     },
 
     async get(id) {

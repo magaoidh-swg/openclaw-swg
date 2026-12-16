@@ -891,7 +891,7 @@ describe("the stop switch, and a returning player's story", () => {
     tick += 2 * 60 * 1000;
     expect(await asPerson("operator", () => server.gm.stop({}))).toContain("no scene was live");
     // again: nothing is left to stop
-    expect(await asPerson("operator", () => server.gm.stop({}))).toBe("no arc was running\nno scene was live\nleft as they are: what arcs put into the world (world), quests in players' journals, and every story's memory.");
+    expect(await asPerson("operator", () => server.gm.stop({}))).toBe("no arc was running\npaused what the gamemaster mode may do alone: a person resumes it on the Modes page or the Now page.\nno scene was live\nleft as they are: what arcs put into the world (world), quests in players' journals, and every story's memory.");
   });
 
   it("wakes the agent once when a player with an open story is back, and not for anyone else", async () => {
@@ -1705,6 +1705,68 @@ describe("approvals: a risky action waits for a person", () => {
     expect((await operator("arc", { action: "start", arc })).text).toContain("started: phase 1 of 1");
   });
 
+  it("autonomous: the game master places inside a running phase unasked, up to its count; what is held still waits; a pause and the count survive a restart", async () => {
+    const storyFile = join(mkdtempSync(join(tmpdir(), "autonomy-")), "stories.db");
+    const iso = () => new Date(tick).toISOString();
+    const first = await service(storyFile);
+    const raiders = { kind: "npc", mobile: "tusken_raider", name: "a sand raider", count: 2, planet: "tatooine", x: 60, z: -5100 };
+    const arc = /draft (\S+) saved/.exec(await first.server.gm.draft({ kind: "arc", title: "The Raids", summary: "Raiders press the farms.", text: "x", data: { phases: [{ title: "The raids", text: "Raiders come.", world: [raiders] }] } }))?.[1] ?? "";
+    await first.store.setContentState(arc, "approved", "operator", iso());
+    // a saved "nothing waits" is read as autonomous for the game master, which has a list; choosing it is refused
+    await expect(saveMode(first.settings, "gamemaster", { policy: "none" }, "operator", iso())).rejects.toThrow(/the gamemaster mode cannot ask nobody/);
+    expect(policyFrom({ approvalPolicy: { gamemaster: "none" } }, "gamemaster")).toEqual({ policy: "autonomous", from: "file", said: "none" });
+    await saveMode(first.settings, "gamemaster", { policy: "autonomous" }, "operator", iso());
+    const place = (x: number, more: Record<string, unknown> = {}) => first.agent("world", { action: "place", ...raiders, x, ...more }, "gamemaster");
+
+    // no arc runs: a change by hand is held
+    expect((await place(61)).text).toMatch(/^waiting for approval \d+/);
+    expect((await first.operator("arc", { action: "start", arc })).text).toContain("started: phase 1 of 1");
+    // inside the running phase, on its planet and of its kind: it runs, and is recorded as ran without asking
+    const ran = await place(62);
+    expect(ran.text).toMatch(/^world change w-[a-z0-9]{8}: 2 x tusken_raider/);
+    const [unasked] = await first.store.approvals({ unasked: true });
+    expect(unasked).toMatchObject({ role: "gamemaster", tool: "world", state: "done", how: "autonomy", decidedBy: "the gamemaster mode's autonomy" });
+    expect(unasked?.reason).toContain('(inside phase 1 "The raids" of the running arc "The Raids", which places characters on tatooine)');
+    expect((await first.log()).find((c) => c.tool === "world" && c.result.includes("w-"))?.result.startsWith("[ran without asking, by the gamemaster mode's autonomy] ")).toBe(true);
+    // another planet, another kind, a push on the war: held, whatever the policy
+    expect((await place(63, { planet: "naboo" })).text).toMatch(/^waiting for approval/);
+    expect((await first.agent("world", { action: "place", kind: "object", template: "object/static/structure/general/camp_tent_s01.iff", planet: "tatooine", x: 64, z: -5104 }, "gamemaster")).text).toMatch(/^waiting for approval/);
+    expect((await first.agent("world", { action: "place", kind: "gcw", region: "gcw_region_tatooine_10", side: "imperial", points: 100 }, "gamemaster")).text).toMatch(/^waiting for approval/);
+    // the economy and a protected character: held
+    const quest = (player: string, rewards: unknown[] = []) => ({ player, action: "create", title: "Call", text: "x", tasks: [{ relic: "relic_comm_trandoshan_male", title: "Call", text: "x", message: "Hello." }], rewards });
+    expect((await first.agent("chronicle", quest("kira", [{ kind: "credits", count: 5_000_000 }]), "gamemaster")).text).toContain("Why: reward 1 pays 5000000 credits, which is above the cap of 10000.");
+    expect((await first.agent("chronicle", quest("tobin"), "gamemaster")).text).toContain("Why: tobin is a protected character");
+    expect(await first.store.approvals({ unasked: true })).toHaveLength(1);
+    const gm = async (s: typeof first) => (await modesView(s.settings, {}, [], [], tick)).find((m) => m.name === "gamemaster");
+    expect((await gm(first))?.autonomy).toMatchObject({ counts: [{ perDay: 3, used: 1 }] });
+    expect((await gm(first))?.policies).toEqual(["autonomous", "risky", "all"]);
+
+    // Pause: the next one waits, and says why
+    await saveMode(first.settings, "gamemaster", { paused: true, why: "looking at last night" }, "operator", iso());
+    expect((await place(65)).text).toContain("it waits because the gamemaster mode's autonomy is paused (by operator");
+    // the service starts again on the same store: still paused
+    const second = await service(storyFile);
+    expect((await second.agent("world", { action: "place", ...raiders, x: 66 }, "gamemaster")).text).toMatch(/^waiting for approval/);
+    expect((await gm(second))?.autonomy?.paused).toMatchObject({ by: "operator", why: "looking at last night" });
+    await saveMode(second.settings, "gamemaster", { paused: false }, "operator", iso());
+    expect((await second.agent("world", { action: "place", ...raiders, x: 67 }, "gamemaster")).text).toMatch(/^world change/);
+    expect((await second.agent("world", { action: "place", ...raiders, x: 68 }, "gamemaster")).text).toMatch(/^world change/);
+    // the count is reached: more wait until the next UTC day, after another restart too
+    const third = await service(storyFile);
+    expect((await third.agent("world", { action: "place", ...raiders, x: 69 }, "gamemaster")).text).toContain("it waits because the gamemaster mode has used 3 of its 3 world changes placed by hand for today");
+    expect((await gm(third))?.autonomy?.counts[0]?.used).toBe(3);
+    // Stop everything pauses it again
+    expect((await third.operator("stop", {})).text).toContain("paused what the gamemaster mode may do alone");
+    expect((await gm(third))?.autonomy?.paused?.why).toBe("Stop everything: the stop switch");
+    // the other modes: support and staff are not offered autonomous, and their saved none is read as risky
+    await expect(saveMode(third.settings, "support", { policy: "autonomous" }, "operator", iso())).rejects.toThrow(/the support mode has no list of what it may do alone/);
+    await expect(saveMode(third.settings, "staff", { policy: "autonomous" }, "operator", iso())).rejects.toThrow(/the staff mode has no list/);
+    await expect(saveMode(third.settings, "support", { paused: true }, "operator", iso())).rejects.toThrow(/has no autonomy to pause/);
+    expect(policyFrom({ approvalPolicy: { default: "none" } }, "support")).toMatchObject({ policy: "risky", said: "none" });
+    expect(policyFrom({ approvalPolicy: { default: "none" } }, "qa").policy).toBe("none");
+    expect(policyFrom({ approvalPolicy: { support: "autonomous" } }, "support").policy).toBe("risky");
+  });
+
   it("a role's policy: `all` parks every call that changes something, `none` parks nothing", async () => {
     const strict = await service(undefined, { approvalPolicy: { gamemaster: "all", developer: "risky" } });
     expect((await strict.agent("story", { action: "list" }, "gamemaster")).text).not.toContain("waiting for approval");
@@ -1891,7 +1953,7 @@ describe("approvals: a risky action waits for a person", () => {
       expect((await after.agent("grant", { player: "kira", kind: "credits", count: 5_000_000 })).text).toContain("accepted");
       await saveMode(after.settings, "gamemaster", { policy: null }, "operator", iso());
       expect((await after.agent("chronicle", quest("Four"), "gamemaster")).text).toContain("accepted");
-      await expect(saveMode(after.settings, "gamemaster", { policy: "sometimes" }, "operator", iso())).rejects.toThrow("policy must be one of none, risky, all");
+      await expect(saveMode(after.settings, "gamemaster", { policy: "sometimes" }, "operator", iso())).rejects.toThrow("policy must be one of none, autonomous, risky, all");
       // the staff mode never asks nobody, from the page or from the settings file
       await expect(saveMode(after.settings, "staff", { policy: "none" }, "operator", iso())).rejects.toThrow(/the staff mode cannot ask nobody/);
       expect(policyFrom({ approvalPolicy: { default: "none", staff: "none" } }, "staff").policy).toBe("risky");
@@ -2610,8 +2672,8 @@ describe("approvals: a risky action waits for a person", () => {
       expect((await agent("ticket", { action: "list" }, "support")).text).toMatch(/^2 ticket\(s\), newest first:\n3 planned, kira/);
     });
 
-    it("with the policy none a plan is approved at once, a failed call stops the plan, and support still changes nothing outside a ticket", async () => {
-      const { agent, store, sent, log, cluster } = await desk(undefined, { approvalPolicy: { developer: "none", support: "none" } });
+    it("with the policy none a plan is approved at once, a failed call stops the plan, support's none is read as risky, and support still changes nothing outside a ticket", async () => {
+      const { agent, store, sent, log, cluster, approvals } = await desk(undefined, { approvalPolicy: { developer: "none", support: "none" } });
       await agent("ticket", { action: "open", player: "kira", text: "My quest will not advance." });
       await agent("quest", { player: "kira", action: "status", name: "legacy_head_start" });
       await log();
@@ -2633,14 +2695,15 @@ describe("approvals: a risky action waits for a person", () => {
       expect((await agent("ticket", { action: "act", ticket: 1 })).text).toMatch(/^ticket 1: call 1 of 2 ran/);
       expect((await agent("ticket", { action: "act", ticket: 1 })).text).toMatch(/^ticket 1: call 2 of 2 ran: grant/);
       expect((await store.ticketEntries(1)).filter((e) => e.kind === "call").map((e) => (JSON.parse(e.data ?? "{}") as { step: number; ok: boolean }).ok)).toEqual([false, true, true]);
-      // the owner chose "nothing waits" for support too: its plan is kept as approved, and the ticket says nobody was asked
+      // "nothing waits" saved for support is read as "risky actions wait": only the developer and QA ask nobody, so its plan waits
       await agent("ticket", { action: "open", player: "kira", text: "Stuck in a wall." }, "support");
       await agent("inspect", { player: "kira" }, "support");
       await log();
       await agent("ticket", { action: "verify", ticket: 2, text: "She stands inside the cantina wall." }, "support");
       const warp = { player: "kira", action: "warp", scene: "tatooine", x: 3500, z: -4800 };
-      expect((await agent("ticket", { action: "plan", ticket: 2, text: "Move her to the street.", calls: [{ tool: "player", args: warp }] }, "support")).text).toMatch(/^ticket 2: the plan \(1 call\(s\)\) is kept\. Nobody is asked: this mode's approval policy is none\./);
-      expect((await store.ticketEntries(2)).at(-1)).toMatchObject({ kind: "approved", who: "the support mode's policy", text: "nobody is asked: this mode's approval policy is none" });
+      const waits = await agent("ticket", { action: "plan", ticket: 2, text: "Move her to the street.", calls: [{ tool: "player", args: warp }] }, "support");
+      expect(waits.text).toMatch(/^ticket 2: the plan \(1 call\(s\)\) waits for a person: approval \d+/);
+      expect((await approvals.approve(Number(/approval (\d+)/.exec(waits.text)?.[1]), "operator")).state).toBe("done");
       // whatever the policy, the role changes the game only as a call of a ticket's plan, and inside its limits
       expect((await agent("player", warp, "support")).text).toMatch(/^error: the support role changes the game only through a ticket/);
       expect((await agent("ticket", { action: "plan", ticket: 2, text: "And credits.", calls: [{ tool: "grant", args: { player: "kira", kind: "credits", count: 100 } }] }, "support")).text).toContain("kind=credits is not this role's");

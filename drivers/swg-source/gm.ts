@@ -103,7 +103,7 @@ import {
   type EvalMode,
 } from "./eval.js";
 import { Refusal } from "./parse.js";
-import { asService, callerNow, isService, needsApproval } from "../../packages/core/approvals.js";
+import { asService, callerNow, isService, needsApproval, needsPerson } from "../../packages/core/approvals.js";
 import { aboveTable, arcBudgetLine, arcCost, creditValue, dayStart, fmt, insideFloor, left, overBudget, rewardGifts, rewardTable, totalValue, type Budgets, type GiftItem } from "../../packages/core/budget.js";
 import type { Gift, GiftSource } from "../../packages/core/store.js";
 import { createStoryRunner, SCENE_TARGET } from "./storyrun.js";
@@ -116,7 +116,9 @@ import { phaseRefs, rewardRefs, worldRefs } from "../../packages/core/names.js";
 import { hasMap, MAP_EVAL_BODY, MAP_PAGE, MAP_STALE_MS, parseMapPage, placeLine, searchMaps, type MapPlace, type PlanetMap } from "../../packages/core/places.js";
 import { decidePlace, draftProblem, judgePlace, parsePlaceReply, PLACE_BATCH, PLACE_EVAL_BODY, placeSentence, pointsArg, unchecked, type PlaceDecision, type PlaceVerdict } from "../../packages/core/placecheck.js";
 import { everyQuest, planRefs, type Plan } from "../../packages/core/plan.js";
-import { advanceArc, audienceOf, checkPhases, phasesOf, standing, tickArcs } from "../../packages/core/arc.js";
+import { advanceArc, audienceOf, checkPhases, phasePlaces, phasesOf, standing, tickArcs } from "../../packages/core/arc.js";
+import { pausedKey, pauseValue } from "../../packages/core/autonomy.js";
+import { MODES } from "./roles.js";
 import {
   arcPlanet,
   checkDays,
@@ -327,6 +329,21 @@ interface GiftFrom {
 }
 
 const rewardText = (r: ChronicleReward) => (r.kind === "credits" ? `${r.count} credits` : r.kind === "xp" ? `${r.count} ${r.name} xp` : `${r.kind === "buff" ? "buff " : ""}${r.name}${r.count && r.count > 1 ? ` x${r.count}` : ""}`);
+
+/**
+ * The running phase of an approved arc that places a change like this one by hand: a character or
+ * an object, on a planet where the phase places one of that kind. Undefined when none does.
+ */
+async function phaseThatPlaces(store: Store, spec: WorldSpec): Promise<{ arc: string; n: number; title: string } | undefined> {
+  if (spec.kind === "gcw") return undefined;
+  for (const run of await store.listArcRuns(["running"])) {
+    const arc = await store.getContent(run.arc);
+    if (!arc || arc.kind !== "arc" || (arc.state !== "approved" && arc.state !== "active")) continue;
+    const phase = phasesOf(arc)[run.phase];
+    if (phase && phasePlaces(phase, spec)) return { arc: arc.title, n: run.phase + 1, title: phase.title };
+  }
+  return undefined;
+}
 
 export function createGm(d: GmDeps) {
   const s = d.settings;
@@ -728,7 +745,7 @@ export function createGm(d: GmDeps) {
       const kind = oneOf(r.kind, CHRONICLE_REWARD_KINDS, `${n} kind`);
       if (kind === "credits") {
         const count = wholeIn(r.count, `${n} count (the number of credits)`, 1, 2_000_000_000);
-        if (count > s.creditsCap) needsApproval(`${n} pays ${count} credits, which is above the cap of ${s.creditsCap}`);
+        if (count > s.creditsCap) needsPerson(`${n} pays ${count} credits, which is above the cap of ${s.creditsCap}`);
         return { kind, count };
       }
       if (typeof r.name !== "string" || !ITEM_NAME.test(r.name.trim())) throw new Refusal(`${n} name: the ${kind === "xp" ? "xp type" : kind === "buff" ? "buff name" : "item name from master_item.tab"} (catalog)`);
@@ -736,7 +753,7 @@ export function createGm(d: GmDeps) {
       if (kind === "xp") return { kind, name, count: wholeIn(r.count, `${n} count (the amount of xp)`, 1, 100_000_000) };
       if (kind === "buff") return { kind, name };
       const count = wholeIn(r.count, `${n} count`, 1, GRANT_ITEM_MAX, 1);
-      if (count > s.bulkCount) needsApproval(`${n} gives ${count} objects, which is a bulk grant (more than ${s.bulkCount})`);
+      if (count > s.bulkCount) needsPerson(`${n} gives ${count} objects, which is a bulk grant (more than ${s.bulkCount})`);
       return { kind, name, count };
     });
   }
@@ -832,7 +849,7 @@ export function createGm(d: GmDeps) {
 
   /** A protected character is changed only with a person behind the call: an agent's call waits for an approval. */
   function guardProtected(player: string, what: string): void {
-    if (isNamed(s.protectedCharacters, player)) needsApproval(`${player} is a protected character, and this is ${what}`);
+    if (isNamed(s.protectedCharacters, player)) needsPerson(`${player} is a protected character, and this is ${what}`);
   }
 
   const budgets: Budgets = { characterDay: s.budgetCharacterDay, arc: s.budgetArc, agentDay: s.budgetAgentDay };
@@ -857,7 +874,8 @@ export function createGm(d: GmDeps) {
    * Hold what is about to be given against the reward table and the budgets, before anything is
    * sent to the game. `quests` is each quest's rewards on their own (a plain grant is one): the
    * table is for one quest, the budgets are for all of it together. What is over goes to
-   * `needsApproval`: an agent's call waits for a person, a person's own call goes on with the
+   * `needsPerson`: an agent's call waits for a person under every policy but the developer's and
+   * QA's `none`, a person's own call goes on with the
    * reasons kept. The service's own work was approved before it began and is not asked about here.
    */
   async function holdToBudget(player: string, quests: ReadonlyArray<{ what: string; gifts: GiftItem[] }>, arc: string | undefined, signal?: AbortSignal): Promise<void> {
@@ -890,7 +908,7 @@ export function createGm(d: GmDeps) {
         ...(arc ? { arc: { id: arc, spent: await store.giftSum({ arc }) } } : {}),
       }),
     );
-    if (reasons.length) needsApproval(reasons.join("; "));
+    if (reasons.length) needsPerson(reasons.join("; "));
   }
 
   /** Write a gift, or a quest's promised reward, into the record. Never fails the call that gave it. */
@@ -1367,12 +1385,12 @@ export function createGm(d: GmDeps) {
       let count: number | undefined;
       if (k === "credits") {
         count = wholeIn(p.count, "count (the number of credits)", 1, 2_000_000_000);
-        if (count > s.creditsCap) needsApproval(`${count} credits to ${player} is above the cap of ${s.creditsCap}`);
+        if (count > s.creditsCap) needsPerson(`${count} credits to ${player} is above the cap of ${s.creditsCap}`);
       } else if (k === "xp") {
         count = wholeIn(p.count, "count (the amount of xp)", 1, 100_000_000);
       } else if ((ITEM_GRANTS as readonly string[]).includes(k)) {
         count = wholeIn(p.count, "count", 1, GRANT_ITEM_MAX, 1);
-        if (count > s.bulkCount) needsApproval(`${count} objects to ${player} is a bulk grant (more than ${s.bulkCount})`);
+        if (count > s.bulkCount) needsPerson(`${count} objects to ${player} is a bulk grant (more than ${s.bulkCount})`);
       }
       guardProtected(player, `a grant to ${player}`);
       const item: GiftItem = { kind: k, ...(name ? { name } : {}), amount: count ?? 1 };
@@ -1531,7 +1549,7 @@ export function createGm(d: GmDeps) {
       }
       const text = p.text.trim();
       // Everyone on a planet or in the galaxy reads it: a person decides.
-      if (scope !== "area") needsApproval(`a ${scope} broadcast reaches every player there`);
+      if (scope !== "area") needsPerson(`a ${scope} broadcast reaches every player there`);
       if (scope === "galaxy") {
         return asyncVerb("broadcast", { scope, text }, { tool: "broadcast", detail: `broadcast to the galaxy: ${text}`, undoable: false }, signal);
       }
@@ -1898,7 +1916,7 @@ export function createGm(d: GmDeps) {
         if (arcCost(phases) > budgets.arc) {
           throw new Refusal(`arc ${id} cannot start: its phases pay ${fmt(arcCost(phases))} credits' worth to one character who takes part in all of them, which is more than the budget of an arc (${fmt(budgets.arc)}, the setting budgetArc)`);
         }
-        needsApproval(`starting the arc "${arc.title}" changes the story for the whole server (its first phase is "${phases[0]?.title}")`);
+        needsPerson(`starting the arc "${arc.title}" changes the story for the whole server (its first phase is "${phases[0]?.title}")`);
         await store.startArcRun(id, nowIso);
         await store.addArcLog(id, "started", `the arc began with phase 1 of ${phases.length} "${phases[0]?.title}"`, nowIso);
         if (arc.state !== "active") await store.setContentState(id, "active", "agent", nowIso);
@@ -1919,7 +1937,7 @@ export function createGm(d: GmDeps) {
         return `arc ${id} runs again: ${standing({ ...run, state: "running", phaseStarted: new Date(Date.parse(run.phaseStarted) + stood).toISOString() }, phases, now)}`;
       }
       if (action === "cancel") {
-        needsApproval(`cancelling the arc "${arc.title}" ends it for the whole server`);
+        needsPerson(`cancelling the arc "${arc.title}" ends it for the whole server`);
         const why = typeof p.text === "string" && p.text.trim() ? p.text.trim().slice(0, ARC_NOTE_MAX) : "no reason given";
         await store.updateArcRun(id, { state: "cancelled", ended: nowIso }, nowIso);
         await store.addArcLog(id, "cancelled", `the arc was cancelled: ${why}`, nowIso);
@@ -2062,7 +2080,7 @@ export function createGm(d: GmDeps) {
      * What stays: world changes (they belong to the suspended arcs), quests in journals, stories.
      */
     async stop(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
-      needsApproval("the stop switch suspends every arc and ends every live scene for every player");
+      needsPerson("the stop switch suspends every arc and ends every live scene for every player");
       const why = typeof p.text === "string" && p.text.trim() ? p.text.trim().slice(0, ARC_NOTE_MAX) : "the stop switch";
       const store = await stories();
       const now = d.iso();
@@ -2073,6 +2091,11 @@ export function createGm(d: GmDeps) {
         await store.addArcLog(run.arc, "suspended", `suspended: ${why}`, now);
       }
       out.push(runs.length ? `suspended ${runs.length} arc(s): ${runs.map((r) => r.arc).join(", ")}. arc action=resume continues each.` : "no arc was running");
+      // Nothing more runs with nobody asked: every mode that may act alone is paused until a person resumes it.
+      const alone = MODES.filter((r) => r.autonomy);
+      const who = callerNow()?.person ?? callerNow()?.agent?.name ?? callerNow()?.role ?? "the service";
+      for (const r of alone) await store.setSetting(pausedKey(r.name), pauseValue(`Stop everything: ${why}`), who, now);
+      if (alone.length) out.push(`paused what ${alone.map((r) => `the ${r.name} mode`).join(" and ")} may do alone: a person resumes it on the Modes page or the Now page.`);
       // every scene that can still be alive: staged in the last three hours, and not ended since
       const ended = new Set(journal.filter((e) => e.tool === "undo" && e.ok !== false && e.undoes).map((e) => e.undoes));
       // Its own minutes are in what was journalled ("…, 30 min"); an actor the game reported gone is not counted.
@@ -2225,7 +2248,7 @@ export function createGm(d: GmDeps) {
           const planet = checkPlanet(p.planet);
           const days = checkDays(p.days);
           // Words for every player there, like a broadcast: an agent's go out only with a person behind them.
-          needsApproval(`a headline is read by every player ${planet ? `on ${planet}` : "on every planet"}, from characters and on NewsNet: "${text}"`);
+          needsPerson(`a headline is read by every player ${planet ? `on ${planet}` : "on every planet"}, from characters and on NewsNet: "${text}"`);
           const id = newsId();
           await store.addNews({ id, text, planet, sourceKind: "agent", sourceId: "", expires: expiresFrom(nowIso, days) }, nowIso);
           void api.syncNews();
@@ -2335,7 +2358,7 @@ export function createGm(d: GmDeps) {
         if (!c || c.state === "removed") throw new Refusal(`no world change ${id} (action=list)`);
         if (c.arc) throw new Refusal(`${id} belongs to arc ${c.arc}, phase ${(c.phase ?? 0) + 1}: it leaves when that phase ends (arc action=advance, or cancel)`);
         if (c.key.startsWith("story:")) throw new Refusal(`${id} belongs to story ${c.key.split(":")[1]}: it leaves when that step is done`);
-        needsApproval(`removing the world change ${id} takes it away from every player there`);
+        needsPerson(`removing the world change ${id} takes it away from every player there`);
         const boot = await d.gameBoot?.(signal);
         if (!boot) throw new Refusal("the game is not up: it cannot be removed now", 3);
         const out = await takeOut(store, c, specOf(c), boot, signal);
@@ -2353,7 +2376,11 @@ export function createGm(d: GmDeps) {
       const zone = zoneOf(spec);
       // asked of the store, not of the game: nothing is sent to the game before a person said yes
       if (zone && parseOff(await store.kvGet(ZONES_OFF_KEY)).includes(zone)) throw new Refusal(switchedOff(zone));
-      needsApproval(`a world change is seen by every player there and stays until it is removed: ${worldText(spec)}`);
+      // Inside the running phase of an approved arc, on a planet it uses and of a kind it places, a
+      // change by hand is a risky reason that a mode's autonomy may waive. Anywhere else it is held.
+      const phase = await phaseThatPlaces(store, spec);
+      if (phase) needsApproval(`a world change is seen by every player there and stays until it is removed: ${worldText(spec)} (inside phase ${phase.n} "${phase.title}" of the running arc "${phase.arc}", which places ${spec.kind === "npc" ? "characters" : "objects"} on ${spec.planet})`);
+      else needsPerson(`a world change is seen by every player there and stays until it is removed: ${worldText(spec)}`);
       const id = worldId(Math.random, spec.answers === true);
       await store.addWorldChange({ id, key: id, kind: spec.kind, spec: JSON.stringify(spec) }, d.iso());
       await api.syncWorld(signal);
@@ -2847,10 +2874,10 @@ export function createGm(d: GmDeps) {
       const args = evalArgs(p.args);
       const summary = typeof p.summary === "string" && p.summary.trim() ? p.summary.trim().slice(0, 200) : firstLine(code);
       // What could not be put back, and any change to a protected character, waits for a person who reads the code.
-      if (mode === "dangerous" || mode === "destructive") needsApproval(`a ${mode} eval runs code in the game server that ${mode === "dangerous" ? "can reach the process, files, the network or the script loader" : "deletes objects"}: ${summary}`);
+      if (mode === "dangerous" || mode === "destructive") needsPerson(`a ${mode} eval runs code in the game server that ${mode === "dangerous" ? "can reach the process, files, the network or the script loader" : "deletes objects"}: ${summary}`);
       if (mode !== "read" && player) guardProtected(player, `an eval that changes the game, run on ${player}`);
       const named = namedProtected(`${code}\n${undo ?? ""}`, s.protectedCharacters);
-      if (mode !== "read" && named.length) needsApproval(`the code of this eval names the protected character(s) ${named.join(", ")}`);
+      if (mode !== "read" && named.length) needsPerson(`the code of this eval names the protected character(s) ${named.join(", ")}`);
       let backupNote = "";
       if (mode === "dangerous" || mode === "destructive") {
         const b = await d.backup(`pre-eval-${mode}`, signal);

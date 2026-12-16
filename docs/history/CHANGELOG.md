@@ -6,6 +6,49 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### Risky and held: a mode that acts alone inside its list (issue #144, slice 1)
+
+**Read this before you update a running server.**
+
+- **Stricter than before: the held reasons wait for a person for every mode but the developer and
+  QA, whatever its policy.** A gift over the reward table or a budget, more credits than the cap,
+  a bulk grant, a change to a protected character, starting or cancelling an arc, a change to the
+  world by hand, a broadcast to a planet or the galaxy, a headline, the login message, the stop
+  switch, a restart and a dangerous eval are **held** (`needsPerson`). Before, a mode whose policy
+  was `none` passed them all.
+- **`none` is for the developer and QA only.** A `none` saved on the Modes page or set in the
+  settings file (`approvalPolicy`) for any other mode is now read as `autonomous` for the game
+  master and as `risky` for the others (support, staff, author, narrator). The Modes page says so on
+  the mode's card. A server that had set support to `none` sees its plans wait for a person again.
+- **Store migration 23** (`approval.how`, and an index) is applied at the first start. Back up the
+  game master's database first.
+
+What it adds:
+
+- **A fourth approval policy, `autonomous` ("acts alone inside its list").** A mode at
+  `autonomous` passes the risky reasons of the calls on its own list (`autonomy` in
+  `drivers/swg-source/roles.ts`), up to its counts for the UTC day, with nobody asked. Held
+  reasons still wait. Only a mode with a list is offered it: the game master, whose list is one
+  item, placing a character or an object by hand while an approved arc's phase runs, on a planet
+  where that phase places one of the same kind, at most 3 in a day. Support's list comes with its
+  plans that run unasked (slice 6); staff is never offered `none` or `autonomous`.
+- **A change to the world by hand is risky only inside a running phase** that places that kind on
+  that planet; anywhere else, and every push on a war score and every removal by hand, it is held.
+- **Ran without asking.** Every call that passed a risky reason by a mode's autonomy is an approval
+  row decided by "the gamemaster mode's autonomy", listed on the Approvals page under its own
+  heading, and marked in the activity log. The counts are read from those rows, so they hold across
+  a restart.
+- **Pause and Resume** of a mode's autonomy on the Modes page (with why), shown on the Now page with
+  a Resume button. "Stop everything" pauses every mode that has a list. A paused mode asks as under
+  `risky` until a person resumes it.
+- The Modes page shows each mode's list, its counts with today's use, and asks once, naming the
+  list, before a mode acts alone. The data API: `GET /api/approvals?state=unasked`; `state=decided`
+  no longer lists them; `POST /api/modes/<mode>` takes `paused` and `why`.
+
+Not in this slice: a count changed on a page (each count is in the role's definition), feedback on
+a call that ran without asking (slice 3), support's list (slice 6), the game master's turns
+started by events (slice 8).
+
 ### A link to a mode or an agent lands on it (issue #205)
 
 Nothing to do for a running server.

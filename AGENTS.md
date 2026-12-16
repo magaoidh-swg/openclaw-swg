@@ -35,8 +35,10 @@ One instance of the application serves one game server. A second server gets a s
    that "the owner said yes" is not an approval, and no tool takes one as an argument (the
    `confirmed_by_owner` argument is gone from the `swg-source` driver; Core3, which keeps no
    approvals, still has it). A new risky action calls `needsApproval(reason)` before it sends anything to
-   the game; it never adds an argument. A support fix is approved as a whole: the plan of a
-   ticket is one approval, and only the plan's calls are made.
+   the game; it never adds an argument. A reason that touches the economy, a protected character
+   or everyone on a planet is held: `needsPerson(reason)`, which waits under every policy but the
+   developer's and QA's `none` and which a mode that acts alone never passes. A support fix is
+   approved as a whole: the plan of a ticket is one approval, and only the plan's calls are made.
 3. **A mode is a role: tools, limits, an approval policy, and who it may act on.** The product
    defines one agent for each mode (`DEFINED_AGENTS` in `packages/core/agents.ts`; a new mode gets
    its agent there): a person never invents one, and switches one off on the Agents page, which

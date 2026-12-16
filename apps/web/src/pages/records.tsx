@@ -1,6 +1,10 @@
 // The read pages: Now, Stories, one story, Characters, one character, Activity, Events.
 import { bridgeWords } from "@/lib/login";
 import { useState } from "react";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { countLine } from "@/lib/modes";
+import type { ModeList } from "@/lib/api";
 import { Link, useParams, useSearchParams } from "react-router";
 import { CallsTable, Empty, EventsTable, Expand, Code, Loading, Page, PlayerLink, Section, StateBadge, StoriesTable, storyState } from "@/components/rows";
 import { Badge } from "@/components/ui/badge";
@@ -29,6 +33,54 @@ const Stat = ({ value, label }: { value: number; label: string }) => (
 const JOB_WORDS: Record<string, string> = { chat: "Studio chat", story: "Writing a story", arc: "Writing an arc", voice: "A character answering a player" };
 
 /** What needs a person's eye: a job whose model keeps failing, a character that has said all it may this hour. */
+/** A line for each mode that acts alone, and a warning with Resume for each whose autonomy is paused. */
+function AutonomyLines({ list, onSaved }: { list?: ModeList; onSaved: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const shown = (list?.modes ?? []).filter((m) => m.autonomy && (m.policy === "autonomous" || m.autonomy.paused));
+  if (!shown.length) return null;
+  const resume = async (name: string, title: string) => {
+    setBusy(true);
+    try {
+      await api.saveMode(name, { paused: false });
+      toast.success(`${title} acts alone inside its list again.`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    }
+    setBusy(false);
+    onSaved();
+  };
+  return (
+    <div className="flex flex-col gap-2">
+      {shown.map((m) =>
+        m.autonomy?.paused ? (
+          <div key={m.name} role="alert" className="flex flex-wrap items-center gap-2 rounded-md border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-sm">
+            <span>
+              <span className="font-medium">{m.title}</span>: what it may do alone is paused since {when(m.autonomy.paused.at)}, by {m.autonomy.paused.by}
+              {m.autonomy.paused.why ? `: ${m.autonomy.paused.why}` : ""}. It asks you for everything risky until it is resumed.
+            </span>
+            {list?.actions ? (
+              <Button size="sm" variant="outline" disabled={busy} onClick={() => void resume(m.name, m.title)}>
+                Resume
+              </Button>
+            ) : null}
+          </div>
+        ) : (
+          <p key={m.name} className="text-sm text-muted-foreground">
+            <Link className="font-medium text-foreground underline-offset-4 hover:underline" to={`/modes#${m.name}`}>
+              {m.title}
+            </Link>{" "}
+            acts alone inside its list: {(m.autonomy?.counts ?? []).map(countLine).join("; ")}. What it did is on the{" "}
+            <Link className="underline-offset-4 hover:underline" to="/approvals">
+              Approvals page
+            </Link>
+            .
+          </p>
+        ),
+      )}
+    </div>
+  );
+}
+
 function Warnings({ failing, ceilings }: { failing: FailingJob[]; ceilings: NonNullable<Overview["voiceCeilings"]> }) {
   if (!failing.length && !ceilings.length) return null;
   return (
@@ -63,12 +115,14 @@ export function NowPage() {
   const stories = useLoad(() => (there("stories") ? api.get<Story[]>("stories?status=open") : Promise.resolve([] as Story[])), [there("stories")]);
   const calls = useLoad(() => api.get<ToolCall[]>("calls?limit=15"), []);
   const events = useLoad(() => (there("events") ? api.get<GameEvent[]>("events?limit=15") : Promise.resolve([] as GameEvent[])), [there("events")]);
+  const modes = useLoad(() => (there("modes") ? api.modes() : Promise.resolve(undefined)), [there("modes")]);
   return (
     <Page title="Now" hint="What the game master is doing on this server.">
       <Loading of={overview}>
         {(o) => (
           <>
             <Warnings failing={failing.data ?? []} ceilings={o.voiceCeilings ?? []} />
+            <AutonomyLines list={modes.data} onSaved={() => modes.reload()} />
             <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
               {there("stories") ? <Stat value={o.last24h.openStories} label="open stories" /> : null}
               <Stat value={o.last24h.calls} label="tool calls, 24 h" />
