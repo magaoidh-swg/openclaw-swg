@@ -6,6 +6,16 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### A link to a mode or an agent lands on it (issue #205)
+
+Nothing to do for a running server.
+
+- A mode badge on the Tools page, and a mode link on the Agents page, open the Modes page at that
+  mode's card; a link to `/agents#<mode>` on the Modes page opens the Agents page at that agent.
+  Both pages scroll to the card named after `#` once their data has drawn it, on a link inside the
+  application as on a direct load, and once for each link, so a reload of the data does not move
+  the page while it is read.
+
 ## Server 0.37.0
 
 The product's own agents with a switch each (issue #188), the Studio chat choosing its model

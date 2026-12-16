@@ -15,6 +15,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { api, type Agent, type AgentList, type NewAgent } from "@/lib/api";
 import { agentState, clientConfig, connectsWith } from "@/lib/agents";
 import { ago, when } from "@/lib/format";
+import { useScrollToHash } from "@/hooks/use-scroll-to-hash";
 import { useLoad } from "@/lib/live";
 import { ActionsOff } from "@/pages/operate";
 
@@ -90,7 +91,7 @@ function AgentCard({ agent, list, title, onChanged, onKey }: { agent: Agent; lis
   };
   const configured = list.fixed.find((f) => f.role === agent.defined);
   return (
-    <Card id={agent.defined}>
+    <Card id={agent.defined} className="scroll-mt-4">
       <CardHeader>
         <CardTitle className="flex flex-wrap items-center gap-2 text-base">
           {agent.name}
@@ -256,6 +257,7 @@ function OtherRow({ agent, list, title, onChanged }: { agent: Agent; list: Agent
 export function AgentsPage() {
   const loaded = useLoad(() => api.agents(), []);
   const modes = useLoad(() => api.modes(), []);
+  useScrollToHash(Boolean(loaded.data));
   const [made, setMade] = useState<NewAgent>();
   const title = (role: string) => modes.data?.modes.find((m) => m.name === role)?.title ?? role;
   return (

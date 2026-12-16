@@ -14,6 +14,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Textarea } from "@/components/ui/textarea";
 import { api, type Mode, type ModeList } from "@/lib/api";
 import { when } from "@/lib/format";
+import { useScrollToHash } from "@/hooks/use-scroll-to-hash";
 import { useLoad } from "@/lib/live";
 import { ACTS_WORDS, parseNames, POLICIES, POLICY_WORDS, policySource, policyWords, toolLabel } from "@/lib/modes";
 import { ActionsOff, useTools } from "@/pages/operate";
@@ -152,7 +153,7 @@ function TestCharacters({ mode, actions, onSaved }: { mode: Mode; actions: boole
 function ModeCard({ mode, actions, labels, onSaved }: { mode: Mode; actions: boolean; labels: ReadonlyMap<string, string | undefined>; onSaved: (list: ModeList) => void }) {
   const only = new Map(mode.only.map((o) => [o.tool, o]));
   return (
-    <Card id={mode.name}>
+    <Card id={mode.name} className="scroll-mt-4">
       <CardHeader>
         <CardTitle className="flex flex-wrap items-center gap-2 text-base">
           {mode.title}
@@ -232,6 +233,7 @@ function ModeCard({ mode, actions, labels, onSaved }: { mode: Mode; actions: boo
 
 export function ModesPage() {
   const loaded = useLoad(() => api.modes(), []);
+  useScrollToHash(Boolean(loaded.data));
   // what a save answered is shown at once, until the next load replaces it
   const [saved, setSaved] = useState<ModeList>();
   useEffect(() => setSaved(undefined), [loaded.data]);
