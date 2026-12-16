@@ -11,13 +11,15 @@ read-only bridge verb: where on a planet a resource is richest. Nothing needs a 
 client, a table in the game's database, or a single resource given, spawned, removed, bought or
 sold by the game master.
 
-**How far this was checked.** Everything below was read in the game's files. Nothing was run
-against a game or a database. Every SQL query in this document is written from the schema files
-and is marked *not run*. A claim that could not be settled by reading is marked *unverified*.
+**How far this was checked.** Everything below was read in the game's files. The queries of
+section 5.3 are written from the schema files and run on the live game's Oracle (below). A claim
+that could not be settled by reading is marked *unverified*.
 
 **What is built.** Step 1 of section 12, the report from the database, is built (issue #170):
 [how it works](../design/game-master.md#the-resource-report). Its queries are the ones of section
-5.3, and they are still *not run* against a real database. Steps 2 to 5 are proposals.
+5.3. On the live game's Oracle they complete and the types come back with plausible classes,
+attributes and days; the harvester and market queries return no rows on a server where nobody has
+a harvester or a listing, so their counts and prices are *unverified*. Steps 2 to 5 are proposals.
 
 ## How to read the file references
 
@@ -297,7 +299,7 @@ All in `schema/`, all with `grant select … to public`.
 The database is as fresh as the game's last save. *Unverified*: how often a default game saves,
 and how soon a new type is written.
 
-### 5.3 Queries (*not run*)
+### 5.3 Queries
 
 These are the queries the service runs (`RESOURCE_QUERIES` in `packages/core/resources.ts`, which
 is where they are kept; a test there holds what they may select). They read the whole galaxy at
