@@ -10,6 +10,7 @@ import { ERROR_PREFIX, textResult, type ToolDefinition } from "../../packages/co
 import { changesSomething } from "./changes.js";
 import { policyFrom, policyNow, roleContext } from "./modes.js";
 import { namesOf, roleNamed, roleOptions, type RoleContext } from "./roles.js";
+import { openDesk, type TicketDesk } from "./tickets.js";
 import type { NgeSettings } from "./server.js";
 
 export { changesSomething };
@@ -32,7 +33,7 @@ export function hoursOf(settings: Pick<NgeSettings, "approvalHours">, role: stri
 
 const store = (settings: ApprovalSettings): Promise<Store> => sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings);
 
-const line = (a: Approval) => `${a.id} ${a.state}${a.decidedBy ? ` by ${a.decidedBy}` : ""}: ${a.tool} ${a.args.length > 200 ? `${a.args.slice(0, 200)}…` : a.args} (${a.reason})`;
+const line = (a: Approval) => `${a.id} ${a.state}${a.ticket !== undefined ? ` (the plan of ticket ${a.ticket})` : ""}${a.decidedBy ? ` by ${a.decidedBy}` : ""}: ${a.tool} ${a.args.length > 200 ? `${a.args.slice(0, 200)}…` : a.args} (${a.reason})`;
 
 /** nge_approval: an agent reads how its parked calls stand. It cannot decide one. */
 export function approvalTool(settings: ApprovalSettings, now: () => number = Date.now): ToolDefinition {
@@ -67,7 +68,7 @@ export function approvalTool(settings: ApprovalSettings, now: () => number = Dat
           const id = typeof p.id === "number" ? p.id : Number(p.id);
           const a = Number.isInteger(id) && id > 0 ? await s.getApproval(id) : undefined;
           if (!a || !mine.includes(a.role)) return textResult(`${ERROR_PREFIX}no approval ${String(p.id ?? "")} of yours (action=list)`);
-          return textResult(approvalText(a));
+          return textResult(a.ticket !== undefined ? `${approvalText(a)}\nThis is the plan of ticket ${a.ticket}, not one call: when it is approved, nge_ticket action=act ticket=${a.ticket} makes its calls.` : approvalText(a));
         }
         if (p.action !== "list") return textResult(`${ERROR_PREFIX}action: read or list`);
         const waiting = await own({ states: ["waiting"], limit: 100 });
@@ -87,9 +88,16 @@ export function approvalTool(settings: ApprovalSettings, now: () => number = Dat
 /**
  * The server with approvals switched on. `options` is the whole server (the developer's view);
  * the returned options park what needs a person, and `approvals` is what the data API decides with.
+ * `tickets` is the desk of the support tickets, whose plans are approved here as a whole.
  */
-export function withApprovals(options: McpOptions, settings: ApprovalSettings, now?: () => number, context: RoleContext = roleContext(settings)): { options: McpOptions; approvals: Approvals } {
+export function withApprovals(options: McpOptions, settings: ApprovalSettings, now?: () => number, context: RoleContext = roleContext(settings)): { options: McpOptions; approvals: Approvals; tickets: TicketDesk } {
   let gated: McpOptions = options;
+  /** The server as a role sees it. A role that was renamed is what it is now; one without limits of its own sees the whole server. */
+  const viewOf = (name: string): McpOptions => {
+    const role = roleNamed(name);
+    return role ? roleOptions(gated, role, context) : gated;
+  };
+  let desk: TicketDesk | undefined;
   const approvals = createApprovals({
     store: () => store(settings),
     policy: (role) => policyNow(settings, role),
@@ -98,6 +106,8 @@ export function withApprovals(options: McpOptions, settings: ApprovalSettings, n
     // The parked call runs as the role that asked, through that role's own view of the server:
     // what the role may not do is still refused, and the call is recorded like any other.
     run: async (a, by) => {
+      // A ticket's plan: approving it runs nothing. The ticket becomes approved, and its agent makes the calls.
+      if (a.ticket !== undefined) return desk ? desk.planApproved(a, by) : { text: `${ERROR_PREFIX}this server keeps no tickets`, isError: true };
       // A role that was renamed since the call was parked runs as what it is now.
       const role = roleNamed(a.role);
       const view = role ? roleOptions(gated, role, context) : undefined;
@@ -110,9 +120,13 @@ export function withApprovals(options: McpOptions, settings: ApprovalSettings, n
       }
       return runTool(view, a.tool, args, { id: `approval-${a.id}`, client: a.client, role: role.name, person: by, approval: a.id });
     },
+    refused: async (a, by, why) => {
+      if (a.ticket !== undefined) await desk?.planRefused(a, by, why);
+    },
   });
+  desk = openDesk(settings, { store: () => store(settings), approvals, view: viewOf, now });
   // A role's own words to a player are not a change a person has to approve.
   const changes = (tool: string, args: Record<string, unknown>, role: string) => !roleNamed(role)?.free?.includes(tool) && changesSomething(tool, args);
   gated = { ...options, approvals: { policy: approvals.policy, changes, park: approvals.park, ranByPerson: approvals.ranByPerson } };
-  return { options: gated, approvals };
+  return { options: gated, approvals, tickets: desk };
 }

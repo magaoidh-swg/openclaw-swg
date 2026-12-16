@@ -104,6 +104,7 @@ export async function modesView(settings: ModeSettings, tokens: Readonly<Record<
       policyBuiltIn: role.policy,
       ...(from === "saved" && kept ? { policySavedBy: kept.by, policySavedAt: kept.updated } : {}),
       free: [...(role.free ?? [])],
+      ...(role.changes === "ticket" ? { throughTickets: true } : {}),
       token: role.name in tokens,
       ...(tokens[role.name]?.as ? { tokenAs: tokens[role.name]?.as } : {}),
       tokenVariable: tokenVariable(role.name),

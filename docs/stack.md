@@ -74,7 +74,8 @@ application uses, with an example for each.
 | Page | Shows | Can do |
 |---|---|---|
 | Now | Stories in play, who is online, the latest agent activity and game log lines, live | |
-| Approvals | What an agent asked for that waits for a person: who asked, the tool, its arguments as lines to read, and why it needs a person. Below, what was decided and how it ended. The number of waiting ones shows beside the page's name on every page | Approve (the call runs at once, with the arguments shown) or refuse (it never runs), with a reason the agent reads |
+| Approvals | What an agent asked for that waits for a person: who asked, the tool, its arguments as lines to read, and why it needs a person. The plan of a support ticket is one approval: it shows the player's words, what was verified and each proposed call, and approving it runs nothing by itself. Below, what was decided and how it ended. The number of waiting ones shows beside the page's name on every page | Approve (the call runs at once, with the arguments shown) or refuse (it never runs), with a reason the agent reads |
+| Tickets, and one ticket | Players' problems, by state, what waits for a person first. For one ticket: the player's words, what the support agent verified with the calls it read with, the plan with each call as lines to read and where each stands, who approved it, what was done and what each call answered, the player's answer, the closing summary, a timeline, and every call of the agent activity that belongs to it | Approve or refuse the plan (the same action as on the Approvals page), add a note, close the ticket with how it ended and a summary |
 | World | What the game master has put into the world for everyone, and what was last said with a character that answers by itself | Look now; take a hand-placed change out |
 | News | Each planet's edition as a player reads it, every headline with the arc or story it came from, and whether characters are named | Write a headline (its words, a planet or everywhere, for how many days); change or remove any; switch names on or off |
 | Stories in play, and one of them | One character's story as it is played: the brief and one timeline of its notes, the tool calls made for it and what the game reported | Add a note for the agent, rewrite the brief, close it as done, failed or abandoned, archive it |
@@ -227,7 +228,7 @@ in [mcp-server.md](mcp-server.md#modes). A mode is switched on by setting its to
 |---|---|---|
 | `GM_TOKEN` | developer | The owner's own agent. Never an agent a player's message can reach |
 | `GM_TOKEN_GAMEMASTER` | game master | The agent that answers players in game with stories |
-| `GM_TOKEN_SUPPORT` | support | An agent that answers players with a problem. Every change it asks for shows on the Approvals page |
+| `GM_TOKEN_SUPPORT` | support | An agent that answers players with a problem. It works each as a ticket (the Tickets page): it changes the game only as a call of a ticket's plan, and the plan waits for a person on the Approvals page and on the ticket's own page |
 | `GM_TOKEN_QA` | QA | A developer's or tester's agent. Set the test characters on the Modes page first: until then it can change nobody |
 | `GM_TOKEN_AUTHOR` | author | The Studio (the compose file does this) |
 | `GM_TOKEN_NARRATOR` | narrator | An agent that recaps and narrates |

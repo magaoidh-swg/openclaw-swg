@@ -19,6 +19,7 @@ export const NAV: Array<{ group: string; about: string; items: Array<{ to: strin
     items: [
       { to: "/", label: "Now", about: "Who is online, which stories are open, what just happened." },
       { to: "/approvals", label: "Approvals", about: "What an agent asked for that waits for a person: approve it and it runs, refuse it and it never does." },
+      { to: "/tickets", label: "Tickets", about: "Players' problems, each from the first message to \"is it fixed?\": what was checked, the fix that was proposed, who approved it, what was done." },
       { to: "/world", label: "World", about: "What the game master has put into the world for everyone: characters, objects, pushes on the war." },
       { to: "/news", label: "News", about: "What the server's NewsNet says: each planet's edition, every headline and where it came from. Write, change or remove one." },
       { to: "/stories", label: "Stories in play", about: "One character's story as it is being played: the plan for them and what has happened so far." },
@@ -138,8 +139,14 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Mode",
         means:
-          "What one kind of agent may do, as four things the service enforces: its tools, its limits, what of its calls waits for a person, and who it may act on. There are six. Developer: everything, for the owner alone. QA: reads everything and changes only the test characters. Support: reads a player's state and proposes a fix, such as restoring a quest step, and every change waits for you; it can never give credits. Game master: stories, quests and scenes for every player. Author: drafts only. Narrator: words only. A player's message must never reach an agent in developer mode.",
+          "What one kind of agent may do, as four things the service enforces: its tools, its limits, what of its calls waits for a person, and who it may act on. There are six. Developer: everything, for the owner alone. QA: reads everything and changes only the test characters. Support: works a player's problem as a ticket: it reads their state and proposes a fix, such as restoring a quest step, as a plan that waits for you; it can never give credits. Game master: stories, quests and scenes for every player. Author: drafts only. Narrator: words only. A player's message must never reach an agent in developer mode.",
       },
+      {
+        word: "Ticket",
+        means:
+          "A player's problem, kept from their first message to their answer to \"is it fixed?\". The support agent opens it with the player's own words, records what it found by reading the game, and writes the fix as a plan: the exact tool calls. The plan waits for you as one approval. Once you approve it, the agent makes those calls and no others, asks the player whether it is fixed, and closes the ticket with a summary. Example: kira says she lost a quest's datapad. The agent reads her quest and her inventory, proposes to give the datapad back once, you approve, she answers yes, and the ticket is closed as fixed. A ticket ends as fixed, not a fault, cannot fix, or no answer.",
+      },
+      { word: "Plan", means: "The fix a ticket proposes, as the exact tool calls in order. You approve or refuse it as a whole, on the Approvals page or on the ticket's page. A plan that holds something the support mode may never do, such as credits, is refused when it is written and never reaches you." },
       { word: "Role", means: "The same thing as a mode, as the log names it: developer, qa, support, gamemaster, author, narrator. An agent holds one token for one role and is never told about tools outside it." },
       { word: "Approval policy", means: "What of a mode's calls waits for a person: nothing, the risky ones, or every change. Chosen for each mode on the Modes page, and used from the next call on." },
       { word: "Test character", means: "A character the QA mode may change, such as one made for trying a new quest. The list is on the Modes page. A change to anyone else is refused, not kept for approval, and a protected character cannot be on it." },

@@ -1,6 +1,7 @@
 import { APPROVAL_HOURS_DEFAULT, APPROVAL_POLICIES, NeedsApproval, needsApproval, type ApprovalPolicy } from "../../packages/core/approvals.js";
 import { ERROR_PREFIX, textResult, type ToolDefinition } from "../../packages/core/tool.js";
 import { approvalTool } from "./approvals.js";
+import { ticketTool } from "./tickets.js";
 import type { DockerClient } from "../../packages/docker-engine/docker.js";
 import {
   BADGE_ACTIONS,
@@ -382,6 +383,7 @@ export function createTools(settings: NgeSettings, docker: DockerClient, clock?:
     ),
     ...gmTools(server, settings),
     withDocs(approvalTool(settings, clock ? () => clock.now() : undefined)),
+    withDocs(ticketTool(settings)),
     withDocs(guideTool()),
   ];
 }

@@ -15,6 +15,22 @@ export const TOOL_DOCS: ToolDocs = {
       { ask: "What was decided while I was away?", args: { action: "list", all: true } },
     ],
   },
+  nge_ticket: {
+    when: "Whenever a player reports that something is wrong with their character, and for every step of putting it right: it is the only way the support role changes anything. Also at the start of a session, to see which tickets are open and which wait for a player's answer. Not for a story or a quest you are telling (nge_story), and not to look at a player (your read tools do that; the ticket keeps what you read).",
+    examples: [
+      { ask: "Which problems are open?", args: { action: "list" } },
+      { ask: "kira says: I lost the datapad for the Legacy quest when I died.", args: { action: "open", player: "kira", text: "I lost the datapad for the Legacy quest when I died and now I cannot hand it in." } },
+      { ask: "I read her quest and her inventory: the quest is active and the datapad is gone.", args: { action: "verify", ticket: 7, text: "legacy_head_start is active at the hand-in step. The inventory holds no item_quest_datapad. The quest's table gives that item at step 2." } },
+      { ask: "He says a trader cheated him yesterday; nothing I can read shows it.", args: { action: "verify", ticket: 8, unverified: true, text: "A trade between two players leaves nothing I can read: no log of it is kept." } },
+      { ask: "Propose giving the quest item back.", args: { action: "plan", ticket: 7, text: "Give the quest's datapad back, once: the quest is active and the item it gave is gone.", calls: [{ tool: "nge_grant", args: { player: "kira", kind: "static_item", name: "item_quest_datapad" } }] } },
+      { ask: "Was the plan approved? Where does the ticket stand?", args: { action: "read", ticket: 7 } },
+      { ask: "The plan is approved: make its next call.", args: { action: "act", ticket: 7 } },
+      { ask: "The item is back in her inventory. Ask her whether it is fixed.", args: { action: "ask", ticket: 7 } },
+      { ask: "kira answers: yes, got it, thanks.", args: { action: "confirm", ticket: 7, fixed: true, text: "yes, got it, thanks" } },
+      { ask: "Close it.", args: { action: "close", ticket: 7, closed_as: "fixed", text: "kira lost the datapad of legacy_head_start when she died. The quest was active and her inventory did not hold the item. One datapad was given back after approval, and she confirmed she has it." } },
+      { ask: "Nothing was wrong: the quest needs level 10 and he is level 8.", args: { action: "close", ticket: 9, closed_as: "not_a_fault", text: "The quest will not start because it needs level 10 and the character is level 8. Nothing was changed. He was told." } },
+    ],
+  },
   nge_status: {
     when: "First call of a session, before a restart, and whenever something seems wrong with the server. Not for one character (nge_inspect).",
     examples: [{ ask: "Is the server up? When did it last save?", args: {} }],

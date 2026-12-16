@@ -3,6 +3,69 @@
 Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions are tags
 `<plugin id>-v<version>`.
 
+## Unreleased: support tickets
+
+A player's problem is a ticket, from their first message to their answer to "is it fixed?"
+(issue #136). Not released yet: no version, no tag.
+
+**Read this before you update a running server.**
+
+- **The support mode no longer makes a change by itself, and no longer parks one.** A call of its
+  that changes the game is refused unless it is the next call of a ticket's approved plan. An
+  agent with the support token has to work through `nge_ticket`: give it the new prompt (the
+  Modes page, or the `system_prompt` prompt the server serves) and the guide
+  `swg-source-support`.
+- **A support call that was waiting for a person when you update is refused when it is approved**,
+  with "open a ticket". Decide what waits on the Approvals page before you update, or let the
+  agent open a ticket for it afterwards.
+- **Store migration 13**: the tables `ticket` and `ticket_entry`, and a column `ticket` on
+  `tool_call`. It is applied at the first start.
+
+What is new:
+
+- **A ticket** (`nge_ticket`, for the support mode and the developer): who, what they say is
+  wrong in their words, and a timeline. It moves through raised, verified, planned, approved or
+  refused, done, confirmed, closed; and it is closed as fixed, not a fault, cannot fix or no
+  answer. It is kept in the store, so it outlasts the agent's conversation and a restart.
+- **Verified means read.** `verify` records what the agent found, and the service keeps the read
+  calls it made for that player since the ticket's last entry with it. With no read it is
+  refused. What cannot be checked by reading is recorded as "could not be verified", with why,
+  and the person who decides a plan reads that.
+- **The fix is a plan: the exact tool calls.** A plan cannot be written before something was
+  verified. It holds only calls that change the game, only for the ticket's player. A call the
+  role may not make (credits, an item that is not a quest item, more than one) refuses the whole
+  plan when it is written, with the reason, and nobody is asked.
+- **A person approves the plan as a whole.** It is one approval, on the Approvals page and on the
+  ticket's own page, shown with the player's words, what was verified and each call as lines to
+  read. Approving it runs nothing. `act` then makes the plan's calls one at a time, each exactly
+  as approved; a failed call stops the plan there. A plan nobody decides expires like any
+  approval, and the ticket goes back to verified.
+- **The player is asked, by tell.** `ask` sends "is it fixed?" after the plan's last call, the
+  answer is the player's next tell, and `confirm` records it with their words. A ticket is not
+  closed as fixed before the player was asked and said yes. A window with yes and no buttons
+  (issue #151) and a ticket opened by the game's own `/report` command are not built.
+- **A "Tickets" page** in the group "In the game": tickets by state, what waits for a person
+  first; and one ticket's page with the whole record, where a person approves or refuses the
+  plan, adds a note, and closes the ticket. "Ticket" and "Plan" are on "What the words mean".
+- **The activity log says which ticket a call belongs to**: the reads a verification kept, the
+  calls to the ticket, and the calls of its plan, which carry "approval n: approved by ...".
+- The support mode's prompt and the new guide `swg-source-support`: verify by reading first,
+  never compensate beyond what was shown to be lost, write the plan, wait, act, ask, close with a
+  summary a stranger can follow. The limits are the service's; the prompt is the order of work.
+
+How far it was tried: the rules, the store on SQLite and PostgreSQL, the data API and the pages'
+rules have automated tests, and the whole path runs against the made-up game through the support
+role's view: a report of a lost quest item, the reads attached, a plan with credits refused, a good
+plan waiting, an unplanned call refused, the approved call made once, the player asked and
+answering, the closed ticket read back as a complete record, and a restart of the service between
+every step. Without a game, the service was started with a support token and worked over MCP
+(open, a refused plan, a waiting plan, `act` before and after the approval), and the pages were
+driven in a browser: the list by state, a plan approved on the ticket's page and one refused with
+a reason on the Approvals page, a note, closing as fixed refused with the reason and closing as
+not a fault, and a made-up ticket that went the whole way. With no game no call of a plan can
+succeed, so the page showed the failed call and the plan standing at that call. Not tried: in the
+game, with an agent and a player.
+
 ## Unreleased: modes
 
 Developer, QA, support and game master as roles with limits and an approval policy (issue #135).

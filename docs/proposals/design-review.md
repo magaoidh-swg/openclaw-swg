@@ -260,7 +260,7 @@ about what can be done.
 |---|---|
 | F1, F7 | #134 Approvals: a risky action waits for a person |
 | F2, F3, F11 | #135 Modes: developer, QA, support and game master as roles with limits and an approval policy |
-| F8 | #136 Support tickets: verify, plan, approve, act, confirm, close |
+| F8 | #136 Support tickets: verify, plan, approve, act, confirm, close (built: [the design document](../design/game-master.md#a-support-ticket)) |
 | F4 | #137 Budgets: what the game master may give, counted over time |
 | F5 | #138 Places that cannot be inside a wall: coordinates checked against the game |
 | F6 | #139 Names checked for every tool, and a character's voice kept to what it knows |

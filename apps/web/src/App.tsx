@@ -17,6 +17,7 @@ import { NewsPage } from "@/pages/news";
 import { SettingsPage } from "@/pages/settings";
 import { ModesPage } from "@/pages/modes";
 import { CanonItemPage, CanonNewPage, CanonPage } from "@/pages/canon";
+import { TicketPage, TicketsPage } from "@/pages/tickets";
 import { ActivityPage, CharacterPage, CharactersPage, EventsPage, NowPage, StoriesPage, StoryPage } from "@/pages/records";
 import { ChangesPage, ToolPage, ToolsPage } from "@/pages/operate";
 import { StudioPage } from "@/pages/studio";
@@ -118,6 +119,8 @@ function Shell({ onSignOut }: { onSignOut?: () => void }) {
           <Route path="/arcs" element={<ArcsPage />} />
           <Route path="/arcs/:id" element={<ArcPage />} />
           <Route path="/approvals" element={<ApprovalsPage />} />
+          <Route path="/tickets" element={<TicketsPage />} />
+          <Route path="/tickets/:id" element={<TicketPage />} />
           <Route path="/world" element={<WorldPage />} />
           <Route path="/news" element={<NewsPage />} />
           <Route path="/stories" element={<StoriesPage />} />
