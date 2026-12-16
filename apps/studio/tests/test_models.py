@@ -131,3 +131,13 @@ async def test_models_are_not_asked_for_without_what_the_provider_needs() -> Non
         await list_models("anthropic", None, None)
     with pytest.raises(ValueError, match="add the server's address first"):
         await list_models("ollama", None, None)
+
+
+def test_claude_caches_the_instructions_and_tools_of_a_long_turn_and_not_a_single_line() -> None:
+    def cache_of(job: JobId) -> object:
+        choice = ModelChoice(job=job, provider="anthropic", model="claude-sonnet-5-5", api_key=SecretStr("k" * 20))
+        return build_model(choice).get_config().get("cache_config")
+
+    assert cache_of("story") is not None
+    assert cache_of("chat") is not None
+    assert cache_of("voice") is None

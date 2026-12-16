@@ -74,7 +74,7 @@ export function createMcpServer(o: McpOptions): Server {
     })),
   }));
   server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
-    const done = await runTool(o, request.params.name, request.params.arguments ?? {}, { id: String(extra.requestId), client: server.getClientVersion()?.name ?? "", signal: extra.signal });
+    const done = await runTool(o, request.params.name, request.params.arguments ?? {}, { id: String(extra.requestId), client: server.getClientVersion()?.name || callerOf(extra.requestInfo?.headers?.["user-agent"]), signal: extra.signal });
     return { content: done.content, isError: done.isError };
   });
   if (resources.length) {
@@ -96,6 +96,15 @@ export function createMcpServer(o: McpOptions): Server {
     });
   }
   return server;
+}
+
+/**
+ * Who is calling, when the client did not say in this connection (over HTTP every request stands alone, so it
+ * usually did not): the product name its User-Agent begins with, such as "swg-gamemaster-studio".
+ */
+export function callerOf(userAgent: string | string[] | undefined): string {
+  const first = (Array.isArray(userAgent) ? userAgent[0] : userAgent) ?? "";
+  return /^[A-Za-z0-9._-]{1,48}/.exec(first.trim())?.[0] ?? "";
 }
 
 /**

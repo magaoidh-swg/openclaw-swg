@@ -17,7 +17,7 @@ from anthropic import AsyncAnthropic
 from cryptography.fernet import Fernet, InvalidToken
 from openai import AsyncOpenAI
 from pydantic import BaseModel, SecretStr
-from strands.models import Model
+from strands.models import CacheConfig, Model
 from strands.models.anthropic import AnthropicModel
 from strands.models.ollama import OllamaModel
 from strands.models.openai import OpenAIModel
@@ -255,8 +255,16 @@ def build_model(choice: ModelChoice) -> Model:
             params: dict[str, Any] = {}
             if choice.effort != "default":
                 params["output_config"] = {"effort": choice.effort}
+            # A turn of the authoring agent is many requests with the same long instructions and tool
+            # definitions in front: cached, each request after the first pays a tenth for them. A character's
+            # one line is a single short request, below what the provider caches.
+            cache = None if choice.job == "voice" else CacheConfig(tools_ttl=True)
             return AnthropicModel(
-                client_args={"api_key": key}, model_id=choice.model, max_tokens=choice.max_tokens, params=params
+                client_args={"api_key": key},
+                model_id=choice.model,
+                max_tokens=choice.max_tokens,
+                params=params,
+                cache_config=cache,
             )
         case "ollama":
             return OllamaModel(host=choice.base_url, model_id=choice.model)

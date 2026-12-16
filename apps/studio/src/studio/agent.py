@@ -8,10 +8,12 @@ The rest of the service sees the agent through :class:`ChatRunner` and the three
 below, so the agent SDK (Strands) is confined to this module.
 """
 
+import asyncio
 import contextlib
 from collections.abc import AsyncIterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
+from importlib import metadata
 from typing import Any, Protocol, cast
 
 from pydantic import BaseModel, JsonValue
@@ -186,6 +188,17 @@ def _text_of(content: object) -> str:
     return "\n".join(parts)
 
 
+# How this service names itself to the game master's MCP endpoint.
+CLIENT_NAME = "swg-gamemaster-studio"
+
+
+def client_version() -> str:
+    try:
+        return metadata.version(CLIENT_NAME)
+    except metadata.PackageNotFoundError:
+        return "0"
+
+
 class StrandsRunner:
     """The authoring agent on Strands, with the game master's MCP endpoint as its tools."""
 
@@ -201,7 +214,16 @@ class StrandsRunner:
         try:
             client = MCPClient(
                 url=f"{self._settings.core_url.rstrip('/')}/mcp",
-                headers={"Authorization": f"Bearer {self._settings.mcp_token.get_secret_value()}"},
+                headers={
+                    "Authorization": f"Bearer {self._settings.mcp_token.get_secret_value()}",
+                    # the game master's activity log names the caller by this
+                    "User-Agent": f"{CLIENT_NAME}/{client_version()}",
+                },
+                application_name=CLIENT_NAME,
+                application_version=client_version(),
+                # The game master service is restarted with every upgrade. A dropped session is opened again
+                # and the call tried once more: the author's tools read, or save a draft that is refused as a twin.
+                auto_reconnect=True,
             )
             client.start()
             self._client = client
@@ -241,7 +263,13 @@ class StrandsRunner:
         self, history: Sequence[Turn], prompt: str, choice: ModelChoice
     ) -> AsyncIterator[ChatEvent]:
         if self._client is None:
-            self.connect()
+            await asyncio.to_thread(self.connect)
+        else:
+            # the tools as the game master has them now: an upgrade may have added one or changed what one takes
+            try:
+                self._tools = list(await asyncio.to_thread(self._client.list_tools_sync))
+            except Exception:  # noqa: BLE001 - a dead connection is opened again, whatever killed it
+                await asyncio.to_thread(self.connect)
         if self._client is None:
             raise RuntimeError(f"the authoring agent is not available: {self._problem}")
         agent = Agent(
