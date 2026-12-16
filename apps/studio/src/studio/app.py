@@ -686,7 +686,13 @@ async def stream_turn(  # noqa: PLR0913, PLR0917 - one turn needs each of these
     used: Tokens | None = None
     failed: Exception | None = None
     try:
-        async for event in runner.run(history, prompt, choice, live.text if live else None):
+        async for event in runner.run(
+            history,
+            prompt,
+            choice,
+            live.text if live else None,
+            [lesson.text for lesson in live.lessons] if live else (),
+        ):
             match event:
                 case Used():
                     used = event.tokens

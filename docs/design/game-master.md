@@ -324,6 +324,7 @@ stateDiagram-v2
 | What was given: every grant, quest reward and arc payout, and the rewards promised by quests not finished yet | The store (table `gift`) | Yes | Yes: the budgets count from it again at once | Yes: a promise waits with the quest |
 | The canon: content, its versions and its state | The store | Yes | Yes | Yes |
 | Conversations with the authoring agent | The store (the studio's own schema) | Yes | Yes | Yes |
+| The server's lessons, active and retired, and how many runs each was given to | The store (table `lesson`) | Yes | Yes | Yes |
 | Feedback on tickets, stories, calls and Studio replies, with its copy of each | The store (table `feedback`) | Yes | Yes | Yes |
 | The versions of each Studio job's prompt, and which is live | The store (table `prompt_version`; the live one is `setting` `prompt.live.<slot>`) | Yes | Yes | Yes |
 | Which prompt each run of a job used | The store (the studio's schema, `model_call.prompt`) | Yes | Yes | Yes |
@@ -2386,6 +2387,30 @@ stateDiagram-v2
 | What survives a restart? | Everything: the rows and the pause are in the store |
 | The subject is gone (a turn kept 30 days, a Studio conversation deleted)? | The copy in the row stays |
 | Who may write one? | Whoever is signed in to the web application, recorded as the operator; also with `SWG_MCP_WEB_ACTIONS` off, since it changes nothing in the game. "Should have asked" pauses a mode, the safe direction |
+
+### Lessons: the server's memory
+
+A lesson is how this server wants its agents to work, in one line (issue #144): "Players here are
+new: say where the shuttleport is." A person writes one on the **Memory** page for every job of the
+Studio or for one of them; it is kept in the game master's store (table `lesson`, migration 26),
+active or retired, with who wrote it, the feedback it rests on, and how many runs it was given to.
+A review job proposing lessons is a later slice; the in-game names get theirs with their turns.
+
+- **Given to the next run** of its scope: the Studio asks for the live prompt and the lessons at the
+  start of a run (`GET /runner/prompt/job/<job>`), and puts the lessons after the prompt's text,
+  under "What this server has learned", oldest first: those for every job, then the job's own. Each
+  is counted as given. The run's row says which it used (`v2; lessons 1, 4`).
+- **Limits in code** (`packages/core/lessons.ts`): one line, up to 200 characters; 10 active for every
+  job and 20 for one job; a lesson that names a character this server knows is refused. A lesson is
+  advice: what a job may do is its tools', held by the service whatever a lesson says.
+- **Undo** is Retire; Restore brings it back while its scope has room. Nothing is deleted.
+
+| Question | Answer |
+|---|---|
+| What survives a restart? | Everything: the lessons and their counts are rows of the store |
+| A lesson retired while a run is going? | The run keeps what it started with; the next run does not get it |
+| The service cannot be asked at the start of a run? | The run gets no lesson and the built-in prompt, and its row says why |
+| An external agent over MCP? | Not concerned: lessons are given to the runs of this application only |
 
 ### The prompts of the Studio's jobs
 

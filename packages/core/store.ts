@@ -248,6 +248,7 @@ export interface ArcRun {
 }
 
 import type { Feedback, FeedbackState } from "./feedback.js";
+import type { Lesson, LessonState } from "./lessons.js";
 
 /** One version of an editable prompt (migration 24, issue #144). */
 export interface PromptVersion {
@@ -648,6 +649,13 @@ export interface Store {
   setFeedbackState(n: number, state: FeedbackState, now: string): Promise<void>;
   /** A person removes it; false when there was none. */
   deleteFeedback(n: number): Promise<boolean>;
+  addLesson(l: Pick<Lesson, "text" | "scope" | "source" | "proposal" | "feedback" | "by">, now: string): Promise<Lesson>;
+  getLesson(n: number): Promise<Lesson | undefined>;
+  /** Oldest first. */
+  listLessons(filter?: { states?: readonly LessonState[]; scopes?: readonly string[] }): Promise<Lesson[]>;
+  setLessonState(n: number, state: LessonState, by: string, now: string): Promise<void>;
+  /** Count one more run each was given to. */
+  countGiven(ns: readonly number[]): Promise<void>;
   addArcLog(arc: string, kind: string, text: string, now: string): Promise<void>;
   /** The newest `last` entries, oldest first. */
   arcLog(arc: string, last: number): Promise<ArcLogEntry[]>;
@@ -1252,6 +1260,19 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
       `create index feedback_state on feedback (state, updated)`,
     ],
   },
+  // 26: lessons, the server's memory (issue #144): one line each, for a scope, active or retired, with who
+  // wrote it, the feedback it rests on, and how many runs it was given to.
+  {
+    id: 26,
+    sqlite: [
+      `create table lesson (n integer primary key autoincrement, text text not null, scope text not null, state text not null, source text not null, proposal integer, feedback text not null, by text not null, created text not null, updated text not null, retired_by text, given integer not null default 0)`,
+      `create index lesson_scope on lesson (state, scope)`,
+    ],
+    postgres: [
+      `create table lesson (n bigserial primary key, text text not null, scope text not null, state text not null, source text not null, proposal bigint, feedback text not null, by text not null, created text not null, updated text not null, retired_by text, given bigint not null default 0)`,
+      `create index lesson_scope on lesson (state, scope)`,
+    ],
+  },
   // 21: the turns of this application's runner (packages/core/turns.ts): each an answer of a name to
   // one player, with its state, its token's hash while it runs, and what it used. A name gains
   // whether this application answers it and its limits (table of 16); a tool call, the turn it was
@@ -1495,6 +1516,44 @@ interface ArcRunRow {
   end_cause?: string | null;
   outcome?: string | null;
   suspended_by?: string | null;
+}
+
+interface LessonRow {
+  n: number | string;
+  text: string;
+  scope: string;
+  state: string;
+  source: string;
+  proposal: number | string | null;
+  feedback: string;
+  by: string;
+  created: string;
+  updated: string;
+  retired_by: string | null;
+  given: number | string;
+}
+
+function toLesson(r: LessonRow): Lesson {
+  let feedback: number[] = [];
+  try {
+    feedback = (JSON.parse(r.feedback) as unknown[]).map(Number).filter((n) => Number.isInteger(n));
+  } catch {
+    feedback = [];
+  }
+  return {
+    n: Number(r.n),
+    text: r.text,
+    scope: r.scope,
+    state: r.state as LessonState,
+    source: r.source,
+    ...(r.proposal !== null && r.proposal !== undefined ? { proposal: Number(r.proposal) } : {}),
+    feedback,
+    by: r.by,
+    created: r.created,
+    updated: r.updated,
+    ...(r.retired_by ? { retiredBy: r.retired_by } : {}),
+    given: Number(r.given),
+  };
 }
 
 interface FeedbackRow {
@@ -1987,6 +2046,44 @@ function build(db: Db, kind: string, where: string): Store {
         "insert into arc_schedule (arc, state, armed_by, armed_at, armed_version, status, met_since, updated) values (?, ?, ?, ?, ?, ?, ?, ?) on conflict (arc) do update set state = excluded.state, armed_by = excluded.armed_by, armed_at = excluded.armed_at, armed_version = excluded.armed_version, status = excluded.status, met_since = excluded.met_since, updated = excluded.updated",
         [r.arc, r.state, r.armedBy ?? null, r.armedAt ?? null, r.armedVersion ?? null, r.status, r.metSince, r.updated],
       );
+    },
+
+    async addLesson(l, now) {
+      const rows = await db.all<{ n: number | string }>(
+        "insert into lesson (text, scope, state, source, proposal, feedback, by, created, updated, given) values (?, ?, 'active', ?, ?, ?, ?, ?, ?, 0) returning n",
+        [l.text, l.scope, l.source, l.proposal ?? null, JSON.stringify(l.feedback ?? []), l.by, now, now],
+      );
+      return (await this.getLesson(Number(rows[0]?.n))) as Lesson;
+    },
+
+    async getLesson(n) {
+      const row = (await db.all<LessonRow>("select * from lesson where n = ?", [n]))[0];
+      return row ? toLesson(row) : undefined;
+    },
+
+    async listLessons(f = {}) {
+      const where: string[] = [];
+      const args: unknown[] = [];
+      if (f.states?.length) {
+        where.push(`state in (${f.states.map(() => "?").join(", ")})`);
+        args.push(...f.states);
+      }
+      if (f.scopes?.length) {
+        where.push(`scope in (${f.scopes.map(() => "?").join(", ")})`);
+        args.push(...f.scopes);
+      }
+      const rows = await db.all<LessonRow>(`select * from lesson${where.length ? ` where ${where.join(" and ")}` : ""} order by n limit 1000`, args);
+      return rows.map(toLesson);
+    },
+
+    async setLessonState(n, state, by, now) {
+      await db.run("update lesson set state = ?, retired_by = ?, updated = ? where n = ?", [state, state === "retired" ? by : null, now, n]);
+    },
+
+    async countGiven(ns) {
+      const list = ns.filter((n) => Number.isInteger(n));
+      if (!list.length) return;
+      await db.run(`update lesson set given = given + 1 where n in (${list.map(() => "?").join(", ")})`, list);
     },
 
     async saveFeedback(f, now) {

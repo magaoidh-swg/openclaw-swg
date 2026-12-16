@@ -6,6 +6,22 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### Lessons, the server's memory (issue #144, slice 4)
+
+**Read this before you update a running server.**
+
+- **Store migration 26** (the table `lesson`) is applied at the first start. Back up the database
+  first. Nothing changes until a person writes a lesson.
+
+What it adds:
+
+- **The Memory page** (Setup): a lesson is one line of how this server wants its agents to work,
+  for every job of the Studio or one of them. Write, retire, restore; nothing is deleted.
+- The Studio gives the next run of a job its lessons after the prompt, under "What this server has
+  learned", and records which it used (`v2; lessons 1, 4`).
+- Limits in code: 200 characters, 10 active for every job and 20 for one, and a lesson that names
+  a character this server knows is refused.
+
 ### Feedback (issue #144, slice 3)
 
 **Read this before you update a running server.**

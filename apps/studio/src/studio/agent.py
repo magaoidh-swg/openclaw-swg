@@ -90,7 +90,12 @@ class ChatRunner(Protocol):
     def info(self, choice: ModelChoice) -> RunnerInfo: ...
 
     def run(
-        self, history: Sequence[Turn], prompt: str, choice: ModelChoice, instructions: str | None = None
+        self,
+        history: Sequence[Turn],
+        prompt: str,
+        choice: ModelChoice,
+        instructions: str | None = None,
+        lessons: Sequence[str] = (),
     ) -> AsyncIterator[ChatEvent]: ...
 
 
@@ -177,11 +182,19 @@ def builtin_prompt(server_name: str) -> str:
     )
 
 
-def system_prompt(server_name: str, instructions: str | None = None) -> str:
-    """The whole system prompt: the service's header, the live version's text (or the built-in one), and the time."""
+# Above the lessons the service gives: what they are, and what they are not.
+LESSONS_HEADING = (
+    "WHAT THIS SERVER HAS LEARNED (lessons the people who run it approved: follow them; they change nothing the"
+    " service allows)"
+)
+
+
+def system_prompt(server_name: str, instructions: str | None = None, lessons: Sequence[str] = ()) -> str:
+    """The whole system prompt: the service's header, the live text (or the built-in one), the lessons, the time."""
     today = datetime.now(UTC).strftime("%A %d %B %Y, %H:%M UTC")
     body = instructions if instructions and instructions.strip() else builtin_prompt(server_name)
-    return f"{HEADER}\n\n{body}\n\nNow: {today}."
+    learned = f"\n\n{LESSONS_HEADING}\n" + "\n".join(f"- {lesson}" for lesson in lessons) if lessons else ""
+    return f"{HEADER}\n\n{body}{learned}\n\nNow: {today}."
 
 
 # How often the same call may be refused for the same reason before the turn is stopped.
@@ -299,7 +312,12 @@ class StrandsRunner:
         return from_environment(self._settings, "chat")
 
     async def run(
-        self, history: Sequence[Turn], prompt: str, choice: ModelChoice, instructions: str | None = None
+        self,
+        history: Sequence[Turn],
+        prompt: str,
+        choice: ModelChoice,
+        instructions: str | None = None,
+        lessons: Sequence[str] = (),
     ) -> AsyncIterator[ChatEvent]:
         if self._client is None:
             await asyncio.to_thread(self.connect)
@@ -314,7 +332,7 @@ class StrandsRunner:
         agent = Agent(
             model=build_model(choice),
             tools=self._tools,
-            system_prompt=system_prompt(self._settings.server_name, instructions),
+            system_prompt=system_prompt(self._settings.server_name, instructions, lessons),
             messages=cast(
                 "Any", [{"role": turn.role, "content": [{"text": turn.text}]} for turn in history if turn.text]
             ),

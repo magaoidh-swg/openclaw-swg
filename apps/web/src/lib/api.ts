@@ -540,6 +540,27 @@ export interface ArcRun {
   suspendedBy?: string;
 }
 
+/** One lesson of the server's memory. */
+export interface Lesson {
+  n: number;
+  text: string;
+  scope: string;
+  state: "active" | "retired";
+  source: string;
+  proposal?: number;
+  feedback: number[];
+  by: string;
+  created: string;
+  updated: string;
+  retiredBy?: string;
+  given: number;
+}
+
+export interface LessonList {
+  actions: boolean;
+  lessons: Lesson[];
+}
+
 export type FeedbackKind = "ticket" | "story" | "approval" | "studio_turn";
 export type FeedbackVerdict = "good" | "not_good" | "should_have_asked";
 
@@ -933,6 +954,10 @@ export const api = {
   /** Keep a person's feedback; `paused` names the mode a "should have asked" paused. */
   sendFeedback: (f: { kind: FeedbackKind; subject: string; verdict: FeedbackVerdict; text: string; asked?: string; answered?: string }) => post<{ feedback: Feedback; paused?: string }>("/api/feedback", f),
   feedbackAction: (n: number, what: "dismiss" | "reopen" | "delete") => post<unknown>(`/api/feedback/${n}/${what}`, {}),
+  /** The server's lessons, active and retired. */
+  lessons: () => request<LessonList>("/api/lessons"),
+  addLesson: (l: { text: string; scope: string }) => post<Lesson>("/api/lessons", l),
+  lessonAction: (n: number, what: "retire" | "restore") => post<Lesson>(`/api/lessons/${n}/${what}`, {}),
   /** The versions of each job's prompt, and which is live. */
   prompts: () => request<PromptsView>("/api/prompts"),
   /** Keep an edit as a new version (not live yet). `base`: the hash of the built-in text it was written from. */

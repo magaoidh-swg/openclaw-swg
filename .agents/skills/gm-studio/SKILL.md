@@ -39,7 +39,9 @@ source for how Strands is used, and this skill does not repeat it.
   (`prompts.py`, `GET /runner/prompt/job/<job>` with the Studio's key) and records what it used in
   `model_call.prompt`. A change to the built-in text changes its hash: the Prompts page then tells a
   person whose live version was written from the old one. A new editable job goes into `EDITABLE`
-  there and `PROMPT_SLOTS` in `packages/core/prompts.ts`.
+  there and `PROMPT_SLOTS` in `packages/core/prompts.ts`. The same route gives the job's active
+  lessons (`packages/core/lessons.ts`); `system_prompt` puts them after the text under
+  `LESSONS_HEADING`, and the run's row records them (`v2; lessons 1, 4`).
 - **Thinking** is a provider's own switch apart from the effort (`ProviderKind.thinking`): only
   Anthropic has one, sent as `thinking: {type: adaptive | disabled}`. Strands streams the thinking
   as `reasoningText` events; the runner yields them as `Thought` and the chat shows them through

@@ -252,6 +252,24 @@ function behaves(name: string, open: () => Promise<Store>, reopen?: () => Promis
       expect(await s.deleteFeedback(other.n)).toBe(false);
     });
 
+    it("keeps lessons: active or retired, by scope, oldest first, with how many runs each was given to", async () => {
+      const s = await get();
+      const scope = `job:story-${run}`;
+      const one = await s.addLesson({ text: "Keep scenes short.", scope, source: "person", feedback: [3, 4], by: "operator" }, "2026-12-16T12:00:00.000Z");
+      const two = await s.addLesson({ text: "Name the starport.", scope, source: "person", feedback: [], by: "operator" }, "2026-12-16T12:01:00.000Z");
+      expect(one).toMatchObject({ text: "Keep scenes short.", scope, state: "active", source: "person", feedback: [3, 4], given: 0 });
+      await s.countGiven([one.n, two.n]);
+      await s.countGiven([one.n]);
+      await s.setLessonState(two.n, "retired", "operator", "2026-12-16T12:02:00.000Z");
+      expect((await s.listLessons({ scopes: [scope] })).map((l) => [l.text, l.state, l.given, l.retiredBy])).toEqual([
+        ["Keep scenes short.", "active", 2, undefined],
+        ["Name the starport.", "retired", 1, "operator"],
+      ]);
+      expect((await s.listLessons({ scopes: [scope], states: ["active"] })).map((l) => l.n)).toEqual([one.n]);
+      await s.setLessonState(two.n, "active", "operator", "2026-12-16T12:03:00.000Z");
+      expect((await s.getLesson(two.n))?.retiredBy).toBeUndefined();
+    });
+
     it("keeps a story, its notes and its state", async () => {
       const s = await get();
       const made = await s.openStory({ id, player, title: "The Well", brief: BRIEF }, "2026-12-16T12:00:00.000Z");
