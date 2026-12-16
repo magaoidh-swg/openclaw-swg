@@ -85,11 +85,26 @@ Settings in the JSON file:
 
 | Driver | Keys |
 |---|---|
-| `swg-source` | `protectedCharacters`, `staffCharacters`, `agentChatName`, `setting` (what is particular about this server's world, shown with every situation report), `storyFile` (the story store; `SWG_MCP_STATE_DIR` sets it to `stories.db` in that folder), `creditsCap`, `bulkCount`, `resultWaitMs`, `readRoots`, `evalKeep`, `swgMainDir`, `eventsFile`, `inboxFile` (all of `resolveSettings` in `drivers/swg-source/tools.ts`) |
+| `swg-source` | `protectedCharacters`, `staffCharacters`, `agentChatName`, `setting` (what is particular about this server's world, shown with every situation report), `storyFile` (the store as a SQLite file; `SWG_MCP_STATE_DIR` sets it to `stories.db` in that folder), `databaseUrl` (the store on PostgreSQL instead; `SWG_MCP_DATABASE_URL` sets it), `creditsCap`, `bulkCount`, `resultWaitMs`, `readRoots`, `evalKeep`, `swgMainDir`, `eventsFile`, `inboxFile` (all of `resolveSettings` in `drivers/swg-source/tools.ts`) |
 | `core3` | `scriptsDir`, `consoleCommand`, `onlineFile`, `agentScriptsDir`, `backupsDir`, `defaultLuaModule`, `protectedCharacters`, `coreDir`, `databaseName`, `luaApiDir`, `docsDir` (all of `resolveSettings` in `drivers/core3/tools.ts`) |
 
 Endpoints: `POST /mcp` (Streamable HTTP, stateless, `Authorization: Bearer <token>`) and
 `GET /healthz` (no token; says only that the process is up).
+
+## The store
+
+Stories (`nge_story`) and the activity log (`nge_activity`: every tool call, with its arguments and
+result) are kept in the server's store.
+
+| Configuration | Store |
+|---|---|
+| `SWG_MCP_DATABASE_URL=postgres://user:password@host:5432/database` | PostgreSQL. The server creates and updates its own tables at start |
+| `SWG_MCP_STATE_DIR=/state` (the image's default) | One SQLite file, `/state/stories.db` |
+| Neither | Memory: lost when the server stops |
+
+The store holds nothing of the game's and the game's database is never used for it. To move from
+the file to PostgreSQL, start once with `--import-store /state/stories.db` and the database URL
+set: it copies stories, notes and calls and exits.
 
 ## Roles
 

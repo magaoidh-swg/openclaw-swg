@@ -7,10 +7,13 @@
  * Settings: the JSON file named by SWG_MCP_CONFIG (the keys of resolveSettings
  * in tools.ts), with SWG_MCP_SERVER_CONTAINER, SWG_MCP_DATABASE_CONTAINER and
  * SWG_MCP_DB_CONNECT on top. SWG_MCP_STATE_DIR: a directory for the journal and the story store. Token: SWG_MCP_TOKEN, or the file SWG_MCP_TOKEN_FILE.
+ * Store: SWG_MCP_DATABASE_URL (PostgreSQL), else stories.db in the state directory.
+ *   node swg-source-mcp.mjs --import-store <stories.db>   copy a SQLite store into the configured store, then exit
  * Roles (roles.ts): SWG_MCP_TOKEN_<ROLE> or SWG_MCP_TOKEN_<ROLE>_FILE gives that role its own token.
  */
 import { readFileSync } from "node:fs";
 import { serveHttp, serveStdio, type McpOptions } from "../../packages/core/mcp.js";
+import { openStore, sharedStore } from "../../packages/core/store.js";
 import { createDockerClient } from "../../packages/docker-engine/docker.js";
 import { guidePrompts, guideResources } from "./guides.js";
 import { instructions } from "./instructions.js";
@@ -19,7 +22,7 @@ import { REQUIRED_KEYS } from "./server.js";
 import { createTools, resolveSettings } from "./tools.js";
 
 /** The repository's version (package.json); tests/version.test.ts holds them together. */
-export const VERSION = "0.12.0";
+export const VERSION = "0.13.0";
 
 function fail(message: string): never {
   console.error(`[swg-gamemaster] ${message}`);
@@ -40,6 +43,7 @@ function readConfig(env: NodeJS.ProcessEnv): Record<string, unknown> {
   if (env.SWG_MCP_DB_CONNECT) config.dbConnect = env.SWG_MCP_DB_CONNECT;
   // The journal survives a restart when a state directory is mounted.
   if (env.SWG_MCP_STATE_DIR && config.journalFile === undefined) config.journalFile = `${env.SWG_MCP_STATE_DIR.replace(/\/+$/, "")}/journal.jsonl`;
+  if (env.SWG_MCP_DATABASE_URL) config.databaseUrl = env.SWG_MCP_DATABASE_URL;
   if (env.SWG_MCP_STATE_DIR && config.storyFile === undefined) config.storyFile = `${env.SWG_MCP_STATE_DIR.replace(/\/+$/, "")}/stories.db`;
   return config;
 }
@@ -81,7 +85,37 @@ async function main(): Promise<void> {
     tools: createTools(settings, docker),
     resources: guideResources(),
     prompts: guidePrompts(),
+    // The activity log: every call an agent makes, in the same store as the stories.
+    onCall: (call) => {
+      const args = call.args;
+      const named = (key: string) => (typeof args[key] === "string" && /^[A-Za-z0-9'-]{1,48}$/.test(args[key] as string) ? (args[key] as string).toLowerCase() : undefined);
+      sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings)
+        .then((store) =>
+          store.recordCall({ ts: new Date().toISOString(), role: call.role, client: call.client, tool: call.tool, args: JSON.stringify(args), result: call.result, isError: call.isError, ms: call.ms, story: named("story"), player: named("player") }),
+        )
+        .catch((e) => console.error(`[swg-gamemaster] cannot record the call to ${call.tool}: ${e instanceof Error ? e.message : String(e)}`));
+    },
   };
+  const importAt = process.argv.indexOf("--import-store");
+  if (importAt >= 0) {
+    const file = process.argv[importAt + 1];
+    if (!file) fail("--import-store needs the path of a SQLite store file");
+    const target = await sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings);
+    if (target.kind === "sqlite" && target.where === file) fail("the file to import is the configured store itself");
+    const source = await openStore({ file });
+    const done = await target.importAll(await source.exportAll());
+    console.error(`[swg-gamemaster] imported into ${target.kind} (${target.where}): ${done.stories} stories, ${done.notes} notes, ${done.calls} calls; ${done.skipped} stories were already there`);
+    await source.close();
+    await target.close();
+    return;
+  }
+  // Open the store at start, so a wrong database URL is reported now and not on the first story.
+  try {
+    const store = await sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings);
+    console.error(`[swg-gamemaster] store: ${store.kind} (${store.where})`);
+  } catch (e) {
+    console.error(`[swg-gamemaster] the store cannot be opened; stories and the activity log are unavailable until it can: ${e instanceof Error ? e.message : String(e)}`);
+  }
   // stdout belongs to the protocol in stdio mode: log to stderr only
   console.error(
     `[swg-gamemaster] swg-source ${VERSION}: ${options.tools.length} tools, server=${settings.serverContainer ?? "-"} database=${settings.databaseContainer ?? "-"}` +

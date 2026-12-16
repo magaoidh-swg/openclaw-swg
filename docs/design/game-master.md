@@ -31,7 +31,7 @@ flowchart TB
         tools["Tools: nge_situation, nge_chronicle,<br/>nge_scene, nge_actor, nge_scene_events, nge_narrate"]
         guard["Checks: input, protected characters,<br/>owner confirmation"]
         journal[("Change journal<br/>file on disk")]
-        store[("Story store<br/>SQLite file")]
+        store[("Store: stories, activity log<br/>PostgreSQL or a SQLite file")]
     end
     subgraph game["Game server (SWG Source)"]
         bridge["GM bridge<br/>Java scripts: gm_bridge, gm_bridge_player, gm_actor"]
@@ -56,7 +56,7 @@ flowchart TB
 | Agent | A language model on any MCP client. One with the main token holds every tool; one with a role's token (director, stage, storyteller, companion) holds only that role's | The story: premise, cast, what has happened in this conversation | Built (the host's part) |
 | Guides | Three skills served by this server | How to read a situation, plan, write a chronicle, run a scene | Built |
 | MCP server | TypeScript on Node, one instance per game server | It validates, forwards, reports, and journals changes | Built |
-| Story store | One SQLite file beside the MCP server | Per story: the player, the brief, and a log of what happened (`nge_story`) | Built |
+| Store | PostgreSQL, or one SQLite file beside the MCP server | Per story: the player, the brief, and a log of what happened (`nge_story`). Every tool call an agent made (`nge_activity`) | Built |
 | Arcs in the store | More tables in the same file | Arcs, phases, cast, world changes with their undo, who took part | Planned |
 | GM bridge | Java scripts inside the game | How to do one safe thing per call: read the situation, build a chronicle, spawn an actor, make it speak | Built |
 | Game engine | The game itself | Everything it always did: fights, quest tracking, waypoints, rewards, saving | Unchanged |
@@ -73,7 +73,7 @@ flowchart TB
 | **Java scripts for the bridge** | The game's own script layer: reloadable without a rebuild, and it can call what the game's GM commands call |
 | **An event file** for what comes back | Scripts can append to a file but cannot open sockets or query the database. The MCP server tails it |
 | **The game's Chronicles system** for quests | It already gives journal entries, tasks, waypoints and counters, saved by the game. Nothing to build or keep in step. What it allows and where it stops is in [game-systems.md](../proposals/game-systems.md) |
-| **SQLite** for the story store | One file in the server's state folder, through Node's built-in SQLite: no database service and no extra dependency, backed up by copying it. Kept apart from the game's database on purpose. Node 22 still marks its SQLite module experimental; the store uses plain tables and a few statements, so it can move to another SQLite binding without a change to the data |
+| **One store, two backends** | PostgreSQL when the server runs as a platform with other readers and a growing log; one SQLite file (Node's built-in SQLite, no service, no extra dependency) when it runs alone. The same statements run on both, and numbered migrations bring either up to date at start. Kept apart from the game's database on purpose |
 | **The game's database is never touched** | It belongs to the game. Reading it live gives stale answers and writing to it corrupts state the engine holds in memory |
 
 ## 4. Who decides what
@@ -122,7 +122,8 @@ flowchart LR
 | Scene events not yet read by the agent | MCP server memory | Yes | **No** (the event file still has them: `nge_events`) | Not applicable |
 | The event file | A log file in the game's folder | Yes | Yes | Yes |
 | The change journal (what was done, for undo) | A file in the MCP state folder | Yes | Yes | Yes |
-| The AI's brief and the log of a story | The story store (`stories.db` in the MCP state folder) | Yes | Yes | Yes |
+| The AI's brief and the log of a story | The store | Yes | Yes | Yes |
+| The activity log: every tool call, its arguments and result | The store | Yes | Yes | Yes |
 | What the AI did not write down | The agent's conversation on the host | Yes | Yes | Only if the host keeps that conversation |
 | Arcs, phases, cast, ledger (planned) | The same store | Yes | Yes | Yes |
 

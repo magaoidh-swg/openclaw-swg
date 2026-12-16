@@ -109,6 +109,8 @@ export interface NgeSettings {
   journalFile?: string;
   /** The story store (SQLite). Unset: stories are kept in memory. */
   storyFile?: string;
+  /** A PostgreSQL URL for the store; wins over storyFile. */
+  databaseUrl?: string;
 }
 
 export const REQUIRED_KEYS = {

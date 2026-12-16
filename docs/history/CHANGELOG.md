@@ -3,6 +3,17 @@
 Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions are tags
 `<plugin id>-v<version>`.
 
+## Server 0.13.0
+
+First step of the platform (`docs/proposals/platform.md`).
+
+- **The store runs on PostgreSQL** when `SWG_MCP_DATABASE_URL` is set, and on the SQLite file
+  otherwise. The server creates and updates its own tables. `--import-store <file>` copies a
+  SQLite store into the configured one.
+- **Activity log.** Every tool call is recorded: who (role and client), tool, arguments, result,
+  failed or not, duration, and the story and character it named. `nge_activity` reads it. 37 tools.
+- The README is rewritten around what the server does today.
+
 ## Server 0.12.0
 
 - **Fix: a game-master chronicle no longer opens the rating window.** The quest was credited to an

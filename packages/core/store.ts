@@ -1,0 +1,424 @@
+/**
+ * The store: what the game master must remember that the game does not. Stories
+ * (the plan and the log of each) and the activity log (every tool call an agent
+ * made). Two backends behind one interface: PostgreSQL when a database URL is
+ * configured, otherwise one SQLite file beside the server (Node's built-in
+ * node:sqlite), or memory when there is no state folder. Nothing here touches
+ * the game's database.
+ */
+import { mkdirSync } from "node:fs";
+import { dirname } from "node:path";
+
+export interface Story {
+  id: string;
+  player: string;
+  title: string;
+  status: "open" | "closed";
+  brief: string;
+  created: string;
+  updated: string;
+}
+
+export interface StoryNote {
+  ts: string;
+  kind: string;
+  text: string;
+}
+
+/** One tool call as an agent made it. */
+export interface ToolCall {
+  ts: string;
+  /** The role the connection held; "gm" for the main token, "stdio" for a local client. */
+  role: string;
+  /** The MCP client's own name, when it gave one. */
+  client: string;
+  tool: string;
+  /** The arguments as sent, as JSON. */
+  args: string;
+  /** The text the agent read back, clipped. */
+  result: string;
+  isError: boolean;
+  ms: number;
+  /** The story and the character the call named, when it named them. */
+  story?: string;
+  player?: string;
+}
+
+export const STORY_OPEN_MAX = 5;
+export const STORY_BRIEF_MAX = 4000;
+export const STORY_NOTE_MAX = 1000;
+export const STORY_ID = /^[a-z0-9-]{3,48}$/;
+/** Longest result and argument text kept per call. */
+export const CALL_TEXT_MAX = 4000;
+
+export interface StoreDump {
+  stories: Story[];
+  notes: Array<StoryNote & { story: string }>;
+  calls: ToolCall[];
+}
+
+export interface CallFilter {
+  tool?: string;
+  role?: string;
+  story?: string;
+  player?: string;
+  errorsOnly?: boolean;
+  /** ISO time: only calls at or after it. */
+  since?: string;
+  limit?: number;
+}
+
+export interface Store {
+  /** "postgres", "sqlite" or "memory". */
+  readonly kind: string;
+  /** For people: the file, or the database host and name without credentials. */
+  readonly where: string;
+  openStory(story: { id: string; player: string; title: string; brief: string }, now: string): Promise<Story>;
+  getStory(id: string): Promise<Story | undefined>;
+  listStories(filter: { player?: string; status?: "open" | "closed" }): Promise<Array<Story & { notes: number; lastNote?: string }>>;
+  setBrief(id: string, brief: string, now: string): Promise<void>;
+  addNote(id: string, kind: string, text: string, now: string): Promise<void>;
+  notes(id: string, last: number): Promise<StoryNote[]>;
+  closeStory(id: string, now: string): Promise<void>;
+  countOpen(player: string): Promise<number>;
+  recordCall(call: ToolCall): Promise<void>;
+  /** Newest first. */
+  calls(filter: CallFilter): Promise<ToolCall[]>;
+  /** Everything, oldest first: for moving to another store. */
+  exportAll(): Promise<StoreDump>;
+  /** Add a dump to this store. Stories that already exist here are left as they are, with their notes. */
+  importAll(dump: StoreDump): Promise<{ stories: number; notes: number; calls: number; skipped: number }>;
+  close(): Promise<void>;
+}
+
+// ---------------------------------------------------------------- sql
+
+/** The little of a database the store needs. Statements use `?` placeholders. */
+interface Db {
+  run(sql: string, params?: unknown[]): Promise<void>;
+  all<T>(sql: string, params?: unknown[]): Promise<T[]>;
+  close(): Promise<void>;
+}
+
+/** Schema changes, applied once each, in order. Never edit one that has shipped: add the next. */
+const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string[] }> = [
+  {
+    id: 1,
+    sqlite: [
+      `create table if not exists story (
+         id text primary key, player text not null, title text not null, status text not null,
+         brief text not null, created text not null, updated text not null)`,
+      `create index if not exists story_player on story (player, status)`,
+      `create table if not exists story_note (
+         n integer primary key autoincrement, story text not null references story (id),
+         ts text not null, kind text not null, text text not null)`,
+      `create index if not exists story_note_story on story_note (story, n)`,
+    ],
+    postgres: [
+      `create table if not exists story (
+         id text primary key, player text not null, title text not null, status text not null,
+         brief text not null, created text not null, updated text not null)`,
+      `create index if not exists story_player on story (player, status)`,
+      `create table if not exists story_note (
+         n bigserial primary key, story text not null references story (id),
+         ts text not null, kind text not null, text text not null)`,
+      `create index if not exists story_note_story on story_note (story, n)`,
+    ],
+  },
+  {
+    id: 2,
+    sqlite: [
+      `create table tool_call (
+         n integer primary key autoincrement, ts text not null, role text not null, client text not null,
+         tool text not null, args text not null, result text not null, is_error integer not null,
+         ms integer not null, story text, player text)`,
+      `create index tool_call_ts on tool_call (ts)`,
+      `create index tool_call_story on tool_call (story)`,
+    ],
+    postgres: [
+      `create table tool_call (
+         n bigserial primary key, ts text not null, role text not null, client text not null,
+         tool text not null, args text not null, result text not null, is_error integer not null,
+         ms integer not null, story text, player text)`,
+      `create index tool_call_ts on tool_call (ts)`,
+      `create index tool_call_story on tool_call (story)`,
+    ],
+  },
+];
+
+async function migrate(db: Db, dialect: "sqlite" | "postgres"): Promise<void> {
+  await db.run("create table if not exists schema_migration (id integer primary key, applied text not null)");
+  const done = new Set((await db.all<{ id: number }>("select id from schema_migration")).map((r) => Number(r.id)));
+  for (const m of MIGRATIONS) {
+    if (done.has(m.id)) continue;
+    for (const sql of m[dialect]) await db.run(sql);
+    await db.run("insert into schema_migration (id, applied) values (?, ?)", [m.id, new Date().toISOString()]);
+  }
+}
+
+/** The newest migration: the schema version a running server reports. */
+export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.id ?? 0;
+
+function sqliteDb(file?: string): Db {
+  const mod = process.getBuiltinModule?.("node:sqlite") as typeof import("node:sqlite") | undefined;
+  if (!mod) throw new Error("this Node has no built-in SQLite (node:sqlite needs Node 22.13 or newer)");
+  if (file) mkdirSync(dirname(file), { recursive: true });
+  const db = new mod.DatabaseSync(file ?? ":memory:");
+  type Param = null | number | bigint | string;
+  return {
+    async run(sql, params = []) {
+      db.prepare(sql).run(...(params as Param[]));
+    },
+    async all<T>(sql: string, params: unknown[] = []) {
+      return db.prepare(sql).all(...(params as Param[])) as unknown as T[];
+    },
+    async close() {
+      db.close();
+    },
+  };
+}
+
+/** `?` placeholders as PostgreSQL's `$1…`. No statement of the store has a `?` inside a string. */
+export function numbered(sql: string): string {
+  let n = 0;
+  return sql.replace(/\?/g, () => `$${++n}`);
+}
+
+async function postgresDb(url: string): Promise<Db> {
+  const { default: pg } = await import("pg");
+  const pool = new pg.Pool({ connectionString: url, max: 5 });
+  // An idle client that errors (the database restarted) must not take the process down.
+  pool.on("error", (e) => console.error(`[swg-gamemaster] database connection: ${e.message}`));
+  return {
+    async run(sql, params = []) {
+      await pool.query(numbered(sql), params);
+    },
+    async all<T>(sql: string, params: unknown[] = []) {
+      return (await pool.query(numbered(sql), params)).rows as T[];
+    },
+    async close() {
+      await pool.end();
+    },
+  };
+}
+
+/** A database URL without its password, for logs and tool text. */
+export function describeUrl(url: string): string {
+  try {
+    const u = new URL(url);
+    return `${u.hostname}${u.port ? `:${u.port}` : ""}${u.pathname}`;
+  } catch {
+    return "postgres";
+  }
+}
+
+const clip = (s: string) => (s.length > CALL_TEXT_MAX ? `${s.slice(0, CALL_TEXT_MAX)}…` : s);
+
+function build(db: Db, kind: string, where: string): Store {
+  return {
+    kind,
+    where,
+
+    async openStory(s, now) {
+      await db.run("insert into story (id, player, title, status, brief, created, updated) values (?, ?, ?, 'open', ?, ?, ?)", [s.id, s.player, s.title, s.brief, now, now]);
+      return (await db.all<Story>("select * from story where id = ?", [s.id]))[0] as Story;
+    },
+
+    async getStory(id) {
+      return (await db.all<Story>("select * from story where id = ?", [id]))[0];
+    },
+
+    async listStories(filter) {
+      const where: string[] = [];
+      const args: string[] = [];
+      if (filter.player) {
+        where.push("s.player = ?");
+        args.push(filter.player);
+      }
+      if (filter.status) {
+        where.push("s.status = ?");
+        args.push(filter.status);
+      }
+      const rows = await db.all<Story & { notes: number | string; lastnote?: string | null; lastNote?: string | null }>(
+        "select s.id, s.player, s.title, s.status, s.brief, s.created, s.updated, " +
+          "(select count(*) from story_note n where n.story = s.id) as notes, " +
+          "(select max(ts) from story_note n where n.story = s.id) as lastnote from story s" +
+          (where.length ? ` where ${where.join(" and ")}` : "") +
+          " order by s.updated desc limit 50",
+        args,
+      );
+      return rows.map(({ lastnote, lastNote, notes, ...s }) => ({ ...s, notes: Number(notes), lastNote: lastnote ?? lastNote ?? undefined }));
+    },
+
+    async setBrief(id, brief, now) {
+      await db.run("update story set brief = ?, updated = ? where id = ?", [brief, now, id]);
+    },
+
+    async addNote(id, kind, text, now) {
+      await db.run("insert into story_note (story, ts, kind, text) values (?, ?, ?, ?)", [id, now, kind, text]);
+      await db.run("update story set updated = ? where id = ?", [now, id]);
+    },
+
+    async notes(id, last) {
+      const rows = await db.all<StoryNote>("select ts, kind, text from story_note where story = ? order by n desc limit ?", [id, last]);
+      return rows.reverse();
+    },
+
+    async closeStory(id, now) {
+      await db.run("update story set status = 'closed', updated = ? where id = ?", [now, id]);
+    },
+
+    async countOpen(player) {
+      const r = await db.all<{ c: number | string }>("select count(*) as c from story where player = ? and status = 'open'", [player]);
+      return Number(r[0]?.c ?? 0);
+    },
+
+    async recordCall(c) {
+      await db.run("insert into tool_call (ts, role, client, tool, args, result, is_error, ms, story, player) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [
+        c.ts,
+        c.role,
+        c.client,
+        c.tool,
+        clip(c.args),
+        clip(c.result),
+        c.isError ? 1 : 0,
+        Math.round(c.ms),
+        c.story ?? null,
+        c.player ?? null,
+      ]);
+    },
+
+    async calls(f) {
+      const where: string[] = [];
+      const args: unknown[] = [];
+      const eq = (column: string, value: string | undefined) => {
+        if (!value) return;
+        where.push(`${column} = ?`);
+        args.push(value);
+      };
+      eq("tool", f.tool);
+      eq("role", f.role);
+      eq("story", f.story);
+      eq("player", f.player);
+      if (f.errorsOnly) where.push("is_error = 1");
+      if (f.since) {
+        where.push("ts >= ?");
+        args.push(f.since);
+      }
+      args.push(Math.max(1, Math.min(500, f.limit ?? 50)));
+      const rows = await db.all<{ ts: string; role: string; client: string; tool: string; args: string; result: string; is_error: number; ms: number; story: string | null; player: string | null }>(
+        `select ts, role, client, tool, args, result, is_error, ms, story, player from tool_call${where.length ? ` where ${where.join(" and ")}` : ""} order by n desc limit ?`,
+        args,
+      );
+      return rows.map((r) => ({
+        ts: r.ts,
+        role: r.role,
+        client: r.client,
+        tool: r.tool,
+        args: r.args,
+        result: r.result,
+        isError: Number(r.is_error) === 1,
+        ms: Number(r.ms),
+        story: r.story ?? undefined,
+        player: r.player ?? undefined,
+      }));
+    },
+
+    async exportAll() {
+      const stories = await db.all<Story>("select id, player, title, status, brief, created, updated from story order by created");
+      const notes = await db.all<StoryNote & { story: string }>("select story, ts, kind, text from story_note order by n");
+      const rows = await db.all<{ ts: string; role: string; client: string; tool: string; args: string; result: string; is_error: number; ms: number; story: string | null; player: string | null }>(
+        "select ts, role, client, tool, args, result, is_error, ms, story, player from tool_call order by n",
+      );
+      const calls = rows.map((r) => ({ ts: r.ts, role: r.role, client: r.client, tool: r.tool, args: r.args, result: r.result, isError: Number(r.is_error) === 1, ms: Number(r.ms), story: r.story ?? undefined, player: r.player ?? undefined }));
+      return { stories, notes, calls };
+    },
+
+    async importAll(dump) {
+      const done = { stories: 0, notes: 0, calls: 0, skipped: 0 };
+      const fresh = new Set<string>();
+      for (const s of dump.stories) {
+        if ((await db.all("select id from story where id = ?", [s.id])).length) {
+          done.skipped++;
+          continue;
+        }
+        await db.run("insert into story (id, player, title, status, brief, created, updated) values (?, ?, ?, ?, ?, ?, ?)", [s.id, s.player, s.title, s.status, s.brief, s.created, s.updated]);
+        fresh.add(s.id);
+        done.stories++;
+      }
+      for (const n of dump.notes) {
+        if (!fresh.has(n.story)) continue;
+        await db.run("insert into story_note (story, ts, kind, text) values (?, ?, ?, ?)", [n.story, n.ts, n.kind, n.text]);
+        done.notes++;
+      }
+      for (const c of dump.calls) {
+        await this.recordCall(c);
+        done.calls++;
+      }
+      return done;
+    },
+
+    close: () => db.close(),
+  };
+}
+
+export interface StoreConfig {
+  /** A PostgreSQL connection URL. Wins over `file`. */
+  databaseUrl?: string;
+  /** The SQLite file. Neither set: memory. */
+  file?: string;
+}
+
+/** Open the store and bring its schema up to date. */
+export async function openStore(config: StoreConfig): Promise<Store> {
+  if (config.databaseUrl) {
+    const db = await postgresDb(config.databaseUrl);
+    await migrate(db, "postgres");
+    return build(db, "postgres", describeUrl(config.databaseUrl));
+  }
+  const db = sqliteDb(config.file);
+  await migrate(db, "sqlite");
+  return build(db, config.file ? "sqlite" : "memory", config.file ?? "memory");
+}
+
+const shared = new Map<string, Promise<Store>>();
+const sharedInMemory = new WeakMap<object, Promise<Store>>();
+
+/**
+ * One store per configuration in a process, so the tools and the activity log write to the same
+ * one. With no file and no database the store is memory: then it is one per `owner` (a server's
+ * settings object), so two servers in one process do not share it.
+ */
+export function sharedStore(config: StoreConfig, owner: object): Promise<Store> {
+  const key = config.databaseUrl ?? config.file;
+  if (!key) {
+    let store = sharedInMemory.get(owner);
+    if (!store) {
+      store = openStore(config);
+      sharedInMemory.set(owner, store);
+    }
+    return store;
+  }
+  let store = shared.get(key);
+  if (!store) {
+    store = openStore(config);
+    // A failed open is not kept: the next call tries again.
+    store.catch(() => shared.delete(key));
+    shared.set(key, store);
+  }
+  return store;
+}
+
+/** A story id from its title: lower-case words joined by -, with a short suffix so two stories never collide. */
+export function storyId(title: string, random: number): string {
+  const slug = title
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 36)
+    .replace(/-+$/, "");
+  const suffix = Math.floor(random * 36 ** 4)
+    .toString(36)
+    .padStart(4, "0");
+  return `${slug || "story"}-${suffix}`;
+}

@@ -1,7 +1,9 @@
 # The game master platform: web application, database, one address
 
-**Status: proposal. Nothing in this document is built.** Today the game master is one MCP server
-per game server with a small file store ([how it works now](../design/game-master.md)). This
+**Status: proposal, with the first step built.** The store runs on PostgreSQL or a SQLite file
+behind one interface, and every tool call is recorded in it (`nge_activity` reads it). The web
+application, its API, the event intake and the single address are not built. Today the game master
+is one MCP server per game server ([how it works now](../design/game-master.md)). This
 proposes the supporting service around it: a database, a web application to see what the AI is
 doing and what is stored, and one address for people and agents.
 
@@ -243,7 +245,9 @@ are as documented in [the server page](../mcp-server.md).
 
 1. **Store.** The store interface gets a PostgreSQL implementation with migrations. Stories move;
    the change journal moves; characters, situations, chronicles, scenes and actors become records.
-   The SQLite implementation stays for running alone.
+   The SQLite implementation stays for running alone. **Built so far:** both backends, stories,
+   the tool-call log, and import from the file. Still to move: the change journal; still to add:
+   characters, situations, chronicles, scenes and actors as records.
 2. **Activity log and event intake.** Every tool call is recorded; the event file is stored with a
    saved position; scene events are served from the database.
 3. **Web API and sign-in.** Read endpoints for every record, a live stream, the operator session.

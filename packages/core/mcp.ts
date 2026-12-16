@@ -30,6 +30,10 @@ export interface McpOptions {
   /** Reference text: guides, the system prompt example. */
   resources?: readonly ResourceDefinition[];
   prompts?: readonly PromptDefinition[];
+  /** The role this view of the server belongs to; "gm" when unset. */
+  role?: string;
+  /** Told about every tool call after it finishes. Must not throw. */
+  onCall?: (call: { tool: string; args: Record<string, unknown>; result: string; isError: boolean; ms: number; role: string; client: string }) => void;
 }
 
 export interface HttpOptions {
@@ -68,17 +72,35 @@ export function createMcpServer(o: McpOptions): Server {
     })),
   }));
   server.setRequestHandler(CallToolRequestSchema, async (request, extra) => {
+    const started = Date.now();
+    const args = request.params.arguments ?? {};
     const tool = o.tools.find((t) => t.name === request.params.name);
-    if (!tool) {
-      return { content: [{ type: "text" as const, text: `${ERROR_PREFIX}unknown tool ${request.params.name}` }], isError: true };
-    }
     let content;
-    try {
-      content = (await tool.execute(String(extra.requestId), request.params.arguments ?? {}, extra.signal)).content;
-    } catch (e) {
-      content = [{ type: "text" as const, text: `${ERROR_PREFIX}${e instanceof Error ? e.message : String(e)}` }];
+    if (!tool) {
+      // Recorded too: a role reaching for a tool it does not hold is worth seeing.
+      content = [{ type: "text" as const, text: `${ERROR_PREFIX}unknown tool ${request.params.name}` }];
+    } else {
+      try {
+        content = (await tool.execute(String(extra.requestId), args, extra.signal)).content;
+      } catch (e) {
+        content = [{ type: "text" as const, text: `${ERROR_PREFIX}${e instanceof Error ? e.message : String(e)}` }];
+      }
     }
-    return { content, isError: content[0]?.text.startsWith(ERROR_PREFIX) === true };
+    const isError = content[0]?.text.startsWith(ERROR_PREFIX) === true;
+    try {
+      o.onCall?.({
+        tool: request.params.name,
+        args,
+        result: content.map((c) => c.text).join("\n"),
+        isError,
+        ms: Date.now() - started,
+        role: o.role ?? "gm",
+        client: server.getClientVersion()?.name ?? "",
+      });
+    } catch (e) {
+      console.error(`[mcp] onCall failed: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    return { content, isError };
   });
   if (resources.length) {
     server.setRequestHandler(ListResourcesRequestSchema, async () => ({

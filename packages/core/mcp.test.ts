@@ -132,3 +132,29 @@ describe("roles", () => {
     expect(() => serveHttp(OPTIONS, { port: 0, token: TOKEN, roles: [{ name: "reader", token: TOKEN, options: narrow }] })).toThrow(/already in use/);
   });
 });
+
+describe("the activity hook", () => {
+  it("is told about every call, with the role, the result and whether it failed", async () => {
+    const seen: Array<Record<string, unknown>> = [];
+    const http = await serveHttp({ ...OPTIONS, role: "stage", onCall: (c) => seen.push(c) }, { port: 0, host: "127.0.0.1", token: TOKEN });
+    closers.push(() => new Promise((r) => http.close(r)));
+    const client = await connect(`http://127.0.0.1:${(http.address() as AddressInfo).port}`);
+    await client.callTool({ name: "echo", arguments: { text: "hello" } });
+    await client.callTool({ name: "refuse", arguments: {} });
+    await client.callTool({ name: "nope", arguments: { x: 1 } });
+    expect(seen.map((c) => [c.tool, c.result, c.isError, c.role])).toEqual([
+      ["echo", "hello", false, "stage"],
+      ["refuse", "error: no", true, "stage"],
+      ["nope", "error: unknown tool nope", true, "stage"],
+    ]);
+    expect(seen[0]?.args).toEqual({ text: "hello" });
+    expect(typeof seen[0]?.ms).toBe("number");
+  });
+
+  it("a hook that throws does not fail the call", async () => {
+    const http = await serveHttp({ ...OPTIONS, onCall: () => { throw new Error("log is down"); } }, { port: 0, host: "127.0.0.1", token: TOKEN });
+    closers.push(() => new Promise((r) => http.close(r)));
+    const client = await connect(`http://127.0.0.1:${(http.address() as AddressInfo).port}`);
+    expect(text(await client.callTool({ name: "echo", arguments: { text: "still" } }))).toBe("still");
+  });
+});

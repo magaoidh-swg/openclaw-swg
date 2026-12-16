@@ -1,12 +1,12 @@
-// nge_story: the story store behind the tool, on disk and in memory, and the
-// notes nge_scene and nge_chronicle leave in a story.
+// nge_story on the store (on disk and in memory), and the notes nge_scene and
+// nge_chronicle leave in a story. The store itself: packages/core/store.test.ts.
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createDockerClient } from "../../packages/docker-engine/docker.ts";
 import { logFrames, startFakeDocker, type ExecReply, type FakeContainer } from "../../packages/docker-engine/fake-docker.ts";
-import { createStoryStore, storyId } from "../../packages/core/story-store.ts";
+import { sharedStore } from "../../packages/core/store.ts";
 import { createServer } from "./server.ts";
 import { resolveSettings } from "./tools.ts";
 
@@ -56,24 +56,6 @@ async function boot(storyFile?: string, online: string[] = ["kira"]) {
 
 const BRIEF = "For: kira, smuggler 34. Here: Mos Eisley, contested. Premise: a farmer is being bled by raiders.";
 
-describe("story store", () => {
-  it("keeps stories and notes in a file across reopening", () => {
-    const file = join(mkdtempSync(join(tmpdir(), "swg-story-")), "state", "stories.db");
-    const a = createStoryStore(file);
-    a.open({ id: "the-well-abcd", player: "kira", title: "The Well", brief: BRIEF }, "2026-12-16T12:00:00Z");
-    a.note("the-well-abcd", "note", "She spared the raider.", "2026-12-16T12:05:00Z");
-    const b = createStoryStore(file);
-    expect(b.get("the-well-abcd")).toMatchObject({ player: "kira", status: "open", brief: BRIEF, updated: "2026-12-16T12:05:00Z" });
-    expect(b.notes("the-well-abcd", 10)).toEqual([{ ts: "2026-12-16T12:05:00Z", kind: "note", text: "She spared the raider." }]);
-    expect(b.list({ status: "open" })[0]).toMatchObject({ id: "the-well-abcd", notes: 1, lastNote: "2026-12-16T12:05:00Z" });
-  });
-
-  it("makes ids from titles", () => {
-    expect(storyId("The Well at Dusk!", 0)).toBe("the-well-at-dusk-0000");
-    expect(storyId("???", 0.5)).toMatch(/^story-[a-z0-9]{4}$/);
-  });
-});
-
 describe("nge_story", () => {
   it("opens, notes, reads, lists with who is online, rewrites the brief and closes", async () => {
     const { server } = await boot();
@@ -121,5 +103,26 @@ describe("nge_story", () => {
     const second = await boot(file, []);
     expect(await second.server.gm.story({ action: "list" })).toContain(`${id}  open  kira (offline)`);
     expect(await second.server.gm.story({ action: "read", story: id })).toContain("[note] Day one.");
+  });
+});
+
+describe("nge_activity", () => {
+  it("lists recorded calls newest first, filtered, shortened unless full", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-activity-")), "stories.db");
+    const { server } = await boot(file);
+    const store = await sharedStore({ file }, {});
+    await store.recordCall({ ts: "2026-12-16T11:00:00.000Z", role: "stage", client: "openclaw", tool: "nge_actor", args: '{"do":"say","text":"Keep your voice down."}', result: "said", isError: false, ms: 40, story: "raiders-0000", player: "kira" });
+    await store.recordCall({ ts: "2026-12-16T11:59:00.000Z", role: "companion", client: "", tool: "nge_grant", args: "{}", result: `error: unknown tool nge_grant\n${"x".repeat(400)}`, isError: true, ms: 1 });
+    const all = await server.gm.activity({});
+    expect(all.split("\n")[0]).toBe("2026-12-16T11:59:00.000Z companion nge_grant FAILED 1 ms");
+    expect(all).toContain("2026-12-16T11:00:00.000Z stage/openclaw nge_actor ok 40 ms story=raiders-0000");
+    expect(all).toContain("error: unknown tool nge_grant ⏎ xxx");
+    expect(all).toContain("…");
+    expect(await server.gm.activity({ errors_only: true })).not.toContain("nge_actor");
+    expect(await server.gm.activity({ role: "stage", story: "raiders-0000", player: "Kira", tool: "nge_actor" })).toContain('"text":"Keep your voice down."');
+    expect(await server.gm.activity({ since: "30m" })).not.toContain("nge_actor");
+    expect((await server.gm.activity({ errors_only: true, full: true })).length).toBeGreaterThan(400);
+    expect(await server.gm.activity({ tool: "nge_none" })).toBe("(no calls match)");
+    await expect(server.gm.activity({ since: "yesterday" })).rejects.toThrow(/30m, 6h or 2d/);
   });
 });

@@ -83,7 +83,7 @@ import {
   type EvalMode,
 } from "./eval.js";
 import { Refusal } from "./parse.js";
-import { createStoryStore, STORY_BRIEF_MAX, STORY_ID, STORY_NOTE_MAX, STORY_OPEN_MAX, storyId, type StoryStore } from "../../packages/core/story-store.js";
+import { sharedStore, STORY_BRIEF_MAX, STORY_ID, STORY_NOTE_MAX, STORY_OPEN_MAX, storyId, type Store } from "../../packages/core/store.js";
 
 /** Entries kept in memory; the oldest go first. */
 export const JOURNAL_MAX = 500;
@@ -107,6 +107,7 @@ export interface GmSettings {
   /** Where the journal is kept between restarts (JSON lines). Unset: in memory only. */
   journalFile?: string;
   storyFile?: string;
+  databaseUrl?: string;
 }
 
 export interface ExecOutcome {
@@ -190,30 +191,29 @@ export function createGm(d: GmDeps) {
   const journal: JournalEntry[] = loadJournal(s.journalFile);
   const kept = s.journalFile ? "it is kept on disk" : "it lives in memory and starts empty when the server restarts";
 
-  let storeInstance: StoryStore | undefined;
-  /** The story store, opened on first use. */
-  const stories = (): StoryStore => {
+  /** The store, opened on first use; shared with the activity log of the same server. */
+  const stories = async (): Promise<Store> => {
     try {
-      return (storeInstance ??= createStoryStore(s.storyFile));
+      return await sharedStore({ databaseUrl: s.databaseUrl, file: s.storyFile }, s);
     } catch (e) {
-      throw new Refusal(`the story store cannot be opened (${s.storyFile ?? "memory"}): ${e instanceof Error ? e.message : String(e)}`, 5);
+      throw new Refusal(`the store cannot be opened: ${e instanceof Error ? e.message : String(e)}`, 5);
     }
   };
 
   /** The open story with this id, or a refusal. */
-  function openStory(value: unknown) {
+  async function openStory(value: unknown) {
     const id = nameArg(value, STORY_ID, "story: a story id from nge_story");
-    const story = stories().get(id);
+    const story = await (await stories()).getStory(id);
     if (!story) throw new Refusal(`no story ${id} (nge_story action=list shows them)`);
     if (story.status !== "open") throw new Refusal(`story ${id} is closed`);
     return story;
   }
 
   /** Log what a tool did in the story it was given; never fails the call that did it. */
-  function logToStory(id: string | undefined, kind: string, text: string): void {
+  async function logToStory(id: string | undefined, kind: string, text: string): Promise<void> {
     if (!id) return;
     try {
-      stories().note(id, kind, text.slice(0, STORY_NOTE_MAX), d.iso());
+      await (await stories()).addNote(id, kind, text.slice(0, STORY_NOTE_MAX), d.iso());
     } catch (e) {
       console.error(`[swg-gamemaster] cannot log to story ${id}: ${e instanceof Error ? e.message : String(e)}`);
     }
@@ -653,22 +653,49 @@ export function createGm(d: GmDeps) {
       return asyncVerb("qatool", { player, command }, { tool: "qatool", player, detail: `/qatool ${command}`, undoable: false }, signal);
     },
 
+    /** nge_activity: the tool calls agents have made through this server, newest first. Read-only. */
+    async activity(p: Record<string, unknown>): Promise<string> {
+      const store = await stories();
+      const text = (v: unknown, what: string, pattern: RegExp) => (v === undefined || v === null || v === "" ? undefined : nameArg(v, pattern, what).toLowerCase());
+      let since: string | undefined;
+      if (p.since !== undefined && p.since !== null && p.since !== "") {
+        const m = typeof p.since === "string" ? /^(\d+)([mhd])$/.exec(p.since.trim()) : null;
+        if (!m) throw new Refusal("since: a duration such as 30m, 6h or 2d");
+        since = new Date(Date.parse(d.iso()) - Number(m[1]) * { m: 60_000, h: 3_600_000, d: 86_400_000 }[m[2] as "m" | "h" | "d"]).toISOString();
+      }
+      const calls = await store.calls({
+        tool: text(p.tool, "tool: a tool name", /^[a-z_]{1,60}$/),
+        role: text(p.role, "role: gm, director, stage, storyteller or companion", /^[a-z]{1,20}$/),
+        story: text(p.story, "story: a story id", STORY_ID),
+        player: p.player === undefined || p.player === null || p.player === "" ? undefined : playerArg(p.player),
+        errorsOnly: p.errors_only === true,
+        since,
+        limit: p.limit === undefined || p.limit === null ? 20 : wholeIn(p.limit, "limit", 1, 200),
+      });
+      if (!calls.length) return "(no calls match)";
+      const full = p.full === true;
+      const short = (s: string, n: number) => (s.length > n ? `${s.slice(0, n)}…` : s).replace(/\s*\n\s*/g, " ⏎ ");
+      return calls
+        .map((c) => `${c.ts} ${c.role}${c.client ? `/${c.client}` : ""} ${c.tool} ${c.isError ? "FAILED" : "ok"} ${c.ms} ms${c.story ? ` story=${c.story}` : ""}\n  args: ${full ? c.args : short(c.args, 300)}\n  result: ${full ? c.result : short(c.result, 300)}`)
+        .join("\n");
+    },
+
     /** nge_story: the plan and the log of a story, kept by this server. Changes nothing in the game. */
     async story(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
       const action = oneOf(p.action, STORY_ACTIONS, "action");
-      const store = stories();
+      const store = await stories();
       if (action === "open") {
         const player = playerArg(p.player);
         const title = oneLine(p.title, "title", 60);
         if (typeof p.brief !== "string" || !p.brief.trim() || p.brief.trim().length > STORY_BRIEF_MAX) throw new Refusal(`brief: your plan for the story, 1 to ${STORY_BRIEF_MAX} characters`);
-        if (store.countOpen(player) >= STORY_OPEN_MAX) throw new Refusal(`${player} already has ${STORY_OPEN_MAX} open stories: close one first (nge_story action=list player=${player})`);
-        const story = store.open({ id: storyId(title, Math.random()), player, title, brief: p.brief.trim() }, d.iso());
+        if ((await store.countOpen(player)) >= STORY_OPEN_MAX) throw new Refusal(`${player} already has ${STORY_OPEN_MAX} open stories: close one first (nge_story action=list player=${player})`);
+        const story = await store.openStory({ id: storyId(title, Math.random()), player, title, brief: p.brief.trim() }, d.iso());
         return `story ${story.id} opened for ${player}: "${title}". Pass story=${story.id} to nge_scene and nge_chronicle, and note what happens.`;
       }
       if (action === "list") {
         const player = p.player === undefined || p.player === null || p.player === "" ? undefined : playerArg(p.player);
         const status = p.status === undefined || p.status === null ? "open" : oneOf(p.status, ["open", "closed", "all"] as const, "status");
-        const rows = store.list({ player, status: status === "all" ? undefined : status });
+        const rows = await store.listStories({ player, status: status === "all" ? undefined : status });
         if (!rows.length) return `(no ${status === "all" ? "" : `${status} `}stories${player ? ` for ${player}` : ""})`;
         const online = new Map<string, string>();
         for (const name of new Set(rows.filter((r) => r.status === "open").map((r) => r.player))) {
@@ -685,9 +712,9 @@ export function createGm(d: GmDeps) {
       }
       if (action === "read") {
         const id = nameArg(p.story, STORY_ID, "story: a story id from nge_story");
-        const story = store.get(id);
+        const story = await store.getStory(id);
         if (!story) throw new Refusal(`no story ${id} (nge_story action=list status=all shows them)`);
-        const notes = store.notes(id, 40);
+        const notes = await store.notes(id, 40);
         return [
           `story ${story.id} (${story.status}) for ${story.player}: "${story.title}"`,
           `opened ${story.created}, last activity ${story.updated}`,
@@ -697,20 +724,20 @@ export function createGm(d: GmDeps) {
           ...(notes.length ? notes.map((n) => `${n.ts} [${n.kind}] ${n.text}`) : ["(nothing logged yet)"]),
         ].join("\n");
       }
-      const story = openStory(p.story);
+      const story = await openStory(p.story);
       if (action === "brief") {
         if (typeof p.brief !== "string" || !p.brief.trim() || p.brief.trim().length > STORY_BRIEF_MAX) throw new Refusal(`brief: 1 to ${STORY_BRIEF_MAX} characters`);
-        store.setBrief(story.id, p.brief.trim(), d.iso());
-        store.note(story.id, "plan", "the brief was rewritten", d.iso());
+        await store.setBrief(story.id, p.brief.trim(), d.iso());
+        await store.addNote(story.id, "plan", "the brief was rewritten", d.iso());
         return `brief of ${story.id} replaced`;
       }
       if (typeof p.text !== "string" || !p.text.trim() || p.text.trim().length > STORY_NOTE_MAX) throw new Refusal(`text: 1 to ${STORY_NOTE_MAX} characters`);
       if (action === "note") {
-        store.note(story.id, "note", p.text.trim(), d.iso());
+        await store.addNote(story.id, "note", p.text.trim(), d.iso());
         return `noted in ${story.id}`;
       }
-      store.note(story.id, "outcome", p.text.trim(), d.iso());
-      store.close(story.id, d.iso());
+      await store.addNote(story.id, "outcome", p.text.trim(), d.iso());
+      await store.closeStory(story.id, d.iso());
       return `story ${story.id} closed`;
     },
 
@@ -737,11 +764,11 @@ export function createGm(d: GmDeps) {
       const minutes = wholeIn(p.minutes, "minutes", 1, 180, 30);
       const hold = p.hold === false ? 0 : 1;
       const toughness = p.toughness === undefined || p.toughness === null ? undefined : oneOf(p.toughness, TOUGHNESS, "toughness");
-      const story = p.story === undefined || p.story === null || p.story === "" ? undefined : openStory(p.story).id;
+      const story = p.story === undefined || p.story === null || p.story === "" ? undefined : (await openStory(p.story)).id;
       guardProtected(player, p.confirmed_by_owner, `a scene at ${player}`);
       const detail = `scene ${scene}: ${count} x ${mobile}${name ? ` named "${name}"` : ""} within ${radius} m of ${player}, ${level ? `level ${level}` : "at the character's level"}${toughness ? ` ${toughness}` : ""}, ${minutes} min`;
       const cast = await asyncVerb("scene", { player, scene, mobile, name, count, radius, level, toughness, minutes, hold }, { tool: "scene", player, detail, undoable: true }, signal);
-      logToStory(story, "scene", `cast ${detail}; ${cast.split("\n").find((l) => l.startsWith("result:")) ?? "no result yet"}`);
+      await logToStory(story, "scene", `cast ${detail}; ${cast.split("\n").find((l) => l.startsWith("result:")) ?? "no result yet"}`);
       return cast;
     },
 
@@ -841,7 +868,7 @@ export function createGm(d: GmDeps) {
         if (t.target !== undefined && t.target !== null) out.target = nameArg(t.target, RELIC_NAME, `task ${n} target: a creature name (nge_catalog kind=creature)`);
         return out;
       });
-      const story = p.story === undefined || p.story === null || p.story === "" ? undefined : openStory(p.story).id;
+      const story = p.story === undefined || p.story === null || p.story === "" ? undefined : (await openStory(p.story)).id;
       guardProtected(player, p.confirmed_by_owner, `a chronicle for ${player}`);
       await readVerb("chronicle", { player, action: "draft", title, text, by }, signal);
       for (const [i, t] of tasks.entries()) {
@@ -853,7 +880,7 @@ export function createGm(d: GmDeps) {
       }
       const detail = `chronicle "${title}" by ${by} for ${player}, ${tasks.length} task(s)`;
       const started = await asyncVerb("chronicle", { player, action: "start" }, { tool: "chronicle", player, detail, undoable: false }, signal);
-      logToStory(story, "chronicle", `${detail}: ${tasks.map((t, i) => `${i + 1}. ${t.title}`).join("; ")}; ${started.split("\n").find((l) => l.startsWith("result:")) ?? "no result yet"}`);
+      await logToStory(story, "chronicle", `${detail}: ${tasks.map((t, i) => `${i + 1}. ${t.title}`).join("; ")}; ${started.split("\n").find((l) => l.startsWith("result:")) ?? "no result yet"}`);
       return started;
     },
 
