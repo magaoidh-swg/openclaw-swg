@@ -6,6 +6,33 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+## Server 0.37.0
+
+The product's own agents with a switch each (issue #188), the Studio chat choosing its model
+(issue #190), this application answering a name's tells itself (issue #177), names for the team
+(issue #178), the Tools page naming the modes (issue #189), and the Core3 driver calling the fork's
+module by its name (swgemu-Core3 issue 112).
+
+**Read this before you update a running server.** Each point is in the entry it belongs to, below.
+
+- **Back up the game master's database first.** The service applies **store migrations 18, 21 and
+  22** at its first start (`agent.defined`, `off`, `off_by`; the table `turn` and
+  `name.answers`, `name.limits`, `tool_call.turn`; `name.level`). The Studio applies **Studio
+  migrations 4 and 5** at its first start (`studio.conversation.choice`; `name` and `turn` on
+  `studio.model_call`). Update the service, the web application and the Studio together.
+- **The configuration's keys are their agent's.** A call with `SWG_MCP_TOKEN`,
+  `SWG_MCP_TOKEN_SUPPORT` and the other keys of the configuration is recorded under that mode's
+  agent, counts against that agent's day, and is refused while a person has switched that agent
+  off. The activity log and the budgets of a running server read differently from this release on.
+- **Data API:** `POST /api/agents` is gone; an agent is switched and connected with
+  `POST /api/agents/<id>/on`, `/off`, `/connect`, `/disconnect`.
+- **The Studio starts the runner** (`STUDIO_RUNNER`, on by default). It does nothing until a
+  person switches a name to "Answered here" on the Names page; every name starts off, and tells are
+  recorded as before. The Settings page has a new job, "Answering a player in game".
+- **A seventh mode, Staff,** with its agent. Nothing changes until a person binds a name to it.
+- **Core3:** the driver calls `GameMaster` and falls back to `DungeonMaster` on a server built
+  before the name changed. Nothing to do.
+
 ### Core3: the driver calls the fork's module by its name, GameMaster (swgemu-Core3 issue 112)
 
 Nothing to do for a running server.
