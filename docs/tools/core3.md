@@ -88,8 +88,8 @@ Limits:
 Does not install scripts, run SQL, save, back up, or start/stop/restart the server; those are separate tools.
 Use when: To call one named Lua function that already exists on the server, such as the game-master module's spawn and sweep. For anything that needs your own code use eval.
 Examples:
-- "Clean up everything spawned for the pit event." → {"name":"DungeonMaster:sweep","args":["pit"]}
-- "What has the game master spawned?" → {"name":"DungeonMaster:list"}
+- "Clean up everything spawned for the pit event." → {"name":"GameMaster:sweep","args":["pit"]}
+- "What has the game master spawned?" → {"name":"GameMaster:list"}
 ```
 
 | Parameter | Type | Required | |
@@ -150,7 +150,7 @@ Names: letters, digits, _ and -, ending .lua. init.lua is generated and cannot b
 Use when: To manage the agent's own Lua modules on the server: list them, read one, install or remove one. Not for a one-off change (eval) and not for the game's own scripts (override).
 Examples:
 - "Which agent scripts are installed?" → {"action":"list"}
-- "Show the game-master module." → {"action":"cat","name":"DungeonMaster.lua"}
+- "Show the game-master module." → {"action":"cat","name":"GameMaster.lua"}
 ```
 
 | Parameter | Type | Required | |
@@ -203,7 +203,7 @@ Examples:
 
 ```text
 Run a Lua snippet on the live server now and get its return values back as JSON (pointers come back as object descriptions), plus anything it print()s. No module, no reload, real types.
-Runs in the DungeonMaster sandbox: spawn and item budgets, an instruction budget, checked object wrappers, no os, io or debug. Helpers inside the snippet: inspect(target, depth) — a character, NPC or item as a table (target: a pointer, an object id, or a player name); find(target) — a pointer; datatable(path, first, count) — a client datatable, e.g. datatables/skill/skills.iff; str('@skl_n:combat_marksman') — a client string.
+Runs in the GameMaster sandbox: spawn and item budgets, an instruction budget, checked object wrappers, no os, io or debug. Helpers inside the snippet: inspect(target, depth) — a character, NPC or item as a table (target: a pointer, an object id, or a player name); find(target) — a pointer; datatable(path, first, count) — a client datatable, e.g. datatables/skill/skills.iff; str('@skl_n:combat_marksman') — a client string.
 Modes:
 - read: any state-changing method or global is refused. Use it for every lookup.
 - change (default): changes the world. `undo` is required: a snippet that reverses it (undo runs it). Journalled.
@@ -361,7 +361,7 @@ Guides:
 - grant-skills: Use when asked to grant, check or explain skill boxes for a character on a SWGEmu (Core3) Pre-CU server - box names, prerequisites, skill points, the Force-sensitive and Jedi trees - using Core3's awardSkill and hasSkill from your own Lua module.
 - scripts-and-safety: Use before writing, installing or calling your own Lua on a SWGEmu (Core3) server, and before anything destructive, wide or that touches players - backups, restarts, and acting on characters. Covers script, lua, logs, sql, backup and restart.
 - server-events: Use when asked to start one of the server's own world events on a SWGEmu (Core3) server - the GCW city landing (Darth Vader or Leia Organa lands at a city, walks through it and speaks to the crowd), or to say when the next one is due. Covers which cities, how to start one from the console, and what players see.
-- spawn-an-encounter: Use when asked to run an encounter or event on a SWGEmu (Core3) server - spawn creatures, NPCs or objects, move them, make them patrol, attack or speak, run timed steps, then clean up. Uses the DungeonMaster module when the server has it, and plain Core3 spawnMobile otherwise.
+- spawn-an-encounter: Use when asked to run an encounter or event on a SWGEmu (Core3) server - spawn creatures, NPCs or objects, move them, make them patrol, attack or speak, run timed steps, then clean up. Uses the GameMaster module when the server has it, and plain Core3 spawnMobile otherwise.
 - teleport-and-locations: Use when asked to move a character to a planet, city, starport, point of interest or building interior on a SWGEmu (Core3) server, or to find the coordinates of a place. Covers Core3's switchZone and teleport, the coordinate order, cells, and finding places in the planet scripts.
 Use when: Before multi-step work you have not done in this conversation: gearing a character, granting skills, spawning an encounter, a server event. Call it with no topic to see what guides exist.
 Examples:

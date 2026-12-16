@@ -347,8 +347,8 @@ with Lua that comes back with real results.
   `config-local.lua`, `rest/`, keys and `.env` are refused. At most 400 numbered
   lines a call.
 - `eval` writes the snippet to `<evalDir>/<id>.lua` and sends
-  `runLuaFunction DungeonMaster:eval:<id>:<options>` on the console. The fork's
-  `DungeonMaster:eval` runs it in the DungeonMaster sandbox (budgets, checked
+  `runLuaFunction GameMaster:eval:<id>:<options>` on the console. The fork's
+  `GameMaster:eval` runs it in the GameMaster sandbox (budgets, checked
   wrappers, no `os`, `io` or `debug`, an instruction limit) and writes
   `<id>.json`: `{ok, mode, results, output}`. Pointers come back as object
   descriptions. Helpers in the snippet: `inspect`, `find`, `datatable`, `str`.
@@ -367,7 +367,10 @@ with Lua that comes back with real results.
   magaoidh-swg image). Each is syntax-checked with `luaCheck`; the config file is
   also run on an empty `Core3` table with `luaInterpreter`, since one bad line
   drops the whole of `config-local.lua`. They apply at the next restart.
-- `tell` calls `DungeonMaster:_tell` through `eval`.
+- `tell` calls `GameMaster:_tell` through `eval`.
+- A fork built before the module took the name `GameMaster` has it as `DungeonMaster`. When
+  the console answers `Failed to runLuaFunction GameMaster:eval: not defined`, the driver calls
+  the older name once and keeps it until the service restarts.
 
 The server also reports events to the agent (logins, logouts, badges, deaths,
 help tickets, city landings, and a turn every two hours) as AgentChat messages
@@ -429,7 +432,7 @@ server that is not running, has no guard.
 The driver serves guides (`skills/core3/<name>/SKILL.md`) through its `guide` tool and as MCP
 resources. An agent reads one only when a request calls for it. They use only this driver's
 tools, and each says which
-server-side Lua it relies on: Core3 itself, the `DungeonMaster` module (in the
+server-side Lua it relies on: Core3 itself, the `GameMaster` module (in the
 magaoidh-swg Core3 fork only), the fork's companions, or an optional operator
 GM library. None names an account, character, server or deployment.
 
@@ -439,11 +442,11 @@ GM library. None names an account, character, server or deployment.
 | `grant-skills` | Skill box names, prerequisites, skill points, the Force-sensitive and Jedi trees; granting with `awardSkill` and checking with `hasSkill` | Core3 |
 | `gear-a-character` | `giveItem` into an inventory, credits, exact weapon and armour stats, equipping, certifications | Core3; stat setters from the fork |
 | `teleport-and-locations` | `switchZone` / `teleport`, coordinates, travel points and regions from the planet scripts, cells | Core3 |
-| `spawn-an-encounter` | Spawning, moving, patrol, attack, speech, timed steps and cleanup | `DungeonMaster` when loaded; Core3 `spawnMobile` otherwise |
+| `spawn-an-encounter` | Spawning, moving, patrol, attack, speech, timed steps and cleanup | `GameMaster` when loaded; Core3 `spawnMobile` otherwise |
 | `companions` | Calling, radial, voice orders, mounts, equipping and training companions; inspecting them | The fork's companion system only |
 | `scripts-and-safety` | Writing, installing and calling the agent's own Lua module; backups, restarts, and not acting on players unasked | Core3 |
 | `server-events` | The GCW city landing (Darth Vader or Leia Organa): cities, starting one, the schedule | Core3; `ServerProfile:cityLanding` in the fork |
-| `game-master` | Reading the game with `read` and `eval` read mode; changing it with undo, overrides and the journal; tiers and confirmations; server events | The fork: `DungeonMaster:eval`, `gm_events` |
+| `game-master` | Reading the game with `read` and `eval` read mode; changing it with undo, overrides and the journal; tiers and confirmations; server events | The fork: `GameMaster:eval`, `gm_events` |
 
 ## The web application on a Core3 server
 

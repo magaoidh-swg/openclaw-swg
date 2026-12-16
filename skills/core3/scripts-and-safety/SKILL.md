@@ -62,8 +62,8 @@ end
   `readStringSharedMemory`, `writeSharedMemory`, `readSharedMemory`) or
   `writeScreenPlayData` on an object.
 - **No endless loops.** Core3 has no instruction limit; `while true do end`
-  hangs a server thread. On servers with the `DungeonMaster` module,
-  `DungeonMaster:call` runs a function with an instruction budget (see
+  hangs a server thread. On servers with the `GameMaster` module,
+  `GameMaster:call` runs a function with an instruction budget (see
   spawn-an-encounter).
 
 Core3 globals used across these skills, all registered in Core3's

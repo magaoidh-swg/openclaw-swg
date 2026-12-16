@@ -14,8 +14,8 @@ return nil and `spawnMobile` spawn nothing.
 
 | Kind | Used by | Looks like | Defined by |
 |---|---|---|---|
-| Object template path | `giveItem`, `spawnSceneObject`, `DungeonMaster` `spawn` with kind `object`, `give` | `object/weapon/ranged/rifle/rifle_t21.iff` | `ObjectTemplates:addTemplate(<lua name>, "<path>")` in a `serverobjects.lua` or the item's own file |
-| Creature (mobile) template name | `spawnMobile`, `DungeonMaster` `spawn` with kind `mobile` | `rancor`, `alkhara_bandit` | `CreatureTemplates:addCreatureTemplate(<lua name>, "<name>")` in `mobile/<planet>/<name>.lua` |
+| Object template path | `giveItem`, `spawnSceneObject`, `GameMaster` `spawn` with kind `object`, `give` | `object/weapon/ranged/rifle/rifle_t21.iff` | `ObjectTemplates:addTemplate(<lua name>, "<path>")` in a `serverobjects.lua` or the item's own file |
+| Creature (mobile) template name | `spawnMobile`, `GameMaster` `spawn` with kind `mobile` | `rancor`, `alkhara_bandit` | `CreatureTemplates:addCreatureTemplate(<lua name>, "<name>")` in `mobile/<planet>/<name>.lua` |
 
 Object paths:
 

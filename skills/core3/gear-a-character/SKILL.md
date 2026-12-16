@@ -44,9 +44,9 @@ lua name="MyGm:give" args=["Han","object/weapon/ranged/rifle/rifle_t21.iff"]
 - Credits: `CreatureObject(p):addCashCredits(n, true)` or `addBankCredits(n, true)`;
   read with `getCashCredits()` / `getBankCredits()` first.
 
-On servers with the `DungeonMaster` module, `DungeonMaster:give` does the same
+On servers with the `GameMaster` module, `GameMaster:give` does the same
 and records it for undo:
-`lua name="DungeonMaster:give" args=["Han","object/weapon/ranged/rifle/rifle_t21.iff"]`
+`lua name="GameMaster:give" args=["Han","object/weapon/ranged/rifle/rifle_t21.iff"]`
 (or `credits=500` in place of the template). See spawn-an-encounter.
 
 ## Set exact stats (this fork only)

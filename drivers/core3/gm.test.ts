@@ -5,6 +5,7 @@ import {
   GmRefusal,
   isReadOnlySql,
   luaString,
+  moduleUndefined,
   numberLines,
   parseEvalMode,
   parseJournal,
@@ -51,10 +52,10 @@ describe("isReadOnlySql", () => {
 
 describe("eval helpers", () => {
   it("builds the console line", () => {
-    expect(evalConsoleLine("e1", "change", {})).toBe("runLuaFunction DungeonMaster:eval:e1");
-    expect(evalConsoleLine("e1", "read", { protect: "protect=A,B" })).toBe("runLuaFunction DungeonMaster:eval:e1:mode=read:protect=A,B");
+    expect(evalConsoleLine("e1", "change", {})).toBe("runLuaFunction GameMaster:eval:e1");
+    expect(evalConsoleLine("e1", "read", { protect: "protect=A,B" })).toBe("runLuaFunction GameMaster:eval:e1:mode=read:protect=A,B");
     expect(evalConsoleLine("e1", "destructive", { allowProtected: true, instructionBudget: 5.5 })).toBe(
-      "runLuaFunction DungeonMaster:eval:e1:dangerous=1:destructive=1:allow_protected=1:instruction_budget=5",
+      "runLuaFunction GameMaster:eval:e1:dangerous=1:destructive=1:allow_protected=1:instruction_budget=5",
     );
   });
   it("parses modes and protect lists, and quotes Lua strings", () => {
@@ -131,7 +132,7 @@ describe("createGm", () => {
     const out = await createGm(f.deps).eval({ code: "return 1", mode: "read" });
     expect(out).toContain("(read)");
     expect(out).toContain('"ok": true');
-    expect(f.lines[0]).toMatch(/^runLuaFunction DungeonMaster:eval:e\w+:mode=read:protect=Owner$/);
+    expect(f.lines[0]).toMatch(/^runLuaFunction GameMaster:eval:e\w+:mode=read:protect=Owner$/);
     expect(f.files.has("/agent/journal/journal.jsonl")).toBe(false);
   });
 
@@ -189,11 +190,66 @@ describe("createGm", () => {
     expect(f.calls.some((c) => c[0] === "luac5.3" && c[1] === "-p")).toBe(true);
   });
 
-  it("tells through DungeonMaster:_tell with a quoted string", async () => {
+  it("tells through GameMaster:_tell with a quoted string", async () => {
     const f = fakeDeps();
     await createGm(f.deps).tell("Ann", 'say "hi"');
     const src = [...f.files.entries()].find(([k]) => k.endsWith(".lua"))?.[1];
-    expect(src).toBe('return DungeonMaster:_tell({name = "Ann", text = "say \\"hi\\""})');
+    expect(src).toBe('return GameMaster:_tell({name = "Ann", text = "say \\"hi\\""})');
     await expect(createGm(f.deps).tell("a b", "x")).rejects.toThrow(GmRefusal);
+  });
+});
+
+describe("the module's name: GameMaster, and the older global on a server built before it", () => {
+  // A made-up server that knows the module by one name only. Any other name is "not defined", as
+  // ServerCore's runLuaFunction says it.
+  function serverKnowing(name: string) {
+    const f = fakeDeps();
+    f.deps.consoleLine = async (line) => {
+      f.lines.push(line);
+      const [module, , id] = line.replace("runLuaFunction ", "").split(":");
+      if (module !== name) return [`Attemping to run ${module}:eval`, `Failed to runLuaFunction ${module}:eval: not defined`];
+      f.files.set(`/tmp/gm-eval/${id}.json`, JSON.stringify({ ok: true, results: [1] }));
+      return [`{"id":"${id}"}`];
+    };
+    return f;
+  }
+  const modules = (lines: string[]) => lines.map((l) => l.split(" ")[1]!.split(":")[0]);
+
+  it("calls GameMaster, and never the older name, on a server that has it", async () => {
+    const f = serverKnowing("GameMaster");
+    const gm = createGm(f.deps);
+    expect(await gm.eval({ code: "return 1", mode: "read" })).toContain('"ok": true');
+    await gm.tell("Ann", "hi");
+    expect(modules(f.lines)).toEqual(["GameMaster", "GameMaster"]);
+    const src = [...f.files.entries()].find(([k]) => k.endsWith(".lua"))?.[1];
+    expect(src).toBe('return GameMaster:_tell({name = "Ann", text = "hi"})');
+  });
+
+  it("falls back to DungeonMaster once when GameMaster is not defined, and remembers it", async () => {
+    const f = serverKnowing("DungeonMaster");
+    const gm = createGm(f.deps);
+    expect(await gm.eval({ code: "return 1", mode: "read" })).toContain('"ok": true');
+    await gm.eval({ code: "return 2", mode: "read" });
+    expect(modules(f.lines)).toEqual(["GameMaster", "DungeonMaster", "DungeonMaster"]);
+  });
+
+  it("writes a tell's snippet again for the older name when the first call finds GameMaster missing", async () => {
+    const f = serverKnowing("DungeonMaster");
+    await createGm(f.deps).tell("Ann", "hi");
+    expect(modules(f.lines)).toEqual(["GameMaster", "DungeonMaster"]);
+    const src = [...f.files.entries()].find(([k]) => k.endsWith(".lua"))?.[1];
+    expect(src).toBe('return DungeonMaster:_tell({name = "Ann", text = "hi"})');
+  });
+
+  it("does not fall back on any other failure", async () => {
+    const f = fakeDeps();
+    f.deps.consoleLine = async (line) => {
+      f.lines.push(line);
+      return ["Failed to runLuaFunction GameMaster:eval: attempt to index a nil value"];
+    };
+    await expect(createGm(f.deps).eval({ code: "return 1", mode: "read" })).rejects.toThrow(/Is GameMaster:eval loaded/);
+    expect(modules(f.lines)).toEqual(["GameMaster"]);
+    expect(moduleUndefined(["Failed to runLuaFunction GameMaster:eval: not defined"], "GameMaster")).toBe(true);
+    expect(moduleUndefined(["Failed to runLuaFunction DungeonMaster:eval: not defined"], "GameMaster")).toBe(false);
   });
 });

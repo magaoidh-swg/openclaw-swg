@@ -7,7 +7,7 @@ make them attack" refer to what you asked last.
 
 On a Core3 server the agent works by **reading the server's own Lua scripts** and then
 **running small Lua snippets on the live server**, each with an undo. Scenes and encounters
-go through the DungeonMaster screenplay of the magaoidh-swg Core3 fork when the server has it.
+go through the GameMaster screenplay of the magaoidh-swg Core3 fork when the server has it.
 The replies below are illustrative: names, numbers and object ids come from your server.
 
 Under each example, *How* names the tools the agent uses.
@@ -26,7 +26,7 @@ Holocron tells you: Swept event pit: two rancors despawned.
 ```
 
 *How:* `online` for your position, the find-a-template skill for `rancor`,
-`DungeonMaster:spawn` / `attack` / `sweep` through `lua`.
+`GameMaster:spawn` / `attack` / `sweep` through `lua`.
 
 ```text
 /tell Holocron put a stormtrooper patrol on the Bestine starport steps, 4 troopers, looping
@@ -62,7 +62,7 @@ Holocron tells you: Tatooine weather set to 4 (sandstorm). Say clear skies and I
 Holocron tells you: Jawa trader at your feet, tagged jawa_shop. He speaks every 30 s and despawns in 5 minutes.
 ```
 
-*How:* the server-events skill (Core3's own `CityControlLanding`), DungeonMaster `weather`,
+*How:* the server-events skill (Core3's own `CityControlLanding`), GameMaster `weather`,
 `spawn`, `say` and `eventStart` for timed steps.
 
 ## Fixing character issues

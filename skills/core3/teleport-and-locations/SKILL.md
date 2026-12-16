@@ -90,9 +90,9 @@ lua name="MyGm:go" args=["Han","tatooine","3599.9","5","-4780.4"]
 - `getPlayerByName` also finds offline characters. Do not move an offline
   character unless asked; the move happens when they next log in, if at all.
 
-On servers with the `DungeonMaster` module, `DungeonMaster:move` moves a tagged
+On servers with the `GameMaster` module, `GameMaster:move` moves a tagged
 object, an object id or a player on the same planet, with a dry run and undo:
-`lua name="DungeonMaster:move" args=["player=Han","30","4","40","0"]`.
+`lua name="GameMaster:move" args=["player=Han","30","4","40","0"]`.
 
 ## Indoors (cells)
 

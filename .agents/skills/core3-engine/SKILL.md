@@ -35,9 +35,11 @@ what the driver adds.
   `runLuaFunction <Module>:<function>:<args>`, and reads the server's log for the result line
   (`drivers/core3/server.ts`). It does not use Core3's REST API; files under `rest/` are among the
   secrets `read` refuses.
-- **A snippet is handed over as a file** and run by `DungeonMaster:eval`, a Lua module of the
+- **A snippet is handed over as a file** and run by `GameMaster:eval`, a Lua module of the
   fork. A stock Core3 does not have it, and the driver says so when no result file appears
-  (`drivers/core3/gm.ts`).
+  (`drivers/core3/gm.ts`). A fork built before the module took that name has it as the global
+  `DungeonMaster`: when the console answers `Failed to runLuaFunction GameMaster:eval: not
+  defined`, the driver calls the older name once and keeps it for the rest of the process.
 - **Every snippet is linted first** (`drivers/core3/lint.ts`, tests in `lint.test.ts` with
   `lint.fixture.ts`): unknown functions against the fork's Lua API reference when the server has
   one (`luaApiDir`), and calls that destroy something, which need the mode `destructive`. Then
