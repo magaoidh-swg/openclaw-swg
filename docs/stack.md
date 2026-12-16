@@ -63,6 +63,7 @@ One stack serves one game server; a second game server gets a second stack and i
 | Now | Open stories, who is online, the latest tool calls and game events, live | |
 | Studio | A chat with the authoring agent: it looks things up in the game and saves drafts | Ask for a theme, a server event, a character, a place, a template |
 | Canon | Everything written about the world, by kind and state | Write, edit (each save is a version), approve, switch on, end, archive |
+| Arcs, and one arc | Server-wide stories: the phases, which one runs, its count, the log | Start (with the owner's yes), count, advance, suspend, resume, cancel |
 | Stories, and one story | Each in-game story's brief and one timeline of its notes, the tool calls made for it and what the game reported | Add a note for the agent, rewrite the brief, close it as done, failed or abandoned, archive it |
 | Characters, and one character | Everyone the game master has dealt with | Ask the game for the character's situation, sheet and journal quests; abandon a quest the game master wrote |
 | Changes | What the game master changed in the game: scenes, quests, grants, spawns | End a scene, undo a change |
@@ -98,8 +99,8 @@ tool needs the owner's confirmation, the page asks for it.
 | `off` (the default in the compose file) | The pages only read, and write the canon |
 | `on` | People can act. With no sign-in, that is everyone who can reach the port |
 
-Four tools are never run from the web application, whatever the setting: running code in the game
-(`nge_eval`), QA commands, raw console commands, and stopping or restarting the game server.
+Three tools are never run from the web application, whatever the setting: running code in the game
+(`nge_eval`), QA commands (`nge_qatool`), and stopping or restarting the game server (`nge_restart`).
 Those stay with an agent that holds the main token.
 
 `core` holds the Docker socket: it is how the game master reaches the game server, and it is

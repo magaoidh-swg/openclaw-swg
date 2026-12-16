@@ -268,20 +268,44 @@ stateDiagram-v2
     end note
 ```
 
-### An arc (planned)
+### An arc
+
+An arc is a story for the whole server in phases. It has two parts with separate lifecycles. The
+**content** is a piece of the canon (kind `arc`, its phases in its structured fields), written by a
+person or drafted by an agent, and approved by a person. The **run** is the arc in motion: which
+phase it is in, since when, and what has been counted.
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Draft: the director writes it
-    Draft --> Scheduled: the owner approves
-    Scheduled --> Running: its start time
-    Running --> Running: next phase (a time, a count, an outcome)
-    Running --> Suspended: stop switch
-    Suspended --> Running
-    Running --> Ended: last phase, or cancelled (world changes undone)
-    Ended --> Archived
-    Archived --> Draft: run again from its template
+    [*] --> Draft: a person writes it, or an agent drafts it
+    Draft --> Approved: a person approves
+    Approved --> Running: start, with the owner's yes
+    state Running {
+        [*] --> Phase
+        Phase --> Phase: its days are over, its count is reached, or an outcome advances it
+    }
+    Running --> Suspended: suspend
+    Suspended --> Running: resume (the time it stood still does not count)
+    Running --> Ended: after the last phase
+    Running --> Cancelled: cancel, with the owner's yes
+    Suspended --> Cancelled
+    Ended --> [*]
+    Cancelled --> [*]
 ```
+
+| Question | Answer |
+|---|---|
+| Who is the clock? | The game master service. Every minute it ends each phase whose days are over. No agent has to be connected |
+| Where is the run kept? | In the game master's database (`arc_run`, `arc_log`). Nothing in the game |
+| What survives a restart of the service? | Everything. After a long stop, the phase whose time passed ends at the first tick, and the next one starts then with its full length |
+| What survives a restart of the game? | Everything: the game holds none of it |
+| How does an in-game agent know? | `nge_situation` ("IN FORCE") and `nge_canon` ("ARCS") give the current phase's text on every read; `nge_arc` reads the whole arc |
+| What does a phase do in the game? | Nothing by itself. Agents stage scenes and quests that fit it, per player |
+| Who counts? | An agent that saw it happen (`nge_arc action=count`), or a person on the arc's page. The game does not report kills to the arc |
+| What is AI on the fly, and what is written once? | The arc and its phases are written once and approved. Which scene a player meets inside a phase is decided live |
+
+What an arc does not do yet: change towns, pay participants, or run a second time from a template
+([the proposal](../proposals/living-world.md), sections 5.3 and 5.5).
 
 ## 8. What happens when
 
@@ -315,7 +339,7 @@ the quest was written to meet a scene, or for a task the AI completes itself (`a
 |---|---|
 | A quest's tasks | The game's database, by the game, as part of the quest object |
 | A story across several quests and scenes | The story store: its brief and its log |
-| A world-wide arc with phases | Nothing yet; planned for the same store |
+| A world-wide arc with phases | The game master's database: the run (phase, since when, the count) and its log |
 
 ## 9. The canon and the studio
 
@@ -365,19 +389,20 @@ holds no tool that changes the game, and it cannot rewrite approved content.
 | Canon tools, content API | Automated tests; drafts written by the authoring agent on a real model |
 | Studio service | Automated tests with a scripted agent; one real chat turn end to end on a local model |
 | Web application | Builds; its API is tested; the pages have not had a person's review |
+| The operator's actions in the web application | Automated tests; driven in a real browser against the three images, and read-only against a live server |
+| Arcs | Automated tests of the clock, counts, suspension and a long stop, on SQLite and PostgreSQL; driven in a real browser. Not yet run over days with players |
 | An in-game agent running a whole story from a plain request | Not yet |
 
 ## 11. What is still open
 
-The rest of the supporting service (actions in the web application, more records, one address)
-is proposed in [platform.md](../proposals/platform.md), and content written by people with an
-authoring AI in [studio.md](../proposals/studio.md).
+The thinking behind the supporting service is in [platform.md](../proposals/platform.md), and
+behind content written by people with an authoring AI in [studio.md](../proposals/studio.md).
 
 Planned in the [proposal](../proposals/living-world.md), section 4, on top of the story store:
 
 - a login is matched against open stories and wakes an agent, so the scene a returning player's
   task needs is staged again without anyone asking;
-- arcs with phases, a clock, cast and a participation ledger;
+- for arcs: world changes per phase, a participation ledger, and running an arc again from a template;
 - world changes recorded with their undo and reapplied after a game restart.
 
 Until the first of these exists, the safe way to write a story that survives an absence is to make

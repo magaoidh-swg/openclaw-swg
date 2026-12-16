@@ -3,6 +3,24 @@
 Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions are tags
 `<plugin id>-v<version>`.
 
+## Server 0.17.0
+
+Arcs: a story for the whole server, in phases, with the service as the clock.
+
+- **An arc** is canon of kind `arc` whose structured fields list its phases: each a title, what is
+  true while it runs, and what ends it (days, a count, or an outcome). The phases are checked when
+  the arc is written, by a person or by `nge_draft`.
+- **`nge_arc`** runs it: list, read, start and cancel (with the owner's yes), count, note,
+  advance, suspend, resume. 40 tools. The `director` role holds it.
+- **The clock.** Every minute the service ends each phase whose days are over, with no agent
+  connected, and across restarts. Store schema 6 (`arc_run`, `arc_log`).
+- **Every agent sees the phase in force**: `nge_situation` and `nge_canon` name each running
+  arc, where it stands and what its phase says.
+- **Pages.** Arcs, and one arc: its phases, the count, the log, and the actions. The canon's
+  editor has a phase editor for arcs.
+- Guide `swg-source-arcs`: running an arc, and designing a phase.
+- `nge_console` can be run from the web application: it only reads.
+
 ## Server 0.16.0
 
 People can act from the web application, through the same tools as the agents.

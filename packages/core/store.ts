@@ -122,6 +122,31 @@ export interface Content {
   version: number;
 }
 
+export const ARC_STATES = ["running", "suspended", "ended", "cancelled"] as const;
+export type ArcState = (typeof ARC_STATES)[number];
+
+/** An arc in motion. The arc itself is the content with the same id (kind `arc`). */
+export interface ArcRun {
+  arc: string;
+  state: ArcState;
+  /** The current phase, counted from 0. */
+  phase: number;
+  /** When the current phase began (ISO). Moved forward by the length of a suspension. */
+  phaseStarted: string;
+  /** What has been counted in the current phase. */
+  count: number;
+  started: string;
+  updated: string;
+  suspendedAt?: string;
+  ended?: string;
+}
+
+export interface ArcLogEntry {
+  ts: string;
+  kind: string;
+  text: string;
+}
+
 export const STORY_OPEN_MAX = 5;
 export const STORY_BRIEF_MAX = 4000;
 export const STORY_NOTE_MAX = 1000;
@@ -175,13 +200,22 @@ export interface Store {
   setContentState(id: string, state: ContentState, by: string, now: string): Promise<void>;
   /** Earlier versions and state changes, newest first. */
   contentHistory(id: string): Promise<Array<{ ts: string; who: string; what: string; title: string; text: string }>>;
+  /** Start a run of an arc at its first phase. One run per arc. */
+  startArcRun(arc: string, now: string): Promise<ArcRun>;
+  getArcRun(arc: string): Promise<ArcRun | undefined>;
+  /** Newest first; all states unless some are named. */
+  listArcRuns(states?: readonly ArcState[]): Promise<ArcRun[]>;
+  updateArcRun(arc: string, change: Partial<Pick<ArcRun, "state" | "phase" | "phaseStarted" | "count" | "ended">> & { suspendedAt?: string | null }, now: string): Promise<void>;
+  addArcLog(arc: string, kind: string, text: string, now: string): Promise<void>;
+  /** The newest `last` entries, oldest first. */
+  arcLog(arc: string, last: number): Promise<ArcLogEntry[]>;
   addEvents(events: ReadonlyArray<Omit<GameEvent, "n">>): Promise<void>;
   events(filter: EventFilter): Promise<GameEvent[]>;
   kvGet(key: string): Promise<string | undefined>;
   kvSet(key: string, value: string): Promise<void>;
   characters(): Promise<CharacterSummary[]>;
-  /** The newest call and event numbers and the latest story change: what a live view compares to know something happened. */
-  heads(): Promise<{ call: number; event: number; story: string }>;
+  /** The newest call and event numbers and the latest story and arc change: what a live view compares to know something happened. */
+  heads(): Promise<{ call: number; event: number; story: string; arc: string }>;
   /** Stories, calls and events counted, for an overview. `since` bounds the calls and events. */
   counts(since: string): Promise<{ openStories: number; closedStories: number; calls: number; failedCalls: number; events: number }>;
   /** Everything, oldest first: for moving to another store. */
@@ -295,6 +329,23 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
     sqlite: [`alter table story add column result text`, `alter table story add column archived integer not null default 0`],
     postgres: [`alter table story add column result text`, `alter table story add column archived integer not null default 0`],
   },
+  {
+    id: 6,
+    sqlite: [
+      `create table arc_run (
+         arc text primary key, state text not null, phase integer not null, phase_started text not null,
+         count integer not null, started text not null, updated text not null, suspended_at text, ended text)`,
+      `create table arc_log (n integer primary key autoincrement, arc text not null, ts text not null, kind text not null, text text not null)`,
+      `create index arc_log_arc on arc_log (arc, n)`,
+    ],
+    postgres: [
+      `create table arc_run (
+         arc text primary key, state text not null, phase integer not null, phase_started text not null,
+         count integer not null, started text not null, updated text not null, suspended_at text, ended text)`,
+      `create table arc_log (n bigserial primary key, arc text not null, ts text not null, kind text not null, text text not null)`,
+      `create index arc_log_arc on arc_log (arc, n)`,
+    ],
+  },
 ];
 
 async function migrate(db: Db, dialect: "sqlite" | "postgres"): Promise<void> {
@@ -316,6 +367,32 @@ type StoryRow = Omit<Story, "result" | "archived"> & { result: string | null; ar
 function toStory(r: StoryRow): Story {
   const { result, archived, ...rest } = r;
   return { ...rest, ...((STORY_RESULTS as readonly string[]).includes(result ?? "") ? { result: result as StoryResult } : {}), archived: Number(archived) === 1 };
+}
+
+interface ArcRunRow {
+  arc: string;
+  state: string;
+  phase: number | string;
+  phase_started: string;
+  count: number | string;
+  started: string;
+  updated: string;
+  suspended_at: string | null;
+  ended: string | null;
+}
+
+function toArcRun(r: ArcRunRow): ArcRun {
+  return {
+    arc: r.arc,
+    state: r.state as ArcState,
+    phase: Number(r.phase),
+    phaseStarted: r.phase_started,
+    count: Number(r.count),
+    started: r.started,
+    updated: r.updated,
+    ...(r.suspended_at ? { suspendedAt: r.suspended_at } : {}),
+    ...(r.ended ? { ended: r.ended } : {}),
+  };
 }
 
 function sqliteDb(file?: string): Db {
@@ -537,6 +614,43 @@ function build(db: Db, kind: string, where: string): Store {
       return db.all("select ts, who, what, title, text from content_history where content = ? order by n desc limit 100", [id]);
     },
 
+    async startArcRun(arc, now) {
+      await db.run("insert into arc_run (arc, state, phase, phase_started, count, started, updated) values (?, 'running', 0, ?, 0, ?, ?)", [arc, now, now, now]);
+      return (await this.getArcRun(arc)) as ArcRun;
+    },
+
+    async getArcRun(arc) {
+      const row = (await db.all<ArcRunRow>("select * from arc_run where arc = ?", [arc]))[0];
+      return row ? toArcRun(row) : undefined;
+    },
+
+    async listArcRuns(states) {
+      const rows = await db.all<ArcRunRow>(`select * from arc_run${states?.length ? ` where state in (${states.map(() => "?").join(", ")})` : ""} order by updated desc limit 200`, states ? [...states] : []);
+      return rows.map(toArcRun);
+    },
+
+    async updateArcRun(arc, change, now) {
+      const set: string[] = ["updated = ?"];
+      const args: unknown[] = [now];
+      const column = { state: "state", phase: "phase", phaseStarted: "phase_started", count: "count", ended: "ended", suspendedAt: "suspended_at" } as const;
+      for (const key of Object.keys(column) as Array<keyof typeof column>) {
+        if (change[key] === undefined) continue;
+        set.push(`${column[key]} = ?`);
+        args.push(change[key]);
+      }
+      await db.run(`update arc_run set ${set.join(", ")} where arc = ?`, [...args, arc]);
+    },
+
+    async addArcLog(arc, kind, text, now) {
+      await db.run("insert into arc_log (arc, ts, kind, text) values (?, ?, ?, ?)", [arc, now, kind, text]);
+      await db.run("update arc_run set updated = ? where arc = ?", [now, arc]);
+    },
+
+    async arcLog(arc, last) {
+      const rows = await db.all<ArcLogEntry>("select ts, kind, text from arc_log where arc = ? order by n desc limit ?", [arc, last]);
+      return rows.reverse();
+    },
+
     async addEvents(events) {
       for (const e of events) {
         await db.run("insert into game_event (ts, type, player, scene, actor, kind, raw) values (?, ?, ?, ?, ?, ?, ?)", [e.ts, e.type, e.player ?? null, e.scene ?? null, e.actor ?? null, e.kind ?? null, clip(e.raw)]);
@@ -603,6 +717,7 @@ function build(db: Db, kind: string, where: string): Store {
         call: Number((await one("select max(n) as v from tool_call")) ?? 0),
         event: Number((await one("select max(n) as v from game_event")) ?? 0),
         story: String((await one("select max(updated) as v from story")) ?? ""),
+        arc: String((await one("select max(updated) as v from arc_run")) ?? ""),
       };
     },
 

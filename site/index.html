@@ -133,7 +133,7 @@
     <div class="two">
       <div class="panel">
         <h3>SWG Source <span class="tag good">full</span></h3>
-        <p>The NGE-era server code: C++ engine, Java scripts. Everything on this page: 39 tools, storytelling, the web application and the studio. A CU-hybrid server on the same engine uses the same driver.</p>
+        <p>The NGE-era server code: C++ engine, Java scripts. Everything on this page: 40 tools, storytelling, the web application and the studio. A CU-hybrid server on the same engine uses the same driver.</p>
       </div>
       <div class="panel">
         <h3>Core3 (SWGEmu, Pre-CU) <span class="tag">support tools</span></h3>
@@ -149,10 +149,12 @@
       <div class="card"><h3>Journal quests</h3><p>AI-written quests in the game's own journal, with a waypoint on every step and counters the game keeps.</p></div>
       <div class="card"><h3>Directed scenes</h3><p>NPCs that speak, listen, move and fight on cue, with instant reactions loaded in advance.</p></div>
       <div class="card"><h3>Story memory</h3><p>The plan and a log of each story, so it outlasts a conversation, a restart, and a week away.</p></div>
+      <div class="card"><h3>Arcs</h3><p>A story for the whole server in phases over days or weeks. The service is the clock; every agent reads the phase in force.</p></div>
       <div class="card"><h3>The canon</h3><p>Setting, themes, server-wide events, recurring characters, places, templates. Versioned, approved by a person.</p></div>
       <div class="card"><h3>The Studio</h3><p>A chat with an authoring AI that checks the game for what exists and saves drafts for you to approve.</p></div>
       <div class="card"><h3>Roles</h3><p>A token per role. A storyteller or a stage manager cannot grant credits, whatever its prompt is talked into.</p></div>
       <div class="card"><h3>Activity log</h3><p>Every tool call an agent made, with arguments, result, duration, and whether it was refused.</p></div>
+      <div class="card"><h3>Step in</h3><p>From the web application: a note to steer a story, end a scene, undo a change. Through the same tools, logged the same.</p></div>
       <div class="card"><h3>Support tools</h3><p>Help a player, grant, move, fix a quest, read logs, back up, restart. Journalled, with undo.</p></div>
       <div class="card"><h3>Guards</h3><p>Protected characters, owner confirmation for risky actions, input checked before the game sees it.</p></div>
       <div class="card"><h3>Guides for agents</h3><p>How-to guides served with the tools: storytelling, quests, scenes, incidents, operations.</p></div>
@@ -171,9 +173,10 @@
           <tr><td>Scenes, the situation report, journal quests</td><td><span class="tag good">built</span> played in game</td></tr>
           <tr><td>Story memory, activity log, event intake, roles</td><td><span class="tag good">built</span> tested</td></tr>
           <tr><td>The canon, the web application, the Studio</td><td><span class="tag warn">first version</span> not yet used by anyone but its author</td></tr>
+          <tr><td>Acting from the web application; arcs with phases and a clock</td><td><span class="tag warn">first version</span> tested, not yet run over days with players</td></tr>
           <tr><td>An agent running a whole story by itself from a plain request</td><td><span class="tag">not yet done</span></td></tr>
           <tr><td>Quest chains and rewards, things to find, a fuller picture of the player</td><td><span class="tag">designed</span></td></tr>
-          <tr><td>Story arcs over weeks, towns that change with them</td><td><span class="tag">designed</span></td></tr>
+          <tr><td>Towns that change with an arc, rewards for taking part</td><td><span class="tag">designed</span></td></tr>
         </tbody>
       </table>
     </div>
@@ -183,8 +186,7 @@
         <ol>
           <li>One story run end to end by an agent, from a player's plain request.</li>
           <li>The game telling the game master when a quest completes, for rewards and chains.</li>
-          <li>Actions from the web application: abandon a quest, end a scene, undo.</li>
-          <li>Arcs: a story for the whole server, in phases, over weeks.</li>
+          <li>Arcs that change the world: who walks a town's streets, in each phase.</li>
         </ol>
       </div>
       <div class="panel">

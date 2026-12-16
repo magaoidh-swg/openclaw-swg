@@ -293,6 +293,8 @@ export const SCENE_EVENT_KINDS = "heard (a player spoke nearby; text is what the
 
 export const STORY_ACTIONS = ["open", "note", "read", "list", "brief", "close", "archive"] as const;
 export const CHRONICLE_ACTIONS = ["create", "status", "advance", "abandon"] as const;
+export const ARC_ACTIONS = ["list", "read", "start", "count", "note", "advance", "suspend", "resume", "cancel"] as const;
+export const ARC_NOTE_MAX = 600;
 /** Most tasks the game allows in one chronicle, and most chronicles a player can have active. */
 export const CHRONICLE_TASKS_MAX = 12;
 export const CHRONICLE_ACTIVE_MAX = 4;

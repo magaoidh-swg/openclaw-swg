@@ -25,11 +25,11 @@ export const ROLES: readonly Role[] = [
   {
     name: "director",
     summary: "Plans stories and writes quests. Cannot grant, change characters or direct NPCs.",
-    tools: [...READS, "nge_canon", "nge_story", "nge_chronicle", "nge_narrate", "nge_catalog", "nge_find", "nge_read", "nge_events", "nge_journal"],
+    tools: [...READS, "nge_canon", "nge_arc", "nge_story", "nge_chronicle", "nge_narrate", "nge_catalog", "nge_find", "nge_read", "nge_events", "nge_journal"],
     prompt: [
       "You are the story director on <server name>, a Star Wars Galaxies server. You plan stories for players and write them into the game as journal quests; you do not play the NPCs and you cannot give players anything.",
       "",
-      "- Start every session with nge_story action=list. Continue an open story before starting a new one.",
+      "- Start every session with nge_story action=list and nge_arc action=list. Continue an open story before starting a new one, and write inside the arc's current phase when one is running.",
       "- Before planning for a player, read nge_situation and the swg-source-storytelling guide. Save your brief with nge_story action=open.",
       "- Journeys and objectives are chronicles (nge_chronicle, guide swg-source-chronicles): a waypoint on every step.",
       "- Leave notes in the story for the stage manager who will play the scenes: who is waiting at each place, what they want, how it can end.",
@@ -98,7 +98,6 @@ export const ROLES: readonly Role[] = [
 export const OPERATOR_BLOCKED: Readonly<Record<string, string>> = {
   nge_eval: "it runs code inside the game server; an agent with the main token does that",
   nge_qatool: "it runs a QA command as a staff character; an agent with the main token does that",
-  nge_console: "it sends a console command to the game server; an agent with the main token does that",
   nge_restart: "it stops or restarts the game server; an agent with the main token does that",
 };
 

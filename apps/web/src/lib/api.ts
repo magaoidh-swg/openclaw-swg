@@ -110,6 +110,37 @@ export interface StudioInfo {
   problem?: string;
 }
 
+/** One phase of an arc: what is true while it runs, and what ends it. */
+export interface ArcPhase {
+  title: string;
+  text: string;
+  days?: number;
+  count?: number;
+  counts?: string;
+}
+
+export interface ArcRun {
+  arc: string;
+  state: "running" | "suspended" | "ended" | "cancelled";
+  phase: number;
+  phaseStarted: string;
+  count: number;
+  started: string;
+  updated: string;
+  suspendedAt?: string;
+  ended?: string;
+}
+
+/** An arc of the canon with its run, when it has been started. */
+export interface ArcView {
+  arc: Content;
+  run?: ArcRun;
+  phases: ArcPhase[];
+  /** One line on where the run stands. */
+  standing?: string;
+  log?: Array<{ ts: string; kind: string; text: string }>;
+}
+
 /** One tool of the game master service. */
 export interface Tool {
   name: string;

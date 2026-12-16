@@ -187,3 +187,75 @@ describe("nge_draft and nge_canon", () => {
     await expect(server.gm.draft({ id: "nope-0000", title: "x", summary: "y", text: "z" })).rejects.toThrow(/no content nope-0000/);
   });
 });
+
+describe("nge_arc", () => {
+  const arc = {
+    kind: "arc",
+    title: "The Smuggler War",
+    summary: "Someone is paying raiders to bleed the farms.",
+    text: "A rival smuggler, Dravis, wants the moisture farmers gone.",
+    data: {
+      phases: [
+        { title: "The raids", text: "Raider camps appear around Anchorhead. Farmers ask for help.", count: 6, counts: "raiders defeated by anyone" },
+        { title: "The paymaster", text: "Dravis is known. He hides in Mos Eisley." },
+      ],
+    },
+  };
+
+  it("an approved arc starts with the owner's yes, counts, advances on an outcome and ends; every agent reads its phase", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-arc-")), "stories.db");
+    const { server } = await boot(file);
+    const store = await sharedStore({ file }, {});
+    await expect(server.gm.draft({ ...arc, data: {} })).rejects.toThrow(/an arc needs data\.phases/);
+    const id = /draft (\S+) saved/.exec(await server.gm.draft(arc))?.[1] ?? "";
+    await expect(server.gm.arc({ action: "start", arc: id, confirmed_by_owner: true })).rejects.toThrow(/is draft: a person approves it/);
+    await store.setContentState(id, "approved", "operator", "2026-12-16T12:00:00.000Z");
+    expect(await server.gm.arc({ action: "list" })).toContain(`${id}  "The Smuggler War"  approved, not started`);
+    expect(await server.gm.canon({})).toContain(`approved, not started: The Smuggler War`);
+    await expect(server.gm.arc({ action: "start", arc: id })).rejects.toThrow(/needs confirmed_by_owner=true/);
+    await expect(server.gm.arc({ action: "count", arc: id })).rejects.toThrow(/has not been started/);
+
+    expect(await server.gm.arc({ action: "start", arc: id, confirmed_by_owner: true })).toContain('started: phase 1 of 2 "The raids"');
+    expect((await store.getContent(id))?.state).toBe("active");
+    await expect(server.gm.arc({ action: "start", arc: id, confirmed_by_owner: true })).rejects.toThrow(/already started/);
+    expect(await server.gm.arc({ action: "list" })).toContain('phase 1 of 2 "The raids": 0 of 6 raiders defeated by anyone');
+    expect(await server.gm.canon({})).toMatch(/ARCS\nThe Smuggler War, phase 1 of 2 "The raids": 0 of 6 raiders defeated by anyone\. Raider camps appear/);
+    expect(await server.gm.situation({ player: "kira" })).toContain('arc: The Smuggler War, phase 1 of 2 "The raids"');
+
+    expect(await server.gm.arc({ action: "count", arc: id, n: 4, text: "kira's group" })).toBe("counted: 4 of 6 raiders defeated by anyone");
+    expect(await server.gm.arc({ action: "suspend", arc: id })).toContain("suspended");
+    await expect(server.gm.arc({ action: "count", arc: id })).rejects.toThrow(/is suspended/);
+    expect(await server.gm.canon({})).toContain("SUSPENDED, phase 1 of 2");
+    expect(await server.gm.arc({ action: "resume", arc: id })).toContain("runs again");
+    const moved = await server.gm.arc({ action: "count", arc: id, n: 2 });
+    expect(moved).toContain('counted: 6 of 6 raiders defeated by anyone. "The Smuggler War": phase 2 of 2 "The paymaster" began');
+    await expect(server.gm.arc({ action: "count", arc: id })).rejects.toThrow(/counts nothing: it ends when advanced/);
+    expect(await server.gm.arc({ action: "note", arc: id, text: "Dravis was seen at the cantina." })).toBe(`noted in arc ${id}`);
+
+    const read = await server.gm.arc({ action: "read", arc: id });
+    expect(read).toContain("NOW 2. The paymaster, until advanced");
+    expect(read).toContain("[count] +4 raiders defeated by anyone (4 of 6): kira's group");
+    expect(read).toContain("[note] Dravis was seen at the cantina.");
+    await expect(server.gm.arc({ action: "advance", arc: id })).rejects.toThrow(/why the phase is over/);
+    expect(await server.gm.arc({ action: "advance", arc: id, text: "Dravis was caught." })).toBe('"The Smuggler War" ended (Dravis was caught.)');
+    expect((await store.getContent(id))?.state).toBe("ended");
+    expect(await server.gm.arc({ action: "list" })).toBe("(no arcs running, and none approved and waiting)");
+    expect(await server.gm.arc({ action: "list", all: true })).toContain("ended");
+    await expect(server.gm.arc({ action: "note", arc: id, text: "late" })).rejects.toThrow(/is ended/);
+  });
+
+  it("cancels only with the owner's yes, and refuses what is not an arc", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-arc-")), "stories.db");
+    const { server } = await boot(file);
+    const store = await sharedStore({ file }, {});
+    const id = /draft (\S+) saved/.exec(await server.gm.draft(arc))?.[1] ?? "";
+    await store.setContentState(id, "approved", "operator", "2026-12-16T12:00:00.000Z");
+    await server.gm.arc({ action: "start", arc: id, confirmed_by_owner: true });
+    await expect(server.gm.arc({ action: "cancel", arc: id })).rejects.toThrow(/needs confirmed_by_owner=true/);
+    expect(await server.gm.arc({ action: "cancel", arc: id, confirmed_by_owner: true, text: "the owner changed their mind" })).toContain("cancelled");
+    expect(await store.getArcRun(id)).toMatchObject({ state: "cancelled" });
+    const theme = /draft (\S+) saved/.exec(await server.gm.draft({ kind: "theme", title: "Dust", summary: "Dust everywhere.", text: "Dust." }))?.[1] ?? "";
+    await expect(server.gm.arc({ action: "read", arc: theme })).rejects.toThrow(/no arc/);
+    await expect(server.gm.arc({ action: "read", arc: "missing-0000" })).rejects.toThrow(/no arc/);
+  });
+});

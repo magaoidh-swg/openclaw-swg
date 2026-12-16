@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { api, CONTENT_KINDS, type Content, type ContentHistory, type ContentKind, type ContentState } from "@/lib/api";
+import { api, CONTENT_KINDS, type ArcPhase, type Content, type ContentHistory, type ContentKind, type ContentState } from "@/lib/api";
 import { ago, kindLabel, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
 
@@ -23,7 +23,7 @@ const KIND_HELP: Record<ContentKind, string> = {
   story_template: "A story's shape with the names left open.",
   scene_template: "A cast, their lines and reactions, and a place.",
   chronicle_template: "A quest's tasks with the places and targets left open.",
-  arc: "A story for the whole server in phases over weeks.",
+  arc: "A story for the whole server in phases over days or weeks. Start it on the Arcs page once it is approved.",
 };
 
 /** What a person can do with a piece of content in each state. */
@@ -114,11 +114,76 @@ interface Draft {
 const toLocal = (iso?: string) => (iso ? new Date(new Date(iso).getTime() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) : "");
 const fromLocal = (local: string) => (local ? new Date(local).toISOString() : undefined);
 
+const EMPTY_PHASE: ArcPhase = { title: "", text: "" };
+
+function readPhases(data: string): { rest: Record<string, unknown>; phases: ArcPhase[] } {
+  try {
+    const value = JSON.parse(data || "{}") as Record<string, unknown>;
+    const { phases, ...rest } = value;
+    return { rest, phases: Array.isArray(phases) && phases.length ? (phases as ArcPhase[]) : [{ ...EMPTY_PHASE }] };
+  } catch {
+    return { rest: {}, phases: [{ ...EMPTY_PHASE }] };
+  }
+}
+
+/** The phases of an arc, in order. Each says what is true while it runs and what ends it. */
+function PhasesEditor({ data, onChange }: { data: string; onChange: (data: string) => void }) {
+  const { rest, phases } = readPhases(data);
+  const write = (next: ArcPhase[]) => onChange(JSON.stringify({ ...rest, phases: next }));
+  const change = (i: number, patch: Partial<ArcPhase>) =>
+    write(
+      phases.map((p, n) => {
+        if (n !== i) return p;
+        const merged: ArcPhase = { ...p, ...patch };
+        if (merged.days === undefined) delete merged.days;
+        if (merged.count === undefined) {
+          delete merged.count;
+          delete merged.counts;
+        }
+        return merged;
+      }),
+    );
+  const number = (value: string) => (value === "" || Number.isNaN(Number(value)) ? undefined : Number(value));
+  return (
+    <div className="flex flex-col gap-3">
+      <div>
+        <Label>Phases</Label>
+        <p className="text-xs text-muted-foreground">In order. A phase ends when its days are over or its count is reached, whichever comes first. With neither, it ends when you or an agent advance it.</p>
+      </div>
+      {phases.map((p, i) => (
+        <div key={i} className="flex flex-col gap-2 rounded-lg border p-3">
+          <div className="flex items-center gap-2">
+            <Badge variant="secondary">{i + 1}</Badge>
+            <Input aria-label={`Phase ${i + 1} title`} placeholder="Title, e.g. The raids" maxLength={80} value={p.title} onChange={(e) => change(i, { title: e.target.value })} />
+            <Button type="button" variant="ghost" size="sm" disabled={phases.length < 2} onClick={() => write(phases.filter((_, n) => n !== i))}>
+              Remove
+            </Button>
+          </div>
+          <Textarea aria-label={`Phase ${i + 1} text`} rows={3} maxLength={1500} placeholder="What is true while this phase runs, and what the game master should stage." value={p.text} onChange={(e) => change(i, { text: e.target.value })} />
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <span className="text-muted-foreground">Ends after</span>
+            <Input aria-label={`Phase ${i + 1} days`} className="w-20" type="number" min={0.1} max={60} step="any" value={p.days ?? ""} onChange={(e) => change(i, { days: number(e.target.value) })} />
+            <span className="text-muted-foreground">days, or when</span>
+            <Input aria-label={`Phase ${i + 1} count`} className="w-24" type="number" min={1} step={1} value={p.count ?? ""} onChange={(e) => change(i, { count: number(e.target.value), counts: p.counts ?? "" })} />
+            <Input aria-label={`Phase ${i + 1} counts`} className="w-64" placeholder="raiders defeated by anyone" maxLength={60} disabled={p.count === undefined} value={p.counts ?? ""} onChange={(e) => change(i, { counts: e.target.value })} />
+            <span className="text-muted-foreground">have been counted.</span>
+          </div>
+        </div>
+      ))}
+      <div>
+        <Button type="button" variant="outline" size="sm" disabled={phases.length >= 12} onClick={() => write([...phases, { ...EMPTY_PHASE }])}>
+          Add a phase
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function Editor({ initial, id, onSaved }: { initial: Draft; id?: string; onSaved: (c: Content) => void }) {
   const [draft, setDraft] = useState(initial);
   const [saving, setSaving] = useState(false);
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((d) => ({ ...d, [key]: value }));
-  const dated = draft.kind === "event" || draft.kind === "arc";
+  const dated = draft.kind === "event";
   async function save() {
     setSaving(true);
     try {
@@ -184,10 +249,14 @@ function Editor({ initial, id, onSaved }: { initial: Draft; id?: string; onSaved
             </div>
           </div>
         ) : null}
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="data">Structured fields (JSON, optional)</Label>
-          <Textarea id="data" rows={4} className="font-mono text-xs" value={draft.data} onChange={(e) => set("data", e.target.value)} placeholder='{"planet": "tatooine", "x": 3900, "z": -4600}' />
-        </div>
+        {draft.kind === "arc" ? (
+          <PhasesEditor data={draft.data} onChange={(data) => set("data", data)} />
+        ) : (
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor="data">Structured fields (JSON, optional)</Label>
+            <Textarea id="data" rows={4} className="font-mono text-xs" value={draft.data} onChange={(e) => set("data", e.target.value)} placeholder='{"planet": "tatooine", "x": 3900, "z": -4600}' />
+          </div>
+        )}
         <div>
           <Button onClick={save} disabled={saving}>
             {id ? "Save a new version" : "Create draft"}
@@ -200,9 +269,12 @@ function Editor({ initial, id, onSaved }: { initial: Draft; id?: string; onSaved
 
 export function CanonNewPage() {
   const navigate = useNavigate();
+  const [params] = useSearchParams();
+  const asked = params.get("kind");
+  const kind = (CONTENT_KINDS as readonly string[]).includes(asked ?? "") ? (asked as ContentKind) : "theme";
   return (
     <Page title="Write for the canon" hint="It starts as a draft. In-game agents see it once you approve it.">
-      <Editor initial={{ kind: "theme", title: "", summary: "", text: "", data: "", starts: "", ends: "" }} onSaved={(c) => navigate(`/canon/${c.id}`)} />
+      <Editor initial={{ kind, title: "", summary: "", text: "", data: "", starts: "", ends: "" }} onSaved={(c) => navigate(`/canon/${c.id}`)} />
     </Page>
   );
 }
@@ -235,11 +307,19 @@ export function CanonItemPage() {
           }
           actions={
             <div className="flex flex-wrap gap-2">
-              {NEXT[c.state].map((n, i) => (
-                <Button key={n.to} variant={i === 0 ? "default" : "outline"} onClick={() => move(n.to)}>
-                  {n.label}
+              {c.kind === "arc" && c.state !== "draft" ? (
+                <Button asChild>
+                  <Link to={`/arcs/${c.id}`}>The arc's run</Link>
                 </Button>
-              ))}
+              ) : null}
+              {/* An arc is switched on by starting it on its own page. */}
+              {NEXT[c.state]
+                .filter((n) => !(c.kind === "arc" && n.to === "active"))
+                .map((n, i) => (
+                  <Button key={n.to} variant={i === 0 && c.kind !== "arc" ? "default" : "outline"} onClick={() => move(n.to)}>
+                    {n.label}
+                  </Button>
+                ))}
             </div>
           }
         >

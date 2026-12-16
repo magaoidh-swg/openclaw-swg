@@ -17,6 +17,7 @@
  */
 import { readFileSync } from "node:fs";
 import { runTool, serveHttp, serveStdio, type McpOptions } from "../../packages/core/mcp.js";
+import { tickArcs } from "../../packages/core/arc.js";
 import { openStore, sharedStore } from "../../packages/core/store.js";
 import { createDockerClient } from "../../packages/docker-engine/docker.js";
 import { guidePrompts, guideResources } from "./guides.js";
@@ -27,7 +28,7 @@ import { REQUIRED_KEYS, type NgeServer } from "./server.js";
 import { createTools, resolveSettings } from "./tools.js";
 
 /** The repository's version (package.json); tests/version.test.ts holds them together. */
-export const VERSION = "0.16.0";
+export const VERSION = "0.17.0";
 
 function fail(message: string): never {
   console.error(`[swg-gamemaster] ${message}`);
@@ -173,6 +174,21 @@ async function main(): Promise<void> {
   const http = await serveHttp(options, { port, host: env.SWG_MCP_HOST, token: readToken(env), roles, web });
   // Read the game's events into the store whether or not an agent is waiting for them.
   game?.startIntake(3000);
+  // The clock of the arcs: a phase ends on time whether or not an agent is connected.
+  let clockWarned = false;
+  const tick = () =>
+    sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings)
+      .then((store) => tickArcs(store, Date.now()))
+      .then((moves) => {
+        clockWarned = false;
+        for (const m of moves) console.error(`[swg-gamemaster] arc: ${m.text}`);
+      })
+      .catch((e) => {
+        if (!clockWarned) console.error(`[swg-gamemaster] the arcs' clock cannot run: ${e instanceof Error ? e.message : String(e)}`);
+        clockWarned = true;
+      });
+  void tick();
+  setInterval(() => void tick(), 60_000).unref();
   console.error(
     `[swg-gamemaster] data API (/api): ${web ? `${webPassword ? "on, behind the operator password" : "on, OPEN: no sign-in"}; the operator's actions (running tools from the web application): ${webActions ? "on" : "off"}` : "off (set SWG_MCP_WEB_PASSWORD, or SWG_MCP_WEB=open on a trusted network)"}`,
   );

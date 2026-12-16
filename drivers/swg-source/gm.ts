@@ -41,6 +41,8 @@ import {
   SCENE_ACTORS_MAX,
   STORY_ACTIONS,
   CHRONICLE_ACTIONS,
+  ARC_ACTIONS,
+  ARC_NOTE_MAX,
   CHRONICLE_PLANETS,
   CHRONICLE_TASKS_MAX,
   RELIC_GOTO_ANYWHERE,
@@ -83,6 +85,7 @@ import {
   type EvalMode,
 } from "./eval.js";
 import { Refusal } from "./parse.js";
+import { advanceArc, phasesOf, standing, tickArcs } from "../../packages/core/arc.js";
 import { appliesNow, checkContent, CONTENT_KIND_HELP, ContentProblem, formatContentFull, formatContentLine } from "../../packages/core/content.js";
 import { CANON_STATES, CONTENT_ID, CONTENT_KINDS, type ContentKind } from "../../packages/core/store.js";
 import { sharedStore, STORY_BRIEF_MAX, STORY_ID, STORY_NOTE_MAX, STORY_OPEN_MAX, STORY_RESULTS, storyId, type Store } from "../../packages/core/store.js";
@@ -219,6 +222,19 @@ export function createGm(d: GmDeps) {
     } catch (e) {
       console.error(`[swg-gamemaster] cannot log to story ${id}: ${e instanceof Error ? e.message : String(e)}`);
     }
+  }
+
+  /** One line per arc that is running or suspended: where it stands and what its current phase says. */
+  async function arcLines(store: Store, now: number, textMax: number): Promise<string[]> {
+    const out: string[] = [];
+    for (const run of await store.listArcRuns(["running", "suspended"])) {
+      const arc = await store.getContent(run.arc);
+      if (!arc) continue;
+      const phases = phasesOf(arc);
+      const text = phases[run.phase]?.text ?? "";
+      out.push(`${arc.title}, ${standing(run, phases, now)}. ${text.length > textMax ? `${text.slice(0, textMax)}…` : text}  (${arc.id})`);
+    }
+    return out;
   }
 
   /** Write the journal whole (at most JOURNAL_MAX entries); a failure is logged, never thrown at the agent. */
@@ -681,8 +697,13 @@ export function createGm(d: GmDeps) {
       out.push("THEMES");
       out.push(...(of("theme").length ? of("theme").map((c) => `${c.title}: ${c.summary}  (${c.id})`) : ["(none)"]));
       out.push("SERVER EVENTS");
-      const events = [...of("event"), ...of("arc")].map((c) => ({ c, at: appliesNow(c, now) })).filter((e) => e.at !== "no");
+      const events = of("event").map((c) => ({ c, at: appliesNow(c, now) })).filter((e) => e.at !== "no");
       out.push(...(events.length ? events.map(({ c, at }) => `${at === "upcoming" ? "upcoming" : "running"}: ${formatContentLine(c)}`) : ["(none running or near)"]));
+      out.push("ARCS");
+      const arcs = await arcLines(store, now, 400);
+      out.push(...(arcs.length ? arcs : ["(none running)"]));
+      const waiting = of("arc").filter((c) => c.state === "approved" && !arcs.some((l) => l.includes(`(${c.id})`)));
+      out.push(...waiting.map((c) => `approved, not started: ${c.title}: ${c.summary}  (${c.id})`));
       const rest = CONTENT_KINDS.filter((k) => !["setting", "theme", "event", "arc"].includes(k)).map((k) => `${k}: ${of(k).length}`);
       out.push("ALSO IN THE CANON (nge_canon kind=<kind> lists them, id=<id> reads one)", rest.join(", "));
       return out.join("\n");
@@ -805,6 +826,99 @@ export function createGm(d: GmDeps) {
       return `story ${story.id} closed (${result})`;
     },
 
+    /**
+     * nge_arc: a server-wide story in phases. The arc is canon a person approved; this runs it:
+     * start, count, advance, suspend, cancel. It changes nothing in the game by itself.
+     */
+    async arc(p: Record<string, unknown>): Promise<string> {
+      const action = oneOf(p.action, ARC_ACTIONS, "action");
+      const store = await stories();
+      const nowIso = d.iso();
+      const now = Date.parse(nowIso);
+      await tickArcs(store, now);
+      if (action === "list") {
+        const runs = await store.listArcRuns(p.all === true ? undefined : ["running", "suspended"]);
+        const lines: string[] = [];
+        for (const run of runs) {
+          const arc = await store.getContent(run.arc);
+          lines.push(`${run.arc}  ${arc ? `"${arc.title}"` : "(its content is gone)"}  ${arc ? standing(run, phasesOf(arc), now) : run.state}`);
+        }
+        const waiting = (await store.listContent({ kind: "arc", states: ["approved"] })).filter((c) => !runs.some((r) => r.arc === c.id));
+        for (const c of waiting) lines.push(`${c.id}  "${c.title}"  approved, not started (action=start, with the owner's yes)`);
+        return lines.length ? lines.join("\n") : "(no arcs running, and none approved and waiting)";
+      }
+      const id = nameArg(p.arc, CONTENT_ID, "arc: an arc's id (nge_arc action=list, or nge_canon kind=arc)");
+      const arc = await store.getContent(id);
+      if (!arc || arc.kind !== "arc") throw new Refusal(`no arc ${id} (nge_canon kind=arc lists them)`);
+      const phases = phasesOf(arc);
+      const run = await store.getArcRun(id);
+      if (action === "read") {
+        const log = run ? await store.arcLog(id, 30) : [];
+        return [
+          `arc ${arc.id}: "${arc.title}" (${arc.state}); ${run ? standing(run, phases, now) : "not started"}`,
+          arc.summary,
+          "PREMISE",
+          arc.text,
+          "PHASES",
+          ...phases.map((ph, i) => `${run && run.phase === i && (run.state === "running" || run.state === "suspended") ? "NOW " : "    "}${i + 1}. ${ph.title}${ph.days ? `, ${ph.days} day(s)` : ""}${ph.count ? `, until ${ph.count} ${ph.counts}` : ""}${!ph.days && !ph.count ? ", until advanced" : ""}\n       ${ph.text}`),
+          `LOG (${log.length} newest)`,
+          ...(log.length ? log.map((l) => `${l.ts} [${l.kind}] ${l.text}`) : ["(nothing yet)"]),
+        ].join("\n");
+      }
+      if (action === "start") {
+        if (run) throw new Refusal(`arc ${id} was already started (${run.state}). An arc runs once: write a new arc to run the story again.`);
+        if (arc.state !== "approved" && arc.state !== "active") throw new Refusal(`arc ${id} is ${arc.state}: a person approves it on the Canon page before it can start`);
+        if (!phases.length) throw new Refusal(`arc ${id} has no phases that can run (data.phases)`);
+        if (p.confirmed_by_owner !== true) throw new Refusal(`starting an arc changes the story for the whole server: it needs confirmed_by_owner=true (ask the owner first, naming the arc and its first phase "${phases[0]?.title}")`);
+        await store.startArcRun(id, nowIso);
+        await store.addArcLog(id, "started", `the arc began with phase 1 of ${phases.length} "${phases[0]?.title}"`, nowIso);
+        if (arc.state !== "active") await store.setContentState(id, "active", "agent", nowIso);
+        return `arc ${id} started: phase 1 of ${phases.length} "${phases[0]?.title}". nge_situation and nge_canon now tell every agent what this phase says.`;
+      }
+      if (!run) throw new Refusal(`arc ${id} has not been started (action=start)`);
+      if (run.state === "ended" || run.state === "cancelled") throw new Refusal(`arc ${id} is ${run.state}`);
+      if (action === "resume") {
+        if (run.state !== "suspended") throw new Refusal(`arc ${id} is not suspended`);
+        // The time it stood still does not count against the phase.
+        const stood = run.suspendedAt ? Math.max(0, now - Date.parse(run.suspendedAt)) : 0;
+        await store.updateArcRun(id, { state: "running", phaseStarted: new Date(Date.parse(run.phaseStarted) + stood).toISOString(), suspendedAt: null }, nowIso);
+        await store.addArcLog(id, "resumed", "the arc runs again", nowIso);
+        return `arc ${id} runs again: ${standing({ ...run, state: "running", phaseStarted: new Date(Date.parse(run.phaseStarted) + stood).toISOString() }, phases, now)}`;
+      }
+      if (action === "cancel") {
+        if (p.confirmed_by_owner !== true) throw new Refusal("cancelling an arc ends it for the whole server: it needs confirmed_by_owner=true");
+        const why = typeof p.text === "string" && p.text.trim() ? p.text.trim().slice(0, ARC_NOTE_MAX) : "no reason given";
+        await store.updateArcRun(id, { state: "cancelled", ended: nowIso }, nowIso);
+        await store.addArcLog(id, "cancelled", `the arc was cancelled: ${why}`, nowIso);
+        if (arc.state !== "ended") await store.setContentState(id, "ended", "agent", nowIso);
+        return `arc ${id} cancelled. What scenes and quests it left in the game are still there: end scenes with nge_undo, and abandon chronicles with nge_chronicle.`;
+      }
+      if (action === "note") {
+        if (typeof p.text !== "string" || !p.text.trim() || p.text.trim().length > ARC_NOTE_MAX) throw new Refusal(`text: what happened, 1 to ${ARC_NOTE_MAX} characters`);
+        await store.addArcLog(id, "note", p.text.trim(), nowIso);
+        return `noted in arc ${id}`;
+      }
+      if (run.state === "suspended") throw new Refusal(`arc ${id} is suspended: action=resume first`);
+      if (action === "suspend") {
+        await store.updateArcRun(id, { state: "suspended", suspendedAt: nowIso }, nowIso);
+        await store.addArcLog(id, "suspended", typeof p.text === "string" && p.text.trim() ? `suspended: ${p.text.trim().slice(0, ARC_NOTE_MAX)}` : "suspended", nowIso);
+        return `arc ${id} suspended: its clock stands still and agents are told so. action=resume continues it.`;
+      }
+      const phase = phases[run.phase];
+      if (action === "count") {
+        if (!phase?.count) throw new Refusal(`phase ${run.phase + 1} "${phase?.title}" counts nothing: it ends ${phase?.days ? "by time" : "when advanced"}`);
+        const n = wholeIn(p.n, "n", 1, 1000, 1);
+        const total = run.count + n;
+        await store.updateArcRun(id, { count: total }, nowIso);
+        await store.addArcLog(id, "count", `+${n} ${phase.counts} (${Math.min(total, phase.count)} of ${phase.count})${typeof p.text === "string" && p.text.trim() ? `: ${p.text.trim().slice(0, 200)}` : ""}`, nowIso);
+        const moved = await tickArcs(store, now);
+        return moved.length ? `counted: ${total} of ${phase.count} ${phase.counts}. ${moved.map((m) => m.text).join(" ")}` : `counted: ${total} of ${phase.count} ${phase.counts}`;
+      }
+      // advance
+      if (typeof p.text !== "string" || !p.text.trim() || p.text.trim().length > ARC_NOTE_MAX) throw new Refusal(`text: why the phase is over (the outcome), 1 to ${ARC_NOTE_MAX} characters`);
+      return (await advanceArc(store, arc, run, phases, p.text.trim(), nowIso)).text;
+    },
+
     /** nge_situation: where a player is, the war there, who they are and who is near, with the server's setting note. */
     async situation(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
       const player = playerArg(p.player);
@@ -816,7 +930,8 @@ export function createGm(d: GmDeps) {
         const now = Date.parse(d.iso());
         const canon = await (await stories()).listContent({ states: CANON_STATES });
         for (const c of canon.filter((c) => c.kind === "theme")) world.push(`theme: ${c.title}: ${c.summary}`);
-        for (const c of canon.filter((c) => c.kind === "event" || c.kind === "arc")) {
+        world.push(...(await arcLines(await stories(), now, 300)).map((l) => `arc: ${l}`));
+        for (const c of canon.filter((c) => c.kind === "event")) {
           const at = appliesNow(c, now);
           if (at !== "no") world.push(`${at === "upcoming" ? "upcoming event" : "event"}: ${c.title}${c.starts ? ` (${c.starts.slice(0, 16)}Z${c.ends ? ` to ${c.ends.slice(0, 16)}Z` : ""})` : ""}: ${c.summary}`);
         }
