@@ -27,6 +27,7 @@ import {
 import { SCRIPT_DATA_DIR, SCRIPT_SRC_DIR } from "./eval.js";
 import { createGm, type Gm } from "./gm.js";
 import { askOver } from "./voice.js";
+import { SCENE_ID_VOICED } from "./storyrun.js";
 import { ANSWERS_ID } from "../../packages/core/world.js";
 import { sharedStore, type Store } from "../../packages/core/store.js";
 import { createTailer } from "./tail.js";
@@ -391,7 +392,7 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
       // Rewards and the next quest of a chain: started here, not awaited. They send bridge calls of
       // their own, whose results this same reader delivers.
       // a scene's defeats and expiries too: a story the server runs ends a fight scene on them
-      const quests = events.filter((ev) => ev.type === "chronicle" || ev.type === "prop" || ev.type === "login" || (ev.type === "scene" && (ev.kind === "defeated" || ev.kind === "expired" || (ev.kind === "heard" && ANSWERS_ID.test(ev.scene ?? "")))));
+      const quests = events.filter((ev) => ev.type === "chronicle" || ev.type === "prop" || ev.type === "login" || (ev.type === "scene" && (ev.kind === "defeated" || ev.kind === "expired" || (ev.kind === "heard" && (ANSWERS_ID.test(ev.scene ?? "") || SCENE_ID_VOICED.test(ev.scene ?? ""))))));
       if (quests.length) void gm().gameEvents(quests);
       try {
         const s = await store();

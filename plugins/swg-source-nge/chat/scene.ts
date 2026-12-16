@@ -21,10 +21,11 @@ const WAKING_KINDS = new Set(["heard", "attacked", "half", "low", "defeated", "g
  */
 const SERVER_RUN_SCENE = /^st-/;
 /**
- * A character that answers by itself (the id of its world change starts with this): the game
- * master service answers what players say to it, and the agent is not woken at all.
+ * Characters that answer by themselves: one placed in the world (its change's id starts wv-), and
+ * those of a story's scene on a server that has a model for it (sv-). The game master service
+ * answers what players say to them, and the agent is not woken at all.
  */
-const ANSWERS_BY_ITSELF = /^wv-/;
+const ANSWERS_BY_ITSELF = /^(wv|sv)-/;
 
 /** Most characters of one spoken line passed on. */
 const SPOKEN_MAX = 300;

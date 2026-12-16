@@ -449,7 +449,7 @@ sequenceDiagram
     participant G as Game (bridge)
     participant C as Game master service
     participant S as Studio service
-    participant M as Model (Settings: "A placed character answering a player")
+    participant M as Model (Settings: "A character answering a player")
     participant A as In-game agent
     P->>G: says something near the character
     G-->>C: event: heard (scene = the change's id, wv-…)
@@ -465,10 +465,11 @@ sequenceDiagram
 
 | Question | Answer |
 |---|---|
+| Do the characters of a story's scene answer too? | Yes, on a server that has the Studio service: the scene of a story the server runs gets an id that starts with `sv-`, its characters report what the player says, and the one who is named, or else the one the scene's lines belong to, answers. It is told the quest, the scene and its own lines. Without the Studio service the id starts with `st-` and the in-game agent is woken to answer, as before |
 | What decides who voices a character? | The world change: `listens` (the agent) or `answers` (this service), never both. The id of a change that answers starts with `wv-`, and the agent's channel passes nothing on for such an id |
 | What can the model do? | Say one line through that one character. It is given no tools: it cannot grant, move, spawn or start anything |
 | What does it know? | The character's cast entry (summary, text and details) or the change's `about`; the arc and its current phase when the change belongs to one; the planet; the last twelve lines said, not older than thirty minutes |
-| Which model? | The job "A placed character answering a player" on the Settings page. With nothing chosen it follows Studio chat |
+| Which model? | The job "A character answering a player" on the Settings page. With nothing chosen it follows Studio chat |
 | What if the model fails or is slow? | The character says nothing, and an `unanswered` event says why. A line that takes more than 25 seconds is dropped |
 | What if several players talk at once? | One answer at a time for a character. Of what is said meanwhile, the last line is answered next, and the model is given all of it |
 | What bounds the cost? | At most 120 answers an hour for a character; one short request each, with no tools |

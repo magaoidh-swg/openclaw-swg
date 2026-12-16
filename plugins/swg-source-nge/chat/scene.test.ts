@@ -79,6 +79,8 @@ describe("scene messages", () => {
   it("leaves a character that answers by itself alone", () => {
     const ev = (scene: string) => JSON.stringify({ ts: "2026-12-16T10:24:17Z", type: "scene", scene, actor: "130555253", kind: "heard", who: "aibrolk", text: "Hello there." });
     expect(sceneMessages([ev("wv-abcd1234")], "Holocron", () => false)).toEqual([]);
+    // and a story's scene whose characters answer for themselves
+    expect(sceneMessages([ev("sv-7n6c-1-3")], "Holocron", () => false)).toEqual([]);
     // one that only listens still wakes the agent, who answers through it
     expect(sceneMessages([ev("w-abcd1234")], "Holocron", () => false)).toHaveLength(1);
   });

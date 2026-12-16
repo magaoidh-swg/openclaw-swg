@@ -110,7 +110,7 @@ the next request. Nothing is restarted.
 | Studio chat | Talks with you in the Studio: questions, themes, events, characters, places |
 | Writing a story | Turns a story you tell into a complete, playable one. The most demanding job: give it the strongest model you have |
 | Writing an arc | Writes a story for the whole server in phases |
-| A placed character answering a player | Says one line back, each time a player speaks to a character that answers by itself (a world change with `answers`). Asked often and read at once: a fast, cheap model |
+| A character answering a player | Says one line back, each time a player speaks to a character that answers by itself: one placed in the world (a world change with `answers`), or one in a scene of a story the server runs. Asked often and read at once: a fast, cheap model |
 
 In the Studio you say what you are making (anything, a story, an arc), and that chooses the job.
 A job with nothing chosen follows Studio chat. Each job also takes an effort where the provider

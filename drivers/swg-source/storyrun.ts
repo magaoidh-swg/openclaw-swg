@@ -84,7 +84,15 @@ export interface StoryRunDeps {
   /** Keep something in the world under a key until it is dropped (packages/core/world.ts). */
   worldKeep: (key: string, spec: Record<string, unknown>) => Promise<void>;
   worldDrop: (key: string) => Promise<void>;
+  /**
+   * A character of a scene answers a player by itself: one line from a model, said through the character. Unset: the
+   * server has no model to ask, and the in-game agent is woken to answer as before.
+   */
+  speak?: (ev: AgentEvent, part: { character: string; about: string; world: string; place: string }) => Promise<void>;
 }
+
+/** A scene's id: its characters answer by themselves (sv-), or the in-game agent answers through them (st-). An agent's channel tells them apart by this. */
+export const SCENE_ID_VOICED = /^sv-/;
 
 const RUN = (story: string) => `run:${story}`;
 const RUN_OF = (chronicle: string) => `runof:${chronicle}`;
@@ -116,10 +124,15 @@ export function questTasks(quest: PlanQuest): Record<string, unknown>[] {
 }
 
 /** What the in-game agent is told about a story the service runs: its part is small and exact. */
-export function runBrief(title: string, player: string, plan: Plan): string {
+const REST =
+  "Stage nothing, grant nothing, complete nothing, and do not start another quest for this story. If the player is stuck, say so to the owner; nge_story action=restage places the open step again.";
+
+export function runBrief(title: string, player: string, plan: Plan, voiced = false): string {
   const head = [
     `THIS STORY IS RUN BY THE SERVER for ${player}: "${title}". Its quests, creatures, things to find and scenes are placed and completed by rule as the player goes.`,
-    "Your part: when the player speaks to one of its characters, answer in that character's voice with nge_actor, in keeping with what follows. Stage nothing, grant nothing, complete nothing, and do not start another quest for this story. If the player is stuck, say so to the owner; nge_story action=restage places the open step again.",
+    voiced
+      ? `Its characters answer the player by themselves, in their own voice: you are not told what they hear, and you do not speak through them. ${REST}`
+      : `Your part: when the player speaks to one of its characters, answer in that character's voice with nge_actor, in keeping with what follows. ${REST}`,
     "",
   ].join("\n");
   const outline = planOutline(plan);
@@ -224,7 +237,7 @@ export function createStoryRunner(d: StoryRunDeps) {
     const at = run ? stepOfTask(questOf(run) as PlanQuest, task) : undefined;
     if (!run || !at || at.step.kind !== "scene" || at.journey) return;
     const step = at.step;
-    const sceneId = `st-${story.slice(-4)}-${run.quest + 1}-${task}`.replace(/[^a-z0-9_-]/g, "x");
+    const sceneId = `${d.speak ? "sv" : "st"}-${story.slice(-4)}-${run.quest + 1}-${task}`.replace(/[^a-z0-9_-]/g, "x");
     const scene: NonNullable<NonNullable<RunState["staged"]>["scene"]> = { id: sceneId, actors: {}, fighters: [], defeated: 0, played: false };
     try {
       for (const group of step.cast.filter((c) => c.enters === "start")) scene.actors[group.id] = await enter(run, sceneId, group, true);
@@ -404,7 +417,7 @@ export function createStoryRunner(d: StoryRunDeps) {
     const plan = JSON.parse(content.data) as Plan;
     const problems = await d.verify(plan);
     if (problems.length) throw new Refusal(`"${content.title}" cannot be started as the game is now:\n${problems.map((p, i) => `${i + 1}. ${p}`).join("\n")}`);
-    const story = await d.openStory(player, content.title.slice(0, 60), runBrief(content.title, player, plan));
+    const story = await d.openStory(player, content.title.slice(0, 60), runBrief(content.title, player, plan, d.speak !== undefined));
     const run: RunState = { story, content: content.id, version: content.version, player, plan, quest: 0, task: 0, state: "running" };
     await save(run);
     await setActive(story, true);
@@ -502,6 +515,40 @@ export function createStoryRunner(d: StoryRunDeps) {
               // perhaps a quest that is being written this moment: kept for a minute's worth of events
               early.set(ev.oid, [...(early.get(ev.oid) ?? []), ev].slice(-20));
               if (early.size > 50) early.delete(early.keys().next().value as string);
+            }
+          } else if (ev.type === "scene" && ev.kind === "heard" && ev.actor && ev.scene && SCENE_ID_VOICED.test(ev.scene) && d.speak) {
+            // A player spoke in a scene of a story. Every character in earshot reports the line: one of them answers,
+            // the one that is named in it, or else the one the scene's first line belongs to.
+            for (const id of await active()) {
+              const run = await load(id);
+              const scene = run?.staged?.scene;
+              if (!run || run.state !== "running" || !scene || scene.id !== ev.scene) continue;
+              const at = stepOfTask(run.plan.quests[run.quest] as PlanQuest, run.task);
+              if (at?.step.kind !== "scene") break;
+              const step = at.step;
+              const quest = run.plan.quests[run.quest] as PlanQuest;
+              const present = step.cast.filter((c) => (scene.actors[c.id] ?? []).length);
+              const said = (ev.text ?? "").toLowerCase();
+              const lead = present.find((c) => c.name && said.includes(c.name.toLowerCase())) ?? present.find((c) => step.beats.some((b) => "actor" in b && b.actor === c.id)) ?? present[0];
+              if (!lead || scene.actors[lead.id]?.[0] !== ev.actor) break;
+              const lines = step.beats.flatMap((b) => ("say" in b && b.actor === lead.id ? [`"${b.say}"`] : []));
+              void d
+                .speak(ev, {
+                  character: lead.name ?? lead.creature.replaceAll("_", " "),
+                  about: [
+                    `A character in the story "${quest.title}": ${quest.text}`,
+                    `This scene, "${step.title}": ${step.text}`,
+                    lines.length ? `What you say in this scene: ${lines.join(" ")}` : "",
+                    lead.fights ? "When the talking is over you attack the player." : "You do not fight.",
+                    "You know nothing beyond this scene. Stay with what it is about.",
+                  ]
+                    .filter(Boolean)
+                    .join("\n"),
+                  world: "",
+                  place: `${step.place}, on the planet ${step.planet}`,
+                })
+                .catch(() => undefined);
+              break;
             }
           } else if (ev.type === "scene" && ev.actor && (ev.kind === "defeated" || ev.kind === "expired")) {
             for (const id of await active()) {

@@ -3,6 +3,19 @@
 Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions are tags
 `<plugin id>-v<version>`.
 
+## Server 0.30.0, plugin `swg-source-nge` 0.11.0
+
+The characters of a story's scene answer for themselves.
+
+- When a player speaks in a scene of a story the server runs, one of the scene's characters
+  answers with one line from the model of the job "A character answering a player" (renamed from
+  "A placed character answering a player": it is the same job). The one who is named answers, or
+  else the one the scene's lines belong to. It is told the quest, the scene and its own lines.
+- Such a scene's id starts with `sv-`. On a server without the Studio service nothing changes:
+  the id starts with `st-` and the in-game agent is woken to answer.
+- The agent's brief for such a story says that it has no part in the talking.
+- **Plugin 0.11.0**: events of an `sv-` scene wake nobody. Install it with 0.30.0.
+
 ## Server 0.29.1
 
 The Studio's use of the Strands SDK, checked against its current documentation.
