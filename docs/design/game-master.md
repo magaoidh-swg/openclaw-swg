@@ -433,8 +433,106 @@ sequenceDiagram
 | Does the game need a change for this? | No. The reader is a method body compiled in the game's script folder and run through the bridge's `eval`, the way `nge_eval` runs one. It only reads |
 | Where is a map kept? | In the service's database, one entry for each planet. A restart of the service or of the game loses nothing |
 | How fresh is it? | As of when it was read; the picker says when. It is read again after a day, and at once with "Read the map again" |
-| What if a planet has no game server running? | It is not asked, and keeps the map it had |
+| What if a planet has no game server running? | It is not asked, and keeps the map it had. The game starts some planets at boot and the others when a player first travels there. `GET /api/places` lists the game's ground planets that have no map as `notStarted`, and the picker shows them as "not started", not selectable |
 | Who uses it? | A person, through the picker in every form that asks for a planet, an x and a z. An agent, through `nge_catalog kind=place`, which searches the maps along with the game's region tables |
+
+### A place is checked before anything is put there
+
+A coordinate that is on the planet can still be somewhere nobody can stand or see: under water,
+on a cliff, inside a building. So the planet's game server is asked about a point before it is used, the same
+way its map is read: a method body (`PLACE_EVAL_BODY` in `packages/core/placecheck.ts`) is
+compiled once in the game's script folder and run through the bridge's `eval`. It only reads. The
+game answers with facts; the service decides what they mean, so the rule can change without the
+game being touched.
+
+```mermaid
+flowchart TD
+    A["A point: planet, x, z"] --> B{"Does a game server<br/>run this planet?"}
+    B -- "no, or the game<br/>does not answer" --> U["Not checked:<br/>used as it is,<br/>and the answer says so"]
+    B -- yes --> C["The planet's game server:<br/>height, water, slope,<br/>collision around the point,<br/>buildings whose bounds reach it"]
+    C --> D{"Under water, too steep,<br/>inside a building, or<br/>solid on every side?"}
+    D -- no --> OK["A player can stand here"]
+    D -- yes --> E["The game looks for a good point:<br/>8 directions at 3, 6, 9, 12, 15,<br/>20, 30 and 40 m, nearest first"]
+    E --> F{"What is being done?"}
+    F -- "a draft is saved<br/>or approved" --> R1["Refused, with the reason<br/>and the point to use instead"]
+    F -- "something is placed" --> G{"A good point<br/>within 15 m?"}
+    G -- yes --> M["Placed there: moved from …<br/>to … because …"]
+    G -- no --> R2["Refused, with the reason and<br/>the nearest good point, if any"]
+```
+
+| What is checked | When | A bad point |
+|---|---|---|
+| A world change (`nge_world`, an arc's phase, the creatures of a story's hunt) | Each time it is put into the game, also after a restart | Moved within 15 m, else not placed: the change is "NOT placed" with the reason, and tried again later |
+| A prop given an x and a z (`nge_prop`, a story's thing to find) | When it is placed | Moved within 15 m, else refused |
+| The waypoint of a quest's find task, and of a story's scene (`nge_chronicle`) | Before the quest is written | Moved within 15 m, together with the journey that leads to it; else the quest is refused and nothing is created |
+| A playable story's scene and find steps | When the draft is saved (by an agent or in the web application), and when the story is started | The draft is refused with the reason and the point to use |
+| An arc's world changes | When the draft is saved, and when it is approved in the web application | The same |
+| One point, for a person or an agent | `GET /api/places/check?planet=&x=&z=` (the line under a form's planet, x and z) and `nge_catalog kind=place` with the point as the query | Nothing is changed: the answer names the nearest good point |
+
+A journey that only leads somewhere (a `go` step, a travel task) is not checked: a waypoint may
+be the door of a cantina. A push on a war score is not a place to stand. Of a group spread over a
+radius, the centre is checked.
+
+**What the game can tell, and what is an estimate.** Read from the game's scripts and its C++:
+
+| Question | Asked with | How good |
+|---|---|---|
+| The ground's height | `getHeightAtLocation(x, z)` | Exact |
+| Under water | `isBelowWater(location)`, and `getWaterTableHeight(location)` minus the height for the depth. Bad from 0.5 m | Exact |
+| Too steep | The height 3 m away in eight directions. Bad when it differs by more than 2.5 m | Exact, coarse |
+| Something solid around the point | `getCoverAtLocation(x, z)` at the point and 3 m away in eight directions. It is the one script native that runs a real collision query: a sphere of 4 m at ground level, against the collision shapes of buildings, walls and objects, and of creatures and players standing there. Its size cannot be chosen | An estimate. A straight wall within 1 m of the point makes all nine hit. So do the two sides of a street narrower than 8 m |
+| Which building's bounds reach the point | `getNonCreaturesInRange(location, 1)` (objects whose bounding sphere reaches the point), then `getGameObjectType` with `GOT_building`, `getTemplateName`, `getLocation` and `getObjectCollisionRadius` for the distance to the building's centre and its bounding radius | An estimate. A bounding sphere is larger than the building: the plaza in front of a palace is inside the palace's sphere |
+| Inside a building's footprint | No native tells. `isValidLocation` ("not underwater, not inside a building") always answers yes, `getCollidesWithObject` always answers no (it passes no list to the query, which then tests nothing), and `getValidLocation` rests on the same call | Not available |
+| A no-build zone | `getGoodLocation` and its kin know them, but they are about where a house may stand: every point within a town building's no-build radius fails | Not used |
+
+So "inside a building" is said in two cases, and the message says which and that it is an
+estimate:
+
+1. The point is in the inner quarter of a building's bounds (nearer to its centre than a quarter
+   of its bounding radius): "inside a building (name: n m from its centre …)".
+2. All nine collision samples hit, and at least one object's bounds reach the point: "inside or
+   against something solid". With open ground on any side within 3 m the point passes.
+
+**What was tried against a live game, and what it does not catch.** The checker was run once,
+read-only, on a live game: six points in Theed on Naboo, 0.7 s for the call. The replies are
+fixtures in `packages/core/placecheck.test.ts`.
+
+| Point | The game said | Verdict |
+|---|---|---|
+| The open plaza, and where the test character stood | No collision, no building in reach | A player can stand here |
+| The two points of the test that began this (a character and a tent believed to be inside the palace wall) | The same as the open plaza: no collision, no building in reach | A player can stand here. **The check does not detect this case** |
+| A cantina's own point on the planet's map | Solid on five of nine samples; the cantina's centre 51.6 m away, its bounds 73.4 m | A player can stand here: it is the point players are sent to, beside the building |
+| A point below the edge of the city's platform (height -32 m) | The ground changes by 14.5 m within 3 m | Too steep; the nearest good point is 16 m away, so it is refused with that point |
+
+So the game does hold collision shapes for buildings (the cantina), and the checker tells a
+building from open ground. It does not see the palace wall. Either that wall is part of the
+world's own geometry (terrain or scenery that is no object, which none of these natives can be
+asked about), or the two points were never inside it: the test was at night and nobody proved
+it. Issue #138 stays open until one of the two is shown in game.
+
+Known gaps:
+
+- **World geometry that is not an object** is not seen: no collision, no bounds. A point inside
+  it passes.
+- A point in a street narrower than about 8 m between two buildings reads as solid on every
+  side, and is moved to open ground or refused.
+- A point inside a building but outside the inner quarter of its bounds, and with one sample of
+  nine clear, passes. The bounds the game reports are far wider than the walls (73 m for a
+  cantina, 149 m for a hangar), which is why only the inner quarter counts.
+- The rule for buildings rests on two buildings read live. It is not calibrated.
+
+The numbers are constants
+in `packages/core/placecheck.ts` (`PLACE_INSIDE`, `PLACE_PROBE`, `PLACE_RISE_MAX`,
+`PLACE_WATER_DEPTH`, `PLACE_MOVE_MAX`) and are compiled into the body, which uses them only to
+look for a good point; the service judges that point again by the same rule.
+
+| Question | Answer |
+|---|---|
+| Does the game need a change for this? | No. The checker is compiled in the game's script folder like an `nge_eval` body and only reads. It is compiled once while the service runs, and again when the game no longer has the class |
+| What if the planet has no game server running, or the game does not answer? | The point is not checked and is used as it was before this existed. The answer says "not checked" and why. A world change for such a planet fails as before, and is tried again |
+| What does it cost the game? | One console call for up to six points. For a bad point the game samples up to 64 points nearby, and stops looking after 400 ms |
+| Is anything kept? | An answer is remembered in memory for five minutes, so a form asking about the same point does not ask the game again. Nothing is stored: a restart of the service loses nothing. A point that was checked good is not kept as a "verified spot"; a list of those is not built |
+| What survives a restart of the game? | A world change keeps the point that was asked for, not the point it was moved to: when it is put back it is checked again, as the game is then |
 
 ### A character that answers by itself
 

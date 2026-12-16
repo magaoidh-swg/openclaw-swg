@@ -101,6 +101,17 @@ the planet's own map: the planet, the kind of place (bank, cantina, starport, tr
 interest, player city …) and the place. The map is read from each planet's game server the first
 time, remembered, and read again after a day or when asked.
 
+Under the same fields one line says what the planet's game server thinks of the point: "A player
+can stand here", or what is wrong with it (inside a building, under water, on a steep slope) and
+the nearest good point, with "Use it" to take that point. "Not checked" means the planet has no
+game server running, or the game did not answer; the point is then used as it is. The line is the
+game's view of objects, water and ground: a wall that is part of the world's own scenery is not
+seen, so look in game at anything placed beside one.
+
+The game starts some planets when it boots and the others when a player first travels there, and
+a map can only be read from a planet that runs. The picker lists a planet that has not started as
+"not started: its map is read when someone first travels there", and it cannot be chosen.
+
 ## Models: the Settings page
 
 The Settings page says where models come from and which model does which job. A change applies to

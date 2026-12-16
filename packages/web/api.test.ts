@@ -53,6 +53,7 @@ describe("web application", () => {
     const web = createWeb({
       store: async () => store,
       info: async () => ({ version: "9.9.9" }),
+      groundPlanets: ["tatooine", "naboo", "dantooine"],
       maps: async (refresh) => {
         asked += refresh ? 10 : 1;
         return [{ planet: "tatooine", read: "2026-12-16T12:00:00.000Z", places: [{ name: "Mos Eisley", category: "trainer", sub: "trainer_medic", x: 3340, z: -4700 }, { name: "Lucky Despot", category: "cantina", x: 3363, z: -4586 }] }];
@@ -70,12 +71,63 @@ describe("web application", () => {
     ]);
     await fetch(`${base}/api/places?refresh=1`);
     expect(asked).toBe(11);
+    // the planets of the game that have no map: not started yet, so there was no game server to read one from
+    expect((places as { notStarted?: string[] }).notStarted).toEqual(["dantooine", "naboo"]);
 
     // a server with no game to ask
     const bare = createWeb({ store: async () => store, info: async () => ({ version: "9.9.9" }) });
     const other = await serveHttp(OPTIONS, { port: 0, host: "127.0.0.1", token: TOKEN, web: bare });
     closers.push(() => new Promise((r) => other.close(r)));
     expect(await (await fetch(`http://127.0.0.1:${(other.address() as AddressInfo).port}/api/places`)).json()).toEqual({ planets: [], categories: [], problem: "this server has no map to read" });
+  });
+
+  it("says whether a player can stand at a point, and refuses an arc that puts something where nobody can", async () => {
+    const store = await openStore({});
+    const points: string[] = [];
+    const web = createWeb({
+      store: async () => store,
+      info: async () => ({ version: "9.9.9" }),
+      checkPlace: async (planet, x, z) => {
+        points.push(`${planet} ${x} ${z}`);
+        if (planet === "dantooine") return { state: "unchecked", x, z, why: "no game server runs dantooine now" };
+        return x === -5200 ? { state: "bad", x, z, reasons: ["inside a building (naboo/cantina_naboo; an estimate)"], near: { x: -5212, z: 4158, metres: 14, direction: "north-west" }, searched: true } : { state: "ok", x, z, height: 12, unknown: [] };
+      },
+      // the game's part: a world change at x -5200 is inside a building
+      verifyArc: async (phases) => phases.flatMap((ph) => (ph.world ?? []).filter((w) => w.x === -5200).map(() => `world change 1 of phase 1 "${ph.title}" is at naboo -5200, 4150, which is inside a building. Use x -5212, z 4158 instead.`)),
+    });
+    const http = await serveHttp(OPTIONS, { port: 0, host: "127.0.0.1", token: TOKEN, web });
+    closers.push(() => new Promise((r) => http.close(r)));
+    closers.push(() => store.close());
+    const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+    const check = async (query: string) => (await fetch(`${base}/api/places/check?${query}`)).json();
+    expect(await check("planet=naboo&x=-4895&z=4106.4")).toEqual({ planet: "naboo", state: "ok", x: -4895, z: 4106, height: 12, unknown: [], text: "a player can stand here" });
+    expect(await check("planet=Naboo&x=-5200&z=4150")).toMatchObject({ state: "bad", near: { x: -5212, z: 4158 }, text: "inside a building (naboo/cantina_naboo; an estimate); nearest good point 14 m north-west: x -5212, z 4158" });
+    expect(await check("planet=dantooine&x=1&z=2")).toMatchObject({ state: "unchecked", text: "not checked: no game server runs dantooine now" });
+    expect(points).toEqual(["naboo -4895 4106", "naboo -5200 4150", "dantooine 1 2"]);
+    expect((await fetch(`${base}/api/places/check?planet=naboo&x=&z=4`)).status).toBe(400);
+    expect((await fetch(`${base}/api/places/check?planet=naboo&x=90000&z=4`)).status).toBe(400);
+
+    const arc = (x: number) => ({ kind: "arc", title: "The Quiet Siege", summary: "Theed is watched.", text: "Someone has set up in the city.", data: JSON.stringify({ phases: [{ title: "The watchers", text: "A tent appears.", world: [{ kind: "object", template: "object/static/structure/general/camp_tent_s01.iff", planet: "naboo", x, z: 4150 }] }] }) });
+    const save = (body: unknown) => fetch(`${base}/api/content`, { method: "POST", body: JSON.stringify(body) });
+    const refused = await save(arc(-5200));
+    expect(refused.status).toBe(400);
+    expect(((await refused.json()) as { error: string }).error).toMatch(/^The arc puts something where no player can stand\. 1\. world change 1 of phase 1 "The watchers" is at naboo -5200, 4150, which is inside a building\. Use x -5212, z 4158 instead\.$/);
+    expect(await store.listContent({ kind: "arc" })).toEqual([]);
+    const saved = (await (await save(arc(-5212))).json()) as { id: string };
+    // a draft written before the building stood there is asked about again when it is approved
+    await store.saveContent({ id: "old-arc-0000", ...arc(-5200), kind: "arc", author: "human" }, "operator", "2026-12-16T12:00:00.000Z");
+    const approve = (id: string) => fetch(`${base}/api/content/${id}/state`, { method: "POST", body: JSON.stringify({ state: "approved" }) });
+    const held = await approve("old-arc-0000");
+    expect(held.status).toBe(400);
+    expect(((await held.json()) as { error: string }).error).toContain("so it was not approved");
+    expect((await store.getContent("old-arc-0000"))?.state).toBe("draft");
+    expect((await approve(saved.id)).status).toBe(200);
+
+    // a server with no game to ask says so, and saves as before
+    const bare = createWeb({ store: async () => store, info: async () => ({ version: "9.9.9" }) });
+    const other = await serveHttp(OPTIONS, { port: 0, host: "127.0.0.1", token: TOKEN, web: bare });
+    closers.push(() => new Promise((r) => other.close(r)));
+    expect(await (await fetch(`http://127.0.0.1:${(other.address() as AddressInfo).port}/api/places/check?planet=naboo&x=1&z=2`)).json()).toMatchObject({ state: "unchecked", text: "not checked: this server cannot ask the game" });
   });
 
   it("with no password, everyone who can reach it is the operator", async () => {

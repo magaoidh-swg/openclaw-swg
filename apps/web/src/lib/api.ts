@@ -181,10 +181,24 @@ export interface MapPlace {
   z: number;
 }
 
+/** Whether a player can stand at a point, as the planet's game server says: the verdict, and one line for a person. */
+export interface PlaceCheck {
+  planet: string;
+  state: "ok" | "bad" | "unchecked";
+  x: number;
+  z: number;
+  /** One line: "a player can stand here", or what is wrong and the nearest good point. */
+  text: string;
+  /** For a bad point: the nearest good one the game found. */
+  near?: { x: number; z: number; metres: number; direction: string };
+}
+
 /** Every planet's map, as this server read it from the game. */
 export interface Places {
   planets: Array<{ planet: string; read: string; places: MapPlace[] }>;
   categories: Array<{ id: string; label: string; count: number }>;
+  /** The game's planets that have no map yet: the game starts them when a player first travels there. */
+  notStarted?: string[];
   problem?: string;
 }
 
@@ -347,6 +361,7 @@ const post = <T>(path: string, body: unknown) => request<T>(path, { method: "POS
 
 export const api = {
   places: (refresh = false) => request<Places>(`/api/places${refresh ? "?refresh=1" : ""}`),
+  placeCheck: (planet: string, x: number, z: number) => request<PlaceCheck>(`/api/places/check?planet=${encodeURIComponent(planet)}&x=${x}&z=${z}`),
   get: <T>(path: string) => request<T>(`/api/${path}`),
   me: () => request<{ signedIn: boolean; auth?: boolean }>("/api/me"),
   login: (password: string) => post<{ signedIn: boolean }>("/api/login", { password }),

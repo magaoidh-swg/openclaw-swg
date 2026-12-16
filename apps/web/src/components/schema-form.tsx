@@ -5,7 +5,7 @@ import { useState, type ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { PlacePicker } from "@/components/place-picker";
+import { PlaceCheck, PlacePicker } from "@/components/place-picker";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
@@ -159,6 +159,7 @@ export function Group({ id, spec, value, onChange }: Pick<ControlProps, "id" | "
       {visible.map((key) => (
         <SchemaField key={key} path={`${id}-${key}`} name={key} spec={properties[key] ?? {}} required={required.includes(key)} value={held[key]} onChange={(v) => set(key, v)} />
       ))}
+      {placed && held.kind !== "gcw" ? <PlaceCheck planet={held.planet} x={held.x} z={held.z} onUse={(x, z) => onChange({ ...held, x, z })} /> : null}
       {hidden > 0 || all ? (
         <div>
           <Button type="button" variant="link" size="sm" className="h-auto p-0 text-xs" onClick={() => setAll(!all)}>

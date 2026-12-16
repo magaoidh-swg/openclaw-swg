@@ -110,7 +110,13 @@ that fix it). History is only in `docs/history/`; every other file describes the
 - A new tool, or a new argument, is described for the agent that will read it: what it is for,
   when to use it, one example. The Tools page draws its form from that description.
 - A coordinate a few metres off can be inside a wall. Place things relative to something known
-  to be good, and look.
+  to be good, and look. The service asks the game before it places (`packages/core/placecheck.ts`),
+  but "inside a building" is an estimate, and scenery that is not an object is not seen at all:
+  on a live game two points believed to be in a palace wall read like the open plaza. A native
+  that sounds like the answer may be a stub, so read its C++ (SWG-Source `src`,
+  `ScriptMethods*.cpp`) before you trust it, and run it against a live game before you claim it.
+- The game starts some planets at boot and the others when a player first travels there. A
+  planet that has not started has no game server: no map to read, nothing to check or place.
 - The game's tables have Windows line endings.
 
 ## 5. Done means
@@ -135,6 +141,10 @@ new one, add a row.
 | Creature and NPC spawning, the game's own combat AI | Scenes, hunts, patrols of an arc | |
 | The planetary map (banks, cantinas, starports, trainers, points of interest, player cities) | Picking a place; `catalog kind=place` | Registering the game master's own places on a player's map |
 | Regions and cities | Names of places | |
+| Terrain: `getHeightAtLocation`, `isBelowWater`, `getWaterTableHeight` (exact) | Checking a place: height, water, slope (heights 3 m around) | |
+| Collision: `getCoverAtLocation` is the only script native that runs a real collision query (a 4 m sphere at ground level; 100 when it hits). `isValidLocation` always answers true and `getCollidesWithObject` always false: do not use them | Checking a place: is something solid on every side | A query with a radius of our choosing needs a change to the game |
+| Objects near a point: `getNonCreaturesInRange` (by bounding sphere), `getObjectCollisionRadius`, `getGameObjectType` with `GOT_building` | Checking a place: which building's bounds reach it, and how near its centre | |
+| `getGoodLocation`, `getGoodLocationAvoidCollidables`, `locations.getGoodLocationAroundLocation` (no water, no slope, a free building lot; a random cell of a rectangle) | | Not for towns: they also refuse every point inside a building's no-build radius (`noBuildRadius` in its shared template, 64 m and more for some), so a plaza beside a palace fails. Good for the wilderness (camps, treasure) |
 | The Galactic Civil War score by region | An arc's push on the war | Bases, invasions |
 | Collections, badges, factions, experience, buffs, static items | Rewards; support fixes | Collections as a story's progress |
 | Message windows (SUI) | A letter that is found | Choices a player makes in a window |

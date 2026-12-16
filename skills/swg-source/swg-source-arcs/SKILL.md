@@ -90,6 +90,14 @@ when the phase ends. You do not place them yourself and you do not spawn their l
 
 - **Use real places.** Take coordinates from `nge_situation` of a character who stood there.
   A planet needs a game server running; `nge_status` says how many there are.
+- **Ask the game about a point before you use it**: `nge_catalog kind=place query="naboo -4860 4160"`
+  says `a player can stand here`, or what is wrong (inside a building, under water, on a steep
+  slope) and the nearest good point. When a change is placed, the service asks again: a bad point
+  is moved to a good one within 15 m and the answer says `moved from … to … because …`; further
+  than that it is refused with the reason. A draft of an arc with a change at a bad point is
+  refused. "Inside a building" is an estimate from the building's bounds, so read the reason.
+  The game sees objects, water and ground. A wall that is part of the world's own scenery is not
+  seen: `a player can stand here` does not prove a point beside a palace is outside its wall.
 - **A character that `listens`** is one character, cannot be fought, and reports what players say
   near it as scene events under its change id (`nge_world action=list` shows the id and the actor).
   Answer through it with `nge_actor`. This is how a recurring character of the canon lives in a

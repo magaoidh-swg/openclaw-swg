@@ -21,6 +21,7 @@ import { runTool, serveHttp, serveStdio, type McpOptions } from "../../packages/
 import { tickArcs } from "../../packages/core/arc.js";
 import { openStore, sharedStore } from "../../packages/core/store.js";
 import { createDockerClient } from "../../packages/docker-engine/docker.js";
+import { CHRONICLE_PLANETS } from "./bridge.js";
 import { guidePrompts, guideResources } from "./guides.js";
 import { instructions } from "./instructions.js";
 import { createWeb, WEB_PASSWORD_MIN } from "../../packages/web/api.js";
@@ -178,7 +179,10 @@ async function main(): Promise<void> {
         approvals: webActions ? { approve: (id) => approvals.approve(id, OPERATOR_ROLE), refuse: (id, why) => approvals.refuse(id, OPERATOR_ROLE, why) } : undefined,
         changes: () => game?.gm.journalEntries() ?? [],
         verifyStory: async (plan) => (await game?.gm.checkStory(plan)) ?? [],
+        verifyArc: async (phases) => (await game?.gm.checkArc(phases)) ?? [],
         maps: async (refresh) => (await game?.gm.maps(refresh)) ?? [],
+        groundPlanets: CHRONICLE_PLANETS,
+        checkPlace: async (planet, x, z) => (await game?.gm.checkPlace(planet, x, z)) ?? { state: "unchecked", x, z, why: "this server has no game to ask" },
       })
     : undefined;
   const http = await serveHttp(options, { port, host: env.SWG_MCP_HOST, token: readToken(env), roles, web });
