@@ -344,12 +344,16 @@ export interface ArcReward {
 /** "500 credits", "item_x x2", "2000 quest_combat xp", "buff burstRun". */
 export const rewardText = (r: ArcReward) => (r.kind === "credits" ? `${r.count ?? "?"} credits` : r.kind === "xp" ? `${r.count ?? "?"} ${r.name ?? "?"} xp` : `${r.kind === "buff" ? "buff " : ""}${r.name ?? "?"}${r.count && r.count > 1 ? ` x${r.count}` : ""}`);
 
-export const WORLD_KINDS = ["npc", "object", "gcw"] as const;
+export const WORLD_KINDS = ["npc", "object", "gcw", "weather"] as const;
+/** The game's four weathers, by name (a world change of kind weather). */
+export const WORLD_WEATHERS = ["clear", "mild", "heavy", "severe"] as const;
 
 /** Something a phase puts into the world while it runs. Fields by kind: see world. */
 export interface WorldSpec {
   kind: (typeof WORLD_KINDS)[number];
   planet?: string;
+  /** weather: the planet's weather while the change stands. */
+  weather?: (typeof WORLD_WEATHERS)[number];
   x?: number;
   z?: number;
   yaw?: number;

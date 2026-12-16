@@ -54,6 +54,8 @@ export const BRIDGE_SINCE: Readonly<Record<BridgeMethod, number>> = {
   place: 3,
   // a shipped holiday started and stopped (issue #154); the game side is specified on that issue
   holiday: 4,
+  // a planet's weather, set and read back as the verb set it (issue #213; swgsource-dsrc pull request 21)
+  weather: 3,
 };
 
 /** The newest bridge this service knows verbs of. */
@@ -69,6 +71,7 @@ export const VERB_USE: Partial<Record<BridgeMethod, string>> = {
   resource: "how rich the ground is in a resource type (resources density and richest)",
   place: "the place check without eval, and a line of sight from a character",
   holiday: "a shipped holiday started and stopped on an event's dates",
+  weather: "a planet's weather held as a world change",
 };
 
 export interface BridgeInfo {

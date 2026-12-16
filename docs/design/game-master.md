@@ -813,8 +813,8 @@ sequenceDiagram
 ### A world change
 
 Something the game master puts into the world for everyone: characters kept at a place (standing
-or walking, named, attackable or not), an object, or a push on a region's war score. A phase of an
-arc lists them (`data.phases[].world`); one can be placed by hand with `world`.
+or walking, named, attackable or not), an object, a push on a region's war score, or a planet's
+weather. A phase of an arc lists them (`data.phases[].world`); one can be placed by hand with `world`.
 
 ```mermaid
 stateDiagram-v2
@@ -848,6 +848,10 @@ stateDiagram-v2
 | Can players find it on their map? | Yes, when the change says `onMap: { name, category }`: its place is listed on the planetary map of every player on that planet, under one of the game's own map categories (the ones the planets' maps already use: a camp, a point of interest). The service adds it with the bridge verb `map` after the change is placed, and looks that it is there |
 | What keeps a place on the map? | The game keeps it in memory only. Every minute the service checks it together with the change's object: a place the map lost is added again, a change placed again after a restart gets its place again, and the place is taken off before the change is taken out (removing the object takes it off as well) |
 | What if the game's bridge cannot list a place (bridge 0)? | The change is placed as before, and its line says that it is not on the map and why, in the sentence that names both bridge versions |
+| How is a planet's weather held? | As a change of kind `weather` (`planet`, and `weather`: clear, mild, heavy or severe), set with the bridge verb `weather` (bridge 3) on the planet's own game server. A person approves one placed by hand, always: it reaches everyone on the planet. One weather change a planet at a time |
+| What survives a restart for the weather? | Nothing in the game: every planet starts clear, and no native reads the weather back. The service sets a wanted weather again when the game or the planet's zone starts again, as it places other changes. A weather set in game with `/admin setWeather` is not seen, and the World page says so |
+| What does taking a weather change out do? | Sets back what the verb said was there before the change first set it (`was=`, kept as `weather-was:<id>` in the store). On a planet started again since, and not set again, nothing is sent: it is clear already |
+| What if the game has no `weather` verb? | Placing one is refused with the sentence that names both bridge versions, and nothing is saved |
 
 ```mermaid
 sequenceDiagram
@@ -1864,8 +1868,8 @@ quest's task, a find), or a quest written for the arc that they completed. A `co
 by an agent that names a character it knows nothing of is parked for a person. A count that names
 nobody moves the phase and pays nobody.
 
-What an arc does not do: change what the game's own spawners spawn, create named regions, or set
-the weather (the game's own weather script sets it again within minutes).
+What an arc does not do: change what the game's own spawners spawn, or create named regions. It can
+set a planet's weather, as a world change of its phase.
 
 ### Budgets
 
@@ -2843,7 +2847,7 @@ behind content written by people with an authoring AI in [studio.md](../proposal
 
 Not built, from the [proposal](../proposals/living-world.md):
 
-- changing what the game's own town spawners spawn, named regions with their own rules, weather;
+- changing what the game's own town spawners spawn, named regions with their own rules;
 - a scene put back by rule after a restart (today an agent is woken to do it);
 - an arc run over days with players who are not its author;
 - the news on the NewsNet terminals (the game's side, step 2 of issue #131), and a model that

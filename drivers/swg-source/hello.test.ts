@@ -42,7 +42,7 @@ describe("what the bridge says it is", () => {
     const zero = bridgeZero(BOOT);
     expect(zero).toMatchObject({ hello: false, bridge: 0 });
     expect(zero.verbs).toEqual(BRIDGE_METHODS.filter((v) => BRIDGE_SINCE[v] === 0));
-    expect(lacking(zero).map((l) => l.verb)).toEqual(["news", "hello", "ask", "map", "waypoint", "motd", "resource", "holiday"]);
+    expect(lacking(zero).map((l) => l.verb)).toEqual(["news", "hello", "ask", "map", "waypoint", "motd", "resource", "holiday", "weather"]);
   });
 
   it("a missing verb is one sentence that names both versions", () => {
@@ -55,6 +55,6 @@ describe("what the bridge says it is", () => {
   it("status gets one line: the bridge, and what this service uses that the game lacks", () => {
     const full = parseHello(`protocol=2 bridge=1 verbs=${BRIDGE_METHODS.join(",")} eval=1 scene=tatooine`, BOOT);
     expect(full && bridgeSummary(full)).toBe(`bridge 1, protocol 2, ${BRIDGE_METHODS.length} verbs, eval on`);
-    expect(bridgeSummary(bridgeZero(BOOT))).toMatch(/^bridge 0 \(the game does not answer hello: its scripts are from before the bridge carried a version\); not in this game: the news on NewsNet terminals; .*the login message; how rich the ground is in a resource type \(resources density and richest\); a shipped holiday started and stopped on an event's dates \(bridge 4 has them: update the game's scripts\)$/);
+    expect(bridgeSummary(bridgeZero(BOOT))).toMatch(/^bridge 0 \(the game does not answer hello: its scripts are from before the bridge carried a version\); not in this game: the news on NewsNet terminals; .*the login message; how rich the ground is in a resource type \(resources density and richest\); a shipped holiday started and stopped on an event's dates; a planet's weather held as a world change \(bridge 4 has them: update the game's scripts\)$/);
   });
 });

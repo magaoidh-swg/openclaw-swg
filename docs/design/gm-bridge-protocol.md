@@ -96,6 +96,7 @@ voice chat details are never written. The service opens a ticket for it
 | `map` | Bridge 1. `action` (`add`, `remove`, `check`), `scene`, `oid`, and for `add` `name`, `category`, `sub`; see below. No player | reply: `added=`, `removed=`, or `on=` |
 | `waypoint` | Bridge 1. `player`, `action` (`add`, `remove`, `list`); see below | event; `add` with `objects`: the waypoint |
 | `motd` | Bridge 1. `action` (`set`, `clear`, `get`), and for `set` `text`; see below. No player | reply: `set chars=<n>`, `cleared`, or `set=` |
+| `weather` | Bridge 3. `scene`, `action` (`get`, `set`), and for `set` `weather` (`clear`, `mild`, `heavy`, `severe`); see below. No player; on the planet's own game server | reply: `scene= weather= by=`, or `set scene= weather= was= by=` |
 | `holiday` | Bridge 4 (specified, not in a game yet). `action` (`list`, `start`, `stop`), and `name` for the last two; see below. No player | reply: `running= keys=`, with `started=` or `stopped=` |
 | `resource` | Bridge 1. Read-only, no player. `action` (`density`, `richest`), `scene`, `type`, and `x`, `z`, `range`; see below | reply: `type= scene= x= z= density=`, with `step=` for `richest` |
 
@@ -370,6 +371,29 @@ service takes the planets a type is on from its database, not from this verb. `r
 (4,666 reads): `step` is the finer spacing (25 m for the whole map), and the true best is within
 about one step. The service asks `richest` once for each type and planet and keeps the answer: a
 type's ground does not change while it lives.
+
+### `weather` (a planet's weather, bridge 3)
+
+No player; sent to the planet's own game server, like `news`.
+
+```text
+game <pid> runScript gm.gm_bridge weather id=<id>&scene=<planet>&action=get
+  OK <id> scene=<planet> weather=<clear|mild|heavy|severe> by=<verb|start>
+game <pid> runScript gm.gm_bridge weather id=<id>&scene=<planet>&action=set&weather=<clear|mild|heavy|severe>
+  OK <id> set scene=<planet> weather=<name> was=<name> by=<verb|start>
+```
+
+It calls `setWeatherData(index, windX, windZ)` with index 0 to 3, as the game's own
+`/admin setWeather` does. Players see it at their next time sync, within about 30 seconds. **No
+native reads the weather**: the verb answers what it set, kept in the planet object's script
+variable `gm_weather`, which a restart clears as it clears the weather. `by=start`: the verb has not
+set it since this game server started, and the game starts clear. `was=` and `by=` in a `set` reply
+are what `get` would have answered just before: the service's undo sets `was` again. A weather set
+with `/admin setWeather` since is not seen. Refusals: `action: get or set`, `this game server runs
+<x>, not <scene>`, `this game server has no <scene> planet object`, `weather: clear, mild, heavy or
+severe`, `the game could not set the weather`. The service holds it as a world change of kind
+`weather` ([a world change](game-master.md#a-world-change)); the natives:
+[the weather is not saved](../knowledge/weather-is-not-saved-or-read.md).
 
 ### `holiday` (a shipped holiday; specified, not in a game yet)
 

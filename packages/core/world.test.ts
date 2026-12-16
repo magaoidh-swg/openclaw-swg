@@ -27,7 +27,15 @@ describe("a world change", () => {
   it("is refused with what is wrong", () => {
     const bad = (raw: unknown) => () => checkWorldSpec(raw, "change");
     expect(bad("x")).toThrow(WorldProblem);
-    expect(bad({ kind: "weather" })).toThrow(/kind must be one of npc, object, gcw/);
+    expect(bad({ kind: "storm" })).toThrow(/kind must be one of npc, object, gcw, weather/);
+    // a planet's weather: the planet and one of the game's four, and nothing that belongs to a place (#213)
+    expect(bad({ kind: "weather", planet: "tatooine" })).toThrow("change weather: one of clear, mild, heavy, severe");
+    expect(bad({ kind: "weather", weather: "heavy" })).toThrow("change planet: the planet whose weather it sets");
+    expect(bad({ kind: "weather", planet: "tatooine", weather: "heavy", x: 1, z: 2 })).toThrow("change: x is not for kind weather (it is the whole planet's)");
+    expect(bad({ kind: "npc", mobile: "noble", planet: "naboo", x: 1, z: 2, weather: "heavy" })).toThrow("change: weather is for kind weather");
+    expect(checkWorldSpec({ kind: "weather", planet: " Tatooine ", weather: "SEVERE" })).toEqual({ kind: "weather", planet: "tatooine", weather: "severe" });
+    expect(worldText({ kind: "weather", planet: "tatooine", weather: "severe" })).toBe("severe weather on tatooine");
+    expect(checkWorld([{ kind: "weather", planet: "naboo", weather: "mild" }], "phase 1 world")).toHaveLength(1);
     expect(bad({ kind: "npc", mobile: "noble", x: 1, z: 2 })).toThrow(/planet/);
     expect(bad({ kind: "npc", mobile: "noble", planet: "naboo", x: 9000, z: 2 })).toThrow(/x: a number from -8000 to 8000/);
     expect(bad({ kind: "npc", planet: "naboo", x: 1, z: 2 })).toThrow(/give mobile .* or cast/);

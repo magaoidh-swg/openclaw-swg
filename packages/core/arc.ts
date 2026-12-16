@@ -268,11 +268,11 @@ export function phasesOf(arc: Content): ArcPhase[] {
 
 /**
  * Does this phase place a change like this one: a character or an object (never a push on a war
- * score), on a planet where the phase itself places one of that kind? A game master's change by
+ * score or a planet's weather, which reach everyone there and are always held), on a planet where the phase itself places one of that kind? A game master's change by
  * hand that does is a risky reason a mode's autonomy may waive; any other is held for a person.
  */
 export function phasePlaces(phase: Pick<ArcPhase, "world"> | undefined, spec: Pick<WorldSpec, "kind" | "planet">): boolean {
-  if (!phase?.world || spec.kind === "gcw" || !spec.planet) return false;
+  if (!phase?.world || spec.kind === "gcw" || spec.kind === "weather" || !spec.planet) return false;
   return phase.world.some((w) => w.kind === spec.kind && w.planet === spec.planet);
 }
 

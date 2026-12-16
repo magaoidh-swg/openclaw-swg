@@ -6,6 +6,22 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### A planet's weather, held as a world change (#213)
+
+Needs a game running bridge 3 (the `weather` verb); on an older game a weather change is refused with
+both versions named. No store migration.
+
+- **`world action=place kind=weather planet=<planet> weather=clear|mild|heavy|severe`**, and the same
+  in a phase's world list. It always waits for a person: it reaches everyone on the planet. One
+  weather change a planet at a time.
+- **Held, put back, undone.** The game does not save the weather and no native reads it: the service
+  sets a wanted weather again after the game or the planet's zone starts again, and taking the
+  change out sets back what the verb said was there before (`was=`).
+- **The World page** says that a weather set in game with an admin command is not seen, and the
+  phase editor offers the kind.
+- Corrected: the documents said the game's own weather script sets the weather again within
+  minutes. Nothing in the game changes it on its own; it is lost at a restart.
+
 ### A player's /report opens a ticket (#210)
 
 Needs a game running bridge 3 (the game's scripts with the `report` event); on an older game nothing

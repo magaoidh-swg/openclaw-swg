@@ -495,6 +495,7 @@ export function createGm(d: GmDeps) {
     /** What the check of the place said, when it moved the change or could not be made. */
     let placeNote = "";
     try {
+      if (spec.kind === "weather") return await weatherIn(store, c, spec, boot, signal);
       let reply: BridgeReply;
       if (spec.kind === "gcw") {
         reply = await worldCall(spec.region ? undefined : spec.planet, { action: "gcw", side: spec.side, points: spec.points, region: spec.region, scene: spec.region ? undefined : spec.planet, x: spec.region ? undefined : spec.x, z: spec.region ? undefined : spec.z }, signal);
@@ -578,6 +579,34 @@ export function createGm(d: GmDeps) {
     }
   }
 
+  /** The key the weather a change found on its planet is kept under: what its undo sets again. */
+  const weatherWasKey = (id: string) => `weather-was:${id}`;
+
+  /**
+   * Set a planet's weather for a change (the bridge verb `weather`, bridge 3, on the planet's own game server). The game
+   * does not save it and no native reads it: the verb answers what it set before (`was=`), and the first answer is kept
+   * for the undo. After a restart every planet starts clear, and the change is set again (`syncWorld`).
+   */
+  async function weatherIn(store: Store, c: WorldChange, spec: WorldSpec, boot: string, signal?: AbortSignal): Promise<string> {
+    const planet = spec.planet ?? "";
+    await verbs.need("weather", signal);
+    // one weather a planet: a second change would undo the first's
+    const other = (await store.worldChanges()).find((o) => o.id !== c.id && o.kind === "weather" && o.state === "applied" && specOf(o)?.planet === planet);
+    if (other) throw new Refusal(`${planet}'s weather is held by world change ${other.id}: it stands until that one is taken out`);
+    if (!d.bridgeAt) throw new Refusal("this server cannot send a call to one planet's game server");
+    const reply = await d.bridgeAt(planet, "weather", { action: "set", scene: planet, weather: spec.weather }, signal);
+    if (!reply.ok) throw new Refusal(reply.text);
+    const was = /\bwas=(clear|mild|heavy|severe)\b/.exec(reply.text)?.[1];
+    // What was there before this change first set it. A put-back after a restart finds the game's own start, and keeps the first.
+    if (was && !(await store.kvGet(weatherWasKey(c.id)))) await store.kvSet(weatherWasKey(c.id), was);
+    const before = (await store.kvGet(weatherWasKey(c.id))) ?? "clear";
+    const now = d.iso();
+    await store.updateWorldChange(c.id, { state: "applied", objects: "[]", boot, result: `set; it was ${before}, and players see the change within about 30 seconds` }, now);
+    const again = c.state !== "applied" ? "" : sameGame(c.boot, boot) ? `set again after ${planet} was started again` : "set again after the game restarted";
+    if (c.arc) await store.addArcLog(c.arc, "world", `${again || "in the game"}: ${worldText(spec)}`, now);
+    return `${again ? "put back" : "placed"} ${c.id}: ${worldText(spec)} (it was ${before})`;
+  }
+
   /** Take one change out of the game again. Left as it is when the game cannot be reached: the next look tries again. */
   async function takeOut(store: Store, c: WorldChange, spec: WorldSpec | undefined, boot: string, signal?: AbortSignal): Promise<string> {
     const now = d.iso();
@@ -587,6 +616,17 @@ export function createGm(d: GmDeps) {
         // the game keeps the score: taking it back is the same points for the other side
         if (c.state === "applied") {
           const reply = await worldCall(spec.region ? undefined : spec.planet, { action: "gcw", side: spec.side === "imperial" ? "rebel" : "imperial", points: spec.points, region: spec.region, scene: spec.region ? undefined : spec.planet, x: spec.region ? undefined : spec.x, z: spec.region ? undefined : spec.z }, signal);
+          if (!reply.ok) throw new Refusal(reply.text);
+        }
+      } else if (spec?.kind === "weather") {
+        // The undo sets what the verb said was there. A planet started again since, and not set again, is clear already.
+        const view = boot && c.state === "applied" ? await zones.look(false, signal) : undefined;
+        const planet = spec.planet ?? "";
+        if (view && view.up(planet) && placedIn(c.boot, markFor(view, boot, planet))) {
+          await verbs.need("weather", signal);
+          if (!d.bridgeAt) throw new Refusal("this server cannot send a call to one planet's game server");
+          const was = (await store.kvGet(weatherWasKey(c.id))) ?? "clear";
+          const reply = await d.bridgeAt(planet, "weather", { action: "set", scene: planet, weather: was }, signal);
           if (!reply.ok) throw new Refusal(reply.text);
         }
       } else {
@@ -2748,6 +2788,11 @@ export function createGm(d: GmDeps) {
       const zone = zoneOf(spec);
       // asked of the store, not of the game: nothing is sent to the game before a person said yes
       if (zone && parseOff(await store.kvGet(ZONES_OFF_KEY)).includes(zone)) throw new Refusal(switchedOff(zone));
+      if (spec.kind === "weather") {
+        await verbs.need("weather", signal);
+        const held = (await store.worldChanges()).find((o) => o.kind === "weather" && o.state !== "removed" && specOf(o)?.planet === spec.planet);
+        if (held) throw new Refusal(`${spec.planet}'s weather is already held by world change ${held.id} (${specOf(held)?.weather ?? "?"}): world action=remove change=${held.id} first`);
+      }
       // Inside the running phase of an approved arc, on a planet it uses and of a kind it places, a
       // change by hand is a risky reason that a mode's autonomy may waive. Anywhere else it is held.
       const phase = await phaseThatPlaces(store, spec);

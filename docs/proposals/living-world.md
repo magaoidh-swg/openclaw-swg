@@ -315,9 +315,9 @@ The arc master reapplies the current phase's changes whenever the game comes bac
 memory and the one that reapplies: nothing it places is saved by the game, so a restart always
 returns a town to how the game built it, and the service places the current phase's changes again
 within a minute. Built: characters kept at a place by our own keeper (the "our own spawners" row),
-named characters, objects, and war score pushes. Not built: changing the game's own spawners,
-named regions, weather (the game's weather script overrides a set weather within minutes), and
-dressed areas. How it works: [the design](../design/game-master.md), section 7.
+named characters, objects, war score pushes, and a planet's weather (issue #213; nothing in the
+game changes the weather on its own, but it is not saved). Not built: changing the game's own
+spawners, named regions, and dressed areas. How it works: [the design](../design/game-master.md), section 7.
 
 ### 5.4 Slow-burn arcs
 

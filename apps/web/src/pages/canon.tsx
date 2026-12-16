@@ -17,7 +17,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { HOLIDAY_OPTIONS, holidayRows, type HolidaysView } from "@/lib/holidays";
 import { atRichest, outcomeId, PATTERN_SLOTS, patternFrom, setRichest, untilFrom, type Pattern } from "@/lib/arcs";
 import { WhenItRuns } from "@/components/when-it-runs";
-import { api, CONTENT_KINDS, REWARD_KINDS, WORLD_KINDS, type ArcOutcome, type ArcPhase, type ArcReward, type Content, type ContentHistory, type ContentKind, type ContentState, type WorldSpec } from "@/lib/api";
+import { api, CONTENT_KINDS, REWARD_KINDS, WORLD_KINDS, WORLD_WEATHERS, type ArcOutcome, type ArcPhase, type ArcReward, type Content, type ContentHistory, type ContentKind, type ContentState, type WorldSpec } from "@/lib/api";
 import { ago, kindLabel, when } from "@/lib/format";
 import { isRecord, tidy, type FieldSpec } from "@/lib/schema";
 import { useLoad } from "@/lib/live";
@@ -164,7 +164,7 @@ function PhasesEditor({ data, onChange }: { data: string; onChange: (data: strin
     change(i, {
       world: (phases[i]?.world ?? []).map((old, n) => {
         if (n !== w) return old;
-        if (patch.kind && patch.kind !== old.kind) return patch.kind === "gcw" ? { kind: "gcw", side: "imperial" } : { kind: patch.kind, planet: old.planet, x: old.x, z: old.z };
+        if (patch.kind && patch.kind !== old.kind) return patch.kind === "gcw" ? { kind: "gcw", side: "imperial" } : patch.kind === "weather" ? { kind: "weather", planet: old.planet, weather: "heavy" } : { kind: patch.kind, planet: old.planet, x: old.x, z: old.z };
         const merged: WorldSpec = { ...old, ...patch };
         for (const key of Object.keys(merged) as Array<keyof WorldSpec>) {
           if (merged[key] === undefined || merged[key] === "" || merged[key] === false) delete merged[key];
@@ -301,7 +301,7 @@ function PhasesEditor({ data, onChange }: { data: string; onChange: (data: strin
                     <SelectContent>
                       {WORLD_KINDS.map((k) => (
                         <SelectItem key={k} value={k}>
-                          {k === "npc" ? "characters" : k === "object" ? "an object" : "war score"}
+                          {k === "npc" ? "characters" : k === "object" ? "an object" : k === "weather" ? "weather" : "war score"}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -319,6 +319,23 @@ function PhasesEditor({ data, onChange }: { data: string; onChange: (data: strin
                       </Select>
                       {num("points", "points")}
                       {text("region", "gcw_region_tatooine_9", "w-56")}
+                    </>
+                  ) : w.kind === "weather" ? (
+                    <>
+                      {text("planet", "planet", "w-28")}
+                      <Select value={w.weather ?? "heavy"} onValueChange={(v) => world(i, n, { weather: v as WorldSpec["weather"] })}>
+                        <SelectTrigger className="w-32" aria-label={label("weather")}>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          {WORLD_WEATHERS.map((k) => (
+                            <SelectItem key={k} value={k}>
+                              {k}
+                            </SelectItem>
+                          ))}
+                        </SelectContent>
+                      </Select>
+                      <span className="basis-full text-xs text-muted-foreground">The whole planet&apos;s weather while the phase runs. The game does not keep it over a restart: this server sets it again.</span>
                     </>
                   ) : (
                     <>
@@ -360,13 +377,13 @@ function PhasesEditor({ data, onChange }: { data: string; onChange: (data: strin
                   <Button type="button" variant="ghost" size="sm" onClick={() => change(i, { world: (p.world ?? []).filter((_, x) => x !== n) })}>
                     Remove
                   </Button>
-                  {w.kind !== "gcw" && pattern ? (
+                  {w.kind !== "gcw" && w.kind !== "weather" && pattern ? (
                     <label className="flex basis-full items-center gap-1">
                       <input type="checkbox" aria-label={label("at the richest point")} checked={atRichest(w)} onChange={(e) => change(i, { world: (p.world ?? []).map((old, x) => (x === n ? setRichest(old, e.target.checked) : old)) })} />
                       at the new type&apos;s richest point (the planet&apos;s game server finds it when the draft is written)
                     </label>
                   ) : null}
-                  {w.kind === "gcw" || (pattern && atRichest(w)) ? null : (
+                  {w.kind === "gcw" || w.kind === "weather" || (pattern && atRichest(w)) ? null : (
                     <div className="basis-full">
                       <PlacePicker label="Pick the place from the game's map" planet={w.planet} onPick={(place) => world(i, n, { planet: place.planet, x: place.x, z: place.z })} />
                       <PlaceCheck planet={w.planet} x={w.x} z={w.z} onUse={(x, z) => world(i, n, { x, z })} />

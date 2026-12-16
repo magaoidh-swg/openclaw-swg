@@ -83,7 +83,7 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
   // waypoints: the datapad's, by id; quests: how many quests were started (each gets an id of its own when manyQuests is set)
   // zones: the zones that run, each with the number the game gave its process. A test takes one down by deleting it,
   // and brings it back with a new number: the game never gives the same number twice in one start
-  const world = { next: 9000, gone: new Set<string>(), silent: false, lost: 0, tablesDown: false, lookups: 0, zones: { naboo: "10", tatooine: "13" } as Record<string, string>, made: new Set<string>(), map: new Map<string, { name: string; category: string }>(), motd: undefined as string | undefined, waypoints: new Map<string, string>(), quests: 0, manyQuests: false, holidays: { keys: { halloween: false, lifeday: true, loveday: false, empireday_ceremony: false } as Record<string, boolean>, running: [] as string[] } };
+  const world = { next: 9000, gone: new Set<string>(), silent: false, lost: 0, tablesDown: false, lookups: 0, zones: { naboo: "10", tatooine: "13" } as Record<string, string>, made: new Set<string>(), map: new Map<string, { name: string; category: string }>(), motd: undefined as string | undefined, waypoints: new Map<string, string>(), quests: 0, manyQuests: false, holidays: { keys: { halloween: false, lifeday: true, loveday: false, empireday_ceremony: false } as Record<string, boolean>, running: [] as string[] }, weather: new Map<string, string>() };
   const planetOf = (pid: string | undefined) => Object.entries(world.zones).find(([, p]) => p === pid)?.[0] ?? "?";
   /** A character's level, when it is not 34. */
   const levels: Record<string, number> = {};
@@ -110,6 +110,22 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
         // the verb holiday is bridge 4: a game without it has no such console handler
         if (m[1] === "holiday" && more.holidayVerb !== true) return { code: 0, stdout: "" };
         if (m[1] === "hello" && more.holidayVerb === true) return { code: 0, stdout: `OK ${params.id} protocol=2 bridge=4 verbs=${[...BRIDGE_ONE, "place", "holiday"].join(",")} eval=1 scene=tatooine\n` };
+        // the verb weather is bridge 3: a game without it has no such console handler
+        if (m[1] === "weather" && more.weatherVerb !== true) return { code: 0, stdout: "" };
+        if (m[1] === "hello" && more.weatherVerb === true) return { code: 0, stdout: `OK ${params.id} protocol=2 bridge=3 verbs=${[...BRIDGE_ONE, "place", "weather"].join(",")} eval=1 scene=tatooine\n` };
+        if (m[1] === "weather") {
+          // as the game answers it (issue #213): kept in the planet object's script variable, so a new process of the planet starts clear
+          const here = planetOf(line[1]);
+          if (params.action !== "get" && params.action !== "set") return { code: 0, stdout: `ERROR ${params.id} action: get or set\n` };
+          if (params.scene !== here) return { code: 0, stdout: `ERROR ${params.id} this game server runs ${here}, not ${params.scene}\n` };
+          const key = line[1];
+          const now = world.weather.get(key);
+          const was = `weather=${now ?? "clear"} by=${now ? "verb" : "start"}`;
+          if (params.action === "get") return { code: 0, stdout: `OK ${params.id} scene=${here} ${was}\n` };
+          if (!["clear", "mild", "heavy", "severe"].includes(params.weather ?? "")) return { code: 0, stdout: `ERROR ${params.id} weather: clear, mild, heavy or severe\n` };
+          world.weather.set(key, params.weather ?? "clear");
+          return { code: 0, stdout: `OK ${params.id} set scene=${here} weather=${params.weather} was=${now ?? "clear"} by=${now ? "verb" : "start"}\n` };
+        }
         if (m[1] === "holiday") {
           // the game's holidays: the keys it was started with, and the universe-wide events that run (Tatooine's planet object holds them)
           const h = world.holidays;
@@ -3161,15 +3177,15 @@ describe("the bridge says what it is", () => {
     expect(await server.gm.bridgeInfo()).toMatchObject({ hello: true, bridge: 1, protocol: 2, eval: true, scene: "tatooine" });
     expect((await server.gm.bridgeInfo())?.verbs).toEqual(BRIDGE_ONE);
     expect(hellos()).toBe(1);
-    expect(await server.status()).toContain(`  bridge: bridge 1, protocol 2, ${BRIDGE_ONE.length} verbs, eval on; not in this game: a shipped holiday started and stopped on an event's dates (bridge 4 has it: update the game's scripts)\n`);
+    expect(await server.status()).toContain(`  bridge: bridge 1, protocol 2, ${BRIDGE_ONE.length} verbs, eval on; not in this game: a shipped holiday started and stopped on an event's dates; a planet's weather held as a world change (bridge 4 has them: update the game's scripts)\n`);
     expect(hellos()).toBe(1);
     // the game restarted, perhaps from a new image with other scripts: it is asked again
     cluster.startedAt = "2026-12-16T09:00:00.000000000Z";
     expect((await server.gm.bridgeInfo())?.boot).toBe("2026-12-16T09:00:00.000000000Z");
     await server.gm.bridgeInfo();
     expect(hellos()).toBe(2);
-    // bridge 1 lacks only what later bridges bring: the holiday verb of bridge 4
-    expect(await server.gm.bridgeView()).toMatchObject({ bridge: 1, hello: true, lacks: [{ verb: "holiday", since: 4 }] });
+    // bridge 1 lacks only what later bridges bring: the holiday verb of bridge 4, the weather of bridge 3
+    expect(await server.gm.bridgeView()).toMatchObject({ bridge: 1, hello: true, lacks: [{ verb: "holiday", since: 4 }, { verb: "weather", since: 3 }] });
   });
 
   it("a game that does not answer hello is bridge 0, and every path that needs a later verb says so in one sentence, with nothing sent", async () => {
@@ -3183,7 +3199,7 @@ describe("the bridge says what it is", () => {
     expect((await server.gm.bridgeInfo())?.verbs).toContain("world");
     expect(await server.status()).toContain("  bridge: bridge 0 (the game does not answer hello: its scripts are from before the bridge carried a version); not in this game: the news on NewsNet terminals; ");
     expect(await server.status()).toContain("(bridge 4 has them: update the game's scripts)");
-    expect((await server.gm.bridgeView())?.lacks.map((l) => `${l.verb} ${l.since}`)).toEqual(["news 1", "hello 1", "ask 1", "map 1", "waypoint 1", "motd 1", "resource 1", "holiday 4"]);
+    expect((await server.gm.bridgeView())?.lacks.map((l) => `${l.verb} ${l.since}`)).toEqual(["news 1", "hello 1", "ask 1", "map 1", "waypoint 1", "motd 1", "resource 1", "holiday 4", "weather 3"]);
     await expect(server.gm.ask({ player: "kira", text: "Do you take the job?" })).rejects.toThrow(NEEDS_ONE);
     await expect(server.gm.player({ player: "kira", action: "waypoint", planet: "tatooine", x: 3900, z: -4600, name: "The old well" })).rejects.toThrow(NEEDS_ONE);
     await expect(server.gm.player({ player: "kira", action: "waypoints" })).rejects.toThrow(NEEDS_ONE);
@@ -3676,6 +3692,44 @@ describe("zones that come and go", () => {
     expect(placeCalls(calls)).toEqual(["21 naboo 64 -5104"]);
     expect(await server.gm.world({ action: "list" })).toContain(`${id}  in the game  placed by hand`);
     expect(await server.gm.syncWorld()).toEqual([]);
+  });
+
+  it("a planet's weather is a world change: held for a person, set, set again when its zone starts again, and undone to what the game said was there (#213)", async () => {
+    const { server, calls, world } = await boot(undefined, ["kira"], false, { weatherVerb: true });
+    const sent = () => calls.filter((c) => c.method === "weather").map((c) => `${c.target} ${c.params.action} ${c.params.scene} ${c.params.weather ?? ""}`.trim());
+    // with nobody behind the call it waits for a person: the whole planet sees it
+    await expect(server.gm.world({ action: "place", kind: "weather", planet: "tatooine", weather: "heavy" })).rejects.toThrow(/heavy weather on tatooine/);
+    expect(sent()).toEqual([]);
+    // a weather change has a planet and a weather, and nothing else
+    await expect(asPerson("operator", () => server.gm.world({ action: "place", kind: "weather", planet: "tatooine", weather: "stormy" }))).rejects.toThrow("the change weather: one of clear, mild, heavy, severe");
+    await expect(asPerson("operator", () => server.gm.world({ action: "place", kind: "weather", planet: "tatooine", weather: "heavy", x: 10, z: 10 }))).rejects.toThrow("the change: x is not for kind weather (it is the whole planet's)");
+    // a person: it is set on the planet's own game server, and what was there is kept for the undo
+    world.weather.set("13", "mild"); // an earlier set this run of the zone
+    const placed = await asPerson("operator", () => server.gm.world({ action: "place", kind: "weather", planet: "tatooine", weather: "heavy" }));
+    const id = /world change (w-[a-z0-9]{8})/.exec(placed)?.[1] ?? "";
+    expect(placed).toContain(`world change ${id}: heavy weather on tatooine\nin the game now (set; it was mild, and players see the change within about 30 seconds)`);
+    expect(sent()).toEqual(["13 set tatooine heavy"]);
+    // one weather a planet at a time
+    await expect(asPerson("operator", () => server.gm.world({ action: "place", kind: "weather", planet: "tatooine", weather: "severe" }))).rejects.toThrow(`tatooine's weather is already held by world change ${id} (heavy): world action=remove change=${id} first`);
+    // nothing to do while the zone runs: the weather is not an object to look for
+    expect(await server.gm.syncWorld()).toEqual([]);
+    // the zone is started again: it starts clear, and the change is set again; the undo still knows the first "was"
+    world.zones.tatooine = "23";
+    expect((await server.gm.syncWorld()).join("\n")).toBe(`put back ${id}: heavy weather on tatooine (it was mild)`);
+    expect(sent()).toEqual(["13 set tatooine heavy", "23 set tatooine heavy"]);
+    expect(world.weather.get("23")).toBe("heavy");
+    // undo: what the verb said was there before the change
+    const removed = await asPerson("operator", () => server.gm.world({ action: "remove", change: id }));
+    expect(removed).toBe(`removed ${id}: heavy weather on tatooine`);
+    expect(sent().at(-1)).toBe("23 set tatooine mild");
+    expect(await server.gm.syncWorld()).toEqual([]);
+    expect(sent()).toHaveLength(3);
+  });
+
+  it("a weather change on a game without the verb is refused, with both bridge versions named (#213)", async () => {
+    const { server, calls } = await boot();
+    await expect(asPerson("operator", () => server.gm.world({ action: "place", kind: "weather", planet: "tatooine", weather: "heavy" }))).rejects.toThrow("this needs bridge 3; the game runs bridge 1: update the game's scripts");
+    expect(calls.filter((c) => c.method === "weather")).toEqual([]);
   });
 
   it("a zone that was started again alone gets its own changes back, and no other zone's", async () => {
