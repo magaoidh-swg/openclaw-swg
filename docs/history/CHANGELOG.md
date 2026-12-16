@@ -3,6 +3,11 @@
 Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions are tags
 `<plugin id>-v<version>`.
 
+## Server 0.6.1
+
+No code change. Released so that the published image and files equal the repository after the
+live-check records below were added.
+
 ## Server 0.6.0
 
 - **Core3 driver.** The Pre-CU tools are served over MCP (`SWG_MCP_DRIVER=core3`, 18 tools), with
