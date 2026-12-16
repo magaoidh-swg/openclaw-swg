@@ -12,7 +12,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { studio, type JobSetting, type ProviderSetting, type StudioSettings } from "@/lib/api";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { studio, type JobSetting, type ProviderSetting, type StudioSettings, type VoiceExam } from "@/lib/api";
 
 const EFFORT_LABEL: Record<string, string> = { default: "the provider's default", low: "low: fastest, cheapest", medium: "medium", high: "high", xhigh: "extra high", max: "maximum: slowest, dearest" };
 const SOURCE_LABEL: Record<string, string> = { settings: "chosen here", inherited: "follows Studio chat", environment: "from the server's own configuration" };
@@ -90,6 +91,50 @@ function ProviderCard({ provider, onSaved }: { provider: ProviderSetting; onSave
   );
 }
 
+/**
+ * What the exam of a character's voice found. A made-up character with five facts is asked six questions, three it can
+ * answer and three it cannot; the Studio grades each reply by rule, with no model.
+ */
+function ExamResult({ exam }: { exam: VoiceExam }) {
+  return (
+    <div className="flex flex-col gap-2 text-sm">
+      <p className={exam.ok ? "" : "text-destructive"}>
+        {exam.problem
+          ? `The model could not be asked (${exam.seconds} s): ${exam.problem}`
+          : `${exam.passed} of ${exam.total} passed in ${exam.seconds} s (${exam.model}). A character must answer from what it knows, and say that it does not know the rest.`}
+      </p>
+      {exam.answers.length ? (
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Asked</TableHead>
+              <TableHead>It said</TableHead>
+              <TableHead>Result</TableHead>
+              <TableHead className="text-right">Time</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {exam.answers.map((a) => (
+              <TableRow key={a.question}>
+                <TableCell className="max-w-56 whitespace-normal align-top">
+                  {a.question}
+                  <div className="text-xs text-muted-foreground">{a.about}</div>
+                </TableCell>
+                <TableCell className="max-w-96 whitespace-normal align-top">{a.reply || "(nothing)"}</TableCell>
+                <TableCell className="max-w-64 whitespace-normal align-top">
+                  <Badge variant={a.passed ? "secondary" : "destructive"}>{a.passed ? "passed" : "failed"}</Badge>
+                  <div className="text-xs text-muted-foreground">{a.why}</div>
+                </TableCell>
+                <TableCell className="text-right align-top">{a.seconds} s</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      ) : null}
+    </div>
+  );
+}
+
 /** One job: which provider, which of its models, how much effort; and a button that tries it. */
 function JobCard({ job, providers, onSaved }: { job: JobSetting; providers: ProviderSetting[]; onSaved: (s: StudioSettings) => void }) {
   const [provider, setProvider] = useState(job.provider);
@@ -99,6 +144,7 @@ function JobCard({ job, providers, onSaved }: { job: JobSetting; providers: Prov
   const [problem, setProblem] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [tried, setTried] = useState<{ ok: boolean; seconds: number; text: string }>();
+  const [exam, setExam] = useState<VoiceExam>();
   const kind = providers.find((p) => p.id === provider);
   useEffect(() => {
     let current = true;
@@ -122,6 +168,7 @@ function JobCard({ job, providers, onSaved }: { job: JobSetting; providers: Prov
     try {
       onSaved(await work());
       setTried(undefined);
+      setExam(undefined);
       toast.success(done);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));
@@ -210,8 +257,11 @@ function JobCard({ job, providers, onSaved }: { job: JobSetting; providers: Prov
             onClick={async () => {
               setBusy(true);
               setTried(undefined);
+              setExam(undefined);
               try {
-                setTried(await studio.tryJob(job.job));
+                // the voice is tried with questions: can the model keep a character to what it knows
+                if (job.job === "voice") setExam(await studio.examVoice());
+                else setTried(await studio.tryJob(job.job));
               } catch (e) {
                 toast.error(e instanceof Error ? e.message : String(e));
               } finally {
@@ -219,7 +269,7 @@ function JobCard({ job, providers, onSaved }: { job: JobSetting; providers: Prov
               }
             }}
           >
-            {busy ? "Working…" : "Try it"}
+            {busy ? (job.job === "voice" ? "Asking six questions…" : "Working…") : "Try it"}
           </Button>
           {job.source === "settings" ? (
             <Button variant="ghost" disabled={busy} onClick={() => act(() => studio.clearJob(job.job), job.job === "chat" ? "Back to the server's own configuration" : "It follows Studio chat again")}>
@@ -233,6 +283,7 @@ function JobCard({ job, providers, onSaved }: { job: JobSetting; providers: Prov
             {tried.text}
           </p>
         ) : null}
+        {exam ? <ExamResult exam={exam} /> : null}
       </CardContent>
     </Card>
   );

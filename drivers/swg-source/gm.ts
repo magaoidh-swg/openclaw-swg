@@ -105,6 +105,8 @@ import { Refusal } from "./parse.js";
 import { asService, needsApproval } from "../../packages/core/approvals.js";
 import { createStoryRunner, SCENE_TARGET } from "./storyrun.js";
 import { createVoice, type AskVoice } from "./voice.js";
+import { createNames, guardNames } from "./names.js";
+import { phaseRefs, rewardRefs, worldRefs } from "../../packages/core/names.js";
 import { hasMap, MAP_EVAL_BODY, MAP_PAGE, MAP_STALE_MS, parseMapPage, placeLine, searchMaps, type MapPlace, type PlanetMap } from "../../packages/core/places.js";
 import { decidePlace, draftProblem, judgePlace, parsePlaceReply, PLACE_BATCH, PLACE_EVAL_BODY, placeSentence, pointsArg, unchecked, type PlaceDecision, type PlaceVerdict } from "../../packages/core/placecheck.js";
 import { planRefs, type Plan } from "../../packages/core/plan.js";
@@ -315,30 +317,8 @@ export function createGm(d: GmDeps) {
       return undefined;
     }
   };
-  /** Whether a name is in one of the game's tables; undefined when it cannot be looked up here. */
-  async function inTable(kind: "creature" | "item" | "buff" | "relic", name: string): Promise<boolean | undefined> {
-    if (!d.mainPath) return undefined;
-    const table = CATALOG_KINDS[kind];
-    const column = ("nameColumn" in table ? table.nameColumn : 0) + 1;
-    const r = await d.exec(["awk", "-F", "\t", "-v", `n=${name}`, "-v", `c=${column}`, "BEGIN{f=1} $c==n{f=0; exit} END{exit f}", d.mainPath(table.path)], { allowFail: true });
-    return r.code === 0 ? true : r.code === 1 ? false : undefined;
-  }
-
-  /** Names in that table that share the longest word of a name nobody found: something to choose from. */
-  async function alike(kind: "creature" | "item" | "buff" | "relic", name: string): Promise<string> {
-    if (!d.mainPath) return "";
-    const word = name
-      .toLowerCase()
-      .split(/[^a-z0-9]+/)
-      .filter((w) => w.length > 2 && w !== "relic" && w !== "item")
-      .sort((a, b) => b.length - a.length)[0];
-    if (!word) return "";
-    const table = CATALOG_KINDS[kind];
-    const column = ("nameColumn" in table ? table.nameColumn : 0) + 1;
-    const r = await d.exec(["awk", "-F", "\t", "-v", `w=${word}`, "-v", `c=${column}`, "index(tolower($c), w) && n < 8 { print $c; n++ }", d.mainPath(table.path)], { allowFail: true });
-    const names = r.stdout.split("\n").map((l) => l.trim()).filter(Boolean);
-    return names.length ? ` Names with "${word}": ${names.join(", ")}.` : ` Nothing in the game has "${word}" in its name: look with nge_catalog kind=${kind}.`;
-  }
+  /** Names checked against the game's tables (names.ts): the story check and every tool ask here. */
+  const names = createNames({ exec: d.exec, mainPath: d.mainPath, now: d.now });
 
   /** What is wrong with a story's plan as the game is now: names that do not exist, planets that are not running. */
   async function verifyPlan(plan: Plan): Promise<string[]> {
@@ -354,21 +334,14 @@ export function createGm(d: GmDeps) {
       if (!(CHRONICLE_PLANETS as readonly string[]).includes(planet)) problems.push(`"${planet}" is not a planet a quest can send a player to (${CHRONICLE_PLANETS.join(", ")})`);
       else if (running?.length && !running.includes(planet)) problems.push(`no game server runs ${planet} on this server: a step there can never be played (running now: ${running.filter((p) => (CHRONICLE_PLANETS as readonly string[]).includes(p)).join(", ")})`);
     }
-    for (const [kind, names, what] of [
-      ["creature", refs.creatures, "creature"],
-      ["item", refs.items, "item"],
-      ["buff", refs.buffs, "buff"],
-      ["relic", refs.relics, "comm relic"],
-    ] as const) {
-      for (const name of names) {
-        if ((await inTable(kind, name)) === false) problems.push(`the game has no ${what} named "${name}".${await alike(kind, name)}`);
-      }
-    }
-    for (const template of refs.templates) {
-      if (!d.mainPath) break;
-      const r = await d.exec(["test", "-f", d.mainPath(`dsrc/sku.0/sys.server/compiled/game/${template.replace(/\.iff$/, ".tpf")}`)], { allowFail: true });
-      if (r.code === 1) problems.push(`the game has no object template "${template}" (nge_find looks for one)`);
-    }
+    problems.push(
+      ...(await names.problems([
+        ...refs.creatures.map((name) => ({ kind: "creature" as const, name })),
+        ...rewardRefs(plan.quests.flatMap((quest) => quest.rewards)),
+        ...refs.relics.map((name) => ({ kind: "relic" as const, name, what: "comm relic" })),
+        ...refs.templates.map((name) => ({ kind: "template" as const, name })),
+      ])),
+    );
     // A scene is played, and a thing to find is put, at the step's own point: a player must be able to stand there.
     const steps = plan.quests.flatMap((quest) => quest.steps.flatMap((step) => (step.kind === "scene" || step.kind === "find" ? [step] : [])));
     for (const planet of new Set(steps.map((step) => step.planet))) {
@@ -384,9 +357,9 @@ export function createGm(d: GmDeps) {
     return problems;
   }
 
-  /** What is wrong with the places of an arc's world changes, phase by phase, as the game is now. */
-  async function verifyWorld(phases: ReadonlyArray<{ title: string; world?: WorldSpec[] }>): Promise<string[]> {
-    const problems: string[] = [];
+  /** What is wrong with an arc's phases as the game is now: names the game does not have, and the places of its world changes. */
+  async function verifyWorld(phases: ReadonlyArray<{ title: string; world?: WorldSpec[]; rewards?: readonly unknown[] }>): Promise<string[]> {
+    const problems: string[] = await names.problems(phaseRefs(phases));
     let running: string[] | undefined;
     try {
       running = await d.scenes?.();
@@ -437,6 +410,7 @@ export function createGm(d: GmDeps) {
           name ??= cast.title.slice(0, 40);
           if (!mood && typeof data.mood === "string" && /^[a-z0-9_]{1,40}$/.test(data.mood)) mood = data.mood;
         }
+        await names.need(worldRefs({ mobile, template: spec.template }), signal);
         // What an earlier start of the game made is gone with it. What this start made is taken out first, so nothing is doubled.
         const old = objectsOf(c);
         if (c.boot === boot && old.length) await worldCall(spec.planet, { action: "remove", oids: old.join(",") }, signal).catch(() => undefined);
@@ -1470,8 +1444,12 @@ export function createGm(d: GmDeps) {
           phases = []; // checkContent has said what is wrong with them
         }
         const problems = await verifyWorld(phases);
-        if (problems.length) throw new Refusal(`the arc puts something where no player can stand. Nothing was saved.\n${problems.map((x, i) => `${i + 1}. ${x}`).join("\n")}\nFix these and save again${old ? ` with id=${id}` : ""}.`);
+        if (problems.length) throw new Refusal(`the arc names something this game does not have, or puts something where no player can stand. Nothing was saved.\n${problems.map((x, i) => `${i + 1}. ${x}`).join("\n")}\nFix these and save again${old ? ` with id=${id}` : ""}.`);
         if (phases.some((ph) => ph.world?.some((w) => w.kind !== "gcw"))) checked = " The place of each of its world changes on a planet that runs was checked against the game.";
+      }
+      if (input.kind === "cast") {
+        const problems = await names.problems(worldRefs(JSON.parse(input.data || "{}")));
+        if (problems.length) throw new Refusal(`${problems.join("\n")}\nNothing was saved. Give the cast entry a creature the game has (data.mobile).`);
       }
       const saved = await store.saveContent({ ...input, author: old && old.author !== "ai" ? "both" : "ai" }, "agent", d.iso());
       return `draft ${saved.id} saved (${saved.kind}, version ${saved.version}): "${saved.title}".${checked} It is not canon: ${saved.kind === "story" ? "a person approves it on the Canon page, and then it can be started for a character" : "in-game agents see it only after a person approves it"}.`;
@@ -2443,7 +2421,7 @@ export function createGm(d: GmDeps) {
     /** What is wrong with a story's plan against the game as it is now. */
     checkStory: (plan: Plan) => verifyPlan(plan),
     /** What is wrong with the places of an arc's world changes; none when the game cannot be asked. */
-    checkArc: (phases: ReadonlyArray<{ title: string; world?: WorldSpec[] }>) => verifyWorld(phases),
+    checkArc: (phases: ReadonlyArray<{ title: string; world?: WorldSpec[]; rewards?: readonly unknown[] }>) => verifyWorld(phases),
     /** Whether a player can stand at a point, as the planet's game server says now. Never throws. */
     async checkPlace(planet: string, x: number, z: number, signal?: AbortSignal): Promise<PlaceVerdict> {
       const [verdict] = await checkPlaces(planet, [{ x: Math.round(x), z: Math.round(z) }], signal);
@@ -2510,6 +2488,8 @@ export function createGm(d: GmDeps) {
       return `${backupNote}${evalHead(r, `eval (${mode}, ${where})`)}\n${clipResult(r.text)}\n${tail}`;
     },
   };
+  // Every function that names game data asks the game's tables first (names.ts).
+  guardNames(api, names);
   if (!s.journalFile) return api;
   // Entries change after they are recorded (a result arrives, an undo marks them): save after every call.
   const calls = api as unknown as Record<string, (...a: unknown[]) => unknown>;

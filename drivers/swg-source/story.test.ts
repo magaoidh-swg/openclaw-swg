@@ -48,7 +48,8 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
   const calls: Array<{ method: string; params: Record<string, string>; target?: string }> = [];
   // what the world verb has made, and what a test says has since gone
   // silent: its checker of places answers nothing that can be read; lost: how many times it has lost the checker's class
-  const world = { next: 9000, gone: new Set<string>(), silent: false, lost: 0 };
+  // tablesDown: the game's tables cannot be read; lookups: how many times a name was looked up in them
+  const world = { next: 9000, gone: new Set<string>(), silent: false, lost: 0, tablesDown: false, lookups: 0 };
   let file = Buffer.alloc(0);
   const cluster: FakeContainer = {
     status: "running",
@@ -110,12 +111,17 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
       }
       // a script written, compiled and tidied away in the container (nge_eval, and the reader of the planets' maps)
       if (cmd[0] === "sh" && /cat > |javac|keep=/.test(cmd[2] ?? "")) return { code: 0, stdout: "" };
-      if (cmd[0] === "awk") {
-        // a lookup in one of the game's tables: is the name there, or which names are like it
+      if (cmd[0] === "awk" || cmd[0] === "test" || cmd[0] === "ls") {
+        // a lookup in one of the game's tables or folders: is the name there, or which names are like it
+        world.lookups += 1;
+        if (world.tablesDown) return { code: 2, stdout: "", stderr: "awk: cannot open file" };
         const name = cmd.find((c) => c.startsWith("n="))?.slice(2);
         const word = cmd.find((c) => c.startsWith("w="))?.slice(2);
         if (name !== undefined) return { code: UNKNOWN.includes(name) ? 1 : 0, stdout: "" };
         if (word !== undefined) return { code: 0, stdout: word === "crime" ? "criminal\ncrimelord_guard\n" : "" };
+        // a quest or an object template is a file of its own
+        if (cmd[0] === "test") return { code: UNKNOWN.some((unknown) => cmd[2]?.includes(unknown)) ? 1 : 0, stdout: "" };
+        if (cmd[0] === "ls") return { code: 0, stdout: "crime_scene_cleanup.tab\nlegacy_head_start.tab\n" };
       }
       if (cmd[0] === "sh" && cmd[2]?.includes("SIZE")) {
         const offset = Number(cmd[5]);
@@ -919,10 +925,10 @@ describe("nge_world", () => {
     // a planet with no game server, and a creature the game does not know
     const far = await asPerson("operator", () => server.gm.world({ action: "place", ...tent, planet: "dantooine" }));
     expect(far).toContain("NOT in the game: no game server runs dantooine now");
-    const unknown = await asPerson("operator", () => server.gm.world({ action: "place", kind: "npc", mobile: "no_such_creature", planet: "naboo", x: 1, z: 2 }));
-    expect(unknown).toContain("NOT in the game: the character could not be created (unknown mobile?)");
-    expect(await server.gm.world({ action: "list" })).toMatch(/NOT placed {2}placed by hand {2}no_such_creature/);
-    // at the next look the planet is asked for again (its server may only be late), the unknown creature is not
+    // refused before it is saved, before a person is asked, and before the game is
+    await expect(server.gm.world({ action: "place", kind: "npc", mobile: "no_such_creature", planet: "naboo", x: 1, z: 2 })).rejects.toThrow(/the game has no creature named "no_such_creature"\..* Nothing was sent to the game\./);
+    expect(await server.gm.world({ action: "list" })).not.toContain("no_such_creature");
+    // at the next look the planet is asked for again (its server may only be late)
     const before = calls.filter((c) => c.method === "world" && c.params.action === "place").length;
     expect((await server.gm.syncWorld()).join(" ")).toMatch(/could not place w-[a-z0-9]{8} .*dantooine.*: no game server runs dantooine now/);
     expect(calls.filter((c) => c.method === "world" && c.params.action === "place").length).toBe(before);
@@ -1025,6 +1031,123 @@ describe("nge_world", () => {
     await store.setContentState(cast, "approved", "operator", "2026-12-16T12:00:00.000Z");
     expect(await asPerson("operator", () => server.gm.world({ action: "place", kind: "npc", cast, planet: "naboo", x: 1, z: 2 }))).toContain("in the game now");
     expect(calls.filter((c) => c.method === "world" && c.params.action === "place").at(-1)?.params).toMatchObject({ mobile: "noble", name: "Vess Tarkin", mood: "npc_sitting_chair" });
+  });
+});
+
+describe("names checked against the game", () => {
+  const sent = (calls: Array<{ method: string }>, ...methods: string[]) => calls.filter((c) => methods.includes(c.method)).length;
+
+  it("a scene cast with a creature the game does not have is refused with close names, and nothing reaches the game", async () => {
+    const { server, calls } = await boot();
+    await expect(server.gm.scene({ player: "kira", scene: "alley", mobile: "crime_lord", count: 2 })).rejects.toThrow('the game has no creature named "crime_lord". Names with "crime": criminal, crimelord_guard. Nothing was sent to the game.');
+    await expect(server.gm.spawn({ player: "kira", mobile: "crime_lord" })).rejects.toThrow('Names with "crime": criminal, crimelord_guard.');
+    expect(calls).toEqual([]);
+  });
+
+  it("a grant of an item, a buff, a skill, an xp type or an object the game does not have is refused the same way", async () => {
+    const { server, calls } = await boot();
+    await expect(server.gm.grant({ player: "kira", kind: "static_item", name: "item_made_up" })).rejects.toThrow(/^the game has no item named "item_made_up"\. Nothing in the game has "made" in its name: look with nge_catalog kind=item\. Nothing was sent to the game\.$/);
+    // before a person is asked: a bulk grant of something that does not exist is not parked for approval
+    await expect(server.gm.grant({ player: "kira", kind: "static_item", name: "item_made_up", count: 50 })).rejects.toThrow(/the game has no item named/);
+    await expect(server.gm.grant({ player: "kira", kind: "buff", name: "no_such_creature" })).rejects.toThrow(/the game has no buff named/);
+    await expect(server.gm.grant({ player: "kira", kind: "skill", name: "no_such_creature" })).rejects.toThrow(/the game has no skill named/);
+    await expect(server.gm.grant({ player: "kira", kind: "xp", name: "no_such_creature", count: 100 })).rejects.toThrow(/the game has no xp type named/);
+    await expect(server.gm.grant({ player: "kira", kind: "template", name: "object/tangible/item_made_up.iff" })).rejects.toThrow(/the game has no object template named/);
+    expect(calls).toEqual([]);
+  });
+
+  it("a name the game has passes, and is looked up once in a few minutes", async () => {
+    const { server, calls, world } = await boot();
+    const cast = await server.gm.scene({ player: "kira", scene: "alley", mobile: "thug" });
+    expect(cast).toContain("501");
+    expect(cast).not.toContain("not checked");
+    expect(world.lookups).toBe(1);
+    await server.gm.scene({ player: "kira", scene: "alley-two", mobile: "thug" });
+    await server.gm.spawn({ player: "kira", mobile: "thug" });
+    expect(world.lookups).toBe(1);
+    expect(await server.gm.grant({ player: "kira", kind: "static_item", name: "item_stimpack_a_02_01" })).not.toContain("not checked");
+    expect(await server.gm.grant({ player: "kira", kind: "credits", count: 100 })).not.toContain("not checked");
+    expect(world.lookups).toBe(2);
+    expect(sent(calls, "scene", "spawn", "grant")).toBe(5);
+  });
+
+  it("a game whose tables cannot be read does not block: the result says the name was not checked", async () => {
+    const { server, calls, world } = await boot();
+    world.tablesDown = true;
+    const cast = await server.gm.scene({ player: "kira", scene: "alley", mobile: "crime_lord" });
+    expect(cast).toContain("501");
+    expect(cast).toContain('name not checked: creature "crime_lord" (the game\'s tables could not be read)');
+    expect(await server.gm.grant({ player: "kira", kind: "static_item", name: "item_made_up" })).toContain('name not checked: item "item_made_up"');
+    expect(sent(calls, "scene", "grant")).toBe(2);
+    // nothing was kept of an answer nobody could give: the name is asked for again
+    world.tablesDown = false;
+    await expect(server.gm.scene({ player: "kira", scene: "alley", mobile: "crime_lord" })).rejects.toThrow(/the game has no creature named "crime_lord"/);
+    expect(sent(calls, "scene")).toBe(1);
+  });
+
+  it("a quest written live is refused for a relic, a target or a reward the game does not have, before any of it is sent", async () => {
+    const { server, calls } = await boot();
+    const quest = {
+      player: "kira",
+      action: "create",
+      title: "Eyes on the Camp",
+      text: "Find the camp.",
+      tasks: [
+        { relic: "relic_goto_global_generic", title: "Find the camp", text: "Get close.", planet: "tatooine", x: 120, z: -5200, place: "Raider camp" },
+        { relic: "relic_destroy_tusken_raider", target: "crime_lord", title: "Drive them off", text: "Defeat them.", count: 3 },
+      ],
+      rewards: [{ kind: "credits", count: 500 }],
+      then: { title: "After", text: "x", tasks: [{ relic: "no_such_creature", title: "Call", text: "x" }], rewards: [{ kind: "static_item", name: "item_made_up" }] },
+    };
+    const refused = await server.gm.chronicle(quest).catch((e: Error) => e.message);
+    expect(refused).toContain('the game has no creature named "crime_lord". Names with "crime": criminal, crimelord_guard.');
+    expect(refused).toContain('the game has no relic named "no_such_creature".');
+    expect(refused).toContain('the game has no item named "item_made_up".');
+    expect(refused).toContain("Nothing was sent to the game.");
+    expect(calls).toEqual([]);
+    // with names the game has, it is written
+    const { then: _then, ...alone } = quest;
+    expect(await server.gm.chronicle({ ...alone, tasks: [quest.tasks[0], { ...quest.tasks[1], target: "tusken_raider" }] })).not.toContain("not checked");
+    expect(calls.filter((c) => c.method === "chronicle").map((c) => c.params.action)).toEqual(["draft", "task", "task", "start"]);
+  });
+
+  it("a quest, a badge, a collection and a prop's object are looked up too", async () => {
+    const { server, calls } = await boot();
+    await expect(server.gm.quest({ player: "kira", action: "grant", name: "quest/crime_lord" })).rejects.toThrow('the game has no quest named "crime_lord". Names with "crime": crime_scene_cleanup.');
+    await expect(server.gm.badge({ player: "kira", action: "grant", name: "no_such_creature" })).rejects.toThrow(/the game has no badge named/);
+    await expect(server.gm.collection({ player: "kira", action: "add", name: "no_such_creature" })).rejects.toThrow(/the game has no collection slot named/);
+    await expect(server.gm.collection({ player: "kira", action: "status", name: "no_such_creature" })).rejects.toThrow(/the game has no collection named/);
+    await expect(server.gm.prop({ player: "kira", name: "A crate", template: "object/tangible/item_made_up.iff" })).rejects.toThrow(/the game has no object template named/);
+    await expect(server.gm.narrate({ player: "kira", how: "comm", text: "Citizen.", portrait: "object/mobile/no_such_creature.iff" })).rejects.toThrow(/the game has no object template named/);
+    expect(calls).toEqual([]);
+    expect(await server.gm.quest({ player: "kira", action: "status", name: "legacy_head_start" })).not.toContain("not checked");
+    expect(await server.gm.quest({ player: "kira", action: "list" })).not.toContain("not checked");
+    expect(sent(calls, "quest")).toBe(2);
+  });
+
+  it("a cast entry and an arc are refused as drafts while they name what the game does not have", async () => {
+    const { server } = await boot();
+    await expect(server.gm.draft({ kind: "cast", title: "The Boss", summary: "Runs the docks.", text: "Cold.", data: { mobile: "crime_lord" } })).rejects.toThrow(/the game has no creature named "crime_lord"\. Names with "crime": criminal, crimelord_guard\.\nNothing was saved\./);
+    const phase = { title: "The raids", text: "Raiders come.", world: [{ kind: "npc", mobile: "no_such_creature", planet: "naboo", x: -4860, z: 4160 }], rewards: [{ kind: "static_item", name: "item_made_up" }] };
+    const refused = await server.gm.draft({ kind: "arc", title: "The Raids", summary: "S", text: "X", data: { phases: [phase] } }).catch((e: Error) => e.message);
+    expect(refused).toContain("the arc names something this game does not have, or puts something where no player can stand. Nothing was saved.");
+    expect(refused).toContain('1. the game has no creature named "no_such_creature".');
+    expect(refused).toContain('2. the game has no item named "item_made_up".');
+    expect(await server.gm.canon({ kind: "arc", drafts: true })).toBe("(no arc in the canon or in draft)");
+  });
+
+  it("a cast entry whose creature the game does not have is not put into the world, and the change says why", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-names-")), "stories.db");
+    const { server, calls, world } = await boot(file);
+    const store = await sharedStore({ file }, {});
+    // saved while the game's tables could not be read: nobody could say the creature does not exist
+    world.tablesDown = true;
+    const cast = /draft (\S+) saved/.exec(await server.gm.draft({ kind: "cast", title: "The Boss", summary: "Runs the docks.", text: "Cold.", data: { mobile: "crime_lord" } }))?.[1] ?? "";
+    world.tablesDown = false;
+    await store.setContentState(cast, "approved", "operator", "2026-12-16T12:00:00.000Z");
+    const placed = await asPerson("operator", () => server.gm.world({ action: "place", kind: "npc", cast, planet: "naboo", x: -4860, z: 4160 }));
+    expect(placed).toContain('NOT in the game: the game has no creature named "crime_lord". Names with "crime": criminal, crimelord_guard.');
+    expect(calls.filter((c) => c.method === "world" && c.params.action === "place")).toEqual([]);
   });
 });
 
@@ -1270,7 +1393,7 @@ describe("places checked against the game", () => {
       },
     });
     const refused = await server.gm.draft(arc(-5200, 4150)).catch((e: Error) => e.message);
-    expect(refused).toContain("the arc puts something where no player can stand. Nothing was saved.");
+    expect(refused).toContain("the arc names something this game does not have, or puts something where no player can stand. Nothing was saved.");
     expect(refused).toContain('1. world change 2 of phase 1 "The watchers" (object/static/structure/general/camp_tent_s01.iff on naboo at -5200 4150) is at naboo -5200, 4150, which is inside a building');
     expect(refused).not.toContain("2. ");
     expect(await server.gm.checkArc(arc(-4900, 4100).data.phases as never)).toHaveLength(1);

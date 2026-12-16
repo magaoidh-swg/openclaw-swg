@@ -222,6 +222,7 @@ Give a character something, like the blue frog or QA tool would. Kinds:
 Guards: at most 100 objects per call. More than 10 objects, or more than 1000000 credits, waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and nge_approval shows how it stands. Tell the player a person is being asked. A change to a character in config protectedCharacters waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and nge_approval shows how it stands.
 Journalled. Objects (static_item, template, frog) can be removed with nge_undo; credits, skills, xp and buffs are NOT undoable.
 Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it. Waits up to 15 s.
+Names are checked against the game before anything is sent (the item, object template, skill, xp type or buff). One the game does not have is refused with close names to choose from, such as `the game has no creature named "crime_lord". Names with "crime": criminal, crimelord_guard.`: pick one and call again. When the game's tables cannot be read the call goes on, and its result says `name not checked`.
 Use when: To give an online character an item, credits, a skill, experience, a buff, or the character-builder terminal. Look the name up with nge_catalog first.
 Examples:
 - "Give kira a DLT-20 rifle." → {"player":"kira","kind":"static_item","name":"weapon_rifle_02_01"}
@@ -266,6 +267,7 @@ Read and change an online character's ground quests (the quest journal).
 Names are the files under dsrc/sku.0/sys.shared/compiled/game/datatables/questlist/quest/ without .tab (find them with nge_find). To move a character along a chain: list their active quests, complete one, then list again to see what the game started next; repeat. Do not guess the next quest's name and do not skip ahead by granting later quests unless asked. Where a chain branches (faction, light or dark), read the quest's .tab with nge_read and ask if the choice is not already given.
 grant, complete and clear: A change to a character in config protectedCharacters waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and nge_approval shows how it stands. Journalled, not undoable (a completed quest's rewards stay). Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
 Space quests are a different system and are not covered.
+Names are checked against the game before anything is sent (the quest). One the game does not have is refused with close names to choose from, such as `the game has no creature named "crime_lord". Names with "crime": criminal, crimelord_guard.`: pick one and call again. When the game's tables cannot be read the call goes on, and its result says `name not checked`.
 Use when: For anything about a character's ground quests: what they have, whether one is done, starting, finishing or resetting one. Do not use nge_eval for quests.
 Examples:
 - "Which Legacy quests does kira have open?" → {"player":"kira","action":"list","match":"legacy"}
@@ -315,6 +317,7 @@ Examples:
 Check, grant or revoke a badge on an online character. Badges are collection slots: `name` is the slot name from the collection tables (find it with nge_find under dsrc/sku.0/sys.shared/compiled/game/datatables/collection), not the title a player sees.
 An unknown name is refused before anything changes.
 grant and revoke: A change to a character in config protectedCharacters waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and nge_approval shows how it stands. Journalled; reverse a grant with revoke and the other way round. Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
+Names are checked against the game before anything is sent (the badge). One the game does not have is refused with close names to choose from, such as `the game has no creature named "crime_lord". Names with "crime": criminal, crimelord_guard.`: pick one and call again. When the game's tables cannot be read the call goes on, and its result says `name not checked`.
 Use when: To check, award or take away a badge. Look the slot name up first; do not guess it from the badge's title.
 Examples:
 - "Does kira have the Ben Kenobi's hut badge?" → {"player":"kira","action":"has","name":"exp_tat_bens_hut"}
@@ -338,6 +341,7 @@ Read or advance an online character's collections.
 - add: add `count` (default 1) to the slot `name`; a counter slot completes when it reaches its maximum.
 Collection and slot names come from the collection tables (nge_find under dsrc/sku.0/sys.shared/compiled/game/datatables/collection). An unknown name is refused.
 add: A change to a character in config protectedCharacters waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and nge_approval shows how it stands. Journalled, not undoable. Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
+Names are checked against the game before anything is sent (the collection, or the slot). One the game does not have is refused with close names to choose from, such as `the game has no creature named "crime_lord". Names with "crime": criminal, crimelord_guard.`: pick one and call again. When the game's tables cannot be read the call goes on, and its result says `name not checked`.
 Use when: For collections: how far a character is, or advancing a slot that bugged. Badges have their own tool (nge_badge).
 Examples:
 - "How far is kira in that collection?" → {"player":"kira","action":"status","name":"col_enzyme_colors"}
@@ -464,6 +468,7 @@ Examples:
 ```text
 Spawn 1-20 creatures (creatures.tab names: nge_catalog kind=creature) around a character, within radius metres (default 15), optionally at a level.
 A change to a character in config protectedCharacters waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and nge_approval shows how it stands. Journalled; nge_undo despawns them. Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
+Names are checked against the game before anything is sent (the creature). One the game does not have is refused with close names to choose from, such as `the game has no creature named "crime_lord". Names with "crime": criminal, crimelord_guard.`: pick one and call again. When the game's tables cannot be read the call goes on, and its result says `name not checked`.
 Use when: To put creatures or NPCs next to an online character, for an event or a test. They are journalled, so nge_undo removes them.
 Examples:
 - "Spawn three womp rats near kira, level 5." → {"player":"kira","mobile":"lesser_desert_womprat","count":3,"radius":10,"level":5}
@@ -585,6 +590,7 @@ A phase of an arc can pay those who took part in it: rewards, a list of up to fi
 An arc needs data.phases: a list of phases in order, each {title, text, days?, count?, counts?}. text says what is true in that phase and what the game master should stage; days ends the phase by the clock; count with counts ("raiders defeated by anyone") ends it when that many are counted; with neither, it ends when someone advances it.
 A server event needs starts (and ends when known). Approved content cannot be rewritten by a draft: write a new one and say what it replaces.
 Kinds: setting, theme, event, cast, place, story, story_template, scene_template, chronicle_template, arc.
+Names are checked against the game before anything is sent (everything a story names; an arc's creatures, objects and rewards; a cast entry's creature). One the game does not have is refused with close names to choose from, such as `the game has no creature named "crime_lord". Names with "crime": criminal, crimelord_guard.`: pick one and call again. When the game's tables cannot be read the call goes on, and its result says `name not checked`.
 Use when: When a person asks you to write or revise content for their world (a theme, a server event, a character, a place, a template), or when a story you ran produced something worth keeping, such as a character players liked. It is a proposal: a person approves it.
 Examples:
 - "Draft a weekend event around the Boonta Eve races." → {"kind":"event","title":"Boonta Eve Races","summary":"Three days of podracing fever in Mos Espa: bets, sabotage and a missing champion.","text":"From Friday evening to Sunday night Mos Espa fills with racing crews, gamblers and Hutt enforcers. Game masters: point players at the arena, colour every scene with the races, and use the missing champion as a hook for smugglers and bounty hunters.","starts":"2026-12-19T18:00:00Z","ends":"2026-12-21T23:00:00Z","data":{"planet":"tatooine","city":"mos_espa"}}
@@ -598,7 +604,7 @@ Examples:
 | `title` | string | yes | Up to 80 characters. |
 | `summary` | string | yes | One or two sentences, up to 300 characters. |
 | `text` | string | yes | The content, up to 8000 characters. |
-| `data` | object |  | Structured fields for the kind. An arc: phases. A story: quests (and for, by). A place: planet, x, z. A cast member: mobile (a creature name). |
+| `data` | object |  | Structured fields for the kind. An arc: phases. A story: quests (and for, by). A place: planet, x, z. A cast member: mobile (a creature name), knows (a list of short facts the character knows; when it answers players by itself, it says it does not know anything beyond them). |
 | `starts` | string |  | Events and arcs: when it begins, e.g. 2026-12-19T18:00:00Z. |
 | `ends` | string |  | Events and arcs: when it ends. |
 
@@ -735,6 +741,7 @@ An arc's phase can list world changes (nge_draft, data.phases[].world): they are
 A listening character is an actor of the scene named after its change id: nge_scene_events scene=<change id> shows what it heard, and nge_actor directs it by the actor id shown in the list.
 A character that answers (answers=true) speaks for itself: you are not told what it hears and you do not speak through it. Use it for someone players should be able to talk to at any hour; use listens for someone only you should voice.
 Kinds of war region and what follows a score: the guards of a town are chosen by the score at their next spawn, patrols of some towns flip within a few minutes of the region passing 50%, banners within the hour. The game lets the score decay over time.
+Names are checked against the game before anything is sent (place: the creature (a cast entry's too) or the object template). One the game does not have is refused with close names to choose from, such as `the game has no creature named "crime_lord". Names with "crime": criminal, crimelord_guard.`: pick one and call again. When the game's tables cannot be read the call goes on, and its result says `name not checked`.
 Use when: When the owner wants something to be in the world for everyone and to stay: a character standing in a town, a patrol on a road, a camp. Also to see what an arc has changed, and why a change is not in the game. For one player's encounter use nge_scene; for something one player should find, nge_prop.
 Examples:
 - "What have we changed in the world?" → {"action":"list"}
@@ -767,7 +774,7 @@ Examples:
 | `wander` | boolean |  | npc: true makes them walk around the place. Default false: they stand. |
 | `listens` | boolean |  | npc: true makes the one character report what players say near it (scene events under the change's id), so you can answer through it with nge_actor. Not with attackable. |
 | `answers` | boolean |  | npc: true makes the one character answer players by itself: when a player speaks near it, a model this server asks says one line back, at once, and no agent is woken. It needs cast or about. Not with attackable or listens. |
-| `about` | string |  | npc that answers: who it is and what it knows, in a few sentences (up to 1000 characters), when no cast entry says so. |
+| `about` | string |  | npc that answers: who it is, on the first line, and after it one line for each thing it knows, a short fact each (up to 1000 characters together). It is told that it knows nothing of the world beyond these, its cast entry and the news, and says so when asked. Example: "The harbour master. Gruff, fair. The pads close at dusk. A freighter from Corellia is two days late." |
 | `mood` | string |  | npc: an animation mood, such as npc_sitting_chair. |
 | `template` | string |  | object: a server object template under object/static/ or object/tangible/ (nge_find). |
 | `region` | string |  | gcw: the war score category, such as gcw_region_tatooine_9. Or give planet, x and z for the war region at that point. |
@@ -857,6 +864,7 @@ By default an actor holds: it stands where it is and cannot be attacked until yo
 Balance: actors are spawned at the character's own level unless you set level. toughness sets how strong they are for that level: normal dies in a few hits to a player of the same level, elite (twice the health, three times the damage) is a real duel for one player, boss (eight times the health) is a long fight or one for a group. Several fighters at once are harder than one.
 Actors remove themselves after minutes (default 30) and do not survive a server restart.
 A change to a character in config protectedCharacters waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and nge_approval shows how it stands. Journalled; nge_undo removes the actors. Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
+Names are checked against the game before anything is sent (the creature). One the game does not have is refused with close names to choose from, such as `the game has no creature named "crime_lord". Names with "crime": criminal, crimelord_guard.`: pick one and call again. When the game's tables cannot be read the call goes on, and its result says `name not checked`.
 Use when: To stage an encounter you will direct: NPCs that talk, react and fight on your cue, and that tell you what the player says and does. For creatures that should just be there, use nge_spawn.
 Examples:
 - "Set up a nervous informant who wants to talk to kira." → {"player":"kira","scene":"informant","mobile":"commoner","name":"Vess Tarkin","radius":4,"minutes":20}
@@ -943,6 +951,7 @@ Show one online character text you wrote. how:
 - comm: a comm call that shows a speaker's portrait for some seconds (up to 500); portrait = a server object template of the speaker.
 - mail: an in-game mail they keep, from a sender name you give (up to 1000).
 Text goes through the game's text filter. Journalled. Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
+Names are checked against the game before anything is sent (comm: the portrait's object template). One the game does not have is refused with close names to choose from, such as `the game has no creature named "crime_lord". Names with "crime": criminal, crimelord_guard.`: pick one and call again. When the game's tables cannot be read the call goes on, and its result says `name not checked`.
 Use when: To tell one player a piece of story: a line of narration, a pop-up, a comm call from a character, or a mail they keep. For a plain message from you as game master, use nge_tell.
 Examples:
 - "Narrate the end of the fight to kira." → {"player":"kira","how":"message","text":"The last thug drops his blade and bolts into the dunes. The alley is quiet again."}
@@ -980,6 +989,7 @@ Each task is built on a relic (nge_catalog kind=relic); its UIType is the kind o
 Give planet, x, z and place on every hunt and craft task: without them the player gets no waypoint.
 Texts pass the game's text filter. Progress needs the player online. Read the swg-source-chronicles guide first.
 A change to a character in config protectedCharacters waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and nge_approval shows how it stands. Journalled. Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
+Names are checked against the game before anything is sent (create: each task's relic and target, and the item, buff or xp type of each reward, in every quest of a chain). One the game does not have is refused with close names to choose from, such as `the game has no creature named "crime_lord". Names with "crime": criminal, crimelord_guard.`: pick one and call again. When the game's tables cannot be read the call goes on, and its result says `name not checked`.
 Use when: To give a player a quest of your own writing that shows in their journal with tasks, waypoints and the game's chronicle rewards: a journey, a hunt, a message from a character. Pair it with a scene: a travel task brings the player to the place, your scene plays there, and advance completes the task.
 Examples:
 - "A short quest for kira: a comm call, a trip to an old well, then clear out some Tuskens." → {"player":"kira","action":"create","title":"The Well at Dusk","text":"A moisture farmer swears something has been taking water from the old well east of Mos Eisley. He is afraid to go himself.","by":"Vess Tarkin","tasks":[{"relic":"relic_comm_message_box","title":"A plea for help","text":"Read the farmer's message.","message":"They come at dusk. I can hear them from the house. Please, go and look. I will pay what I can."},{"relic":"relic_goto_global_generic","title":"Find the old well","text":"Travel to the well east of Mos Eisley.","planet":"tatooine","x":3900,"z":-4600,"place":"The Old Well"},{"relic":"relic_destroy_tusken_raider","title":"Drive them off","text":"Defeat the raiders camped at the well.","count":5,"target":"tusken_raider","planet":"tatooine","x":3910,"z":-4600,"place":"Raider Camp"}]}
@@ -1017,6 +1027,7 @@ Place an object in the world for one online character to find: a crate, a datapa
 - For a quest: write a task with find=true in nge_chronicle, then place the prop with chronicle=<the quest's id> and task=<the find task's number>. Used before that task is the current one, it tells the player "not yet".
 - Only the character it was placed for can find it. It removes itself once found, or after minutes (default 60, up to 720).
 A change to a character in config protectedCharacters waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and nge_approval shows how it stands. Journalled; nge_undo removes it. Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
+Names are checked against the game before anything is sent (the object template, when you give one). One the game does not have is refused with close names to choose from, such as `the game has no creature named "crime_lord". Names with "crime": criminal, crimelord_guard.`: pick one and call again. When the game's tables cannot be read the call goes on, and its result says `name not checked`.
 Use when: When a story has something to find: a cache at the end of a journey, a datapad on a body, a crate a smuggler hid. With a find task in a chronicle it gives the player an objective that completes when they open it, and not before. For a creature use nge_scene or nge_spawn; for an item straight into the inventory use nge_grant.
 Examples:
 - "Leave a crate next to kira with a clue in it." → {"player":"kira","name":"A dusty crate","text":"Inside: a datapad with one name on it. Pell."}

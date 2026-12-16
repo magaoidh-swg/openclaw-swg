@@ -112,7 +112,9 @@ when the phase ends. You do not place them yourself and you do not spawn their l
   town between scenes.
 - **A character that `answers`** speaks for itself: when a player talks to it, the server asks a
   fast model for one line and the character says it, at any hour, with no agent awake. It needs
-  `cast` (an approved cast entry) or `about` (who it is and what it knows, in a few sentences).
+  `cast` (an approved cast entry) or `about`: who it is on the first line, then one line for each
+  thing it knows, a short fact each. A cast entry carries its facts in its detail `knows`. The
+  character is told that it knows nothing of the world beyond them and says so when asked.
   You are not told what it hears and you do not speak through it. It knows only its own entry and
   the current phase: put what it should be able to tell players into those. Give `answers` to the
   innkeeper everyone talks to, and `listens` to the informant whose words must fit one player's

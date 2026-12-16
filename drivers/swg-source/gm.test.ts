@@ -126,6 +126,8 @@ function boot(
         if (cmd[0] === "tail" && cmd.at(-1) === EVENTS) {
           return events.data ? { code: 0, stdout: events.data.toString("utf8") } : { code: 1, stderr: `tail: cannot open '${EVENTS}': No such file or directory` };
         }
+        // a name looked up before a tool sends anything (names.ts): this game's tables have every name
+        if (cmd[0] === "awk" || cmd[0] === "test") return { code: 0 };
         if (cmd[0] === "grep" && cmd.at(-1)?.endsWith(".tab")) {
           if (!cmd.at(-1)?.endsWith("master_item.tab")) return { code: 1 };
           if (!"weapon_rifle_dlt20_x dlt-20".includes((cmd[5] ?? "").toLowerCase())) return { code: 1 };

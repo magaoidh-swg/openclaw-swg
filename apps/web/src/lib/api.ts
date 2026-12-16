@@ -459,6 +459,18 @@ export interface StudioSettings {
 
 const send = <T>(method: string, path: string, body?: unknown) => request<T>(path, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
 
+/** The Studio's exam of the model that speaks for characters: six questions, each reply graded by rule. */
+export interface VoiceExam {
+  ok: boolean;
+  passed: number;
+  total: number;
+  seconds: number;
+  model: string;
+  answers: Array<{ question: string; answerable: boolean; about: string; reply: string; passed: boolean; why: string; seconds: number }>;
+  /** The model could not be asked: the exam stopped there. */
+  problem: string | null;
+}
+
 export const studio = {
   settings: () => request<StudioSettings>("/studio/settings"),
   saveProvider: (id: ProviderId, change: { api_key?: string; base_url?: string; clear_key?: boolean }) => send<StudioSettings>("PUT", `/studio/settings/providers/${id}`, change),
@@ -466,6 +478,7 @@ export const studio = {
   saveJob: (job: JobId, choice: { provider: ProviderId; model: string; effort: Effort }) => send<StudioSettings>("PUT", `/studio/settings/jobs/${job}`, choice),
   clearJob: (job: JobId) => send<StudioSettings>("DELETE", `/studio/settings/jobs/${job}`),
   tryJob: (job: JobId) => send<{ ok: boolean; seconds: number; text: string }>("POST", `/studio/settings/jobs/${job}/try`),
+  examVoice: () => send<VoiceExam>("POST", "/studio/settings/jobs/voice/exam"),
   info: () => request<StudioInfo>("/studio/info"),
   conversations: () => request<Conversation[]>("/studio/conversations"),
   create: (title: string) => post<Conversation>("/studio/conversations", { title }),

@@ -111,7 +111,7 @@ describe("web application", () => {
     const save = (body: unknown) => fetch(`${base}/api/content`, { method: "POST", body: JSON.stringify(body) });
     const refused = await save(arc(-5200));
     expect(refused.status).toBe(400);
-    expect(((await refused.json()) as { error: string }).error).toMatch(/^The arc puts something where no player can stand\. 1\. world change 1 of phase 1 "The watchers" is at naboo -5200, 4150, which is inside a building\. Use x -5212, z 4158 instead\.$/);
+    expect(((await refused.json()) as { error: string }).error).toMatch(/^The arc names something this game does not have, or puts something where no player can stand\. 1\. world change 1 of phase 1 "The watchers" is at naboo -5200, 4150, which is inside a building\. Use x -5212, z 4158 instead\.$/);
     expect(await store.listContent({ kind: "arc" })).toEqual([]);
     const saved = (await (await save(arc(-5212))).json()) as { id: string };
     // a draft written before the building stood there is asked about again when it is approved
