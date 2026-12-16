@@ -81,4 +81,11 @@ td:first-child { font-weight: 600; min-width: 14rem; }
 .card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 1rem 1.1rem; }
 .card p { color: var(--muted); font-size: 0.94rem; }
 
+.seen-list { display: flex; flex-direction: column; gap: 2.5rem; margin-top: 1.5rem; }
+.seen p { color: var(--muted); max-width: 75ch; }
+.shots { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr)); gap: 1rem; }
+.shots figure { margin: 0; }
+.shots img { display: block; width: 100%; height: auto; border: 1px solid var(--line); border-radius: 10px; background: #0d0e10; }
+.shots figcaption { color: var(--muted); font-size: 0.85rem; margin-top: 0.4rem; }
+
 footer { max-width: 1120px; margin: 0 auto; padding: 2rem clamp(1rem, 4vw, 3rem) 3rem; color: var(--muted); font-size: 0.85rem; }
