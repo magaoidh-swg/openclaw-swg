@@ -85,8 +85,35 @@ Settings in the JSON file:
 
 | Driver | Keys |
 |---|---|
-| `swg-source` | `protectedCharacters`, `staffCharacters`, `agentChatName`, `setting` (what is particular about this server's world, shown with every situation report), `storyFile` (the store as a SQLite file; `SWG_MCP_STATE_DIR` sets it to `stories.db` in that folder), `databaseUrl` (the store on PostgreSQL instead; `SWG_MCP_DATABASE_URL` sets it), `creditsCap`, `bulkCount`, `resultWaitMs`, `readRoots`, `evalKeep`, `swgMainDir`, `eventsFile`, `inboxFile` (all of `resolveSettings` in `drivers/swg-source/tools.ts`) |
+| `swg-source` | `protectedCharacters`, `staffCharacters`, `agentChatName`, `setting` (what is particular about this server's world, shown with every situation report), `storyFile` (the store as a SQLite file; `SWG_MCP_STATE_DIR` sets it to `stories.db` in that folder), `databaseUrl` (the store on PostgreSQL instead; `SWG_MCP_DATABASE_URL` sets it), `creditsCap`, `bulkCount`, `resultWaitMs`, `readRoots`, `evalKeep`, `approvalPolicy`, `approvalHours` (see Approvals below), `swgMainDir`, `eventsFile`, `inboxFile` (all of `resolveSettings` in `drivers/swg-source/tools.ts`) |
 | `core3` | `scriptsDir`, `consoleCommand`, `onlineFile`, `agentScriptsDir`, `backupsDir`, `defaultLuaModule`, `protectedCharacters`, `coreDir`, `databaseName`, `luaApiDir`, `docsDir` (all of `resolveSettings` in `drivers/core3/tools.ts`) |
+
+### Approvals
+
+On `swg-source` a risky action waits for a person ([how it works](design/game-master.md#an-approval)).
+Two settings in the JSON file say what waits and for how long. Each is one value for every role,
+or an object with a value per role and `default` for the rest. The roles are `gm` (the main
+token), `director`, `author`, `stage`, `storyteller` and `companion`.
+
+| Key | Default | |
+|---|---|---|
+| `approvalPolicy` | `"risky"` | `"risky"`: large and bulk grants, changes to protected characters, wide broadcasts, starting or cancelling an arc, world changes, the stop switch, dangerous evals, stopping the server. `"all"`: every call that changes something in the game or reaches a player. `"none"`: nothing waits; for a developer alone on their own server |
+| `approvalHours` | `24` | How long a waiting approval can still be approved, in hours (0.1 to 744). After that it is expired and does not run |
+
+```json
+{
+  "approvalPolicy": { "default": "risky", "director": "all" },
+  "approvalHours": { "default": 24, "gm": 4 },
+  "creditsCap": 1000000,
+  "bulkCount": 10,
+  "protectedCharacters": ["<a character's first name>"]
+}
+```
+
+A value that is not valid is left out and the default applies. The operator in the web
+application is a person and is never parked. The settings are read at start; a page for them
+comes with modes (issue #135). Core3 has no store and no approvals: its tools still take
+`confirmed_by_owner`.
 
 Endpoints: `POST /mcp` (Streamable HTTP, stateless, `Authorization: Bearer <token>`) and
 `GET /healthz` (no token; says only that the process is up).

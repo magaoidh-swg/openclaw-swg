@@ -1,0 +1,247 @@
+/**
+ * Approvals: a risky action waits for a person.
+ *
+ * A tool does not take anyone's word that "the owner said yes". Where it used to ask for that
+ * argument it now calls `needsApproval(reason)`. What happens then depends on who is calling,
+ * which the tool cannot be told by its arguments: `runTool` (mcp.ts) sets the caller for the
+ * length of the call.
+ *
+ *   - An agent: the call stops there, before anything is sent to the game. The service keeps it
+ *     (the store's `approval` table) and the agent reads "waiting for approval 17".
+ *   - A person (the operator in the web application, or the run of a call a person approved):
+ *     the call goes on, and the reason is noted for the record.
+ *   - The service itself, doing what approved content says (a story's steps, a phase's rewards):
+ *     the call goes on. Code says so with `asService`.
+ *   - Nobody (a call that came through neither): it stops. Forgetting to say who calls is safe.
+ *
+ * No I/O here but the store.
+ */
+import { AsyncLocalStorage } from "node:async_hooks";
+import type { Approval, ApprovalState, Store } from "./store.js";
+
+/** What of a role's calls waits for a person: nothing, the risky ones, or every call that changes something. */
+export const APPROVAL_POLICIES = ["none", "risky", "all"] as const;
+export type ApprovalPolicy = (typeof APPROVAL_POLICIES)[number];
+export const APPROVAL_POLICY_DEFAULT: ApprovalPolicy = "risky";
+/** How long a waiting approval can still be approved. */
+export const APPROVAL_HOURS_DEFAULT = 24;
+/** Most approvals one role can have waiting: an agent that keeps asking does not bury the page. */
+export const APPROVALS_WAITING_MAX = 50;
+/** Longest arguments (as JSON) that are parked. */
+export const APPROVAL_ARGS_MAX = 64 * 1024;
+
+/** Thrown where a call must wait for a person. `runTool` parks the call; nothing else should catch it. */
+export class NeedsApproval extends Error {
+  constructor(readonly reason: string) {
+    super(`this needs a person's approval: ${reason}`);
+    this.name = "NeedsApproval";
+  }
+}
+
+/** Who is behind the call that is running. */
+export interface Caller {
+  tool: string;
+  args: Record<string, unknown>;
+  role: string;
+  client: string;
+  /** The role's policy. */
+  policy: ApprovalPolicy;
+  /** A person stands behind this run: the operator acting themselves, or whoever approved the parked call. */
+  person?: string;
+  /** The reasons that would have parked this call, had a person not stood behind it. */
+  passed: string[];
+}
+
+const current = new AsyncLocalStorage<Caller | "service">();
+
+/** Run `work` as this caller. Everything it awaits sees the caller. */
+export function asCaller<T>(caller: Caller, work: () => T): T {
+  return current.run(caller, work);
+}
+
+/**
+ * Run `work` as the service itself: what it does was approved before it began (a story a person
+ * approved, a reward of a phase of an approved arc) and is not asked about again.
+ */
+export function asService<T>(work: () => T): T {
+  return current.run("service", work);
+}
+
+/** Run `work` with a person behind it, outside a tool call: for tests and for scripts a person runs. */
+export function asPerson<T>(person: string, work: () => T): T {
+  return current.run({ tool: "", args: {}, role: person, client: "", policy: APPROVAL_POLICY_DEFAULT, person, passed: [] }, work);
+}
+
+/** The caller of the running call; undefined for the service and outside any call. */
+export function callerNow(): Caller | undefined {
+  const c = current.getStore();
+  return c === "service" ? undefined : c;
+}
+
+/**
+ * This action is risky: it goes on only with a person behind it. Call it before anything is sent
+ * to the game. `reason` is read by the person who decides: say what is risky about it.
+ */
+export function needsApproval(reason: string): void {
+  const c = current.getStore();
+  if (c === "service") return;
+  if (c && (c.person !== undefined || c.policy === "none")) {
+    c.passed.push(reason);
+    return;
+  }
+  throw new NeedsApproval(reason);
+}
+
+/** A problem a person or an agent can fix: no such approval, already decided. */
+export class ApprovalProblem extends Error {}
+
+export interface ApprovalCall {
+  tool: string;
+  args: Record<string, unknown>;
+  role: string;
+  client: string;
+}
+
+export interface ApprovalsOptions {
+  store: () => Promise<Store>;
+  /** A role's policy. */
+  policy: (role: string) => ApprovalPolicy;
+  /** How many hours a role's waiting approval can still be approved. */
+  hours: (role: string) => number;
+  /**
+   * Run a parked call, as the role that asked and with the person who approved behind it. It must
+   * go the way every call goes (`runTool`), so it is guarded and recorded.
+   */
+  run: (approval: Approval, by: string) => Promise<{ text: string; isError: boolean }>;
+  now?: () => number;
+}
+
+export interface Approvals {
+  policy(role: string): ApprovalPolicy;
+  /** Keep a call for a person. Returns what the agent reads. */
+  park(call: ApprovalCall, reason: string): Promise<string>;
+  /** Record a risky call a person made themselves: it ran at once. */
+  ranByPerson(call: ApprovalCall, person: string, reasons: readonly string[], result: { text: string; isError: boolean }): Promise<void>;
+  get(id: number): Promise<Approval | undefined>;
+  list(filter?: { states?: readonly ApprovalState[]; role?: string; limit?: number }): Promise<Approval[]>;
+  /** A person says yes: the parked call runs now, once, with its parked arguments. */
+  approve(id: number, by: string): Promise<Approval>;
+  /** A person says no: it never runs. */
+  refuse(id: number, by: string, why?: string): Promise<Approval>;
+  /** Expire what has waited too long. */
+  sweep(): Promise<number>;
+  /** At start: a call that was running when the service stopped is marked failed. It is never run again. */
+  recover(): Promise<number>;
+}
+
+/** A sentence's end, when the text has none. */
+const ended = (text: string) => (/[.!?]$/.test(text.trim()) ? text.trim() : `${text.trim()}.`);
+
+/** What an agent reads when its call is parked. */
+export function parkedText(a: Approval): string {
+  return [
+    `waiting for approval ${a.id}: a person has to approve this in the web application (Approvals). Nothing was done and nothing was sent to the game.`,
+    `Why: ${ended(a.reason)}`,
+    `Tell the player that a person is being asked; do not promise that it will happen. Do not send this call again: it runs by itself, with exactly these arguments, when a person approves it.`,
+    `Read its state with nge_approval action=read id=${a.id}. It waits until ${a.expires}.`,
+  ].join("\n");
+}
+
+/** One approval as an agent reads it. */
+export function approvalText(a: Approval): string {
+  const head = `approval ${a.id}: ${a.state}. ${a.tool} ${a.args}`;
+  const why = `Why it needs a person: ${ended(a.reason)}`;
+  switch (a.state) {
+    case "waiting":
+      return [head, why, `Asked ${a.created}. No person has decided yet; it waits until ${a.expires}. Nothing has been done.`].join("\n");
+    case "approved":
+      return [head, why, `Approved by ${a.decidedBy ?? "a person"} at ${a.decidedAt ?? "?"}; it is running now.`].join("\n");
+    case "refused":
+      return [head, why, `Refused by ${a.decidedBy ?? "a person"} at ${a.decidedAt ?? "?"}${a.result ? `: ${ended(a.result)}` : "."} It was not done and will not be. Do not ask again unless the person asks you to.`].join("\n");
+    case "expired":
+      return [head, why, `Nobody decided before ${a.expires}. It was not done. Ask again only if it is still wanted.`].join("\n");
+    case "done":
+      return [head, why, `Approved by ${a.decidedBy ?? "a person"} at ${a.decidedAt ?? "?"} and done. The call answered:`, a.result ?? ""].join("\n");
+    case "failed":
+      return [head, why, `Approved by ${a.decidedBy ?? "a person"} at ${a.decidedAt ?? "?"}, but the call failed. It answered:`, a.result ?? ""].join("\n");
+  }
+}
+
+export function createApprovals(o: ApprovalsOptions): Approvals {
+  const now = o.now ?? Date.now;
+  const iso = () => new Date(now()).toISOString();
+
+  const sweep = async () => (await o.store()).expireApprovals(iso());
+
+  return {
+    policy: o.policy,
+
+    async park(call, reason) {
+      const args = JSON.stringify(call.args);
+      if (args.length > APPROVAL_ARGS_MAX) throw new ApprovalProblem(`this needs a person's approval (${reason}), and its arguments are too long to keep for one`);
+      const store = await o.store();
+      await store.expireApprovals(iso());
+      const waiting = await store.approvals({ states: ["waiting"], role: call.role, limit: 500 });
+      // The same call asked again is the same approval: an agent that retries does not fill the page.
+      const same = waiting.find((a) => a.tool === call.tool && a.args === args);
+      if (same) return parkedText(same);
+      if (waiting.length >= APPROVALS_WAITING_MAX) {
+        throw new ApprovalProblem(`this needs a person's approval (${reason}), and ${waiting.length} approvals of yours are waiting already: no more are kept until a person has decided some (nge_approval action=list)`);
+      }
+      const hours = o.hours(call.role);
+      const expires = new Date(now() + hours * 60 * 60 * 1000).toISOString();
+      return parkedText(await store.addApproval({ role: call.role, client: call.client, tool: call.tool, args, reason, expires }, iso()));
+    },
+
+    async ranByPerson(call, person, reasons, result) {
+      const store = await o.store();
+      const t = iso();
+      await store.addApproval({ role: call.role, client: call.client, tool: call.tool, args: JSON.stringify(call.args), reason: reasons.join("; "), expires: t }, t, { state: result.isError ? "failed" : "done", by: person, result: result.text });
+    },
+
+    async get(id) {
+      await sweep();
+      return (await o.store()).getApproval(id);
+    },
+
+    async list(filter) {
+      await sweep();
+      return (await o.store()).approvals(filter);
+    },
+
+    async approve(id, by) {
+      const store = await o.store();
+      await store.expireApprovals(iso());
+      const before = await store.getApproval(id);
+      if (!before) throw new ApprovalProblem(`no approval ${id}`);
+      if (!(await store.decideApproval(id, "approved", by, iso()))) {
+        const is = (await store.getApproval(id))?.state ?? before.state;
+        throw new ApprovalProblem(`approval ${id} is ${is}, not waiting: it cannot be approved`);
+      }
+      let done: { text: string; isError: boolean };
+      try {
+        done = await o.run(before, by);
+      } catch (e) {
+        done = { text: `it could not be run: ${e instanceof Error ? e.message : String(e)}`, isError: true };
+      }
+      await store.finishApproval(id, done.isError ? "failed" : "done", done.text, iso());
+      return (await store.getApproval(id)) as Approval;
+    },
+
+    async refuse(id, by, why) {
+      const store = await o.store();
+      await store.expireApprovals(iso());
+      if (!(await store.getApproval(id))) throw new ApprovalProblem(`no approval ${id}`);
+      if (!(await store.decideApproval(id, "refused", by, iso(), why?.trim() ? why.trim().slice(0, 500) : undefined))) {
+        throw new ApprovalProblem(`approval ${id} is ${(await store.getApproval(id))?.state}, not waiting: it cannot be refused`);
+      }
+      return (await store.getApproval(id)) as Approval;
+    },
+
+    sweep,
+
+    async recover() {
+      return (await o.store()).failInterruptedApprovals(iso(), "the service stopped while this call ran. Whether it reached the game is not known: read the journal and the activity log before asking for it again. It is not run a second time.");
+    },
+  };
+}

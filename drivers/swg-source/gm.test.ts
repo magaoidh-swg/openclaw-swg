@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { createDockerClient } from "../../packages/docker-engine/docker.ts";
 import { logFrames, startFakeDocker, type ExecReply, type FakeContainer } from "../../packages/docker-engine/fake-docker.ts";
+import { asPerson } from "../../packages/core/approvals.ts";
 import { createServer, type NgeSettings } from "./server.ts";
 import { BODY_FIRST_LINE, evalSource, JAVAC_SH, PRUNE_SH, WRITE_SH } from "./eval.ts";
 import { loadJournal } from "./gm.ts";
@@ -329,15 +330,15 @@ describe("faction, badges, collections, object variables, lots, broadcast", () =
     expect(calls).toHaveLength(0);
   });
 
-  it("a wide broadcast needs the owner; an area broadcast needs a player", async () => {
+  it("a wide broadcast needs a person; an area broadcast needs a player", async () => {
     const { server, calls } = await boot();
-    await expect(server.gm.broadcast({ scope: "galaxy", text: "hello" })).rejects.toThrow(/galaxy broadcast reaches every player.*confirmed_by_owner/);
-    await expect(server.gm.broadcast({ scope: "planet", player: "kira", text: "hello" })).rejects.toThrow(/confirmed_by_owner/);
+    await expect(server.gm.broadcast({ scope: "galaxy", text: "hello" })).rejects.toThrow(/needs a person's approval: a galaxy broadcast reaches every player/);
+    await expect(server.gm.broadcast({ scope: "planet", player: "kira", text: "hello" })).rejects.toThrow(/needs a person's approval/);
     await expect(server.gm.broadcast({ scope: "area", text: "hello" })).rejects.toThrow(/first name/);
     await expect(server.gm.broadcast({ scope: "area", player: "kira", text: "two\nlines" })).rejects.toThrow(/one line/);
     expect(calls).toHaveLength(0);
     await server.gm.broadcast({ scope: "area", player: "kira", text: "The event starts now." });
-    await server.gm.broadcast({ scope: "galaxy", text: "Restart in 10 minutes.", confirmed_by_owner: true });
+    await asPerson("operator", () => server.gm.broadcast({ scope: "galaxy", text: "Restart in 10 minutes." }));
     expect(calls.map((c) => c.params)).toMatchObject([
       { player: "kira", scope: "area", range: "64", text: "The event starts now." },
       { scope: "galaxy", text: "Restart in 10 minutes." },
@@ -376,28 +377,28 @@ describe("journal on disk", () => {
 });
 
 describe("guards", () => {
-  it("protected characters need confirmed_by_owner", async () => {
+  it("a change to a protected character needs a person", async () => {
     const { server, calls } = await boot();
     await expect(server.gm.grant({ player: "tobin", kind: "frog" })).rejects.toThrow(/protected character/);
     await expect(server.gm.player({ player: "Tobin", action: "warp", scene: "naboo", x: 1, z: 2 })).rejects.toThrow(/protected/);
     await expect(server.gm.spawn({ player: "tobin", mobile: "rancor" })).rejects.toThrow(/protected/);
     expect(calls).toHaveLength(0);
-    await server.gm.grant({ player: "tobin", kind: "frog", confirmed_by_owner: true });
+    await asPerson("operator", () => server.gm.grant({ player: "tobin", kind: "frog" }));
     expect(calls).toHaveLength(1);
   });
 
-  it("bulk grants and big credit grants need confirmed_by_owner; hard caps hold", async () => {
+  it("bulk grants and big credit grants need a person; hard caps hold", async () => {
     const { server, calls } = await boot();
     await expect(server.gm.grant({ player: "kira", kind: "static_item", name: "x", count: 11 })).rejects.toThrow(/bulk grant/);
     await expect(server.gm.grant({ player: "kira", kind: "credits", count: 2_000_000 })).rejects.toThrow(/above the cap/);
-    await expect(server.gm.grant({ player: "kira", kind: "template", name: "object/x.iff", count: 101, confirmed_by_owner: true })).rejects.toThrow(/1 to 100/);
+    await expect(asPerson("operator", () => server.gm.grant({ player: "kira", kind: "template", name: "object/x.iff", count: 101 }))).rejects.toThrow(/1 to 100/);
     await expect(server.gm.spawn({ player: "kira", mobile: "rancor", count: 21 })).rejects.toThrow(/1 to 20/);
     await expect(server.gm.grant({ player: "kira", kind: "wand" })).rejects.toThrow(/kind must be one of/);
     await expect(server.gm.grant({ player: "kira", kind: "skill", name: "a b" })).rejects.toThrow(/needs name/);
     await expect(server.gm.player({ player: "kira", action: "warp", scene: "naboo" })).rejects.toThrow(/warp needs x/);
     await expect(server.gm.grant({ player: "kira; rm", kind: "frog" })).rejects.toThrow(/first name/);
     expect(calls).toHaveLength(0);
-    await server.gm.grant({ player: "kira", kind: "credits", count: 2_000_000, confirmed_by_owner: true });
+    await asPerson("operator", () => server.gm.grant({ player: "kira", kind: "credits", count: 2_000_000 }));
     expect(calls[0]?.params).toMatchObject({ kind: "credits", count: "2000000" });
   });
 
@@ -668,11 +669,10 @@ describe("nge_eval", () => {
     await refuse({}, /code is required/);
     await refuse({ code: 'return "";' }, /mode=change needs `undo`/);
     await refuse({ code: 'return "";', mode: "read", undo: "return \"\";" }, /mode=read takes no undo/);
-    await refuse({ code: 'return "";', mode: "dangerous" }, /needs confirmed_by_owner/);
+    await refuse({ code: 'return "";', mode: "dangerous" }, /needs a person's approval: a dangerous eval/);
     await refuse({ code: 'return "";', mode: "wild" }, /mode must be one of/);
     await refuse({ code: 'return "";', undo: 'return "";', player: "tobin" }, /protected character/);
-    await refuse({ code: 'return "";', undo: 'return "";', player: "tobin", allow_protected: true }, /allow_protected needs confirmed_by_owner/);
-    await refuse({ code: 'obj_id t = getPlayerIdFromFirstName("tobin"); return "";', undo: 'return "";' }, /names protected character\(s\) Tobin/);
+    await refuse({ code: 'obj_id t = getPlayerIdFromFirstName("tobin"); return "";', undo: 'return "";' }, /names the protected character\(s\) Tobin/);
     await refuse({ code: 'setObjVar(self, "a", 1); return "";', mode: "read" }, /mode=read refuses setObjVar\(/);
     await refuse({ code: 'skill.grantSkill(self, "x"); return "";', mode: "read" }, /mode=read refuses grantSkill\(/);
     await refuse({ code: 'Runtime.getRuntime().exec("ls"); return "";', undo: 'return "";' }, /uses Runtime .* needs mode=dangerous/);
@@ -688,23 +688,17 @@ describe("nge_eval", () => {
     const { server, calls } = await boot({ script: evalScript(() => ({ ok: true, text: "fine" })) });
     await server.gm.eval({ mode: "read", player: "tobin", code: '// setObjVar(self) would write\nreturn "setObjVar(self, x)";' });
     expect(calls[0]?.params.player).toBe("tobin");
-    const changed = await server.gm.eval({
-      player: "tobin",
-      code: 'return "";',
-      undo: 'return "";',
-      allow_protected: true,
-      confirmed_by_owner: true,
-    });
+    const changed = await asPerson("operator", () => server.gm.eval({ player: "tobin", code: 'return "";', undo: 'return "";' }));
     expect(changed).toContain("ok:");
   });
 
   it("dangerous takes a backup first, and refuses when the backup fails", async () => {
     const good = await boot({ script: evalScript(() => ({ ok: true, text: "ok" })) });
-    const text = await good.server.gm.eval({ mode: "dangerous", confirmed_by_owner: true, code: 'Thread.sleep(1); return "";' });
+    const text = await asPerson("operator", () => good.server.gm.eval({ mode: "dangerous", code: 'Thread.sleep(1); return "";' }));
     expect(good.expdp).toHaveLength(1);
     expect(text).toMatch(/^backup first: backup \/opt\/oracle\/backups\/swgnge-.*-pre-eval-dangerous\.dmp/);
     const bad = await boot({ expdpCode: 1 });
-    await expect(bad.server.gm.eval({ mode: "destructive", confirmed_by_owner: true, code: 'return "";' })).rejects.toThrow(/backup before a destructive eval did not complete/);
+    await expect(asPerson("operator", () => bad.server.gm.eval({ mode: "destructive", code: 'return "";' }))).rejects.toThrow(/backup before a destructive eval did not complete/);
     expect(bad.files.size).toBe(0);
   });
 });

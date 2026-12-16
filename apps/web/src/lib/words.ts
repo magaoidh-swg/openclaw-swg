@@ -18,6 +18,7 @@ export const NAV: Array<{ group: string; about: string; items: Array<{ to: strin
     about: "What is in the game now, and who is playing what.",
     items: [
       { to: "/", label: "Now", about: "Who is online, which stories are open, what just happened." },
+      { to: "/approvals", label: "Approvals", about: "What an agent asked for that waits for a person: approve it and it runs, refuse it and it never does." },
       { to: "/world", label: "World", about: "What the game master has put into the world for everyone: characters, objects, pushes on the war." },
       { to: "/stories", label: "Stories in play", about: "One character's story as it is being played: the plan for them and what has happened so far." },
       { to: "/characters", label: "Characters", about: "The players' characters the game master has dealt with." },
@@ -115,7 +116,12 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       { word: "Game master", means: "The AI that runs things in the game for players: it answers their messages, stages scenes and writes quests. It works through this application's tools." },
       { word: "Agent", means: "One AI with a job and a set of tools. The in-game game master is an agent. So is the authoring AI in the Studio." },
       { word: "Operator", means: "You: a person using this web application. What you do here goes through the same tools as an agent's work, and is recorded the same way." },
-      { word: "Owner", means: "The person who runs the server. Some actions ask for the owner's yes: starting an arc, changing the world, anything large." },
+      { word: "Owner", means: "The person who runs the server. Nothing an agent is told, by a player or by anyone, counts as the owner's yes: a risky action waits for an approval instead." },
+      {
+        word: "Approval",
+        means:
+          "A risky action an agent asked for, kept until a person decides: a grant of five million credits, a broadcast to the whole galaxy, starting an arc, a change to a protected character. The agent is told its number and that it must wait. On the Approvals page you approve it (it runs at once, with exactly the arguments shown) or refuse it (it never runs). One that nobody decides expires after a day. What you do yourself in this application does not wait: you are the person.",
+      },
       { word: "Role", means: "What an agent is allowed: an author can read the game and save drafts, a storyteller can stage scenes but not grant credits." },
     ],
   },

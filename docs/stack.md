@@ -67,13 +67,14 @@ application uses, with an example for each.
 |---|---|---|
 | Studio | A chat with the authoring agent: it looks things up in the game and saves drafts | Tell it a story, or ask for a theme, a server event, an arc, a character, a place |
 | Canon | Everything written about the world, by kind and state. It is the script, not a record of what happened | Write, edit (each save is a version), approve, switch on, end, archive. Each kind has its own fields: a place its planet and coordinates, a character the creature it appears as, an arc who it is for and its phases, a playable story its quests and steps |
-| Arcs, and one arc | Stories for many players at once: who each is for, its phases, which one runs, its count, who took part, the log | Start (with the owner's yes), count, advance, suspend, resume, cancel |
+| Arcs, and one arc | Stories for many players at once: who each is for, its phases, which one runs, its count, who took part, the log | Start, count, advance, suspend, resume, cancel |
 
 **In the game**: what is in the game now, and who is playing what.
 
 | Page | Shows | Can do |
 |---|---|---|
 | Now | Stories in play, who is online, the latest agent activity and game log lines, live | |
+| Approvals | What an agent asked for that waits for a person: who asked, the tool, its arguments as lines to read, and why it needs a person. Below, what was decided and how it ended. The number of waiting ones shows beside the page's name on every page | Approve (the call runs at once, with the arguments shown) or refuse (it never runs), with a reason the agent reads |
 | World | What the game master has put into the world for everyone, and what was last said with a character that answers by itself | Look now; take a hand-placed change out |
 | Stories in play, and one of them | One character's story as it is played: the brief and one timeline of its notes, the tool calls made for it and what the game reported | Add a note for the agent, rewrite the brief, close it as done, failed or abandoned, archive it |
 | Characters, and one character | Every player's character the game master has dealt with | Ask the game for the character's situation, sheet and journal quests; abandon a quest the game master wrote |
@@ -175,8 +176,14 @@ and the studio accepts whoever `core` accepts. Agents always need a token for `/
 ### Acting from the web application
 
 The actions in the table above are tool calls. A person's action goes through the same tool as an
-agent's, with the same guards, and is in the activity log under the role `operator`. Where a
-tool needs the owner's confirmation, the page asks for it.
+agent's, with the same guards, and is in the activity log under the role `operator`.
+
+A risky action (a large grant, a change to a protected character, a broadcast to a planet,
+starting an arc, a change to the world, stopping the server) waits for a person when an agent asks
+for it: it is parked and shows on the Approvals page. A person acting here **is** that person:
+their own risky action runs at once, and is listed under "Decided" as approved by the operator.
+With the actions off, the Approvals page shows what waits and decides nothing. What waits for a
+person is a setting for each role (`approvalPolicy`, in [mcp-server.md](mcp-server.md#approvals)).
 
 | `GM_WEB_ACTIONS` | |
 |---|---|
@@ -185,7 +192,8 @@ tool needs the owner's confirmation, the page asks for it.
 
 Three tools are never run from the web application, whatever the setting: running code in the game
 (`nge_eval`), QA commands (`nge_qatool`), and stopping or restarting the game server (`nge_restart`).
-Those stay with an agent that holds the main token.
+Those stay with an agent that holds the main token; the risky ones (a dangerous or destructive
+eval, a stop or a restart) are parked when the agent asks, and are approved here.
 
 `core` holds the Docker socket: it is how the game master reaches the game server, and it is
 host-level access. Give the main token only to an agent you would give a shell on that host; the

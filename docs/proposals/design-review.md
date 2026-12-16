@@ -23,6 +23,9 @@ Ordered by how much damage each could do.
 
 ### F1. The owner's yes is the agent's own claim
 
+*Fixed by issue #134 for the `swg-source` driver: see "An approval" in
+[the design](../design/game-master.md#an-approval). What follows is the finding as it was written.*
+
 **What is there.** Risky actions need `confirmed_by_owner=true`: a large grant, a protected
 character, starting an arc, changing the world, a restart. The agent sets that argument itself,
 "only when the owner asked in this conversation".

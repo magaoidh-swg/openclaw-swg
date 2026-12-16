@@ -168,10 +168,9 @@ const ASK = [
 ] as const;
 
 /** Ask the game about a character, and abandon a chronicle the game master wrote. The character must be online. */
-/** The stop switch: every arc suspended, every live scene ended. One click after the owner's yes. */
+/** The stop switch: every arc suspended, every live scene ended. One click: the operator is the person an agent's stop would wait for. */
 export function StopSwitch() {
   const tools = useTools();
-  const [owner, setOwner] = useState(false);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<string>();
   if (!tools?.actions || !tools.tools.some((t) => t.name === "nge_stop")) return null;
@@ -183,18 +182,14 @@ export function StopSwitch() {
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-3">
-          <label className="flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={owner} onChange={(e) => setOwner(e.target.checked)} />I am the owner and I want everything stopped now
-          </label>
           <Button
             variant="destructive"
             size="sm"
-            disabled={busy || !owner}
+            disabled={busy}
             onClick={async () => {
               setBusy(true);
-              const r = await act("nge_stop", { confirmed_by_owner: true, text: "stopped from the web application" }, "Stopped");
+              const r = await act("nge_stop", { text: "stopped from the web application" }, "Stopped");
               setBusy(false);
-              setOwner(false);
               if (r && !r.isError) setDone(r.text);
             }}
           >
@@ -212,7 +207,6 @@ export function CharacterActions({ player }: { player: string }) {
   const [answer, setAnswer] = useState<{ label: string; text: string; isError: boolean }>();
   const [busy, setBusy] = useState(false);
   const [chronicle, setChronicle] = useState("");
-  const [confirm, setConfirm] = useState(false);
   if (!tools) return null;
   if (!tools.actions) return <ActionsOff />;
   const ask = async (label: string, tool: string, args: Record<string, unknown>) => {
@@ -245,14 +239,11 @@ export function CharacterActions({ player }: { player: string }) {
       ) : null}
       <div className="flex flex-wrap items-center gap-2">
         <Input className="w-56" aria-label="Chronicle id" placeholder="chronicle id, from Chronicles" value={chronicle} onChange={(e) => setChronicle(e.target.value)} />
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={confirm} onChange={(e) => setConfirm(e.target.checked)} />I am the owner and confirm
-        </label>
         <Button
           size="sm"
           variant="outline"
           disabled={busy || !/^\d+$/.test(chronicle.trim())}
-          onClick={() => ask("Abandon chronicle", "nge_chronicle", { player, action: "abandon", chronicle: chronicle.trim(), ...(confirm ? { confirmed_by_owner: true } : {}) })}
+          onClick={() => ask("Abandon chronicle", "nge_chronicle", { player, action: "abandon", chronicle: chronicle.trim() })}
         >
           Abandon this chronicle
         </Button>

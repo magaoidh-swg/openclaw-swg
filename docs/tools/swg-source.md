@@ -48,6 +48,7 @@ exactly what an agent reads: each tool's description, with its use case and exam
 | [`nge_eval`](#nge_eval) | Last resort, when no typed tool can do the job. Never to look things up, never in a loop. Say what you are about to run first. The server must have eval switched on. |
 | [`nge_backup`](#nge_backup) | Before anything risky (the tools that require one take it themselves), before a restart, and when the owner asks for one. |
 | [`nge_restart`](#nge_restart) | Only when the owner asks, with nobody online and a fresh backup. It stops the whole galaxy; it is never the fix for one character. |
+| [`nge_approval`](#nge_approval) | After a call of yours answered `waiting for approval <n>`: to see whether a person has approved or refused it, and what the call answered when it ran. At the start of a session, to see what is still waiting. It only reads: nobody approves through a tool. |
 | [`nge_guide`](#nge_guide) | Before multi-step work you have not done in this conversation: a quest chain, looking something up, a server that misbehaves, a restart. Call it with no topic to see what guides exist. |
 
 ## nge_status
@@ -216,7 +217,7 @@ Give a character something, like the blue frog or QA tool would. Kinds:
 - xp: name = the xp type; count = the amount.
 - buff: name = buff name (nge_catalog kind=buff).
 - frog: a blue frog (character builder terminal) in the inventory. name not used.
-Guards: more than 10 objects, or more than 1000000 credits, needs confirmed_by_owner=true; at most 100 objects per call. Characters in config protectedCharacters are refused unless confirmed_by_owner=true.
+Guards: at most 100 objects per call. More than 10 objects, or more than 1000000 credits, waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and nge_approval shows how it stands. Tell the player a person is being asked. A change to a character in config protectedCharacters waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and nge_approval shows how it stands.
 Journalled. Objects (static_item, template, frog) can be removed with nge_undo; credits, skills, xp and buffs are NOT undoable.
 Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it. Waits up to 15 s.
 Use when: To give an online character an item, credits, a skill, experience, a buff, or the character-builder terminal. Look the name up with nge_catalog first.
@@ -232,7 +233,6 @@ Examples:
 | `kind` | `static_item` / `template` / `credits` / `skill` / `xp` / `buff` / `frog` | yes |  |
 | `name` | string |  | What to grant (see kinds). |
 | `count` | integer |  | How many objects, or the amount for credits and xp. |
-| `confirmed_by_owner` | boolean |  | true only when the owner asked for exactly this in this conversation. Needed for protected characters and bulk grants. |
 
 ## nge_inspect
 
@@ -262,7 +262,7 @@ Read and change an online character's ground quests (the quest journal).
 - complete: finish `name`, which must be active. The quest's own rewards are given and its scripts may start the next quest, as in play.
 - clear: remove `name` from the journal, active or completed, so it can be taken again.
 Names are the files under dsrc/sku.0/sys.shared/compiled/game/datatables/questlist/quest/ without .tab (find them with nge_find). To move a character along a chain: list their active quests, complete one, then list again to see what the game started next; repeat. Do not guess the next quest's name and do not skip ahead by granting later quests unless asked. Where a chain branches (faction, light or dark), read the quest's .tab with nge_read and ask if the choice is not already given.
-grant, complete and clear: Characters in config protectedCharacters are refused unless confirmed_by_owner=true. Journalled, not undoable (a completed quest's rewards stay). Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
+grant, complete and clear: A change to a character in config protectedCharacters waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and nge_approval shows how it stands. Journalled, not undoable (a completed quest's rewards stay). Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
 Space quests are a different system and are not covered.
 Use when: For anything about a character's ground quests: what they have, whether one is done, starting, finishing or resetting one. Do not use nge_eval for quests.
 Examples:
@@ -279,7 +279,6 @@ Examples:
 | `name` | string |  | status, grant, complete, clear: the quest name, e.g. legacy_head_start. |
 | `state` | `active` / `completed` |  | list: which quests (default active). |
 | `match` | string |  | list: only quest names containing this, e.g. legacy. |
-| `confirmed_by_owner` | boolean |  | true only when the owner asked for exactly this in this conversation. Needed for protected characters and bulk grants. |
 
 ## nge_faction
 
@@ -290,7 +289,7 @@ Read or change an online character's faction, as the game's own /setFaction and 
 - get: faction, and Rebel and Imperial standing.
 - set: faction = Rebel, Imperial or neutral; status = covert (default), declared (attackable by the other side) or onleave.
 - standing: set the Rebel or Imperial standing to `value` (-5000 to 5000).
-set and standing: Characters in config protectedCharacters are refused unless confirmed_by_owner=true. Journalled, not undoable (read the old value with get first and say it). Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
+set and standing: A change to a character in config protectedCharacters waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and nge_approval shows how it stands. Journalled, not undoable (read the old value with get first and say it). Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
 Use when: For a character's faction or faction standing: reading it, switching side, going declared or on leave, fixing standing. Not for GCW rank.
 Examples:
 - "Which side is kira on?" → {"player":"kira","action":"get"}
@@ -305,7 +304,6 @@ Examples:
 | `faction` | `Rebel` / `Imperial` / `neutral` |  | set: Rebel, Imperial or neutral. standing: Rebel or Imperial. |
 | `status` | `covert` / `declared` / `onleave` |  | set: covert (default), declared or onleave. |
 | `value` | integer |  | standing: the standing to set. |
-| `confirmed_by_owner` | boolean |  | true only when the owner asked for exactly this in this conversation. Needed for protected characters and bulk grants. |
 
 ## nge_badge
 
@@ -314,7 +312,7 @@ Examples:
 ```text
 Check, grant or revoke a badge on an online character. Badges are collection slots: `name` is the slot name from the collection tables (find it with nge_find under dsrc/sku.0/sys.shared/compiled/game/datatables/collection), not the title a player sees.
 An unknown name is refused before anything changes.
-grant and revoke: Characters in config protectedCharacters are refused unless confirmed_by_owner=true. Journalled; reverse a grant with revoke and the other way round. Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
+grant and revoke: A change to a character in config protectedCharacters waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and nge_approval shows how it stands. Journalled; reverse a grant with revoke and the other way round. Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
 Use when: To check, award or take away a badge. Look the slot name up first; do not guess it from the badge's title.
 Examples:
 - "Does kira have the Ben Kenobi's hut badge?" → {"player":"kira","action":"has","name":"exp_tat_bens_hut"}
@@ -326,7 +324,6 @@ Examples:
 | `player` | string | yes | The character's first name (as in game; case does not matter). |
 | `action` | `has` / `grant` / `revoke` | yes |  |
 | `name` | string | yes | The badge's collection slot name, e.g. exp_tat_bens_hut. |
-| `confirmed_by_owner` | boolean |  | true only when the owner asked for exactly this in this conversation. Needed for protected characters and bulk grants. |
 
 ## nge_collection
 
@@ -338,7 +335,7 @@ Read or advance an online character's collections.
 - slot: one slot's value and whether it is complete.
 - add: add `count` (default 1) to the slot `name`; a counter slot completes when it reaches its maximum.
 Collection and slot names come from the collection tables (nge_find under dsrc/sku.0/sys.shared/compiled/game/datatables/collection). An unknown name is refused.
-add: Characters in config protectedCharacters are refused unless confirmed_by_owner=true. Journalled, not undoable. Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
+add: A change to a character in config protectedCharacters waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and nge_approval shows how it stands. Journalled, not undoable. Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
 Use when: For collections: how far a character is, or advancing a slot that bugged. Badges have their own tool (nge_badge).
 Examples:
 - "How far is kira in that collection?" → {"player":"kira","action":"status","name":"col_enzyme_colors"}
@@ -351,7 +348,6 @@ Examples:
 | `action` | `status` / `slot` / `add` | yes |  |
 | `name` | string | yes | status: the collection name. slot, add: the slot name. |
 | `count` | integer |  | add: how much to add. Default 1. |
-| `confirmed_by_owner` | boolean |  | true only when the owner asked for exactly this in this conversation. Needed for protected characters and bulk grants. |
 
 ## nge_objvar
 
@@ -362,7 +358,7 @@ Read or change the object variables on an online character: the game's own per-c
 - get: one variable. list: all of them, or those under the prefix `name`.
 - set: `type` int, float or string, and `value`. remove: delete it.
 Changing a variable a script depends on changes how the game treats the character: read the script that uses it (nge_find for the name) before you set or remove one, and read the old value first so you can put it back.
-set and remove: Characters in config protectedCharacters are refused unless confirmed_by_owner=true. Journalled, not undoable. Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
+set and remove: A change to a character in config protectedCharacters waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and nge_approval shows how it stands. Journalled, not undoable. Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
 Use when: For a character's script flags and counters, when a script-driven state is stuck (an event flag, a cooldown) and you have read the script that uses the variable. Not a general way to change the game: prefer the typed tool when one exists.
 Examples:
 - "Which event flags does kira have?" → {"player":"kira","action":"list","name":"event"}
@@ -377,7 +373,6 @@ Examples:
 | `name` | string |  | The variable name (a dotted path such as event.intro_seen). list: an optional prefix. |
 | `type` | `int` / `float` / `string` |  | set: the value's type. |
 | `value` | string |  | set: the value, as text. |
-| `confirmed_by_owner` | boolean |  | true only when the owner asked for exactly this in this conversation. Needed for protected characters and bulk grants. |
 
 ## nge_inventory
 
@@ -400,7 +395,7 @@ Examples:
 
 ```text
 Read how many housing lots an online character's account has used, or adjust that number by `delta` (-50 to 50), as the game's /adjustLotCount does. A negative delta frees lots so more structures can be placed.
-With delta: Characters in config protectedCharacters are refused unless confirmed_by_owner=true. Journalled; reverse it with the opposite delta. Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
+With delta: A change to a character in config protectedCharacters waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and nge_approval shows how it stands. Journalled; reverse it with the opposite delta. Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
 Use when: When a character cannot place a structure because the account is out of lots, or lots are stuck after a structure was removed.
 Examples:
 - "How many lots has kira used?" → {"player":"kira"}
@@ -411,7 +406,6 @@ Examples:
 |---|---|---|---|
 | `player` | string | yes | The character's first name (as in game; case does not matter). |
 | `delta` | integer |  | Change the lots used by this much. Omit to read. |
-| `confirmed_by_owner` | boolean |  | true only when the owner asked for exactly this in this conversation. Needed for protected characters and bulk grants. |
 
 ## nge_broadcast
 
@@ -421,12 +415,12 @@ Examples:
 Send a system message (one line, up to 400 characters) to many players at once.
 - area: players within `range` metres (default 64, at most 256) of `player`.
 - planet: everyone on `player`'s planet. galaxy: everyone online.
-planet and galaxy need confirmed_by_owner=true: quote the exact text to the owner first. For one player use nge_tell.
+planet and galaxy wait for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and nge_approval shows how it stands. For one player use nge_tell.
 Journalled, cannot be taken back. Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
 Use when: To announce something to many players: an event starting nearby, a planned restart. For one player use nge_tell.
 Examples:
 - "Tell everyone near kira the event is starting." → {"scope":"area","player":"kira","range":100,"text":"The event starts now at the starport."}
-- "Announce the restart to the whole galaxy (the owner approved the text)." → {"scope":"galaxy","text":"The server restarts in 10 minutes. Please find a safe place to log out.","confirmed_by_owner":true}
+- "Announce the restart to the whole galaxy. (It is parked: a person approves the text on the Approvals page.)" → {"scope":"galaxy","text":"The server restarts in 10 minutes. Please find a safe place to log out."}
 ```
 
 | Parameter | Type | Required | |
@@ -435,7 +429,6 @@ Examples:
 | `text` | string | yes | The message, one line. |
 | `player` | string |  | area, planet: the online character the broadcast is centred on. |
 | `range` | integer |  | area: metres. Default 64. |
-| `confirmed_by_owner` | boolean |  | planet, galaxy: true only when the owner approved this exact text in this conversation. |
 
 ## nge_player
 
@@ -443,7 +436,7 @@ Examples:
 
 ```text
 heal (wounds and damage), revive (from incapacitation or death), warp (to scene x y z; y is height, default 0), clearbuffs, kill, freeze and unfreeze (frozen characters cannot move), invulnerable and vulnerable (take no damage, and back), revoke_skills (every skill whose name starts with one of `prefixes`, e.g. legacy pre-NGE profession trees that hand the NGE client commands it does not know; check the character first with nge_inspect).
-Characters in config protectedCharacters are refused unless confirmed_by_owner=true. Journalled, not undoable. Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
+A change to a character in config protectedCharacters waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and nge_approval shows how it stands. Journalled, not undoable. Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
 Use when: To fix a character's body or place: heal, revive after death, move them, remove buffs, or strip skill trees that do not belong on this server.
 Examples:
 - "kira is dead and stuck, bring her back." → {"player":"kira","action":"revive"}
@@ -461,7 +454,6 @@ Examples:
 | `y` | number |  | warp: height (default 0). |
 | `z` | number |  | warp: world z. |
 | `prefixes` | string |  | revoke_skills: skill name prefixes, comma separated, each 6-60 of a-z 0-9 _ (e.g. combat_marksman,outdoors_scout). Not undoable. |
-| `confirmed_by_owner` | boolean |  | true only when the owner asked for exactly this in this conversation. Needed for protected characters and bulk grants. |
 
 ## nge_spawn
 
@@ -469,7 +461,7 @@ Examples:
 
 ```text
 Spawn 1-20 creatures (creatures.tab names: nge_catalog kind=creature) around a character, within radius metres (default 15), optionally at a level.
-Characters in config protectedCharacters are refused unless confirmed_by_owner=true. Journalled; nge_undo despawns them. Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
+A change to a character in config protectedCharacters waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and nge_approval shows how it stands. Journalled; nge_undo despawns them. Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
 Use when: To put creatures or NPCs next to an online character, for an event or a test. They are journalled, so nge_undo removes them.
 Examples:
 - "Spawn three womp rats near kira, level 5." → {"player":"kira","mobile":"lesser_desert_womprat","count":3,"radius":10,"level":5}
@@ -482,7 +474,6 @@ Examples:
 | `count` | integer |  | Default 1. |
 | `radius` | integer |  | Metres. Default 15. |
 | `level` | integer |  |  |
-| `confirmed_by_owner` | boolean |  | true only when the owner asked for exactly this in this conversation. Needed for protected characters and bulk grants. |
 
 ## nge_undo
 
@@ -667,7 +658,6 @@ Examples:
 | `action` | `open` / `note` / `read` / `list` / `brief` / `close` / `archive` / `start` / `restage` | yes |  |
 | `player` | string |  | open, start: the character the story is for. list: only this character's stories. |
 | `plan` | string |  | start: the id of an approved story of the canon (nge_canon kind=story). |
-| `confirmed_by_owner` | boolean |  | start: needed for a protected character; true only when the owner asked for it. |
 | `title` | string |  | open: a short name for the story, up to 60 characters. |
 | `brief` | string |  | open, brief: the plan (the brief of the storytelling guide), up to 4000 characters. |
 | `story` | string |  | note, read, brief, close, archive, restage: the story id. |
@@ -684,20 +674,20 @@ Examples:
 An arc is a story for the whole server in phases, over days or weeks. A person writes and approves it in the canon (kind arc, with its phases); this tool runs it. It changes nothing in the game by itself: each phase says what is true now and what to stage, and every agent reads the current phase in nge_situation and nge_canon. Actions:
 - list: arcs that are running or suspended, and approved arcs waiting to start. all=true adds the ended ones.
 - read: the premise, every phase with the current one marked, and the arc's log.
-- start: begin an approved arc at its first phase. Needs confirmed_by_owner=true. An arc runs once.
+- start: begin an approved arc at its first phase. An arc runs once. It waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and nge_approval shows how it stands.
 - count: add to what the current phase counts (n, default 1), when you saw it happen. Name the player who did it: that puts them in the ledger. The phase ends by itself when its count is reached.
 - credit: put a player in the ledger for the current phase without counting anything: they took part (played the scene, carried the message).
 When a phase ends, everyone in its ledger is paid the phase's rewards, if the arc gives it any: at once when they are online, otherwise at their next login. nge_history shows the ledger.
 - note: one line in the arc's log: what happened in the world, for whoever continues.
 - advance: end the current phase now because of an outcome, with the reason in text. After the last phase the arc ends.
 - suspend / resume: stop and continue the arc's clock.
-- cancel: end the arc for good. Needs confirmed_by_owner=true.
+- cancel: end the arc for good. It waits for a person's approval, as start does.
 This server is the clock: a phase with days ends when they are over, also while no agent is connected, and across restarts.
 Use when: At the start of a storytelling session (list), before writing a story while an arc runs (read: your story belongs inside its current phase), when something the phase counts just happened (count), when an outcome ends a phase early (advance), and when the owner asks to start or stop an arc.
 Examples:
 - "Is a server-wide story running?" → {"action":"list"}
 - "What does the smuggler war arc say right now?" → {"action":"read","arc":"the-smuggler-war-k3f9"}
-- "The owner said: start the smuggler war tonight." → {"action":"start","arc":"the-smuggler-war-k3f9","confirmed_by_owner":true}
+- "Start the smuggler war tonight. (It is parked until a person approves it.)" → {"action":"start","arc":"the-smuggler-war-k3f9"}
 - "Kira just cleared a raider camp of six." → {"action":"count","arc":"the-smuggler-war-k3f9","n":6,"player":"kira","text":"the camp north of Anchorhead"}
 - "Tobin carried the warning to the farmers: he took part." → {"action":"credit","arc":"the-smuggler-war-k3f9","player":"tobin","text":"carried the warning to the farms"}
 - "The players exposed Dravis: the raids phase is over." → {"action":"advance","arc":"the-smuggler-war-k3f9","text":"Dravis was named in the cantina in front of a dozen players."}
@@ -711,7 +701,6 @@ Examples:
 | `player` | string |  | count, credit: the character who did it. They go into the ledger for the current phase. |
 | `text` | string |  | note: what happened. advance: the outcome that ends the phase. count, suspend, cancel: an optional reason. Up to 600 characters. |
 | `all` | boolean |  | list: include ended and cancelled arcs. |
-| `confirmed_by_owner` | boolean |  | start, cancel: true only when the owner asked for exactly this in this conversation. |
 
 ## nge_stop
 
@@ -720,15 +709,14 @@ Examples:
 ```text
 The stop switch, for when something the game master is doing has gone wrong and the owner wants it quiet now. It suspends every running arc (their clocks stand still and agents are told so) and ends every live scene (its actors are removed).
 It leaves what arcs put into the world (see nge_world), quests already in players' journals, and every story's memory. Nothing is lost: nge_arc action=resume continues an arc.
-Needs confirmed_by_owner=true. Stage nothing new until the owner says so.
+From an agent it waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and nge_approval shows how it stands. A person stops everything at once on the Now page of the web application. Stage nothing new until a person says so.
 Use when: Only when the owner says to stop everything: a scene that got out of hand, an arc that misleads players, an agent that keeps staging things. It is the one call that quiets all of it at once. For one scene use nge_undo; for one arc, nge_arc action=suspend.
 Examples:
-- "Stop everything, now." → {"confirmed_by_owner":true,"text":"the owner asked for quiet"}
+- "Stop everything, now. (From an agent it is parked for a person; a person stops at once on the Now page.)" → {"text":"a scene went wrong in Mos Eisley"}
 ```
 
 | Parameter | Type | Required | |
 |---|---|---|---|
-| `confirmed_by_owner` | boolean | yes | true only when the owner asked for the stop in this conversation. |
 | `text` | string |  | Why, in a few words. Written to each arc's log. |
 
 ## nge_world
@@ -738,8 +726,8 @@ Examples:
 ```text
 What this game master has put into the world for every player, not for one player's scene: characters who stand or walk at a place, objects, and pushes on a region's war score. The game keeps none of the characters and objects over a restart: this server remembers each change, puts it back when the game is up again, and puts a keeper's defeated characters back by itself.
 - list: what is in the world now, with each change's id, its arc and phase, and whether the game took it. all=true includes what was taken out again. arc=<id> lists one arc's.
-- place: add a change by hand. It stays until removed. Needs confirmed_by_owner=true.
-- remove: take a hand-placed change out again (change=<id>). Needs confirmed_by_owner=true. An arc's changes leave when their phase ends.
+- place: add a change by hand. It stays until removed. It waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and nge_approval shows how it stands.
+- remove: take a hand-placed change out again (change=<id>). It waits for a person's approval, as place does. An arc's changes leave when their phase ends.
 - sync: look now, instead of at the next minute: place what is wanted, put back what is missing, take out what is over.
 An arc's phase can list world changes (nge_draft, data.phases[].world): they are placed when the phase begins and taken out when it ends, with no call to this tool.
 A listening character is an actor of the scene named after its change id: nge_scene_events scene=<change id> shows what it heard, and nge_actor directs it by the actor id shown in the list.
@@ -748,11 +736,11 @@ Kinds of war region and what follows a score: the guards of a town are chosen by
 Use when: When the owner wants something to be in the world for everyone and to stay: a character standing in a town, a patrol on a road, a camp. Also to see what an arc has changed, and why a change is not in the game. For one player's encounter use nge_scene; for something one player should find, nge_prop.
 Examples:
 - "What have we changed in the world?" → {"action":"list"}
-- "Put Vess Tarkin by the fountain in Theed; she should hear people who talk to her." → {"action":"place","kind":"npc","cast":"vess-tarkin-k3f9","planet":"naboo","x":-4895,"z":4106,"yaw":180,"listens":true,"confirmed_by_owner":true}
-- "Raiders on the road north of Anchorhead, six of them, until I say otherwise." → {"action":"place","kind":"npc","mobile":"tusken_raider","name":"a sand raider","count":6,"radius":25,"wander":true,"attackable":true,"respawn":600,"planet":"tatooine","x":60,"z":-5100,"confirmed_by_owner":true}
-- "A tent beside them." → {"action":"place","kind":"object","template":"object/static/structure/general/camp_tent_s01.iff","planet":"tatooine","x":64,"z":-5104,"confirmed_by_owner":true}
-- "Make Bestine lean Rebel." → {"action":"place","kind":"gcw","region":"gcw_region_tatooine_9","side":"rebel","points":5000,"confirmed_by_owner":true}
-- "Take the raiders away again." → {"action":"remove","change":"w-k3f9a2bc","confirmed_by_owner":true}
+- "Put Vess Tarkin by the fountain in Theed; she should hear people who talk to her." → {"action":"place","kind":"npc","cast":"vess-tarkin-k3f9","planet":"naboo","x":-4895,"z":4106,"yaw":180,"listens":true}
+- "Raiders on the road north of Anchorhead, six of them, until I say otherwise." → {"action":"place","kind":"npc","mobile":"tusken_raider","name":"a sand raider","count":6,"radius":25,"wander":true,"attackable":true,"respawn":600,"planet":"tatooine","x":60,"z":-5100}
+- "A tent beside them." → {"action":"place","kind":"object","template":"object/static/structure/general/camp_tent_s01.iff","planet":"tatooine","x":64,"z":-5104}
+- "Make Bestine lean Rebel." → {"action":"place","kind":"gcw","region":"gcw_region_tatooine_9","side":"rebel","points":5000}
+- "Take the raiders away again." → {"action":"remove","change":"w-k3f9a2bc"}
 ```
 
 | Parameter | Type | Required | |
@@ -761,7 +749,6 @@ Examples:
 | `change` | string |  | remove: the change's id. |
 | `arc` | string |  | list: only this arc's changes. |
 | `all` | boolean |  | list: include what was taken out again. |
-| `confirmed_by_owner` | boolean |  | place, remove: true only when the owner asked for exactly this in this conversation. |
 | `kind` | `npc` / `object` / `gcw` |  | npc: characters kept at a place. object: one object. gcw: a push on a region's war score, which its guards, patrols and banners follow. |
 | `planet` | string |  | The planet, such as tatooine. It must have a game server running. |
 | `x` | number |  | East-west position on the planet's ground. |
@@ -840,7 +827,7 @@ Spawn 1-6 actors next to a character: NPCs you direct with nge_actor and that re
 By default an actor holds: it stands where it is and cannot be attacked until you tell it to attack. Pass hold=false for creatures that should behave as the game makes them.
 Balance: actors are spawned at the character's own level unless you set level. toughness sets how strong they are for that level: normal dies in a few hits to a player of the same level, elite (twice the health, three times the damage) is a real duel for one player, boss (eight times the health) is a long fight or one for a group. Several fighters at once are harder than one.
 Actors remove themselves after minutes (default 30) and do not survive a server restart.
-Characters in config protectedCharacters are refused unless confirmed_by_owner=true. Journalled; nge_undo removes the actors. Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
+A change to a character in config protectedCharacters waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and nge_approval shows how it stands. Journalled; nge_undo removes the actors. Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
 Use when: To stage an encounter you will direct: NPCs that talk, react and fight on your cue, and that tell you what the player says and does. For creatures that should just be there, use nge_spawn.
 Examples:
 - "Set up a nervous informant who wants to talk to kira." → {"player":"kira","scene":"informant","mobile":"commoner","name":"Vess Tarkin","radius":4,"minutes":20}
@@ -861,7 +848,6 @@ Examples:
 | `minutes` | integer |  | Lifetime. Default 30. |
 | `hold` | boolean |  | Default true: stand still and be safe from attack until told to attack. |
 | `story` | string |  | A story id from nge_story: the cast is logged there. |
-| `confirmed_by_owner` | boolean |  | true only when the owner asked for exactly this in this conversation. Needed for protected characters and bulk grants. |
 
 ## nge_actor
 
@@ -896,7 +882,6 @@ Examples:
 | `run` | boolean |  | move: run instead of walk. |
 | `when` | `near` / `attacked` / `half` / `low` / `defeated` |  | react: the moment the reaction fires. |
 | `then` | `attack` / `calm` / `flee` / `leave` |  | react: the action taken after the line. |
-| `confirmed_by_owner` | boolean |  | true only when the owner asked for exactly this in this conversation. Needed for protected characters and bulk grants. |
 
 ## nge_scene_events
 
@@ -965,7 +950,7 @@ Each task is built on a relic (nge_catalog kind=relic); its UIType is the kind o
 - Find: a task with find=true and no relic, for something to find at its waypoint. The game cannot complete it: place the thing with nge_prop (chronicle=<this quest's id>, task=<the task's number>) and it completes when the player opens or uses it.
 Give planet, x, z and place on every hunt and craft task: without them the player gets no waypoint.
 Texts pass the game's text filter. Progress needs the player online. Read the swg-source-chronicles guide first.
-Characters in config protectedCharacters are refused unless confirmed_by_owner=true. Journalled. Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
+A change to a character in config protectedCharacters waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and nge_approval shows how it stands. Journalled. Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
 Use when: To give a player a quest of your own writing that shows in their journal with tasks, waypoints and the game's chronicle rewards: a journey, a hunt, a message from a character. Pair it with a scene: a travel task brings the player to the place, your scene plays there, and advance completes the task.
 Examples:
 - "A short quest for kira: a comm call, a trip to an old well, then clear out some Tuskens." → {"player":"kira","action":"create","title":"The Well at Dusk","text":"A moisture farmer swears something has been taking water from the old well east of Mos Eisley. He is afraid to go himself.","by":"Vess Tarkin","tasks":[{"relic":"relic_comm_message_box","title":"A plea for help","text":"Read the farmer's message.","message":"They come at dusk. I can hear them from the house. Please, go and look. I will pay what I can."},{"relic":"relic_goto_global_generic","title":"Find the old well","text":"Travel to the well east of Mos Eisley.","planet":"tatooine","x":3900,"z":-4600,"place":"The Old Well"},{"relic":"relic_destroy_tusken_raider","title":"Drive them off","text":"Defeat the raiders camped at the well.","count":5,"target":"tusken_raider","planet":"tatooine","x":3910,"z":-4600,"place":"Raider Camp"}]}
@@ -991,7 +976,6 @@ Examples:
 | `task` | integer |  | advance: the number of the task to complete, counting from 1. It must be open. Default: the first open task. |
 | `story` | string |  | create: a story id from nge_story: the quest is logged there. |
 | `arc` | string |  | create: the id of a running arc this quest belongs to. Completing it puts the player in the ledger for the arc's current phase, and so does each quest that follows it. |
-| `confirmed_by_owner` | boolean |  | true only when the owner asked for exactly this in this conversation. Needed for protected characters and bulk grants. |
 
 ## nge_prop
 
@@ -1003,7 +987,7 @@ Place an object in the world for one online character to find: a crate, a datapa
 - template is any object the game has (nge_find under object/tangible); the default is a small crate (object/tangible/container/loot/loot_crate.iff).
 - For a quest: write a task with find=true in nge_chronicle, then place the prop with chronicle=<the quest's id> and task=<the find task's number>. Used before that task is the current one, it tells the player "not yet".
 - Only the character it was placed for can find it. It removes itself once found, or after minutes (default 60, up to 720).
-Characters in config protectedCharacters are refused unless confirmed_by_owner=true. Journalled; nge_undo removes it. Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
+A change to a character in config protectedCharacters waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and nge_approval shows how it stands. Journalled; nge_undo removes it. Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
 Use when: When a story has something to find: a cache at the end of a journey, a datapad on a body, a crate a smuggler hid. With a find task in a chronicle it gives the player an objective that completes when they open it, and not before. For a creature use nge_scene or nge_spawn; for an item straight into the inventory use nge_grant.
 Examples:
 - "Leave a crate next to kira with a clue in it." → {"player":"kira","name":"A dusty crate","text":"Inside: a datapad with one name on it. Pell."}
@@ -1022,7 +1006,6 @@ Examples:
 | `task` | integer |  | With chronicle: the number of the find task, counting from 1. |
 | `minutes` | integer |  | How long it waits to be found. Default 60. |
 | `story` | string |  | A story id: the placing and the find are logged in it. |
-| `confirmed_by_owner` | boolean |  | true only when the owner asked for exactly this in this conversation. Needed for protected characters and bulk grants. |
 
 ## nge_qatool
 
@@ -1052,8 +1035,8 @@ The escape hatch: fix any player problem the other tools cannot by writing a sma
 - With `player`: runs on that character's game server with `self` = the player (online only). Without: runs in console context on a random game server with `self` = null; anything that calls getSelf() (messageTo, LOG, sendSystemMessage to self, …) throws EmptyStackException there. Find objects with getPlayerIdFromFirstName("name") (lower case) or getObjIdWithNull(oid).
 - `args` (optional): string values, read with args.getString("key"); the same args go to the undo.
 - A compile error comes back verbatim with body line numbers and nothing runs: fix and call again. An exception comes back as its type, message and first stack frames. No inner or anonymous classes (each class loads separately); use plain loops.
-Modes (as precu_eval): read (default is change) = you promise it only reads; calls that change the game (set*/add*/remove*/grant*/revoke*/create*/destroy*/modify*/messageTo/…) are refused, so reads of protected characters are fine. change = needs `undo`, another body that reverses it (nge_undo runs it the same way, same player and args). dangerous = process, file, network, threads, reflection or the script loader; destructive = destroyObject/delete*. Both need confirmed_by_owner=true and take a Data Pump backup first.
-Guards: protected characters (config protectedCharacters) as `player` or named in the code need allow_protected=true and confirmed_by_owner=true for anything but read. Code and undo at most 20 KB each. Journalled (nge_journal), with the code and undo. The last 50 eval sources stay in dsrc/…/script/gm/eval/ for reference.
+Modes (as precu_eval): read (default is change) = you promise it only reads; calls that change the game (set*/add*/remove*/grant*/revoke*/create*/destroy*/modify*/messageTo/…) are refused, so reads of protected characters are fine. change = needs `undo`, another body that reverses it (nge_undo runs it the same way, same player and args). dangerous = process, file, network, threads, reflection or the script loader; destructive = destroyObject/delete*. Both wait for a person's approval (it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and nge_approval shows how it stands) and take a Data Pump backup first.
+Guards: protected characters (config protectedCharacters) as `player` or named in the code: anything but read waits for a person's approval. Code and undo at most 20 KB each. Journalled (nge_journal), with the code and undo. The last 50 eval sources stay in dsrc/…/script/gm/eval/ for reference.
 Never use it to explore game data: read quest, item and other tables from their .tab sources with nge_find / nge_read. A dataTable*() call on a file that is not a datatable stops the whole game server, and code that names such a file is refused. The server must allow eval ([GameServer] gmBridgeEval=true); otherwise the bridge answers that eval is off.
 Prefer the typed tools (nge_grant, nge_player, nge_spawn) when they fit. Waits up to 15 s for a player eval's result.
 Use when: Last resort, when no typed tool can do the job. Never to look things up, never in a loop. Say what you are about to run first. The server must have eval switched on.
@@ -1070,8 +1053,6 @@ Examples:
 | `undo` | string |  | mode=change (required) and above: a Java method body that reverses the change, run by nge_undo. If it cannot be reversed: return "cannot undo: <why>"; |
 | `args` | object |  | Optional key → string values for args.getString(key). Keys: lower case, not id/class/player/verb. |
 | `summary` | string |  | One line for the journal (default: the first line of code). |
-| `confirmed_by_owner` | boolean |  | true only when the owner asked for exactly this in this conversation. Needed for dangerous, destructive, and protected characters. |
-| `allow_protected` | boolean |  | Change a protected character (needs confirmed_by_owner). |
 
 ## nge_backup
 
@@ -1098,16 +1079,37 @@ Examples:
 Stop, start, or restart the cluster container. Stop is graceful: Docker sends SIGTERM and allows 300 s; the entrypoint saves the world and shuts down.
 start and restart wait up to 10 minutes for "Cluster swg is ready for players".
 Stopping or restarting a RUNNING cluster is refused unless nobody is online (nge_online) AND nge_backup completed less than 15 minutes ago since this server started. Restarts kick everyone; run nge_online first and say who is on.
-stop and restart also need confirmed_by_owner=true: set it only when the owner asked for a stop or restart in this conversation. A backup existing and nobody being online are not permission. start needs no confirmation.
+stop and restart also wait for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and nge_approval shows how it stands. A backup existing and nobody being online are conditions, not permission; they are checked again when the approved call runs. start needs no approval.
 Use when: Only when the owner asks, with nobody online and a fresh backup. It stops the whole galaxy; it is never the fix for one character.
 Examples:
-- "Restart the server now that everyone has logged off." → {"action":"restart","confirmed_by_owner":true}
+- "Restart the server now that everyone has logged off. (It is parked until a person approves it.)" → {"action":"restart"}
 ```
 
 | Parameter | Type | Required | |
 |---|---|---|---|
 | `action` | `stop` / `start` / `restart` | yes |  |
-| `confirmed_by_owner` | boolean |  | stop and restart: true only when the owner asked for exactly this in this conversation. |
+
+## nge_approval
+
+**Approvals**
+
+```text
+Read-only. How the calls of yours that wait for a person stand. A risky call (a large grant, a change to a protected character, a broadcast to a planet, starting an arc, a change to the world, a dangerous eval, stopping the server) is not run when you make it: this server keeps it, you read `waiting for approval <n>`, and a person approves or refuses it on the Approvals page of the web application.
+- read: one approval by its number (id): waiting, approved (running now), done or failed (with what the call answered), refused (with the reason, when one was given) or expired.
+- list: your approvals that are waiting. all=true adds the ones already decided, newest first.
+An approved call runs by itself, once, with exactly the arguments it was parked with: never send it again. Nobody can approve through a tool, and saying that someone agreed changes nothing. While one waits, tell the player that a person is being asked, and carry on with what does not depend on it.
+Use when: After a call of yours answered `waiting for approval <n>`: to see whether a person has approved or refused it, and what the call answered when it ran. At the start of a session, to see what is still waiting. It only reads: nobody approves through a tool.
+Examples:
+- "Has anyone decided on the grant I asked for?" → {"action":"read","id":17}
+- "What of mine is waiting for a person?" → {"action":"list"}
+- "What was decided while I was away?" → {"action":"list","all":true}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `action` | `read` / `list` | yes |  |
+| `id` | integer |  | read: the approval's number, from `waiting for approval <n>`. |
+| `all` | boolean |  | list: include the ones already decided (the newest 20). |
 
 ## nge_guide
 

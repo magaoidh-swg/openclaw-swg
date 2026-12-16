@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import { docProblems, renderToolDocs } from "../../packages/core/tool-docs.ts";
 import { createDockerClient } from "../../packages/docker-engine/docker.ts";
 import { TOOL_DOCS } from "./tool-docs.ts";
-import { createTools, requireOwnerForStop, resolveSettings } from "./tools.ts";
+import { NeedsApproval } from "../../packages/core/approvals.ts";
+import { createTools, resolveSettings } from "./tools.ts";
 
 const tools = createTools(resolveSettings({}), createDockerClient({ socketPath: "/nonexistent.sock", timeoutMs: 1000 }));
 const PAGE = "docs/tools/swg-source.md";
@@ -24,14 +25,11 @@ describe("tool documentation", () => {
 });
 
 describe("nge_restart", () => {
-  it("stop and restart need the owner's confirmation; start does not", async () => {
-    expect(() => requireOwnerForStop("restart", undefined)).toThrow(/confirmed_by_owner=true/);
-    expect(() => requireOwnerForStop("stop", false)).toThrow(/confirmed_by_owner=true/);
-    expect(() => requireOwnerForStop("stop", "true")).toThrow(/confirmed_by_owner=true/);
-    expect(() => requireOwnerForStop("restart", true)).not.toThrow();
-    expect(() => requireOwnerForStop("start", undefined)).not.toThrow();
+  it("stop and restart wait for a person, whatever the arguments say; no tool takes anyone's yes", async () => {
     const restart = tools.find((t) => t.name === "nge_restart");
-    const result = await restart?.execute("t", { action: "restart" });
-    expect(result?.content[0]?.text).toMatch(/^error: restart stops the whole galaxy/);
+    // the tool does not answer: it says the call needs a person, and runTool parks it
+    await expect(async () => restart?.execute("t", { action: "restart" })).rejects.toBeInstanceOf(NeedsApproval);
+    await expect(async () => restart?.execute("t", { action: "stop", confirmed_by_owner: true })).rejects.toThrow(/stop stops the whole galaxy/);
+    for (const t of tools) expect(JSON.stringify(t.parameters) + t.description, t.name).not.toMatch(/confirmed_by_owner|allow_protected/);
   });
 });

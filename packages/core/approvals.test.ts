@@ -1,0 +1,286 @@
+// Approvals: what the store keeps of a call that waits for a person (on SQLite and on PostgreSQL),
+// who a risky call stops for, and the way from parked to done, refused or expired. No game here:
+// drivers/swg-source/approvals.test.ts plays it against the made-up game.
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, describe, expect, it } from "vitest";
+import { APPROVALS_WAITING_MAX, ApprovalProblem, approvalText, asPerson, asService, callerNow, createApprovals, NeedsApproval, needsApproval, type Approvals } from "./approvals.ts";
+import { runTool, type McpOptions } from "./mcp.ts";
+import { openStore, type Approval, type Store } from "./store.ts";
+import { textResult, type ToolDefinition } from "./tool.ts";
+
+const run = `${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`;
+const T0 = Date.parse("2026-12-16T12:00:00.000Z");
+const at = (minutes: number) => new Date(T0 + minutes * 60_000).toISOString();
+
+function kept(name: string, open: () => Promise<Store>, reopen?: () => Promise<Store>) {
+  describe(`approvals in the ${name}`, () => {
+    const stores: Store[] = [];
+    const get = async (again = false) => {
+      const s = await (again && reopen ? reopen() : open());
+      stores.push(s);
+      return s;
+    };
+    afterAll(async () => {
+      for (const s of stores) await s.close().catch(() => undefined);
+    });
+    // a role of this run's own, so a database that is reused does not mix runs
+    const role = `gm${run}`;
+    const ask = (s: Store, args: string, expires = at(24 * 60)) => s.addApproval({ role, client: "test-client", tool: "nge_grant", args, reason: "5000000 credits is above the cap", expires }, at(0));
+
+    it("keeps a waiting call with a number, who asked, and its arguments as they were sent", async () => {
+      const s = await get();
+      const args = JSON.stringify({ player: "kira", kind: "credits", count: 5_000_000, note: "x".repeat(6000) });
+      const a = await ask(s, args);
+      expect(a).toMatchObject({ role, client: "test-client", tool: "nge_grant", args, reason: "5000000 credits is above the cap", state: "waiting", created: at(0), expires: at(24 * 60) });
+      expect(Number.isInteger(a.id) && a.id > 0).toBe(true);
+      expect(a.decidedBy).toBeUndefined();
+      const b = await ask(s, "{}");
+      expect(b.id).toBeGreaterThan(a.id);
+      expect(await s.getApproval(a.id)).toEqual(a);
+      expect(await s.getApproval(999_999_999)).toBeUndefined();
+      expect(await s.getApproval(1.5)).toBeUndefined();
+      expect((await s.approvals({ role })).map((x) => x.id)).toEqual([b.id, a.id]);
+      expect((await s.approvals({ role, states: ["done", "refused"] })).length).toBe(0);
+      expect((await s.heads()).approval).not.toBe("");
+    });
+
+    it("is decided once: the second decision changes nothing", async () => {
+      const s = await get();
+      const a = await ask(s, '{"n":1}');
+      expect(await s.decideApproval(a.id, "approved", "operator", at(5))).toBe(true);
+      expect(await s.decideApproval(a.id, "refused", "someone else", at(6))).toBe(false);
+      expect(await s.decideApproval(a.id, "approved", "someone else", at(6))).toBe(false);
+      expect(await s.getApproval(a.id)).toMatchObject({ state: "approved", decidedBy: "operator", decidedAt: at(5) });
+      await s.finishApproval(a.id, "done", "grant accepted", at(7));
+      expect(await s.getApproval(a.id)).toMatchObject({ state: "done", result: "grant accepted", decidedBy: "operator", updated: at(7) });
+      // an end is written once
+      await s.finishApproval(a.id, "failed", "later", at(8));
+      expect((await s.getApproval(a.id))?.state).toBe("done");
+
+      const b = await ask(s, '{"n":2}');
+      expect(await s.decideApproval(b.id, "refused", "operator", at(9), "not for a stranger")).toBe(true);
+      expect(await s.getApproval(b.id)).toMatchObject({ state: "refused", result: "not for a stranger" });
+      // a refused call cannot be finished as if it had run
+      await s.finishApproval(b.id, "done", "ran anyway", at(10));
+      expect(await s.getApproval(b.id)).toMatchObject({ state: "refused", result: "not for a stranger" });
+    });
+
+    it("expires what waited too long, marks an interrupted run failed, and records a person's own call", async () => {
+      const s = await get();
+      const short = await ask(s, '{"n":3}', at(60));
+      const long = await ask(s, '{"n":4}', at(48 * 60));
+      await s.expireApprovals(at(59));
+      expect((await s.getApproval(short.id))?.state).toBe("waiting");
+      expect(await s.expireApprovals(at(60))).toBeGreaterThanOrEqual(1);
+      expect((await s.getApproval(short.id))?.state).toBe("expired");
+      expect((await s.getApproval(long.id))?.state).toBe("waiting");
+      expect(await s.decideApproval(short.id, "approved", "operator", at(61))).toBe(false);
+
+      await s.decideApproval(long.id, "approved", "operator", at(62));
+      expect(await s.failInterruptedApprovals(at(63), "the service stopped")).toBeGreaterThanOrEqual(1);
+      expect(await s.getApproval(long.id)).toMatchObject({ state: "failed", result: "the service stopped" });
+
+      const own = await s.addApproval({ role: "operator", client: "web", tool: "nge_stop", args: "{}", reason: "the stop switch", expires: at(0) }, at(0), { state: "done", by: "operator", result: "stopped" });
+      expect(own).toMatchObject({ state: "done", decidedBy: "operator", decidedAt: at(0), result: "stopped" });
+    });
+
+    if (reopen) {
+      it("is still waiting after the store is opened again", async () => {
+        const s = await get();
+        const a = await ask(s, '{"n":5}');
+        const again = await get(true);
+        expect(await again.getApproval(a.id)).toEqual(a);
+        expect((await again.approvals({ role, states: ["waiting"] })).some((x) => x.id === a.id)).toBe(true);
+      });
+    }
+  });
+}
+
+const file = join(mkdtempSync(join(tmpdir(), "approvals-")), "stories.db");
+kept("SQLite file", () => openStore({ file }), () => openStore({ file }));
+const url = process.env.TEST_DATABASE_URL;
+if (url) kept("PostgreSQL database", () => openStore({ databaseUrl: url }), () => openStore({ databaseUrl: url }));
+else describe.skip("approvals in the PostgreSQL database (set TEST_DATABASE_URL)", () => it("is skipped", () => undefined));
+
+describe("who a risky action stops for", () => {
+  it("stops when nobody is known to be behind the call, and for an agent", () => {
+    expect(() => needsApproval("a large grant")).toThrow(NeedsApproval);
+    expect(() => needsApproval("a large grant")).toThrow(/needs a person's approval: a large grant/);
+  });
+
+  it("goes on for a person, and for the service doing what was approved before", async () => {
+    expect(asPerson("operator", () => needsApproval("x"))).toBeUndefined();
+    expect(asService(() => needsApproval("x"))).toBeUndefined();
+    // the caller is still known after an await, and the service is nobody's caller
+    await asPerson("operator", async () => {
+      await new Promise((r) => setTimeout(r, 1));
+      needsApproval("later");
+      expect(callerNow()).toMatchObject({ person: "operator", passed: ["later"] });
+      expect(asService(() => callerNow())).toBeUndefined();
+    });
+    expect(callerNow()).toBeUndefined();
+  });
+});
+
+describe("from parked to done, refused or expired", () => {
+  // a tool with one risky action, and a count of how often the "game" was reached
+  async function setup(policy: "none" | "risky" | "all" = "risky") {
+    const store = await openStore({});
+    let now = T0;
+    const reached: Array<Record<string, unknown>> = [];
+    const seen: Array<Record<string, unknown>> = [];
+    const give: ToolDefinition = {
+      name: "give",
+      description: "Gives credits.",
+      parameters: { type: "object", properties: {} },
+      execute: (_id, p) => {
+        if (Number(p.count) > 100) needsApproval(`${String(p.count)} credits is above the cap of 100`);
+        if (p.count === 13) return textResult("error: unlucky");
+        reached.push(p);
+        return textResult(`gave ${String(p.count)}`);
+      },
+    };
+    const look: ToolDefinition = { name: "look", description: "Reads.", parameters: { type: "object", properties: {} }, execute: () => textResult("looked") };
+    let approvals: Approvals | undefined;
+    const options: McpOptions = {
+      name: "test",
+      version: "0.0.0",
+      instructions: "",
+      tools: [give, look],
+      onCall: (c) => seen.push(c),
+      approvals: {
+        policy: () => policy,
+        changes: (tool) => tool === "give",
+        park: (call, reason) => (approvals as Approvals).park(call, reason),
+        ranByPerson: (call, person, reasons, result) => (approvals as Approvals).ranByPerson(call, person, reasons, result),
+      },
+    };
+    approvals = createApprovals({
+      store: async () => store,
+      policy: () => policy,
+      hours: () => 24,
+      now: () => now,
+      run: (a, by) => runTool(options, a.tool, JSON.parse(a.args) as Record<string, unknown>, { id: `approval-${a.id}`, client: a.client, role: a.role, person: by, approval: a.id }),
+    });
+    const agent = (name: string, args: Record<string, unknown>) => runTool(options, name, args, { id: "1", client: "an-agent" });
+    const id = (text: string) => Number(/waiting for approval (\d+)/.exec(text)?.[1]);
+    return { store, approvals, options, agent, id, reached, seen, advance: (ms: number) => (now += ms) };
+  }
+
+  it("parks an agent's risky call: nothing runs, and the agent is told its number and what to do", async () => {
+    const { store, agent, id, reached, seen } = await setup();
+    expect((await agent("give", { count: 50 })).text).toBe("gave 50");
+    const parked = await agent("give", { count: 5000, player: "kira" });
+    expect(parked.isError).toBe(false);
+    expect(parked.text).toMatch(/^waiting for approval \d+: a person has to approve this in the web application \(Approvals\)/);
+    expect(parked.text).toContain("Why: 5000 credits is above the cap of 100.");
+    expect(parked.text).toContain("Tell the player that a person is being asked");
+    expect(parked.text).toContain(`nge_approval action=read id=${id(parked.text)}`);
+    expect(reached).toEqual([{ count: 50 }]);
+    expect(await store.getApproval(id(parked.text))).toMatchObject({ state: "waiting", role: "gm", client: "an-agent", tool: "give", args: '{"count":5000,"player":"kira"}', expires: at(24 * 60) });
+    // the ask is in the activity log like any call
+    expect(seen[1]).toMatchObject({ tool: "give", role: "gm", isError: false });
+    expect(String(seen[1]?.result)).toContain("waiting for approval");
+    // an argument that claims a yes changes nothing
+    expect((await agent("give", { count: 5000, confirmed_by_owner: true })).text).toContain("waiting for approval");
+    expect(reached).toHaveLength(1);
+  });
+
+  it("asking for the same call again is the same approval, and there is a limit to how many wait", async () => {
+    const { store, agent, id } = await setup();
+    const first = id((await agent("give", { count: 5000 })).text);
+    expect(id((await agent("give", { count: 5000 })).text)).toBe(first);
+    expect(id((await agent("give", { count: 5001 })).text)).not.toBe(first);
+    for (let n = 2; n < APPROVALS_WAITING_MAX; n++) await agent("give", { count: 6000 + n });
+    expect(await store.approvals({ states: ["waiting"], limit: 500 })).toHaveLength(APPROVALS_WAITING_MAX);
+    const full = await agent("give", { count: 9999 });
+    expect(full.isError).toBe(true);
+    expect(full.text).toMatch(/^error: this needs a person's approval .* 50 approvals of yours are waiting already/);
+  });
+
+  it("approving runs it once, with the parked arguments, as the role that asked, and says who approved", async () => {
+    const { store, approvals, agent, id, reached, seen } = await setup();
+    const n = id((await agent("give", { count: 5000, player: "kira" })).text);
+    const done = await approvals.approve(n, "operator");
+    expect(done).toMatchObject({ id: n, state: "done", decidedBy: "operator", result: "gave 5000" });
+    expect(reached).toEqual([{ count: 5000, player: "kira" }]);
+    expect(seen.at(-1)).toMatchObject({ tool: "give", args: { count: 5000, player: "kira" }, role: "gm", client: "an-agent", person: "operator", approval: n, result: "gave 5000" });
+    // not twice: not by a second click, not by refusing afterwards
+    await expect(approvals.approve(n, "operator")).rejects.toThrow(ApprovalProblem);
+    await expect(approvals.approve(n, "operator")).rejects.toThrow(/is done, not waiting/);
+    await expect(approvals.refuse(n, "operator")).rejects.toThrow(/is done, not waiting/);
+    expect(reached).toHaveLength(1);
+    expect((await store.approvals({ states: ["waiting"] })).length).toBe(0);
+    expect(approvalText(done)).toContain(`approval ${n}: done.`);
+    expect(approvalText(done)).toContain("Approved by operator");
+    await expect(approvals.approve(424242, "operator")).rejects.toThrow(/no approval 424242/);
+  });
+
+  it("an approved call that the tool refuses is failed, with what it answered", async () => {
+    const { approvals, store, agent, id } = await setup("all");
+    // under the policy `all`, a call that changes something is parked before the tool sees it
+    const parked = await agent("give", { count: 13 });
+    expect(parked.text).toContain("Why: it changes something, and a person approves every change this role makes.");
+    expect((await agent("look", {})).text).toBe("looked");
+    const failed = await approvals.approve(id(parked.text), "operator");
+    expect(failed).toMatchObject({ state: "failed", result: "error: unlucky" });
+    expect((await store.getApproval(failed.id))?.state).toBe("failed");
+  });
+
+  it("refusing never runs it, and an expired approval cannot be approved", async () => {
+    const { approvals, agent, id, reached, advance } = await setup();
+    const n = id((await agent("give", { count: 5000 })).text);
+    const refused = await approvals.refuse(n, "operator", "  a stranger asked for it  ");
+    expect(refused).toMatchObject({ state: "refused", decidedBy: "operator", result: "a stranger asked for it" });
+    await expect(approvals.approve(n, "operator")).rejects.toThrow(/is refused, not waiting/);
+    expect(approvalText(refused)).toContain("It was not done and will not be.");
+
+    const late = id((await agent("give", { count: 7000 })).text);
+    advance(24 * 60 * 60 * 1000 - 1);
+    expect((await approvals.get(late))?.state).toBe("waiting");
+    advance(1);
+    expect((await approvals.get(late))?.state).toBe("expired");
+    await expect(approvals.approve(late, "operator")).rejects.toThrow(/is expired, not waiting/);
+    expect(reached).toEqual([]);
+    // asked again after it expired, it is a new approval
+    expect(id((await agent("give", { count: 7000 })).text)).toBeGreaterThan(late);
+  });
+
+  it("a person's own call runs at once and is kept as approved by them", async () => {
+    const { store, options, reached, seen } = await setup();
+    const out = await runTool(options, "give", { count: 5000 }, { id: "web-1", client: "web", role: "operator", person: "operator" });
+    expect(out.text).toBe("gave 5000");
+    expect(reached).toEqual([{ count: 5000 }]);
+    const [own] = await store.approvals({});
+    expect(own).toMatchObject({ role: "operator", client: "web", tool: "give", args: '{"count":5000}', reason: "5000 credits is above the cap of 100", state: "done", decidedBy: "operator", result: "gave 5000" });
+    expect(seen.at(-1)).toMatchObject({ role: "operator", person: "operator" });
+    // a call of theirs that was not risky is not an approval
+    await runTool(options, "give", { count: 5 }, { id: "web-2", client: "web", role: "operator", person: "operator" });
+    expect(await store.approvals({})).toHaveLength(1);
+    expect(seen.at(-1)?.person).toBeUndefined();
+  });
+
+  it("with the policy `none` nothing waits, and without anywhere to keep approvals a risky call is refused", async () => {
+    const { agent, reached, options, store } = await setup("none");
+    expect((await agent("give", { count: 5000 })).text).toBe("gave 5000");
+    expect(reached).toHaveLength(1);
+    expect(await store.approvals({})).toEqual([]);
+    const bare = await runTool({ ...options, approvals: undefined }, "give", { count: 5000 }, { id: "1", client: "c" });
+    expect(bare.text).toBe("error: this needs a person's approval: 5000 credits is above the cap of 100, and this server keeps no approvals");
+    expect(reached).toHaveLength(1);
+  });
+
+  it("a run that was cut off by a restart is failed and not run again", async () => {
+    const { approvals, store, agent, id, reached } = await setup();
+    const n = id((await agent("give", { count: 5000 })).text);
+    await store.decideApproval(n, "approved", "operator", at(1));
+    expect(await approvals.recover()).toBe(1);
+    const a = (await store.getApproval(n)) as Approval;
+    expect(a.state).toBe("failed");
+    expect(a.result).toContain("the service stopped while this call ran");
+    await expect(approvals.approve(n, "operator")).rejects.toThrow(/is failed, not waiting/);
+    expect(reached).toEqual([]);
+  });
+});

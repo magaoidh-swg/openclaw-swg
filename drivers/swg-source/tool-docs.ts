@@ -7,6 +7,14 @@
 import { docLines as lines, type ToolDocs } from "../../packages/core/tool-docs.js";
 
 export const TOOL_DOCS: ToolDocs = {
+  nge_approval: {
+    when: "After a call of yours answered `waiting for approval <n>`: to see whether a person has approved or refused it, and what the call answered when it ran. At the start of a session, to see what is still waiting. It only reads: nobody approves through a tool.",
+    examples: [
+      { ask: "Has anyone decided on the grant I asked for?", args: { action: "read", id: 17 } },
+      { ask: "What of mine is waiting for a person?", args: { action: "list" } },
+      { ask: "What was decided while I was away?", args: { action: "list", all: true } },
+    ],
+  },
   nge_status: {
     when: "First call of a session, before a restart, and whenever something seems wrong with the server. Not for one character (nge_inspect).",
     examples: [{ ask: "Is the server up? When did it last save?", args: {} }],
@@ -124,7 +132,7 @@ export const TOOL_DOCS: ToolDocs = {
     when: "To announce something to many players: an event starting nearby, a planned restart. For one player use nge_tell.",
     examples: [
       { ask: "Tell everyone near kira the event is starting.", args: { scope: "area", player: "kira", range: 100, text: "The event starts now at the starport." } },
-      { ask: "Announce the restart to the whole galaxy (the owner approved the text).", args: { scope: "galaxy", text: "The server restarts in 10 minutes. Please find a safe place to log out.", confirmed_by_owner: true } },
+      { ask: "Announce the restart to the whole galaxy. (It is parked: a person approves the text on the Approvals page.)", args: { scope: "galaxy", text: "The server restarts in 10 minutes. Please find a safe place to log out." } },
     ],
   },
   nge_player: {
@@ -265,7 +273,7 @@ export const TOOL_DOCS: ToolDocs = {
     examples: [
       { ask: "Is a server-wide story running?", args: { action: "list" } },
       { ask: "What does the smuggler war arc say right now?", args: { action: "read", arc: "the-smuggler-war-k3f9" } },
-      { ask: "The owner said: start the smuggler war tonight.", args: { action: "start", arc: "the-smuggler-war-k3f9", confirmed_by_owner: true } },
+      { ask: "Start the smuggler war tonight. (It is parked until a person approves it.)", args: { action: "start", arc: "the-smuggler-war-k3f9" } },
       { ask: "Kira just cleared a raider camp of six.", args: { action: "count", arc: "the-smuggler-war-k3f9", n: 6, player: "kira", text: "the camp north of Anchorhead" } },
       { ask: "Tobin carried the warning to the farmers: he took part.", args: { action: "credit", arc: "the-smuggler-war-k3f9", player: "tobin", text: "carried the warning to the farms" } },
       { ask: "The players exposed Dravis: the raids phase is over.", args: { action: "advance", arc: "the-smuggler-war-k3f9", text: "Dravis was named in the cantina in front of a dozen players." } },
@@ -283,7 +291,7 @@ export const TOOL_DOCS: ToolDocs = {
   },
   nge_stop: {
     when: "Only when the owner says to stop everything: a scene that got out of hand, an arc that misleads players, an agent that keeps staging things. It is the one call that quiets all of it at once. For one scene use nge_undo; for one arc, nge_arc action=suspend.",
-    examples: [{ ask: "Stop everything, now.", args: { confirmed_by_owner: true, text: "the owner asked for quiet" } }],
+    examples: [{ ask: "Stop everything, now. (From an agent it is parked for a person; a person stops at once on the Now page.)", args: { text: "a scene went wrong in Mos Eisley" } }],
   },
   nge_world: {
     when: "When the owner wants something to be in the world for everyone and to stay: a character standing in a town, a patrol on a road, a camp. Also to see what an arc has changed, and why a change is not in the game. For one player's encounter use nge_scene; for something one player should find, nge_prop.",
@@ -291,15 +299,15 @@ export const TOOL_DOCS: ToolDocs = {
       { ask: "What have we changed in the world?", args: { action: "list" } },
       {
         ask: "Put Vess Tarkin by the fountain in Theed; she should hear people who talk to her.",
-        args: { action: "place", kind: "npc", cast: "vess-tarkin-k3f9", planet: "naboo", x: -4895, z: 4106, yaw: 180, listens: true, confirmed_by_owner: true },
+        args: { action: "place", kind: "npc", cast: "vess-tarkin-k3f9", planet: "naboo", x: -4895, z: 4106, yaw: 180, listens: true },
       },
       {
         ask: "Raiders on the road north of Anchorhead, six of them, until I say otherwise.",
-        args: { action: "place", kind: "npc", mobile: "tusken_raider", name: "a sand raider", count: 6, radius: 25, wander: true, attackable: true, respawn: 600, planet: "tatooine", x: 60, z: -5100, confirmed_by_owner: true },
+        args: { action: "place", kind: "npc", mobile: "tusken_raider", name: "a sand raider", count: 6, radius: 25, wander: true, attackable: true, respawn: 600, planet: "tatooine", x: 60, z: -5100 },
       },
-      { ask: "A tent beside them.", args: { action: "place", kind: "object", template: "object/static/structure/general/camp_tent_s01.iff", planet: "tatooine", x: 64, z: -5104, confirmed_by_owner: true } },
-      { ask: "Make Bestine lean Rebel.", args: { action: "place", kind: "gcw", region: "gcw_region_tatooine_9", side: "rebel", points: 5000, confirmed_by_owner: true } },
-      { ask: "Take the raiders away again.", args: { action: "remove", change: "w-k3f9a2bc", confirmed_by_owner: true } },
+      { ask: "A tent beside them.", args: { action: "place", kind: "object", template: "object/static/structure/general/camp_tent_s01.iff", planet: "tatooine", x: 64, z: -5104 } },
+      { ask: "Make Bestine lean Rebel.", args: { action: "place", kind: "gcw", region: "gcw_region_tatooine_9", side: "rebel", points: 5000 } },
+      { ask: "Take the raiders away again.", args: { action: "remove", change: "w-k3f9a2bc" } },
     ],
   },
   nge_history: {
@@ -415,7 +423,7 @@ export const TOOL_DOCS: ToolDocs = {
   },
   nge_restart: {
     when: "Only when the owner asks, with nobody online and a fresh backup. It stops the whole galaxy; it is never the fix for one character.",
-    examples: [{ ask: "Restart the server now that everyone has logged off.", args: { action: "restart", confirmed_by_owner: true } }],
+    examples: [{ ask: "Restart the server now that everyone has logged off. (It is parked until a person approves it.)", args: { action: "restart" } }],
   },
 };
 
