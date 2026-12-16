@@ -312,6 +312,8 @@ stateDiagram-v2
 | The zones a person switched to "do not use", and what waits for a zone (a world change, a story's step) | The store | Yes | Yes | Yes |
 | The news: every headline, its planet, its source and when it stops being news | The store | Yes | Yes | Yes |
 | A planet's edition on its NewsNet terminals (once the game has the script) | Game memory only; not saved | **No**: the service sends it again within a minute of the game being up | Yes | Yes |
+| The resource types, harvesters and market listings themselves | The game's own database. The service reads it and never writes it | Yes | Yes | Yes |
+| The resource report: the newest reading whole, older readings as one line each, a type's asking prices whenever they changed, and what changed between readings | The store (tables `resource_reading`, `resource_price`, `resource_change`), for 30 days | Yes: the days left stand still while the game is down | Yes: the next reading is compared with the stored one | Yes |
 
 One row is the weak point today: scenes do not outlast a restart or an absence. The story store
 remembers what was staged, and when a player with an open story comes back the agent is woken to
@@ -1402,6 +1404,122 @@ stateDiagram-v2
 | What is not news? | Anything players do outside an arc or a playable story: the game reports none of it to the service. A story an agent closes by hand is not news either; only one the server ran to its end |
 | Does it cost anything? | No model is asked. Describing characters instead of naming them asks the game for each one's profession, once, when the headline is written |
 
+### The resource report
+
+The game spawns named resource types, each for one to three weeks, and replaces them by itself.
+It writes every one into its own database, with players' harvesters and the market's listings in
+tables beside it, and no script can read how long a type has left
+([the research](../proposals/resources.md)). The service reads those tables on a timer and keeps
+**readings**: the game keeps asking prices and no history of sales, so a trend can only come from
+readings of our own. The game master's role has no `sql`: the service runs the queries, and an
+agent reads the report with the tool `resources`.
+
+**Layers.**
+
+| Layer | Where | What it does |
+|---|---|---|
+| The queries and the rules | `packages/core/resources.ts`, no I/O | The six queries as constants, the sqlplus script, a reading parsed from its answer, days left, what is rare, what changed between two readings, the floor of three, the report as text, the guard on a resource crate |
+| The reader | `drivers/swg-source/resources.ts` | One sqlplus run in the database container, the game's two resource tables from the cluster container, the store. The timer's part, the tool, the page's view |
+| The store | `packages/core/store.ts`, migration 17 | `resource_reading` (one row a reading; the newest keeps the whole reading), `resource_price` (what was offered for a type, a row whenever it differs from the last), `resource_change` (what changed between two readings) |
+| The tool, the situation report, the page | `drivers/swg-source/tools.ts`, `gm.ts`, `packages/web/api.ts`, `apps/web/src/pages/resources.tsx` | All three read the newest reading from the store. None of them asks the game's database |
+
+**Technology choices.** The game's database is Oracle, reached the way the `sql` tool reaches it:
+`sqlplus` inside the database container, the script on stdin, the transaction opened read only.
+The reader does not use the `sql` tool's script, because that one prints a table with headings
+for a person to read. Each of the reader's rows is one line of text with its fields joined by
+`|`, behind a letter that says which query it came from, so nothing depends on how sqlplus lays
+out columns. All six queries run in one transaction, so a reading is one moment of the database.
+The last row is an end marker: an answer without it was cut short and is not kept.
+
+```mermaid
+flowchart TD
+    subgraph game["The game's database (read only; nothing is added or changed)"]
+        clock[("clock")]
+        types[("resource_types, planet_objects")]
+        harv[("harvester_installation_objects,<br/>installation_objects, tangible_objects, objects")]
+        market[("market_auctions,<br/>resource_container_objects")]
+    end
+    tick["Every minute (main.ts): is the newest reading<br/>older than resourceMinutes (15)?"] -->|yes| run
+    again["resources action=refresh, or 'Read again'<br/>on the page: at most once a minute"] --> run
+    run["One sqlplus run: the six constant queries<br/>in one read-only transaction"]
+    clock --> run
+    types --> run
+    harv -->|"a count only when three owners stand behind it;<br/>no owner is selected"| run
+    market -->|"listings and prices only when three sellers<br/>stand behind them; no seller is selected"| run
+    run --> parse{"Has the answer a clock<br/>and the end marker?"}
+    parse -->|no| failed["Not kept. The last reading stays, with its age,<br/>and the next try is five minutes later"]
+    parse -->|yes| reading["A reading: live types with planets, attributes<br/>and the moment each ends; harvester counts; asking prices"]
+    tables["resource_tree.tab, resource_distribution.tab<br/>from the cluster container, kept for a day"] --> rare["What is rare: an attribute in the top tenth<br/>of its class's range, or a class of one planet"]
+    reading --> compare{"What changed since<br/>the reading before?"}
+    compare --> changes["A type arrived. A type ended, and what followed it in its class.<br/>A lowest asking price moved by more than a third"]
+    reading --> store[("The store: resource_reading (the newest whole),<br/>resource_price, resource_change; 30 days")]
+    changes --> store
+    store --> tool["The tool resources: a planet, one type, what changed"]
+    store --> situation["situation: two lines for the character's planet"]
+    store --> page["The Resources page"]
+    rare --> tool
+    rare --> situation
+    rare --> page
+    store -.->|"what changed, as data"| later["Headlines and a clerk's answers (issue #171)"]
+```
+
+**The game's clock, and why days left are an estimate.** A type ends on a moment of the game's
+own clock, fixed when it spawned; harvesting does not use it up. The game loads that clock from
+its database when it starts and counts it in real seconds while it runs, so a day the game is
+switched off is not a day of a resource's life. The report therefore never turns the moment into
+a date. It gives days left as the moment less the clock at the game's last save, divided by the
+server's `resourceTimeScale` (86,400 unless the game's configuration says otherwise, and then the
+setting `resourceTimeScale` must say the same). A reading taken while the game is down has the
+same clock as the one before it, and so the same days: they stand still, as the type's life does.
+When two readings in a row have the same clock, the report says that the game did not save
+between them and may be down.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Off: databaseContainer or dbConnect is not set
+    [*] --> NeverRead: both are set
+    Off --> [*]: the tool and the page say which setting is missing.<br/>Nothing is tried, and nothing else fails
+    NeverRead --> Fresh: a reading is kept
+    NeverRead --> Unreadable: the first try fails
+    Unreadable --> Fresh: a later try works (one every five minutes)
+    Fresh --> Due: resourceMinutes have passed
+    Due --> Fresh: a reading is kept, and compared with the one before
+    Due --> Stale: the try fails
+    Stale --> Fresh: a later try works
+    note right of Unreadable: The Resources page is hidden.<br/>The tool says why
+    note right of Stale: The last reading is shown with its age,<br/>and the answer says the last try failed
+```
+
+**Privacy, as code.** A harvester and a listing belong to a named player.
+
+- No query selects an owner, a seller, a vendor's name, a place or a position. An owner is used
+  once, inside the database, to count how many different ones there are.
+- A count of harvesters, and the count and prices of listings, leave the database only when at
+  least three different owners stand behind them. Below that the row arrives with empty numbers,
+  and the report says "a few". With a few listings no price is shown. The service holds the floor
+  a second time: a number under three is not kept even if an answer carried one.
+- Where a harvester stands is never read.
+- A test fails when a query names one of those columns outside the count, or sends an aggregate of
+  the market that is not behind the floor (`packages/core/resources.test.ts`).
+
+**The economy.** The report is read-only, and the game master adds nothing to what it reads.
+`grant` refuses a template under `object/resource_container/` for every mode but the developer's,
+in the role's `refusal` (so it is refused, not parked): "the game master does not add resources to
+the economy". No tool ends or renames a type, lists or buys on the market, or touches a harvester.
+
+| Question | Answer |
+|---|---|
+| How fresh is the report? | As fresh as the game's last save plus the interval, 15 minutes unless `resourceMinutes` says otherwise. Every answer opens with when it was read and how long before that the game had saved. A new type is seen up to an hour after the old one ended (the game's own check) plus that |
+| What does a restart of the service keep? | Everything: the readings, the prices and the changes are rows of the store. The first tick after the start reads the store, and reads the game's database only if the newest reading is older than the interval. It then compares with that stored reading, so a type that ended while the service was down is still seen to have ended, once. What is forgotten: that the last try failed, and the game's two tables, which are read again |
+| What does a restart of the game keep? | Everything: the game holds none of it. While the game is down its database may still answer; the readings then carry the same clock, and the days stand still |
+| What if the database container is not set? | The report is off. The tool and the page say which setting is missing, the timer does nothing, and the page is not in the navigation. Every other tool works as before |
+| What if the database cannot be read? | Never read: the page is hidden and the tool says why. Read before: the last reading stays, with its age and the reason the last try failed. The service log has one line when it starts failing, not one a minute |
+| What if the game's resource tables cannot be read? | The report stands. A class is shown as the database names it, and nothing is marked rare: the report says that rare is not known |
+| What is kept, and for how long? | The newest reading whole. Of older readings one line each (when, the game's clock, how many types). A type's listings and prices whenever they differ from its last row, and a row with no listings when the offers are gone. Each change. All for 30 days, pruned when a reading is kept |
+| Can a person or an agent put text into the queries? | No. They are constants; the tool's arguments choose only what to show of the stored reading. A test compares what the database container was sent with the constant script |
+| What does it cost? | No model. One sqlplus run each interval, and two files read from the cluster container once a day |
+| What is not in it? | Where on a planet a type is richest (a bridge verb, step 4 of the proposal), what crafters want it for, a sale's price (the game keeps none), and headlines or a character's answers from it (issue #171; what changed is kept as data for that) |
+
 ## 8. What happens when
 
 **The game server restarts.**
@@ -1410,7 +1528,8 @@ on. Scene actors are gone. A scene that was in progress has ended without an end
 re-stages it by itself. What arcs put into the world is gone too, and is placed again by the
 service within a minute of the game being up. So is each planet's edition of the news, where the
 game has the news script. The MCP server keeps running and its tools work again once the game is
-up.
+up. The resource report keeps its readings; while the game is down its clock stands still, and so
+do the days each resource type has left.
 
 **One zone's server stops, or is started again alone.**
 The rest of the game goes on, and so does the service. What was placed in that zone is gone:
@@ -1432,7 +1551,9 @@ place it had saved, and `scene_events` hands out what an agent has not yet been 
 players wrote meanwhile are taken in the same way, each once
 ([a tell's way in](#a-tells-way-in)). The journal is intact. A call that waits for a person's approval still waits: it is a row in the
 database. One that was running at that moment is marked failed and is not run again. Every agent's
-token works as before, and a withdrawn one is still refused: the agents are rows too.
+token works as before, and a withdrawn one is still refused: the agents are rows too. The
+resource report's readings are rows as well: the game's database is read again only when the
+newest one is older than the interval.
 
 **A player logs off in the middle of a story and returns days later.**
 Their chronicle is in the journal at the task they left, with its waypoint. Anything that task
@@ -1642,6 +1763,7 @@ sequenceDiagram
 | A live scene waking the agent; chronicle events; rewards and chains | Played in game with a test character |
 | The ledger and payouts | Automated tests on SQLite and PostgreSQL; in game, a payout queued for an offline test character was paid 21 seconds after their login |
 | World changes | Automated tests of placing, a lost keeper, a restart, and removal; in game with a test character watching, see the note below the table |
+| The resource report | Automated tests: the queries (that no owner or seller is selected, and that every number about them is behind the floor of three), a reading parsed from a made-up database container's answer, days left, what is rare, what changed between two readings, the store on SQLite and PostgreSQL, the timer across a restart, the tool for each mode, the crate refusal, a database that is not set or cannot be read, the data API. The page was looked at in a browser against the service built from the branch and a made-up game: by planet, one planet, the trend, "Read again". **Not run against a real database**: the six queries are written from the game's schema files and have never been executed on Oracle (what that leaves unverified is in [the proposal](../proposals/resources.md#11-questions)) |
 | The news | Automated tests: the rules, headlines from an arc and a finished story on SQLite and PostgreSQL, names off, an edition sent to a made-up game that takes the verb and to one that does not, the data API. Not run against a live game: the game has no news script yet, and the News page has not had a person's review |
 | The stop switch; waking the agent for a returning player | Automated tests; driven in a browser; in game, see the note below the table |
 | Names checked before a tool sends anything; what a character knows, and the six questions | Automated tests: the lookups against a made-up container, every tool against the made-up game (refused with close names and nothing sent, a known name passed, tables that cannot be read), the awk programs run by hand against a checkout of the game's tables; the exam's grading with made-up replies. Not run against a live game, and the six questions were not put to a real model |

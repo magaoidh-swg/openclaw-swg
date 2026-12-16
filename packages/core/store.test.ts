@@ -95,6 +95,37 @@ function behaves(name: string, open: () => Promise<Store>, reopen?: () => Promis
       expect((await s.heads()).gift).not.toBe("");
     });
 
+    it("keeps readings of the game's resources: the newest whole, prices and changes by time, and nothing older than it is told to keep", async () => {
+      const s = await get();
+      const type = `Oxaxis${run}`;
+      const price = (ts: string, low: number | undefined, lots: number | null) => ({ ts, resource: type, class: "iron_kammris", lots, ...(low !== undefined ? { low, median: low + 1.25, high: low + 5.5 } : {}) });
+      const change = (ts: string, kind: string) => ({ ts, kind, resource: type, class: "iron_kammris", planets: "naboo,tatooine", data: JSON.stringify({ kind, name: type }) });
+      // readings far in the future, so that another run's rows in a shared database are older and never the newest
+      const at = (minutes: number) => new Date(Date.parse("2090-01-01T00:00:00.000Z") + Date.now() + minutes * 60_000).toISOString();
+      const [first, second, third] = [at(0), at(15), at(30)];
+      await s.addResourceReading({ ts: first, gameTime: 400_000_000, saveAge: 240, types: 3, data: '{"n":1}' }, { prices: [price(first, 4, 6)], changes: [], keepSince: "2000-01-01T00:00:00.000Z" });
+      await s.addResourceReading({ ts: second, gameTime: 400_000_900, types: 2, data: '{"n":2}' }, { prices: [price(second, undefined, null)], changes: [change(second, "arrived"), change(second, "ended")], keepSince: "2000-01-01T00:00:00.000Z" });
+      expect(await s.lastResourceReading()).toMatchObject({ ts: second, gameTime: 400_000_900, types: 2, data: '{"n":2}' });
+      expect((await s.lastResourceReading())?.saveAge).toBeUndefined();
+      // the reading before gave up its data and kept its line
+      const lines = (await s.resourceReadings(5000)).filter((r) => r.ts === first || r.ts === second);
+      expect(lines).toMatchObject([{ ts: second, types: 2 }, { ts: first, gameTime: 400_000_000, saveAge: 240, types: 3 }]);
+      expect(lines.every((r) => !("data" in r))).toBe(true);
+      expect(await s.resourcePrices({ resource: type })).toEqual([
+        { ts: first, resource: type, class: "iron_kammris", lots: 6, low: 4, median: 5.25, high: 9.5 },
+        { ts: second, resource: type, class: "iron_kammris", lots: null },
+      ]);
+      expect((await s.resourcePrices({ resource: type, limit: 1 })).map((p) => p.ts)).toEqual([second]);
+      expect((await s.resourceChanges({ since: second })).filter((c) => c.resource === type).map((c) => c.kind)).toEqual(["ended", "arrived"]);
+      expect((await s.resourceChanges({ since: at(20) })).filter((c) => c.resource === type)).toEqual([]);
+      // a later reading that keeps only what is newer than the second: the first reading, its price are gone
+      await s.addResourceReading({ ts: third, gameTime: 400_001_800, saveAge: 30, types: 2, data: '{"n":3}' }, { prices: [], changes: [], keepSince: second });
+      expect((await s.resourceReadings(5000)).filter((r) => r.ts === first)).toEqual([]);
+      expect((await s.resourcePrices({ resource: type })).map((p) => p.ts)).toEqual([second]);
+      expect((await s.resourceChanges({ since: first })).filter((c) => c.resource === type)).toHaveLength(2);
+      expect((await s.lastResourceReading())?.data).toBe('{"n":3}');
+    });
+
     it("keeps a support ticket: its head, its timeline, the calls that belong to it and the approval of its plan", async () => {
       const s = await get();
       const who = `tick${run}`;

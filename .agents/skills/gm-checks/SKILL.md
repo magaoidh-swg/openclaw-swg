@@ -71,6 +71,11 @@ answers the service's `docker exec` calls, and the test decides what the game sa
   Docker: the intake takes the container's `exec`, `inspect` and `sendTell` as functions.
 - Replies taken from a live game are kept as fixtures, with nothing that names a server:
   `packages/core/placecheck.test.ts`.
+- **The game's database is made up too.** A fake container named as `databaseContainer` answers
+  the `sqlplus` exec; its `onExec` gets the script as `input`, so a test can assert on exactly
+  what the database was sent. `packages/core/resources.fixture.ts` builds the answer of the
+  resource report's queries from a made-up game, and `drivers/swg-source/resources.test.ts` boots
+  the cluster and the database together. Never point a test at a real database.
 
 ## Rules for tests
 

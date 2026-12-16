@@ -39,6 +39,7 @@ exactly what an agent reads: each tool's description, with its use case and exam
 | [`news`](#news) | Before a scene or a conversation, to know what people in town are talking about. When the owner asks what the news says, or to take a headline out. To report something that happened in a story and that the rules did not catch: such a headline waits for a person's approval. The news of an arc's phases and of finished stories is written without you. |
 | [`history`](#history) | Before you write for a player you have met before: what they have already done with you is the best material for what comes next. Before you plan a reward: it ends with what the character was given and what is left of their budget for today. Also when a player asks what they did, and when the owner asks who took part in an arc. |
 | [`situation`](#situation) | Before you stage a scene or write a quest for someone, and whenever you need to know what is around them: the place, who holds it in the war, who the character is, and who else is there. A story that ignores these reads as tone deaf. For a character's inventory or exact skills use inspect and inventory. |
+| [`resources`](#resources) | Before a story touches what players dig up, craft from or trade: to learn which resource types a planet has now, which are rare, which leave within days, how many harvesters work them and what they are offered for. Also when a player asks what is worth surveying or what something goes for. It reads this server's own report of the game's database; it names no player, and it cannot give, end or sell a resource. Not for where on a planet a type is richest: the report does not know that. |
 | [`scene`](#scene) | To stage an encounter you will direct: NPCs that talk, react and fight on your cue, and that tell you what the player says and does. For creatures that should just be there, use spawn. |
 | [`actor`](#actor) | During a scene, for every line an actor speaks and every move it makes. Load reactions (do=react) right after scene for anything that must happen at once, such as what an actor shouts at half health. |
 | [`scene_events`](#scene_events) | While a scene is live, to learn what the player said to an actor, who came near, and how a fight is going. Not for the result of your own calls (they answer directly). |
@@ -222,6 +223,7 @@ Give a character something, like the blue frog or QA tool would. Kinds:
 - frog: a blue frog (character builder terminal) in the inventory. name not used.
 Guards: at most 100 objects per call. More than 5 objects, or more than 10000 credits, waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and approval shows how it stands. Tell the player a person is being asked. A change to a character in config protectedCharacters waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and approval shows how it stands.
 Rewards are small and fit the character's level. This server holds every gift to the reward table (the most the game's own quests pay at that level: level 10: 2,130 credits and 2,684 xp; level 30: 8,427 credits and 11,842 xp; level 50: 17,607 credits and 32,137 xp; level 90: 30,579 credits and 142,005 xp) and to budgets counted in credits' worth (credits as they are, 10 xp = 1, an object = 1,000, a skill = 5,000, a buff = 100): 100,000 for one character in a day, 300,000 for all you give in a day. Above the table or over a budget, the call waits for a person's approval and the reason says the numbers. history player=<name> shows what a character was given and what is left of their day. Never split a gift to get under a limit: the day's total is what counts.
+A crate of a resource (a template under object/resource_container/) is refused for every mode but the developer's, and no approval changes that: the game master does not add resources to the economy.
 Journalled. Objects (static_item, template, frog) can be removed with undo; credits, skills, xp and buffs are NOT undoable.
 Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it. Waits up to 15 s.
 Names are checked against the game before anything is sent (the item, object template, skill, xp type or buff). One the game does not have is refused with close names to choose from, such as `the game has no creature named "crime_lord". Names with "crime": criminal, crimelord_guard.`: pick one and call again. When the game's tables cannot be read the call goes on, and its result says `name not checked`.
@@ -842,6 +844,7 @@ Read-only. What a storyteller needs to know before staging anything for an onlin
 - WAR: how the Galactic Civil War stands in this region, on this planet and in the galaxy (which side holds it, or contested). City guards follow the region.
 - CHARACTER: profession and level, species, faction and standing, whether a Jedi, guild, group, what they are doing now, weapon, how long they have played.
 - NEARBY: other players in range (profession, level, faction) and the kinds of NPCs around, hostile ones first. Game masters in god mode and hidden players are left out.
+- RESOURCES: on the character's planet, which resource types are rare and present, and which are about to leave (two lines from the resource report, when this server has one; resources has the rest).
 - SETTING: what the owner says is particular about this server's world, when configured.
 Read it before scene or chronicle, and again when a scene moves or others arrive.
 Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
@@ -857,6 +860,39 @@ Examples:
 | `player` | string | yes | The character's first name (as in game; case does not matter). |
 | `range` | integer |  | Metres searched for players and NPCs. Default 64. |
 | `full` | boolean |  | true adds the fuller picture of the character: careers, gear, what they own, where they belong, the war record, badges. For planning a story. |
+
+## resources
+
+**The resource report**
+
+```text
+Read-only. What the ground and the market hold, as this server read it from the game's own database: the resource types that are live on a planet, what each is, how long it has left, how many harvesters draw on it and what it is offered for.
+This server reads the game's database every 15 minutes and keeps the readings; you read the newest one. Nothing you type reaches the database. Every answer opens with when it was read.
+- report (the default): one planet's live types, the ones that leave first on top. Each line has the type's name (the game made it up: Oxaxis), its class as players call it and as the game's tables name it (Kammris Iron, iron_kammris), about how many days it has left, and whether it is rare.
+- type: one type in full: every attribute, the planets it is on, harvesters by planet, what it is offered for, and how its lowest asking price moved.
+- changes: what the readings saw change: a type arrived, a type ended and what followed it in its class, a lowest asking price that moved by more than a third.
+- refresh: read the game's database now, at most once a minute.
+Days left are an estimate. A type ends on a moment of the game's own clock, fixed when it spawned: harvesting does not use it up. That clock stands still while the game is down, and the report knows it as of the game's last save. LEAVING marks a type with 2 days or fewer.
+RARE means one of two things, both computed from the game's tables, since the game has no flag for it: the type rolled an attribute in the top tenth of its class's range, or its class exists on one planet only. Attributes run from 1 to 1000.
+Harvesters and listings are counts of every player together and name nobody. A count that fewer than 3 different owners stand behind is given as "a few", and then no price is given either. Prices are asking prices for a unit, across the whole galaxy: the game keeps no record of what anything sold for.
+You read the market and the ground; you never add to them. No tool of yours gives, ends, buys or sells a resource, and grant refuses a resource crate for every mode but the developer's ("the game master does not add resources to the economy"). Tell players what a survey tool or a bazaar terminal would tell anyone, and never more about one player's harvester or listing than the report holds.
+When the database container is not set or cannot be read, the answer says so, and nothing else fails.
+Use when: Before a story touches what players dig up, craft from or trade: to learn which resource types a planet has now, which are rare, which leave within days, how many harvesters work them and what they are offered for. Also when a player asks what is worth surveying or what something goes for. It reads this server's own report of the game's database; it names no player, and it cannot give, end or sell a resource. Not for where on a planet a type is richest: the report does not know that.
+Examples:
+- "What is in the ground on Naboo right now?" → {"planet":"naboo"}
+- "Is there a good iron on Tatooine?" → {"action":"report","planet":"tatooine","filter":"iron"}
+- "Tell me everything about Oxaxis." → {"action":"type","name":"Oxaxis"}
+- "What arrived or ran out on Naboo this week?" → {"action":"changes","planet":"naboo","days":7}
+- "The report is twenty minutes old. Read it again." → {"action":"refresh"}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `action` | `report` / `type` / `changes` / `refresh` |  | report (the default), type, changes or refresh. |
+| `planet` | string |  | report: the planet as the game names it, such as naboo, tatooine, yavin4 or kashyyyk_main (required). changes: only what changed on this planet. |
+| `filter` | string |  | report: only the types whose name or class holds this word, such as iron or fiberplast. |
+| `name` | string |  | type: the type's name as the report gives it, such as Oxaxis. |
+| `days` | integer |  | changes: how many days back. Default 2; readings are kept for 30. |
 
 ## scene
 

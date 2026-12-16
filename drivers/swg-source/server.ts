@@ -26,6 +26,7 @@ import {
 } from "./bridge.js";
 import { SCRIPT_DATA_DIR, SCRIPT_SRC_DIR } from "./eval.js";
 import { createGm, type Gm } from "./gm.js";
+import { createResources, type Resources } from "./resources.js";
 import { askOver } from "./voice.js";
 import { SCENE_ID_VOICED } from "./storyrun.js";
 import { ANSWERS_ID } from "../../packages/core/world.js";
@@ -135,6 +136,10 @@ export interface NgeSettings {
   approvalPolicy: Record<string, ApprovalPolicy>;
   /** How many hours a role's waiting approval can still be approved. By role name, with `default` for the rest. */
   approvalHours: Record<string, number>;
+  /** Minutes between two readings of the game's database for the resource report. */
+  resourceMinutes: number;
+  /** The game's resourceTimeScale: seconds of its clock in one day of a resource type's life (86,400 unless its configuration says otherwise). */
+  resourceTimeScale: number;
   /** Where the journal is kept between restarts. Unset: in memory only. */
   journalFile?: string;
   /** The story store (SQLite). Unset: stories are kept in memory. */
@@ -234,6 +239,8 @@ export interface NgeServer extends ServerDriver<NgeBackup> {
   catalog(query: unknown, kind: unknown, max: unknown, signal?: AbortSignal): Promise<string>;
   /** The game-master verbs and the journal (gm.ts). */
   gm: Gm;
+  /** The resource report: read from the game's database on a timer, kept in the store (resources.ts). */
+  resources: Resources;
 }
 
 function clip(text: string, max = 1500): string {
@@ -297,18 +304,39 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
     return r.stdout.trim();
   }
 
-  async function sqlRaw(q: string, signal?: AbortSignal): Promise<{ code: number; out: string }> {
+  /** One sqlplus run in the database container, with this script on stdin. */
+  async function sqlplus(script: string, signal?: AbortSignal): Promise<{ code: number; out: string }> {
     const db = need("databaseContainer");
     const connect = need("dbConnect");
     // -L: one login attempt, no prompt. -S: silent banner. The script is stdin.
     const r = await run(db, ["sqlplus", "-S", "-L", connect], {
       signal,
       timeoutMs: SQL_TIMEOUT_MS,
-      input: sqlScript(q),
+      input: script,
       allowFail: true,
     });
-    return { code: r.code, out: cleanSqlOutput(r.stdout + r.stderr) };
+    return { code: r.code, out: r.stdout + r.stderr };
   }
+
+  async function sqlRaw(q: string, signal?: AbortSignal): Promise<{ code: number; out: string }> {
+    const r = await sqlplus(sqlScript(q), signal);
+    return { code: r.code, out: cleanSqlOutput(r.out) };
+  }
+
+  /** The resource report's reader (resources.ts): the service's own constant queries, never an agent's. */
+  const resources = createResources({
+    unset: () => (["databaseContainer", "dbConnect"] as const).filter((key) => settings[key] === undefined).map((key) => `${key} is not set (${REQUIRED_KEYS[key]})`).join("; ") || undefined,
+    sqlplus,
+    readFile: async (relative, signal) => {
+      if (settings.serverContainer === undefined) return undefined;
+      const r = await run(settings.serverContainer, ["cat", "--", inMain(relative)], { signal, allowFail: true });
+      return r.code === 0 ? r.stdout : undefined;
+    },
+    store: () => sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings),
+    now: () => clock.now(),
+    minutes: settings.resourceMinutes,
+    timeScale: settings.resourceTimeScale,
+  });
 
   async function online(signal?: AbortSignal): Promise<OnlineReplay> {
     const name = need("serverContainer");
@@ -580,6 +608,7 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
       },
       voice: settings.voiceUrl ? askOver(settings.voiceUrl, settings.voiceToken) : undefined,
       now: () => clock.now(),
+      resourceLines: (planet) => resources.situation(planet),
     }));
 
   // ── backup and restart ─────────────────────────────────────────────────────
@@ -1003,6 +1032,8 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
     get gm() {
       return gm();
     },
+
+    resources,
   };
   return api;
 }

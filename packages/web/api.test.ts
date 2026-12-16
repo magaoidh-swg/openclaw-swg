@@ -278,6 +278,31 @@ describe("the operator's actions", () => {
     expect(said.actions).toBe(false);
   });
 
+  it("serves the resource report, and has the feature only while there is a report to show", async () => {
+    const store = await openStore({});
+    closers.push(() => store.close());
+    const tool = (name: string) => ({ name, description: "", parameters: {}, roles: [] });
+    let on = true;
+    const view = { on: true, minutes: 15, read: "2026-12-16T12:00:00.000Z", classes: true, planets: [{ planet: "naboo", types: [{ name: "Oxaxis", label: "Kammris Iron", daysLeft: 6.5, harvesters: { naboo: 14, tatooine: "a few" } }] }], trends: {}, changes: [] };
+    const serve = async (resources: boolean) => {
+      const web = createWeb({ store: async () => store, info: async () => ({}), tools: () => ["resources", "news"].map(tool), ...(resources ? { resources: { on: async () => on, view: async () => view } } : {}) });
+      const http = await serveHttp(OPTIONS, { port: 0, host: "127.0.0.1", token: TOKEN, web });
+      closers.push(() => new Promise((r) => http.close(r)));
+      return `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+    };
+    const features = async (base: string) => ((await (await fetch(`${base}/api/tools`)).json()) as { features: string[] }).features;
+    const base = await serve(true);
+    expect(await features(base)).toEqual(["news", "resources"]);
+    expect(await (await fetch(`${base}/api/resources`)).json()).toEqual(view);
+    // the database was never readable: the page is hidden
+    on = false;
+    expect(await features(base)).toEqual(["news"]);
+    // a service that was given no report: the tool alone makes no page, and the address answers why
+    const none = await serve(false);
+    expect(await features(none)).toEqual(["news"]);
+    expect(await (await fetch(`${none}/api/resources`)).json()).toMatchObject({ on: false, why: "this server has no resource report", planets: [] });
+  });
+
   it("runs a tool through the same path as an agent's call, recorded as the operator's", async () => {
     const { run } = await startWith(true);
     expect(await (await run("echo", { text: "hello" })).json()).toEqual({ text: "you said hello", isError: false });

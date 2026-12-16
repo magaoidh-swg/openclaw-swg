@@ -88,7 +88,7 @@ Settings in the JSON file:
 
 | Driver | Keys |
 |---|---|
-| `swg-source` | `protectedCharacters`, `staffCharacters`, `testCharacters` (who the QA mode may change, until a list is saved on the Modes page), `agentChatName`, `setting` (what is particular about this server's world, shown with every situation report), `storyFile` (the store as a SQLite file; `SWG_MCP_STATE_DIR` sets it to `stories.db` in that folder), `databaseUrl` (the store on PostgreSQL instead; `SWG_MCP_DATABASE_URL` sets it), `newsNames` (false: the news describes characters instead of naming them, until the News page's switch is used; default true), `creditsCap`, `bulkCount`, `budgetCharacterDay`, `budgetAgentDay`, `budgetArc` (see Budgets below), `resultWaitMs`, `readRoots`, `evalKeep`, `approvalPolicy`, `approvalHours` (see Approvals below), `swgMainDir`, `eventsFile`, `inboxFile` (where the game's chat server writes tells to the agent's name; default `exe/linux/logs/agent-inbox.jsonl`), `tellIntake` (what the service does with that file: `off` does not read it, `record` keeps every tell with where it would go and says nothing to players, `answer-refusals` also tells a refused sender why, once in ten minutes; default `record`; see [a tell's way in](design/game-master.md#a-tells-way-in)) (all of `resolveSettings` in `drivers/swg-source/tools.ts`) |
+| `swg-source` | `protectedCharacters`, `staffCharacters`, `testCharacters` (who the QA mode may change, until a list is saved on the Modes page), `agentChatName`, `setting` (what is particular about this server's world, shown with every situation report), `storyFile` (the store as a SQLite file; `SWG_MCP_STATE_DIR` sets it to `stories.db` in that folder), `databaseUrl` (the store on PostgreSQL instead; `SWG_MCP_DATABASE_URL` sets it), `newsNames` (false: the news describes characters instead of naming them, until the News page's switch is used; default true), `creditsCap`, `bulkCount`, `budgetCharacterDay`, `budgetAgentDay`, `budgetArc` (see Budgets below), `resultWaitMs`, `readRoots`, `evalKeep`, `approvalPolicy`, `approvalHours` (see Approvals below), `resourceMinutes`, `resourceTimeScale` (see The resource report below), `swgMainDir`, `eventsFile`, `inboxFile` (where the game's chat server writes tells to the agent's name; default `exe/linux/logs/agent-inbox.jsonl`), `tellIntake` (what the service does with that file: `off` does not read it, `record` keeps every tell with where it would go and says nothing to players, `answer-refusals` also tells a refused sender why, once in ten minutes; default `record`; see [a tell's way in](design/game-master.md#a-tells-way-in)) (all of `resolveSettings` in `drivers/swg-source/tools.ts`) |
 | `core3` | `scriptsDir`, `consoleCommand`, `onlineFile`, `agentScriptsDir`, `backupsDir`, `defaultLuaModule`, `protectedCharacters`, `coreDir`, `databaseName`, `luaApiDir`, `docsDir` (all of `resolveSettings` in `drivers/core3/tools.ts`) |
 
 ### Approvals
@@ -111,6 +111,22 @@ or an object with a value per role and `default` for the rest. The roles are the
   "protectedCharacters": ["<a character's first name>"]
 }
 ```
+
+### The resource report
+
+On `swg-source` the service reads the game's own database on a timer and keeps what it read
+([how it works](design/game-master.md#the-resource-report)): the resource types that are live,
+harvesters as counts, and what resources are offered for. It needs `databaseContainer` and
+`dbConnect`, the two settings the `sql` tool needs. Without them the report is off, the tool
+`resources` says which is missing, and nothing else is affected. The account in `dbConnect` needs
+`select` on the game's tables and nothing more: the reader opens its transaction read only.
+
+| Key | Default | |
+|---|---|---|
+| `resourceMinutes` | `15` | Minutes between two readings, from 1 to 1440. Each reading is one `sqlplus` run in the database container |
+| `resourceTimeScale` | `86400` | Seconds of the game's clock in one day of a resource type's life. Set it only when the game's own `resourceTimeScale` (section `GameServer` of its configuration) is not the default: the days left are divided by it |
+
+The readings, asking prices and changes are kept for 30 days in the store (migration 17).
 
 ### Budgets
 
@@ -185,7 +201,9 @@ result) are kept in the server's store.
 The server also reads the game's event file into the store every few seconds, with its place in
 the file saved, so a restart of the server loses no event.
 
-The store holds nothing of the game's and the game's database is never used for it. To move from
+The store holds nothing of the game's and the game's database is never used for it. The resource
+report is the service's own copy of what it read there: readings, asking prices and changes, kept
+for 30 days. To move from
 the file to PostgreSQL, start once with `--import-store /state/stories.db` and the database URL
 set: it copies stories, notes and calls and exits.
 

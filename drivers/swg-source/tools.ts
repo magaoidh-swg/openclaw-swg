@@ -51,6 +51,8 @@ import { BUDGET_DEFAULTS, BULK_COUNT_DEFAULT, CREDITS_CAP_DEFAULT, fmt, rewardTa
 import { CONTENT_KIND_HELP } from "../../packages/core/content.js";
 import { pointQuery } from "../../packages/core/placecheck.js";
 import { CONTENT_KINDS, CONTENT_SUMMARY_MAX, CONTENT_TEXT_MAX, CONTENT_TITLE_MAX, STORY_BRIEF_MAX, STORY_NOTE_MAX, STORY_OPEN_MAX } from "../../packages/core/store.js";
+import { A_FEW, CRATE_REFUSAL, LEAVING_DAYS, RESOURCE_CRATE_FOLDER, RESOURCE_FLOOR, RESOURCE_KEEP_DAYS, RESOURCE_MINUTES_DEFAULT, RESOURCE_TIME_SCALE_DEFAULT } from "../../packages/core/resources.js";
+import { RESOURCE_ACTIONS } from "./resources.js";
 import { guideTool } from "./guides.js";
 import { parseTellIntake } from "./tells.js";
 import { docLines } from "./tool-docs.js";
@@ -105,6 +107,8 @@ type PluginCfg = {
   dataPumpDirectory?: unknown;
   backupSchema?: unknown;
   evalKeep?: unknown;
+  resourceMinutes?: unknown;
+  resourceTimeScale?: unknown;
   journalFile?: unknown;
   storyFile?: unknown;
   databaseUrl?: unknown;
@@ -200,6 +204,9 @@ export function resolveSettings(raw: unknown): NgeSettings {
     dataPumpDirectory: str(cfg.dataPumpDirectory, "SWG_BACKUPS"),
     backupSchema: str(cfg.backupSchema, "SWG"),
     evalKeep: Math.floor(num(cfg.evalKeep, EVAL_KEEP_DEFAULT)),
+    // From once a minute to once a day; the game itself looks for a missing resource type once an hour.
+    resourceMinutes: Math.min(1440, Math.max(1, Math.floor(num(cfg.resourceMinutes, RESOURCE_MINUTES_DEFAULT)))),
+    resourceTimeScale: Math.floor(num(cfg.resourceTimeScale, RESOURCE_TIME_SCALE_DEFAULT)),
     approvalPolicy: perRole(cfg.approvalPolicy, isPolicy),
     approvalHours: perRole(cfg.approvalHours, isHours, APPROVAL_HOURS_DEFAULT),
     newsNames: cfg.newsNames !== false && cfg.newsNames !== "off",
@@ -479,6 +486,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           "- frog: a blue frog (character builder terminal) in the inventory. name not used.",
           `Guards: at most ${GRANT_ITEM_MAX} objects per call. More than ${settings.bulkCount} objects, or more than ${settings.creditsCap} credits, waits for a person's approval: ${PARKED}. Tell the player a person is being asked. ${protectedNote}`,
           BUDGET_NOTE(settings),
+          `A crate of a resource (a template under ${RESOURCE_CRATE_FOLDER}) is refused for every mode but the developer's, and no approval changes that: ${CRATE_REFUSAL}.`,
           "Journalled. Objects (static_item, template, frog) can be removed with undo; credits, skills, xp and buffs are NOT undoable.",
           `${BRIDGE_NOTE} Waits up to ${waitS} s.`,
         ].join("\n"),
@@ -1285,6 +1293,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           "- WAR: how the Galactic Civil War stands in this region, on this planet and in the galaxy (which side holds it, or contested). City guards follow the region.",
           "- CHARACTER: profession and level, species, faction and standing, whether a Jedi, guild, group, what they are doing now, weapon, how long they have played.",
           "- NEARBY: other players in range (profession, level, faction) and the kinds of NPCs around, hostile ones first. Game masters in god mode and hidden players are left out.",
+          "- RESOURCES: on the character's planet, which resource types are rare and present, and which are about to leave (two lines from the resource report, when this server has one; resources has the rest).",
           "- SETTING: what the owner says is particular about this server's world, when configured.",
           "Read it before scene or chronicle, and again when a scene moves or others arrive.",
           BRIDGE_NOTE,
@@ -1301,6 +1310,38 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
         },
       },
       (s, p, signal) => s.gm.situation(p, signal),
+    ),
+    tool(
+      server,
+      {
+        name: "resources",
+        label: "The resource report",
+        description: [
+          "Read-only. What the ground and the market hold, as this server read it from the game's own database: the resource types that are live on a planet, what each is, how long it has left, how many harvesters draw on it and what it is offered for.",
+          `This server reads the game's database every ${settings.resourceMinutes} minutes and keeps the readings; you read the newest one. Nothing you type reaches the database. Every answer opens with when it was read.`,
+          "- report (the default): one planet's live types, the ones that leave first on top. Each line has the type's name (the game made it up: Oxaxis), its class as players call it and as the game's tables name it (Kammris Iron, iron_kammris), about how many days it has left, and whether it is rare.",
+          "- type: one type in full: every attribute, the planets it is on, harvesters by planet, what it is offered for, and how its lowest asking price moved.",
+          "- changes: what the readings saw change: a type arrived, a type ended and what followed it in its class, a lowest asking price that moved by more than a third.",
+          "- refresh: read the game's database now, at most once a minute.",
+          `Days left are an estimate. A type ends on a moment of the game's own clock, fixed when it spawned: harvesting does not use it up. That clock stands still while the game is down, and the report knows it as of the game's last save. LEAVING marks a type with ${LEAVING_DAYS} days or fewer.`,
+          "RARE means one of two things, both computed from the game's tables, since the game has no flag for it: the type rolled an attribute in the top tenth of its class's range, or its class exists on one planet only. Attributes run from 1 to 1000.",
+          `Harvesters and listings are counts of every player together and name nobody. A count that fewer than ${RESOURCE_FLOOR} different owners stand behind is given as "${A_FEW}", and then no price is given either. Prices are asking prices for a unit, across the whole galaxy: the game keeps no record of what anything sold for.`,
+          `You read the market and the ground; you never add to them. No tool of yours gives, ends, buys or sells a resource, and grant refuses a resource crate for every mode but the developer's ("${CRATE_REFUSAL}"). Tell players what a survey tool or a bazaar terminal would tell anyone, and never more about one player's harvester or listing than the report holds.`,
+          "When the database container is not set or cannot be read, the answer says so, and nothing else fails.",
+        ].join("\n"),
+        parameters: {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            action: { type: "string", enum: [...RESOURCE_ACTIONS], description: "report (the default), type, changes or refresh." },
+            planet: { type: "string", pattern: "^[a-z][a-z0-9_]{1,31}$", description: "report: the planet as the game names it, such as naboo, tatooine, yavin4 or kashyyyk_main (required). changes: only what changed on this planet." },
+            filter: { type: "string", maxLength: 40, description: "report: only the types whose name or class holds this word, such as iron or fiberplast." },
+            name: { type: "string", maxLength: 60, description: "type: the type's name as the report gives it, such as Oxaxis." },
+            days: { type: "integer", minimum: 1, maximum: RESOURCE_KEEP_DAYS, description: `changes: how many days back. Default 2; readings are kept for ${RESOURCE_KEEP_DAYS}.` },
+          },
+        },
+      },
+      (s, p, signal) => s.resources.tool(p, signal),
     ),
     tool(
       server,

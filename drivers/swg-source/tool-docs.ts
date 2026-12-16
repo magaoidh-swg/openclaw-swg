@@ -252,6 +252,16 @@ export const TOOL_DOCS: ToolDocs = {
       { ask: "Who and what is within earshot of kira?", args: { player: "kira", range: 24 } },
     ],
   },
+  resources: {
+    when: "Before a story touches what players dig up, craft from or trade: to learn which resource types a planet has now, which are rare, which leave within days, how many harvesters work them and what they are offered for. Also when a player asks what is worth surveying or what something goes for. It reads this server's own report of the game's database; it names no player, and it cannot give, end or sell a resource. Not for where on a planet a type is richest: the report does not know that.",
+    examples: [
+      { ask: "What is in the ground on Naboo right now?", args: { planet: "naboo" } },
+      { ask: "Is there a good iron on Tatooine?", args: { action: "report", planet: "tatooine", filter: "iron" } },
+      { ask: "Tell me everything about Oxaxis.", args: { action: "type", name: "Oxaxis" } },
+      { ask: "What arrived or ran out on Naboo this week?", args: { action: "changes", planet: "naboo", days: 7 } },
+      { ask: "The report is twenty minutes old. Read it again.", args: { action: "refresh" } },
+    ],
+  },
   scene: {
     when: "To stage an encounter you will direct: NPCs that talk, react and fight on your cue, and that tell you what the player says and does. For creatures that should just be there, use spawn.",
     examples: [

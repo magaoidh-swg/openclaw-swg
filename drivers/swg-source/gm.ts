@@ -217,6 +217,8 @@ export interface GmDeps {
   voice?: AskVoice;
   /** The time, for what is counted by the hour. */
   now?: () => number;
+  /** What the resource report says about a planet, for the situation report (resources.ts); none when there is no report. */
+  resourceLines?: (planet: string) => Promise<string[]>;
 }
 
 function num(v: unknown): number | undefined {
@@ -2402,10 +2404,13 @@ export function createGm(d: GmDeps) {
       } catch {
         // No store: the report stands without it.
       }
+      // What is rare on the character's planet and what is about to leave it, from the resource report.
+      const planet = /^planet: ([a-z][a-z0-9_]*)/m.exec(report)?.[1];
+      const ground = planet && d.resourceLines ? await d.resourceLines(planet).catch(() => []) : [];
       // Which zones are up: a story is not sent where nothing can be placed now.
       const view = await zones.look(false, signal);
       const up = view.known && view.boot !== undefined ? ["ZONES", ...zoneLines(view, CHRONICLE_PLANETS).map((l) => l.replace(/^zones /, ""))] : [];
-      return [report, ...(world.length ? ["IN FORCE (canon has the rest)", ...world] : []), ...up, ...(s.setting ? ["SETTING", s.setting] : [])].join("\n");
+      return [report, ...(world.length ? ["IN FORCE (canon has the rest)", ...world] : []), ...up, ...ground, ...(s.setting ? ["SETTING", s.setting] : [])].join("\n");
     },
 
     /** scene: spawn the actors of a scene next to a player. Journalled; undo removes them. */

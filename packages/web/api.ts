@@ -287,6 +287,11 @@ export interface WebOptions {
   checkPlace?: (planet: string, x: number, z: number) => Promise<PlaceVerdict>;
   /** Whether the news names characters until the News page's switch is set (the server's configuration). Unset: named. */
   newsNames?: boolean;
+  /**
+   * The resource report (drivers/swg-source/resources.ts). `on`: there is one to show. `view`: the newest reading by
+   * planet, as aggregates that name nobody. Unset: this server has no report.
+   */
+  resources?: { on: () => Promise<boolean>; view: () => Promise<Record<string, unknown>> };
   /** Which zones of the game are up now (packages/core/zones.ts). Unset: this server has no game to ask. */
   zones?: (fresh: boolean) => Promise<ZoneView>;
   /** Called after the operator switched a zone off or on, so that what it changes is done now. */
@@ -694,7 +699,8 @@ export function createWeb(o: WebOptions): WebHandler {
     if (path === "/api/tools") {
       const tools = o.tools?.() ?? [];
       // What this server has: the web application shows the pages for these and no others.
-      const features = featuresOf({ tools: tools.map((t) => t.name), modes: o.modes !== undefined, agents: o.agents !== undefined, maps: o.maps !== undefined, changes: o.changes !== undefined, tells: o.names !== undefined });
+      const resources = o.resources ? await o.resources.on().catch(() => false) : false;
+      const features = featuresOf({ tools: tools.map((t) => t.name), modes: o.modes !== undefined, agents: o.agents !== undefined, maps: o.maps !== undefined, changes: o.changes !== undefined, resources, tells: o.names !== undefined });
       return json(res, 200, { ...(o.driver ? { driver: o.driver } : {}), features, actions: o.runTool !== undefined, tools });
     }
     if (path === "/api/changes") {
@@ -832,6 +838,11 @@ export function createWeb(o: WebOptions): WebHandler {
         editions: only ? [editionOf(only)] : ["", ...newsPlanets(rows, at)].map(editionOf),
         headlines: only ? headlines.filter((h) => h.planet === "" || h.planet === only) : headlines,
       });
+    }
+    if (path === "/api/resources") {
+      // The newest reading of the game's resources, by planet. Reading again is the tool `resources` (action=refresh), run as the operator.
+      if (!o.resources) return json(res, 200, { on: false, why: "this server has no resource report", planets: [], trends: {}, changes: [] });
+      return json(res, 200, await o.resources.view());
     }
     if (path === "/api/world") {
       const all = q.get("all") === "1";
