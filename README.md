@@ -66,6 +66,13 @@ The server reaches the game through the Docker socket of the host that runs it (
 compiler, database client, logs). That is host-level access: give the main token only to an agent
 you would give a shell on that host.
 
+## See what it is doing
+
+With an operator password set, the same port serves a web application at `/`: open stories and
+who is online, every story with its plan and a timeline of what was done for it, every tool call
+an agent made with its arguments and result, and the game's events, live. It is read-only.
+Setting it up: [docs/mcp-server.md](docs/mcp-server.md#the-web-application).
+
 ## Roles
 
 The main token opens every tool. On SWG Source, a second kind of token opens a narrower view for
@@ -97,7 +104,7 @@ No role can grant, change a character, run code or stop the server. Setting them
 | Quests the game master wrote, and a player's progress in them | In the game, as ordinary game objects the game saves |
 | NPCs of a scene | In the game's memory only; they expire |
 | The change journal, for undo | `journal.jsonl` in the state folder |
-| Stories (the plan and the log) and the activity log (every tool call) | The store: PostgreSQL when a database URL is set, otherwise `stories.db` (SQLite) in the state folder |
+| Stories (the plan and the log), the activity log (every tool call) and the game's events as they were reported | The store: PostgreSQL when a database URL is set, otherwise `stories.db` (SQLite) in the state folder |
 | The game's database | Read on request (`nge_sql`); never written |
 
 ## Safety
@@ -127,6 +134,8 @@ plugins in `plugins/` add that as a channel, so players talk to the agent with `
 
 ```text
 packages/core/           MCP server, tool type, guides, tool documentation checks, guards, the store
+packages/web/            the web application's API
+web/                     the web application's pages (plain HTML, CSS and JavaScript)
 packages/server-driver/  what every driver can be asked: status, logs, find, read, sql, backup, restart
 packages/docker-engine/  Docker Engine socket client, and a fake engine for tests
 drivers/swg-source/      SWG Source: bridge client, tools, roles, instructions, entry point
@@ -146,8 +155,9 @@ The game-side endpoint for SWG Source lives with the game's scripts
 
 Not built; each is a design in [docs/proposals/](docs/README.md#proposals):
 
-- **A platform around the server**: a web application to see what the AI is doing and what is
-  stored, a PostgreSQL database, one address for people and agents.
+- **The rest of the platform around the server**: actions in the web application (edit a brief,
+  abandon a quest, undo), more records (chronicles, scenes, situations), and one address for
+  people and agents.
 - **More of the game's own systems**: quest chains and rewards, things to find, a fuller picture
   of the player.
 - **A living world**: story arcs with phases, towns that change.

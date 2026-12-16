@@ -56,7 +56,8 @@ flowchart TB
 | Agent | A language model on any MCP client. One with the main token holds every tool; one with a role's token (director, stage, storyteller, companion) holds only that role's | The story: premise, cast, what has happened in this conversation | Built (the host's part) |
 | Guides | Three skills served by this server | How to read a situation, plan, write a chronicle, run a scene | Built |
 | MCP server | TypeScript on Node, one instance per game server | It validates, forwards, reports, and journals changes | Built |
-| Store | PostgreSQL, or one SQLite file beside the MCP server | Per story: the player, the brief, and a log of what happened (`nge_story`). Every tool call an agent made (`nge_activity`) | Built |
+| Store | PostgreSQL, or one SQLite file beside the MCP server | Per story: the player, the brief, and a log of what happened (`nge_story`). Every tool call an agent made (`nge_activity`). Every event the game reported | Built |
+| Web application | Pages and an API served by the same process, for the owner | Nothing of its own: it reads the store | Built, read-only |
 | Arcs in the store | More tables in the same file | Arcs, phases, cast, world changes with their undo, who took part | Planned |
 | GM bridge | Java scripts inside the game | How to do one safe thing per call: read the situation, build a chronicle, spawn an actor, make it speak | Built |
 | Game engine | The game itself | Everything it always did: fights, quest tracking, waypoints, rewards, saving | Unchanged |
@@ -119,7 +120,7 @@ flowchart LR
 | Completed chronicle and its reward | The game | Yes | Yes | Yes |
 | Scene actors (the NPCs) | Game memory only; not saved, and they remove themselves after their minutes | **No** | Yes, while they live | **No** |
 | Reactions loaded on an actor | On the actor | No | Yes | No |
-| Scene events not yet read by the agent | MCP server memory | Yes | **No** (the event file still has them: `nge_events`) | Not applicable |
+| The game's events, and which scene events an agent has been given | The store, read from the event file with its place saved | Yes | Yes | Yes |
 | The event file | A log file in the game's folder | Yes | Yes | Yes |
 | The change journal (what was done, for undo) | A file in the MCP state folder | Yes | Yes | Yes |
 | The AI's brief and the log of a story | The store | Yes | Yes | Yes |
@@ -274,8 +275,9 @@ re-stages it by itself. The MCP server keeps running and its tools work again on
 
 **The MCP server restarts.**
 The game does not notice. Chronicles continue. Actors keep standing and reacting, because their
-reactions are on them. Scene events the agent had not yet read are no longer handed out by
-`nge_scene_events`, though they remain in the event file. The journal is intact.
+reactions are on them. Events the game wrote meanwhile are read when the server is back, from the
+place it had saved, and `nge_scene_events` hands out what an agent has not yet been given. The
+journal is intact.
 
 **A player logs off in the middle of a story and returns days later.**
 Their chronicle is in the journal at the task they left, with its waypoint. Anything that task
@@ -300,14 +302,13 @@ the quest was written to meet a scene, or for a task the AI completes itself (`a
 
 ## 9. What is still open
 
-The supporting service (a web application, a PostgreSQL database, one address) is proposed in
-[platform.md](../proposals/platform.md).
+The rest of the supporting service (actions in the web application, more records, one address)
+is proposed in [platform.md](../proposals/platform.md).
 
 Planned in the [proposal](../proposals/living-world.md), section 4, on top of the story store:
 
 - a login is matched against open stories and wakes an agent, so the scene a returning player's
   task needs is staged again without anyone asking;
-- scene events are read with a saved position, so an MCP restart loses nothing;
 - arcs with phases, a clock, cast and a participation ledger;
 - world changes recorded with their undo and reapplied after a game restart.
 

@@ -24,6 +24,7 @@ import {
 } from "./bridge.js";
 import { SCRIPT_DATA_DIR, SCRIPT_SRC_DIR } from "./eval.js";
 import { createGm, type Gm } from "./gm.js";
+import { sharedStore, type Store } from "../../packages/core/store.js";
 import { createTailer } from "./tail.js";
 import {
   CHAT_NOISE,
@@ -154,9 +155,12 @@ export const EVENTS_DEFAULT = 50;
 export const CATALOG_DEFAULT = 30;
 /** Result events remembered by id while waiting (results for other ids arrive in between). */
 const SEEN_RESULTS_MAX = 200;
-/** Scene events kept per scene, and scenes kept, until an agent reads them. */
-const SCENE_QUEUE_MAX = 200;
-const SCENE_QUEUES_MAX = 50;
+/** Most scene events one nge_scene_events call returns. */
+const SCENE_EVENTS_MAX = 200;
+/** How far back the first read of a scene id looks. */
+const SCENE_FIRST_READ_MS = 2 * 60 * 60 * 1000;
+/** Where the store keeps the reader's place in the events file. */
+const EVENTS_POSITION_KEY = "events_position";
 const GONE_ACTORS_MAX = 500;
 /** Scene event kinds after which an actor no longer exists. */
 const ACTOR_GONE_KINDS: readonly string[] = ["defeated", "expired", "left_scene"];
@@ -189,6 +193,9 @@ export interface NgeServer extends ServerDriver<NgeBackup> {
   /** Wait for the `result` event with this id (default resultWaitMs). */
   waitForResult(id: string, timeoutMs?: number, signal?: AbortSignal): Promise<AgentEvent | undefined>;
   events(opts: NgeEventsOptions, signal?: AbortSignal): Promise<string>;
+  /** Read the game's event file into the store every intervalMs, whether or not an agent is waiting. */
+  startIntake(intervalMs: number): void;
+  stopIntake(): void;
   /** Events of one scene that no call has returned yet; waits for the first. */
   sceneEvents(scene: unknown, waitSeconds: unknown, signal?: AbortSignal): Promise<string>;
   catalog(query: unknown, kind: unknown, max: unknown, signal?: AbortSignal): Promise<string>;
@@ -305,8 +312,6 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
   const seen = new Map<string, AgentEvent>();
   let seq = 0;
 
-  // Scene events not yet handed to an agent, by scene id. They are kept in memory only.
-  const sceneQueues = new Map<string, AgentEvent[]>();
   // Actors known to be gone, and why (the event kind that said so).
   const goneActors = new Map<string, string>();
 
@@ -316,17 +321,75 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
         goneActors.set(ev.actor, ev.kind);
         while (goneActors.size > GONE_ACTORS_MAX) goneActors.delete(goneActors.keys().next().value as string);
       }
-      const q = sceneQueues.get(ev.scene) ?? [];
-      q.push(ev);
-      while (q.length > SCENE_QUEUE_MAX) q.shift();
-      sceneQueues.set(ev.scene, q);
-      while (sceneQueues.size > SCENE_QUEUES_MAX) sceneQueues.delete(sceneQueues.keys().next().value as string);
       return;
     }
     if (ev.type !== "result" || !ev.id) return;
     seen.set(ev.id, ev);
     while (seen.size > SEEN_RESULTS_MAX) seen.delete(seen.keys().next().value as string);
   }
+
+  const store = (): Promise<Store> => sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings);
+
+  /** Start the reader where the last run stopped, when the store remembers; otherwise at the end of the file. */
+  async function primeTail(signal?: AbortSignal): Promise<void> {
+    if (eventsTail.primed) return;
+    try {
+      const saved = await (await store()).kvGet(EVENTS_POSITION_KEY);
+      const p = saved ? (JSON.parse(saved) as { offset?: unknown; inode?: unknown }) : undefined;
+      if (p && typeof p.offset === "number") {
+        eventsTail.primeAt(p.offset, typeof p.inode === "string" ? p.inode : undefined);
+        return;
+      }
+    } catch {
+      // No store, or nothing saved: start at the end.
+    }
+    await eventsTail.prime("end", signal);
+  }
+
+  let pumping: Promise<void> = Promise.resolve();
+  let storeWarned = false;
+
+  /**
+   * The one reader of the events file. Each new line is parsed, remembered (results, actors that
+   * are gone) and stored, and the position is saved. Calls are run one after another, so no line
+   * is read twice.
+   */
+  function pump(signal?: AbortSignal): Promise<void> {
+    const turn = pumping.then(async () => {
+      await primeTail(signal);
+      const events: AgentEvent[] = [];
+      for (const line of await eventsTail.read(signal)) {
+        const ev = parseEventLine(line);
+        if (ev) events.push(ev);
+      }
+      if (!events.length) return;
+      for (const ev of events) remember(ev);
+      try {
+        const s = await store();
+        await s.addEvents(
+          events.map((ev) => ({
+            ts: ev.ts || new Date(clock.now()).toISOString(),
+            type: ev.type,
+            player: (ev.type === "scene" ? ev.who : ev.player)?.toLowerCase(),
+            // a login's "scene" is the planet; only a scene event's is a scene id
+            scene: ev.type === "scene" ? ev.scene : undefined,
+            actor: ev.actor,
+            kind: ev.kind,
+            raw: ev.raw,
+          })),
+        );
+        const at = eventsTail.position();
+        if (at) await s.kvSet(EVENTS_POSITION_KEY, JSON.stringify(at));
+      } catch (e) {
+        if (!storeWarned) console.error(`[swg-gamemaster] events are not being stored: ${e instanceof Error ? e.message : String(e)}`);
+        storeWarned = true;
+      }
+    });
+    pumping = turn.catch(() => undefined);
+    return turn;
+  }
+
+  let intake: ReturnType<typeof setInterval> | undefined;
 
   function newId(): string {
     seq += 1;
@@ -343,7 +406,7 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
     // result cannot be written before the tailer's starting point.
     if (ASYNC_METHODS.includes(method) && !eventsTail.primed) {
       try {
-        await eventsTail.prime("end", signal);
+        await primeTail(signal);
       } catch {
         // waitForResult reports the missing result; the call itself still goes out.
       }
@@ -358,10 +421,7 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
       if (hit) return hit;
       if (signal?.aborted) throw new Refusal("aborted");
       try {
-        for (const line of await eventsTail.read(signal)) {
-          const ev = parseEventLine(line);
-          if (ev) remember(ev);
-        }
+        await pump(signal);
       } catch {
         // An unreadable events file is the same as no result yet.
       }
@@ -380,22 +440,27 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
       throw new Refusal(`wait_seconds must be a whole number from 0 to ${SCENE_WAIT_MAX_S}`);
     }
     await requireRunning(signal);
-    if (!eventsTail.primed) await eventsTail.prime("end", signal);
+    const s = await store();
+    // What has been handed out is remembered in the store, per scene: a restart loses nothing.
+    const cursorKey = `scene_cursor:${scene}`;
     const deadline = clock.now() + seconds * 1000;
     for (;;) {
       if (signal?.aborted) throw new Refusal("aborted");
       try {
-        for (const line of await eventsTail.read(signal)) {
-          const ev = parseEventLine(line);
-          if (ev) remember(ev);
-        }
+        await pump(signal);
       } catch {
         // An unreadable events file is the same as no event yet.
       }
-      const q = sceneQueues.get(scene);
-      if (q?.length) {
-        sceneQueues.delete(scene);
-        return q.map(formatEvent).join("\n");
+      const cursor = await s.kvGet(cursorKey);
+      const fresh = await s.events(
+        cursor !== undefined
+          ? { type: "scene", scene, afterN: Number(cursor), ascending: true, limit: SCENE_EVENTS_MAX }
+          : // first call for this scene id: an earlier scene of the same name is not replayed
+            { type: "scene", scene, since: new Date(clock.now() - SCENE_FIRST_READ_MS).toISOString(), ascending: true, limit: SCENE_EVENTS_MAX },
+      );
+      if (fresh.length) {
+        await s.kvSet(cursorKey, String(fresh[fresh.length - 1]?.n ?? 0));
+        return fresh.map((e) => parseEventLine(e.raw)).filter((e): e is AgentEvent => e !== undefined).map(formatEvent).join("\n");
       }
       if (clock.now() >= deadline) return `(no events for scene ${scene} in ${seconds} s)`;
       await sleep(settings.pollIntervalMs);
@@ -743,6 +808,20 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
     bridge,
     waitForResult,
     sceneEvents,
+
+    startIntake(intervalMs) {
+      if (intake) return;
+      intake = setInterval(() => {
+        // A stopped game, or no events file yet: nothing to read this time.
+        pump().catch(() => undefined);
+      }, Math.max(500, intervalMs));
+      intake.unref?.();
+    },
+
+    stopIntake() {
+      if (intake) clearInterval(intake);
+      intake = undefined;
+    },
 
     async events(opts, signal) {
       const name = need("serverContainer");

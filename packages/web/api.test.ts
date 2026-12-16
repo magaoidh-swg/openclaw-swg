@@ -1,0 +1,117 @@
+// The web application's API: nothing without signing in, read-only when signed in, and the
+// same store the tools write.
+import type { AddressInfo } from "node:net";
+import { afterEach, describe, expect, it } from "vitest";
+import { serveHttp, type McpOptions } from "../core/mcp.ts";
+import { openStore, type Store } from "../core/store.ts";
+import { createWeb } from "./api.ts";
+
+const TOKEN = "t".repeat(32);
+const PASSWORD = "correct horse battery";
+const OPTIONS: McpOptions = { name: "test", version: "0.0.0", instructions: "", tools: [] };
+
+const closers: Array<() => Promise<unknown> | unknown> = [];
+afterEach(async () => {
+  for (const close of closers.splice(0)) await close();
+});
+
+async function start(): Promise<{ base: string; store: Store }> {
+  const store = await openStore({});
+  await store.openStory({ id: "the-well-0000", player: "kira", title: "The Well", brief: "A farmer <b>needs</b> help." }, "2026-12-16T12:00:00.000Z");
+  await store.addNote("the-well-0000", "note", "She spared the raider.", "2026-12-16T12:05:00.000Z");
+  await store.recordCall({ ts: "2026-12-16T12:06:00.000Z", role: "stage", client: "c", tool: "nge_actor", args: '{"do":"say"}', result: "said", isError: false, ms: 20, story: "the-well-0000", player: "kira" });
+  await store.recordCall({ ts: "2026-12-16T12:07:00.000Z", role: "companion", client: "", tool: "nge_grant", args: "{}", result: "error: unknown tool nge_grant", isError: true, ms: 1 });
+  await store.addEvents([
+    { ts: "2026-12-16T12:06:30.000Z", type: "scene", player: "kira", scene: "gate", actor: "501", kind: "heard", raw: '{"type":"scene","scene":"gate","kind":"heard","who":"Kira","text":"who sent you?"}' },
+    { ts: "2026-12-16T12:08:00.000Z", type: "login", player: "tobin", raw: '{"type":"login","player":"tobin"}' },
+  ]);
+  const web = createWeb({ password: PASSWORD, store: async () => store, info: async () => ({ version: "9.9.9", driver: "test", tools: 3, roles: ["stage"] }), now: () => Date.parse("2026-12-16T13:00:00.000Z") });
+  const http = await serveHttp(OPTIONS, { port: 0, host: "127.0.0.1", token: TOKEN, web });
+  closers.push(() => new Promise((r) => http.close(r)));
+  closers.push(() => store.close());
+  return { base: `http://127.0.0.1:${(http.address() as AddressInfo).port}`, store };
+}
+
+async function signIn(base: string): Promise<string> {
+  const r = await fetch(`${base}/api/login`, { method: "POST", body: JSON.stringify({ password: PASSWORD }) });
+  expect(r.status).toBe(200);
+  return (r.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+}
+
+describe("web application", () => {
+  it("serves its files without a session, with a content policy", async () => {
+    const { base } = await start();
+    const page = await fetch(`${base}/`);
+    expect(page.status).toBe(200);
+    expect(page.headers.get("content-type")).toContain("text/html");
+    expect(page.headers.get("content-security-policy")).toContain("default-src 'self'");
+    expect(await page.text()).toContain("swg-gamemaster");
+    expect((await fetch(`${base}/app.js`)).headers.get("content-type")).toContain("javascript");
+    expect((await fetch(`${base}/style.css`)).status).toBe(200);
+    expect((await fetch(`${base}/nope.js`)).status).toBe(404);
+  });
+
+  it("answers nothing from the store without signing in, and refuses a wrong password", async () => {
+    const { base } = await start();
+    for (const path of ["overview", "stories", "stories/the-well-0000", "calls", "events", "characters", "stream"]) expect((await fetch(`${base}/api/${path}`)).status, path).toBe(401);
+    expect(await (await fetch(`${base}/api/me`)).json()).toEqual({ signedIn: false });
+    expect((await fetch(`${base}/api/login`, { method: "POST", body: JSON.stringify({ password: "wrong horse battery" }) })).status).toBe(401);
+    expect((await fetch(`${base}/api/login`, { method: "POST", body: "not json" })).status).toBe(401);
+    expect((await fetch(`${base}/api/overview`, { headers: { cookie: "gm_session=forged" } })).status).toBe(401);
+  });
+
+  it("shows a signed-in operator the stories, the calls, the events and the characters", async () => {
+    const { base } = await start();
+    const cookie = await signIn(base);
+    expect(cookie).toMatch(/^gm_session=[0-9a-f]{64}$/);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const get = async (path: string): Promise<any> => (await fetch(`${base}/api/${path}`, { headers: { cookie } })).json();
+    expect(await get("me")).toEqual({ signedIn: true });
+    const overview = await get("overview");
+    expect(overview).toMatchObject({ version: "9.9.9", tools: 3, store: { kind: "memory" }, last24h: { openStories: 1, calls: 2, failedCalls: 1, events: 2 } });
+    expect((await get("stories?status=open")).map((s: { id: string }) => s.id)).toEqual(["the-well-0000"]);
+    expect(await get("stories?status=closed")).toEqual([]);
+    const story = await get("stories/the-well-0000");
+    expect(story.story.brief).toBe("A farmer <b>needs</b> help.");
+    expect(story.notes).toHaveLength(1);
+    expect(story.calls.map((c: { tool: string }) => c.tool)).toEqual(["nge_actor"]);
+    expect(story.events.map((e: { kind: string }) => e.kind)).toEqual(["heard"]);
+    expect((await get("calls?errors=1")).map((c: { tool: string }) => c.tool)).toEqual(["nge_grant"]);
+    expect(await get("calls?role=stage&player=Kira&tool=nge_actor")).toHaveLength(1);
+    expect((await get("events?type=login")).map((e: { player: string }) => e.player)).toEqual(["tobin"]);
+    expect(await get("events?scene=gate")).toHaveLength(1);
+    const characters = await get("characters");
+    expect(characters.map((c: { player: string }) => c.player).sort()).toEqual(["kira", "tobin"]);
+    expect(characters.find((c: { player: string }) => c.player === "kira")).toMatchObject({ stories: 1, openStories: 1, calls: 1, events: 1 });
+    expect((await get("characters/Kira")).stories).toHaveLength(1);
+  });
+
+  it("is read-only, says so for unknown paths, and forgets a session on sign-out", async () => {
+    const { base } = await start();
+    const cookie = await signIn(base);
+    expect((await fetch(`${base}/api/stories`, { method: "POST", headers: { cookie } })).status).toBe(405);
+    expect((await fetch(`${base}/api/nothing`, { headers: { cookie } })).status).toBe(404);
+    expect((await fetch(`${base}/api/stories/missing-0000`, { headers: { cookie } })).status).toBe(404);
+    expect((await fetch(`${base}/api/logout`, { method: "POST", headers: { cookie } })).status).toBe(200);
+    expect((await fetch(`${base}/api/overview`, { headers: { cookie } })).status).toBe(401);
+  });
+
+  it("streams a change as it happens", async () => {
+    const { base, store } = await start();
+    const cookie = await signIn(base);
+    const controller = new AbortController();
+    const r = await fetch(`${base}/api/stream`, { headers: { cookie }, signal: controller.signal });
+    expect(r.headers.get("content-type")).toContain("text/event-stream");
+    const reader = (r.body as ReadableStream<Uint8Array>).getReader();
+    const first = new TextDecoder().decode((await reader.read()).value);
+    expect(first).toMatch(/^event: heads\ndata: \{"call":2,"event":2,/);
+    await store.recordCall({ ts: "2026-12-16T12:59:00.000Z", role: "gm", client: "", tool: "nge_status", args: "{}", result: "ok", isError: false, ms: 5 });
+    const second = new TextDecoder().decode((await reader.read()).value);
+    expect(second).toContain('"call":3');
+    controller.abort();
+  }, 15_000);
+
+  it("refuses a short password", () => {
+    expect(() => createWeb({ password: "short", store: async () => openStore({}), info: async () => ({}) })).toThrow(/at least 12/);
+  });
+});

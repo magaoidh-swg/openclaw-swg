@@ -1,8 +1,9 @@
 # The game master platform: web application, database, one address
 
-**Status: proposal, with the first step built.** The store runs on PostgreSQL or a SQLite file
-behind one interface, and every tool call is recorded in it (`nge_activity` reads it). The web
-application, its API, the event intake and the single address are not built. Today the game master
+**Status: proposal, partly built.** Built: the store on PostgreSQL or a SQLite file, the activity
+log, the event intake, the web API with operator sign-in, and a read-only web application
+([how to switch it on](../mcp-server.md#the-web-application)). Not built: actions in the web
+application, the remaining records, and the single address. Today the game master
 is one MCP server per game server ([how it works now](../design/game-master.md)). This
 proposes the supporting service around it: a database, a web application to see what the AI is
 doing and what is stored, and one address for people and agents.
@@ -88,7 +89,7 @@ and the same database.
 | **Its own database container** in the stack | The platform can be started, stopped, backed up and removed as one unit; nothing else on the host depends on it | A shared database server |
 | **One Node process (TypeScript)** for web API and MCP | One code base, already tested; the tools, guards and store are reused as they are | A second service in another language that would re-implement the store |
 | **A plain HTTP API with a live stream (server-sent events)** | The pages are lists, details and one live feed; nothing needs more | GraphQL, websockets |
-| **React with a build step, served as static files by the same process** | A full application with routing, tables and live views, and no separate web server to run | Server-rendered pages, which fit less well with a live feed |
+| **Plain HTML, CSS and JavaScript modules, baked into the server** for the read-only pages | Seven pages of lists, details and one live feed need no framework, and no build step means nothing new to install, build or keep up to date. Every value is put on the page as text | A framework from the start. **React with a build step** is the choice for step 5, when the pages gain forms and actions |
 | **Migrations as numbered SQL files run at start** | The schema is small and must be readable | An ORM |
 | **The host's existing reverse proxy** for the address | One rule maps the name to the container; TLS and other names can be added there | A proxy inside the stack |
 | **Sign-in for the web application** by one operator password (a session cookie); **bearer tokens** for `/mcp` | The web shows player names and the AI's activity, and has buttons that change stored state. It is for a home network, but not open | No sign-in |
@@ -249,9 +250,10 @@ are as documented in [the server page](../mcp-server.md).
    the tool-call log, and import from the file. Still to move: the change journal; still to add:
    characters, situations, chronicles, scenes and actors as records.
 2. **Activity log and event intake.** Every tool call is recorded; the event file is stored with a
-   saved position; scene events are served from the database.
+   saved position; scene events are served from the database. **Built.**
 3. **Web API and sign-in.** Read endpoints for every record, a live stream, the operator session.
-4. **Web application, read-only.** Now, Stories, Story, Characters, Activity, Events.
+   **Built** for the records that exist: stories, notes, tool calls, events, characters.
+4. **Web application, read-only.** Now, Stories, Story, Characters, Activity, Events. **Built.**
 5. **Actions.** Edit a brief, mark failed, archive, refresh a chronicle, abandon, end a scene,
    undo. Chronicles, Scenes, Changes, Agents and Developer pages.
 6. **One address.** The stack with its database, the proxy rule, `/mcp/<world>` for more than one

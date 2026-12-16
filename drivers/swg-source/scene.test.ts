@@ -261,3 +261,16 @@ describe("nge_chronicle waypoints and targets", () => {
     expect(calls).toHaveLength(sent);
   });
 });
+
+describe("event intake", () => {
+  it("stores every event of the game's file and hands scene events out once across calls", async () => {
+    const { server, append } = await boot();
+    await server.gm.scene({ player: "kira", scene: "intake", mobile: "commoner" });
+    append({ type: "login", player: "tobin", oid: "9", scene: "tatooine" });
+    append({ type: "scene", scene: "intake", actor: "501", kind: "heard", who: "Kira", text: "hello" });
+    expect(await server.sceneEvents("intake", 0)).toContain('heard who=Kira "hello"');
+    append({ type: "scene", scene: "intake", actor: "501", kind: "left", who: "Kira" });
+    expect(await server.sceneEvents("intake", 0)).toBe("2026-12-16T12:00:00.000Z scene scene=intake actor=501 left who=Kira");
+    expect(await server.sceneEvents("intake", 0)).toMatch(/^\(no events/);
+  });
+});

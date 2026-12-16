@@ -187,8 +187,9 @@ function tool(server: NgeServer, def: Omit<ToolDefinition, "execute">, runIt: Ru
   });
 }
 
-export function createTools(settings: NgeSettings, docker: DockerClient, clock?: Clock): ToolDefinition[] {
+export function createTools(settings: NgeSettings, docker: DockerClient, clock?: Clock, hooks?: { onServer?: (server: NgeServer) => void }): ToolDefinition[] {
   const server = createServer(settings, docker, clock);
+  hooks?.onServer?.(server);
   const roots = settings.readRoots.map((r) => `${r}/`).join(", ");
   return [
     tool(

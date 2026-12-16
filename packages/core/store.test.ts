@@ -148,3 +148,41 @@ describe("moving a store", () => {
     expect((await to.calls({}))[0]).toMatchObject({ tool: "nge_status", ms: 3 });
   });
 });
+
+describe("events, positions and summaries", () => {
+  const cases: Array<[string, () => Promise<Store>]> = [["memory", () => openStore({})]];
+  if (url) cases.push(["PostgreSQL", () => openStore({ databaseUrl: url })]);
+  for (const [name, open] of cases) {
+    it(`${name}: stores events in order, filters them, and keeps values by key`, async () => {
+      const s = await open();
+      const scene = `gate-${run}`;
+      const player = `tobin${run}`;
+      await s.addEvents([
+        { ts: "2026-12-16T12:00:01.000Z", type: "scene", player, scene, actor: "501", kind: "near", raw: '{"kind":"near"}' },
+        { ts: "2026-12-16T12:00:02.000Z", type: "scene", player, scene, actor: "501", kind: "heard", raw: '{"kind":"heard"}' },
+        { ts: "2026-12-16T12:00:03.000Z", type: "login", player, raw: "{}" },
+      ]);
+      const mine = await s.events({ player, ascending: true });
+      expect(mine.map((e) => e.kind ?? e.type)).toEqual(["near", "heard", "login"]);
+      expect((mine[1]?.n ?? 0) > (mine[0]?.n ?? 0)).toBe(true);
+      expect((await s.events({ scene, afterN: mine[0]?.n, ascending: true })).map((e) => e.kind)).toEqual(["heard"]);
+      expect((await s.events({ player }))[0]?.type).toBe("login");
+      expect(await s.events({ type: "scene", scene, since: "2026-12-16T12:00:01.500Z" })).toHaveLength(1);
+      expect(await s.kvGet(`k-${run}`)).toBeUndefined();
+      await s.kvSet(`k-${run}`, "1");
+      await s.kvSet(`k-${run}`, "2");
+      expect(await s.kvGet(`k-${run}`)).toBe("2");
+      await s.openStory({ id: `sum-${run}`, player, title: "S", brief: "b" }, "2026-12-16T12:10:00.000Z");
+      await s.recordCall({ ts: "2026-12-16T12:11:00.000Z", role: "gm", client: "", tool: "nge_situation", args: "{}", result: "ok", isError: false, ms: 9, player });
+      const me = (await s.characters()).find((c) => c.player === player);
+      expect(me).toEqual({ player, stories: 1, openStories: 1, calls: 1, events: 3, lastSeen: "2026-12-16T12:11:00.000Z" });
+      const heads = await s.heads();
+      expect(heads.call).toBeGreaterThan(0);
+      expect(heads.event).toBeGreaterThanOrEqual(mine[2]?.n ?? 0);
+      const counts = await s.counts("2026-12-16T00:00:00.000Z");
+      expect(counts.openStories).toBeGreaterThanOrEqual(1);
+      expect(counts.events).toBeGreaterThanOrEqual(3);
+      await s.close();
+    });
+  }
+});
