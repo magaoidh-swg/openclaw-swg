@@ -17,6 +17,15 @@ script engine sits inside the game server, and a bad call stops the planet.
 | What is stored about accounts, characters, objects | `nge_sql` (read-only, Oracle) |
 | What is happening now | `nge_status`, `nge_online`, `nge_inspect`, `nge_quest` |
 
+The server checks every name you give a tool against these same tables before it sends anything:
+a creature, an item, a buff, a skill, an xp type, a relic, a quest, a badge, a collection, an
+object template. A name the game does not have comes back as
+`the game has no creature named "crime_lord". Names with "crime": criminal, crimelord_guard.`
+and nothing was done: pick one of the names it offers, or look with the tool it names, and call
+again. Do not try spellings until one passes. When a result ends with `name not checked`, the
+tables could not be read and the name went to the game as you gave it: look at what the game
+answered.
+
 ## Map of the sources
 
 All under the server's checkout; `dsrc/sku.0/` holds scripts and data.

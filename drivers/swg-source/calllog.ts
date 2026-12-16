@@ -18,10 +18,13 @@ export function approvedNote(call: Pick<Call, "person" | "approval">): string {
 export function callLog(settings: Pick<NgeSettings, "databaseUrl" | "storyFile">, written?: (done: Promise<void>) => void): NonNullable<McpOptions["onCall"]> {
   return (call) => {
     const args = call.args;
+    // A call to the ticket tool belongs to the ticket it names, or the one it opened; a call of a plan to the plan's ticket.
+    const opened = call.tool === "nge_ticket" && !call.isError ? /^ticket (\d+) opened/.exec(call.result)?.[1] : undefined;
+    const ticket = call.ticket ?? (call.tool === "nge_ticket" ? (Number.isInteger(args.ticket) ? (args.ticket as number) : opened ? Number(opened) : undefined) : undefined);
     const named = (key: string) => (typeof args[key] === "string" && /^[A-Za-z0-9'-]{1,48}$/.test(args[key] as string) ? (args[key] as string).toLowerCase() : undefined);
     const done = sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings)
       .then((store) =>
-        store.recordCall({ ts: new Date().toISOString(), role: call.role, client: call.client, tool: call.tool, args: JSON.stringify(args), result: approvedNote(call) + call.result, isError: call.isError, ms: call.ms, story: named("story"), player: named("player"), ...(call.agent ? { agent: call.agent.id } : {}) }),
+        store.recordCall({ ts: new Date().toISOString(), role: call.role, client: call.client, tool: call.tool, args: JSON.stringify(args), result: approvedNote(call) + call.result, isError: call.isError, ms: call.ms, story: named("story"), player: named("player"), ...(call.agent ? { agent: call.agent.id } : {}), ...(ticket !== undefined ? { ticket } : {}) }),
       )
       .catch((e) => console.error(`[swg-gamemaster] cannot record the call to ${call.tool}: ${e instanceof Error ? e.message : String(e)}`));
     written?.(done);

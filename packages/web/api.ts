@@ -20,6 +20,7 @@ import { checkPlan, planOutline, stepOfTask, type Plan } from "../core/plan.js";
 import { AGENT_ID, APPROVAL_STATES, CONTENT_ID, CONTENT_KINDS, CONTENT_STATES, SCHEMA_VERSION, storyId, type Agent, type Approval, type ApprovalState, type ContentKind, type ContentState, type Store, type WorldChange } from "../core/store.js";
 import { ApprovalProblem } from "../core/approvals.js";
 import { AgentProblem } from "../core/agents.js";
+import { entryData, planOf, TICKET_STATES, TicketProblem, type Ticket, type TicketEntry, type TicketState } from "../core/ticket.js";
 import { arcCost, BUDGET_DEFAULTS, dayStart, fmt, givenTotals, left, type Budgets } from "../core/budget.js";
 
 /** The phases of an arc's data; none when they cannot be read (the content check says what is wrong with them). */
@@ -91,6 +92,34 @@ async function withSaid(store: Store, row: WorldChange & { text: string }): Prom
   }
 }
 
+/** A ticket's timeline with each entry's data read: what a page shows without parsing. */
+const entriesOf = (entries: TicketEntry[]) => entries.map(({ data, ...e }) => ({ ...e, data: entryData({ data }) }));
+
+/**
+ * What a person decides when the approval is a ticket's plan: the ticket, what was verified with
+ * the calls that were read, the plan's words and its calls. Undefined for an approval of one call.
+ */
+async function planView(store: Store, a: Approval): Promise<Record<string, unknown> | undefined> {
+  if (a.ticket === undefined) return undefined;
+  const ticket = await store.getTicket(a.ticket);
+  if (!ticket) return undefined;
+  const entries = entriesOf(await store.ticketEntries(ticket.id));
+  const written = [...entries].reverse().find((e) => e.kind === "plan" && e.data.approval === a.id);
+  let calls: unknown = [];
+  try {
+    calls = (JSON.parse(a.args) as { calls?: unknown }).calls ?? [];
+  } catch {
+    calls = planOf(ticket);
+  }
+  return {
+    ticket: { id: ticket.id, player: ticket.player, words: ticket.words, state: ticket.state, opened: ticket.opened },
+    // everything found before this plan was written
+    verified: entries.filter((e) => (e.kind === "verified" || e.kind === "unverified") && (!written || e.n < written.n)),
+    text: written?.text ?? "",
+    calls,
+  };
+}
+
 /** Shortest operator password the web application accepts. */
 export const WEB_PASSWORD_MIN = 12;
 const SESSION_COOKIE = "gm_session";
@@ -138,6 +167,8 @@ export interface WebMode {
   policySavedAt?: string;
   /** Tools of its that are never kept for approval for being a change. */
   free: string[];
+  /** It changes the game only as a call of a support ticket's approved plan: the plan waits for a person, not each call. */
+  throughTickets?: boolean;
   /** A token is set for it in the server's configuration, so an agent can connect in this mode with that token. */
   token: boolean;
   /** How many agents with a token of their own (made on the Agents page, not withdrawn) work in this mode. */
@@ -190,6 +221,8 @@ export interface WebOptions {
    * application only shows the approvals (its actions are off).
    */
   approvals?: { approve: (id: number) => Promise<Approval>; refuse: (id: number, why?: string) => Promise<Approval> };
+  /** A person's part in a support ticket: a note, and closing it. Undefined: the pages only show tickets (the operator's actions are off). */
+  tickets?: { note: (id: number, text: unknown) => Promise<Ticket>; close: (id: number, as: unknown, summary: unknown) => Promise<Ticket> };
   /**
    * The modes of this server. `save` keeps a person's choice for one mode (its approval policy,
    * the test characters); undefined: the page only shows them (the operator's actions are off).
@@ -337,7 +370,7 @@ export function createWeb(o: WebOptions): WebHandler {
         }
         if (input.kind === "arc" && o.verifyArc) {
           const problems = await o.verifyArc(arcPhases(input.data));
-          if (problems.length) return json(res, 400, { error: `The arc puts something where no player can stand. ${problems.map((p, i) => `${i + 1}. ${p}`).join(" ")}` });
+          if (problems.length) return json(res, 400, { error: `The arc names something this game does not have, or puts something where no player can stand. ${problems.map((p, i) => `${i + 1}. ${p}`).join(" ")}` });
         }
         return json(res, 200, await store.saveContent({ ...input, author: old ? (old.author === "human" ? "human" : "both") : "human" }, "operator", new Date(now()).toISOString()));
       } catch (e) {
@@ -362,7 +395,7 @@ export function createWeb(o: WebOptions): WebHandler {
       // An arc's world changes are placed for everyone when it starts: their places are asked of the game again as it is approved.
       if (held.kind === "arc" && body.state === "approved" && o.verifyArc) {
         const problems = await o.verifyArc(arcPhases(held.data));
-        if (problems.length) return json(res, 400, { error: `The arc puts something where no player can stand, so it was not approved. ${problems.map((p, i) => `${i + 1}. ${p}`).join(" ")}` });
+        if (problems.length) return json(res, 400, { error: `The arc names something this game does not have, or puts something where no player can stand, so it was not approved. ${problems.map((p, i) => `${i + 1}. ${p}`).join(" ")}` });
       }
       // An arc that could not pay even one character all it promises is not approved: it could never run as written.
       if (held.kind === "arc" && body.state === "approved" && arcCost(phasesOf(held)) > budgets().arc) {
@@ -440,6 +473,20 @@ export function createWeb(o: WebOptions): WebHandler {
         throw e;
       }
     }
+    // A person's part in a support ticket: a note on it, or closing it with how it ended and a summary.
+    const ticketDo = /^\/api\/tickets\/(\d{1,9})\/(note|close)$/.exec(path);
+    if (ticketDo && req.method === "POST") {
+      if (!o.tickets) return json(res, 403, { error: "this server does not let the web application change a ticket (SWG_MCP_WEB_ACTIONS)" });
+      const id = Number(ticketDo[1]);
+      const body = await readBody(req, CONTENT_BODY_MAX).catch(() => undefined);
+      if (!body) return json(res, 400, { error: "the text is too long" });
+      try {
+        return json(res, 200, ticketDo[2] === "note" ? await o.tickets.note(id, body.text) : await o.tickets.close(id, body.as, body.summary));
+      } catch (e) {
+        if (e instanceof TicketProblem) return json(res, /^no ticket/.test(e.message) ? 404 : 400, { error: e.message });
+        throw e;
+      }
+    }
     // A person's choice for one mode: its approval policy, and for QA the test characters.
     const mode = /^\/api\/modes\/([a-z]{1,20})$/.exec(path);
     if (mode && req.method === "POST") {
@@ -488,7 +535,34 @@ export function createWeb(o: WebOptions): WebHandler {
       await store.expireApprovals(new Date(now()).toISOString());
       const state = q.get("state");
       const states = state === "decided" ? APPROVAL_STATES.filter((s) => s !== "waiting") : state && (APPROVAL_STATES as readonly string[]).includes(state) ? [state as ApprovalState] : undefined;
-      return json(res, 200, { actions: o.approvals !== undefined, approvals: await store.approvals({ states, limit: limit(q, 100, 500) }) });
+      const rows = await store.approvals({ states, limit: limit(q, 100, 500) });
+      // A ticket's plan is shown with its ticket: what the player said, what was verified, each call.
+      return json(res, 200, { actions: o.approvals !== undefined, approvals: await Promise.all(rows.map(async (a) => (a.ticket === undefined ? a : { ...a, plan: await planView(store, a) }))) });
+    }
+
+    if (path === "/api/tickets") {
+      // Open tickets (state=open, the default), closed ones, one state, or all; newest first.
+      const state = q.get("state") ?? "open";
+      const filter = state === "all" ? {} : state === "open" || state === "closed" ? { open: state === "open" } : (TICKET_STATES as readonly string[]).includes(state) ? { states: [state as TicketState] } : undefined;
+      if (!filter) return json(res, 400, { error: `state: open, closed, all, or one of ${TICKET_STATES.join(", ")}` });
+      return json(res, 200, { actions: o.tickets !== undefined, tickets: await store.tickets({ ...filter, player: text(q, "player", NAME)?.toLowerCase(), limit: limit(q, 200, 500) }) });
+    }
+    if (path.startsWith("/api/tickets/")) {
+      const id = Number(path.slice("/api/tickets/".length));
+      const ticket = Number.isInteger(id) && id > 0 ? await store.getTicket(id) : undefined;
+      if (!ticket) return json(res, 404, { error: "no such ticket" });
+      await store.expireApprovals(new Date(now()).toISOString());
+      return json(res, 200, {
+        // `decide`: the plan's approval can be approved or refused here, as on the Approvals page.
+        actions: o.tickets !== undefined,
+        decide: o.approvals !== undefined,
+        ticket,
+        plan: planOf(ticket),
+        entries: entriesOf(await store.ticketEntries(id)),
+        approval: ticket.approval !== undefined ? await store.getApproval(ticket.approval) : undefined,
+        // Every call of the activity log that belongs to it: the reads, the ticket's own, the plan's.
+        calls: await store.calls({ ticket: id, limit: 500 }),
+      });
     }
 
     if (path === "/api/given") {

@@ -25,6 +25,7 @@ from studio.agent import ChatRunner, RunnerInfo, StrandsRunner, TextDelta, ToolF
 from studio.auth import Operator, Service, SessionChecker
 from studio.config import Settings
 from studio.db import Conversation, Database, Message
+from studio.exam import CHARACTER, QUESTIONS, ExamResult, Graded, grade, request_for
 from studio.models import (
     ELSEWHERE,
     JOBS,
@@ -331,6 +332,60 @@ async def try_model(db: Database, choice: ModelChoice) -> Tried:
     return Tried(ok=True, seconds=round(time.monotonic() - began, 1), text=text[:300])
 
 
+def exam_routes(api: APIRouter, settings: Settings) -> None:
+    @api.post("/settings/jobs/voice/exam")
+    async def exam(request: Request, _: Operator) -> ExamResult:
+        """Six questions for the model that speaks for characters: does it keep to what a character knows?"""
+        choice = await choice_for(request, settings, "voice")
+        return await sit_exam(choice, request.app.state.speaker, _database(request))
+
+
+async def sit_exam(choice: ModelChoice, speaker: Speaker, db: Database | None = None) -> ExamResult:
+    """Ask each question as the game would, one after the other, and grade the replies by rule (studio.exam).
+
+    Each question is a model call like a character's line in the game, and is kept with the others when ``db`` is given.
+    """
+    began = time.monotonic()
+    answers: list[Graded] = []
+    problem: str | None = None
+    for question in QUESTIONS:
+        body = request_for(question)
+        asked_at = time.monotonic()
+        try:
+            said, tokens = await speaker(choice, instructions(body), asked(body))
+        except Exception as error:  # noqa: BLE001 - the person is shown what the provider said
+            # a model that cannot be asked is not asked five more times
+            if db is not None:
+                await record_call(db, choice, asked_at, None, error)
+            problem = explain(error)
+            break
+        if db is not None:
+            await record_call(db, choice, asked_at, tokens, None)
+        reply = clean(said, CHARACTER)
+        passed, why = grade(question, reply)
+        answers.append(
+            Graded(
+                question=question.text,
+                answerable=question.answerable,
+                about=question.about,
+                reply=reply,
+                passed=passed,
+                why=why,
+                seconds=round(time.monotonic() - asked_at, 1),
+            )
+        )
+    count = sum(1 for answer in answers if answer.passed)
+    return ExamResult(
+        ok=problem is None and count == len(QUESTIONS),
+        passed=count,
+        total=len(QUESTIONS),
+        seconds=round(time.monotonic() - began, 1),
+        model=f"{choice.provider} {choice.model}",
+        answers=answers,
+        problem=problem,
+    )
+
+
 async def say_hello(choice: ModelChoice) -> tuple[str, Tokens]:
     """One short answer from a job's model, with no tools, and what it used."""
     agent = Agent(
@@ -609,6 +664,7 @@ def create_app(
     api = APIRouter(prefix="/studio")
     conversation_routes(api, settings)
     settings_routes(api, settings)
+    exam_routes(api, settings)
     voice_routes(api, settings)
     usage_routes(api)
     chat_routes(api, settings)

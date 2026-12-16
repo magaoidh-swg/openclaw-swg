@@ -55,6 +55,52 @@ function behaves(name: string, open: () => Promise<Store>, reopen?: () => Promis
       expect((await s.heads()).gift).not.toBe("");
     });
 
+    it("keeps a support ticket: its head, its timeline, the calls that belong to it and the approval of its plan", async () => {
+      const s = await get();
+      const who = `tick${run}`;
+      await s.recordCall({ ts: "2026-12-16T11:59:00.000Z", role: "support", client: "c", tool: "nge_inspect", args: `{"player":"${who}"}`, result: "before the ticket", isError: false, ms: 1, player: who });
+      const t = await s.addTicket({ player: who, words: "I lost my quest datapad", role: "support", client: "c" }, "2026-12-16T12:00:00.000Z");
+      expect(t).toMatchObject({ player: who, words: "I lost my quest datapad", state: "raised", role: "support", client: "c", verified: "no", step: 0, opened: "2026-12-16T12:00:00.000Z" });
+      expect(t.id).toBeGreaterThan(0);
+      // the mark is the newest call when it was opened: what is read from here on belongs to its first verification
+      const before = (await s.calls({ player: who, limit: 1 }))[0];
+      expect(t.mark).toBeGreaterThanOrEqual(before?.n ?? Infinity);
+      expect([t.closedAs, t.plan, t.approval, t.asked, t.fixed, t.summary]).toEqual([undefined, undefined, undefined, undefined, undefined, undefined]);
+      await s.recordCall({ ts: "2026-12-16T12:01:00.000Z", role: "support", client: "c", tool: "nge_inventory", args: `{"player":"${who}"}`, result: "no datapad", isError: false, ms: 1, player: who });
+      const read = await s.calls({ role: "support", afterN: t.mark, player: who });
+      expect(read.map((c) => [c.tool, c.ticket])).toEqual([["nge_inventory", undefined]]);
+      await s.tagCalls([read[0]?.n ?? 0], t.id);
+      await s.tagCalls([], t.id);
+      await s.recordCall({ ts: "2026-12-16T12:02:00.000Z", role: "support", client: "c", tool: "nge_ticket", args: "{}", result: "ok", isError: false, ms: 1, ticket: t.id });
+      expect((await s.calls({ ticket: t.id })).map((c) => c.tool)).toEqual(["nge_ticket", "nge_inventory"]);
+      await s.addTicketEntry(t.id, { kind: "raised", who: "support", text: "I lost my quest datapad" }, "2026-12-16T12:00:00.000Z");
+      await s.addTicketEntry(t.id, { kind: "verified", who: "support", text: "No datapad.", data: '{"calls":[]}' }, "2026-12-16T12:03:00.000Z");
+      const plan = '[{"tool":"nge_grant","args":{"player":"x"}}]';
+      // the approval of a plan names its ticket in what it keeps: that is what makes it a plan's
+      const a = await s.addApproval({ role: "support", client: "c", tool: "nge_ticket", args: `{"ticket":${t.id},"calls":${plan}}`, reason: "the plan", expires: "2026-12-17T12:00:00.000Z" }, "2026-12-16T12:04:00.000Z");
+      expect(a).toMatchObject({ ticket: t.id, state: "waiting", tool: "nge_ticket" });
+      expect((await s.addApproval({ role: "support", client: "c", tool: "nge_grant", args: "{}", reason: "one call", expires: "2026-12-17T12:00:00.000Z" }, "2026-12-16T12:04:00.000Z")).ticket).toBeUndefined();
+      await s.updateTicket(t.id, { state: "planned", verified: "yes", plan, approval: a.id, mark: 12345 }, "2026-12-16T12:04:00.000Z");
+      expect(await s.getTicket(t.id)).toMatchObject({ state: "planned", verified: "yes", plan, approval: a.id, mark: 12345, updated: "2026-12-16T12:04:00.000Z" });
+      await s.updateTicket(t.id, { state: "done", step: 1, asked: "2026-12-16T12:10:00.000Z", fixed: false }, "2026-12-16T12:10:00.000Z");
+      expect(await s.getTicket(t.id)).toMatchObject({ state: "done", step: 1, asked: "2026-12-16T12:10:00.000Z", fixed: false, plan });
+      // null takes a value away
+      await s.updateTicket(t.id, { state: "verified", plan: null, approval: null, asked: null, fixed: null }, "2026-12-16T12:11:00.000Z");
+      const cleared = await s.getTicket(t.id);
+      expect([cleared?.plan, cleared?.approval, cleared?.asked, cleared?.fixed]).toEqual([undefined, undefined, undefined, undefined]);
+      expect((await s.ticketEntries(t.id)).map((e) => [e.kind, e.who, e.text, e.data])).toEqual([["raised", "support", "I lost my quest datapad", undefined], ["verified", "support", "No datapad.", '{"calls":[]}']]);
+      const other = await s.addTicket({ player: who, words: "Stuck.", role: "developer", client: "" }, "2026-12-16T12:12:00.000Z");
+      await s.updateTicket(other.id, { state: "closed", closedAs: "not_a_fault", summary: "Nothing was wrong." }, "2026-12-16T12:13:00.000Z");
+      expect(await s.getTicket(other.id)).toMatchObject({ state: "closed", closedAs: "not_a_fault", summary: "Nothing was wrong." });
+      expect((await s.tickets({ player: who })).map((x) => x.id)).toEqual([other.id, t.id]);
+      expect((await s.tickets({ player: who, open: true })).map((x) => x.id)).toEqual([t.id]);
+      expect((await s.tickets({ player: who, open: false })).map((x) => x.id)).toEqual([other.id]);
+      expect((await s.tickets({ player: who, states: ["verified", "planned"] })).map((x) => x.id)).toEqual([t.id]);
+      expect(await s.getTicket(0)).toBeUndefined();
+      expect(await s.getTicket(1.5)).toBeUndefined();
+      expect((await s.heads()).ticket >= "2026-12-16T12:13:00.000Z").toBe(true);
+    });
+
     it("keeps a story, its notes and its state", async () => {
       const s = await get();
       const made = await s.openStory({ id, player, title: "The Well", brief: BRIEF }, "2026-12-16T12:00:00.000Z");
@@ -108,7 +154,7 @@ function behaves(name: string, open: () => Promise<Store>, reopen?: () => Promis
       const mine = await s.calls({ player });
       expect(mine.map((c) => c.ts)).toEqual(["2026-12-16T12:00:03.000Z", "2026-12-16T12:00:02.000Z", "2026-12-16T12:00:01.000Z"]);
       expect(mine[0]?.result.length).toBe(4001);
-      expect(mine[2]).toEqual({ ts: "2026-12-16T12:00:01.000Z", role: "stage", client: "test", tool: `nge_actor_${run}`, args: '{"do":"say"}', result: "said", isError: false, ms: 12, story: id, player });
+      expect(mine[2]).toEqual({ n: expect.any(Number), ts: "2026-12-16T12:00:01.000Z", role: "stage", client: "test", tool: `nge_actor_${run}`, args: '{"do":"say"}', result: "said", isError: false, ms: 12, story: id, player });
       expect((await s.calls({ player, errorsOnly: true })).map((c) => c.role)).toEqual(["companion"]);
       expect(await s.calls({ tool: `nge_actor_${run}`, story: id, limit: 1 })).toHaveLength(1);
       expect(await s.calls({ player, since: "2026-12-16T12:00:02.500Z" })).toHaveLength(1);

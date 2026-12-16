@@ -1,10 +1,12 @@
 // Approvals: the calls of agents that wait for a person. A risky action (a large grant, a change to a
 // protected character, a broadcast to a planet, starting an arc, a change to the world, stopping the
 // server) is not run when an agent asks for it: the service keeps it, and it runs when someone here
-// says yes, with exactly the arguments shown.
+// says yes, with exactly the arguments shown. A support ticket's plan is one approval for all its calls:
+// approving it runs nothing by itself; the ticket's agent then makes those calls, and no others.
 import { useState } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
+import { Arguments, PlanCalls, Verified } from "@/components/plan";
 import { Code, Empty, Expand, Loading, Page, PlayerLink, Section, Who } from "@/components/rows";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -14,7 +16,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { api, type Approval, type ApprovalList } from "@/lib/api";
 import { ago, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
-import { argLines, argSummary } from "@/lib/readable";
+import { argSummary } from "@/lib/readable";
 import { ActionsOff, useTools } from "@/pages/operate";
 
 const STATE: Record<Approval["state"], { label: string; variant: "default" | "secondary" | "destructive" | "outline" }> = {
@@ -42,32 +44,15 @@ const Asker = ({ a }: { a: Approval }) => (
   </span>
 );
 
-/** The call's arguments as lines to read. */
-function Arguments({ args }: { args: string }) {
-  const lines = argLines(args);
-  const player = lines.find((l) => l.depth === 0 && l.label === "player")?.value;
-  return (
-    <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
-      {lines.map((l, i) => (
-        <div key={i} className="contents">
-          <dt className="text-muted-foreground" style={{ paddingLeft: `${l.depth * 1.25}rem` }}>
-            {l.label}
-          </dt>
-          <dd className="break-words whitespace-pre-wrap">{l.depth === 0 && l.label === "player" && player ? <PlayerLink player={player} /> : (l.value ?? "")}</dd>
-        </div>
-      ))}
-    </dl>
-  );
-}
-
-function Waiting({ a, label, actions, onDecided }: { a: Approval; label?: string; actions: boolean; onDecided: () => void }) {
+function Waiting({ a, label, labels, actions, onDecided }: { a: Approval; label?: string; labels: Map<string, string | undefined>; actions: boolean; onDecided: () => void }) {
   const [busy, setBusy] = useState<"approve" | "refuse">();
   const [why, setWhy] = useState("");
   const decide = async (what: "approve" | "refuse") => {
     setBusy(what);
     try {
       const done = what === "approve" ? await api.approve(a.id) : await api.refuse(a.id, why.trim() || undefined);
-      if (done.state === "done") toast.success(`Approval ${a.id} ran: ${(done.result ?? "").split("\n")[0]}`);
+      if (done.state === "done" && a.ticket !== undefined) toast.success(`The plan of ticket ${a.ticket} is approved. The agent makes its calls, one at a time.`);
+      else if (done.state === "done") toast.success(`Approval ${a.id} ran: ${(done.result ?? "").split("\n")[0]}`);
       else if (done.state === "failed") toast.error(`Approval ${a.id} was run, and the call failed: ${(done.result ?? "").replace(/^error: /, "").split("\n")[0]}`);
       else toast.success(`Approval ${a.id} refused. It will not run.`);
     } catch (e) {
@@ -81,10 +66,18 @@ function Waiting({ a, label, actions, onDecided }: { a: Approval; label?: string
       <CardHeader>
         <CardTitle className="flex flex-wrap items-center gap-2 text-base">
           <span className="tabular-nums">Approval {a.id}</span>
-          <Link className="font-normal underline-offset-4 hover:underline" to={`/tools/${a.tool}`} title={a.tool}>
-            {label ?? a.tool}
-          </Link>
-          <span className="font-mono text-xs font-normal text-muted-foreground">{a.tool}</span>
+          {a.ticket !== undefined ? (
+            <Link className="font-normal underline-offset-4 hover:underline" to={`/tickets/${a.ticket}`}>
+              The plan of ticket {a.ticket}
+            </Link>
+          ) : (
+            <>
+              <Link className="font-normal underline-offset-4 hover:underline" to={`/tools/${a.tool}`} title={a.tool}>
+                {label ?? a.tool}
+              </Link>
+              <span className="font-mono text-xs font-normal text-muted-foreground">{a.tool}</span>
+            </>
+          )}
         </CardTitle>
         <CardDescription className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <span className="inline-flex items-center gap-1">
@@ -98,7 +91,30 @@ function Waiting({ a, label, actions, onDecided }: { a: Approval; label?: string
         <p className="text-sm">
           <span className="font-medium">Why it needs you:</span> {ended(a.reason)}
         </p>
-        <Arguments args={a.args} />
+        {a.plan ? (
+          <>
+            <div className="text-sm">
+              <p className="font-medium">
+                <PlayerLink player={a.plan.ticket.player} /> says:
+              </p>
+              <p className="whitespace-pre-wrap">{a.plan.ticket.words}</p>
+            </div>
+            <div className="text-sm">
+              <p className="font-medium">What the agent verified by reading:</p>
+              <Verified entries={a.plan.verified} empty="Nothing was recorded as verified." />
+            </div>
+            <div className="text-sm">
+              <p className="font-medium">
+                What it proposes, as {a.plan.calls.length} call{a.plan.calls.length === 1 ? "" : "s"}, made in this order and not otherwise:
+              </p>
+            </div>
+            <PlanCalls calls={a.plan.calls} labels={labels} />
+          </>
+        ) : a.ticket !== undefined ? (
+          <p className="text-sm text-muted-foreground">The ticket of this plan cannot be read.</p>
+        ) : (
+          <Arguments args={a.args} />
+        )}
         {a.agentWithdrawn ? (
           <p className="text-sm text-destructive" role="alert">
             The token of {a.agentName ?? "the agent that asked"} was withdrawn {when(a.agentWithdrawn)}. A withdrawn agent does nothing more, so this cannot be approved: refuse it, or it expires by itself.
@@ -106,11 +122,9 @@ function Waiting({ a, label, actions, onDecided }: { a: Approval; label?: string
         ) : null}
         {actions ? (
           <div className="flex flex-wrap items-center gap-2 border-t pt-3">
-            {a.agentWithdrawn ? null : (
-              <Button size="sm" disabled={busy !== undefined} onClick={() => decide("approve")}>
-                {busy === "approve" ? "Running…" : "Approve and run it"}
-              </Button>
-            )}
+            <Button size="sm" disabled={busy !== undefined || a.agentWithdrawn !== undefined} onClick={() => decide("approve")}>
+              {a.ticket !== undefined ? (busy === "approve" ? "Approving…" : "Approve the plan") : busy === "approve" ? "Running…" : "Approve and run it"}
+            </Button>
             <Button size="sm" variant="outline" disabled={busy !== undefined} onClick={() => decide("refuse")}>
               Refuse
             </Button>
@@ -142,7 +156,8 @@ function Decided({ rows, labels }: { rows: Approval[]; labels: Map<string, strin
             <TableRow key={a.id} className="align-top">
               <TableCell className="tabular-nums">{a.id}</TableCell>
               <TableCell>
-                <Badge variant={STATE[a.state].variant}>{STATE[a.state].label}</Badge>
+                {/* a plan's approval runs nothing: "done" means it was approved */}
+                <Badge variant={STATE[a.state].variant}>{a.ticket !== undefined && a.state === "done" ? "approved" : STATE[a.state].label}</Badge>
               </TableCell>
               <TableCell>
                 <Asker a={a} />
@@ -155,14 +170,35 @@ function Decided({ rows, labels }: { rows: Approval[]; labels: Map<string, strin
                 <Expand
                   summary={
                     <span>
-                      <span className="text-foreground">{labels.get(a.tool) ?? a.tool}</span> <span className="break-all">{argSummary(a.args)}</span>
+                      {a.ticket !== undefined ? (
+                        <span className="text-foreground">
+                          The plan of ticket {a.ticket}
+                          {a.plan ? ` for ${a.plan.ticket.player}: ${a.plan.calls.length} call${a.plan.calls.length === 1 ? "" : "s"}` : ""}
+                        </span>
+                      ) : (
+                        <>
+                          <span className="text-foreground">{labels.get(a.tool) ?? a.tool}</span> <span className="break-all">{argSummary(a.args)}</span>
+                        </>
+                      )}
                     </span>
                   }
                 >
                   <p className="text-sm">
                     <span className="font-medium">Why it needed a person:</span> {ended(a.reason)}
                   </p>
-                  <Arguments args={a.args} />
+                  {a.plan ? (
+                    <>
+                      <p className="text-sm">
+                        <Link className="text-primary underline-offset-4 hover:underline" to={`/tickets/${a.ticket}`}>
+                          Ticket {a.ticket}
+                        </Link>{" "}
+                        shows what was verified and what was done.
+                      </p>
+                      <PlanCalls calls={a.plan.calls} labels={labels} />
+                    </>
+                  ) : (
+                    <Arguments args={a.args} />
+                  )}
                   {a.result ? <Code>{a.result}</Code> : null}
                 </Expand>
               </TableCell>
@@ -195,7 +231,7 @@ export function ApprovalsPage() {
               <div className="flex flex-col gap-3">
                 {/* the oldest first: it has waited longest */}
                 {[...list.approvals].reverse().map((a) => (
-                  <Waiting key={a.id} a={a} label={labels.get(a.tool)} actions={list.actions} onDecided={reload} />
+                  <Waiting key={a.id} a={a} label={labels.get(a.tool)} labels={labels} actions={list.actions} onDecided={reload} />
                 ))}
                 {list.actions ? null : <ActionsOff />}
               </div>
@@ -211,7 +247,7 @@ export function ApprovalsPage() {
             <CardTitle className="text-base">An agent cannot say yes for you</CardTitle>
             <CardDescription>
               A large grant, a change to a protected character, a broadcast to a planet or the galaxy, starting or cancelling an arc, a change to the world, the stop switch, a dangerous eval, and stopping or restarting the server wait here when an agent asks for
-              them. The agent is told the approval&apos;s number and tells the player a person is being asked. What you do yourself in this application runs at once and is listed below as approved by you.
+              them. So does the plan of a support ticket, as one approval for all its calls: approving it runs nothing by itself, and the agent then makes exactly those calls. The agent is told the approval&apos;s number and tells the player a person is being asked. What you do yourself in this application runs at once and is listed below as approved by you.
             </CardDescription>
           </CardHeader>
         </Card>

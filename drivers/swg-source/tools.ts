@@ -1,6 +1,7 @@
 import { APPROVAL_HOURS_DEFAULT, APPROVAL_POLICIES, NeedsApproval, needsApproval, type ApprovalPolicy } from "../../packages/core/approvals.js";
 import { ERROR_PREFIX, textResult, type ToolDefinition } from "../../packages/core/tool.js";
 import { approvalTool } from "./approvals.js";
+import { ticketTool } from "./tickets.js";
 import type { DockerClient } from "../../packages/docker-engine/docker.js";
 import {
   BADGE_ACTIONS,
@@ -223,9 +224,32 @@ const NO_PARAMS = { type: "object", additionalProperties: false, properties: {} 
 
 type Run = (server: NgeServer, params: Record<string, unknown>, signal?: AbortSignal) => Promise<string>;
 
-/** Append the tool's use case and examples (tool-docs.ts) to its description. */
+/** The tools whose names are looked up in the game's tables before anything is sent (names.ts), and which names. */
+export const NAMES_CHECKED: Record<string, string> = {
+  nge_grant: "the item, object template, skill, xp type or buff",
+  nge_spawn: "the creature",
+  nge_scene: "the creature",
+  nge_chronicle: "create: each task's relic and target, and the item, buff or xp type of each reward, in every quest of a chain",
+  nge_prop: "the object template, when you give one",
+  nge_world: "place: the creature (a cast entry's too) or the object template",
+  nge_quest: "the quest",
+  nge_badge: "the badge",
+  nge_collection: "the collection, or the slot",
+  nge_narrate: "comm: the portrait's object template",
+  nge_draft: "everything a story names; an arc's creatures, objects and rewards; a cast entry's creature",
+};
+
+/** What the description of such a tool says about the check. */
+function namesLine(tool: string): string[] {
+  const what = NAMES_CHECKED[tool];
+  return what
+    ? [`Names are checked against the game before anything is sent (${what}). One the game does not have is refused with close names to choose from, such as \`the game has no creature named "crime_lord". Names with "crime": criminal, crimelord_guard.\`: pick one and call again. When the game's tables cannot be read the call goes on, and its result says \`name not checked\`.`]
+    : [];
+}
+
+/** Append what is checked, and the tool's use case and examples (tool-docs.ts), to its description. */
 function withDocs(def: ToolDefinition): ToolDefinition {
-  return { ...def, description: [def.description, ...docLines(def.name)].join("\n") };
+  return { ...def, description: [def.description, ...namesLine(def.name), ...docLines(def.name)].join("\n") };
 }
 
 function tool(server: NgeServer, def: Omit<ToolDefinition, "execute">, runIt: Run): ToolDefinition {
@@ -382,6 +406,7 @@ export function createTools(settings: NgeSettings, docker: DockerClient, clock?:
     ),
     ...gmTools(server, settings),
     withDocs(approvalTool(settings, clock ? () => clock.now() : undefined)),
+    withDocs(ticketTool(settings)),
     withDocs(guideTool()),
   ];
 }
@@ -850,7 +875,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
             text: { type: "string", description: `The content, up to ${CONTENT_TEXT_MAX} characters.` },
             data: {
               type: "object",
-              description: "Structured fields for the kind. An arc: phases. A story: quests (and for, by). A place: planet, x, z. A cast member: mobile (a creature name).",
+              description: "Structured fields for the kind. An arc: phases. A story: quests (and for, by). A place: planet, x, z. A cast member: mobile (a creature name), knows (a list of short facts the character knows; when it answers players by itself, it says it does not know anything beyond them).",
               additionalProperties: true,
               properties: {
                 for: { type: "string", description: "A story: the first name of the character it is written for, when it is for one." },
@@ -992,7 +1017,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
             wander: { type: "boolean", description: "npc: true makes them walk around the place. Default false: they stand." },
             listens: { type: "boolean", description: "npc: true makes the one character report what players say near it (scene events under the change's id), so you can answer through it with nge_actor. Not with attackable." },
             answers: { type: "boolean", description: "npc: true makes the one character answer players by itself: when a player speaks near it, a model this server asks says one line back, at once, and no agent is woken. It needs cast or about. Not with attackable or listens." },
-            about: { type: "string", description: "npc that answers: who it is and what it knows, in a few sentences (up to 1000 characters), when no cast entry says so." },
+            about: { type: "string", description: "npc that answers: who it is, on the first line, and after it one line for each thing it knows, a short fact each (up to 1000 characters together). It is told that it knows nothing of the world beyond these, its cast entry and the news, and says so when asked. Example: \"The harbour master. Gruff, fair.\nThe pads close at dusk.\nA freighter from Corellia is two days late.\"" },
             mood: { type: "string", description: "npc: an animation mood, such as npc_sitting_chair." },
             template: { type: "string", description: "object: a server object template under object/static/ or object/tangible/ (nge_find)." },
             region: { type: "string", description: "gcw: the war score category, such as gcw_region_tatooine_9. Or give planet, x and z for the war region at that point." },
@@ -1185,7 +1210,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
             wander: { type: "boolean", description: "npc: true makes them walk around the place. Default false: they stand." },
             listens: { type: "boolean", description: "npc: true makes the one character report what players say near it (scene events under the change's id), so you can answer through it with nge_actor. Not with attackable." },
             answers: { type: "boolean", description: "npc: true makes the one character answer players by itself: when a player speaks near it, a model this server asks says one line back, at once, and no agent is woken. It needs cast or about. Not with attackable or listens." },
-            about: { type: "string", description: "npc that answers: who it is and what it knows, in a few sentences (up to 1000 characters), when no cast entry says so." },
+            about: { type: "string", description: "npc that answers: who it is, on the first line, and after it one line for each thing it knows, a short fact each (up to 1000 characters together). It is told that it knows nothing of the world beyond these, its cast entry and the news, and says so when asked. Example: \"The harbour master. Gruff, fair.\nThe pads close at dusk.\nA freighter from Corellia is two days late.\"" },
             mood: { type: "string", description: "npc: an animation mood, such as npc_sitting_chair." },
             template: { type: "string", description: "object: a server object template under object/static/ or object/tangible/ (nge_find)." },
             region: { type: "string", description: "gcw: the war score category, such as gcw_region_tatooine_9. Or give planet, x and z for the war region at that point." },

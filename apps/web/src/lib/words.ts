@@ -19,6 +19,7 @@ export const NAV: Array<{ group: string; about: string; items: Array<{ to: strin
     items: [
       { to: "/", label: "Now", about: "Who is online, which stories are open, what just happened." },
       { to: "/approvals", label: "Approvals", about: "What an agent asked for that waits for a person: approve it and it runs, refuse it and it never does." },
+      { to: "/tickets", label: "Tickets", about: "Players' problems, each from the first message to \"is it fixed?\": what was checked, the fix that was proposed, who approved it, what was done." },
       { to: "/world", label: "World", about: "What the game master has put into the world for everyone: characters, objects, pushes on the war." },
       { to: "/news", label: "News", about: "What the server's NewsNet says: each planet's edition, every headline and where it came from. Write, change or remove one." },
       { to: "/stories", label: "Stories in play", about: "One character's story as it is being played: the plan for them and what has happened so far." },
@@ -159,8 +160,14 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Mode",
         means:
-          "What one kind of agent may do, as four things the service enforces: its tools, its limits, what of its calls waits for a person, and who it may act on. There are six. Developer: everything, for the owner alone. QA: reads everything and changes only the test characters. Support: reads a player's state and proposes a fix, such as restoring a quest step, and every change waits for you; it can never give credits. Game master: stories, quests and scenes for every player. Author: drafts only. Narrator: words only. A player's message must never reach an agent in developer mode.",
+          "What one kind of agent may do, as four things the service enforces: its tools, its limits, what of its calls waits for a person, and who it may act on. There are six. Developer: everything, for the owner alone. QA: reads everything and changes only the test characters. Support: works a player's problem as a ticket: it reads their state and proposes a fix, such as restoring a quest step, as a plan that waits for you; it can never give credits. Game master: stories, quests and scenes for every player. Author: drafts only. Narrator: words only. A player's message must never reach an agent in developer mode.",
       },
+      {
+        word: "Ticket",
+        means:
+          "A player's problem, kept from their first message to their answer to \"is it fixed?\". The support agent opens it with the player's own words, records what it found by reading the game, and writes the fix as a plan: the exact tool calls. The plan waits for you as one approval. Once you approve it, the agent makes those calls and no others, asks the player whether it is fixed, and closes the ticket with a summary. Example: kira says she lost a quest's datapad. The agent reads her quest and her inventory, proposes to give the datapad back once, you approve, she answers yes, and the ticket is closed as fixed. A ticket ends as fixed, not a fault, cannot fix, or no answer.",
+      },
+      { word: "Plan", means: "The fix a ticket proposes, as the exact tool calls in order. You approve or refuse it as a whole, on the Approvals page or on the ticket's page. A plan that holds something the support mode may never do, such as credits, is refused when it is written and never reaches you." },
       { word: "Role", means: "The same thing as a mode, as the log names it: developer, qa, support, gamemaster, author, narrator. An agent holds one token, the token carries one role, and the agent is never told about tools outside it." },
       { word: "Approval policy", means: "What of a mode's calls waits for a person: nothing, the risky ones, or every change. Chosen for each mode on the Modes page, and used from the next call on." },
       { word: "Test character", means: "A character the QA mode may change, such as one made for trying a new quest. The list is on the Modes page. A change to anyone else is refused, not kept for approval, and a protected character cannot be on it." },
@@ -185,6 +192,8 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       { word: "Quest", means: "A quest in the player's journal, written by the game master with the game's own Chronicles system. The game runs it and counts its tasks." },
       { word: "World change", means: "Something put into the world for everyone, not for one player: a character in a town, a camp, a tent, a push on the war. It is put back after a restart, and taken out when its phase ends." },
       { word: "A character that listens, or answers", means: "A character put into the world can be voiced. One that listens wakes the game master, who answers through it. One that answers speaks for itself: a fast model says one line back." },
+      { word: "What a character knows", means: "Short facts a character that answers by itself is given: the rows under What it knows of its entry in the canon, or the lines after the first of a world change's description. It is told that it knows nothing else of the world, and asked for more it says so. For example: The well went dry nine days ago." },
+      { word: "Six questions", means: "What Try it does for the job A character answering a player on the Settings page. A made-up character with five facts is asked six questions, three it can answer and three it cannot. A reply passes when it gives the fact, or says it does not know without making up a name, a number or a place." },
       { word: "Ledger", means: "Who took part in each phase of an arc. Everyone in it is paid the phase's rewards when the phase ends." },
       { word: "Payout", means: "A phase's rewards for one character. A character who is offline is paid at their next login. A payout that would take the arc over its budget is not paid, and the arc's log says so." },
       {

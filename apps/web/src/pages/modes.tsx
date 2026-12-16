@@ -68,6 +68,12 @@ function Policy({ mode, actions, onSaved }: { mode: Mode; actions: boolean; onSa
         <p className="text-sm font-medium">{words.label}</p>
       )}
       <p className="text-sm">{words.means}</p>
+      {mode.throughTickets ? (
+        <p className="text-sm">
+          This mode changes the game only through a ticket: it writes the fix as a plan, and what waits for you is the plan as a whole, on the Approvals page and on the ticket&apos;s page. A change it tries to make any other way is refused.
+          {mode.policy === "none" ? " With this policy a plan does not wait: it is kept as approved, and the ticket says that nobody was asked." : ""}
+        </p>
+      ) : null}
       <p className="text-xs text-muted-foreground">
         {policySource(mode, when)}
         {mode.policy !== mode.policyBuiltIn ? ` The mode's own is "${policyWords(mode.policyBuiltIn).label.toLowerCase()}".` : ""}

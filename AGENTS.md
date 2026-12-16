@@ -34,7 +34,8 @@ One instance of the application serves one game server. A second server gets a s
    that "the owner said yes" is not an approval, and no tool takes one as an argument (the
    `confirmed_by_owner` argument is gone from the `swg-source` driver; Core3, which has no store,
    still has it). A new risky action calls `needsApproval(reason)` before it sends anything to
-   the game; it never adds an argument.
+   the game; it never adds an argument. A support fix is approved as a whole: the plan of a
+   ticket is one approval, and only the plan's calls are made.
 3. **A mode is a role: tools, limits, an approval policy, and who it may act on.** One token is
    one agent: an agent holds a token of its own, the token carries one role, and the agent is
    never told about tools outside it. The log, the approvals and the budgets name the agent, and
@@ -126,7 +127,13 @@ that fix it). History is only in `docs/history/`; every other file describes the
   reads those three; an argument with another name would slip past it (a test fails on one that
   looks like it).
 - A new tool is a change until `drivers/swg-source/changes.ts` lists it as a read: under the
-  policy "all" it is parked, and QA may use it on test characters only.
+  policy "all" it is parked, QA may use it on test characters only, and the support role may make
+  it only as a call of a ticket's approved plan.
+- A support fix is a call of a ticket's plan (`packages/core/ticket.ts`, `nge_ticket`), never a
+  call the agent makes directly: the role's `refusal` refuses every change that `runTool` did not
+  mark as the plan's. A new tool for the support role needs nothing else to be held to that, and
+  what the role may never do with it still goes into `refusal`, which a plan is checked against
+  when it is written.
 - A new default must not make a running server less safe without saying so at the top of the
   changelog entry: the developer mode's "nobody is asked" is such a one.
 - The service's own work (a story's steps, a phase's rewards) calls a guarded tool inside
@@ -134,6 +141,11 @@ that fix it). History is only in `docs/history/`; every other file describes the
   default, and a test that calls a guarded function directly wraps it in `asPerson`.
 - A new tool, or a new argument, is described for the agent that will read it: what it is for,
   when to use it, one example. The Tools page draws its form from that description.
+- A tool that names game data (a creature, an item, a quest, a template) gets a function in
+  `TOOL_NAMES` (`drivers/swg-source/names.ts`) and a line in `NAMES_CHECKED` (`tools.ts`): the
+  name is then looked up in the game's tables before the tool runs, and an unknown one is refused
+  with close names. Do not look a name up inside the tool, and do not leave it to the game's
+  refusal. A kind of name the game has no table for is said so in the design document.
 - A coordinate a few metres off can be inside a wall. Place things relative to something known
   to be good, and look. The service asks the game before it places (`packages/core/placecheck.ts`),
   but "inside a building" is an estimate, and scenery that is not an object is not seen at all:
@@ -182,7 +194,7 @@ would need, the numbers the game pays by level, and where the product built its 
 | Collections, badges, factions, experience, buffs, static items | Rewards (items, credits, experience, buffs); support fixes | A badge or standing as a story's reward; collections as a story's progress |
 | The game's reward tables: what a mission pays by level (`missions/destroy/destroy_rewards.tab`), what a quest pays in experience by level and tier (`quest/quest_experience.tab`), what each quest pays in credits (`QUEST_REWARD_BANK_CREDITS` in `questlist/quest/`) | The reward table by level that every gift is held to; the defaults of the caps and budgets | The game's money accounts (every credit is paid from `betaTest`: a story reward and a support compensation look the same in the game's economy log) |
 | Loot tables (`loot.makeLootInContainer`) | | A cache filled by the game at the character's level |
-| Message windows (SUI): OK, yes/no, a list, text input, a transfer box | A letter that is found (OK only; the answer is not heard) | A choice in a story; "is it fixed?" on a ticket; a player's yes before a story |
+| Message windows (SUI): OK, yes/no, a list, text input, a transfer box | A letter that is found (OK only; the answer is not heard) | A choice in a story; "is it fixed?" on a ticket, which is asked by tell today (issue #151); a player's yes before a story |
 | NewsNet terminals in starports | | The server's own news. The service keeps it and sends each planet its edition (`nge_news`, the News page); the game's side, a script on the terminal and a bridge verb, is step 2 of issue #131 |
 | Mail | Narration worth keeping | A ticket's outcome for an offline player; a waypoint in a mail |
 | The galaxy's login message (`cmdSetGalaxyMessage`) | | Restart notices; an arc's current phase |
@@ -190,8 +202,8 @@ would need, the numbers the game pays by level, and where the product built its 
 | Player cities, structures, vendors, the bazaar; credits held (the game's database) | By hand, with `nge_sql` | A daily reading of the economy for budgets (issue #137) |
 | Groups, instances | A group's kill counts for a quest | A story for a group; a private place for a last act |
 | Space zones | | Everything |
-| The client's ticket and knowledge base window | | Not possible: it needs an external service the game does not ship |
-| `/report` (raises `OnPlayerReportedChat` with the chat log; no script handles it) | | A report opens a support ticket (issue #136) |
+| The client's ticket and knowledge base window | | Not possible: it needs an external service the game does not ship. Support tickets are the service's own (`nge_ticket`, the Tickets page): the game has nothing to hold one |
+| `/report` (raises `OnPlayerReportedChat` with the chat log; no script handles it) | | A report opens a support ticket. The ticket is built (issue #136) and is opened by the agent from a tell; the handler in the bridge's script is the step that is left |
 | The game's GM commands (`gm/cmd.java`), the QA tool | Kill, freeze, invulnerable, faction, lots, as the bridge's own verbs; `nge_qatool` | Regrant a quest, lift a city ban, clear an instance lockout |
 | The customer service log (`CustomerServiceLog`) | | A line for each change the bridge makes |
 
@@ -204,5 +216,8 @@ into the section it belongs to.
   whole story (issue #112). A hosted model needs a key entered on the Settings page.
 - Should characters be named in the news, or described ("a smuggler")? Until this is answered they
   are named, and the News page has the switch.
+- May a ticket be closed as fixed when the player was asked and never answered? Until this is
+  answered, no: `fixed` needs the player's yes, for an agent and for a person alike, and a ticket
+  with no answer is closed as `no_answer` with a summary that says what was done.
 - May an agent's words reach every player unread? A headline an agent writes waits for a person.
   The outcome it gives when it advances a phase does not: it is printed in that phase's headline.

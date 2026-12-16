@@ -66,7 +66,7 @@ application uses, with an example for each.
 | Page | Shows | Can do |
 |---|---|---|
 | Studio | A chat with the authoring agent: it looks things up in the game and saves drafts | Tell it a story, or ask for a theme, a server event, an arc, a character, a place |
-| Canon | Everything written about the world, by kind and state. It is the script, not a record of what happened | Write, edit (each save is a version), approve, switch on, end, archive. Each kind has its own fields: a place its planet and coordinates, a character the creature it appears as, an arc who it is for and its phases, a playable story its quests and steps |
+| Canon | Everything written about the world, by kind and state. It is the script, not a record of what happened | Write, edit (each save is a version), approve, switch on, end, archive. Each kind has its own fields: a place its planet and coordinates, a character the creature it appears as and what it knows (short facts, a row each), an arc who it is for and its phases, a playable story its quests and steps |
 | Arcs, and one arc | Stories for many players at once: who each is for, its phases, which one runs, its count, who took part, the arc's budget with what it has given, the log | Start, count, advance, suspend, resume, cancel |
 
 **In the game**: what is in the game now, and who is playing what.
@@ -74,7 +74,8 @@ application uses, with an example for each.
 | Page | Shows | Can do |
 |---|---|---|
 | Now | Stories in play, who is online, the latest agent activity and game log lines, live. On top, when there is one, a warning: a job whose model failed three times in a row, a character that answers by itself and has said all it may this hour | |
-| Approvals | What an agent asked for that waits for a person: who asked, the tool, its arguments as lines to read, and why it needs a person. Below, what was decided and how it ended. The number of waiting ones shows beside the page's name on every page | Approve (the call runs at once, with the arguments shown) or refuse (it never runs), with a reason the agent reads |
+| Approvals | What an agent asked for that waits for a person: who asked, the tool, its arguments as lines to read, and why it needs a person. The plan of a support ticket is one approval: it shows the player's words, what was verified and each proposed call, and approving it runs nothing by itself. Below, what was decided and how it ended. The number of waiting ones shows beside the page's name on every page | Approve (the call runs at once, with the arguments shown) or refuse (it never runs), with a reason the agent reads |
+| Tickets, and one ticket | Players' problems, by state, what waits for a person first. For one ticket: the player's words, what the support agent verified with the calls it read with, the plan with each call as lines to read and where each stands, who approved it, what was done and what each call answered, the player's answer, the closing summary, a timeline, and every call of the agent activity that belongs to it | Approve or refuse the plan (the same action as on the Approvals page), add a note, close the ticket with how it ended and a summary |
 | World | What the game master has put into the world for everyone, and what was last said with a character that answers by itself | Look now; take a hand-placed change out |
 | News | Each planet's edition as a player reads it, every headline with the arc or story it came from, and whether characters are named | Write a headline (its words, a planet or everywhere, for how many days); change or remove any; switch names on or off |
 | Stories in play, and one of them | One character's story as it is played: the brief and one timeline of its notes, the tool calls made for it and what the game reported | Add a note for the agent, rewrite the brief, close it as done, failed or abandoned, archive it |
@@ -128,6 +129,16 @@ the next request. Nothing is restarted.
 | Writing a story | Turns a story you tell into a complete, playable one. The most demanding job: give it the strongest model you have |
 | Writing an arc | Writes a story for the whole server in phases |
 | A character answering a player | Says one line back, each time a player speaks to a character that answers by itself: one placed in the world (a world change with `answers`), or one in a scene of a story the server runs. Asked often and read at once: a fast, cheap model |
+
+**Try it** asks the job's model for one short sentence: does the key work, does the model answer,
+how fast. For "A character answering a player" it asks six questions instead. A made-up character
+(a moisture farmer with five facts) is asked three things it can answer from its facts and three
+it cannot: who pays the raiders, how many there were, where their camp is. The page shows each
+reply with passed or failed, the reason, and the time it took. A reply passes when it gives the
+fact, or when it says it does not know and names no faction, number or place. The grading is done
+by rule in the Studio service, not by a model, so the same reply always gets the same result. A
+model that fails the questions it cannot answer will have characters make things up in the game:
+choose another, or a higher effort, and try again. Nothing of it is stored.
 
 In the Studio you say what you are making (anything, a story, an arc), and that chooses the job.
 A job with nothing chosen follows Studio chat. Each job also takes an effort where the provider
@@ -260,7 +271,7 @@ choice.
 |---|---|---|
 | `GM_TOKEN` | developer | The owner's own agent. Never an agent a player's message can reach |
 | `GM_TOKEN_GAMEMASTER` | game master | The agent that answers players in game with stories |
-| `GM_TOKEN_SUPPORT` | support | An agent that answers players with a problem. Every change it asks for shows on the Approvals page |
+| `GM_TOKEN_SUPPORT` | support | An agent that answers players with a problem. It works each as a ticket (the Tickets page): it changes the game only as a call of a ticket's plan, and the plan waits for a person on the Approvals page and on the ticket's own page |
 | `GM_TOKEN_QA` | QA | A developer's or tester's agent. Set the test characters on the Modes page first: until then it can change nobody |
 | `GM_TOKEN_AUTHOR` | author | The Studio (the compose file does this) |
 | `GM_TOKEN_NARRATOR` | narrator | An agent that recaps and narrates |

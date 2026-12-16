@@ -37,15 +37,16 @@ export interface McpOptions {
    * Told about every tool call after it finishes. Must not throw. `person` is set when a person
    * stood behind a call that needed one (with `approval`, the number of the parked call they approved).
    */
-  onCall?: (call: { tool: string; args: Record<string, unknown>; result: string; isError: boolean; ms: number; role: string; client: string; agent?: AgentRef; person?: string; approval?: number }) => void;
+  onCall?: (call: { tool: string; args: Record<string, unknown>; result: string; isError: boolean; ms: number; role: string; client: string; agent?: AgentRef; person?: string; approval?: number; ticket?: number }) => void;
   /** Where a call that needs a person is kept until one decides. Unset: such a call is refused. */
   approvals?: ApprovalGate;
   /**
    * This view's own limits: why it may not make this call, or undefined when it may. Asked before
    * the approval policy and before the tool, for every caller of the view, a person included: a
-   * call it refuses is never parked and never run.
+   * call it refuses is never parked and never run. `by.ticket` is set when the call is the next
+   * call of that support ticket's approved plan, which only the service can say (`runTool`'s `by`).
    */
-  limits?: (tool: string, args: Record<string, unknown>, signal?: AbortSignal) => Promise<string | undefined> | string | undefined;
+  limits?: (tool: string, args: Record<string, unknown>, signal?: AbortSignal, by?: { ticket?: number }) => Promise<string | undefined> | string | undefined;
 }
 
 /** What `runTool` needs of the approvals (approvals.ts). */
@@ -156,6 +157,8 @@ export async function runTool(
     approval?: number;
     /** The agent whose token the call came with, or that asked for the parked call. */
     agent?: AgentRef;
+    /** The support ticket whose approved plan this call is the next call of. Only the ticket's own service sets it. */
+    ticket?: number;
   },
 ): Promise<{ content: Array<{ type: "text"; text: string }>; text: string; isError: boolean }> {
   const started = Date.now();
@@ -172,7 +175,7 @@ export async function runTool(
   } else {
     try {
       // The view's limits come first: what a role may never do is refused, not kept for a person.
-      const refused = await o.limits?.(name, args, by.signal);
+      const refused = await o.limits?.(name, args, by.signal, { ticket: by.ticket });
       if (refused !== undefined) throw new Error(refused);
       caller.policy = (await gate?.policy(role)) ?? "risky";
       if (caller.person === undefined && caller.policy === "all" && gate?.changes?.(name, args, role)) throw new NeedsApproval("it changes something, and a person approves every change this role makes");
@@ -196,7 +199,7 @@ export async function runTool(
   }
   const stoodBehind = by.person !== undefined && (by.approval !== undefined || caller.passed.length > 0);
   try {
-    o.onCall?.({ tool: name, args, result: text, isError, ms: Date.now() - started, role, client: by.client, ...(by.agent ? { agent: by.agent } : {}), ...(stoodBehind ? { person: by.person } : {}), ...(by.approval !== undefined ? { approval: by.approval } : {}) });
+    o.onCall?.({ tool: name, args, result: text, isError, ms: Date.now() - started, role, client: by.client, ...(by.agent ? { agent: by.agent } : {}), ...(stoodBehind ? { person: by.person } : {}), ...(by.approval !== undefined ? { approval: by.approval } : {}), ...(by.ticket !== undefined ? { ticket: by.ticket } : {}) });
   } catch (e) {
     console.error(`[mcp] onCall failed: ${e instanceof Error ? e.message : String(e)}`);
   }

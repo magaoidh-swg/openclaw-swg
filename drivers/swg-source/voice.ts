@@ -7,10 +7,15 @@
  * the character say it.
  *
  *   player speaks → the game writes `heard` → the event intake → heard() here
- *     → who the character is (its cast entry), what is true now (the arc's phase, the news on its planet), what was said
+ *     → who the character is (its cast entry), what it knows, what is true now (the arc's phase, the news on its planet), what was said
  *     → the Studio's model answers one line, or nothing → the character says it
  *
  * The model is given no tools. All it can do is have this one character speak.
+ *
+ * What a character knows is a list of short facts: a cast entry's detail `knows`, and every line
+ * after the first of a world change's `about` (the first line says who it is). The model is told
+ * that it knows nothing of the world beyond what it is given, and to say so in character. Whether
+ * a model keeps to that is tried from the Settings page (the Studio's exam, apps/studio/src/studio/exam.py).
  */
 import { phasesOf } from "../../packages/core/arc.js";
 import type { Store } from "../../packages/core/store.js";
@@ -60,10 +65,15 @@ export async function voiceCeilings(store: Store, nowMs: number): Promise<VoiceC
 export const VOICE_TIMEOUT_MS = 25_000;
 /** The game's limit for a spoken line. */
 const LINE_MAX = 400;
+/** How many facts a character is given, and how long one may be: the Studio takes no more. */
+export const VOICE_KNOWS_MAX = 20;
+export const VOICE_FACT_MAX = 300;
 
 export interface VoiceAsk {
   character: string;
   about: string;
+  /** What it knows, one short fact each. Beyond these, and who it is and what is true now, it says it does not know. */
+  knows: string[];
   world: string;
   place: string;
   player: string;
@@ -125,6 +135,31 @@ function details(data: string): string {
   }
 }
 
+/** A list of facts as the Studio takes it: each one line, none empty, not too long and not too many. */
+export function facts(list: readonly unknown[]): string[] {
+  return list
+    .filter((fact): fact is string => typeof fact === "string")
+    .map((fact) => fact.replace(/^\s*[-*•]\s+/, "").replace(/\s+/g, " ").trim().slice(0, VOICE_FACT_MAX))
+    .filter(Boolean)
+    .slice(0, VOICE_KNOWS_MAX);
+}
+
+/** What a cast entry says its character knows: the detail `knows`, a list of short facts. */
+export function knowsOf(data: string): string[] {
+  try {
+    const held = (JSON.parse(data) as { knows?: unknown }).knows;
+    return Array.isArray(held) ? facts(held) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** A world change's `about`: its first line says who the character is, and each line after it is one thing it knows. */
+export function aboutParts(about: string | undefined): { who: string; knows: string[] } {
+  const lines = (about ?? "").split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  return { who: lines[0] ?? "", knows: facts(lines.slice(1)) };
+}
+
 /** One spoken line the game takes: one line, printable, not too long. */
 export function spoken(line: string): string {
   return line
@@ -138,6 +173,8 @@ export function spoken(line: string): string {
 export interface VoicePart {
   character: string;
   about: string;
+  /** What it knows. Unset: nothing beyond who it is and what is true now. */
+  knows?: string[];
   world: string;
   place: string;
 }
@@ -206,7 +243,9 @@ export function createVoice(d: VoiceDeps): Voice {
     if (!spec.answers) return undefined;
     const cast = spec.cast ? await store.getContent(spec.cast) : undefined;
     const character = spec.name ?? cast?.title ?? spec.mobile?.replaceAll("_", " ") ?? "someone";
-    const about = [cast ? [cast.summary, cast.text, details(cast.data)].filter(Boolean).join("\n") : "", spec.about ?? ""].filter(Boolean).join("\n");
+    const own = aboutParts(spec.about);
+    const about = [cast ? [cast.summary, cast.text, details(cast.data)].filter(Boolean).join("\n") : "", own.who].filter(Boolean).join("\n");
+    const knows = facts([...(cast ? knowsOf(cast.data) : []), ...own.knows]);
     let world = "";
     if (held.arc) {
       const arc = await store.getContent(held.arc);
@@ -217,7 +256,7 @@ export function createVoice(d: VoiceDeps): Voice {
     // what anyone in town might have heard: the edition of the planet it stands on
     const news = d.news ? await d.news(spec.planet).catch(() => "") : "";
     if (news) world = [world, `The news here lately, which you have heard like anyone else:\n${news}`].filter(Boolean).join("\n\n");
-    return { character, about, world, place: `on the planet ${spec.planet}` };
+    return { character, about, knows, world, place: `on the planet ${spec.planet}` };
   }
 
   async function answer(ev: AgentEvent, given?: VoicePart): Promise<void> {
@@ -245,7 +284,7 @@ export function createVoice(d: VoiceDeps): Voice {
     let reply: VoiceAnswer;
     try {
       reply = await d.ask(
-        { character, about: about.slice(0, 6000), world: world.slice(0, 4000), place: part.place, player: ev.who as string, text: (ev.text as string).slice(0, 500), said },
+        { character, about: about.slice(0, 6000), knows: facts(part.knows ?? []), world: world.slice(0, 4000), place: part.place, player: ev.who as string, text: (ev.text as string).slice(0, 500), said },
         AbortSignal.timeout(VOICE_TIMEOUT_MS),
       );
     } catch (e) {

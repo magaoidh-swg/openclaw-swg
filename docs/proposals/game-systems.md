@@ -215,7 +215,9 @@ In order of what they protect or unlock, each with the system it rides on.
    credits held and bazaar listings through SQL. A budget can then be stated as a share of what
    exists, and the game's own records separate support from story. Rides on named money accounts
    and the game's database. Issue #137.
-3. **A report in the game opens a ticket, and a window closes it.** A handler for
+3. **A report in the game opens a ticket, and a window closes it.** (The ticket itself is built:
+   issue #136, `nge_ticket`. Today the agent opens it from a tell and asks "is it fixed?" by
+   tell; what follows is the part that is left.) A handler for
    `OnPlayerReportedChat` turns `/report` into a ticket with the chat the game attached, and a
    yes/no window asks the player whether it is fixed. The ticket of issue #136 then starts and
    ends inside the game, with evidence the player did not have to retell. Rides on the report

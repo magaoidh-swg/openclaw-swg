@@ -1,5 +1,6 @@
 // The game master service's data API (/api) and the studio service's API (/studio), typed.
 import type { FieldSpec } from "@/lib/schema";
+import type { ClosedAs, PlannedCall, TicketState } from "@/lib/tickets";
 
 export interface Story {
   id: string;
@@ -36,6 +37,8 @@ export interface ToolCall {
   /** The agent whose token the call came with (its id), and its name. */
   agent?: string;
   agentName?: string;
+  /** The support ticket it belongs to. */
+  ticket?: number;
 }
 
 /** An agent: a name, a mode, and a token of its own. The token is never in this. */
@@ -505,6 +508,78 @@ export interface Approval {
   result?: string;
   expires: string;
   updated: string;
+  /** Set when this is the approval of a support ticket's plan, not of one call. */
+  ticket?: number;
+  /** With a ticket's plan: the ticket, what was verified, and each call. */
+  plan?: ApprovalPlan;
+}
+
+/** A read call kept with a verification. */
+export interface ReadCall {
+  ts: string;
+  tool: string;
+  args: string;
+  ok: boolean;
+  result: string;
+}
+
+export type { ClosedAs, PlannedCall, TicketState };
+
+/** A support ticket: a player's problem from the first message to "is it fixed?". */
+export interface Ticket {
+  id: number;
+  opened: string;
+  updated: string;
+  player: string;
+  /** What they say is wrong, in their words. */
+  words: string;
+  state: TicketState;
+  closedAs?: ClosedAs;
+  role: string;
+  client: string;
+  verified: "no" | "yes" | "unverified";
+  approval?: number;
+  /** How many calls of the plan have run. */
+  step: number;
+  asked?: string;
+  fixed?: boolean;
+  summary?: string;
+}
+
+/** One line of a ticket's timeline, with its data read. */
+export interface TicketEntry {
+  n: number;
+  ticket: number;
+  ts: string;
+  kind: string;
+  who: string;
+  text: string;
+  data: { calls?: unknown[]; approval?: number; step?: number; of?: number; tool?: string; args?: Record<string, unknown>; ok?: boolean; result?: string; fixed?: boolean; as?: string };
+}
+
+export interface ApprovalPlan {
+  ticket: Pick<Ticket, "id" | "player" | "words" | "state" | "opened">;
+  verified: TicketEntry[];
+  /** What the plan puts right and why, in the agent's words. */
+  text: string;
+  calls: PlannedCall[];
+}
+
+export interface TicketList {
+  /** Whether this server lets the web application add a note and close a ticket. */
+  actions: boolean;
+  tickets: Ticket[];
+}
+
+export interface TicketDetail {
+  actions: boolean;
+  /** Whether the plan's approval can be decided here. */
+  decide: boolean;
+  ticket: Ticket;
+  plan: PlannedCall[];
+  entries: TicketEntry[];
+  approval?: Approval;
+  calls: ToolCall[];
 }
 
 export interface ApprovalList {
@@ -536,6 +611,8 @@ export interface Mode {
   policySavedAt?: string;
   /** Tools never kept for approval for being a change. */
   free: string[];
+  /** It changes the game only as a call of a support ticket's approved plan. */
+  throughTickets?: boolean;
   /** A token is set for it in the server's configuration. */
   token: boolean;
   /** How many agents with a token of their own work in this mode. */
@@ -608,6 +685,13 @@ export const api = {
   addAgent: (name: string, mode: string) => post<NewAgent>("/api/agents", { name, mode }),
   /** Withdraw an agent's token: its next request is refused. */
   withdrawAgent: (id: string) => post<{ agent: Agent }>(`/api/agents/${id}/withdraw`, {}),
+  /** Support tickets: the open ones, the closed ones, or all; newest first. */
+  tickets: (state: "open" | "closed" | "all") => request<TicketList>(`/api/tickets?state=${state}`),
+  ticket: (id: number) => request<TicketDetail>(`/api/tickets/${id}`),
+  /** A person's note on a ticket. */
+  noteTicket: (id: number, text: string) => post<Ticket>(`/api/tickets/${id}/note`, { text }),
+  /** Close a ticket with how it ended and a summary. Refused as fixed unless the player was asked and said yes. */
+  closeTicket: (id: number, as: ClosedAs, summary: string) => post<Ticket>(`/api/tickets/${id}/close`, { as, summary }),
 };
 
 export type ProviderId = "anthropic" | "openai" | "xai" | "compatible" | "ollama";
@@ -650,6 +734,18 @@ export interface StudioSettings {
 
 const send = <T>(method: string, path: string, body?: unknown) => request<T>(path, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
 
+/** The Studio's exam of the model that speaks for characters: six questions, each reply graded by rule. */
+export interface VoiceExam {
+  ok: boolean;
+  passed: number;
+  total: number;
+  seconds: number;
+  model: string;
+  answers: Array<{ question: string; answerable: boolean; about: string; reply: string; passed: boolean; why: string; seconds: number }>;
+  /** The model could not be asked: the exam stopped there. */
+  problem: string | null;
+}
+
 export const studio = {
   settings: () => request<StudioSettings>("/studio/settings"),
   saveProvider: (id: ProviderId, change: { api_key?: string; base_url?: string; clear_key?: boolean }) => send<StudioSettings>("PUT", `/studio/settings/providers/${id}`, change),
@@ -657,6 +753,7 @@ export const studio = {
   saveJob: (job: JobId, choice: { provider: ProviderId; model: string; effort: Effort }) => send<StudioSettings>("PUT", `/studio/settings/jobs/${job}`, choice),
   clearJob: (job: JobId) => send<StudioSettings>("DELETE", `/studio/settings/jobs/${job}`),
   tryJob: (job: JobId) => send<{ ok: boolean; seconds: number; text: string }>("POST", `/studio/settings/jobs/${job}/try`),
+  examVoice: () => send<VoiceExam>("POST", "/studio/settings/jobs/voice/exam"),
   info: () => request<StudioInfo>("/studio/info"),
   /** What the application's own model calls used in the last days, by day, by job and by model. */
   usage: (days: number) => request<ModelUse>(`/studio/usage?days=${days}`),

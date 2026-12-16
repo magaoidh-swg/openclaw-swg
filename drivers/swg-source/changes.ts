@@ -10,6 +10,9 @@ const READ_TOOLS: ReadonlySet<string> = new Set([
   "nge_journal", "nge_events", "nge_canon", "nge_activity", "nge_history", "nge_situation", "nge_scene_events", "nge_guide", "nge_approval",
   // A draft changes nothing until a person approves it on the Canon page: that is its approval.
   "nge_draft",
+  // A ticket is the service's record. Its plan waits for a person as a whole, and `act` makes each
+  // planned call through runTool, where the call is guarded and recorded as itself.
+  "nge_ticket",
 ]);
 
 /**

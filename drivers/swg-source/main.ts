@@ -14,6 +14,7 @@
  * SWG_MCP_WEB_ACTIONS: whether the web application may run tools as the operator (on, off). Default: on behind
  * a password, off when open.
  * Approvals: approvalPolicy and approvalHours in the settings file (docs/mcp-server.md).
+ * Support tickets (tickets.ts): kept in the store; a ticket's plan is one approval, decided like any other.
  * Agents (packages/core/agents.ts): a person makes an agent on the Agents page of the web application and gives its
  * token to one MCP client; the service keeps the token's hash. The tokens below still work, and name no agent.
  * Modes (roles.ts): SWG_MCP_TOKEN is the developer's token: every tool. SWG_MCP_TOKEN_<ROLE> or
@@ -118,7 +119,7 @@ async function main(): Promise<void> {
   // A call that needs a person is parked in the store, and run when a person approves it.
   // What the roles' limits ask of this server: the test list as it stands, and the game's quest tables.
   const context = roleContext(settings, (name, signal) => game?.gm.questItem(name, signal) ?? Promise.resolve(undefined));
-  const { options, approvals } = withApprovals(plain, settings, undefined, context);
+  const { options, approvals, tickets } = withApprovals(plain, settings, undefined, context);
   const importAt = process.argv.indexOf("--import-store");
   if (importAt >= 0) {
     const file = process.argv[importAt + 1];
@@ -210,6 +211,8 @@ async function main(): Promise<void> {
         // The operator is a person: what would wait for one runs at once, recorded as approved by them.
         runTool: webActions ? (name, args, signal) => runTool(options, name, args, { id: `web-${++runs}`, client: "web", role: OPERATOR_ROLE, person: OPERATOR_ROLE, signal }) : undefined,
         approvals: webActions ? { approve: (id) => approvals.approve(id, OPERATOR_ROLE), refuse: (id, why) => approvals.refuse(id, OPERATOR_ROLE, why) } : undefined,
+        // A person's note on a support ticket, and closing one: the same rules hold as for an agent.
+        tickets: webActions ? { note: (id, text) => tickets.note(id, text, OPERATOR_ROLE), close: (id, as, summary) => tickets.close(id, as, summary, OPERATOR_ROLE) } : undefined,
         // The Modes page: each role with its tools, limits and policy. Saving is one of the operator's actions.
         modes: {
           list: async () => modesView(settings, tokens, options.tools.map((t) => t.name), await agents.list().catch(() => [])),
@@ -243,6 +246,9 @@ async function main(): Promise<void> {
       .then(async (store) => {
         // An approval nobody decided in time is over, whether or not anyone looks.
         await approvals.sweep();
+        // A ticket whose plan nobody decided in time goes back to verified: its agent reads that, and plans again or closes it.
+        // It must not stop the arcs' clock: a ticket that cannot be moved now is looked at again in a minute, and whenever it is read.
+        await tickets.sweep().catch((e: unknown) => console.error(`[swg-gamemaster] tickets: ${e instanceof Error ? e.message : String(e)}`));
         return tickArcs(store, Date.now(), (await game?.gm.newsOptions()) ?? { names: settings.newsNames });
       })
       .then((moves) => {

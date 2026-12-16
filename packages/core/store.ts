@@ -8,6 +8,7 @@
  */
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
+import { planKept, type Ticket, type TicketChange, type TicketEntry, type TicketState } from "./ticket.js";
 
 export interface Story {
   id: string;
@@ -53,6 +54,10 @@ export interface ToolCall {
   agent?: string;
   /** That agent's name as it is now. Read from the agents, never written with the call. */
   agentName?: string;
+  /** Its number in the log; set when it is read back. */
+  n?: number;
+  /** The support ticket it belongs to: a read a verification kept, a call of the ticket's plan, or a call to the ticket itself. */
+  ticket?: number;
 }
 
 /** One line of the game's event file, as stored. */
@@ -265,6 +270,13 @@ export interface Approval {
   /** A waiting approval is not run after this time (ISO). */
   expires: string;
   updated: string;
+  /**
+   * Set when this is the approval of a support ticket's plan and not of one call: `args` then holds
+   * the ticket's number and the plan's calls (it is read from them), and approving it runs nothing
+   * by itself. The ticket's agent runs the calls, one at a time and exactly as they stand here
+   * (nge_ticket action=act).
+   */
+  ticket?: number;
 }
 
 /**
@@ -377,6 +389,10 @@ export interface CallFilter {
   errorsOnly?: boolean;
   /** ISO time: only calls at or after it. */
   since?: string;
+  /** Only calls with a number above this. */
+  afterN?: number;
+  /** Only calls that belong to this support ticket. */
+  ticket?: number;
   limit?: number;
 }
 
@@ -458,6 +474,19 @@ export interface Store {
   expireApprovals(now: string): Promise<number>;
   /** Approved calls that never reported an end (the service stopped while one ran) become `failed`. Returns how many. */
   failInterruptedApprovals(now: string, result: string): Promise<number>;
+  /** Open a support ticket: it is `raised`. */
+  addTicket(t: Pick<Ticket, "player" | "words" | "role" | "client">, now: string): Promise<Ticket>;
+  getTicket(id: number): Promise<Ticket | undefined>;
+  /** Newest first. `open`: true for every ticket that is not closed, false for the closed ones. */
+  tickets(filter?: { states?: readonly TicketState[]; open?: boolean; player?: string; limit?: number }): Promise<Ticket[]>;
+  /** Write what a move changed (packages/core/ticket.ts decides the moves). `mark`: the newest call of the activity log now. */
+  updateTicket(id: number, change: TicketChange & { mark?: number }, now: string): Promise<void>;
+  /** Add one line to a ticket's timeline. */
+  addTicketEntry(ticket: number, e: Pick<TicketEntry, "kind" | "who" | "text" | "data">, now: string): Promise<void>;
+  /** A ticket's timeline, oldest first. */
+  ticketEntries(ticket: number): Promise<TicketEntry[]>;
+  /** Mark calls of the activity log (by their numbers) as belonging to a ticket. */
+  tagCalls(ns: readonly number[], ticket: number): Promise<void>;
   /** What a person saved on a page of the web application: every setting, by its key. */
   settings(): Promise<Record<string, StoredSetting>>;
   /** Save one setting; `undefined` takes it away, and the value from the environment or the settings file stands again. */
@@ -487,7 +516,7 @@ export interface Store {
   kvSet(key: string, value: string): Promise<void>;
   characters(): Promise<CharacterSummary[]>;
   /** The newest call and event numbers and the latest story and arc change: what a live view compares to know something happened. */
-  heads(): Promise<{ call: number; event: number; story: string; arc: string; world: string; approval: string; news: string; gift: string; agent: string }>;
+  heads(): Promise<{ call: number; event: number; story: string; arc: string; world: string; approval: string; news: string; gift: string; agent: string; ticket: string }>;
   /** Stories, calls and events counted, for an overview. `since` bounds the calls and events. */
   counts(since: string): Promise<{ openStories: number; closedStories: number; calls: number; failedCalls: number; events: number }>;
   /** Everything, oldest first: for moving to another store. */
@@ -737,7 +766,43 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
     sqlite: [`create table setting (k text primary key, v text not null, saved_by text not null, updated text not null)`],
     postgres: [`create table setting (k text primary key, v text not null, saved_by text not null, updated text not null)`],
   },
-  // 13 is taken by another branch (see the rule about migration numbers in AGENTS.md).
+  // 13: support tickets. A ticket and its timeline; a call of the activity log that belongs to one
+  // says which. The approval of a ticket's plan needs no column: its arguments name the ticket.
+  {
+    id: 13,
+    sqlite: [
+      `create table ticket (
+         n integer primary key autoincrement, opened text not null, updated text not null, player text not null,
+         words text not null, state text not null, closed_as text, role text not null, client text not null,
+         verified text not null, plan text, approval integer, step integer not null, asked text, fixed integer,
+         summary text, mark integer not null)`,
+      `create index ticket_state on ticket (state, n)`,
+      `create index ticket_player on ticket (player, n)`,
+      `create table ticket_entry (
+         n integer primary key autoincrement, ticket integer not null references ticket (n), ts text not null,
+         kind text not null, who text not null, text text not null, data text)`,
+      `create index ticket_entry_ticket on ticket_entry (ticket, n)`,
+      `alter table tool_call add column ticket integer`,
+      `create index tool_call_ticket on tool_call (ticket)`,
+    ],
+    postgres: [
+      `create table ticket (
+         n bigserial primary key, opened text not null, updated text not null, player text not null,
+         words text not null, state text not null, closed_as text, role text not null, client text not null,
+         verified text not null, plan text, approval bigint, step integer not null, asked text, fixed integer,
+         summary text, mark bigint not null)`,
+      `create index ticket_state on ticket (state, n)`,
+      `create index ticket_player on ticket (player, n)`,
+      `create table ticket_entry (
+         n bigserial primary key, ticket bigint not null references ticket (n), ts text not null,
+         kind text not null, who text not null, text text not null, data text)`,
+      `create index ticket_entry_ticket on ticket_entry (ticket, n)`,
+      `alter table tool_call add column ticket bigint`,
+      `create index tool_call_ticket on tool_call (ticket)`,
+    ],
+  },
+  // 14: agents. Each one a name, a role and the hash of its token; a call, an approval and a
+  // gift say which agent they came from. It adds columns to tables of 2, 9 and 11.
   {
     id: 14,
     sqlite: [
@@ -865,11 +930,37 @@ function toWorld(r: WorldRow): WorldChange {
   };
 }
 
+const TICKET_COLUMNS = "n, opened, updated, player, words, state, closed_as, role, client, verified, plan, approval, step, asked, fixed, summary, mark";
+type TicketRow = { n: number | string; opened: string; updated: string; player: string; words: string; state: string; closed_as: string | null; role: string; client: string; verified: string; plan: string | null; approval: number | string | null; step: number | string; asked: string | null; fixed: number | string | null; summary: string | null; mark: number | string };
+
+function toTicket(r: TicketRow): Ticket {
+  return {
+    id: Number(r.n),
+    opened: r.opened,
+    updated: r.updated,
+    player: r.player,
+    words: r.words,
+    state: r.state as TicketState,
+    ...(r.closed_as ? { closedAs: r.closed_as as Ticket["closedAs"] } : {}),
+    role: r.role,
+    client: r.client,
+    verified: r.verified as Ticket["verified"],
+    ...(r.plan ? { plan: r.plan } : {}),
+    ...(r.approval !== null && r.approval !== undefined ? { approval: Number(r.approval) } : {}),
+    step: Number(r.step),
+    ...(r.asked ? { asked: r.asked } : {}),
+    ...(r.fixed !== null && r.fixed !== undefined ? { fixed: Number(r.fixed) === 1 } : {}),
+    ...(r.summary ? { summary: r.summary } : {}),
+    mark: Number(r.mark),
+  };
+}
+
 const APPROVAL_COLUMNS = "p.n, p.created, p.role, p.client, p.agent, ag.name as agent_name, ag.revoked as agent_revoked, p.tool, p.args, p.reason, p.state, p.decided_by, p.decided_at, p.result, p.expires, p.updated";
 const APPROVAL_FROM = "approval p left join agent ag on ag.id = p.agent";
 type ApprovalRow = { n: number | string; created: string; role: string; client: string; agent: string | null; agent_name: string | null; agent_revoked: string | null; tool: string; args: string; reason: string; state: string; decided_by: string | null; decided_at: string | null; result: string | null; expires: string; updated: string };
 
 function toApproval(r: ApprovalRow): Approval {
+  const plan = planKept(r.tool, r.args);
   return {
     id: Number(r.n),
     created: r.created,
@@ -885,6 +976,7 @@ function toApproval(r: ApprovalRow): Approval {
     ...(r.result !== null && r.result !== undefined ? { result: r.result } : {}),
     expires: r.expires,
     updated: r.updated,
+    ...(plan ? { ticket: plan.ticket } : {}),
   };
 }
 
@@ -1074,7 +1166,7 @@ function build(db: Db, kind: string, where: string): Store {
     },
 
     async recordCall(c) {
-      await db.run("insert into tool_call (ts, role, client, tool, args, result, is_error, ms, story, player, agent) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [
+      await db.run("insert into tool_call (ts, role, client, tool, args, result, is_error, ms, story, player, agent, ticket) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [
         c.ts,
         c.role,
         c.client,
@@ -1086,6 +1178,7 @@ function build(db: Db, kind: string, where: string): Store {
         c.story ?? null,
         c.player ?? null,
         c.agent ?? null,
+        c.ticket ?? null,
       ]);
     },
 
@@ -1107,9 +1200,17 @@ function build(db: Db, kind: string, where: string): Store {
         where.push("c.ts >= ?");
         args.push(f.since);
       }
+      if (f.afterN !== undefined) {
+        where.push("c.n > ?");
+        args.push(f.afterN);
+      }
+      if (f.ticket !== undefined) {
+        where.push("c.ticket = ?");
+        args.push(f.ticket);
+      }
       args.push(Math.max(1, Math.min(500, f.limit ?? 50)));
-      const rows = await db.all<{ ts: string; role: string; client: string; tool: string; args: string; result: string; is_error: number; ms: number; story: string | null; player: string | null; agent: string | null; agent_name: string | null }>(
-        `select c.ts, c.role, c.client, c.tool, c.args, c.result, c.is_error, c.ms, c.story, c.player, c.agent, ag.name as agent_name from tool_call c left join agent ag on ag.id = c.agent${where.length ? ` where ${where.join(" and ")}` : ""} order by c.n desc limit ?`,
+      const rows = await db.all<{ n: number | string; ts: string; role: string; client: string; tool: string; args: string; result: string; is_error: number; ms: number; story: string | null; player: string | null; agent: string | null; agent_name: string | null; ticket: number | string | null }>(
+        `select c.n, c.ts, c.role, c.client, c.tool, c.args, c.result, c.is_error, c.ms, c.story, c.player, c.agent, ag.name as agent_name, c.ticket from tool_call c left join agent ag on ag.id = c.agent${where.length ? ` where ${where.join(" and ")}` : ""} order by c.n desc limit ?`,
         args,
       );
       return rows.map((r) => ({
@@ -1124,6 +1225,8 @@ function build(db: Db, kind: string, where: string): Store {
         story: r.story ?? undefined,
         player: r.player ?? undefined,
         ...(r.agent ? { agent: r.agent, ...(r.agent_name ? { agentName: r.agent_name } : {}) } : {}),
+        n: Number(r.n),
+        ...(r.ticket !== null && r.ticket !== undefined ? { ticket: Number(r.ticket) } : {}),
       }));
     },
 
@@ -1451,6 +1554,64 @@ function build(db: Db, kind: string, where: string): Store {
       return (await db.all("update approval set state = 'failed', result = ?, updated = ? where state = 'approved' returning n", [result, now])).length;
     },
 
+    async addTicket(t, now) {
+      const rows = await db.all<{ n: number | string }>(
+        "insert into ticket (opened, updated, player, words, state, role, client, verified, step, mark) values (?, ?, ?, ?, 'raised', ?, ?, 'no', 0, ?) returning n",
+        [now, now, t.player, t.words, t.role, t.client, Number((await db.all<{ v: number | string | null }>("select max(n) as v from tool_call"))[0]?.v ?? 0)],
+      );
+      return (await this.getTicket(Number(rows[0]?.n))) as Ticket;
+    },
+
+    async getTicket(id) {
+      if (!Number.isInteger(id)) return undefined;
+      return (await db.all<TicketRow>(`select ${TICKET_COLUMNS} from ticket where n = ?`, [id])).map(toTicket)[0];
+    },
+
+    async tickets(f = {}) {
+      const where: string[] = [];
+      const args: unknown[] = [];
+      if (f.states?.length) {
+        where.push(`state in (${f.states.map(() => "?").join(", ")})`);
+        args.push(...f.states);
+      }
+      if (f.open !== undefined) where.push(f.open ? "state <> 'closed'" : "state = 'closed'");
+      if (f.player) {
+        where.push("player = ?");
+        args.push(f.player);
+      }
+      args.push(Math.max(1, Math.min(500, f.limit ?? 100)));
+      return (await db.all<TicketRow>(`select ${TICKET_COLUMNS} from ticket${where.length ? ` where ${where.join(" and ")}` : ""} order by n desc limit ?`, args)).map(toTicket);
+    },
+
+    async updateTicket(id, change, now) {
+      const sets = ["updated = ?"];
+      const args: unknown[] = [now];
+      const column = { state: "state", verified: "verified", step: "step", closedAs: "closed_as", plan: "plan", approval: "approval", asked: "asked", fixed: "fixed", summary: "summary", mark: "mark" } as const;
+      for (const key of Object.keys(column) as Array<keyof typeof column>) {
+        const value = change[key];
+        if (value === undefined) continue;
+        sets.push(`${column[key]} = ?`);
+        args.push(typeof value === "boolean" ? (value ? 1 : 0) : value);
+      }
+      await db.run(`update ticket set ${sets.join(", ")} where n = ?`, [...args, id]);
+    },
+
+    async addTicketEntry(ticket, e, now) {
+      await db.run("insert into ticket_entry (ticket, ts, kind, who, text, data) values (?, ?, ?, ?, ?, ?)", [ticket, now, e.kind, e.who, e.text, e.data ?? null]);
+      await db.run("update ticket set updated = ? where n = ?", [now, ticket]);
+    },
+
+    async ticketEntries(ticket) {
+      const rows = await db.all<{ n: number | string; ticket: number | string; ts: string; kind: string; who: string; text: string; data: string | null }>("select n, ticket, ts, kind, who, text, data from ticket_entry where ticket = ? order by n", [ticket]);
+      return rows.map((r) => ({ n: Number(r.n), ticket: Number(r.ticket), ts: r.ts, kind: r.kind, who: r.who, text: r.text, ...(r.data ? { data: r.data } : {}) }));
+    },
+
+    async tagCalls(ns, ticket) {
+      const list = ns.filter((n) => Number.isInteger(n));
+      if (!list.length) return;
+      await db.run(`update tool_call set ticket = ? where n in (${list.map(() => "?").join(", ")})`, [ticket, ...list]);
+    },
+
     async settings() {
       const rows = await db.all<{ k: string; v: string; saved_by: string; updated: string }>("select k, v, saved_by, updated from setting order by k");
       return Object.fromEntries(rows.map((r) => [r.k, { value: r.v, by: r.saved_by, updated: r.updated }]));
@@ -1554,6 +1715,7 @@ function build(db: Db, kind: string, where: string): Store {
         gift: String((await one("select max(updated) as v from gift")) ?? ""),
         agent: String((await one("select max(updated) as v from agent")) ?? ""),
         news: String((await one("select max(updated) as v from news")) ?? ""),
+        ticket: String((await one("select max(updated) as v from ticket")) ?? ""),
       };
     },
 

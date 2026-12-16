@@ -295,7 +295,17 @@ function PhasesEditor({ data, onChange }: { data: string; onChange: (data: strin
                           {tick("attackable", "can be fought")}
                           {tick("listens", "an agent speaks through it")}
                           {tick("answers", "answers players by itself")}
-                          {w.answers ? text("about", "who it is and what it knows (not needed with a cast id)", "w-full") : null}
+                          {w.answers ? (
+                            <Textarea
+                              aria-label={label("about")}
+                              className="basis-full"
+                              rows={3}
+                              maxLength={1000}
+                              placeholder={"Who it is, on the first line (not needed with a cast id).\nThen one line for each thing it knows. Asked for more, it says it does not know."}
+                              value={w.about ?? ""}
+                              onChange={(e) => world(i, n, { about: e.target.value })}
+                            />
+                          ) : null}
                         </>
                       ) : (
                         num("yaw", "facing")
@@ -344,6 +354,42 @@ const DETAILS: Partial<Record<ContentKind, Array<{ key: string; label: string; h
   ],
 };
 
+/** The details a kind carries as a list of short lines: one row each, no JSON. */
+const LISTS: Partial<Record<ContentKind, Array<{ key: string; label: string; help: string; add: string; placeholder: string; max: number; length: number }>>> = {
+  cast: [
+    {
+      key: "knows",
+      label: "What it knows",
+      help: "Short facts, one in each row. When this character answers players by itself, it is told that it knows these, who it is and the news, and nothing else about the world: asked for more, it says it does not know.",
+      add: "Add a fact",
+      placeholder: "The well went dry nine days ago.",
+      max: 20,
+      length: 300,
+    },
+  ],
+};
+
+/** A list of short lines, a row each. An empty row is kept while it is being written and left out when the entry is saved. */
+function Lines({ id, label, value, add, placeholder, max, length, onChange }: { id: string; label: string; value: string[]; add: string; placeholder: string; max: number; length: number; onChange: (value: string[]) => void }) {
+  return (
+    <div className="flex flex-col gap-2">
+      {value.map((line, i) => (
+        <div key={i} className="flex items-center gap-2">
+          <Input id={`${id}-${i}`} aria-label={`${label} ${i + 1}`} className="max-w-2xl" maxLength={length} placeholder={placeholder} value={line} onChange={(e) => onChange(value.map((old, n) => (n === i ? e.target.value : old)))} />
+          <Button type="button" variant="ghost" size="sm" onClick={() => onChange(value.filter((_, n) => n !== i))}>
+            Remove
+          </Button>
+        </div>
+      ))}
+      <div>
+        <Button type="button" variant="outline" size="sm" disabled={value.length >= max} onClick={() => onChange([...value, ""])}>
+          {add}
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 function readDetails(data: string): Record<string, unknown> {
   try {
     const value: unknown = JSON.parse(data || "{}");
@@ -357,7 +403,10 @@ function readDetails(data: string): Record<string, unknown> {
 function DetailsEditor({ kind, data, onChange }: { kind: ContentKind; data: string; onChange: (data: string) => void }) {
   const tools = useTools();
   const held = readDetails(data);
-  const known = DETAILS[kind] ?? [];
+  const lists = LISTS[kind] ?? [];
+  // a list has rows of its own below: it is not one of the "other details"
+  const known = [...(DETAILS[kind] ?? []), ...lists.map((list) => ({ ...list, number: false, list: true }))];
+  const fields = known.filter((field) => !("list" in field));
   const write = (next: Record<string, unknown>) => onChange(JSON.stringify(next));
   const set = (key: string, value: unknown) => {
     const next = { ...held };
@@ -372,9 +421,9 @@ function DetailsEditor({ kind, data, onChange }: { kind: ContentKind; data: stri
     <div className="flex flex-col gap-4">
       {kind === "place" ? <PlacePicker planet={typeof held.planet === "string" ? held.planet : undefined} onPick={(p) => write({ ...held, planet: p.planet, x: p.x, z: p.z })} /> : null}
       {kind === "place" ? <PlaceCheck planet={held.planet} x={held.x} z={held.z} onUse={(x, z) => write({ ...held, x, z })} /> : null}
-      {known.length ? (
+      {fields.length ? (
         <div className="flex flex-wrap gap-4">
-          {known.map((field) => (
+          {fields.map((field) => (
             <div key={field.key} className="flex min-w-40 flex-col gap-1.5">
               <Label htmlFor={`detail-${field.key}`}>{field.label}</Label>
               {field.number ? (
@@ -392,6 +441,17 @@ function DetailsEditor({ kind, data, onChange }: { kind: ContentKind; data: stri
           </datalist>
         </div>
       ) : null}
+      {lists.map((list) => {
+        const held_ = held[list.key];
+        const lines = Array.isArray(held_) ? held_.filter((line): line is string => typeof line === "string") : [];
+        return (
+          <div key={list.key} className="flex flex-col gap-1.5">
+            <Label>{list.label} (optional)</Label>
+            <p className="max-w-2xl text-xs text-muted-foreground">{list.help}</p>
+            <Lines id={`detail-${list.key}`} label={list.label} value={lines} add={list.add} placeholder={list.placeholder} max={list.max} length={list.length} onChange={(next) => write({ ...held, [list.key]: next })} />
+          </div>
+        );
+      })}
       <div className="flex flex-col gap-1.5">
         <Label>Other details (optional)</Label>
         <p className="text-xs text-muted-foreground">Facts an agent gets with this entry, each with a name: a faction, a price, a password.</p>

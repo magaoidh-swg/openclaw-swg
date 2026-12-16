@@ -3,12 +3,12 @@ import { describe, expect, it } from "vitest";
 import type { Content, Store, WorldChange } from "../../packages/core/store.ts";
 import type { AgentEvent } from "./bridge.ts";
 import { openStore } from "../../packages/core/store.ts";
-import { createVoice, spoken, VOICE_CEILING_TEXT, VOICE_HOURLY_MAX, voiceCeilings, type VoiceAsk } from "./voice.ts";
+import { aboutParts, createVoice, facts, knowsOf, spoken, VOICE_CEILING_TEXT, VOICE_FACT_MAX, VOICE_HOURLY_MAX, VOICE_KNOWS_MAX, voiceCeilings, type VoiceAsk } from "./voice.ts";
 
 const CHANGE = "wv-abcd1234";
 const START = Date.parse("2026-12-16T12:00:00Z");
 
-function setup(opts: { spec?: Record<string, unknown>; arc?: boolean; state?: string; reply?: (ask: VoiceAsk) => Promise<string> | string } = {}) {
+function setup(opts: { spec?: Record<string, unknown>; cast?: Record<string, unknown>; arc?: boolean; state?: string; reply?: (ask: VoiceAsk) => Promise<string> | string } = {}) {
   let now = START;
   const kv = new Map<string, string>();
   const events: Array<{ kind?: string; raw: string }> = [];
@@ -17,7 +17,7 @@ function setup(opts: { spec?: Record<string, unknown>; arc?: boolean; state?: st
   const spec = { kind: "npc", cast: "vess-tarkin-k3f9", answers: true, planet: "naboo", x: -4895, z: 4106, ...opts.spec };
   const change = { id: CHANGE, key: CHANGE, kind: "npc", spec: JSON.stringify(spec), state: opts.state ?? "applied", objects: "[9001]", created: "", updated: "", ...(opts.arc ? { arc: "the-smuggler-war-x1y2", phase: 1 } : {}) } as WorldChange;
   const content: Record<string, Partial<Content>> = {
-    "vess-tarkin-k3f9": { id: "vess-tarkin-k3f9", kind: "cast", title: "Vess Tarkin", summary: "A moisture farmer.", text: "Nervous. Talks fast.", data: JSON.stringify({ mobile: "noble", owes: "a smuggler", debt: 5000 }) },
+    "vess-tarkin-k3f9": { id: "vess-tarkin-k3f9", kind: "cast", title: "Vess Tarkin", summary: "A moisture farmer.", text: "Nervous. Talks fast.", data: JSON.stringify({ mobile: "noble", owes: "a smuggler", debt: 5000, ...opts.cast }) },
     "the-smuggler-war-x1y2": { id: "the-smuggler-war-x1y2", kind: "arc", title: "The Smuggler War", summary: "Someone pays raiders.", text: "", data: JSON.stringify({ phases: [{ title: "Rumours", text: "Talk of raids." }, { title: "The raids", text: "Camps ring Anchorhead." }] }) },
   };
   const store = {
@@ -51,6 +51,7 @@ describe("a character that answers by itself", () => {
     expect(asked[0]).toEqual({
       character: "Vess Tarkin",
       about: "A moisture farmer.\nNervous. Talks fast.\nowes: a smuggler\ndebt: 5000",
+      knows: [],
       world: "The Smuggler War: Someone pays raiders.\nNow: The raids. Camps ring Anchorhead.",
       place: "on the planet naboo",
       player: "Kira",
@@ -67,6 +68,26 @@ describe("a character that answers by itself", () => {
       { who: "Vess Tarkin", text: "Keep your voice down." },
     ]);
     expect((await voice.said(CHANGE)).map((l) => l.who)).toEqual(["Kira", "Vess Tarkin", "Tobin", "Vess Tarkin"]);
+  });
+
+  it("is given what it knows as a list of its own: a cast entry's facts, and the lines after the first of its own description", async () => {
+    const { voice, heard, asked } = setup({ spec: { about: "Sits by the well since the raids.\n- The well went dry nine days ago.\n\nDravis has not been seen since." }, cast: { knows: ["Dravis lent you 5000 credits.", "  ", 7] } });
+    await voice.heard(heard("Where is Dravis?"));
+    expect(asked[0]).toMatchObject({
+      // the facts are not repeated among who it is
+      about: "A moisture farmer.\nNervous. Talks fast.\nowes: a smuggler\ndebt: 5000\nSits by the well since the raids.",
+      knows: ["Dravis lent you 5000 credits.", "The well went dry nine days ago.", "Dravis has not been seen since."],
+    });
+  });
+
+  it("reads facts as short lines, and not more of them than the Studio takes", () => {
+    expect(knowsOf(JSON.stringify({ mobile: "noble", knows: [" a  fact ", "", "* another", 3] }))).toEqual(["a fact", "another"]);
+    expect(knowsOf(JSON.stringify({ knows: "not a list" }))).toEqual([]);
+    expect(knowsOf("not json")).toEqual([]);
+    expect(aboutParts("Runs the landing pads. Hates paperwork.")).toEqual({ who: "Runs the landing pads. Hates paperwork.", knows: [] });
+    expect(aboutParts(undefined)).toEqual({ who: "", knows: [] });
+    expect(facts(Array.from({ length: 30 }, (_, i) => "x".repeat(400) + i))).toHaveLength(VOICE_KNOWS_MAX);
+    expect(facts(["x".repeat(400)])[0]).toHaveLength(VOICE_FACT_MAX);
   });
 
   it("is given its own description when it is no cast entry", async () => {
