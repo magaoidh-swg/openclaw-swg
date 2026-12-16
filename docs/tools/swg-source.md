@@ -579,7 +579,7 @@ Make one actor of a scene do one thing. Actions (do):
 - attack: fight target (the actor can now be hurt). calm: stop fighting, safe from attack again. flee: run away and vanish after 20 s.
 - react: load a reaction in advance so it happens at once, with no call from you: when = near, attacked, half, low, defeated; text = the line to say; then = attack, calm, flee, leave.
 - leave: remove the actor.
-The engine fights for the actor; you decide when a fight starts and stops. Not journalled. The actor must exist: a wrong id gives no result.
+The engine fights for the actor; you decide when a fight starts and stops. Not journalled. A defeated, expired or removed actor cannot act: the call says so.
 Use when: During a scene, for every line an actor speaks and every move it makes. Load reactions (do=react) right after nge_scene for anything that must happen at once, such as what an actor shouts at half health.
 Examples:
 - "The informant greets kira." → {"actor":"4398046511104","do":"say","text":"You came. Good. Keep your voice down.","target":"kira"}
@@ -607,7 +607,7 @@ Examples:
 
 ```text
 Read-only. What the actors of a scene have sensed since your last call for that scene; waits up to wait_seconds (default 20, at most 50) for the first event. Each event is returned once.
-Kinds: heard (a player spoke nearby; text is what they said), near and left (a player came within 16 m or went), attacked, half and low (first hit, half health, a quarter; text gives the hit's damage and the actor's health), defeated, gift, emote, reacted (a pre-loaded reaction ran), expired, left_scene.
+Kinds: heard (a player spoke nearby; text is what they said), near and left (a player came within 16 m or went), attacked, half and low (first hit, half health, a quarter; text gives the hit's damage and the actor's health, and says lethal when that hit killed it: no reaction runs then), defeated, gift, emote, reacted (a pre-loaded reaction ran; text is the line it said and what it did), expired, left_scene.
 Several actors near the same player each report what they hear, so one spoken line can appear once per actor.
 Call it in a loop while a scene is live: read, decide, act with nge_actor, read again.
 Use when: While a scene is live, to learn what the player said to an actor, who came near, and how a fight is going. Not for the result of your own calls (they answer directly).

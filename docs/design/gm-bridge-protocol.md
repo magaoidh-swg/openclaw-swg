@@ -102,8 +102,11 @@ resolved to an online player by the bridge and must be within 200 m of the actor
 | `react` | `when` (`near`, `attacked`, `half`, `low`, `defeated`), `text`, `then` (`attack`, `calm`, `flee`, `leave`) | Stored on the actor and run by it when the moment comes, with no call from outside |
 
 An actor writes `scene` events: `heard` (a player spoke in earshot; at most one a second), `near`
-and `left` (16 m), `attacked`, `half`, `low` (once each; `text` is `damage=<n> health=<now>/<max>`), `defeated`, `gift`, `emote` (only
-when the player is looking at the actor), `reacted`, `expired`, `left_scene`. Only players are
+and `left` (16 m), `attacked`, `half`, `low` (once each; `text` is `damage=<n> health=<now>/<max>`, with ` lethal` when the hit
+killed the actor, in which case its reaction does not run), `defeated`, `gift`, `emote` (only
+when the player is looking at the actor), `reacted` (`text`: the line said and the action taken),
+`expired`, `left_scene`. For ten seconds after it appears an actor reports `near` once per player
+and no `left`. Only players are
 reported.
 
 ### `eval`

@@ -3,6 +3,16 @@
 Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions are tags
 `<plugin id>-v<version>`.
 
+## Server 0.7.1
+
+From the first scene an agent ran by itself on a live server:
+
+- `nge_actor` on an actor that was defeated, expired or removed says so at once; before, the call
+  was accepted and no result came.
+- A reaction always writes a `reacted` event, with the line it said. A hit that kills the actor is
+  marked `lethal` and runs no reaction.
+- For ten seconds after it appears an actor reports `near` once and no `left`.
+
 ## Server 0.7.0
 
 - **Scenes (SWG Source).** Four tools for encounters an agent directs: `nge_scene` spawns actors,
