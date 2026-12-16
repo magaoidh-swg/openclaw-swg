@@ -3,7 +3,7 @@ import type { ContainerState } from "../../packages/docker-engine/docker.js";
 export { parseLogLines } from "../../packages/server-driver/logs.js";
 
 /**
- * Text shapes for precu_status and precu_online.
+ * Text shapes for status and online.
  * Tools return this text; they do not return JSON.
  */
 

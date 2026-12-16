@@ -193,9 +193,9 @@ describe("what each tool names", () => {
 });
 
 describe("what the tools say about the check", () => {
-  it("every function that is checked has a tool that says so, and nge_draft says what it checks itself", async () => {
+  it("every function that is checked has a tool that says so, and draft says what it checks itself", async () => {
     const { NAMES_CHECKED } = await import("./tools.ts");
-    const said = Object.keys(NAMES_CHECKED).filter((tool) => tool !== "nge_draft").map((tool) => tool.replace(/^nge_/, ""));
+    const said = Object.keys(NAMES_CHECKED).filter((tool) => tool !== "draft");
     expect(said.sort()).toEqual(Object.keys(TOOL_NAMES).sort());
   });
 });

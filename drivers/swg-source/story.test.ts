@@ -1,5 +1,5 @@
-// nge_story on the store (on disk and in memory), and the notes nge_scene and
-// nge_chronicle leave in a story. The store itself: packages/core/store.test.ts.
+// story on the store (on disk and in memory), and the notes scene and
+// chronicle leave in a story. The store itself: packages/core/store.test.ts.
 import { mkdtempSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -13,7 +13,7 @@ import { givenTotals } from "../../packages/core/budget.ts";
 import { openStore, sharedStore } from "../../packages/core/store.ts";
 import { runTool, type McpOptions } from "../../packages/core/mcp.ts";
 import { changesSomething, withApprovals } from "./approvals.ts";
-import { callLog } from "./calllog.ts";
+import { callLog } from "../../packages/core/calllog.ts";
 import { saveMode, modesView, roleContext } from "./modes.ts";
 import { MODES, roleNamed, roleOptions } from "./roles.ts";
 import { createServer } from "./server.ts";
@@ -116,7 +116,7 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
         file = Buffer.concat([file, Buffer.from(`${JSON.stringify({ ts: new Date(NOW).toISOString(), type: "result", id: params.id, ok: true, detail, objects })}\n`)]);
         return { code: 0, stdout: `OK ${params.id} accepted\n` };
       }
-      // a script written, compiled and tidied away in the container (nge_eval, and the reader of the planets' maps)
+      // a script written, compiled and tidied away in the container (eval, and the reader of the planets' maps)
       if (cmd[0] === "sh" && /cat > |javac|keep=/.test(cmd[2] ?? "")) return { code: 0, stdout: "" };
       // is this item named by the game's own quest tables? (what makes it a quest item for support)
       if (cmd[0] === "grep" && cmd[1] === "-rqwF") return { code: QUEST_ITEMS.includes(cmd[3] ?? "") ? 0 : 1, stdout: "" };
@@ -150,7 +150,7 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
 
 const BRIEF = "For: kira, smuggler 34. Here: Mos Eisley, contested. Premise: a farmer is being bled by raiders.";
 
-describe("nge_story", () => {
+describe("story", () => {
   it("opens, notes, reads, lists with who is online, rewrites the brief and closes", async () => {
     const { server } = await boot();
     const opened = await server.gm.story({ action: "open", player: "Kira", title: "The Well at Dusk", brief: BRIEF });
@@ -193,7 +193,7 @@ describe("nge_story", () => {
     await expect(server.gm.story({ action: "open", player: "kira", title: "One more", brief: BRIEF })).rejects.toThrow(/already has 5 open stories/);
   });
 
-  it("logs what nge_scene and nge_chronicle create in the story they are given", async () => {
+  it("logs what scene and chronicle create in the story they are given", async () => {
     const { server } = await boot();
     const id = /story (\S+) opened/.exec(await server.gm.story({ action: "open", player: "kira", title: "Raiders", brief: BRIEF }))?.[1] ?? "";
     await server.gm.scene({ player: "kira", scene: "gate", mobile: "tusken_raider", count: 3, story: id });
@@ -215,28 +215,28 @@ describe("nge_story", () => {
   });
 });
 
-describe("nge_activity", () => {
+describe("activity", () => {
   it("lists recorded calls newest first, filtered, shortened unless full", async () => {
     const file = join(mkdtempSync(join(tmpdir(), "swg-activity-")), "stories.db");
     const { server } = await boot(file);
     const store = await sharedStore({ file }, {});
-    await store.recordCall({ ts: "2026-12-16T11:00:00.000Z", role: "stage", client: "openclaw", tool: "nge_actor", args: '{"do":"say","text":"Keep your voice down."}', result: "said", isError: false, ms: 40, story: "raiders-0000", player: "kira" });
-    await store.recordCall({ ts: "2026-12-16T11:59:00.000Z", role: "companion", client: "", tool: "nge_grant", args: "{}", result: `error: unknown tool nge_grant\n${"x".repeat(400)}`, isError: true, ms: 1 });
+    await store.recordCall({ ts: "2026-12-16T11:00:00.000Z", role: "stage", client: "openclaw", tool: "actor", args: '{"do":"say","text":"Keep your voice down."}', result: "said", isError: false, ms: 40, story: "raiders-0000", player: "kira" });
+    await store.recordCall({ ts: "2026-12-16T11:59:00.000Z", role: "companion", client: "", tool: "grant", args: "{}", result: `error: unknown tool grant\n${"x".repeat(400)}`, isError: true, ms: 1 });
     const all = await server.gm.activity({});
-    expect(all.split("\n")[0]).toBe("2026-12-16T11:59:00.000Z companion nge_grant FAILED 1 ms");
-    expect(all).toContain("2026-12-16T11:00:00.000Z stage/openclaw nge_actor ok 40 ms story=raiders-0000");
-    expect(all).toContain("error: unknown tool nge_grant ⏎ xxx");
+    expect(all.split("\n")[0]).toBe("2026-12-16T11:59:00.000Z companion grant FAILED 1 ms");
+    expect(all).toContain("2026-12-16T11:00:00.000Z stage/openclaw actor ok 40 ms story=raiders-0000");
+    expect(all).toContain("error: unknown tool grant ⏎ xxx");
     expect(all).toContain("…");
-    expect(await server.gm.activity({ errors_only: true })).not.toContain("nge_actor");
-    expect(await server.gm.activity({ role: "stage", story: "raiders-0000", player: "Kira", tool: "nge_actor" })).toContain('"text":"Keep your voice down."');
-    expect(await server.gm.activity({ since: "30m" })).not.toContain("nge_actor");
+    expect(await server.gm.activity({ errors_only: true })).not.toContain("actor");
+    expect(await server.gm.activity({ role: "stage", story: "raiders-0000", player: "Kira", tool: "actor" })).toContain('"text":"Keep your voice down."');
+    expect(await server.gm.activity({ since: "30m" })).not.toContain("actor");
     expect((await server.gm.activity({ errors_only: true, full: true })).length).toBeGreaterThan(400);
-    expect(await server.gm.activity({ tool: "nge_none" })).toBe("(no calls match)");
+    expect(await server.gm.activity({ tool: "no_such_tool" })).toBe("(no calls match)");
     await expect(server.gm.activity({ since: "yesterday" })).rejects.toThrow(/30m, 6h or 2d/);
   });
 });
 
-describe("nge_draft and nge_canon", () => {
+describe("draft and canon", () => {
   const event = { kind: "event", title: "Boonta Eve Races", summary: "Three days of podracing fever in Mos Espa.", text: "Mos Espa fills with racing crews, gamblers and Hutt enforcers.", starts: "2026-12-16T18:00:00Z", ends: "2026-12-18T23:00:00Z", data: { planet: "tatooine" } };
 
   it("a draft is not canon until a person approves it; then agents see it, and the situation names it", async () => {
@@ -282,7 +282,7 @@ describe("nge_draft and nge_canon", () => {
   });
 });
 
-describe("nge_arc", () => {
+describe("arc", () => {
   const arc = {
     kind: "arc",
     title: "The Smuggler War",
@@ -437,7 +437,7 @@ describe("the news", () => {
   }
   const texts = async (store: Awaited<ReturnType<typeof sharedStore>>) => (await store.listNews()).map((h) => h.text).reverse();
 
-  it("an arc's start, half its count and each phase's end are headlines; the situation report and nge_news tell them", async () => {
+  it("an arc's start, half its count and each phase's end are headlines; the situation report and news tell them", async () => {
     const { gm, store, id } = await running();
     expect(await texts(store)).toEqual(["The Smuggler War has begun: The raids."]);
     await asPerson("operator", () => gm.arc({ action: "count", arc: id, n: 2, player: "Kira" }));
@@ -455,7 +455,7 @@ describe("the news", () => {
 
     // an agent that only looks at the situation sees the edition of the planet the character is on, newest first
     const situation = await gm.situation({ player: "kira" });
-    expect(situation).toMatch(/IN FORCE \(nge_canon has the rest\)\nnews: Dravis was caught at the cantina\. The Smuggler War is over\.\nnews: The raids: all 6 raider camps cleared\./);
+    expect(situation).toMatch(/IN FORCE \(canon has the rest\)\nnews: Dravis was caught at the cantina\. The Smuggler War is over\.\nnews: The raids: all 6 raider camps cleared\./);
     const read = await gm.news({ action: "read", planet: "tatooine" });
     expect(read).toContain("Tatooine NewsNet: what a player on tatooine reads, newest first");
     expect(read).toMatch(new RegExp(`n-[a-z0-9]{8}  The Smuggler War has begun: The raids\\.  \\(arc ${id}; news until 2026-12-\\d\\d\\)`));
@@ -655,7 +655,7 @@ describe("a playable story", () => {
     // the in-game agent is told it has no part in the talking
     const brief = await server.gm.story({ action: "read", story: run });
     expect(brief).toContain("Its characters answer the player by themselves");
-    expect(brief).not.toContain("answer in that character's voice with nge_actor");
+    expect(brief).not.toContain("answer in that character's voice with actor");
 
     await server.gm.gameEvents([quest("task", { task: 1 })]);
     await server.gm.gameEvents([quest("task", { task: 2 })]);
@@ -817,7 +817,7 @@ describe("the stop switch, and a returning player's story", () => {
     tick += 2 * 60 * 1000;
     expect(await asPerson("operator", () => server.gm.stop({}))).toContain("no scene was live");
     // again: nothing is left to stop
-    expect(await asPerson("operator", () => server.gm.stop({}))).toBe("no arc was running\nno scene was live\nleft as they are: what arcs put into the world (nge_world), quests in players' journals, and every story's memory.");
+    expect(await asPerson("operator", () => server.gm.stop({}))).toBe("no arc was running\nno scene was live\nleft as they are: what arcs put into the world (world), quests in players' journals, and every story's memory.");
   });
 
   it("wakes the agent once when a player with an open story is back, and not for anyone else", async () => {
@@ -841,7 +841,7 @@ describe("the stop switch, and a returning player's story", () => {
 });
 
 describe("the planets' own maps", () => {
-  it("are read from each planet's game server, remembered, and searched by nge_catalog kind=place", async () => {
+  it("are read from each planet's game server, remembered, and searched by catalog kind=place", async () => {
     const file = join(mkdtempSync(join(tmpdir(), "swg-map-")), "stories.db");
     const { server, calls } = await boot(file);
     const maps = await server.gm.maps();
@@ -920,7 +920,7 @@ describe("a character that answers by itself", () => {
   });
 });
 
-describe("nge_world", () => {
+describe("world", () => {
   const tent = { kind: "object", template: "object/static/structure/general/camp_tent_s01.iff", planet: "tatooine", x: 64, z: -5104 };
   const raiders = { kind: "npc", mobile: "tusken_raider", name: "a sand raider", count: 6, radius: 25, wander: true, attackable: true, planet: "tatooine", x: 60, z: -5100 };
 
@@ -1062,7 +1062,7 @@ describe("names checked against the game", () => {
 
   it("a grant of an item, a buff, a skill, an xp type or an object the game does not have is refused the same way", async () => {
     const { server, calls } = await boot();
-    await expect(server.gm.grant({ player: "kira", kind: "static_item", name: "item_made_up" })).rejects.toThrow(/^the game has no item named "item_made_up"\. Nothing in the game has "made" in its name: look with nge_catalog kind=item\. Nothing was sent to the game\.$/);
+    await expect(server.gm.grant({ player: "kira", kind: "static_item", name: "item_made_up" })).rejects.toThrow(/^the game has no item named "item_made_up"\. Nothing in the game has "made" in its name: look with catalog kind=item\. Nothing was sent to the game\.$/);
     // before a person is asked: a bulk grant of something that does not exist is not parked for approval
     await expect(server.gm.grant({ player: "kira", kind: "static_item", name: "item_made_up", count: 50 })).rejects.toThrow(/the game has no item named/);
     await expect(server.gm.grant({ player: "kira", kind: "buff", name: "no_such_creature" })).rejects.toThrow(/the game has no buff named/);
@@ -1240,7 +1240,7 @@ describe("chronicle rewards and chains", () => {
   });
 });
 
-describe("nge_situation full", () => {
+describe("situation full", () => {
   it("asks the bridge for the fuller picture only when told to", async () => {
     const { server, calls } = await boot();
     await server.gm.situation({ player: "kira" });
@@ -1250,7 +1250,7 @@ describe("nge_situation full", () => {
   });
 });
 
-describe("nge_prop and find tasks", () => {
+describe("prop and find tasks", () => {
   it("a find task rides on a hunt the game cannot complete, and needs a waypoint", async () => {
     const { server, calls } = await boot();
     const base = { player: "kira", action: "create", title: "What the Well Hides", text: "Something is buried at the old well." };
@@ -1267,7 +1267,7 @@ describe("nge_prop and find tasks", () => {
     const story = /story (\S+) opened/.exec(await server.gm.story({ action: "open", player: "kira", title: "The Well", brief: BRIEF }))?.[1] ?? "";
     const near = await server.gm.prop({ player: "Kira", name: "A dusty crate", text: "Inside: a datapad." });
     expect(near).toContain('prop "A dusty crate" for kira next to them, 60 min');
-    expect(near).toContain("undo with nge_undo");
+    expect(near).toContain("undo with undo");
     const placed = await server.gm.prop({ player: "kira", name: "A buried cache", text: "Stims, still sealed.", x: 3900, z: -4600, chronicle: "700", task: 2, minutes: 180, story });
     expect(placed).toContain("at 3900 -4600, completing task 2 of chronicle 700, 180 min");
     const sent = calls.filter((c) => c.method === "prop").map((c) => c.params);
@@ -1465,7 +1465,7 @@ describe("places checked against the game", () => {
     expect(await server.gm.checkPlace("naboo", -4900.2, 4100.4)).toMatchObject({ state: "bad", near: { x: -4903, z: 4100, metres: 3, direction: "west" } });
     expect(asked(calls)).toHaveLength(2);
     expect(new Set(asked(calls).map((c) => c.params.class)).size).toBe(1);
-    // the game tidied the class away with old nge_eval classes: it is compiled again, and the question asked again
+    // the game tidied the class away with old eval classes: it is compiled again, and the question asked again
     world.lost = 1;
     expect(await server.gm.checkPlace("naboo", 7, 8)).toMatchObject({ state: "ok", x: 7, z: 8 });
     expect(new Set(asked(calls).map((c) => c.params.class)).size).toBe(2);
@@ -1506,32 +1506,32 @@ describe("approvals: a risky action waits for a person", () => {
 
   it("a large grant is parked: the agent gets a number and nothing reaches the game", async () => {
     const { agent, id, calls, store, log } = await service();
-    const parked = await agent("nge_grant", { player: "kira", kind: "credits", count: 5_000_000 });
+    const parked = await agent("grant", { player: "kira", kind: "credits", count: 5_000_000 });
     expect(parked.isError).toBe(false);
     expect(parked.text).toMatch(/^waiting for approval \d+: a person has to approve this in the web application \(Approvals\)\. Nothing was done and nothing was sent to the game\./);
     expect(parked.text).toContain("Why: 5000000 credits to kira is above the cap of 10000.");
     expect(parked.text).toContain("Tell the player that a person is being asked");
     expect(calls).toEqual([]);
-    expect(await store.getApproval(id(parked.text))).toMatchObject({ state: "waiting", role: "developer", client: "openclaw", tool: "nge_grant", args: '{"player":"kira","kind":"credits","count":5000000}' });
+    expect(await store.getApproval(id(parked.text))).toMatchObject({ state: "waiting", role: "developer", client: "openclaw", tool: "grant", args: '{"player":"kira","kind":"credits","count":5000000}' });
     // the argument that used to open the door is not an argument any more: it changes nothing
-    const insisted = await agent("nge_grant", { player: "kira", kind: "credits", count: 5_000_001, confirmed_by_owner: true });
+    const insisted = await agent("grant", { player: "kira", kind: "credits", count: 5_000_001, confirmed_by_owner: true });
     expect(insisted.text).toContain("waiting for approval");
     expect(calls).toEqual([]);
     // a grant that is not risky goes straight through
-    expect((await agent("nge_grant", { player: "kira", kind: "credits", count: 500 })).text).toContain("accepted: credits x500 to kira");
+    expect((await agent("grant", { player: "kira", kind: "credits", count: 500 })).text).toContain("accepted: credits x500 to kira");
     expect(calls).toHaveLength(1);
     // and the agent reads how its own stand
-    const read = await agent("nge_approval", { action: "read", id: id(parked.text) });
+    const read = await agent("approval", { action: "read", id: id(parked.text) });
     expect(read.text).toContain(`approval ${id(parked.text)}: waiting.`);
     expect(read.text).toContain("No person has decided yet");
-    expect((await agent("nge_approval", { action: "list" })).text).toMatch(/^2 waiting for a person:/);
+    expect((await agent("approval", { action: "list" })).text).toMatch(/^2 waiting for a person:/);
     // each ask is in the activity log, like any call
-    expect((await log()).filter((c) => c.tool === "nge_grant" && c.result.startsWith("waiting for approval"))).toHaveLength(2);
+    expect((await log()).filter((c) => c.tool === "grant" && c.result.startsWith("waiting for approval"))).toHaveLength(2);
   });
 
   it("approving runs it once, with the parked arguments, and the activity log says who approved", async () => {
     const { agent, approvals, id, sent, log } = await service();
-    const n = id((await agent("nge_grant", { player: "kira", kind: "credits", count: 5_000_000 })).text);
+    const n = id((await agent("grant", { player: "kira", kind: "credits", count: 5_000_000 })).text);
     expect(sent("grant")).toEqual([]);
     const done = await approvals.approve(n, "operator");
     expect(done).toMatchObject({ state: "done", decidedBy: "operator" });
@@ -1540,40 +1540,40 @@ describe("approvals: a risky action waits for a person", () => {
     await expect(approvals.approve(n, "operator")).rejects.toThrow(/is done, not waiting/);
     expect(sent("grant")).toHaveLength(1);
     // the log keeps the asker's role, and says a person approved
-    const ran = (await log()).find((c) => c.tool === "nge_grant" && c.result.includes("accepted"));
+    const ran = (await log()).find((c) => c.tool === "grant" && c.result.includes("accepted"));
     expect(ran).toMatchObject({ role: "developer", client: "openclaw", player: "kira" });
     expect(ran?.result.startsWith(`[approval ${n}: approved by operator] `)).toBe(true);
-    expect((await agent("nge_approval", { action: "read", id: n })).text).toContain("Approved by operator");
-    expect((await agent("nge_approval", { action: "list", all: true })).text).toMatch(new RegExp(`${n} done by operator: nge_grant`));
+    expect((await agent("approval", { action: "read", id: n })).text).toContain("Approved by operator");
+    expect((await agent("approval", { action: "list", all: true })).text).toMatch(new RegExp(`${n} done by operator: grant`));
   });
 
   it("an agent's headline is parked, and is news once a person approves it; the operator's own is published at once", async () => {
     const { agent, operator, approvals, id, store } = await service();
-    const parked = await agent("nge_news", { action: "add", planet: "naboo", text: "The fair opens in Theed." }, "director");
+    const parked = await agent("news", { action: "add", planet: "naboo", text: "The fair opens in Theed." }, "director");
     expect(parked.text).toMatch(/^waiting for approval \d+/);
     expect(parked.text).toContain('Why: a headline is read by every player on naboo, from characters and on NewsNet: "The fair opens in Theed.".');
     expect(await store.listNews()).toEqual([]);
     // reading is never parked, and a role that only reads the news cannot ask for a headline at all
-    expect((await agent("nge_news", {}, "director")).text).toContain("(no news");
-    expect((await agent("nge_news", { action: "add", text: "A rumour." }, "companion")).text).toMatch(/^error: writing or removing a headline is not this role's/);
+    expect((await agent("news", {}, "director")).text).toContain("(no news");
+    expect((await agent("news", { action: "add", text: "A rumour." }, "companion")).text).toMatch(/^error: writing or removing a headline is not this role's/);
     expect(await store.approvals({ states: ["waiting"] })).toHaveLength(1);
 
     const done = await approvals.approve(id(parked.text), "operator");
     expect(done.result).toMatch(/headline n-[a-z0-9]{8} is published on naboo, news for 7 day\(s\): The fair opens in Theed\./);
     expect((await store.listNews()).map((h) => `${h.planet} ${h.sourceKind} ${h.state}: ${h.text}`)).toEqual(["naboo agent published: The fair opens in Theed."]);
-    expect((await operator("nge_news", { action: "add", text: "Fuel is dear at every starport." })).text).toContain("is published everywhere");
+    expect((await operator("news", { action: "add", text: "Fuel is dear at every starport." })).text).toContain("is published everywhere");
     expect(await store.listNews()).toHaveLength(2);
   });
 
   it("refusing never runs it, and neither does letting it expire", async () => {
     const { agent, approvals, id, calls } = await service();
-    const n = id((await agent("nge_grant", { player: "kira", kind: "static_item", name: "item_x", count: 50 })).text);
+    const n = id((await agent("grant", { player: "kira", kind: "static_item", name: "item_x", count: 50 })).text);
     expect((await approvals.refuse(n, "operator", "a stranger asked")).state).toBe("refused");
     await expect(approvals.approve(n, "operator")).rejects.toThrow(/is refused, not waiting/);
-    expect((await agent("nge_approval", { action: "read", id: n })).text).toContain("Refused by operator");
-    const late = id((await agent("nge_broadcast", { scope: "galaxy", text: "Free credits for everyone." })).text);
+    expect((await agent("approval", { action: "read", id: n })).text).toContain("Refused by operator");
+    const late = id((await agent("broadcast", { scope: "galaxy", text: "Free credits for everyone." })).text);
     tick += 24 * 60 * 60 * 1000 + 60_000;
-    expect((await agent("nge_approval", { action: "read", id: late })).text).toContain(`approval ${late}: expired.`);
+    expect((await agent("approval", { action: "read", id: late })).text).toContain(`approval ${late}: expired.`);
     await expect(approvals.approve(late, "operator")).rejects.toThrow(/is expired, not waiting/);
     expect(calls).toEqual([]);
   });
@@ -1582,7 +1582,7 @@ describe("approvals: a risky action waits for a person", () => {
     const dir = mkdtempSync(join(tmpdir(), "approvals-"));
     const storyFile = join(dir, "stories.db");
     const before = await service(storyFile);
-    const n = before.id((await before.agent("nge_grant", { player: "kira", kind: "credits", count: 5_000_000 })).text);
+    const n = before.id((await before.agent("grant", { player: "kira", kind: "credits", count: 5_000_000 })).text);
     expect(before.calls).toEqual([]);
     // a new service: its own tools, its own approvals, the same store
     const after = await service(storyFile);
@@ -1595,10 +1595,10 @@ describe("approvals: a risky action waits for a person", () => {
 
   it("the operator's own call runs at once, and is kept as approved by them", async () => {
     const { operator, store, sent, log } = await service();
-    const out = await operator("nge_grant", { player: "kira", kind: "credits", count: 5_000_000 });
+    const out = await operator("grant", { player: "kira", kind: "credits", count: 5_000_000 });
     expect(out.text).toContain("accepted: credits x5000000 to kira");
     expect(sent("grant")).toHaveLength(1);
-    expect(await store.approvals({})).toMatchObject([{ state: "done", role: "operator", decidedBy: "operator", tool: "nge_grant", reason: "5000000 credits to kira is above the cap of 10000; this grant pays 5,000,000 credits to kira (level 34): the game's own quests pay at most 10,137 there; this would bring kira to 5,000,000 of 100,000 credits today (the budget for one character in a day)" }]);
+    expect(await store.approvals({})).toMatchObject([{ state: "done", role: "operator", decidedBy: "operator", tool: "grant", reason: "5000000 credits to kira is above the cap of 10000; this grant pays 5,000,000 credits to kira (level 34): the game's own quests pay at most 10,137 there; this would bring kira to 5,000,000 of 100,000 credits today (the budget for one character in a day)" }]);
     expect((await log())[0]?.result.startsWith("[made by operator, a person: no approval was waited for] ")).toBe(true);
   });
 
@@ -1607,54 +1607,54 @@ describe("approvals: a risky action waits for a person", () => {
     const arc = /draft (\S+) saved/.exec(await server.gm.draft({ kind: "arc", title: "The Raids", summary: "Raiders press the farms.", text: "x", data: { phases: [{ title: "The raids", text: "Raiders come." }] } }))?.[1] ?? "";
     await store.setContentState(arc, "approved", "operator", new Date(NOW).toISOString());
     const why = async (name: string, args: Record<string, unknown>, role?: string) => /Why: (.*)\./.exec((await agent(name, args, role)).text)?.[1];
-    expect(await why("nge_grant", { player: "tobin", kind: "frog" })).toBe("tobin is a protected character, and this is a grant to tobin");
-    expect(await why("nge_player", { player: "Tobin", action: "kill" })).toContain("protected character");
-    expect(await why("nge_broadcast", { scope: "planet", player: "kira", text: "hello" })).toBe("a planet broadcast reaches every player there");
-    expect(await why("nge_arc", { action: "start", arc })).toBe('starting the arc "The Raids" changes the story for the whole server (its first phase is "The raids")');
-    expect(await why("nge_world", { action: "place", kind: "object", template: "object/static/structure/general/camp_tent_s01.iff", planet: "naboo", x: 1, z: 2 })).toContain("a world change is seen by every player there and stays until it is removed");
-    expect(await why("nge_stop", {})).toBe("the stop switch suspends every arc and ends every live scene for every player");
-    expect(await why("nge_restart", { action: "restart" })).toBe("restart stops the whole galaxy and disconnects everyone who is online");
-    expect(await why("nge_eval", { mode: "destructive", code: 'return "";' })).toContain("a destructive eval runs code in the game server that deletes objects");
-    expect(await why("nge_chronicle", { player: "kira", action: "create", title: "Rich", text: "x", tasks: [{ relic: "relic_comm_trandoshan_male", title: "Call", text: "x", message: "Hello." }], rewards: [{ kind: "credits", count: 5_000_000 }] }, "gamemaster")).toBe("reward 1 pays 5000000 credits, which is above the cap of 10000");
+    expect(await why("grant", { player: "tobin", kind: "frog" })).toBe("tobin is a protected character, and this is a grant to tobin");
+    expect(await why("player", { player: "Tobin", action: "kill" })).toContain("protected character");
+    expect(await why("broadcast", { scope: "planet", player: "kira", text: "hello" })).toBe("a planet broadcast reaches every player there");
+    expect(await why("arc", { action: "start", arc })).toBe('starting the arc "The Raids" changes the story for the whole server (its first phase is "The raids")');
+    expect(await why("world", { action: "place", kind: "object", template: "object/static/structure/general/camp_tent_s01.iff", planet: "naboo", x: 1, z: 2 })).toContain("a world change is seen by every player there and stays until it is removed");
+    expect(await why("stop", {})).toBe("the stop switch suspends every arc and ends every live scene for every player");
+    expect(await why("restart", { action: "restart" })).toBe("restart stops the whole galaxy and disconnects everyone who is online");
+    expect(await why("eval", { mode: "destructive", code: 'return "";' })).toContain("a destructive eval runs code in the game server that deletes objects");
+    expect(await why("chronicle", { player: "kira", action: "create", title: "Rich", text: "x", tasks: [{ relic: "relic_comm_trandoshan_male", title: "Call", text: "x", message: "Hello." }], rewards: [{ kind: "credits", count: 5_000_000 }] }, "gamemaster")).toBe("reward 1 pays 5000000 credits, which is above the cap of 10000");
     expect(calls).toEqual([]);
     expect((await store.approvals({ states: ["waiting"] })).map((a) => a.role)).toEqual(["gamemaster", "developer", "developer", "developer", "developer", "developer", "developer", "developer", "developer"]);
     // a role reads its own approvals and no other's
     const directors = (await store.approvals({ role: "gamemaster" }))[0]?.id ?? 0;
-    expect((await agent("nge_approval", { action: "read", id: directors })).text).toBe(`error: no approval ${directors} of yours (action=list)`);
-    expect((await agent("nge_approval", { action: "read", id: directors }, "gamemaster")).text).toContain(`approval ${directors}: waiting.`);
-    expect((await agent("nge_approval", { action: "list" }, "gamemaster")).text).toMatch(/^1 waiting for a person:/);
+    expect((await agent("approval", { action: "read", id: directors })).text).toBe(`error: no approval ${directors} of yours (action=list)`);
+    expect((await agent("approval", { action: "read", id: directors }, "gamemaster")).text).toContain(`approval ${directors}: waiting.`);
+    expect((await agent("approval", { action: "list" }, "gamemaster")).text).toMatch(/^1 waiting for a person:/);
     // what was refused before is still refused, and is not something to approve
-    expect((await agent("nge_arc", { action: "start", arc: "no-such-arc" })).text).toMatch(/^error: /);
-    expect((await agent("nge_grant", { player: "kira", kind: "credits", count: 5_000_000_000 })).text).toMatch(/^error: /);
+    expect((await agent("arc", { action: "start", arc: "no-such-arc" })).text).toMatch(/^error: /);
+    expect((await agent("grant", { player: "kira", kind: "credits", count: 5_000_000_000 })).text).toMatch(/^error: /);
     // a person does the same things at once
-    expect((await operator("nge_arc", { action: "start", arc })).text).toContain("started: phase 1 of 1");
+    expect((await operator("arc", { action: "start", arc })).text).toContain("started: phase 1 of 1");
   });
 
   it("a role's policy: `all` parks every call that changes something, `none` parks nothing", async () => {
     const strict = await service(undefined, { approvalPolicy: { gamemaster: "all", developer: "risky" } });
-    expect((await strict.agent("nge_story", { action: "list" }, "gamemaster")).text).not.toContain("waiting for approval");
+    expect((await strict.agent("story", { action: "list" }, "gamemaster")).text).not.toContain("waiting for approval");
     const quest = { player: "kira", action: "create", title: "Small", text: "x", tasks: [{ relic: "relic_comm_trandoshan_male", title: "Call", text: "x", message: "Hello." }] };
-    const parked = await strict.agent("nge_chronicle", quest, "gamemaster");
+    const parked = await strict.agent("chronicle", quest, "gamemaster");
     expect(parked.text).toContain("Why: it changes something, and a person approves every change this role makes.");
     expect(strict.calls).toEqual([]);
     // the main token keeps its own policy: its small grant is not parked
-    expect((await strict.agent("nge_grant", { player: "kira", kind: "credits", count: 5 })).text).toContain("accepted");
+    expect((await strict.agent("grant", { player: "kira", kind: "credits", count: 5 })).text).toContain("accepted");
     expect((await strict.approvals.approve(strict.id(parked.text), "operator")).state).toBe("done");
     expect(strict.sent("chronicle").length).toBeGreaterThan(0);
 
     const loose = await service(undefined, { approvalPolicy: "none", approvalHours: { default: 2 } });
-    expect((await loose.agent("nge_grant", { player: "kira", kind: "credits", count: 5_000_000 })).text).toContain("accepted: credits x5000000 to kira");
+    expect((await loose.agent("grant", { player: "kira", kind: "credits", count: 5_000_000 })).text).toContain("accepted: credits x5000000 to kira");
     expect(await loose.store.approvals({})).toEqual([]);
     expect(resolveSettings({ approvalPolicy: "sometimes", approvalHours: -1 })).toEqual(expect.objectContaining({ approvalPolicy: {}, approvalHours: { default: 24 } }));
     expect(resolveSettings({ approvalPolicy: { default: "all", stage: "none", "Bad Role": "none", gm: "never" }, approvalHours: { director: 2 } })).toMatchObject({ approvalPolicy: { default: "all", stage: "none" }, approvalHours: { default: 24, director: 2 } });
-    expect(changesSomething("nge_lots", { player: "kira" })).toBe(false);
-    expect(changesSomething("nge_lots", { player: "kira", delta: 1 })).toBe(true);
-    expect(changesSomething("nge_world", {})).toBe(false);
-    expect(changesSomething("nge_news", {})).toBe(false);
-    expect(changesSomething("nge_news", { action: "read", planet: "naboo" })).toBe(false);
-    expect(changesSomething("nge_news", { action: "add", text: "x" })).toBe(true);
-    expect(changesSomething("nge_quest", { action: "complete" })).toBe(true);
-    expect(changesSomething("nge_some_new_tool", {})).toBe(true);
+    expect(changesSomething("lots", { player: "kira" })).toBe(false);
+    expect(changesSomething("lots", { player: "kira", delta: 1 })).toBe(true);
+    expect(changesSomething("world", {})).toBe(false);
+    expect(changesSomething("news", {})).toBe(false);
+    expect(changesSomething("news", { action: "read", planet: "naboo" })).toBe(false);
+    expect(changesSomething("news", { action: "add", text: "x" })).toBe(true);
+    expect(changesSomething("quest", { action: "complete" })).toBe(true);
+    expect(changesSomething("some_new_tool", {})).toBe(true);
   });
   describe("modes: a role is its tools, its limits, its policy and who it may act on", () => {
     const iso = () => new Date(tick).toISOString();
@@ -1664,32 +1664,32 @@ describe("approvals: a risky action waits for a person", () => {
       const { agent, options, store, sent, log } = await service(undefined, { approvalPolicy: {} });
       expect(options.role).toBe("developer");
       expect(roleOptions(options, roleNamed("developer")!).tools).toBe(options.tools);
-      expect((await agent("nge_grant", { player: "kira", kind: "credits", count: 5_000_000 })).text).toContain("accepted: credits x5000000 to kira");
-      expect((await agent("nge_grant", { player: "tobin", kind: "frog" })).text).toContain("accepted");
+      expect((await agent("grant", { player: "kira", kind: "credits", count: 5_000_000 })).text).toContain("accepted: credits x5000000 to kira");
+      expect((await agent("grant", { player: "tobin", kind: "frog" })).text).toContain("accepted");
       expect(sent("grant")).toHaveLength(2);
       expect(await store.approvals({})).toEqual([]);
       expect((await log()).map((c) => c.role)).toEqual(["developer", "developer"]);
       // what the main token asked for before it had this name is still its own, and still runs
-      const old = await store.addApproval({ role: "gm", client: "openclaw", tool: "nge_grant", args: '{"player":"kira","kind":"credits","count":7}', reason: "asked before the modes", expires: new Date(tick + 3_600_000).toISOString() }, iso());
-      expect((await agent("nge_approval", { action: "list" })).text).toMatch(/^1 waiting for a person:/);
-      expect((await agent("nge_approval", { action: "read", id: old.id })).text).toContain(`approval ${old.id}: waiting.`);
+      const old = await store.addApproval({ role: "gm", client: "openclaw", tool: "grant", args: '{"player":"kira","kind":"credits","count":7}', reason: "asked before the modes", expires: new Date(tick + 3_600_000).toISOString() }, iso());
+      expect((await agent("approval", { action: "list" })).text).toMatch(/^1 waiting for a person:/);
+      expect((await agent("approval", { action: "read", id: old.id })).text).toContain(`approval ${old.id}: waiting.`);
     });
 
     it("support cannot give credits, skills, experience or any item that is not a quest item, even when a person approves", async () => {
       const { agent, approvals, store, calls, sent } = await service();
-      const refused = await agent("nge_grant", { player: "kira", kind: "credits", count: 100 }, "support");
-      expect(refused.text).toBe("error: the support role uses nge_grant with kind=static_item, template only; kind=credits is not this role's, and no approval changes that");
-      for (const kind of ["skill", "xp", "buff", "frog"]) expect((await agent("nge_grant", { player: "kira", kind, name: "combat_marksman_novice", count: 1 }, "support")).text).toMatch(/^error: the support role uses nge_grant with kind=static_item, template only/);
-      expect((await agent("nge_grant", { player: "kira", kind: "static_item", name: "weapon_rifle_02_01" }, "support")).text).toBe("error: the support role gives quest items only: the game's quest tables do not name weapon_rifle_02_01, and no approval changes that");
-      expect((await agent("nge_grant", { player: "kira", kind: "static_item", name: "item_quest_datapad", count: 5 }, "support")).text).toBe("error: the support role gives one quest item at a time: count must be 1");
-      expect((await agent("nge_player", { player: "kira", action: "kill" }, "support")).text).toMatch(/^error: the support role uses nge_player with action=heal, revive, warp, unfreeze only; action=kill/);
-      expect((await agent("nge_chronicle", quest("New"), "support")).text).toMatch(/^error: the support role uses nge_chronicle with action=status, advance only/);
-      for (const tool of ["nge_eval", "nge_sql", "nge_restart", "nge_objvar", "nge_spawn"]) expect((await agent(tool, {}, "support")).text).toBe(`error: unknown tool ${tool}`);
+      const refused = await agent("grant", { player: "kira", kind: "credits", count: 100 }, "support");
+      expect(refused.text).toBe("error: the support role uses grant with kind=static_item, template only; kind=credits is not this role's, and no approval changes that");
+      for (const kind of ["skill", "xp", "buff", "frog"]) expect((await agent("grant", { player: "kira", kind, name: "combat_marksman_novice", count: 1 }, "support")).text).toMatch(/^error: the support role uses grant with kind=static_item, template only/);
+      expect((await agent("grant", { player: "kira", kind: "static_item", name: "weapon_rifle_02_01" }, "support")).text).toBe("error: the support role gives quest items only: the game's quest tables do not name weapon_rifle_02_01, and no approval changes that");
+      expect((await agent("grant", { player: "kira", kind: "static_item", name: "item_quest_datapad", count: 5 }, "support")).text).toBe("error: the support role gives one quest item at a time: count must be 1");
+      expect((await agent("player", { player: "kira", action: "kill" }, "support")).text).toMatch(/^error: the support role uses player with action=heal, revive, warp, unfreeze only; action=kill/);
+      expect((await agent("chronicle", quest("New"), "support")).text).toMatch(/^error: the support role uses chronicle with action=status, advance only/);
+      for (const tool of ["eval", "sql", "restart", "objvar", "spawn"]) expect((await agent(tool, {}, "support")).text).toBe(`error: unknown tool ${tool}`);
       // refused, not parked: nothing waits for a person, and nothing reached the game
       expect(await store.approvals({})).toEqual([]);
       expect(calls).toEqual([]);
       // and a call that did get in front of a person is refused again when it is run
-      const forced = await store.addApproval({ role: "support", client: "openclaw", tool: "nge_grant", args: '{"player":"kira","kind":"credits","count":100}', reason: "it changes something", expires: new Date(tick + 3_600_000).toISOString() }, iso());
+      const forced = await store.addApproval({ role: "support", client: "openclaw", tool: "grant", args: '{"player":"kira","kind":"credits","count":100}', reason: "it changes something", expires: new Date(tick + 3_600_000).toISOString() }, iso());
       const done = await approvals.approve(forced.id, "operator");
       expect(done.state).toBe("failed");
       expect(done.result).toContain("kind=credits is not this role's");
@@ -1699,20 +1699,20 @@ describe("approvals: a risky action waits for a person", () => {
     it("support changes nothing outside a ticket: a fix made directly is refused, not parked; reading and answering the player are free", async () => {
       const { agent, approvals, sent, store } = await service();
       // reading a player's state needs nobody
-      expect((await agent("nge_quest", { player: "kira", action: "status", name: "legacy_head_start" }, "support")).text).not.toContain("waiting for approval");
-      expect((await agent("nge_inspect", { player: "kira" }, "support")).isError).toBe(false);
+      expect((await agent("quest", { player: "kira", action: "status", name: "legacy_head_start" }, "support")).text).not.toContain("waiting for approval");
+      expect((await agent("inspect", { player: "kira" }, "support")).isError).toBe(false);
       // the fix, made directly: refused, and nothing waits for a person
-      const outside = /^error: the support role changes the game only through a ticket, and this call is not the next call of a ticket's approved plan: nothing was done, and it is not kept for approval\. Open a ticket \(nge_ticket action=open\)/;
-      expect((await agent("nge_quest", { player: "kira", action: "complete", name: "legacy_head_start" }, "support")).text).toMatch(outside);
-      expect((await agent("nge_grant", { player: "kira", kind: "static_item", name: "item_quest_datapad" }, "support")).text).toMatch(outside);
-      expect((await agent("nge_player", { player: "kira", action: "warp", scene: "tatooine", x: 3500, z: -4800 }, "support")).text).toMatch(outside);
-      expect((await agent("nge_chronicle", { player: "kira", action: "advance", chronicle: "700", task: 1 }, "support")).text).toMatch(outside);
+      const outside = /^error: the support role changes the game only through a ticket, and this call is not the next call of a ticket's approved plan: nothing was done, and it is not kept for approval\. Open a ticket \(ticket action=open\)/;
+      expect((await agent("quest", { player: "kira", action: "complete", name: "legacy_head_start" }, "support")).text).toMatch(outside);
+      expect((await agent("grant", { player: "kira", kind: "static_item", name: "item_quest_datapad" }, "support")).text).toMatch(outside);
+      expect((await agent("player", { player: "kira", action: "warp", scene: "tatooine", x: 3500, z: -4800 }, "support")).text).toMatch(outside);
+      expect((await agent("chronicle", { player: "kira", action: "advance", chronicle: "700", task: 1 }, "support")).text).toMatch(outside);
       expect(await store.approvals({})).toEqual([]);
       expect([...sent("quest").filter((c) => c.params.action === "complete"), ...sent("grant"), ...sent("act")]).toEqual([]);
       // telling the player is the role's own words: neither refused nor kept
-      expect((await agent("nge_tell", { to: "kira", text: "A person is being asked to restore your quest step." }, "support")).text).toContain("sent 1 tell(s) to kira");
+      expect((await agent("tell", { to: "kira", text: "A person is being asked to restore your quest step." }, "support")).text).toContain("sent 1 tell(s) to kira");
       // a call of its that waited from before tickets is refused when a person approves it
-      const old = await store.addApproval({ role: "support", client: "openclaw", tool: "nge_quest", args: '{"player":"kira","action":"complete","name":"legacy_head_start"}', reason: "it changes something", expires: new Date(tick + 3_600_000).toISOString() }, iso());
+      const old = await store.addApproval({ role: "support", client: "openclaw", tool: "quest", args: '{"player":"kira","action":"complete","name":"legacy_head_start"}', reason: "it changes something", expires: new Date(tick + 3_600_000).toISOString() }, iso());
       const done = await approvals.approve(old.id, "operator");
       expect(done.state).toBe("failed");
       expect(done.result).toContain("changes the game only through a ticket");
@@ -1722,25 +1722,25 @@ describe("approvals: a risky action waits for a person", () => {
     it("qa changes a test character with nobody asked, and is refused for anyone else", async () => {
       const { agent, store, sent, settings, context } = await service(undefined, { testCharacters: ["Testa"] });
       // above the cap, and still not parked: the policy on a test character is none
-      expect((await agent("nge_grant", { player: "Testa", kind: "credits", count: 5_000_000 }, "qa")).text).toContain("accepted: credits x5000000 to testa");
-      expect((await agent("nge_player", { player: "testa", action: "kill" }, "qa")).text).toContain("accepted");
-      const other = await agent("nge_grant", { player: "kira", kind: "credits", count: 5 }, "qa");
+      expect((await agent("grant", { player: "Testa", kind: "credits", count: 5_000_000 }, "qa")).text).toContain("accepted: credits x5000000 to testa");
+      expect((await agent("player", { player: "testa", action: "kill" }, "qa")).text).toContain("accepted");
+      const other = await agent("grant", { player: "kira", kind: "credits", count: 5 }, "qa");
       expect(other.text).toBe("error: the qa role changes test characters only: kira is not on the test list (testa). It is refused, not kept for approval; a person adds a test character on the Modes page");
-      expect((await agent("nge_tell", { to: "kira", text: "hello" }, "qa")).text).toContain("kira is not on the test list");
-      expect((await agent("nge_eval", { code: 'return "x";', undo: 'return "x";' }, "qa")).text).toMatch(/^error: the qa role changes test characters only, and this call names no character/);
-      expect((await agent("nge_eval", { player: "testa", mode: "destructive", code: 'return "x";' }, "qa")).text).toMatch(/^error: the qa role uses nge_eval with mode=read, change only; mode=destructive/);
-      expect((await agent("nge_story", { action: "start", story: "x", player: "testa" }, "qa")).text).toMatch(/^error: the qa role uses nge_story with action=read, list only/);
+      expect((await agent("tell", { to: "kira", text: "hello" }, "qa")).text).toContain("kira is not on the test list");
+      expect((await agent("eval", { code: 'return "x";', undo: 'return "x";' }, "qa")).text).toMatch(/^error: the qa role changes test characters only, and this call names no character/);
+      expect((await agent("eval", { player: "testa", mode: "destructive", code: 'return "x";' }, "qa")).text).toMatch(/^error: the qa role uses eval with mode=read, change only; mode=destructive/);
+      expect((await agent("story", { action: "start", story: "x", player: "testa" }, "qa")).text).toMatch(/^error: the qa role uses story with action=read, list only/);
       // everything can be read, whoever it is
-      expect((await agent("nge_inspect", { player: "kira" }, "qa")).isError).toBe(false);
-      expect((await agent("nge_quest", { player: "kira", action: "list" }, "qa")).isError).toBe(false);
-      expect((await agent("nge_eval", { player: "kira", mode: "read", code: 'return "x";' }, "qa")).text).not.toContain("test characters only");
+      expect((await agent("inspect", { player: "kira" }, "qa")).isError).toBe(false);
+      expect((await agent("quest", { player: "kira", action: "list" }, "qa")).isError).toBe(false);
+      expect((await agent("eval", { player: "kira", mode: "read", code: 'return "x";' }, "qa")).text).not.toContain("test characters only");
       expect(sent("grant").map((c) => c.params.player)).toEqual(["testa"]);
       expect(await store.approvals({})).toEqual([]);
       // the list is a setting a person changes: from the next call on, and never a protected character
       await saveMode(settings, "qa", { testCharacters: ["Kira"] }, "operator", iso());
       expect(await context.testCharacters()).toEqual(["Kira"]);
-      expect((await agent("nge_grant", { player: "kira", kind: "credits", count: 5 }, "qa")).text).toContain("accepted");
-      expect((await agent("nge_grant", { player: "testa", kind: "credits", count: 5 }, "qa")).text).toContain("testa is not on the test list (kira)");
+      expect((await agent("grant", { player: "kira", kind: "credits", count: 5 }, "qa")).text).toContain("accepted");
+      expect((await agent("grant", { player: "testa", kind: "credits", count: 5 }, "qa")).text).toContain("testa is not on the test list (kira)");
       await expect(saveMode(settings, "qa", { testCharacters: ["Tobin"] }, "operator", iso())).rejects.toThrow("Tobin is a protected character and cannot be a test character");
       await expect(saveMode(settings, "qa", { testCharacters: ["two words"] }, "operator", iso())).rejects.toThrow(/is not a character's first name/);
       await expect(saveMode(settings, "support", { testCharacters: ["Kira"] }, "operator", iso())).rejects.toThrow(/belongs to the qa mode/);
@@ -1748,33 +1748,33 @@ describe("approvals: a risky action waits for a person", () => {
       expect(await context.testCharacters()).toEqual(["Testa"]);
       // with no list at all, qa changes nobody
       const empty = await service();
-      expect((await empty.agent("nge_grant", { player: "testa", kind: "credits", count: 5 }, "qa")).text).toContain("testa is not on the test list (nobody yet)");
+      expect((await empty.agent("grant", { player: "testa", kind: "credits", count: 5 }, "qa")).text).toContain("testa is not on the test list (nobody yet)");
     });
 
     it("the game master tells stories and holds nothing that gives, changes a character or runs code", async () => {
       const { agent, calls } = await service();
-      for (const tool of ["nge_eval", "nge_sql", "nge_grant", "nge_console", "nge_restart", "nge_backup", "nge_player", "nge_objvar", "nge_qatool"]) {
+      for (const tool of ["eval", "sql", "grant", "console", "restart", "backup", "player", "objvar", "qatool"]) {
         expect((await agent(tool, { player: "kira" }, "gamemaster")).text).toBe(`error: unknown tool ${tool}`);
       }
       expect(calls).toEqual([]);
       // a quest for a player goes straight through; a story for a protected character waits
-      expect((await agent("nge_chronicle", quest("Small"), "gamemaster")).text).toContain("accepted");
-      expect((await agent("nge_chronicle", { ...quest("Guarded"), player: "tobin" }, "gamemaster")).text).toContain("Why: tobin is a protected character");
+      expect((await agent("chronicle", quest("Small"), "gamemaster")).text).toContain("accepted");
+      expect((await agent("chronicle", { ...quest("Guarded"), player: "tobin" }, "gamemaster")).text).toContain("Why: tobin is a protected character");
     });
 
     it("an old role name still means its new role: its approvals run, and its settings apply", async () => {
       const { agent, approvals, store, sent, settings } = await service(undefined, { approvalPolicy: { director: "all" }, approvalHours: { stage: 2 } });
       expect(["gm", "director", "stage", "storyteller", "companion"].map((n) => roleNamed(n)?.name)).toEqual(["developer", "gamemaster", "gamemaster", "narrator", "narrator"]);
       // a policy written for the director in the settings file is the game master's
-      const parked = await agent("nge_chronicle", quest("Kept"), "director");
+      const parked = await agent("chronicle", quest("Kept"), "director");
       expect(parked.text).toContain("it changes something, and a person approves every change this role makes");
       const kept = (await store.approvals({ states: ["waiting"] }))[0];
       expect(kept?.role).toBe("gamemaster");
       // and the hours written for the stage role are the game master's: two, not the day every role gets
       expect(Math.round((Date.parse(kept?.expires ?? "") - tick) / 3_600_000)).toBe(2);
       // a call the director parked before the rename runs, as the game master
-      const old = await store.addApproval({ role: "director", client: "openclaw", tool: "nge_chronicle", args: JSON.stringify(quest("From before")), reason: "asked before the modes", expires: new Date(tick + 3_600_000).toISOString() }, iso());
-      expect((await agent("nge_approval", { action: "read", id: old.id }, "gamemaster")).text).toContain(`approval ${old.id}: waiting.`);
+      const old = await store.addApproval({ role: "director", client: "openclaw", tool: "chronicle", args: JSON.stringify(quest("From before")), reason: "asked before the modes", expires: new Date(tick + 3_600_000).toISOString() }, iso());
+      expect((await agent("approval", { action: "read", id: old.id }, "gamemaster")).text).toContain(`approval ${old.id}: waiting.`);
       expect((await approvals.approve(old.id, "operator")).state).toBe("done");
       expect(sent("chronicle").length).toBeGreaterThan(0);
       expect((await modesView(settings, { developer: {}, gamemaster: { as: "SWG_MCP_TOKEN_DIRECTOR" } }, [])).find((m) => m.name === "gamemaster")).toMatchObject({ policy: "all", policyFrom: "file", policyBuiltIn: "risky", token: true, tokenAs: "SWG_MCP_TOKEN_DIRECTOR", was: ["director", "stage"] });
@@ -1784,16 +1784,16 @@ describe("approvals: a risky action waits for a person", () => {
       const dir = mkdtempSync(join(tmpdir(), "modes-"));
       const storyFile = join(dir, "stories.db");
       const before = await service(storyFile);
-      expect((await before.agent("nge_chronicle", quest("One"), "gamemaster")).text).toContain("accepted");
+      expect((await before.agent("chronicle", quest("One"), "gamemaster")).text).toContain("accepted");
       await saveMode(before.settings, "gamemaster", { policy: "all" }, "operator", iso());
-      expect((await before.agent("nge_chronicle", quest("Two"), "gamemaster")).text).toContain("it changes something, and a person approves every change this role makes");
+      expect((await before.agent("chronicle", quest("Two"), "gamemaster")).text).toContain("it changes something, and a person approves every change this role makes");
       // it is in the database, not in the process
       const disk = await openStore({ file: storyFile });
       expect((await disk.settings())["mode.policy.gamemaster"]).toMatchObject({ value: "all", by: "operator" });
       await disk.close();
       // a new service on the same store
       const after = await service(storyFile);
-      expect((await after.agent("nge_chronicle", quest("Three"), "gamemaster")).text).toMatch(/^waiting for approval \d+/);
+      expect((await after.agent("chronicle", quest("Three"), "gamemaster")).text).toMatch(/^waiting for approval \d+/);
       const shown = await modesView(after.settings, { developer: {} }, after.options.tools.map((t) => t.name));
       expect(shown.map((m) => [m.name, m.policy, m.policyFrom, m.token])).toEqual([
         ["developer", "risky", "file", true],
@@ -1810,9 +1810,9 @@ describe("approvals: a risky action waits for a person", () => {
       expect(shown.find((m) => m.name === "qa")?.testCharacters).toEqual({ names: [], from: "none" });
       // the developer's can be set too, and taking a saved one away brings the file's or the built-in one back
       await saveMode(after.settings, "developer", { policy: "none" }, "operator", iso());
-      expect((await after.agent("nge_grant", { player: "kira", kind: "credits", count: 5_000_000 })).text).toContain("accepted");
+      expect((await after.agent("grant", { player: "kira", kind: "credits", count: 5_000_000 })).text).toContain("accepted");
       await saveMode(after.settings, "gamemaster", { policy: null }, "operator", iso());
-      expect((await after.agent("nge_chronicle", quest("Four"), "gamemaster")).text).toContain("accepted");
+      expect((await after.agent("chronicle", quest("Four"), "gamemaster")).text).toContain("accepted");
       await expect(saveMode(after.settings, "gamemaster", { policy: "sometimes" }, "operator", iso())).rejects.toThrow("policy must be one of none, risky, all");
       await expect(saveMode(after.settings, "director", { policy: "all" }, "operator", iso())).rejects.toThrow("no mode director");
       await expect(saveMode(after.settings, "qa", {}, "operator", iso())).rejects.toThrow(/nothing to save/);
@@ -1828,23 +1828,23 @@ describe("approvals: a risky action waits for a person", () => {
       levels.kira = 90;
       levels.vess = 90;
       // each is under the cap for one call (10,000) and inside the table for level 90
-      expect((await agent("nge_grant", { player: "kira", kind: "credits", count: 9000 })).text).toContain("accepted: credits x9000 to kira");
-      expect((await agent("nge_grant", { player: "kira", kind: "credits", count: 9000 })).text).toContain("accepted");
-      const third = await agent("nge_grant", { player: "kira", kind: "credits", count: 9000 });
+      expect((await agent("grant", { player: "kira", kind: "credits", count: 9000 })).text).toContain("accepted: credits x9000 to kira");
+      expect((await agent("grant", { player: "kira", kind: "credits", count: 9000 })).text).toContain("accepted");
+      const third = await agent("grant", { player: "kira", kind: "credits", count: 9000 });
       expect(third.text).toMatch(/^waiting for approval \d+/);
       expect(why(third.text)).toBe("this would bring kira to 27,000 of 20,000 credits today (the budget for one character in a day)");
       // parked, not sent to the game
       expect(sent("grant")).toHaveLength(2);
       expect(await store.giftSum({ player: "kira" })).toBe(18_000);
       // objects count too, at 1,000 each
-      expect(why((await agent("nge_grant", { player: "kira", kind: "static_item", name: "item_x", count: 3 })).text)).toBe("this would bring kira to 21,000 of 20,000 credits today (the budget for one character in a day)");
+      expect(why((await agent("grant", { player: "kira", kind: "static_item", name: "item_x", count: 3 })).text)).toBe("this would bring kira to 21,000 of 20,000 credits today (the budget for one character in a day)");
       // another character has a day of their own, but the agent's day is one: 18,000 and 9,000 fit, the next does not
-      expect((await agent("nge_grant", { player: "vess", kind: "credits", count: 9000 })).text).toContain("accepted");
-      expect(why((await agent("nge_grant", { player: "vess", kind: "credits", count: 9000 })).text)).toBe("this would bring what developer (openclaw) gave today to 36,000 of 30,000 credits (the budget for one agent in a day)");
+      expect((await agent("grant", { player: "vess", kind: "credits", count: 9000 })).text).toContain("accepted");
+      expect(why((await agent("grant", { player: "vess", kind: "credits", count: 9000 })).text)).toBe("this would bring what developer (openclaw) gave today to 36,000 of 30,000 credits (the budget for one agent in a day)");
       expect(sent("grant")).toHaveLength(3);
 
       // the agent reads what was given and what is left
-      const history = (await agent("nge_history", { player: "kira" })).text;
+      const history = (await agent("history", { player: "kira" })).text;
       expect(history).toMatch(/GIVEN[^\n]*\n\S+ given: 9,000 credits, worth 9,000, from a grant by developer\n/);
       expect(history).toContain("BUDGET TODAY: 18,000 of 20,000 credits' worth given or promised; 2,000 left.");
 
@@ -1853,14 +1853,14 @@ describe("approvals: a risky action waits for a person", () => {
       expect((await approvals.approve(n, "operator")).state).toBe("done");
       expect(sent("grant")).toHaveLength(4);
       expect((await store.gifts({ player: "kira" }))[0]).toMatchObject({ kind: "credits", amount: 9000, value: 9000, role: "developer", client: "openclaw", person: "operator", approval: n, source: "tool", state: "given" });
-      expect((await agent("nge_history", { player: "kira" })).text).toContain(`approval ${n}`);
+      expect((await agent("history", { player: "kira" })).text).toContain(`approval ${n}`);
       // a person's own action runs and is recorded, over the budget or not
-      expect((await operator("nge_grant", { player: "kira", kind: "credits", count: 500 })).text).toContain("accepted");
+      expect((await operator("grant", { player: "kira", kind: "credits", count: 500 })).text).toContain("accepted");
       expect((await store.gifts({ player: "kira" }))[0]).toMatchObject({ amount: 500, role: "operator", person: "operator", state: "given" });
       expect(await store.giftSum({ player: "kira" })).toBe(27_500);
       // the next day is a new day
       tick += 24 * 60 * 60 * 1000;
-      expect((await agent("nge_grant", { player: "kira", kind: "credits", count: 9000 })).text).toContain("accepted");
+      expect((await agent("grant", { player: "kira", kind: "credits", count: 9000 })).text).toContain("accepted");
     });
 
     it("an agent with a token of its own has a day of its own, and the gift, the approval and the log name it", async () => {
@@ -1871,7 +1871,7 @@ describe("approvals: a risky action waits for a person", () => {
       // two agents in one mode, whose clients call themselves the same: before, they were one line and one budget
       const quartermaster = await store.addAgent({ id: "a-00000001", name: "Quartermaster", role: "developer", tokenHash: "1".repeat(64) }, iso());
       const paymaster = await store.addAgent({ id: "a-00000002", name: "Paymaster", role: "developer", tokenHash: "2".repeat(64) }, iso());
-      const as = (who: { id: string; name: string }, player: string) => runTool(options, "nge_grant", { player, kind: "credits", count: 9000 }, { id: "1", client: "openclaw", agent: { id: who.id, name: who.name } });
+      const as = (who: { id: string; name: string }, player: string) => runTool(options, "grant", { player, kind: "credits", count: 9000 }, { id: "1", client: "openclaw", agent: { id: who.id, name: who.name } });
       expect((await as(quartermaster, "kira")).text).toContain("accepted");
       expect((await as(paymaster, "vess")).text).toContain("accepted");
       const over = await as(quartermaster, "vess");
@@ -1879,15 +1879,15 @@ describe("approvals: a risky action waits for a person", () => {
       // the other agent still has its day
       expect(await store.giftSum({ agent: paymaster.id })).toBe(9000);
       // a token of the server's configuration names no agent: its day is the mode's and the client's, without what the agents gave
-      expect((await agent("nge_grant", { player: "kira", kind: "credits", count: 9000 })).text).toContain("accepted");
-      expect(why((await agent("nge_grant", { player: "vess", kind: "credits", count: 9000 })).text)).toBe("this would bring what developer (openclaw) gave today to 18,000 of 15,000 credits (the budget for one agent in a day)");
+      expect((await agent("grant", { player: "kira", kind: "credits", count: 9000 })).text).toContain("accepted");
+      expect(why((await agent("grant", { player: "vess", kind: "credits", count: 9000 })).text)).toBe("this would bring what developer (openclaw) gave today to 18,000 of 15,000 credits (the budget for one agent in a day)");
       expect(await store.giftSum({ role: "developer", client: "openclaw", agent: null })).toBe(9000);
       expect(await store.giftSum({ role: "developer", client: "openclaw" })).toBe(27_000);
 
       // what is kept names the agent: the gift, the approval, the call
       expect((await store.gifts({ agent: quartermaster.id })).map((g) => [g.agentName, g.player, g.value])).toEqual([["Quartermaster", "kira", 9000]]);
       expect(await store.getApproval(id(over.text))).toMatchObject({ agent: quartermaster.id, agentName: "Quartermaster", role: "developer", client: "openclaw" });
-      expect((await log()).filter((c) => c.agent === paymaster.id).map((c) => [c.agentName, c.tool])).toEqual([["Paymaster", "nge_grant"]]);
+      expect((await log()).filter((c) => c.agent === paymaster.id).map((c) => [c.agentName, c.tool])).toEqual([["Paymaster", "grant"]]);
       // approved: it runs as that agent, and the gift is the agent's, released by the approval
       expect((await approvals.approve(id(over.text), "operator")).state).toBe("done");
       expect((await store.gifts({ agent: quartermaster.id }))[0]).toMatchObject({ player: "vess", agent: quartermaster.id, agentName: "Quartermaster", person: "operator", approval: id(over.text) });
@@ -1909,10 +1909,10 @@ describe("approvals: a risky action waits for a person", () => {
     it("a reward above the table for the character's level is parked: a grant, and a quest at its creation", async () => {
       const { agent, approvals, levels, store, id, sent } = await service();
       levels.kira = 12;
-      const grant = await agent("nge_grant", { player: "kira", kind: "credits", count: 5000 });
+      const grant = await agent("grant", { player: "kira", kind: "credits", count: 5000 });
       expect(why(grant.text)).toBe("this grant pays 5,000 credits to kira (level 12): the game's own quests pay at most 2,544 there");
       const quest = { player: "kira", action: "create", title: "Rich", text: "x", tasks: [{ relic: "relic_comm_trandoshan_male", title: "Call", text: "x", message: "Hello." }] };
-      const parked = await agent("nge_chronicle", { ...quest, rewards: [{ kind: "credits", count: 2000 }, { kind: "xp", name: "quest_combat", count: 9000 }], then: { ...quest, title: "Richer", player: undefined, action: undefined, rewards: [{ kind: "credits", count: 3000 }] } });
+      const parked = await agent("chronicle", { ...quest, rewards: [{ kind: "credits", count: 2000 }, { kind: "xp", name: "quest_combat", count: 9000 }], then: { ...quest, title: "Richer", player: undefined, action: undefined, rewards: [{ kind: "credits", count: 3000 }] } });
       expect(why(parked.text)).toBe(
         'the quest "Rich" pays 9,000 experience to kira (level 12): the game\'s own quests pay at most 3,493 there; the quest "Richer" pays 3,000 credits to kira (level 12): the game\'s own quests pay at most 2,544 there',
       );
@@ -1921,7 +1921,7 @@ describe("approvals: a risky action waits for a person", () => {
       expect(sent("chronicle")).toEqual([]);
       expect(await store.gifts({})).toEqual([]);
       // inside the table: written at once, and its rewards are promised, so the budgets count them from now
-      expect((await agent("nge_chronicle", { ...quest, title: "Fair", rewards: [{ kind: "credits", count: 2000 }, { kind: "static_item", name: "item_stimpack_a_02_01" }] })).text).toContain("pays 2000 credits, item_stimpack_a_02_01");
+      expect((await agent("chronicle", { ...quest, title: "Fair", rewards: [{ kind: "credits", count: 2000 }, { kind: "static_item", name: "item_stimpack_a_02_01" }] })).text).toContain("pays 2000 credits, item_stimpack_a_02_01");
       expect((await store.gifts({ player: "kira" })).map((g) => `${g.state} ${g.kind} ${g.value} ${g.source} "${g.text}" ${g.ref}`)).toEqual(['promised static_item 1000 quest "Fair" chronicle:700', 'promised credits 2000 quest "Fair" chronicle:700']);
       expect(await store.giftSum({ player: "kira" })).toBe(3000);
       // approved: the first quest is written and promised with the approval's number
@@ -1936,12 +1936,12 @@ describe("approvals: a risky action waits for a person", () => {
         const raw = { ts: "2026-12-16T12:10:00Z", type: "chronicle", player: "kira", oid: "700", kind, title: "Fair", tasks: 1 };
         return { ...raw, raw: JSON.stringify(raw) };
       };
-      await agent("nge_chronicle", quest);
+      await agent("chronicle", quest);
       await server.gm.gameEvents([event("complete")]);
       expect(sent("grant")).toHaveLength(1);
       // one row: the promise, now given, still the agent's
       expect(await store.gifts({ states: ["promised", "given", "dropped"] })).toMatchObject([{ state: "given", amount: 900, source: "quest", role: "developer", client: "openclaw", text: "Fair" }]);
-      await agent("nge_chronicle", quest);
+      await agent("chronicle", quest);
       await server.gm.gameEvents([event("abandoned")]);
       expect((await store.gifts({ states: ["dropped"] })).map((g) => g.amount)).toEqual([900]);
       expect(await store.giftSum({ player: "kira" })).toBe(900);
@@ -1985,21 +1985,21 @@ describe("approvals: a risky action waits for a person", () => {
       const arc = /draft (\S+) saved/.exec(await server.gm.draft({ kind: "arc", title: "The Raids", summary: "Raiders press the farms.", text: "x", data: { phases: [{ title: "The raids", text: "Raiders come.", count: 10, counts: "raiders", rewards: [{ kind: "credits", count: 500 }] }] } }))?.[1] ?? "";
       await store.setContentState(arc, "approved", "operator", new Date(NOW).toISOString());
       await asPerson("operator", () => server.gm.arc({ action: "start", arc }));
-      const parked = await agent("nge_arc", { action: "credit", arc, player: "vess", text: "a friend of mine" });
+      const parked = await agent("arc", { action: "credit", arc, player: "vess", text: "a friend of mine" });
       expect(why(parked.text)).toBe(
         'vess would be put in the ledger of "The Raids" for phase 1 and paid 500 credits when it ends, and this server knows of nothing vess did in that phase: the game reported no scene event, quest task or find of theirs since it began, and they completed no quest written for the arc',
       );
-      expect((await agent("nge_arc", { action: "count", arc, n: 3, player: "vess" })).text).toMatch(/^waiting for approval/);
+      expect((await agent("arc", { action: "count", arc, n: 3, player: "vess" })).text).toMatch(/^waiting for approval/);
       expect(await store.participation({ arc })).toEqual([]);
       expect((await store.getArcRun(arc))?.count).toBe(0);
       // a count that names nobody moves the phase and pays nobody
-      expect((await agent("nge_arc", { action: "count", arc, n: 3 })).text).toBe("counted: 3 of 10 raiders");
+      expect((await agent("arc", { action: "count", arc, n: 3 })).text).toBe("counted: 3 of 10 raiders");
       // the game reported something kira did in this phase: her line is written at once
       await store.addEvents([{ ts: new Date(tick).toISOString(), type: "scene", player: "kira", scene: "raid-1", actor: "501", kind: "defeated", raw: "{}" }]);
-      expect((await agent("nge_arc", { action: "credit", arc, player: "kira" })).text).toContain("kira is in the ledger for phase 1");
+      expect((await agent("arc", { action: "credit", arc, player: "kira" })).text).toContain("kira is in the ledger for phase 1");
       // a login is not taking part
       await store.addEvents([{ ts: new Date(tick).toISOString(), type: "login", player: "tobin", raw: "{}" }]);
-      expect((await agent("nge_arc", { action: "credit", arc, player: "tobin" })).text).toMatch(/^waiting for approval/);
+      expect((await agent("arc", { action: "credit", arc, player: "tobin" })).text).toMatch(/^waiting for approval/);
       // a person's yes writes vess's line
       expect((await approvals.approve(id(parked.text), "operator")).state).toBe("done");
       expect((await store.participation({ arc })).map((p) => p.player).sort()).toEqual(["kira", "vess"]);
@@ -2012,7 +2012,7 @@ describe("approvals: a risky action waits for a person", () => {
   });
 
   describe("support tickets: verify, plan, approve, act, confirm, close", () => {
-    const GRANT = { tool: "nge_grant", args: { player: "kira", kind: "static_item", name: "item_quest_datapad" } };
+    const GRANT = { tool: "grant", args: { player: "kira", kind: "static_item", name: "item_quest_datapad" } };
     const WORDS = "I lost the datapad for the Legacy quest when I died and now I cannot hand it in.";
 
     /** The support agent over the made-up game. Its calls go through the support role's view, so the role's limits apply. */
@@ -2024,12 +2024,12 @@ describe("approvals: a risky action waits for a person", () => {
         await s.log();
         return done;
       };
-      const ticket = async (args: Record<string, unknown>) => (await support("nge_ticket", args)).text;
+      const ticket = async (args: Record<string, unknown>) => (await support("ticket", args)).text;
       /** A ticket for kira's lost datapad, verified by reading. */
       const verified = async () => {
         const n = Number(/^ticket (\d+) opened/.exec(await ticket({ action: "open", player: "kira", text: WORDS }))?.[1]);
-        await support("nge_inspect", { player: "kira" });
-        await support("nge_quest", { player: "kira", action: "status", name: "legacy_head_start" });
+        await support("inspect", { player: "kira" });
+        await support("quest", { player: "kira", action: "status", name: "legacy_head_start" });
         await ticket({ action: "verify", ticket: n, text: "legacy_head_start is active. The inventory holds no item_quest_datapad." });
         return n;
       };
@@ -2049,52 +2049,52 @@ describe("approvals: a risky action waits for a person", () => {
       expect(await ticket({ action: "verify", ticket: 1, text: "The datapad is gone." })).toMatch(/^error: nothing was read since ticket 1's last entry, so there is nothing to record as verified\. Read kira's state first/);
 
       // verified: the reads made for this player are kept with what was found; another character's read is not
-      await support("nge_inspect", { player: "kira" });
-      await support("nge_quest", { player: "kira", action: "status", name: "legacy_head_start" });
-      await support("nge_inspect", { player: "tobin" });
-      await support("nge_tell", { to: "kira", text: "I am looking at your quest now." });
+      await support("inspect", { player: "kira" });
+      await support("quest", { player: "kira", action: "status", name: "legacy_head_start" });
+      await support("inspect", { player: "tobin" });
+      await support("tell", { to: "kira", text: "I am looking at your quest now." });
       const found = await ticket({ action: "verify", ticket: 1, text: "legacy_head_start is active. The inventory holds no item_quest_datapad." });
-      expect(found).toMatch(/^ticket 1: what you found is recorded; 2 read call\(s\) are kept with it \(nge_inspect, nge_quest\)\./);
+      expect(found).toMatch(/^ticket 1: what you found is recorded; 2 read call\(s\) are kept with it \(inspect, quest\)\./);
       expect(found).toContain("Next: if something is to be put right, write the plan");
       const reads = JSON.parse((await store.ticketEntries(1)).find((e) => e.kind === "verified")?.data ?? "{}") as { calls: Array<{ tool: string; args: string; ok: boolean }> };
       expect(reads.calls.map((c) => [c.tool, c.args, c.ok])).toEqual([
-        ["nge_inspect", '{"player":"kira"}', true],
-        ["nge_quest", '{"player":"kira","action":"status","name":"legacy_head_start"}', true],
+        ["inspect", '{"player":"kira"}', true],
+        ["quest", '{"player":"kira","action":"status","name":"legacy_head_start"}', true],
       ]);
       // and the activity log says which ticket they belong to
-      expect((await store.calls({ ticket: 1, limit: 50 })).filter((c) => c.tool !== "nge_ticket").map((c) => [c.tool, c.player]).reverse()).toEqual([["nge_inspect", "kira"], ["nge_quest", "kira"]]);
+      expect((await store.calls({ ticket: 1, limit: 50 })).filter((c) => c.tool !== "ticket").map((c) => [c.tool, c.player]).reverse()).toEqual([["inspect", "kira"], ["quest", "kira"]]);
 
       // a plan that holds a call the role may not make is refused when it is written, with the reason
-      const credits = await ticket({ action: "plan", ticket: 1, text: "Give it back, and something for her trouble.", calls: [GRANT, { tool: "nge_grant", args: { player: "kira", kind: "credits", count: 5000 } }] });
-      expect(credits).toBe("error: the plan was not saved and nobody was asked. Call 2 (nge_grant player=kira kind=credits count=5000): the support role uses nge_grant with kind=static_item, template only; kind=credits is not this role's, and no approval changes that");
+      const credits = await ticket({ action: "plan", ticket: 1, text: "Give it back, and something for her trouble.", calls: [GRANT, { tool: "grant", args: { player: "kira", kind: "credits", count: 5000 } }] });
+      expect(credits).toBe("error: the plan was not saved and nobody was asked. Call 2 (grant player=kira kind=credits count=5000): the support role uses grant with kind=static_item, template only; kind=credits is not this role's, and no approval changes that");
       const plan = (calls: unknown[]) => ticket({ action: "plan", ticket: 1, text: "Put it right.", calls });
-      expect(await plan([{ tool: "nge_grant", args: { player: "kira", kind: "static_item", name: "weapon_rifle_02_01" } }])).toContain("Call 1 (nge_grant player=kira kind=static_item name=weapon_rifle_02_01): the support role gives quest items only: the game's quest tables do not name weapon_rifle_02_01");
-      expect(await plan([{ tool: "nge_grant", args: { ...GRANT.args, count: 3 } }])).toContain("the support role gives one quest item at a time: count must be 1");
-      expect(await plan([{ tool: "nge_player", args: { player: "kira", action: "kill" } }])).toContain("action=kill is not this role's");
-      expect(await plan([{ tool: "nge_eval", args: { player: "kira", code: 'return "x";' } }])).toContain("Call 1 (nge_eval player=kira code=\"return \\\"x\\\";\"): the support role has no tool nge_eval");
+      expect(await plan([{ tool: "grant", args: { player: "kira", kind: "static_item", name: "weapon_rifle_02_01" } }])).toContain("Call 1 (grant player=kira kind=static_item name=weapon_rifle_02_01): the support role gives quest items only: the game's quest tables do not name weapon_rifle_02_01");
+      expect(await plan([{ tool: "grant", args: { ...GRANT.args, count: 3 } }])).toContain("the support role gives one quest item at a time: count must be 1");
+      expect(await plan([{ tool: "player", args: { player: "kira", action: "kill" } }])).toContain("action=kill is not this role's");
+      expect(await plan([{ tool: "eval", args: { player: "kira", code: 'return "x";' } }])).toContain("Call 1 (eval player=kira code=\"return \\\"x\\\";\"): the support role has no tool eval");
       // only for the ticket's player, only calls that change something, only whole calls
-      expect(await plan([{ tool: "nge_grant", args: { ...GRANT.args, player: "tobin" } }])).toContain("a ticket's plan acts on the ticket's player (kira) and on nobody else: this call names tobin");
-      expect(await plan([{ tool: "nge_inspect", args: { player: "kira" } }])).toContain("it changes nothing. Read now, without a plan");
-      expect(await plan([{ tool: "nge_quest", args: { player: "kira" } }])).toContain("it lacks action, which nge_quest needs");
-      expect(await plan([{ tool: "nge_grant", args: { ...GRANT.args, confirmed_by_owner: true } }])).toContain("nge_grant has no argument confirmed_by_owner");
-      expect(await plan([{ tool: "nge_ticket", args: { action: "close", ticket: 1 } }])).toContain("a plan lists the calls that put the game right");
+      expect(await plan([{ tool: "grant", args: { ...GRANT.args, player: "tobin" } }])).toContain("a ticket's plan acts on the ticket's player (kira) and on nobody else: this call names tobin");
+      expect(await plan([{ tool: "inspect", args: { player: "kira" } }])).toContain("it changes nothing. Read now, without a plan");
+      expect(await plan([{ tool: "quest", args: { player: "kira" } }])).toContain("it lacks action, which quest needs");
+      expect(await plan([{ tool: "grant", args: { ...GRANT.args, confirmed_by_owner: true } }])).toContain("grant has no argument confirmed_by_owner");
+      expect(await plan([{ tool: "ticket", args: { action: "close", ticket: 1 } }])).toContain("a plan lists the calls that put the game right");
       expect(await plan([])).toMatch(/^error: calls: the exact tool calls of the fix/);
       expect(await store.approvals({})).toEqual([]);
       expect((await store.getTicket(1))?.state).toBe("verified");
 
       // a good plan waits for a person, as one approval
       const waits = await ticket({ action: "plan", ticket: 1, text: "Give the quest's datapad back, once: the quest is active and the item it gave is gone.", calls: [GRANT] });
-      expect(waits).toMatch(/^ticket 1: the plan \(1 call\(s\)\) waits for a person: approval \d+, on the Approvals page and on the ticket's page of the web application\. Nothing was done and nothing was sent to the game\.\n1\. nge_grant player=kira kind=static_item name=item_quest_datapad\nTell the player that a person is being asked/);
+      expect(waits).toMatch(/^ticket 1: the plan \(1 call\(s\)\) waits for a person: approval \d+, on the Approvals page and on the ticket's page of the web application\. Nothing was done and nothing was sent to the game\.\n1\. grant player=kira kind=static_item name=item_quest_datapad\nTell the player that a person is being asked/);
       const approval = Number(/approval (\d+)/.exec(waits)?.[1]);
-      expect(await store.approvals({})).toMatchObject([{ id: approval, state: "waiting", role: "support", client: "openclaw", tool: "nge_ticket", ticket: 1, args: JSON.stringify({ ticket: 1, calls: [GRANT] }) }]);
+      expect(await store.approvals({})).toMatchObject([{ id: approval, state: "waiting", role: "support", client: "openclaw", tool: "ticket", ticket: 1, args: JSON.stringify({ ticket: 1, calls: [GRANT] }) }]);
       expect((await store.getApproval(approval))?.reason).toBe("the plan of support ticket 1 for kira: Give the quest's datapad back, once: the quest is active and the item it gave is gone.");
       expect(await store.getTicket(1)).toMatchObject({ state: "planned", approval, plan: JSON.stringify([GRANT]) });
       // the agent reads how it stands, with its own approvals too
-      expect((await support("nge_approval", { action: "read", id: approval })).text).toContain(`This is the plan of ticket 1, not one call`);
+      expect((await support("approval", { action: "read", id: approval })).text).toContain(`This is the plan of ticket 1, not one call`);
 
       // nothing can be done before the plan is approved
       expect(await ticket({ action: "act", ticket: 1 })).toMatch(/^error: ticket 1 is planned: its plan waits for a person \(approval \d+\), and nothing is done before it is approved/);
-      expect((await support("nge_grant", GRANT.args)).text).toMatch(/^error: the support role changes the game only through a ticket/);
+      expect((await support("grant", GRANT.args)).text).toMatch(/^error: the support role changes the game only through a ticket/);
       expect(await plan([GRANT])).toMatch(/^error: ticket 1 is planned: a plan already waits for a person/);
       expect(sent("grant")).toEqual([]);
 
@@ -2106,26 +2106,26 @@ describe("approvals: a risky action waits for a person", () => {
       expect(sent("grant")).toEqual([]);
 
       // an unplanned call is still refused; act makes exactly the planned one
-      expect((await support("nge_quest", { player: "kira", action: "complete", name: "legacy_head_start" })).text).toMatch(/^error: the support role changes the game only through a ticket, and this call is not the next call of a ticket's approved plan/);
-      expect((await support("nge_grant", GRANT.args)).text).toMatch(/^error: the support role changes the game only through a ticket/);
+      expect((await support("quest", { player: "kira", action: "complete", name: "legacy_head_start" })).text).toMatch(/^error: the support role changes the game only through a ticket, and this call is not the next call of a ticket's approved plan/);
+      expect((await support("grant", GRANT.args)).text).toMatch(/^error: the support role changes the game only through a ticket/);
       expect(sent("grant")).toEqual([]);
       const ran = await ticket({ action: "act", ticket: 1 });
-      expect(ran).toMatch(/^ticket 1: call 1 of 1 ran: nge_grant player=kira kind=static_item name=item_quest_datapad\n/);
+      expect(ran).toMatch(/^ticket 1: call 1 of 1 ran: grant player=kira kind=static_item name=item_quest_datapad\n/);
       expect(ran).toContain("accepted");
       expect(ran).toContain("Every call of the plan has run. Next: check by reading that the fix is there, then ask the player");
       expect(sent("grant").map((c) => c.params)).toMatchObject([{ player: "kira", kind: "static_item", name: "item_quest_datapad" }]);
       expect(await ticket({ action: "act", ticket: 1 })).toMatch(/^error: ticket 1 is done: every call of its plan has run\. Nothing else is done without a new plan/);
       expect(sent("grant")).toHaveLength(1);
       // the call is in the activity log as the support role's, with the ticket and who approved
-      const grant = (await log()).find((c) => c.tool === "nge_grant" && !c.isError);
+      const grant = (await log()).find((c) => c.tool === "grant" && !c.isError);
       expect(grant).toMatchObject({ role: "support", ticket: 1, player: "kira" });
       expect(grant?.result).toMatch(new RegExp(`^\\[approval ${approval}: approved by operator\\] `));
 
       // not closed as fixed before the player was asked
       expect(await ticket({ action: "close", ticket: 1, closed_as: "fixed", text: "The datapad was given back." })).toMatch(/^error: ticket 1 is done: it cannot be closed as fixed before the player was asked/);
       expect(await ticket({ action: "confirm", ticket: 1, fixed: true, text: "yes" })).toMatch(/^error: ticket 1 is done: the player was not asked/);
-      await support("nge_inspect", { player: "kira" });
-      expect(await ticket({ action: "verify", ticket: 1, text: "The datapad is in the inventory again." })).toContain("1 read call(s) are kept with it (nge_inspect)");
+      await support("inspect", { player: "kira" });
+      expect(await ticket({ action: "verify", ticket: 1, text: "The datapad is in the inventory again." })).toContain("1 read call(s) are kept with it (inspect)");
       const tells = sent("tell").length;
       const asked = await ticket({ action: "ask", ticket: 1 });
       expect(asked).toMatch(/^ticket 1: kira was asked by tell whether it is fixed\. The ticket waits for them\.\nNext: the player was asked\. Their answer is their next tell to you/);
@@ -2135,7 +2135,7 @@ describe("approvals: a risky action waits for a person", () => {
       // the answer arrives as the player's next tell, and the agent records it with their words
       expect(await ticket({ action: "confirm", ticket: 1, fixed: true, text: "yes, got it, thanks" })).toMatch(/^ticket 1: the player's answer is recorded: it is fixed\.\nNext: close it/);
       const summary = "kira lost the datapad of legacy_head_start when she died. The quest was active and her inventory did not hold the item. One datapad was given back after approval, and she confirmed she has it.";
-      expect(await ticket({ action: "close", ticket: 1, closed_as: "fixed", text: summary })).toBe("ticket 1 closed as fixed. nge_ticket action=read ticket=1 shows the whole record.");
+      expect(await ticket({ action: "close", ticket: 1, closed_as: "fixed", text: summary })).toBe("ticket 1 closed as fixed. ticket action=read ticket=1 shows the whole record.");
       expect(await store.getTicket(1)).toMatchObject({ state: "closed", closedAs: "fixed", fixed: true, summary, step: 1 });
 
       // the closed ticket reads as a complete record
@@ -2148,14 +2148,14 @@ describe("approvals: a risky action waits for a person", () => {
         "  verified by support: legacy_head_start is active. The inventory holds no item_quest_datapad.",
         "  plan by support: Give the quest's datapad back, once: the quest is active and the item it gave is gone.",
         `  approved by operator: approval ${approval}`,
-        "  call 1 of 1 ran: nge_grant player=kira kind=static_item name=item_quest_datapad",
+        "  call 1 of 1 ran: grant player=kira kind=static_item name=item_quest_datapad",
         "  verified by support: The datapad is in the inventory again.",
         '  the player was asked by support: "About your report (ticket 1): we have made a change for you. Is it fixed now? Please answer yes or no, and say what is still wrong if it is not."',
         '  the player says it is fixed: "yes, got it, thanks"',
         `  closed as fixed by support: ${summary}`,
       ]);
-      expect(record).toContain('      read: nge_quest {"player":"kira","action":"status","name":"legacy_head_start"} ok');
-      expect(record).toContain("      1. nge_grant player=kira kind=static_item name=item_quest_datapad");
+      expect(record).toContain('      read: quest {"player":"kira","action":"status","name":"legacy_head_start"} ok');
+      expect(record).toContain("      1. grant player=kira kind=static_item name=item_quest_datapad");
       expect(record).toMatch(/^ {6}answered: .*accepted/m);
       expect(lines.at(-1)).toBe("It is closed: nothing more is done on it.");
       // and nothing more is done on it
@@ -2168,7 +2168,7 @@ describe("approvals: a risky action waits for a person", () => {
       const storyFile = join(mkdtempSync(join(tmpdir(), "tickets-")), "stories.db");
       const first = await desk(storyFile);
       const n = await first.verified();
-      const waits = await first.ticket({ action: "plan", ticket: n, text: "Give the datapad back, and bring her back to the hand-in.", calls: [GRANT, { tool: "nge_player", args: { player: "kira", action: "warp", scene: "tatooine", x: 3500, z: -4800 } }] });
+      const waits = await first.ticket({ action: "plan", ticket: n, text: "Give the datapad back, and bring her back to the hand-in.", calls: [GRANT, { tool: "player", args: { player: "kira", action: "warp", scene: "tatooine", x: 3500, z: -4800 } }] });
       const approval = Number(/approval (\d+)/.exec(waits)?.[1]);
       // it is in the database, not in the process
       const disk = await openStore({ file: storyFile });
@@ -2181,14 +2181,14 @@ describe("approvals: a risky action waits for a person", () => {
       expect(await second.ticket({ action: "read", ticket: n })).toContain(`Next: wait. A person decides the plan (approval ${approval}).`);
       expect(await second.ticket({ action: "act", ticket: n })).toMatch(/nothing is done before it is approved/);
       expect((await second.approvals.approve(approval, "operator")).state).toBe("done");
-      expect(await second.ticket({ action: "act", ticket: n })).toMatch(new RegExp(`^ticket ${n}: call 1 of 2 ran: nge_grant player=kira kind=static_item name=item_quest_datapad\\n`));
+      expect(await second.ticket({ action: "act", ticket: n })).toMatch(new RegExp(`^ticket ${n}: call 1 of 2 ran: grant player=kira kind=static_item name=item_quest_datapad\\n`));
       expect(second.sent("grant")).toHaveLength(1);
 
       // stopped again between the plan's two calls: the next service makes the second call, and not the first again
       const third = await desk(storyFile);
       expect(await third.store.getTicket(n)).toMatchObject({ state: "approved", step: 1 });
-      expect(await third.ticket({ action: "read", ticket: n })).toContain(`Next: nge_ticket action=act ticket=${n} runs call 2 of 2, exactly as planned.`);
-      expect(await third.ticket({ action: "act", ticket: n })).toMatch(new RegExp(`^ticket ${n}: call 2 of 2 ran: nge_player player=kira action=warp scene=tatooine x=3500 z=-4800\\n`));
+      expect(await third.ticket({ action: "read", ticket: n })).toContain(`Next: ticket action=act ticket=${n} runs call 2 of 2, exactly as planned.`);
+      expect(await third.ticket({ action: "act", ticket: n })).toMatch(new RegExp(`^ticket ${n}: call 2 of 2 ran: player player=kira action=warp scene=tatooine x=3500 z=-4800\\n`));
       expect(third.sent("grant")).toEqual([]);
       expect(await third.ticket({ action: "ask", ticket: n, text: "Your datapad is back and you stand at the hand-in. Is it fixed?" })).toContain("kira was asked by tell");
 
@@ -2199,7 +2199,7 @@ describe("approvals: a risky action waits for a person", () => {
       expect(await fourth.ticket({ action: "confirm", ticket: n, fixed: true, text: "yes" })).toContain("it is fixed");
       expect(await fourth.ticket({ action: "close", ticket: n, closed_as: "fixed", text: "The datapad was lost; it was given back once and she was moved to the hand-in. She confirmed." })).toContain("closed as fixed");
       expect((await fourth.store.ticketEntries(n)).map((e) => e.kind)).toEqual(["raised", "verified", "plan", "approved", "call", "call", "asked", "confirmed", "closed"]);
-      expect((await fourth.store.calls({ ticket: n, limit: 100 })).filter((c) => c.tool !== "nge_ticket" && !c.isError).map((c) => c.tool).reverse()).toEqual(["nge_inspect", "nge_quest", "nge_grant", "nge_player", "nge_tell"]);
+      expect((await fourth.store.calls({ ticket: n, limit: 100 })).filter((c) => c.tool !== "ticket" && !c.isError).map((c) => c.tool).reverse()).toEqual(["inspect", "quest", "grant", "player", "tell"]);
     });
 
     it("a refused plan does nothing, one nobody decides expires, and closing a ticket withdraws a plan that waits", async () => {
@@ -2211,7 +2211,7 @@ describe("approvals: a risky action waits for a person", () => {
       expect(await ticket({ action: "act", ticket: n })).toMatch(/^error: ticket \d+ is refused: its plan was refused, so nothing of it is done/);
       expect(await ticket({ action: "read", ticket: n })).toContain("refused by operator: She has the datapad in her bank.");
       // another plan can be written; nobody decides it in time
-      const second = Number(/approval (\d+)/.exec(await ticket({ action: "plan", ticket: n, text: "Complete the step instead.", calls: [{ tool: "nge_quest", args: { player: "kira", action: "complete", name: "legacy_head_start" } }] }))?.[1]);
+      const second = Number(/approval (\d+)/.exec(await ticket({ action: "plan", ticket: n, text: "Complete the step instead.", calls: [{ tool: "quest", args: { player: "kira", action: "complete", name: "legacy_head_start" } }] }))?.[1]);
       expect(second).toBeGreaterThan(first);
       tick += 25 * 60 * 60 * 1000;
       expect(await tickets.sweep()).toBe(1);
@@ -2245,62 +2245,62 @@ describe("approvals: a risky action waits for a person", () => {
       await expect(tickets.note(99, "x", "operator")).rejects.toThrow("no ticket 99");
 
       // the operator, on the Tools page, writes a plan: a person wrote it, so it is approved as written, and kept with the approvals
-      await operator("nge_ticket", { action: "open", player: "kira", text: "Stuck in a wall in Mos Eisley." });
-      await operator("nge_inspect", { player: "kira" });
+      await operator("ticket", { action: "open", player: "kira", text: "Stuck in a wall in Mos Eisley." });
+      await operator("inspect", { player: "kira" });
       await log();
-      expect((await operator("nge_ticket", { action: "verify", ticket: 2, text: "She stands inside the cantina wall." })).text).toContain("1 read call(s) are kept with it");
-      const own = await operator("nge_ticket", { action: "plan", ticket: 2, text: "Move her to the street.", calls: [{ tool: "nge_player", args: { player: "kira", action: "warp", scene: "tatooine", x: 3500, z: -4800 } }] });
+      expect((await operator("ticket", { action: "verify", ticket: 2, text: "She stands inside the cantina wall." })).text).toContain("1 read call(s) are kept with it");
+      const own = await operator("ticket", { action: "plan", ticket: 2, text: "Move her to the street.", calls: [{ tool: "player", args: { player: "kira", action: "warp", scene: "tatooine", x: 3500, z: -4800 } }] });
       expect(own.text).toMatch(/^ticket 2: the plan \(1 call\(s\)\) is approved, because a person wrote it\./);
-      expect((await store.approvals({ states: ["done"] })).filter((a) => a.ticket === 2)).toMatchObject([{ role: "operator", decidedBy: "operator", tool: "nge_ticket" }]);
-      expect((await operator("nge_ticket", { action: "act", ticket: 2 })).text).toMatch(/^ticket 2: call 1 of 1 ran: nge_player player=kira action=warp/);
+      expect((await store.approvals({ states: ["done"] })).filter((a) => a.ticket === 2)).toMatchObject([{ role: "operator", decidedBy: "operator", tool: "ticket" }]);
+      expect((await operator("ticket", { action: "act", ticket: 2 })).text).toMatch(/^ticket 2: call 1 of 1 ran: player player=kira action=warp/);
       expect(sent("act").map((c) => c.params.action)).toEqual(["warp"]);
 
       // the developer's token here asks a person for what is risky: its plan waits too
-      await agent("nge_ticket", { action: "open", player: "kira", text: "My quest will not advance." });
-      await agent("nge_quest", { player: "kira", action: "status", name: "legacy_head_start" });
+      await agent("ticket", { action: "open", player: "kira", text: "My quest will not advance." });
+      await agent("quest", { player: "kira", action: "status", name: "legacy_head_start" });
       await log();
-      await agent("nge_ticket", { action: "verify", ticket: 3, text: "The step is stuck." });
-      expect((await agent("nge_ticket", { action: "plan", ticket: 3, text: "Complete the step.", calls: [{ tool: "nge_quest", args: { player: "kira", action: "complete", name: "legacy_head_start" } }] })).text).toMatch(/^ticket 3: the plan \(1 call\(s\)\) waits for a person/);
+      await agent("ticket", { action: "verify", ticket: 3, text: "The step is stuck." });
+      expect((await agent("ticket", { action: "plan", ticket: 3, text: "Complete the step.", calls: [{ tool: "quest", args: { player: "kira", action: "complete", name: "legacy_head_start" } }] })).text).toMatch(/^ticket 3: the plan \(1 call\(s\)\) waits for a person/);
       // the support role does not make another mode's plan with more than its own limits
-      expect((await agent("nge_ticket", { action: "list" }, "support")).text).toMatch(/^2 ticket\(s\), newest first:\n3 planned, kira/);
+      expect((await agent("ticket", { action: "list" }, "support")).text).toMatch(/^2 ticket\(s\), newest first:\n3 planned, kira/);
     });
 
     it("with the policy none a plan is approved at once, a failed call stops the plan, and support still changes nothing outside a ticket", async () => {
       const { agent, store, sent, log, cluster } = await desk(undefined, { approvalPolicy: { developer: "none", support: "none" } });
-      await agent("nge_ticket", { action: "open", player: "kira", text: "My quest will not advance." });
-      await agent("nge_quest", { player: "kira", action: "status", name: "legacy_head_start" });
+      await agent("ticket", { action: "open", player: "kira", text: "My quest will not advance." });
+      await agent("quest", { player: "kira", action: "status", name: "legacy_head_start" });
       await log();
-      await agent("nge_ticket", { action: "verify", ticket: 1, text: "The step is stuck." });
-      const kept = await agent("nge_ticket", { action: "plan", ticket: 1, text: "Complete the step, and give the datapad.", calls: [{ tool: "nge_quest", args: { player: "kira", action: "complete", name: "legacy_head_start" } }, GRANT] });
+      await agent("ticket", { action: "verify", ticket: 1, text: "The step is stuck." });
+      const kept = await agent("ticket", { action: "plan", ticket: 1, text: "Complete the step, and give the datapad.", calls: [{ tool: "quest", args: { player: "kira", action: "complete", name: "legacy_head_start" } }, GRANT] });
       expect(kept.text).toMatch(/^ticket 1: the plan \(2 call\(s\)\) is kept\. Nobody is asked: this mode's approval policy is none\./);
       expect(await store.approvals({})).toEqual([]);
       expect(await store.getTicket(1)).toMatchObject({ state: "approved", step: 0 });
       // the game stops answering: the call fails, the plan stops there, and the ticket says so
       const answer = cluster.onExec;
       cluster.onExec = (cmd, input) => (cmd[0] === "sh" && cmd[2]?.includes("ServerConsole") && /gm_bridge quest /.test(cmd[5] ?? "") ? { code: 0, stdout: "" } : answer?.(cmd, input));
-      const failed = await agent("nge_ticket", { action: "act", ticket: 1 });
+      const failed = await agent("ticket", { action: "act", ticket: 1 });
       expect(failed.isError).toBe(true);
-      expect(failed.text).toMatch(/^error: ticket 1: call 1 of 2 \(nge_quest player=kira action=complete name=legacy_head_start\) failed, and the plan stops here\. It answered: /);
+      expect(failed.text).toMatch(/^error: ticket 1: call 1 of 2 \(quest player=kira action=complete name=legacy_head_start\) failed, and the plan stops here\. It answered: /);
       expect(await store.getTicket(1)).toMatchObject({ state: "approved", step: 0 });
       expect(sent("grant")).toEqual([]);
       // the same call once more, then the next
       cluster.onExec = answer;
-      expect((await agent("nge_ticket", { action: "act", ticket: 1 })).text).toMatch(/^ticket 1: call 1 of 2 ran/);
-      expect((await agent("nge_ticket", { action: "act", ticket: 1 })).text).toMatch(/^ticket 1: call 2 of 2 ran: nge_grant/);
+      expect((await agent("ticket", { action: "act", ticket: 1 })).text).toMatch(/^ticket 1: call 1 of 2 ran/);
+      expect((await agent("ticket", { action: "act", ticket: 1 })).text).toMatch(/^ticket 1: call 2 of 2 ran: grant/);
       expect((await store.ticketEntries(1)).filter((e) => e.kind === "call").map((e) => (JSON.parse(e.data ?? "{}") as { step: number; ok: boolean }).ok)).toEqual([false, true, true]);
       // the owner chose "nothing waits" for support too: its plan is kept as approved, and the ticket says nobody was asked
-      await agent("nge_ticket", { action: "open", player: "kira", text: "Stuck in a wall." }, "support");
-      await agent("nge_inspect", { player: "kira" }, "support");
+      await agent("ticket", { action: "open", player: "kira", text: "Stuck in a wall." }, "support");
+      await agent("inspect", { player: "kira" }, "support");
       await log();
-      await agent("nge_ticket", { action: "verify", ticket: 2, text: "She stands inside the cantina wall." }, "support");
+      await agent("ticket", { action: "verify", ticket: 2, text: "She stands inside the cantina wall." }, "support");
       const warp = { player: "kira", action: "warp", scene: "tatooine", x: 3500, z: -4800 };
-      expect((await agent("nge_ticket", { action: "plan", ticket: 2, text: "Move her to the street.", calls: [{ tool: "nge_player", args: warp }] }, "support")).text).toMatch(/^ticket 2: the plan \(1 call\(s\)\) is kept\. Nobody is asked: this mode's approval policy is none\./);
+      expect((await agent("ticket", { action: "plan", ticket: 2, text: "Move her to the street.", calls: [{ tool: "player", args: warp }] }, "support")).text).toMatch(/^ticket 2: the plan \(1 call\(s\)\) is kept\. Nobody is asked: this mode's approval policy is none\./);
       expect((await store.ticketEntries(2)).at(-1)).toMatchObject({ kind: "approved", who: "the support mode's policy", text: "nobody is asked: this mode's approval policy is none" });
       // whatever the policy, the role changes the game only as a call of a ticket's plan, and inside its limits
-      expect((await agent("nge_player", warp, "support")).text).toMatch(/^error: the support role changes the game only through a ticket/);
-      expect((await agent("nge_ticket", { action: "plan", ticket: 2, text: "And credits.", calls: [{ tool: "nge_grant", args: { player: "kira", kind: "credits", count: 100 } }] }, "support")).text).toContain("kind=credits is not this role's");
+      expect((await agent("player", warp, "support")).text).toMatch(/^error: the support role changes the game only through a ticket/);
+      expect((await agent("ticket", { action: "plan", ticket: 2, text: "And credits.", calls: [{ tool: "grant", args: { player: "kira", kind: "credits", count: 100 } }] }, "support")).text).toContain("kind=credits is not this role's");
       expect(sent("act")).toEqual([]);
-      expect((await agent("nge_ticket", { action: "act", ticket: 2 }, "support")).text).toMatch(/^ticket 2: call 1 of 1 ran: nge_player player=kira action=warp/);
+      expect((await agent("ticket", { action: "act", ticket: 2 }, "support")).text).toMatch(/^ticket 2: call 1 of 1 ran: player player=kira action=warp/);
       expect(sent("act").map((c) => c.params.action)).toEqual(["warp"]);
     });
   });

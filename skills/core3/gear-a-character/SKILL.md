@@ -27,7 +27,7 @@ end
 ```
 
 ```text
-precu_lua name="MyGm:give" args=["Han","object/weapon/ranged/rifle/rifle_t21.iff"]
+lua name="MyGm:give" args=["Han","object/weapon/ranged/rifle/rifle_t21.iff"]
 ```
 
 - `template` is the server path (no `shared_`). A path with `:` cannot be a
@@ -46,7 +46,7 @@ precu_lua name="MyGm:give" args=["Han","object/weapon/ranged/rifle/rifle_t21.iff
 
 On servers with the `DungeonMaster` module, `DungeonMaster:give` does the same
 and records it for undo:
-`precu_lua name="DungeonMaster:give" args=["Han","object/weapon/ranged/rifle/rifle_t21.iff"]`
+`lua name="DungeonMaster:give" args=["Han","object/weapon/ranged/rifle/rifle_t21.iff"]`
 (or `credits=500` in place of the template). See spawn-an-encounter.
 
 ## Set exact stats (this fork only)
@@ -131,7 +131,7 @@ From Core3's `WeaponObjectImplementation` and `PlayerContainerComponent`:
   of that name) can still equip it, but is told they lack the proficiency and
   deals greatly reduced damage. Grant the box that gives it, or pick a weapon
   they are certified for. Read the requirement:
-  `precu_find pattern="certificationsRequired" path="object/weapon/ranged/rifle/rifle_t21.lua"`.
+  `find pattern="certificationsRequired" path="object/weapon/ranged/rifle/rifle_t21.lua"`.
 - **Wearables and armour** with `certificationsRequired` cannot be equipped
   without one of them ("You lack the skill to use this item").
 - **Armour encumbrance**: a character without enough secondary stats cannot

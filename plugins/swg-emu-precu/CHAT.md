@@ -157,7 +157,7 @@ below its cursor and starts counting from zero, so nothing is skipped.
 
 | File | What it does |
 |------|--------------|
-| `index.ts` | `defineChannelPluginEntry`: registers this channel, and the precu_* tools from `dm/` in `registerFull` |
+| `index.ts` | `defineChannelPluginEntry`: registers this channel |
 | `secret-contract-api.ts` | SecretRef contract for `channels.swg-emu-precu.token` |
 | `chat/channel.ts` | The `ChannelPlugin`: config, formatting hint, targets, status, outbound |
 | `chat/monitor.ts` | `startAccount`: poll loop plus durable ingress queue |

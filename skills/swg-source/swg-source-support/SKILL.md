@@ -1,6 +1,6 @@
 ---
 name: swg-source-support
-description: How to work a player's problem on a SWG Source (NGE) server as a support ticket with nge_ticket - open, verify by reading, write the fix as a plan, wait for a person's approval, act, ask the player, close with a summary. Use when a player reports that something is wrong with their character (stuck, a quest that will not advance, a lost quest item), when a player answers "is it fixed?", and at the start of a support session.
+description: How to work a player's problem on a SWG Source (NGE) server as a support ticket with ticket - open, verify by reading, write the fix as a plan, wait for a person's approval, act, ask the player, close with a summary. Use when a player reports that something is wrong with their character (stuck, a quest that will not advance, a lost quest item), when a player answers "is it fixed?", and at the start of a support session.
 ---
 
 # A player's problem is a ticket
@@ -14,7 +14,7 @@ A ticket goes one way:
 
 | Step | Call | State after |
 |---|---|---|
-| The player reports a problem | `nge_ticket action=open player=<name> text=<their words>` | raised |
+| The player reports a problem | `ticket action=open player=<name> text=<their words>` | raised |
 | You read the game, then say what it showed | `action=verify ticket=<n> text=<what you found>` | verified |
 | You propose the fix | `action=plan ticket=<n> text=<what and why> calls=[…]` | planned |
 | A person decides | (nothing for you to call) | approved, or refused |
@@ -23,7 +23,7 @@ A ticket goes one way:
 | The player answers by tell | `action=confirm ticket=<n> fixed=true|false text=<their words>` | confirmed |
 | You write the record's last line | `action=close ticket=<n> closed_as=<how> text=<summary>` | closed |
 
-Start a session with `nge_ticket action=list`. Before you carry on with a ticket you did not open in
+Start a session with `ticket action=list`. Before you carry on with a ticket you did not open in
 this conversation, `action=read` it: its last line says what comes next.
 
 ## 1. Open it with their words
@@ -38,11 +38,11 @@ one.
 
 What the player says happened is a claim. What the tools show is the fact.
 
-- Who they are and where: `nge_inspect`, `nge_situation`.
-- A quest: `nge_quest action=status`, and for a quest the game master wrote, `nge_chronicle
+- Who they are and where: `inspect`, `situation`.
+- A quest: `quest action=status`, and for a quest the game master wrote, `chronicle
   action=status`.
-- An item: `nge_inventory`. Which item a quest gives is in its table: `nge_catalog`.
-- What happened: `nge_events`, `nge_history`, `nge_logs`.
+- An item: `inventory`. Which item a quest gives is in its table: `catalog`.
+- What happened: `events`, `history`, `logs`.
 
 Then `action=verify` with what you found, as facts: which quest, which step, what the inventory
 holds and does not hold. The server keeps the reads you made for this player with your words, so a
@@ -64,7 +64,7 @@ The fix puts back what the tools showed is missing, and nothing else.
 - A quest item the quest gave and the inventory no longer holds: given again, once.
 - A quest step that will not advance although its condition is met: completed, or the quest granted
   again.
-- A character stuck in a wall or a hole: moved to a known good place (`nge_catalog kind=place`).
+- A character stuck in a wall or a hole: moved to a known good place (`catalog kind=place`).
 - A character who is dead, frozen or hurt by a fault: revived, unfrozen, healed.
 
 No credits, no experience, no skills, no other item, nothing "for the trouble". The server refuses
@@ -81,7 +81,7 @@ the exact tool calls, in order.
   "action": "plan",
   "ticket": 7,
   "text": "Give the quest's datapad back, once: legacy_head_start is active and the item it gave is gone.",
-  "calls": [{ "tool": "nge_grant", "args": { "player": "kira", "kind": "static_item", "name": "item_quest_datapad" } }]
+  "calls": [{ "tool": "grant", "args": { "player": "kira", "kind": "static_item", "name": "item_quest_datapad" } }]
 }
 ```
 

@@ -185,7 +185,8 @@ job fails repeatedly or a character's voice reaches its hourly ceiling.
 
 Related to issue #122. An agent given every tool chooses among forty-four descriptions on every
 turn. Modes (F2) cut that to the dozen a job needs, which is cheaper and makes wrong choices
-rarer. The prefix on tool names says nothing a server's name does not already say.
+rarer. A tool's name carries no prefix for the kind of server: an instance offers one driver's
+tools, and the host names them by the server.
 
 ## 3. The two uses, side by side
 

@@ -90,9 +90,9 @@ export interface NgeSettings {
   /** stationchat's log and database, relative to swgMainDir unless absolute. */
   chatLog: string;
   chatDb: string;
-  /** Top-level folders of swgMainDir that nge_find and nge_read may look in. */
+  /** Top-level folders of swgMainDir that find and read may look in. */
   readRoots: string[];
-  /** Where nge_find searches when no path is given, relative to swgMainDir. */
+  /** Where find searches when no path is given, relative to swgMainDir. */
   findDefaultPath: string;
   /** The bridge's event log and the tells-to-the-agent inbox, relative to swgMainDir unless absolute. */
   eventsFile: string;
@@ -103,7 +103,7 @@ export interface NgeSettings {
   setting: string;
   /** Characters an agent changes only after a person approved the call. */
   protectedCharacters: string[];
-  /** Characters nge_qatool may run /qatool as. Empty: nge_qatool is off. */
+  /** Characters qatool may run /qatool as. Empty: qatool is off. */
   staffCharacters: string[];
   /** Characters the QA mode may change, until a list is saved on the Modes page. */
   testCharacters: string[];
@@ -125,9 +125,9 @@ export interface NgeSettings {
   expdpPath: string;
   /** Oracle directory object Data Pump writes into (created by the operator). */
   dataPumpDirectory: string;
-  /** Schema nge_backup exports. */
+  /** Schema backup exports. */
   backupSchema: string;
-  /** nge_eval sources (and their classes) kept in the cluster container; older ones are deleted. */
+  /** eval sources (and their classes) kept in the cluster container; older ones are deleted. */
   evalKeep: number;
   /** What of a role's calls waits for a person: none, risky or all. By role name, with `default` for the rest; a role with neither keeps its built-in policy (roles.ts). A policy saved on the Modes page wins over both. */
   approvalPolicy: Record<string, ApprovalPolicy>;
@@ -158,7 +158,7 @@ export const READ_MAX_LINES = 400;
 const FIND_TIMEOUT_MS = 120_000;
 const CONSOLE_TIMEOUT_S = 20;
 const SQL_TIMEOUT_MS = 60_000;
-/** Chat-log lines nge_logs source=chat reads before filtering. */
+/** Chat-log lines logs source=chat reads before filtering. */
 const CHAT_TAIL = 20_000;
 
 export interface Clock {
@@ -169,20 +169,20 @@ export interface Clock {
 
 export const realClock: Clock = { now: () => Date.now() };
 
-/** nge_restart refuses to stop a running server without a backup this recent. */
+/** restart refuses to stop a running server without a backup this recent. */
 export const BACKUP_MAX_AGE_MS = 15 * 60_000;
 const READY_WAIT_MS = 600_000;
 const READY_POLL_MS = 3_000;
 const STOP_GRACE_S = 300;
 const STOP_TIMEOUT_MS = 330_000;
 const EXPDP_TIMEOUT_MS = 900_000;
-/** Lines nge_events reads from the end of the events file before filtering. */
+/** Lines events reads from the end of the events file before filtering. */
 const EVENTS_TAIL = 5_000;
 export const EVENTS_DEFAULT = 50;
 export const CATALOG_DEFAULT = 30;
 /** Result events remembered by id while waiting (results for other ids arrive in between). */
 const SEEN_RESULTS_MAX = 200;
-/** Most scene events one nge_scene_events call returns. */
+/** Most scene events one scene_events call returns. */
 const SCENE_EVENTS_MAX = 200;
 /** How far back the first read of a scene id looks. */
 const SCENE_FIRST_READ_MS = 2 * 60 * 60 * 1000;
@@ -441,7 +441,7 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
     return `${requestId(clock.now(), Math.random())}${seq.toString(36)}`;
   }
 
-  /** `params.id`, when it is a valid request id, is used as the id (nge_eval names its class after it). */
+  /** `params.id`, when it is a valid request id, is used as the id (eval names its class after it). */
   // Which game server runs which planet. Asked again after half a minute, and after a miss.
   let gameServers: { at: number; rows: GameServerRow[] } | undefined;
 
@@ -503,7 +503,7 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
 
   /** The scene's events since the last call, waiting up to waitMs for the first one. */
   async function sceneEvents(scene: unknown, wait: unknown, signal?: AbortSignal): Promise<string> {
-    if (typeof scene !== "string" || !SCENE_ID.test(scene)) throw new Refusal("scene: the scene id given to nge_scene");
+    if (typeof scene !== "string" || !SCENE_ID.test(scene)) throw new Refusal("scene: the scene id given to scene");
     const seconds = wait === undefined || wait === null ? SCENE_WAIT_DEFAULT_S : wait;
     if (typeof seconds !== "number" || !Number.isInteger(seconds) || seconds < 0 || seconds > SCENE_WAIT_MAX_S) {
       throw new Refusal(`wait_seconds must be a whole number from 0 to ${SCENE_WAIT_MAX_S}`);
@@ -768,7 +768,7 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
     async save() {
       refuse(
         "an on-demand save",
-        "the NGE console has no save command (only the in-game god command /server startSave). The cluster saves on its own schedule; nge_status shows the last save. A save verb arrives with the agent bridge (openclaw-swg #29).",
+        "the NGE console has no save command (only the in-game god command /server startSave). The cluster saves on its own schedule; status shows the last save. A save verb arrives with the agent bridge (openclaw-swg #29).",
       );
     },
 
@@ -821,7 +821,7 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
         ...tail.map((l) => `  ${l}`),
         ok
           ? "backup complete. Old dumps are not pruned; the operator manages the volume."
-          : `backup FAILED (expdp exited ${r.code}): nge_restart will not accept it`,
+          : `backup FAILED (expdp exited ${r.code}): restart will not accept it`,
       ].join("\n");
     },
 
@@ -853,11 +853,11 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
         const fresh = b && b.ok && clock.now() - b.at < BACKUP_MAX_AGE_MS;
         if (!fresh) {
           const why = !b
-            ? "no backup taken by nge_backup since this server started"
+            ? "no backup taken by backup since this server started"
             : !b.ok
               ? `the last backup (${b.dir}) failed`
               : `the last backup (${b.dir}) is ${Math.round((clock.now() - b.at) / 60_000)} min old`;
-          throw new Refusal(`refused: ${why}; run nge_backup first (it must complete and be under ${BACKUP_MAX_AGE_MS / 60_000} min old)`, 3);
+          throw new Refusal(`refused: ${why}; run backup first (it must complete and be under ${BACKUP_MAX_AGE_MS / 60_000} min old)`, 3);
         }
       }
       const since = new Date(clock.now()).toISOString();
@@ -874,7 +874,7 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
       const ok = await waitReady(name, since, signal);
       return ok
         ? `${name}: ${settings.readyLine}`
-        : `${name} did not log "${settings.readyLine}" within ${READY_WAIT_MS / 60_000} min; check nge_logs since=15m`;
+        : `${name} did not log "${settings.readyLine}" within ${READY_WAIT_MS / 60_000} min; check logs since=15m`;
     },
 
     lastBackup() {

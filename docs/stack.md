@@ -25,7 +25,7 @@ flowchart LR
 | Container | Image | What it is |
 |---|---|---|
 | `web` | `ghcr.io/magaoidh-swg/swg-gamemaster-web` | The React application, served by Caddy, which also routes `/api` and `/mcp` to `core` and `/studio` to `studio` |
-| `core` | `ghcr.io/magaoidh-swg/swg-gamemaster` | The game master service: the MCP endpoint, the tools, the data API ([mcp-server.md](mcp-server.md)) |
+| `core` | `ghcr.io/magaoidh-swg/swg-gamemaster` | The game master service: the MCP endpoint, the tools, the data API ([mcp-server.md](mcp-server.md)). One instance for one game server, with one driver (`SWG_MCP_DRIVER`) |
 | `studio` | `ghcr.io/magaoidh-swg/swg-gamemaster-studio` | The authoring agent behind the chat ([apps/studio](../apps/studio)) |
 | `db` | `postgres` | The game master's own database. Never the game's |
 
@@ -228,7 +228,7 @@ operator's actions: with the actions off, the Modes page only shows.
 | `on` | People can act. With no sign-in, that is everyone who can reach the port |
 
 Three tools are never run from the web application, whatever the setting: running code in the game
-(`nge_eval`), QA commands (`nge_qatool`), and stopping or restarting the game server (`nge_restart`).
+(`eval`), QA commands (`qatool`), and stopping or restarting the game server (`restart`).
 Those stay with an agent in developer mode (QA also has the first two, for test characters). When
 that mode's policy is "risky", a dangerous or destructive eval, a stop or a restart is parked when
 the agent asks, and is approved here.

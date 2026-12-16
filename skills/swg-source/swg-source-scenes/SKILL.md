@@ -13,9 +13,9 @@ starts and when it ends.
 
 - The player asked for it, or the owner did. A scene is never sprung on someone who has not opted
   in to role-play.
-- `nge_inspect player=<name>`: online, where, what level. Do not start a scene on a character who
+- `inspect player=<name>`: online, where, what level. Do not start a scene on a character who
   is in combat, in an instance or dungeon, or in a player city.
-- Pick creatures with `nge_catalog kind=creature`.
+- Pick creatures with `catalog kind=creature`.
 - **Balance the fight to the player.** Actors are spawned at the character's own level when you
   leave `level` out. Level alone is not enough: a normal creature dies in a few hits to a player of
   its own level. Set `toughness=elite` for an actor one player is meant to fight, and
@@ -27,19 +27,19 @@ starts and when it ends.
 
 ## The loop
 
-1. **Cast.** `nge_scene` with a scene id you choose. One call per kind of actor; reuse the id to
+1. **Cast.** `scene` with a scene id you choose. One call per kind of actor; reuse the id to
    add more. The result lists the actors' object ids: keep them, each id is one NPC.
    Actors hold by default: they stand still and cannot be hurt until you say `attack`.
 2. **Load reactions first.** Anything that must happen at once goes on the actor now, with
-   `nge_actor do=react`: what it shouts when first hit, that it yields and flees at half health,
+   `actor do=react`: what it shouts when first hit, that it yields and flees at half health,
    its last words. You are seconds slower than the fight; reactions are not.
-3. **Open.** One or two lines with `nge_actor do=say`, an `emote`, a `face` toward the player.
-4. **Listen and answer.** `nge_scene_events scene=<id>` waits for what happens next. The player
+3. **Open.** One or two lines with `actor do=say`, an `emote`, a `face` toward the player.
+4. **Listen and answer.** `scene_events scene=<id>` waits for what happens next. The player
    talks to actors in ordinary spatial chat (`heard`). Answer in character with `say`. Repeat.
 5. **Turn.** When the story calls for it: `attack`, `calm`, `flee`, `move`, `follow`.
-6. **Close.** `nge_narrate how=message` for a line of narration in the player's chat window, and
-   `how=mail` when it is worth keeping. Then remove the actors: `nge_actor do=leave` for each, or
-   `nge_undo` for the whole cast. Actors also remove themselves when their minutes run out.
+6. **Close.** `narrate how=message` for a line of narration in the player's chat window, and
+   `how=mail` when it is worth keeping. Then remove the actors: `actor do=leave` for each, or
+   `undo` for the whole cast. Actors also remove themselves when their minutes run out.
 
 ## When your turn has ended and the scene has not
 
@@ -48,8 +48,8 @@ statue. When you do end your turn with actors still standing, a channel that fol
 (the OpenClaw tells channel does) brings you back: a message that starts with `(scene <id>)` is
 what your actors sensed after you left, not a tell from the player.
 
-- Read it as events, then `nge_scene_events scene=<id> wait_seconds=0` for anything else new.
-- Answer through the actor (`nge_actor do=say`), never with a tell. What you write as your
+- Read it as events, then `scene_events scene=<id> wait_seconds=0` for anything else new.
+- Answer through the actor (`actor do=say`), never with a tell. What you write as your
   reply to such a message is not shown to the player.
 - If the scene is over (the actors are gone, or the story closed), do nothing.
 
@@ -74,7 +74,7 @@ Every actor in earshot reports the same spoken line. Answer once, with the actor
 - Spoken lines are short: one or two sentences, under 400 characters. People read them in a chat
   bubble while watching the screen.
 - Stay in the setting. No modern idiom, no mention of tools, scripts or being an AI.
-- Narration (`nge_narrate`) is for what no character says: what the player sees, hears, feels,
+- Narration (`narrate`) is for what no character says: what the player sees, hears, feels,
   and how it ends. Third person, present tense, a few sentences.
 - Do not decide what the player's character does or feels. Describe the world and the NPCs.
 - A comm call (`how=comm`) fits a distant character calling in. A pop-up (`how=box`) interrupts:
@@ -84,9 +84,9 @@ Every actor in earshot reports the same spoken line. Answer once, with the actor
 
 - At most 6 actors per call. A scene with more than a dozen is a crowd, not a conversation.
 - An `attack` on a protected character, and a scene cast at one, wait for a person's approval
-  (`waiting for approval <n>`; see `nge_approval`).
+  (`waiting for approval <n>`; see `approval`).
 - An actor that holds cannot be killed. If the player is meant to fight it, say `attack` first or
   cast it with `hold=false`.
 - If the player says stop, or logs out, end the scene at once and clean up.
 - Nothing in a scene grants items, credits or experience. Rewards are a separate, deliberate step
-  with `nge_grant`, and the usual confirmation rules apply.
+  with `grant`, and the usual confirmation rules apply.

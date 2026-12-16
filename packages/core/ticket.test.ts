@@ -5,8 +5,8 @@
 import { describe, expect, it } from "vitest";
 import { callLine, checkCalls, CLOSED_AS, entryData, move, nextStep, PLAN_CALLS_MAX, planKept, planOf, stateText, TICKET_STATES, ticketLine, TicketProblem, ticketText, type Ticket, type TicketEntry, type TicketMove } from "./ticket.ts";
 
-const GRANT = { tool: "nge_grant", args: { player: "kira", kind: "static_item", name: "item_quest_datapad" } };
-const WARP = { tool: "nge_player", args: { player: "kira", action: "warp", scene: "tatooine", x: 3500, z: -4800 } };
+const GRANT = { tool: "grant", args: { player: "kira", kind: "static_item", name: "item_quest_datapad" } };
+const WARP = { tool: "player", args: { player: "kira", action: "warp", scene: "tatooine", x: 3500, z: -4800 } };
 
 const ticket = (more: Partial<Ticket> = {}): Ticket => ({ id: 7, opened: "2026-12-16T12:00:00.000Z", updated: "2026-12-16T12:00:00.000Z", player: "kira", words: "I lost my quest datapad", state: "raised", role: "support", client: "openclaw", verified: "no", step: 0, mark: 0, ...more });
 /** The ticket after a move, as the service writes it. */
@@ -160,43 +160,43 @@ describe("a ticket cannot be closed as fixed before the player was asked", () =>
 
 describe("a plan's calls as data", () => {
   it("are a list of tool names with arguments", () => {
-    expect(checkCalls([GRANT, { tool: "nge_quest" }])).toEqual([GRANT, { tool: "nge_quest", args: {} }]);
-    for (const bad of [undefined, [], "nge_grant", Array.from({ length: PLAN_CALLS_MAX + 1 }, () => GRANT)]) expect(() => checkCalls(bad)).toThrow(/^calls: the exact tool calls of the fix, in order, 1 to 8/);
+    expect(checkCalls([GRANT, { tool: "quest" }])).toEqual([GRANT, { tool: "quest", args: {} }]);
+    for (const bad of [undefined, [], "grant", Array.from({ length: PLAN_CALLS_MAX + 1 }, () => GRANT)]) expect(() => checkCalls(bad)).toThrow(/^calls: the exact tool calls of the fix, in order, 1 to 8/);
     expect(() => checkCalls([{ args: {} }])).toThrow(/^call 1 names no tool/);
-    expect(() => checkCalls([GRANT, { tool: "nge_grant", args: [1] }])).toThrow("call 2 (nge_grant): args must be an object of the tool's arguments");
+    expect(() => checkCalls([GRANT, { tool: "grant", args: [1] }])).toThrow("call 2 (grant): args must be an object of the tool's arguments");
     expect(() => checkCalls([GRANT, null])).toThrow(/^call 2 names no tool/);
   });
 
   it("read as one line each", () => {
-    expect(callLine(GRANT)).toBe("nge_grant player=kira kind=static_item name=item_quest_datapad");
-    expect(callLine(WARP)).toBe("nge_player player=kira action=warp scene=tatooine x=3500 z=-4800");
-    expect(callLine({ tool: "nge_tell", args: { to: "kira", text: "It is back." } })).toBe('nge_tell to=kira text="It is back."');
+    expect(callLine(GRANT)).toBe("grant player=kira kind=static_item name=item_quest_datapad");
+    expect(callLine(WARP)).toBe("player player=kira action=warp scene=tatooine x=3500 z=-4800");
+    expect(callLine({ tool: "tell", args: { to: "kira", text: "It is back." } })).toBe('tell to=kira text="It is back."');
     expect(planOf(ticket({ plan: JSON.stringify([GRANT]) }))).toEqual([GRANT]);
     expect(planOf(ticket())).toEqual([]);
     expect(planOf(ticket({ plan: "{not json" }))).toEqual([]);
   });
 
   it("an approval is a plan's when its tool is the ticket tool and its arguments are a ticket and calls", () => {
-    expect(planKept("nge_ticket", JSON.stringify({ ticket: 7, calls: [GRANT] }))).toEqual({ ticket: 7, calls: [GRANT] });
+    expect(planKept("ticket", JSON.stringify({ ticket: 7, calls: [GRANT] }))).toEqual({ ticket: 7, calls: [GRANT] });
     // one call that happens to have such arguments is not a plan, and neither is a ticket call without them
-    expect(planKept("nge_grant", JSON.stringify({ ticket: 7, calls: [GRANT] }))).toBeUndefined();
-    expect(planKept("nge_ticket", JSON.stringify({ action: "close", ticket: 7 }))).toBeUndefined();
-    expect(planKept("nge_ticket", JSON.stringify({ ticket: "7", calls: [] }))).toBeUndefined();
-    expect(planKept("nge_ticket", "{not json")).toBeUndefined();
-    expect(planKept("nge_ticket", "null")).toBeUndefined();
+    expect(planKept("grant", JSON.stringify({ ticket: 7, calls: [GRANT] }))).toBeUndefined();
+    expect(planKept("ticket", JSON.stringify({ action: "close", ticket: 7 }))).toBeUndefined();
+    expect(planKept("ticket", JSON.stringify({ ticket: "7", calls: [] }))).toBeUndefined();
+    expect(planKept("ticket", "{not json")).toBeUndefined();
+    expect(planKept("ticket", "null")).toBeUndefined();
   });
 });
 
 describe("a ticket as an agent reads it", () => {
   it("says what comes next in every state", () => {
     expect(nextStep(ticket())).toMatch(/^Next: verify by reading/);
-    expect(nextStep(ticket({ state: "verified" }))).toMatch(/write the plan: nge_ticket action=plan ticket=7/);
+    expect(nextStep(ticket({ state: "verified" }))).toMatch(/write the plan: ticket action=plan ticket=7/);
     expect(nextStep(ticket({ state: "planned", approval: 12 }))).toMatch(/^Next: wait\. A person decides the plan \(approval 12\)/);
-    expect(nextStep(ticket({ state: "approved", plan: JSON.stringify([GRANT, WARP]), step: 1 }))).toBe("Next: nge_ticket action=act ticket=7 runs call 2 of 2, exactly as planned.");
+    expect(nextStep(ticket({ state: "approved", plan: JSON.stringify([GRANT, WARP]), step: 1 }))).toBe("Next: ticket action=act ticket=7 runs call 2 of 2, exactly as planned.");
     expect(nextStep(ticket({ state: "refused" }))).toMatch(/tell the player it was not approved/);
-    expect(nextStep(ticket({ state: "done" }))).toMatch(/then ask the player: nge_ticket action=ask ticket=7/);
-    expect(nextStep(ticket({ state: "done", asked: "x" }))).toMatch(/Their answer is their next tell to you: nge_ticket action=confirm ticket=7/);
-    expect(nextStep(ticket({ state: "confirmed", fixed: true }))).toMatch(/close it: nge_ticket action=close ticket=7 closed_as=fixed/);
+    expect(nextStep(ticket({ state: "done" }))).toMatch(/then ask the player: ticket action=ask ticket=7/);
+    expect(nextStep(ticket({ state: "done", asked: "x" }))).toMatch(/Their answer is their next tell to you: ticket action=confirm ticket=7/);
+    expect(nextStep(ticket({ state: "confirmed", fixed: true }))).toMatch(/close it: ticket action=close ticket=7 closed_as=fixed/);
     expect(nextStep(ticket({ state: "confirmed", fixed: false }))).toMatch(/the player says it is not fixed/);
     expect(nextStep(ticket({ state: "closed", closedAs: "fixed" }))).toBe("It is closed: nothing more is done on it.");
   });
@@ -206,7 +206,7 @@ describe("a ticket as an agent reads it", () => {
     const entry = (n: number, kind: string, who: string, text: string, data?: unknown): TicketEntry => ({ n, ticket: 7, ts: at(n), kind, who, text, ...(data !== undefined ? { data: JSON.stringify(data) } : {}) });
     const entries = [
       entry(1, "raised", "support", "I lost my quest datapad"),
-      entry(2, "verified", "support", "The quest is active; the inventory holds no datapad.", { calls: [{ ts: at(1), tool: "nge_inventory", args: '{"player":"kira"}', ok: true, result: "12 items\nno datapad" }] }),
+      entry(2, "verified", "support", "The quest is active; the inventory holds no datapad.", { calls: [{ ts: at(1), tool: "inventory", args: '{"player":"kira"}', ok: true, result: "12 items\nno datapad" }] }),
       entry(3, "plan", "support", "Give the datapad back, once.", { calls: [GRANT], approval: 12 }),
       entry(4, "approved", "operator", "approval 12", { approval: 12 }),
       entry(5, "call", "support", callLine(GRANT), { step: 1, of: 1, ok: true, result: "accepted: static_item x1 to kira" }),
@@ -222,11 +222,11 @@ describe("a ticket as an agent reads it", () => {
       "Timeline:",
       `  ${at(1)} raised by support`,
       `  ${at(2)} verified by support: The quest is active; the inventory holds no datapad.`,
-      '      read: nge_inventory {"player":"kira"} ok: 12 items',
+      '      read: inventory {"player":"kira"} ok: 12 items',
       `  ${at(3)} plan by support: Give the datapad back, once.`,
-      "      1. nge_grant player=kira kind=static_item name=item_quest_datapad",
+      "      1. grant player=kira kind=static_item name=item_quest_datapad",
       `  ${at(4)} approved by operator: approval 12`,
-      `  ${at(5)} call 1 of 1 ran: nge_grant player=kira kind=static_item name=item_quest_datapad`,
+      `  ${at(5)} call 1 of 1 ran: grant player=kira kind=static_item name=item_quest_datapad`,
       "      answered: accepted: static_item x1 to kira",
       `  ${at(6)} the player was asked by support: "Is it fixed?"`,
       `  ${at(7)} the player says it is fixed: "yes, thanks"`,

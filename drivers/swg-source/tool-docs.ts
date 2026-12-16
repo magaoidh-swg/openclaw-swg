@@ -7,7 +7,7 @@
 import { docLines as lines, type ToolDocs } from "../../packages/core/tool-docs.js";
 
 export const TOOL_DOCS: ToolDocs = {
-  nge_approval: {
+  approval: {
     when: "After a call of yours answered `waiting for approval <n>`: to see whether a person has approved or refused it, and what the call answered when it ran. At the start of a session, to see what is still waiting. It only reads: nobody approves through a tool.",
     examples: [
       { ask: "Has anyone decided on the grant I asked for?", args: { action: "read", id: 17 } },
@@ -15,14 +15,14 @@ export const TOOL_DOCS: ToolDocs = {
       { ask: "What was decided while I was away?", args: { action: "list", all: true } },
     ],
   },
-  nge_ticket: {
-    when: "Whenever a player reports that something is wrong with their character, and for every step of putting it right: it is the only way the support role changes anything. Also at the start of a session, to see which tickets are open and which wait for a player's answer. Not for a story or a quest you are telling (nge_story), and not to look at a player (your read tools do that; the ticket keeps what you read).",
+  ticket: {
+    when: "Whenever a player reports that something is wrong with their character, and for every step of putting it right: it is the only way the support role changes anything. Also at the start of a session, to see which tickets are open and which wait for a player's answer. Not for a story or a quest you are telling (story), and not to look at a player (your read tools do that; the ticket keeps what you read).",
     examples: [
       { ask: "Which problems are open?", args: { action: "list" } },
       { ask: "kira says: I lost the datapad for the Legacy quest when I died.", args: { action: "open", player: "kira", text: "I lost the datapad for the Legacy quest when I died and now I cannot hand it in." } },
       { ask: "I read her quest and her inventory: the quest is active and the datapad is gone.", args: { action: "verify", ticket: 7, text: "legacy_head_start is active at the hand-in step. The inventory holds no item_quest_datapad. The quest's table gives that item at step 2." } },
       { ask: "He says a trader cheated him yesterday; nothing I can read shows it.", args: { action: "verify", ticket: 8, unverified: true, text: "A trade between two players leaves nothing I can read: no log of it is kept." } },
-      { ask: "Propose giving the quest item back.", args: { action: "plan", ticket: 7, text: "Give the quest's datapad back, once: the quest is active and the item it gave is gone.", calls: [{ tool: "nge_grant", args: { player: "kira", kind: "static_item", name: "item_quest_datapad" } }] } },
+      { ask: "Propose giving the quest item back.", args: { action: "plan", ticket: 7, text: "Give the quest's datapad back, once: the quest is active and the item it gave is gone.", calls: [{ tool: "grant", args: { player: "kira", kind: "static_item", name: "item_quest_datapad" } }] } },
       { ask: "Was the plan approved? Where does the ticket stand?", args: { action: "read", ticket: 7 } },
       { ask: "The plan is approved: make its next call.", args: { action: "act", ticket: 7 } },
       { ask: "The item is back in her inventory. Ask her whether it is fixed.", args: { action: "ask", ticket: 7 } },
@@ -31,71 +31,71 @@ export const TOOL_DOCS: ToolDocs = {
       { ask: "Nothing was wrong: the quest needs level 10 and he is level 8.", args: { action: "close", ticket: 9, closed_as: "not_a_fault", text: "The quest will not start because it needs level 10 and the character is level 8. Nothing was changed. He was told." } },
     ],
   },
-  nge_status: {
-    when: "First call of a session, before a restart, and whenever something seems wrong with the server. Not for one character (nge_inspect).",
+  status: {
+    when: "First call of a session, before a restart, and whenever something seems wrong with the server. Not for one character (inspect).",
     examples: [{ ask: "Is the server up? When did it last save?", args: {} }],
   },
-  nge_online: {
-    when: "To see who is in the world before acting on someone, and before a restart (it must be empty). Not for a character's details (nge_inspect).",
+  online: {
+    when: "To see who is in the world before acting on someone, and before a restart (it must be empty). Not for a character's details (inspect).",
     examples: [{ ask: "Who is on right now?", args: {} }],
   },
-  nge_logs: {
-    when: "To find out why something failed: a game server that stopped, a login that did not work, what a player said in a tell. Not for results of your own calls (nge_events).",
+  logs: {
+    when: "To find out why something failed: a game server that stopped, a login that did not work, what a player said in a tell. Not for results of your own calls (events).",
     examples: [
       { ask: "Did a game server crash in the last hour?", args: { since: "1h", grep: "FATAL|SIGSEGV|not ready" } },
       { ask: "When did kira last log in?", args: { source: "chat", grep: "kira", tail: 20 } },
     ],
   },
-  nge_console: {
+  console: {
     when: "To ask CentralServer about the cluster itself: is it running, which scenes have a server. Read-only; it cannot change anything.",
     examples: [
       { ask: "Is Dathomir's server started?", args: { command: "hasPlanetServer dathomir" } },
       { ask: "Which game servers are running?", args: { command: "game enumerate" } },
     ],
   },
-  nge_sql: {
-    when: "For what is stored in the world database: accounts, characters, object positions, last login. Works for offline characters. Not for live state such as active quests or current buffs (nge_inspect, nge_quest).",
+  sql: {
+    when: "For what is stored in the world database: accounts, characters, object positions, last login. Works for offline characters. Not for live state such as active quests or current buffs (inspect, quest).",
     examples: [
       { ask: "Which characters exist and when did they last play?", args: { query: "select character_full_name, to_char(last_login_time, 'YYYY-MM-DD HH24:MI') from players order by last_login_time desc" } },
       { ask: "What columns does the PLAYERS table have?", args: { query: "select column_name from user_tab_columns where table_name = 'PLAYERS'" } },
     ],
   },
-  nge_find: {
+  find: {
     when: "To explore what the game contains: quest tables, item and creature names, script functions, config keys. This is how you look things up; never run code in the game to explore.",
     examples: [
       { ask: "Which quests belong to the Legacy line?", args: { pattern: "legacy", path: "dsrc/sku.0/sys.shared/compiled/game/datatables/questlist/quest", max: 80 } },
       { ask: "Which script function gives a player credits?", args: { pattern: "public static .* (deposit|transferBankCredits)", regex: true, path: "dsrc/sku.0/sys.server/compiled/game/script/base_class.java" } },
     ],
   },
-  nge_read: {
-    when: "To read a file nge_find pointed at: a quest table, a script, a config file.",
+  read: {
+    when: "To read a file find pointed at: a quest table, a script, a config file.",
     examples: [
       { ask: "What does the quest legacy_head_start reward and require?", args: { path: "dsrc/sku.0/sys.shared/compiled/game/datatables/questlist/quest/legacy_head_start.tab" } },
       { ask: "Show the server's custom rules.", args: { path: "exe/linux/localOptions.cfg", from_line: 1, max_lines: 120 } },
     ],
   },
-  nge_catalog: {
-    when: "To turn what a player asked for (\"a good rifle\", \"a krayt\") into the exact name nge_grant or nge_spawn needs. Always look the name up; do not guess it.",
+  catalog: {
+    when: "To turn what a player asked for (\"a good rifle\", \"a krayt\") into the exact name grant or spawn needs. Always look the name up; do not guess it.",
     examples: [
       { ask: "What rifles can I hand out?", args: { query: "rifle", kind: "item" } },
       { ask: "What is the creature name for a krayt dragon?", args: { query: "krayt", kind: "creature", max: 20 } },
       { ask: "Which chronicle relics send a comm call from a bounty hunter?", args: { query: "relic_comm", kind: "relic", max: 60 } },
     ],
   },
-  nge_grant: {
-    when: "To give an online character an item, credits, a skill, experience, a buff, or the character-builder terminal. Look the name up with nge_catalog first. Give little: a gift above what the game's own quests pay at the character's level, or over the day's budget, waits for a person (nge_history shows what is left of a character's day).",
+  grant: {
+    when: "To give an online character an item, credits, a skill, experience, a buff, or the character-builder terminal. Look the name up with catalog first. Give little: a gift above what the game's own quests pay at the character's level, or over the day's budget, waits for a person (history shows what is left of a character's day).",
     examples: [
       { ask: "Give kira a DLT-20 rifle.", args: { player: "kira", kind: "static_item", name: "weapon_rifle_02_01" } },
       { ask: "Give kira 2,000 credits for the delivery.", args: { player: "kira", kind: "credits", count: 2000 } },
       { ask: "Give kira the blue frog.", args: { player: "kira", kind: "frog" } },
     ],
   },
-  nge_inspect: {
+  inspect: {
     when: "First, whenever asked to help a character: it tells you they are online, where they are, their level, profession, faction and credits. Read-only.",
     examples: [{ ask: "What level is kira and where is she?", args: { player: "kira" } }],
   },
-  nge_quest: {
-    when: "For anything about a character's ground quests: what they have, whether one is done, starting, finishing or resetting one. Do not use nge_eval for quests.",
+  quest: {
+    when: "For anything about a character's ground quests: what they have, whether one is done, starting, finishing or resetting one. Do not use eval for quests.",
     examples: [
       { ask: "Which Legacy quests does kira have open?", args: { player: "kira", action: "list", match: "legacy" } },
       { ask: "Has kira finished legacy_head_start?", args: { player: "kira", action: "status", name: "legacy_head_start" } },
@@ -103,7 +103,7 @@ export const TOOL_DOCS: ToolDocs = {
       { ask: "Let kira take that quest again.", args: { player: "kira", action: "clear", name: "legacy_head_start" } },
     ],
   },
-  nge_faction: {
+  faction: {
     when: "For a character's faction or faction standing: reading it, switching side, going declared or on leave, fixing standing. Not for GCW rank.",
     examples: [
       { ask: "Which side is kira on?", args: { player: "kira", action: "get" } },
@@ -111,21 +111,21 @@ export const TOOL_DOCS: ToolDocs = {
       { ask: "Set kira's Rebel standing to 2000.", args: { player: "kira", action: "standing", faction: "Rebel", value: 2000 } },
     ],
   },
-  nge_badge: {
+  badge: {
     when: "To check, award or take away a badge. Look the slot name up first; do not guess it from the badge's title.",
     examples: [
       { ask: "Does kira have the Ben Kenobi's hut badge?", args: { player: "kira", action: "has", name: "exp_tat_bens_hut" } },
       { ask: "Award kira that badge.", args: { player: "kira", action: "grant", name: "exp_tat_bens_hut" } },
     ],
   },
-  nge_collection: {
-    when: "For collections: how far a character is, or advancing a slot that bugged. Badges have their own tool (nge_badge).",
+  collection: {
+    when: "For collections: how far a character is, or advancing a slot that bugged. Badges have their own tool (badge).",
     examples: [
       { ask: "How far is kira in that collection?", args: { player: "kira", action: "status", name: "col_enzyme_colors" } },
       { ask: "The red enzyme did not count for kira, add it.", args: { player: "kira", action: "add", name: "col_red_enzyme", count: 1 } },
     ],
   },
-  nge_objvar: {
+  objvar: {
     when: "For a character's script flags and counters, when a script-driven state is stuck (an event flag, a cooldown) and you have read the script that uses the variable. Not a general way to change the game: prefer the typed tool when one exists.",
     examples: [
       { ask: "Which event flags does kira have?", args: { player: "kira", action: "list", name: "event" } },
@@ -133,25 +133,25 @@ export const TOOL_DOCS: ToolDocs = {
       { ask: "Clear that flag again.", args: { player: "kira", action: "remove", name: "event.intro_seen" } },
     ],
   },
-  nge_inventory: {
+  inventory: {
     when: "To see what a character carries: to check a grant arrived, to find an object's id, or to answer \"did I lose my item\". Read-only.",
     examples: [{ ask: "What is in kira's inventory?", args: { player: "kira" } }],
   },
-  nge_lots: {
+  lots: {
     when: "When a character cannot place a structure because the account is out of lots, or lots are stuck after a structure was removed.",
     examples: [
       { ask: "How many lots has kira used?", args: { player: "kira" } },
       { ask: "Free two of kira's lots.", args: { player: "kira", delta: -2 } },
     ],
   },
-  nge_broadcast: {
-    when: "To announce something to many players: an event starting nearby, a planned restart. For one player use nge_tell.",
+  broadcast: {
+    when: "To announce something to many players: an event starting nearby, a planned restart. For one player use tell.",
     examples: [
       { ask: "Tell everyone near kira the event is starting.", args: { scope: "area", player: "kira", range: 100, text: "The event starts now at the starport." } },
       { ask: "Announce the restart to the whole galaxy. (It is parked: a person approves the text on the Approvals page.)", args: { scope: "galaxy", text: "The server restarts in 10 minutes. Please find a safe place to log out." } },
     ],
   },
-  nge_player: {
+  player: {
     when: "To fix a character's body or place: heal, revive after death, move them, remove buffs, or strip skill trees that do not belong on this server.",
     examples: [
       { ask: "kira is dead and stuck, bring her back.", args: { player: "kira", action: "revive" } },
@@ -160,33 +160,33 @@ export const TOOL_DOCS: ToolDocs = {
       { ask: "Make kira invulnerable for the event.", args: { player: "kira", action: "invulnerable" } },
     ],
   },
-  nge_spawn: {
-    when: "To put creatures or NPCs next to an online character, for an event or a test. They are journalled, so nge_undo removes them.",
+  spawn: {
+    when: "To put creatures or NPCs next to an online character, for an event or a test. They are journalled, so undo removes them.",
     examples: [{ ask: "Spawn three womp rats near kira, level 5.", args: { player: "kira", mobile: "lesser_desert_womprat", count: 3, radius: 10, level: 5 } }],
   },
-  nge_undo: {
+  undo: {
     when: "When asked to take back what you just did, or to clean up after an event: removes granted items and spawned creatures, or runs an eval's undo.",
     examples: [
       { ask: "Undo that.", args: {} },
       { ask: "Remove the rats from earlier.", args: { id: "amxooz8diy28rum" } },
     ],
   },
-  nge_journal: {
-    when: "To see what has been changed through this server, by whom it was asked and whether it can be undone. Use it before nge_undo with an id, and when reporting what you did.",
+  journal: {
+    when: "To see what has been changed through this server, by whom it was asked and whether it can be undone. Use it before undo with an id, and when reporting what you did.",
     examples: [{ ask: "What have you changed today?", args: { limit: 30 } }],
   },
-  nge_tell: {
+  tell: {
     when: "To say something to a character in game as the game master. In a host that already delivers your replies as tells, use this only to message someone else.",
     examples: [{ ask: "Tell kira the event starts in five minutes.", args: { to: "kira", text: "The event starts in five minutes at the Mos Eisley starport." } }],
   },
-  nge_events: {
+  events: {
     when: "To see logins and logouts, or to find the result of a call that answered \"no result within N s\".",
     examples: [
       { ask: "Who logged in during the last hour?", args: { since: "1h", types: ["login", "logout"] } },
       { ask: "Did my last grant arrive?", args: { types: ["result"], tail: 5 } },
     ],
   },
-  nge_canon: {
+  canon: {
     when: "Before you plan a story, stage a scene or write a quest: it is what the people who run this server have decided about its world. Also to find a recurring character, a named place or a template to work from.",
     examples: [
       { ask: "What is going on in this world right now?", args: {} },
@@ -195,7 +195,7 @@ export const TOOL_DOCS: ToolDocs = {
       { ask: "Which story arcs has the owner written?", args: { kind: "arc" } },
     ],
   },
-  nge_draft: {
+  draft: {
     when: "When a person asks you to write or revise content for their world (a theme, a server event, a character, a place, a template), or when a story you ran produced something worth keeping, such as a character players liked. It is a proposal: a person approves it.",
     examples: [
       {
@@ -216,15 +216,15 @@ export const TOOL_DOCS: ToolDocs = {
       },
     ],
   },
-  nge_activity: {
-    when: "To see what agents did and why something went wrong: which calls were made for a story, what a tool answered, what was refused. Not for changes to the game that can be undone (nge_journal), and not for what the game reported (nge_events).",
+  activity: {
+    when: "To see what agents did and why something went wrong: which calls were made for a story, what a tool answered, what was refused. Not for changes to the game that can be undone (journal), and not for what the game reported (events).",
     examples: [
       { ask: "What went wrong in the last hour?", args: { errors_only: true, since: "1h" } },
       { ask: "Everything that was done for this story.", args: { story: "the-well-at-dusk-k3f9", limit: 100 } },
-      { ask: "What did the game master tell that actor to say?", args: { tool: "nge_actor", role: "gamemaster", full: true, limit: 10 } },
+      { ask: "What did the game master tell that actor to say?", args: { tool: "actor", role: "gamemaster", full: true, limit: 10 } },
     ],
   },
-  nge_story: {
+  story: {
     when: "At the start of every storytelling session (list), before the first change of a new story (open, with your brief), after each beat (note), and when it ends (close). It is how a story survives your conversation ending, a server restart, or the player being away for a week.",
     examples: [
       { ask: "Start the story about Pell's debt for kira.", args: { action: "start", plan: "what-pell-owes-k3f9", player: "kira" } },
@@ -243,25 +243,25 @@ export const TOOL_DOCS: ToolDocs = {
       { ask: "Pick the story up again.", args: { action: "read", story: "the-well-at-dusk-k3f9" } },
     ],
   },
-  nge_situation: {
+  situation: {
     // full=true is the read for planning; the plain read is for each beat
-    when: "Before you stage a scene or write a quest for someone, and whenever you need to know what is around them: the place, who holds it in the war, who the character is, and who else is there. A story that ignores these reads as tone deaf. For a character's inventory or exact skills use nge_inspect and nge_inventory.",
+    when: "Before you stage a scene or write a quest for someone, and whenever you need to know what is around them: the place, who holds it in the war, who the character is, and who else is there. A story that ignores these reads as tone deaf. For a character's inventory or exact skills use inspect and inventory.",
     examples: [
       { ask: "What is going on around kira right now?", args: { player: "kira" } },
       { ask: "I am about to plan a story for kira: who is she, beyond her class?", args: { player: "kira", full: true } },
       { ask: "Who and what is within earshot of kira?", args: { player: "kira", range: 24 } },
     ],
   },
-  nge_scene: {
-    when: "To stage an encounter you will direct: NPCs that talk, react and fight on your cue, and that tell you what the player says and does. For creatures that should just be there, use nge_spawn.",
+  scene: {
+    when: "To stage an encounter you will direct: NPCs that talk, react and fight on your cue, and that tell you what the player says and does. For creatures that should just be there, use spawn.",
     examples: [
       { ask: "Set up a nervous informant who wants to talk to kira.", args: { player: "kira", scene: "informant", mobile: "commoner", name: "Vess Tarkin", radius: 4, minutes: 20 } },
       { ask: "Three thugs close in on kira, ready to fight when I say.", args: { player: "kira", scene: "alley-ambush", mobile: "thug", count: 3, radius: 12 } },
       { ask: "A lone bounty hunter, a little tougher than kira (who is level 40).", args: { player: "kira", scene: "hunter", mobile: "bounty_hunter", level: 43, toughness: "elite", radius: 20, hold: false } },
     ],
   },
-  nge_actor: {
-    when: "During a scene, for every line an actor speaks and every move it makes. Load reactions (do=react) right after nge_scene for anything that must happen at once, such as what an actor shouts at half health.",
+  actor: {
+    when: "During a scene, for every line an actor speaks and every move it makes. Load reactions (do=react) right after scene for anything that must happen at once, such as what an actor shouts at half health.",
     examples: [
       { ask: "The informant greets kira.", args: { actor: "4398046511104", do: "say", text: "You came. Good. Keep your voice down.", target: "kira" } },
       { ask: "The thug attacks kira.", args: { actor: "4398046511105", do: "attack", target: "kira" } },
@@ -269,22 +269,22 @@ export const TOOL_DOCS: ToolDocs = {
       { ask: "The informant walks ten metres north.", args: { actor: "4398046511104", do: "move", dz: 10 } },
     ],
   },
-  nge_scene_events: {
+  scene_events: {
     when: "While a scene is live, to learn what the player said to an actor, who came near, and how a fight is going. Not for the result of your own calls (they answer directly).",
     examples: [
       { ask: "What has happened in the ambush scene?", args: { scene: "alley-ambush" } },
       { ask: "Anything new, without waiting?", args: { scene: "informant", wait_seconds: 0 } },
     ],
   },
-  nge_narrate: {
-    when: "To tell one player a piece of story: a line of narration, a pop-up, a comm call from a character, or a mail they keep. For a plain message from you as game master, use nge_tell.",
+  narrate: {
+    when: "To tell one player a piece of story: a line of narration, a pop-up, a comm call from a character, or a mail they keep. For a plain message from you as game master, use tell.",
     examples: [
       { ask: "Narrate the end of the fight to kira.", args: { player: "kira", how: "message", text: "The last thug drops his blade and bolts into the dunes. The alley is quiet again." } },
       { ask: "Send kira a mail from the informant.", args: { player: "kira", how: "mail", from: "Vess Tarkin", title: "What I could not say", text: "They were listening. Meet me at the old well outside Anchorhead after dark." } },
       { ask: "A comm call from an Imperial officer.", args: { player: "kira", how: "comm", text: "Citizen. You were seen in the alley. Report to the garrison.", portrait: "object/mobile/dressed_imperial_officer_m.iff" } },
     ],
   },
-  nge_arc: {
+  arc: {
     when: "At the start of a storytelling session (list), before writing a story while an arc runs (read: your story belongs inside its current phase), when something the phase counts just happened (count), when an outcome ends a phase early (advance), and when the owner asks to start or stop an arc.",
     examples: [
       { ask: "Is a server-wide story running?", args: { action: "list" } },
@@ -295,8 +295,8 @@ export const TOOL_DOCS: ToolDocs = {
       { ask: "The players exposed Dravis: the raids phase is over.", args: { action: "advance", arc: "the-smuggler-war-k3f9", text: "Dravis was named in the cantina in front of a dozen players." } },
     ],
   },
-  nge_prop: {
-    when: "When a story has something to find: a cache at the end of a journey, a datapad on a body, a crate a smuggler hid. With a find task in a chronicle it gives the player an objective that completes when they open it, and not before. For a creature use nge_scene or nge_spawn; for an item straight into the inventory use nge_grant.",
+  prop: {
+    when: "When a story has something to find: a cache at the end of a journey, a datapad on a body, a crate a smuggler hid. With a find task in a chronicle it gives the player an objective that completes when they open it, and not before. For a creature use scene or spawn; for an item straight into the inventory use grant.",
     examples: [
       { ask: "Leave a crate next to kira with a clue in it.", args: { player: "kira", name: "A dusty crate", text: "Inside: a datapad with one name on it. Pell." } },
       {
@@ -305,12 +305,12 @@ export const TOOL_DOCS: ToolDocs = {
       },
     ],
   },
-  nge_stop: {
-    when: "Only when the owner says to stop everything: a scene that got out of hand, an arc that misleads players, an agent that keeps staging things. It is the one call that quiets all of it at once. For one scene use nge_undo; for one arc, nge_arc action=suspend.",
+  stop: {
+    when: "Only when the owner says to stop everything: a scene that got out of hand, an arc that misleads players, an agent that keeps staging things. It is the one call that quiets all of it at once. For one scene use undo; for one arc, arc action=suspend.",
     examples: [{ ask: "Stop everything, now. (From an agent it is parked for a person; a person stops at once on the Now page.)", args: { text: "a scene went wrong in Mos Eisley" } }],
   },
-  nge_world: {
-    when: "When the owner wants something to be in the world for everyone and to stay: a character standing in a town, a patrol on a road, a camp. Also to see what an arc has changed, and why a change is not in the game. For one player's encounter use nge_scene; for something one player should find, nge_prop.",
+  world: {
+    when: "When the owner wants something to be in the world for everyone and to stay: a character standing in a town, a patrol on a road, a camp. Also to see what an arc has changed, and why a change is not in the game. For one player's encounter use scene; for something one player should find, prop.",
     examples: [
       { ask: "What have we changed in the world?", args: { action: "list" } },
       {
@@ -326,7 +326,7 @@ export const TOOL_DOCS: ToolDocs = {
       { ask: "Take the raiders away again.", args: { action: "remove", change: "w-k3f9a2bc" } },
     ],
   },
-  nge_news: {
+  news: {
     when: "Before a scene or a conversation, to know what people in town are talking about. When the owner asks what the news says, or to take a headline out. To report something that happened in a story and that the rules did not catch: such a headline waits for a person's approval. The news of an arc's phases and of finished stories is written without you.",
     examples: [
       { ask: "What is the news on Naboo?", args: { action: "read", planet: "naboo" } },
@@ -335,14 +335,14 @@ export const TOOL_DOCS: ToolDocs = {
       { ask: "Take that headline about the raid out again.", args: { action: "remove", id: "n-k3f9a2bc" } },
     ],
   },
-  nge_history: {
+  history: {
     when: "Before you write for a player you have met before: what they have already done with you is the best material for what comes next. Before you plan a reward: it ends with what the character was given and what is left of their budget for today. Also when a player asks what they did, and when the owner asks who took part in an arc.",
     examples: [
       { ask: "What has kira done with us so far?", args: { player: "kira" } },
       { ask: "Who took part in the smuggler war?", args: { arc: "the-smuggler-war-k3f9" } },
     ],
   },
-  nge_chronicle: {
+  chronicle: {
     when: "To give a player a quest of your own writing that shows in their journal with tasks, waypoints and the game's chronicle rewards: a journey, a hunt, a message from a character. Pair it with a scene: a travel task brings the player to the place, your scene plays there, and advance completes the task.",
     examples: [
       {
@@ -412,11 +412,11 @@ export const TOOL_DOCS: ToolDocs = {
       },
     ],
   },
-  nge_qatool: {
+  qatool: {
     when: "Only when a staff character with god mode on asks for a QA tool function on their look-at target that no typed tool covers.",
     examples: [{ ask: "Run the QA tool's help for me.", args: { player: "dele", command: "help" } }],
   },
-  nge_eval: {
+  eval: {
     when: "Last resort, when no typed tool can do the job. Never to look things up, never in a loop. Say what you are about to run first. The server must have eval switched on.",
     examples: [
       {
@@ -435,18 +435,18 @@ export const TOOL_DOCS: ToolDocs = {
       },
     ],
   },
-  nge_guide: {
+  guide: {
     when: "Before multi-step work you have not done in this conversation: a quest chain, looking something up, a server that misbehaves, a restart. Call it with no topic to see what guides exist.",
     examples: [
       { ask: "What guides are there?", args: {} },
       { ask: "How do I move a character along a quest line?", args: { topic: "swg-source-quests" } },
     ],
   },
-  nge_backup: {
+  backup: {
     when: "Before anything risky (the tools that require one take it themselves), before a restart, and when the owner asks for one.",
     examples: [{ ask: "Take a backup before the event.", args: { label: "pre-event" } }],
   },
-  nge_restart: {
+  restart: {
     when: "Only when the owner asks, with nobody online and a fresh backup. It stops the whole galaxy; it is never the fix for one character.",
     examples: [{ ask: "Restart the server now that everyone has logged off. (It is parked until a person approves it.)", args: { action: "restart" } }],
   },

@@ -3,7 +3,7 @@
 OpenClaw channel plugin for a SWG Source (NGE) server run in Docker: players talk to the agent in
 game with `/tell`, and it answers in tells. What they can ask: [EXAMPLES.md](EXAMPLES.md).
 
-It registers **no tools**. The agent's `nge_*` tools come from the
+It registers **no tools**. The agent's tools come from the
 [swg-gamemaster server](../../docs/mcp-server.md): add it under `mcp.servers` in `openclaw.json` and allow
 `<server name>__*` for the agent. Every tool is documented in
 [docs/tools/swg-source.md](../../docs/tools/swg-source.md).
@@ -33,7 +33,7 @@ The channel follows that file too and passes those moments to the agent as a mes
 player, in the player's own conversation:
 
 ```text
-(scene dunes) This is not a tell. While you were away your actors sensed: actor 501 heard kira say: "who sent you?". Carry the scene on through nge_actor and nge_scene_events. What you write as your answer is not shown to the player.
+(scene dunes) This is not a tell. While you were away your actors sensed: actor 501 heard kira say: "who sent you?". Carry the scene on through actor and scene_events. What you write as your answer is not shown to the player.
 ```
 
 - Only what a player causes wakes the agent: heard, attacked, half health, nearly defeated,
@@ -91,7 +91,7 @@ step needs without being asked. At most once per player in half an hour.
 
 The agent's reply only goes out when its run ends, which can take a minute or more, so the channel
 sends the short notices above while it works. Any tell to that character counts, including the
-agent's own `nge_tell` progress lines, so an agent that keeps the player informed never triggers
+agent's own `tell` progress lines, so an agent that keeps the player informed never triggers
 the automatic ones.
 
 ## Two agents: the owner's, and everyone else's

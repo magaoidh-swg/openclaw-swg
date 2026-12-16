@@ -29,7 +29,7 @@ const ANSWERS_BY_ITSELF = /^(wv|sv)-/;
 
 /** Most characters of one spoken line passed on. */
 const SPOKEN_MAX = 300;
-/** Most moments in one message; the agent reads the rest with nge_scene_events. */
+/** Most moments in one message; the agent reads the rest with scene_events. */
 const MOMENTS_MAX = 6;
 
 export function isSceneMessage(text: string): boolean {
@@ -58,8 +58,8 @@ function questMessage(line: string, agentName: string): string | undefined {
       to: agentName,
       text:
         `${STORY_MESSAGE_PREFIX}${title.replace(/\s+/g, " ").slice(0, 60)}) This is not a tell. ${ev.player} is back in the game and has an open story of yours: ${story}. ` +
-        `Read it (nge_story action=read story=${story}) and look at where they are (nge_situation). If their next step needs something staged that is no longer there, stage it now; if the story is waiting on them, do nothing. ` +
-        `What you write as your answer is not shown to the player: speak to them through nge_narrate or an actor.`,
+        `Read it (story action=read story=${story}) and look at where they are (situation). If their next step needs something staged that is no longer there, stage it now; if the story is waiting on them, do nothing. ` +
+        `What you write as your answer is not shown to the player: speak to them through narrate or an actor.`,
     });
   }
   if (ev && ev.type === "prop" && ev.kind === "found" && ev.player) {
@@ -74,7 +74,7 @@ function questMessage(line: string, agentName: string): string | undefined {
       type: "tell",
       from: ev.player.trim().toLowerCase(),
       to: agentName,
-      text: `${QUEST_MESSAGE_PREFIX}found: ${name.replace(/\s+/g, " ").slice(0, 40)}) This is not a tell. The game reports that ${ev.player} found what you placed for them and was shown its text. Read the story (nge_story) and decide whether anything should happen now. What you write as your answer is not shown to the player.`,
+      text: `${QUEST_MESSAGE_PREFIX}found: ${name.replace(/\s+/g, " ").slice(0, 40)}) This is not a tell. The game reports that ${ev.player} found what you placed for them and was shown its text. Read the story (story) and decide whether anything should happen now. What you write as your answer is not shown to the player.`,
     });
   }
   if (!ev || ev.type !== "chronicle" || !ev.player || (ev.kind !== "complete" && ev.kind !== "abandoned")) return undefined;
@@ -91,7 +91,7 @@ function questMessage(line: string, agentName: string): string | undefined {
     to: agentName,
     text:
       `${QUEST_MESSAGE_PREFIX}${title.replace(/\s+/g, " ").slice(0, 60)}) This is not a tell. The game reports that ${ev.player} ${ev.kind === "complete" ? "completed" : "abandoned"} this quest of yours. ` +
-      `Its rewards and the quest that follows it, if it had any, are handled by the server. Read the story (nge_story) and decide whether anything should happen now. What you write as your answer is not shown to the player.`,
+      `Its rewards and the quest that follows it, if it had any, are handled by the server. Read the story (story) and decide whether anything should happen now. What you write as your answer is not shown to the player.`,
   });
 }
 
@@ -147,7 +147,7 @@ export function sceneMessages(lines: readonly string[], agentName: string, busy:
       to: agentName,
       text:
         `${SCENE_MESSAGE_PREFIX}${g.scene}) This is not a tell. While you were away your actors sensed: ${g.moments.join("; ")}` +
-        `${g.more ? `; and ${g.more} more (nge_scene_events)` : ""}. Carry the scene on through nge_actor and nge_scene_events. What you write as your answer is not shown to the player.`,
+        `${g.more ? `; and ${g.more} more (scene_events)` : ""}. Carry the scene on through actor and scene_events. What you write as your answer is not shown to the player.`,
     }),
   )];
 }

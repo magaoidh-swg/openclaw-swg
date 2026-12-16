@@ -10,12 +10,12 @@ Only for a character the operator named. Grant to that character, nobody else.
 ## Skill box names
 
 Core3 reads the skill table from the client's `datatables/skill/skills.iff`
-(TRE), not from the scripts, so `precu_find` cannot list every box. It can find
+(TRE), not from the scripts, so `find` cannot list every box. It can find
 the names trainers teach, which cover every profession box:
 
 ```text
-precu_find pattern="trainer_rifleman = {" path="screenplays/trainers/trainerData.lua"
-precu_find pattern="combat_brawler_" path="screenplays/trainers/trainerData.lua" max=30
+find pattern="trainer_rifleman = {" path="screenplays/trainers/trainerData.lua"
+find pattern="combat_brawler_" path="screenplays/trainers/trainerData.lua" max=30
 ```
 
 `screenplays/trainers/trainerData.lua` has one list per trainer
@@ -72,8 +72,8 @@ end
 ```
 
 ```text
-precu_lua name="MyGm:grant" args=["Han","combat_marksman_master"]
-precu_lua name="MyGm:has" args=["Han","combat_marksman_novice,combat_marksman_master"]
+lua name="MyGm:grant" args=["Han","combat_marksman_master"]
+lua name="MyGm:has" args=["Han","combat_marksman_novice,combat_marksman_master"]
 ```
 
 Other Core3 methods on `CreatureObject(p)`: `surrenderSkill(name)` drops a box
@@ -110,9 +110,9 @@ at next login.
   A `force_discipline_*` box fails unless the Jedi state is high enough, and
   Core3's Jedi manager adds its own checks for `force_` boxes on non-admin
   characters. Making someone a Jedi is a big change: only on an explicit
-  request, after `precu_backup`, and confirm what the operator wants (light or
+  request, after `backup`, and confirm what the operator wants (light or
   dark, padawan or knight).
 
 The Jedi progression a server uses is set by `jediProgressionType` in
 `managers/jedi/jedi_manager.lua`, and an operator may have changed it. Read it
-with `precu_find pattern="jediProgressionType" path="managers/jedi"`.
+with `find pattern="jediProgressionType" path="managers/jedi"`.

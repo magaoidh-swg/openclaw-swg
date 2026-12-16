@@ -31,14 +31,14 @@ import { createDockerClient } from "../../packages/docker-engine/docker.js";
 import { CHRONICLE_PLANETS } from "./bridge.js";
 import { guidePrompts, guideResources } from "./guides.js";
 import { instructions } from "./instructions.js";
-import { createWeb, WEB_PASSWORD_MIN } from "../../packages/web/api.js";
+import { createWeb, webEnv } from "../../packages/web/api.js";
 import { DEVELOPER, holds, MODES, OPERATOR_BLOCKED, OPERATOR_ROLE, roleOptions, ROLES, roleTokens, tokenVariable } from "./roles.js";
 import { modesView, roleContext, saveMode } from "./modes.js";
 import { REQUIRED_KEYS, type NgeServer } from "./server.js";
 import { createTools, resolveSettings } from "./tools.js";
 import { withApprovals } from "./approvals.js";
 import { voiceCeilings } from "./voice.js";
-import { callLog } from "./calllog.js";
+import { callLog } from "../../packages/core/calllog.js";
 
 /** The repository's version (package.json); tests/version.test.ts holds them together. */
 export const VERSION = "0.34.0";
@@ -176,15 +176,11 @@ async function main(): Promise<void> {
     return agent && view ? { agent: { id: agent.id, name: agent.name }, options: view } : undefined;
   };
   // The web application: the same store, read by a signed-in operator.
-  const webPassword = env.SWG_MCP_WEB_PASSWORD?.trim() || (env.SWG_MCP_WEB_PASSWORD_FILE ? readFileSync(env.SWG_MCP_WEB_PASSWORD_FILE, "utf8").trim() : undefined);
-  if (webPassword !== undefined && webPassword.length < WEB_PASSWORD_MIN) fail(`SWG_MCP_WEB_PASSWORD must be at least ${WEB_PASSWORD_MIN} characters`);
-  const webOpen = env.SWG_MCP_WEB?.trim().toLowerCase() === "open";
-  const actionsSetting = env.SWG_MCP_WEB_ACTIONS?.trim().toLowerCase();
-  if (actionsSetting && actionsSetting !== "on" && actionsSetting !== "off") fail("SWG_MCP_WEB_ACTIONS must be on or off");
-  const webActions = actionsSetting ? actionsSetting === "on" : !!webPassword;
+  const { on: webOn, password: webPassword, actions: webActions } = webEnv(env, (file) => readFileSync(file, "utf8"));
   let runs = 0;
-  const web = webPassword || webOpen
+  const web = webOn
     ? createWeb({
+        driver: "swg-source",
         password: webPassword || undefined,
         store: () => sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings),
         info: async () => ({

@@ -66,7 +66,9 @@ describe("documentation", () => {
   it("names only tools that exist in the README", () => {
     const headings = (file: string) => [...readFileSync(file, "utf8").matchAll(/^## ([a-z_]+)/gm)].map((x) => x[1]);
     const known = new Set([...headings("docs/tools/swg-source.md"), ...headings("docs/tools/core3.md")]);
-    const named = [...readFileSync("README.md", "utf8").matchAll(/(?:nge|precu)_[a-z]+(?:_[a-z]+)*/g)].map((x) => x[0]);
+    // The README names tools in one place: the table of what the SWG Source driver can do.
+    const table = /^## What the SWG Source driver can do\n([\s\S]*?)^## /m.exec(readFileSync("README.md", "utf8"))?.[1] ?? "";
+    const named = [...table.matchAll(/`([a-z_]+)`/g)].map((x) => x[1] ?? "");
     expect(named.length).toBeGreaterThan(20);
     expect(named.filter((n) => !known.has(n))).toEqual([]);
   });

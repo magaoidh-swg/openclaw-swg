@@ -1,13 +1,11 @@
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
-import type { OpenClawPluginApi } from "openclaw/plugin-sdk/plugin-entry";
 import { createDockerClient } from "../../packages/docker-engine/docker.ts";
 import { logFrames, startFakeDocker, type FakeContainer, type FakeDocker } from "../../packages/docker-engine/fake-docker.ts";
 import { CORE3_FAKE_DOCKER, TEST_CONFIG, WHO_PATH } from "./test-config.ts";
 import { parseLogLines, parseWho } from "./format.ts";
-import { registerDm as register } from "../../plugins/swg-emu-precu/register.ts";
 import { createServer, dockerSince, includePrefix, luaShow, luaUsage, manualClock, Refusal, type SwgSettings } from "./server.ts";
-import { createTools, resolveSettings } from "./tools.ts";
+import { createTools, OPERATOR_BLOCKED, resolveSettings } from "./tools.ts";
 
 const STARTED = "2026-12-11T00:00:00.123456789Z";
 const T_BEFORE = "2026-12-11T00:00:00.000000000Z";
@@ -96,7 +94,7 @@ describe("package identity", () => {
     };
     expect(pkg.name).toBe("openclaw-swg-emu-precu");
     expect(manifest.id).toBe("swg-emu-precu");
-    expect(pkg.version).toBe("0.7.0");
+    expect(pkg.version).toBe("0.8.0");
     expect(manifest.version).toBe(pkg.version);
     expect(`openclaw-${manifest.id}-${manifest.version}.tgz`).toBe(`${pkg.name}-${pkg.version}.tgz`);
   });
@@ -179,43 +177,43 @@ describe("unconfigured plugin", () => {
   it("refuses every tool that needs a missing key, naming the key, without a socket call", async () => {
     const { tools, engine } = await bare();
     const refusal = (key: string) => expect.stringMatching(new RegExp(`^error: ${key} is not set .*set it in the server's configuration$`));
-    expect(await toolText(tools, "precu_online")).toEqual(refusal("serverContainer"));
-    expect(await toolText(tools, "precu_find", { pattern: "x" })).toEqual(refusal("serverContainer"));
-    expect(await toolText(tools, "precu_lua", { name: "Mod:fn" })).toEqual(refusal("consoleCommand"));
-    expect(await toolText(tools, "precu_console", { command: "help" })).toEqual(refusal("consoleCommand"));
-    expect(await toolText(tools, "precu_logs")).toEqual(refusal("serverContainer"));
-    expect(await toolText(tools, "precu_script", { action: "list" })).toEqual(refusal("serverContainer"));
-    expect(await toolText(tools, "precu_sql", { query: "SELECT 1" })).toEqual(refusal("databaseContainer"));
-    expect(await toolText(tools, "precu_save")).toEqual(refusal("serverContainer"));
-    expect(await toolText(tools, "precu_backup")).toEqual(refusal("serverContainer"));
-    expect(await toolText(tools, "precu_restart", { action: "start" })).toEqual(refusal("serverContainer"));
+    expect(await toolText(tools, "online")).toEqual(refusal("serverContainer"));
+    expect(await toolText(tools, "find", { pattern: "x" })).toEqual(refusal("serverContainer"));
+    expect(await toolText(tools, "lua", { name: "Mod:fn" })).toEqual(refusal("consoleCommand"));
+    expect(await toolText(tools, "console", { command: "help" })).toEqual(refusal("consoleCommand"));
+    expect(await toolText(tools, "logs")).toEqual(refusal("serverContainer"));
+    expect(await toolText(tools, "script", { action: "list" })).toEqual(refusal("serverContainer"));
+    expect(await toolText(tools, "sql", { query: "SELECT 1" })).toEqual(refusal("databaseContainer"));
+    expect(await toolText(tools, "save")).toEqual(refusal("serverContainer"));
+    expect(await toolText(tools, "backup")).toEqual(refusal("serverContainer"));
+    expect(await toolText(tools, "restart", { action: "start" })).toEqual(refusal("serverContainer"));
     expect(engine.inspects).toEqual([]);
     expect(engine.execs).toEqual([]);
   });
 
   it("names the next missing key once the containers are set", async () => {
     const { tools, engine } = await bare({ serverContainer: "game", databaseContainer: "game-db" });
-    expect(await toolText(tools, "precu_online")).toMatch(/^error: onlineFile is not set/);
-    expect(await toolText(tools, "precu_script", { action: "list" })).toMatch(/agentScriptsDir is not set/);
-    expect(await toolText(tools, "precu_backup")).toMatch(/backupsDir is not set/);
-    expect(await toolText(tools, "precu_save")).toMatch(/consoleCommand is not set/);
+    expect(await toolText(tools, "online")).toMatch(/^error: onlineFile is not set/);
+    expect(await toolText(tools, "script", { action: "list" })).toMatch(/agentScriptsDir is not set/);
+    expect(await toolText(tools, "backup")).toMatch(/backupsDir is not set/);
+    expect(await toolText(tools, "save")).toMatch(/consoleCommand is not set/);
     const put = await bare({ serverContainer: "game", agentScriptsDir: "/core3/bin/scripts/custom_scripts/agent" });
-    expect(await toolText(put.tools, "precu_script", { action: "put", name: "X.lua" })).toMatch(/scriptsDir is not set/);
+    expect(await toolText(put.tools, "script", { action: "put", name: "X.lua" })).toMatch(/scriptsDir is not set/);
     expect(engine.execs).toEqual([]);
     expect(put.engine.execs).toEqual([]);
   });
 
   it("refuses to stop a running server without onlineFile", async () => {
     const { tools, engine } = await bare({ serverContainer: "game" });
-    expect(await toolText(tools, "precu_restart", { action: "stop", confirmed_by_owner: true })).toBe(
+    expect(await toolText(tools, "restart", { action: "stop", confirmed_by_owner: true })).toBe(
       "error: refused: cannot tell who is online (config onlineFile is not set); stop needs nobody online",
     );
     expect(engine.lifecycle).toEqual([]);
   });
 
-  it("precu_status reports what it can", async () => {
+  it("status reports what it can", async () => {
     const none = await bare();
-    expect(await toolText(none.tools, "precu_status")).toBe(
+    expect(await toolText(none.tools, "status")).toBe(
       [
         "game server: not configured (set config serverContainer)",
         "database: not configured (set config databaseContainer)",
@@ -224,7 +222,7 @@ describe("unconfigured plugin", () => {
     expect(none.engine.inspects).toEqual([]);
 
     const some = await bare({ serverContainer: "game" });
-    expect(await toolText(some.tools, "precu_status")).toBe(
+    expect(await toolText(some.tools, "status")).toBe(
       [
         `game: running since ${STARTED}`,
         "  image ghcr.example/core3:1",
@@ -269,11 +267,11 @@ describe("defaultLuaModule", () => {
     expect(luaShow("A.B").test("[A.B] pong")).toBe(true);
   });
 
-  it("shapes the precu_lua description", () => {
+  it("shapes the lua description", () => {
     const docker = createDockerClient({ socketPath: "/var/run/docker.sock", timeoutMs: 1 });
-    const withModule = createTools(resolveSettings(TEST_CONFIG), docker).find((t) => t.name === "precu_lua");
+    const withModule = createTools(resolveSettings(TEST_CONFIG), docker).find((t) => t.name === "lua");
     const without = createTools(resolveSettings({ ...TEST_CONFIG, defaultLuaModule: undefined }), docker).find(
-      (t) => t.name === "precu_lua",
+      (t) => t.name === "lua",
     );
     expect(withModule?.description).toContain("`name` becomes `Dm:<name>`");
     expect(without?.description).toContain("`name` must be `Module:function`");
@@ -312,7 +310,7 @@ describe("dockerSince", () => {
   });
 });
 
-describe("precu_status", () => {
+describe("status", () => {
   it("reports READY, the image, restarts, and who.json", async () => {
     const who = { countPlayers: 1, uptime_secs: 90, clients: [han] };
     const { server, engine } = await boot({
@@ -366,14 +364,14 @@ describe("precu_status", () => {
   });
 });
 
-describe("precu_online", () => {
+describe("online", () => {
   it("prints one structured line per player, or nobody online", async () => {
     const two = {
       countPlayers: 2,
       clients: [han, { ...han, firstName: "Lyra", accountID: 8, zone: "naboo", sessionSeconds: 5 }],
     };
     const { tools } = await boot({ server: running({ whoJson: JSON.stringify(two) }) });
-    expect(await toolText(tools, "precu_online")).toBe(
+    expect(await toolText(tools, "online")).toBe(
       [
         "Han  account=7 admin=15  tatooine x=1.5 y=-2  ip=10.0.0.8  session=42s",
         "Lyra  account=8 admin=15  naboo x=1.5 y=-2  ip=10.0.0.8  session=5s",
@@ -396,13 +394,13 @@ describe("precu_online", () => {
     expect(parseWho("{}")).toBeNull();
 
     const stopped = await boot({ server: running({ status: "exited" }) });
-    expect(await toolText(stopped.tools, "precu_online")).toBe(
-      "error: game is exited; start it first (precu_restart action=start)",
+    expect(await toolText(stopped.tools, "online")).toBe(
+      "error: game is exited; start it first (restart action=start)",
     );
   });
 });
 
-describe("precu_lua", () => {
+describe("lua", () => {
   it("sends runLuaFunction, stops at the result line, and keeps the matching lines", async () => {
     const { server, engine, clock } = await boot({
       settings: { luaWaitMs: 15_000, pollIntervalMs: 500 },
@@ -466,17 +464,17 @@ describe("precu_lua", () => {
 
   it("surfaces a failed exec as text, and rejects a non-string argument", async () => {
     const { tools, engine } = await boot({ server: "missing" });
-    expect(await toolText(tools, "precu_lua", { name: "ping" })).toBe(
-      "error: game is missing; start it first (precu_restart action=start)",
+    expect(await toolText(tools, "lua", { name: "ping" })).toBe(
+      "error: game is missing; start it first (restart action=start)",
     );
-    expect(await toolText(tools, "precu_lua", { name: "ping", args: ["ok", 1] })).toBe(
+    expect(await toolText(tools, "lua", { name: "ping", args: ["ok", 1] })).toBe(
       "error: argument at index 1 is not a string",
     );
     expect(engine.execs).toEqual([]);
   });
 });
 
-describe("precu_find", () => {
+describe("find", () => {
   const ROOT = "/core3/bin/scripts";
 
   it("runs grep -rnI -F with an argv and returns file:line: text relative to scripts/", async () => {
@@ -493,7 +491,7 @@ describe("precu_find", () => {
             : undefined,
       }),
     });
-    const text = await toolText(tools, "precu_find", { pattern: "rifle_t21", path: "object/weapon" });
+    const text = await toolText(tools, "find", { pattern: "rifle_t21", path: "object/weapon" });
     expect(engine.execs.map((e) => e.cmd)).toEqual([
       ["grep", "-rnI", "-F", "-e", "rifle_t21", "--", `${ROOT}/object/weapon`],
     ]);
@@ -505,7 +503,7 @@ describe("precu_find", () => {
 
   it("uses -E for regex, searches the whole tree without a path, and keeps a leading dash as a pattern", async () => {
     const { tools, engine } = await boot({ server: running({ onExec: (cmd) => (cmd[0] === "grep" ? { code: 1 } : undefined) }) });
-    expect(await toolText(tools, "precu_find", { pattern: "-?mos_eisley", regex: true })).toBe(
+    expect(await toolText(tools, "find", { pattern: "-?mos_eisley", regex: true })).toBe(
       '(no match for "-?mos_eisley" under scripts/)',
     );
     expect(engine.execs[0]?.cmd).toEqual(["grep", "-rnI", "-E", "-e", "-?mos_eisley", "--", ROOT]);
@@ -514,76 +512,71 @@ describe("precu_find", () => {
   it("caps the lines at max (default 50) and says how many more there were", async () => {
     const many = Array.from({ length: 60 }, (_, i) => `${ROOT}/a.lua:${i + 1}:line ${i + 1}`).join("\n");
     const { tools } = await boot({ server: running({ onExec: (cmd) => (cmd[0] === "grep" ? { code: 0, stdout: many } : undefined) }) });
-    const def = (await toolText(tools, "precu_find", { pattern: "line" })).split("\n");
+    const def = (await toolText(tools, "find", { pattern: "line" })).split("\n");
     expect(def).toHaveLength(51);
     expect(def[49]).toBe("a.lua:50: line 50");
     expect(def[50]).toBe("(10 more line(s) not shown; narrow the pattern or path, or raise max)");
-    const three = (await toolText(tools, "precu_find", { pattern: "line", max: 3 })).split("\n");
+    const three = (await toolText(tools, "find", { pattern: "line", max: 3 })).split("\n");
     expect(three).toEqual(["a.lua:1: line 1", "a.lua:2: line 2", "a.lua:3: line 3", "(57 more line(s) not shown; narrow the pattern or path, or raise max)"]);
   });
 
   it("reports a grep error, and keeps partial matches when grep also failed somewhere", async () => {
     let reply: { code: number; stdout?: string; stderr?: string } = { code: 2, stderr: `grep: ${ROOT}/nope: No such file or directory` };
     const { tools } = await boot({ server: running({ onExec: (cmd) => (cmd[0] === "grep" ? reply : undefined) }) });
-    expect(await toolText(tools, "precu_find", { pattern: "x", path: "nope" })).toBe(
+    expect(await toolText(tools, "find", { pattern: "x", path: "nope" })).toBe(
       `error: grep exited 2: grep: ${ROOT}/nope: No such file or directory`,
     );
     reply = { code: 2, stdout: `${ROOT}/a.lua:1:x\n`, stderr: "grep: b.lua: Permission denied" };
-    expect(await toolText(tools, "precu_find", { pattern: "x" })).toBe("a.lua:1: x\n(grep exited 2: grep: b.lua: Permission denied)");
+    expect(await toolText(tools, "find", { pattern: "x" })).toBe("a.lua:1: x\n(grep exited 2: grep: b.lua: Permission denied)");
   });
 
   it("refuses a bad pattern, path or max before any socket call", async () => {
     const { tools, engine } = await boot();
-    expect(await toolText(tools, "precu_find", {})).toMatch(/^error: usage: find <pattern>/);
-    expect(await toolText(tools, "precu_find", { pattern: "a\nb" })).toBe("error: pattern must be one line");
-    expect(await toolText(tools, "precu_find", { pattern: "a", path: "../etc" })).toBe('error: path "../etc" must not contain ..');
-    expect(await toolText(tools, "precu_find", { pattern: "a", path: "object/../../x" })).toMatch(/must not contain \.\./);
-    expect(await toolText(tools, "precu_find", { pattern: "a", path: "/etc" })).toMatch(/must be relative .* not absolute/);
-    expect(await toolText(tools, "precu_find", { pattern: "a", path: "a\nb" })).toBe("error: path must be one line");
-    expect(await toolText(tools, "precu_find", { pattern: "a", max: 0 })).toBe("error: max must be a whole number of lines, 1 or more");
-    expect(await toolText(tools, "precu_find", { pattern: "a", regex: "yes" })).toBe("error: regex must be true or false");
+    expect(await toolText(tools, "find", {})).toMatch(/^error: usage: find <pattern>/);
+    expect(await toolText(tools, "find", { pattern: "a\nb" })).toBe("error: pattern must be one line");
+    expect(await toolText(tools, "find", { pattern: "a", path: "../etc" })).toBe('error: path "../etc" must not contain ..');
+    expect(await toolText(tools, "find", { pattern: "a", path: "object/../../x" })).toMatch(/must not contain \.\./);
+    expect(await toolText(tools, "find", { pattern: "a", path: "/etc" })).toMatch(/must be relative .* not absolute/);
+    expect(await toolText(tools, "find", { pattern: "a", path: "a\nb" })).toBe("error: path must be one line");
+    expect(await toolText(tools, "find", { pattern: "a", max: 0 })).toBe("error: max must be a whole number of lines, 1 or more");
+    expect(await toolText(tools, "find", { pattern: "a", regex: "yes" })).toBe("error: regex must be true or false");
     expect(engine.execs).toEqual([]);
     expect(engine.inspects).toEqual([]);
   });
 });
 
-describe("register", () => {
-  it("registers every tool as direct-only", () => {
-    const names: string[] = [];
-    const modes: Array<string | undefined> = [];
-    const api: OpenClawPluginApi = {
-      pluginConfig: { serverContainer: "game" },
-      logger: { info: () => undefined },
-      registerTool(tool) {
-        names.push(tool.name);
-        modes.push(tool.catalogMode);
-      },
-    };
-    register(api);
+describe("the tools", () => {
+  it("the operator's page runs none of the tools that run code on the game server or stop it", () => {
+    const names = createTools(resolveSettings({}), createDockerClient({ socketPath: "/var/run/docker.sock", timeoutMs: 1 })).map((tool) => tool.name);
+    expect(Object.keys(OPERATOR_BLOCKED).sort()).toEqual(["console", "eval", "lua", "override", "restart", "script"]);
+    for (const name of Object.keys(OPERATOR_BLOCKED)) expect(names).toContain(name);
+  });
+
+  it("are these, by these names", () => {
+    const names = createTools(resolveSettings({ serverContainer: "game" }), createDockerClient({ socketPath: "/var/run/docker.sock", timeoutMs: 1 })).map((tool) => tool.name);
     expect(names).toEqual([
-      "precu_status",
-      "precu_find",
-      "precu_online",
-      "precu_lua",
-      "precu_console",
-      "precu_logs",
-      "precu_script",
-      "precu_sql",
-      "precu_read",
-      "precu_eval",
-      "precu_undo",
-      "precu_journal",
-      "precu_override",
-      "precu_tell",
-      "precu_save",
-      "precu_backup",
-      "precu_restart",
+      "status",
+      "find",
+      "online",
+      "lua",
+      "console",
+      "logs",
+      "script",
+      "sql",
+      "read",
+      "eval",
+      "undo",
+      "journal",
+      "override",
+      "tell",
+      "save",
+      "backup",
+      "restart",
     ]);
-    expect(modes).toEqual(names.map(() => "direct-only"));
     const lua = createTools(resolveSettings(TEST_CONFIG), createDockerClient({
       socketPath: "/var/run/docker.sock",
       timeoutMs: 1,
-    })).find((tool) => tool.name === "precu_lua");
+    })).find((tool) => tool.name === "lua");
     expect(lua?.description).toContain("Dm");
     expect(lua?.description).toContain("15 seconds");
     expect(lua?.description).toContain("':'");

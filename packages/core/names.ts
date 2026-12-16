@@ -11,17 +11,17 @@
 
 /** Every kind of name a tool can give the game, with the word a person reads and where an agent looks one up. */
 export const NAME_KINDS = {
-  creature: { what: "creature", look: "nge_catalog kind=creature" },
-  item: { what: "item", look: "nge_catalog kind=item" },
-  buff: { what: "buff", look: "nge_catalog kind=buff" },
-  skill: { what: "skill", look: "nge_catalog kind=skill" },
-  relic: { what: "relic", look: "nge_catalog kind=relic" },
-  xp: { what: "xp type", look: "nge_find XP_TYPE in datatables/skill/skills.tab" },
-  quest: { what: "quest", look: "nge_find under datatables/questlist/quest" },
-  collection: { what: "collection", look: "nge_find under datatables/collection" },
-  slot: { what: "collection slot", look: "nge_find under datatables/collection" },
-  badge: { what: "badge", look: "nge_find under datatables/collection" },
-  template: { what: "object template", look: "nge_find" },
+  creature: { what: "creature", look: "catalog kind=creature" },
+  item: { what: "item", look: "catalog kind=item" },
+  buff: { what: "buff", look: "catalog kind=buff" },
+  skill: { what: "skill", look: "catalog kind=skill" },
+  relic: { what: "relic", look: "catalog kind=relic" },
+  xp: { what: "xp type", look: "find XP_TYPE in datatables/skill/skills.tab" },
+  quest: { what: "quest", look: "find under datatables/questlist/quest" },
+  collection: { what: "collection", look: "find under datatables/collection" },
+  slot: { what: "collection slot", look: "find under datatables/collection" },
+  badge: { what: "badge", look: "find under datatables/collection" },
+  template: { what: "object template", look: "find" },
 } as const;
 export type NameKind = keyof typeof NAME_KINDS;
 

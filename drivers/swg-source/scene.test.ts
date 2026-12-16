@@ -1,5 +1,5 @@
-// The scene verbs (nge_scene, nge_actor, nge_narrate) and the scene event queue
-// (nge_scene_events) against a fake Docker engine that answers like script.gm.gm_bridge.
+// The scene verbs (scene, actor, narrate) and the scene event queue
+// (scene_events) against a fake Docker engine that answers like script.gm.gm_bridge.
 import { afterEach, describe, expect, it } from "vitest";
 import { createDockerClient } from "../../packages/docker-engine/docker.ts";
 import { logFrames, startFakeDocker, type ExecReply, type FakeContainer } from "../../packages/docker-engine/fake-docker.ts";
@@ -58,13 +58,13 @@ async function boot(result: (c: Call) => Record<string, unknown> | null = (c) =>
   return { server, calls, append };
 }
 
-describe("nge_scene", () => {
+describe("scene", () => {
   it("spawns holding actors and journals them so undo removes them", async () => {
     const { server, calls } = await boot();
     const text = await server.gm.scene({ player: "Kira", scene: "alley-ambush", mobile: "thug", count: 2, name: "Dune Cutter" });
     expect(calls[0]).toMatchObject({ method: "scene", params: { player: "kira", scene: "alley-ambush", mobile: "thug", count: "2", radius: "6", minutes: "30", hold: "1", name: "Dune Cutter" } });
     expect(text).toContain("objects=501,502");
-    expect(text).toContain("undo with nge_undo");
+    expect(text).toContain("undo with undo");
     await server.gm.undo(undefined);
     expect(calls.at(-1)).toMatchObject({ method: "destroy", params: { oids: "501,502" } });
   });
@@ -78,7 +78,7 @@ describe("nge_scene", () => {
   });
 });
 
-describe("nge_actor", () => {
+describe("actor", () => {
   it("sends one action and returns the actor's answer, unjournalled", async () => {
     const { server, calls } = await boot(() => ({ ok: true, detail: "said" }));
     expect(await server.gm.actor({ actor: "501", do: "say", text: "Keep your voice down.", target: "Kira" })).toBe("said");
@@ -114,7 +114,7 @@ describe("nge_actor", () => {
   });
 });
 
-describe("nge_narrate", () => {
+describe("narrate", () => {
   it("sends each kind with its own limits and journals it", async () => {
     const { server, calls } = await boot();
     await server.gm.narrate({ player: "kira", how: "message", text: "The alley is quiet again." });
@@ -136,7 +136,7 @@ describe("nge_narrate", () => {
   });
 });
 
-describe("nge_scene_events", () => {
+describe("scene_events", () => {
   it("returns a scene's events once, keeps other scenes apart, and waits when there are none", async () => {
     const { server, append } = await boot();
     await server.gm.scene({ player: "kira", scene: "informant", mobile: "commoner" });
@@ -158,7 +158,7 @@ describe("nge_scene_events", () => {
   });
 });
 
-describe("nge_scene balance", () => {
+describe("scene balance", () => {
   it("leaves level to the game (the character's own) and passes toughness", async () => {
     const { server, calls } = await boot();
     const text = await server.gm.scene({ player: "kira", scene: "duel", mobile: "bounty_hunter", toughness: "elite" });
@@ -169,7 +169,7 @@ describe("nge_scene balance", () => {
   });
 });
 
-describe("nge_actor on an actor that is gone", () => {
+describe("actor on an actor that is gone", () => {
   it("says so without sending, and treats leave as done", async () => {
     const { server, calls, append } = await boot();
     await server.gm.scene({ player: "kira", scene: "duel", mobile: "thug" });
@@ -187,7 +187,7 @@ describe("nge_actor on an actor that is gone", () => {
   });
 });
 
-describe("nge_chronicle", () => {
+describe("chronicle", () => {
   const quest = {
     player: "kira",
     action: "create",
@@ -238,7 +238,7 @@ describe("nge_chronicle", () => {
   });
 });
 
-describe("nge_situation", () => {
+describe("situation", () => {
   it("returns the game's report, with the server's setting note when one is configured", async () => {
     const { server, calls } = await boot(() => ({ ok: true, detail: "WHERE\nplanet: tatooine\ncity: Mos Eisley" }));
     const text = await server.gm.situation({ player: "Kira", range: 32 });
@@ -249,7 +249,7 @@ describe("nge_situation", () => {
   });
 });
 
-describe("nge_chronicle waypoints and targets", () => {
+describe("chronicle waypoints and targets", () => {
   it("puts a waypoint and a chosen creature on a kill task, and wants the whole waypoint", async () => {
     const { server, calls } = await boot((c) => ({ ok: true, detail: "ok", objects: c.params.action === "start" ? ["700"] : undefined }));
     const base = { player: "kira", action: "create", title: "Raiders", text: "They are near.", by: "Vess Tarkin" };

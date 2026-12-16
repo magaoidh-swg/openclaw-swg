@@ -1,6 +1,6 @@
 // World: what the game master has put into the world for everyone. Characters kept at a place,
 // objects, pushes on a region's war score. An arc's phase lists them; one can be placed by hand
-// from the Tools page (nge_world). Here they are watched, looked at again, and taken out. What you do
+// from the Tools page (world). Here they are watched, looked at again, and taken out. What you do
 // here runs at once: you are the person an agent's same call would wait for (Approvals).
 import { useState } from "react";
 import { Link } from "react-router";
@@ -92,7 +92,7 @@ export function WorldPage() {
   const [busy, setBusy] = useState(false);
   const run = async (args: Record<string, unknown>, done: string) => {
     setBusy(true);
-    const r = await act("nge_world", args, done);
+    const r = await act("world", args, done);
     setBusy(false);
     if (r && !r.isError) {
       now.reload();
@@ -121,7 +121,7 @@ export function WorldPage() {
                 </CardContent>
               </Card>
             ) : (
-              <Empty>Nothing is changed in the world. A phase of an arc can list changes, and one can be placed by hand with nge_world on the Tools page.</Empty>
+              <Empty>Nothing is changed in the world. A phase of an arc can list changes, and one can be placed by hand with world on the Tools page.</Empty>
             )
           }
         </Loading>

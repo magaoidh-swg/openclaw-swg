@@ -16,6 +16,8 @@ import { api, type Change, type Story, type Tool, type ToolRun } from "@/lib/api
 import { isRecord, tidy, type FieldSpec } from "@/lib/schema";
 import { when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
+import { toolGroup, TOOL_GROUPS } from "@/lib/features";
+import { useHas } from "@/lib/server";
 
 /** The tools and whether this server lets the web application run them. Loaded once. */
 export function useTools(): { actions: boolean; tools: Tool[] } | undefined {
@@ -71,7 +73,7 @@ export function StoryActions({ story, onChanged }: { story: Story; onChanged: ()
   if (!tools.actions) return <ActionsOff />;
   const run = async (args: Record<string, unknown>, done: string) => {
     setBusy(true);
-    const r = await act("nge_story", { ...args, story: story.id }, done);
+    const r = await act("story", { ...args, story: story.id }, done);
     setBusy(false);
     if (r && !r.isError) onChanged();
     return r && !r.isError;
@@ -162,9 +164,9 @@ export function StoryActions({ story, onChanged }: { story: Story; onChanged: ()
 // ---------------------------------------------------------------- a character
 
 const ASK = [
-  { label: "Situation", tool: "nge_situation", args: (player: string) => ({ player }), hint: "where they are, the war there, who is near" },
-  { label: "Character", tool: "nge_inspect", args: (player: string) => ({ player }), hint: "profession, level, faction, what they carry" },
-  { label: "Chronicles", tool: "nge_chronicle", args: (player: string) => ({ player, action: "status" }), hint: "the journal quests the game master wrote for them" },
+  { label: "Situation", tool: "situation", args: (player: string) => ({ player }), hint: "where they are, the war there, who is near" },
+  { label: "Character", tool: "inspect", args: (player: string) => ({ player }), hint: "profession, level, faction, what they carry" },
+  { label: "Chronicles", tool: "chronicle", args: (player: string) => ({ player, action: "status" }), hint: "the journal quests the game master wrote for them" },
 ] as const;
 
 /** Ask the game about a character, and abandon a chronicle the game master wrote. The character must be online. */
@@ -173,7 +175,7 @@ export function StopSwitch() {
   const tools = useTools();
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<string>();
-  if (!tools?.actions || !tools.tools.some((t) => t.name === "nge_stop")) return null;
+  if (!tools?.actions || !tools.tools.some((t) => t.name === "stop")) return null;
   return (
     <Card>
       <CardHeader>
@@ -188,7 +190,7 @@ export function StopSwitch() {
             disabled={busy}
             onClick={async () => {
               setBusy(true);
-              const r = await act("nge_stop", { text: "stopped from the web application" }, "Stopped");
+              const r = await act("stop", { text: "stopped from the web application" }, "Stopped");
               setBusy(false);
               if (r && !r.isError) setDone(r.text);
             }}
@@ -243,7 +245,7 @@ export function CharacterActions({ player }: { player: string }) {
           size="sm"
           variant="outline"
           disabled={busy || !/^\d+$/.test(chronicle.trim())}
-          onClick={() => ask("Abandon chronicle", "nge_chronicle", { player, action: "abandon", chronicle: chronicle.trim() })}
+          onClick={() => ask("Abandon chronicle", "chronicle", { player, action: "abandon", chronicle: chronicle.trim() })}
         >
           Abandon this chronicle
         </Button>
@@ -263,7 +265,7 @@ export function ChangesPage() {
   const [busy, setBusy] = useState<string>();
   const undo = async (c: Change) => {
     setBusy(c.id);
-    await act("nge_undo", { id: c.id }, c.tool === "scene" ? "The scene's actors were removed" : "Undone");
+    await act("undo", { id: c.id }, c.tool === "scene" ? "The scene's actors were removed" : "Undone");
     setBusy(undefined);
     changes.reload();
   };
@@ -346,29 +348,23 @@ export function ChangesPage() {
 
 // ---------------------------------------------------------------- tools
 
-const GROUPS: Array<{ title: string; match: (name: string) => boolean }> = [
-  { title: "Tell a story", match: (n) => /_(story|chronicle|scene|actor|scene_events|narrate|situation|canon|draft)$/.test(n) },
-  { title: "See the server", match: (n) => /_(status|online|logs|console|sql|events|activity|journal)$/.test(n) },
-  { title: "Look things up", match: (n) => /_(catalog|find|read|guide)$/.test(n) },
-  { title: "Everything else", match: () => true },
-];
-
 export function ToolsPage() {
   const tools = useTools();
   const [search, setSearch] = useState("");
   const groups = useMemo(() => {
     const left = (tools?.tools ?? []).filter((t) => !search.trim() || `${t.name} ${t.label ?? ""} ${t.description}`.toLowerCase().includes(search.trim().toLowerCase()));
-    return GROUPS.map((g) => {
-      const mine = left.filter((t) => g.match(t.name));
-      for (const t of mine) left.splice(left.indexOf(t), 1);
-      return { title: g.title, tools: mine };
-    }).filter((g) => g.tools.length);
+    return TOOL_GROUPS.map((title) => ({ title, tools: left.filter((t) => toolGroup(t.name) === title) })).filter((g) => g.tools.length);
   }, [tools, search]);
+  const there = useHas();
   if (!tools) return null;
   return (
     <Page
       title="Tools"
-      hint="Everything an agent can do on this server. Each role's token opens the tools marked with it; the developer (the main token) holds them all. What each role may do with them is on the Modes page. You can run a tool here: it is guarded and recorded exactly as an agent's call."
+      hint={
+        there("modes")
+          ? "Everything an agent can do on this server. Each role's token opens the tools marked with it; the developer (the main token) holds them all. What each role may do with them is on the Modes page. You can run a tool here: it is guarded and recorded exactly as an agent's call."
+          : "Everything an agent can do on this server. You can run a tool here: it is guarded and recorded exactly as an agent's call."
+      }
       actions={<Input className="w-56" placeholder="Search tools" value={search} onChange={(e) => setSearch(e.target.value)} />}
     >
       {tools.actions ? null : <ActionsOff />}
@@ -406,7 +402,7 @@ const QUEST_FIELDS = ["title", "text", "by", "tasks", "rewards"];
 function formOf(tool: Tool): FieldSpec {
   const properties = { ...tool.parameters.properties };
   const then = properties.then;
-  if (tool.name === "nge_chronicle" && then?.type === "object" && !then.properties) {
+  if (tool.name === "chronicle" && then?.type === "object" && !then.properties) {
     const quest: FieldSpec = { type: "object", description: then.description, additionalProperties: false, required: ["title", "text", "tasks"] };
     quest.properties = { ...Object.fromEntries(QUEST_FIELDS.flatMap((name) => (properties[name] ? [[name, { ...properties[name], description: properties[name]?.description?.replace(/^create: /, "") }]] : []))), then: quest };
     properties.then = quest;

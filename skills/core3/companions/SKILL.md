@@ -10,7 +10,7 @@ Server-driven companions are a feature of the **magaoidh-swg Core3 fork**
 forks do not have them. Check both halves before saying anything about them:
 
 1. The screenplay is included:
-   `precu_find pattern="companions/companions.lua" path="custom_scripts/screenplays"`
+   `find pattern="companions/companions.lua" path="custom_scripts/screenplays"`
    finds the `includeFile` line.
 2. The server binary has the bindings. From your own module:
 
@@ -87,10 +87,10 @@ end
 ```
 
 The account id is `PlayerObject(CreatureObject(p):getPlayerObject()):getAccountID()`,
-or from `precu_sql`: `SELECT account_id FROM characters WHERE firstname = 'Han'`.
+or from `sql`: `SELECT account_id FROM characters WHERE firstname = 'Han'`.
 
 Companion log lines start `[Companions]`; read them with
-`precu_logs since=10m grep="Companions|CompanionManager"`.
+`logs since=10m grep="Companions|CompanionManager"`.
 
 The other bindings (`spawnCompanion`, `dismissCompanion`, `setCompanionMode`,
 `setCompanionStance`, `companionEquip`, ...) act for the player. Do not call

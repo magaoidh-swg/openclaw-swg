@@ -70,7 +70,7 @@ export interface SwgSettings {
   agentScriptsDir?: string;
   /** Server-side directory backups are written into. No default. */
   backupsDir?: string;
-  /** Lua module a bare precu_lua name is prefixed with. Optional. */
+  /** Lua module a bare lua name is prefixed with. Optional. */
   defaultLuaModule?: string;
   /** Core3 bin directory in the server container (default /core3/bin, the Core3 build's run directory). */
   coreDir: string;
@@ -80,9 +80,9 @@ export interface SwgSettings {
   dbPasswordEnv: string;
   /** Lua compiler run with -p in the server container (default luac5.3). */
   luaCheck: string;
-  /** The fork's documentation in the server container, read by precu_read docs/... (default /core3/docs). */
+  /** The fork's documentation in the server container, read by read docs/... (default /core3/docs). */
   docsDir: string;
-  /** Scratch directory in the server container for precu_eval snippets and results (default /tmp/gm-eval). */
+  /** Scratch directory in the server container for eval snippets and results (default /tmp/gm-eval). */
   evalDir: string;
   /** Characters the game master changes only with the owner's OK (first names). Default none. */
   protectedCharacters: string[];
@@ -110,7 +110,7 @@ export function missingConfig(key: RequiredKey): Refusal {
 }
 
 export const KEEP_BACKUPS = 10;
-/** precu_restart refuses to stop a running server without a backup this recent. */
+/** restart refuses to stop a running server without a backup this recent. */
 export const BACKUP_MAX_AGE_MS = 15 * 60_000;
 
 const CONSOLE_WAIT_MS = 5_000;
@@ -150,7 +150,7 @@ function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-/** Lines precu_lua keeps: `[<defaultLuaModule>]` when one is set, plus the generic Lua and error lines. */
+/** Lines lua keeps: `[<defaultLuaModule>]` when one is set, plus the generic Lua and error lines. */
 export function luaShow(defaultModule?: string): RegExp {
   const generic = "runLuaFunction|Lua|lua|ERROR|error";
   return new RegExp(defaultModule ? `\\[${escapeRegExp(defaultModule)}\\]|${generic}` : generic);
@@ -173,7 +173,7 @@ const FIND_LINE_MAX = 300;
 const FIND_TIMEOUT_MS = 120_000;
 
 /**
- * A path under <coreDir>/scripts for precu_find: relative, no `..` segment, one
+ * A path under <coreDir>/scripts for find: relative, no `..` segment, one
  * line. Returns the cleaned relative path ("" for the whole tree).
  */
 export function findSubpath(path: unknown): string {
@@ -243,10 +243,10 @@ export function createServer(settings: SwgSettings, docker: DockerClient, clock:
 
   function dbShellArgs(): { env: string; db: string } {
     if (!ENV_NAME.test(settings.dbPasswordEnv)) {
-      throw new Refusal(`swg-emu-precu config dbPasswordEnv "${settings.dbPasswordEnv}" is not a variable name`);
+      throw new Refusal(`the setting dbPasswordEnv "${settings.dbPasswordEnv}" is not a variable name`);
     }
     if (!DB_NAME.test(settings.databaseName)) {
-      throw new Refusal(`swg-emu-precu config databaseName "${settings.databaseName}" is not a plain database name`);
+      throw new Refusal(`the setting databaseName "${settings.databaseName}" is not a plain database name`);
     }
     return { env: settings.dbPasswordEnv, db: settings.databaseName };
   }
@@ -291,7 +291,7 @@ export function createServer(settings: SwgSettings, docker: DockerClient, clock:
     const core = need("serverContainer");
     const s = await inspect(core, signal);
     if (s.status !== "running") {
-      throw new Refusal(`${core} is ${s.status}; start it first (precu_restart action=start)`, 3);
+      throw new Refusal(`${core} is ${s.status}; start it first (restart action=start)`, 3);
     }
     return core;
   }
@@ -552,11 +552,11 @@ export function createServer(settings: SwgSettings, docker: DockerClient, clock:
       if (/[\r\n]/.test(line)) throw new Refusal("console commands are one line");
       if (/^shutdown\b/i.test(line)) {
         throw new Refusal(
-          "shutdown stops the server without the restart checks; use precu_restart action=stop (nobody online, fresh backup)",
+          "shutdown stops the server without the restart checks; use restart action=stop (nobody online, fresh backup)",
         );
       }
       const lines = await consoleCmd(line, CONSOLE_WAIT_MS, undefined, signal);
-      return lines.join("\n") || "(no output within 5 s — check: precu_logs since=1m)";
+      return lines.join("\n") || "(no output within 5 s — check: logs since=1m)";
     },
 
     async logs(opts, signal) {
@@ -798,7 +798,7 @@ export function createServer(settings: SwgSettings, docker: DockerClient, clock:
       out.push(
         complete
           ? `backup complete; newest ${KEEP_BACKUPS} kept`
-          : "backup INCOMPLETE: older backups were not pruned, and precu_restart will not accept this one",
+          : "backup INCOMPLETE: older backups were not pruned, and restart will not accept this one",
       );
       return out.join("\n");
     },
@@ -834,12 +834,12 @@ export function createServer(settings: SwgSettings, docker: DockerClient, clock:
         const fresh = b && b.world !== "failed" && b.dump !== "failed" && clock.now() - b.at < BACKUP_MAX_AGE_MS;
         if (!fresh) {
           const why = !b
-            ? "no backup taken by precu_backup since this server started"
+            ? "no backup taken by backup since this server started"
             : b.world === "failed" || b.dump === "failed"
               ? `the last backup (${b.dir}) is incomplete`
               : `the last backup (${b.dir}) is ${Math.round((clock.now() - b.at) / 60_000)} min old`;
           throw new Refusal(
-            `refused: ${why}; run precu_backup first (it must be complete and under ${BACKUP_MAX_AGE_MS / 60_000} min old)`,
+            `refused: ${why}; run backup first (it must be complete and under ${BACKUP_MAX_AGE_MS / 60_000} min old)`,
             3,
           );
         }
@@ -860,7 +860,7 @@ export function createServer(settings: SwgSettings, docker: DockerClient, clock:
       }
       const out: string[] = [];
       const ok = await waitReady(CORE, since, out, signal);
-      out.push(ok ? `${CORE} is READY` : `${CORE} did not report READY within 10 min — precu_logs since=15m`);
+      out.push(ok ? `${CORE} is READY` : `${CORE} did not report READY within 10 min — logs since=15m`);
       return out.join("\n");
     },
 

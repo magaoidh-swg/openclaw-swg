@@ -344,7 +344,7 @@ function PhasesEditor({ data, onChange }: { data: string; onChange: (data: strin
 /** The details a kind is known to carry, as fields. Every other detail is a name and a value. */
 const DETAILS: Partial<Record<ContentKind, Array<{ key: string; label: string; help: string; number?: boolean; placeholder?: string }>>> = {
   cast: [
-    { key: "mobile", label: "Appears as", help: "The creature this character is when it is put into the world, by the game's name for it. Look one up in the Studio, or with the tool nge_catalog.", placeholder: "noble" },
+    { key: "mobile", label: "Appears as", help: "The creature this character is when it is put into the world, by the game's name for it. Look one up in the Studio, or with the tool catalog.", placeholder: "noble" },
     { key: "mood", label: "Bearing", help: "How it stands or sits, by the game's name for it. Can be left empty.", placeholder: "npc_sitting_chair" },
   ],
   place: [
@@ -414,7 +414,7 @@ function DetailsEditor({ kind, data, onChange }: { kind: ContentKind; data: stri
     else next[key] = value;
     write(next);
   };
-  const planets = tools?.tools.find((t) => t.name === "nge_chronicle")?.parameters.properties?.tasks?.items?.properties?.planet?.enum ?? [];
+  const planets = tools?.tools.find((t) => t.name === "chronicle")?.parameters.properties?.tasks?.items?.properties?.planet?.enum ?? [];
   const fixed = Object.fromEntries(Object.entries(held).filter(([key]) => known.some((k) => k.key === key)));
   const others = Object.fromEntries(Object.entries(held).filter(([key]) => !known.some((k) => k.key === key)));
   return (
@@ -465,7 +465,7 @@ function DetailsEditor({ kind, data, onChange }: { kind: ContentKind; data: stri
 function StoryEditor({ id, data, onChange }: { id?: string; data: string; onChange: (data: string) => void }) {
   const tools = useTools();
   const [open, setOpen] = useState(false);
-  const all = tools?.tools.find((t) => t.name === "nge_draft")?.parameters.properties?.data?.properties;
+  const all = tools?.tools.find((t) => t.name === "draft")?.parameters.properties?.data?.properties;
   const spec: FieldSpec | undefined = all?.quests ? { type: "object", additionalProperties: false, required: ["quests"], properties: { quests: all.quests, ...(all.by ? { by: all.by } : {}), ...(all.for ? { for: all.for } : {}) } } : undefined;
   return (
     <div className="flex flex-col gap-3">
@@ -621,7 +621,7 @@ function StartStory({ id }: { id: string }) {
             disabled={busy || !player.trim()}
             onClick={async () => {
               setBusy(true);
-              const r = await act("nge_story", { action: "start", plan: id, player: player.trim() });
+              const r = await act("story", { action: "start", plan: id, player: player.trim() });
               setBusy(false);
               if (!r || r.isError) return;
               setSaid(r.text);

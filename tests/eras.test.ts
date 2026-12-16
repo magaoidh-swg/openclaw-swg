@@ -1,12 +1,14 @@
-// One plugin per game era. Each plugin's id, package name, version and tool
-// prefix follow the same rules, so an agent's allow-list can pick its era by
-// prefix and deploy scripts can derive the tarball name from the id.
-import { readdirSync, readFileSync } from "node:fs";
+// One plugin per game era. A plugin is a channel (in-game tells to an agent) and nothing else: the
+// tools come from the MCP server, whose host names them `<server name>__<tool>`. A plugin that
+// registered tools would put bare names such as `read` or `status` into the host's own list.
+// Each plugin's id, package name and version follow the same rules, so deploy scripts can derive
+// the tarball name from the id.
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 const ERAS = {
-  "swg-emu-precu": { prefix: "precu_", era: "SWGEmu Pre-CU (Core3)" },
-  "swg-source-nge": { prefix: "nge_", era: "SWG Source pure NGE" },
+  "swg-emu-precu": { era: "SWGEmu Pre-CU (Core3)" },
+  "swg-source-nge": { era: "SWG Source pure NGE" },
 } as const;
 
 const root = new URL("../plugins/", import.meta.url);
@@ -17,7 +19,7 @@ describe("per-era plugins", () => {
     expect(readdirSync(root).sort()).toEqual(Object.keys(ERAS).sort());
   });
 
-  for (const [id, { prefix }] of Object.entries(ERAS)) {
+  for (const id of Object.keys(ERAS)) {
     describe(id, () => {
       const pkg = json(`${id}/package.json`);
       const manifest = json(`${id}/openclaw.plugin.json`);
@@ -29,14 +31,29 @@ describe("per-era plugins", () => {
         expect(pkg.openclaw.extensions).toEqual(["./index.ts"]);
       });
 
-      it(`every tool is ${prefix}*`, () => {
-        for (const tool of manifest.contracts.tools as string[]) expect(tool.startsWith(prefix), tool).toBe(true);
+      it("is a channel and registers no tools, and ships no skills", () => {
+        expect(manifest.contracts?.tools ?? []).toEqual([]);
+        expect(manifest.skills).toBeUndefined();
+        expect(existsSync(new URL(`${id}/skills`, root))).toBe(false);
+        expect(readFileSync(new URL(`${id}/index.ts`, root), "utf8")).not.toMatch(/registerTool|registerFull/);
+        expect(manifest.channels).toEqual([id]);
       });
 
-      it("a channel, when declared, is named after the plugin", () => {
-        for (const channel of (manifest.channels ?? []) as string[]) expect(channel).toBe(id);
-        if (pkg.openclaw.channel) expect(pkg.openclaw.channel.id).toBe(id);
+      it("the channel is named after the plugin", () => {
+        expect(pkg.openclaw.channel.id).toBe(id);
       });
     });
   }
+});
+
+describe("tool names", () => {
+  it("no driver's tool carries an era's prefix", async () => {
+    const source = await import("../drivers/swg-source/tools.ts");
+    const core3 = await import("../drivers/core3/tools.ts");
+    const { createDockerClient } = await import("../packages/docker-engine/docker.ts");
+    const docker = createDockerClient({ socketPath: "/nonexistent.sock", timeoutMs: 1000 });
+    const names = [...source.createTools(source.resolveSettings({}), docker), ...core3.createTools(core3.resolveSettings({}), docker)].map((t) => t.name);
+    expect(names.length).toBeGreaterThan(55);
+    for (const name of names) expect(name).toMatch(/^(?!nge_|precu_)[a-z]+(?:_[a-z]+)*$/);
+  });
 });

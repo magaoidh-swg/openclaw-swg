@@ -1,0 +1,99 @@
+// What an instance has (features.ts), and what the web application shows of it
+// (apps/web/src/lib/features.ts, apps/web/src/lib/nav.ts): one application, the pages of this server.
+import { describe, expect, it } from "vitest";
+import { FEATURES as SHOWN, FEATURE_WORDS, has, missingText, navFor, needOf, TOOL_GROUPS, toolGroup } from "../../apps/web/src/lib/features.ts";
+import { NAV } from "../../apps/web/src/lib/nav.ts";
+import { createDockerClient } from "../docker-engine/docker.ts";
+import * as core3 from "../../drivers/core3/tools.ts";
+import * as source from "../../drivers/swg-source/tools.ts";
+import { FEATURES, featuresOf } from "./features.ts";
+
+const docker = createDockerClient({ socketPath: "/nonexistent.sock", timeoutMs: 1000 });
+const names = (tools: ReadonlyArray<{ name: string }>) => tools.map((t) => t.name);
+const pages = (features: readonly string[] | undefined, driver = "test") => navFor(NAV, { driver, features }).flatMap((g) => g.items.map((i) => i.label));
+
+describe("what an instance has", () => {
+  it("is read from the tools and from the parts the service was given, never from the driver's name", () => {
+    expect(featuresOf({ tools: [] })).toEqual([]);
+    expect(featuresOf({ tools: ["story"] })).toEqual(["stories", "characters"]);
+    expect(featuresOf({ tools: ["canon"] })).toEqual(["canon"]);
+    expect(featuresOf({ tools: ["canon", "draft"] })).toEqual(["studio", "canon"]);
+    expect(featuresOf({ tools: ["arc", "world", "news", "ticket", "approval", "grant", "events", "inspect"] })).toEqual(["arcs", "approvals", "tickets", "world", "news", "characters", "events", "budgets"]);
+    // the journal is shown only where the service can read it for the page
+    expect(featuresOf({ tools: ["undo"] })).toEqual([]);
+    expect(featuresOf({ tools: ["undo"], changes: true })).toEqual(["changes"]);
+    expect(featuresOf({ tools: [], changes: true, modes: true, agents: true, maps: true })).toEqual(["modes", "agents", "map"]);
+  });
+
+  it("the SWG Source driver's tools give every feature, with the parts its service has", () => {
+    const tools = [...names(source.createTools(source.resolveSettings({}), docker)), "approval", "ticket"];
+    expect(featuresOf({ tools, modes: true, agents: true, maps: true, changes: true })).toEqual([...FEATURES]);
+  });
+
+  it("the Core3 driver's tools give none: its pages are the ones that need nothing", () => {
+    const tools = [...names(core3.createTools(core3.resolveSettings({}), docker)), "guide"];
+    expect(featuresOf({ tools })).toEqual([]);
+    expect(pages([])).toEqual(["Now", "Agent activity", "Tools", "Settings", "What the words mean"]);
+  });
+});
+
+describe("the Tools page", () => {
+  it("groups a tool by its whole name, on either driver", () => {
+    expect(toolGroup("story")).toBe("Tell a story");
+    expect(toolGroup("scene_events")).toBe("Tell a story");
+    expect(toolGroup("events")).toBe("See the server");
+    expect(toolGroup("guide")).toBe("Look things up");
+    expect(toolGroup("grant")).toBe("Everything else");
+    expect(toolGroup("nge_story")).toBe("Everything else");
+    const groups = (tools: ReadonlyArray<{ name: string }>) => TOOL_GROUPS.filter((g) => tools.some((t) => toolGroup(t.name) === g));
+    expect(groups(source.createTools(source.resolveSettings({}), docker))).toEqual([...TOOL_GROUPS]);
+    expect(groups(core3.createTools(core3.resolveSettings({}), docker))).toEqual(["See the server", "Look things up", "Everything else"]);
+  });
+});
+
+describe("the navigation of this server", () => {
+  it("the web application knows the features the service answers from, each with its words", () => {
+    expect([...SHOWN]).toEqual([...FEATURES]);
+    expect(Object.keys(FEATURE_WORDS).sort()).toEqual([...FEATURES].sort());
+    // every page's need is a feature, and every feature but the map (a part of pages, not a page) has a page
+    const needed = new Set(NAV.flatMap((g) => g.items.flatMap((i) => (i.needs ? [i.needs] : []))));
+    expect([...needed].sort()).toEqual(FEATURES.filter((f) => f !== "map").sort());
+  });
+
+  it("shows every page when the server has everything, and when the service did not say", () => {
+    const all = NAV.flatMap((g) => g.items.map((i) => i.label));
+    expect(pages(FEATURES)).toEqual(all);
+    expect(pages(undefined)).toEqual(all);
+    expect(navFor(NAV, { features: FEATURES }).map((g) => g.group)).toEqual(NAV.map((g) => g.group));
+  });
+
+  it("hides what the server does not have, and a group that is left empty", () => {
+    expect(pages(["canon"])).toEqual(["Canon", "Now", "Agent activity", "Tools", "Settings", "What the words mean"]);
+    expect(navFor(NAV, { features: [] }).map((g) => g.group)).toEqual(["In the game", "Records", "Setup"]);
+    expect(pages(["studio"])).toContain("Model use");
+    // Settings, Tools, the activity log and the words are on every server
+    for (const features of [[], ["canon"], [...FEATURES]]) for (const page of ["Now", "Agent activity", "Tools", "Settings", "What the words mean"]) expect(pages(features)).toContain(page);
+  });
+
+  it("shows only what needs nothing until the service has answered", () => {
+    expect(navFor(NAV, undefined).flatMap((g) => g.items.map((i) => i.label))).toEqual(["Now", "Agent activity", "Tools", "Settings", "What the words mean"]);
+    expect(has(undefined, "canon")).toBe(false);
+    expect(has(undefined, undefined)).toBe(true);
+    expect(has({ features: ["canon"] }, "canon")).toBe(true);
+    expect(has({ features: ["canon"] }, "arcs")).toBe(false);
+  });
+
+  it("knows what the page at an address needs, and says so when the server does not have it", () => {
+    expect(needOf(NAV, "/")).toBeUndefined();
+    expect(needOf(NAV, "/tools/status")).toBeUndefined();
+    expect(needOf(NAV, "/settings")).toBeUndefined();
+    expect(needOf(NAV, "/arcs")).toBe("arcs");
+    expect(needOf(NAV, "/arcs/the-spice-war")).toBe("arcs");
+    expect(needOf(NAV, "/canon/new")).toBe("canon");
+    expect(needOf(NAV, "/author/c-1")).toBe("studio");
+    expect(needOf(NAV, "/arcsenal")).toBeUndefined();
+    expect(needOf(NAV, "/nowhere")).toBeUndefined();
+    expect(missingText("arcs", { driver: "core3", features: [] })).toBe("This server does not have arcs: its driver (core3) has no tools for it.");
+    expect(missingText("canon", {})).toBe("This server does not have a canon.");
+  });
+});

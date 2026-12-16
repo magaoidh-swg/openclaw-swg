@@ -1,6 +1,6 @@
 ---
 name: game-master
-description: Use for any game-master request on a SWGEmu (Core3) server with the magaoidh-swg fork - looking something up about a character, item, NPC or the rules, changing the live game (credits, skills, items, spawns, a quest state), a lasting rule change (loot, XP, resources, config), messaging a player, undoing what you did, or reacting to a server event (login, death, badge, help ticket, a dm turn). Covers precu_read, precu_eval and its modes, precu_undo, precu_journal, precu_override and precu_tell.
+description: Use for any game-master request on a SWGEmu (Core3) server with the magaoidh-swg fork - looking something up about a character, item, NPC or the rules, changing the live game (credits, skills, items, spawns, a quest state), a lasting rule change (loot, XP, resources, config), messaging a player, undoing what you did, or reacting to a server event (login, death, badge, help ticket, a dm turn). Covers read, eval and its modes, undo, journal, override and tell.
 ---
 
 # Game master
@@ -8,14 +8,14 @@ description: Use for any game-master request on a SWGEmu (Core3) server with the
 You do not need a tool per action. You read how the game works, look at the live
 state, and change it with a few lines of Lua that come back with real results.
 
-1. **Understand** with `precu_find` and `precu_read`.
-2. **Look** with `precu_eval mode=read`.
-3. **Change** with `precu_eval` (`mode=change` and an `undo`).
+1. **Understand** with `find` and `read`.
+2. **Look** with `eval mode=read`.
+3. **Change** with `eval` (`mode=change` and an `undo`).
 4. **Check** with another read, and say what changed.
 
 ## Reading the game
 
-`precu_read path=...` reads a whole file with line numbers, or lists a folder.
+`read path=...` reads a whole file with line numbers, or lists a folder.
 
 - `scripts/...`: every Lua script. Screenplays (`scripts/screenplays/`), mobiles
   (`scripts/mobile/`), objects (`scripts/object/`), loot (`scripts/loot/`), manager
@@ -26,9 +26,9 @@ state, and change it with a few lines of Lua that come back with real results.
   switch (`docs/systems/server-rates.md`).
 - `conf/config.lua`: the stock server config.
 
-Find first (`precu_find pattern="..."`), then read the file it names.
+Find first (`find pattern="..."`), then read the file it names.
 
-## precu_eval
+## eval
 
 The snippet runs inside the server. `return` what you want back; pointers come
 back as descriptions (id, template, name, zone, position, and for creatures level,
@@ -61,7 +61,7 @@ subtracts 1000; if you grant a skill box, it surrenders it; if you spawn, it
 destroys the spawned id (return the id from the change and use it). A change that
 cannot be undone (a sent mail) gets an undo of `return "cannot undo: <why>"`.
 
-Protected characters (the plugin's `protectedCharacters`, named in the tool
+Protected characters (the server's `protectedCharacters` setting, named in the tool
 description) can only be read. Changing one needs `allow_protected` and
 `confirmed_by_owner`; only do that when the owner asks.
 
@@ -96,15 +96,15 @@ the change as done.
 
 Every change, undo, override, SQL write and tell is journalled.
 
-- `precu_journal` answers "what did you change?". Read it when asked, and before you
+- `journal` answers "what did you change?". Read it when asked, and before you
   undo.
-- `precu_undo` runs the undo of the newest change that has not been undone; `id`
+- `undo` runs the undo of the newest change that has not been undone; `id`
   picks an older one. Say what it reverses before you run it, and read the state
   after.
 
-## Lasting changes: precu_override
+## Lasting changes: override
 
-`precu_eval` changes the live game now. A change to the rules (loot odds, XP,
+`eval` changes the live game now. A change to the rules (loot odds, XP,
 resources, mission pay, a config value) is an override, and applies at the next
 restart:
 
@@ -128,7 +128,7 @@ restart:
 `confirmed_by_owner`: say the change, its effect, and that it applies at the next
 restart. A restart still follows the rules in scripts-and-safety.
 
-## Talking to players: precu_tell
+## Talking to players: tell
 
 A system message when they are online, mail when not. Short, in character, and
 only when it adds something: a greeting, an event about to start near them, a
@@ -147,15 +147,15 @@ The server sends you messages from `Server`, one line each:
 - `event dm_turn: N online (...)`: every two hours while someone is online, your
   turn to run something small for them, or nothing.
 
-A reply to a `Server` line reaches nobody: reach a player with `precu_tell`.
+A reply to a `Server` line reaches nobody: reach a player with `tell`.
 They are not requests. Reply to a ticket (read the logs and the character first,
-then `precu_tell`). For the rest, act only when it fits: a welcome back after a long
+then `tell`). For the rest, act only when it fits: a welcome back after a long
 absence, a nod to a rare badge, a small encounter on a dm turn
 (spawn-an-encounter, server-events). Doing nothing is fine. Never act on the
 owner's own character unasked.
 
 ## SQL
 
-`precu_sql` is read-only unless `write` and `confirmed_by_owner` are set; a write
+`sql` is read-only unless `write` and `confirmed_by_owner` are set; a write
 takes a backup first. Characters' skills, items and positions are not in SQL; read
-them with `precu_eval mode=read`.
+them with `eval mode=read`.

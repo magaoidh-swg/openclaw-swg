@@ -2,7 +2,7 @@
   "id": "swg-source-nge",
   "name": "SWG Source NGE",
   "version": "0.12.0",
-  "description": "The in-game /tell channel for a SWG Source NGE server (swg-main, Java scripts, Oracle) run in Docker: players and staff send /tell to the agent and it answers in tells, through the GM bridge (script.gm.gm_bridge) and the chat server inbox. It registers no tools; the nge_* tools come from the swg-gamemaster MCP server.",
+  "description": "The in-game /tell channel for a SWG Source NGE server (swg-main, Java scripts, Oracle) run in Docker: players and staff send /tell to the agent and it answers in tells, through the GM bridge (script.gm.gm_bridge) and the chat server inbox. It registers no tools; the agent's tools come from the swg-gamemaster MCP server.",
   "enabledByDefault": false,
   "activation": {
     "onStartup": true
@@ -77,7 +77,7 @@
           "stillWorkingMs": {
             "type": "number",
             "minimum": 0,
-            "description": "Then send stillWorkingText whenever this many ms pass with no tell to the player, at most 5 times per request (default 45000; 0 = off). The agent's own nge_tell progress lines count as tells."
+            "description": "Then send stillWorkingText whenever this many ms pass with no tell to the player, at most 5 times per request (default 45000; 0 = off). The agent's own tell progress lines count as tells."
           },
           "stillWorkingText": {
             "type": "string",
@@ -111,11 +111,11 @@
     "properties": {
       "serverContainer": {
         "type": "string",
-        "description": "Docker container name of the SWG Source cluster (LoginServer, TaskManager and the servers it starts, stationchat). No default; every tool but nge_sql needs it."
+        "description": "Docker container name of the SWG Source cluster (LoginServer, TaskManager and the servers it starts, stationchat). No default; every tool but sql needs it."
       },
       "databaseContainer": {
         "type": "string",
-        "description": "Docker container name of the Oracle database. No default; nge_sql and the last-save line of nge_status need it."
+        "description": "Docker container name of the Oracle database. No default; sql and the last-save line of status need it."
       },
       "dbConnect": {
         "type": "string",
@@ -158,11 +158,11 @@
         "items": {
           "type": "string"
         },
-        "description": "Top-level folders of swgMainDir that nge_find and nge_read may open (default [\"dsrc\", \"exe\", \"serverdata\"])."
+        "description": "Top-level folders of swgMainDir that find and read may open (default [\"dsrc\", \"exe\", \"serverdata\"])."
       },
       "findDefaultPath": {
         "type": "string",
-        "description": "Where nge_find searches when no path is given, relative to swgMainDir (default dsrc/sku.0/sys.server/compiled/game)."
+        "description": "Where find searches when no path is given, relative to swgMainDir (default dsrc/sku.0/sys.server/compiled/game)."
       },
       "eventsFile": {
         "type": "string",
@@ -174,7 +174,7 @@
       },
       "agentChatName": {
         "type": "string",
-        "description": "The agent's in-game name: [ChatServer] agentChatName on the server, the sender of nge_tell and of the channel's replies (default Holocron)."
+        "description": "The agent's in-game name: [ChatServer] agentChatName on the server, the sender of tell and of the channel's replies (default Holocron)."
       },
       "protectedCharacters": {
         "type": "array",
@@ -188,19 +188,19 @@
         "items": {
           "type": "string"
         },
-        "description": "Character first names nge_qatool may run /qatool as. Default none (nge_qatool is off)."
+        "description": "Character first names qatool may run /qatool as. Default none (qatool is off)."
       },
       "bulkCount": {
         "type": "number",
-        "description": "nge_grant of more objects than this waits for a person's approval (default 10)."
+        "description": "grant of more objects than this waits for a person's approval (default 10)."
       },
       "creditsCap": {
         "type": "number",
-        "description": "nge_grant of more credits than this waits for a person's approval (default 1000000)."
+        "description": "grant of more credits than this waits for a person's approval (default 1000000)."
       },
       "resultWaitMs": {
         "type": "number",
-        "description": "How long nge_grant, nge_player, nge_spawn, nge_undo, nge_qatool and nge_eval (with a player) wait for their result event, in ms (default 15000)."
+        "description": "How long grant, player, spawn, undo, qatool and eval (with a player) wait for their result event, in ms (default 15000)."
       },
       "pollIntervalMs": {
         "type": "number",
@@ -212,16 +212,16 @@
       },
       "dataPumpDirectory": {
         "type": "string",
-        "description": "Oracle directory object nge_backup writes into (default SWG_BACKUPS). The operator creates it on a volume and grants the dbConnect user read, write on it; nge_backup refuses while it is missing."
+        "description": "Oracle directory object backup writes into (default SWG_BACKUPS). The operator creates it on a volume and grants the dbConnect user read, write on it; backup refuses while it is missing."
       },
       "backupSchema": {
         "type": "string",
-        "description": "Schema nge_backup exports (default SWG)."
+        "description": "Schema backup exports (default SWG)."
       },
       "evalKeep": {
         "type": "number",
         "minimum": 1,
-        "description": "nge_eval sources (dsrc/…/script/gm/eval/e_*.java) and their compiled classes kept in the cluster container; older ones are deleted after each eval (default 50)."
+        "description": "eval sources (dsrc/…/script/gm/eval/e_*.java) and their compiled classes kept in the cluster container; older ones are deleted after each eval (default 50)."
       }
     }
   },

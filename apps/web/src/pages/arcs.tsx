@@ -1,6 +1,6 @@
 // Arcs: a story for the whole server in phases. The arc is written and approved in the canon;
 // here it is started, watched, counted, advanced, suspended and cancelled. Every action is the
-// nge_arc tool, run as the operator.
+// arc tool, run as the operator.
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
@@ -109,7 +109,7 @@ export function ArcPage() {
   const [n, setN] = useState("1");
   const run = async (args: Record<string, unknown>, done: string) => {
     setBusy(true);
-    const r = await act("nge_arc", { ...args, arc: id }, done);
+    const r = await act("arc", { ...args, arc: id }, done);
     setBusy(false);
     if (r && !r.isError) {
       setText("");

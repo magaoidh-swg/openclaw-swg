@@ -1,0 +1,49 @@
+/**
+ * What this instance has, for the web application: one instance serves one game server through one
+ * driver, and the pages show only what that server can do. Nothing here names a driver. A feature
+ * is there when the tools it is made of are, or when the service was given the part that serves it.
+ */
+
+/** Every feature a page can need. The web application has the same list (apps/web/src/lib/features.ts); a test holds them together. */
+export const FEATURES = ["studio", "canon", "arcs", "approvals", "tickets", "world", "news", "stories", "characters", "events", "changes", "budgets", "modes", "agents", "map"] as const;
+export type Feature = (typeof FEATURES)[number];
+
+/** What a feature is read from. */
+export interface Has {
+  /** The names of this server's tools. */
+  tools: readonly string[];
+  /** The service keeps modes (roles with their tools, limits and approval policy). */
+  modes?: boolean;
+  /** The service keeps agents, each with a token of its own. */
+  agents?: boolean;
+  /** The service can read the game's maps. */
+  maps?: boolean;
+  /** The service keeps the change journal where the web application can read it. */
+  changes?: boolean;
+}
+
+/** The features of this instance, in the order of FEATURES. */
+export function featuresOf(has: Has): Feature[] {
+  const tool = (name: string) => has.tools.includes(name);
+  const there: Record<Feature, boolean> = {
+    // The authoring agent reads the canon and saves drafts: without both there is nothing for it to do.
+    studio: tool("canon") && tool("draft"),
+    canon: tool("canon"),
+    arcs: tool("arc"),
+    approvals: tool("approval"),
+    tickets: tool("ticket"),
+    world: tool("world"),
+    news: tool("news"),
+    stories: tool("story"),
+    // The characters the game master has dealt with: the ones a story or a look at a character names.
+    characters: tool("story") || tool("inspect"),
+    events: tool("events"),
+    changes: has.changes === true && tool("undo"),
+    // Everything given is given by `grant`, and a budget counts what it gave.
+    budgets: tool("grant"),
+    modes: has.modes === true,
+    agents: has.agents === true,
+    map: has.maps === true,
+  };
+  return FEATURES.filter((f) => there[f]);
+}

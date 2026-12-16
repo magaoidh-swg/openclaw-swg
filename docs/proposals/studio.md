@@ -1,7 +1,7 @@
 # The studio: people and AI write the world together
 
 **Status: proposal, built as a first working version.** Built: content records with versions and
-approval, `nge_canon` and `nge_draft`, the `author` role, the React application with its Canon
+approval, `canon` and `draft`, the `author` role, the React application with its Canon
 editor and Studio chat, and the studio service on Strands Agents
 ([how to run it](../stack.md), [how it fits together](../design/game-master.md)). Not built: the
 Calendar and Templates pages, checking a draft's names against the game before approval, arcs,
@@ -123,12 +123,12 @@ caught by the same lookups the tools use.
 
 One new read tool for every role, and a rule.
 
-- **`nge_canon`**: the approved content that applies now. Without arguments: the setting, active
+- **`canon`**: the approved content that applies now. Without arguments: the setting, active
   themes, running and upcoming server events. With a place or a character: the cast members,
   places and templates that fit.
 - **The rule, in the server's instructions:** read the canon before inventing. Use a cast member
   who exists before making a new one. Do not contradict an active theme or event.
-- **`nge_situation`** gains a section for running server events and active themes, so an agent
+- **`situation`** gains a section for running server events and active themes, so an agent
   that only looks at the situation still sees them.
 - When an agent uses a template or a cast member, the story records which, so the pages can show
   where each piece of content was used.
@@ -146,7 +146,7 @@ sequenceDiagram
     P->>W: "Draft a weekend event around the Boonta Eve races"
     W->>S: message (stream)
     S->>M: conversation + tools
-    M-->>S: call nge_catalog, nge_find (what exists in Mos Espa?)
+    M-->>S: call catalog, find (what exists in Mos Espa?)
     S->>G: tool calls
     G-->>S: names, places
     M-->>S: a draft server event, two scene templates
@@ -177,7 +177,7 @@ The platform's pages, rebuilt in React, plus:
 
 ## 8. Order of building
 
-1. **Content records and `nge_canon`.** The tables, validation against the game, the read tool,
+1. **Content records and `canon`.** The tables, validation against the game, the read tool,
    the rule. Content can be written by hand through the API. The in-game AI starts using it.
 2. **The React application.** The platform's existing pages in React, shadcn and Bun, with Canon
    and Templates editors. The plain pages are removed.

@@ -1,5 +1,5 @@
 /**
- * Pre-install check for the agent's Lua modules (precu_script put and sync).
+ * Pre-install check for the agent's Lua modules (script put and sync).
  *
  * A token scan, not a Lua parser: comments and strings are dropped, then calls
  * are found. With a Lua API reference (the JSON a Core3 build can generate, see

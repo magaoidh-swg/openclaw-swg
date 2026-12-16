@@ -71,7 +71,7 @@ export function parseBridgeReply(stdout: string, expectedId: string): BridgeRepl
     if (!m) continue;
     const id = m[2] ?? "";
     if (id !== expectedId) {
-      throw new Refusal(`the bridge answered request ${id}, not ${expectedId}; nothing is assumed about ${expectedId} (check nge_events)`, 5);
+      throw new Refusal(`the bridge answered request ${id}, not ${expectedId}; nothing is assumed about ${expectedId} (check events)`, 5);
     }
     return { ok: m[1] === "OK", id, text: (m[3] ?? "").trim() };
   }
@@ -241,7 +241,7 @@ export function isNamed(list: readonly string[], name: string): boolean {
 
 export const GRANT_KINDS = ["static_item", "template", "credits", "skill", "xp", "buff", "frog"] as const;
 export type GrantKind = (typeof GRANT_KINDS)[number];
-/** Kinds that make objects in the inventory; nge_undo destroys them. Credits, skills, xp and buffs are not undoable. */
+/** Kinds that make objects in the inventory; undo destroys them. Credits, skills, xp and buffs are not undoable. */
 export const UNDOABLE_GRANTS: readonly GrantKind[] = ["static_item", "template", "frog"];
 /** Kinds whose `count` is a number of objects. For credits and xp it is the amount. */
 export const ITEM_GRANTS: readonly GrantKind[] = ["static_item", "template"];
@@ -300,7 +300,7 @@ export const STORY_ACTIONS = ["open", "note", "read", "list", "brief", "close", 
 export const CHRONICLE_ACTIONS = ["create", "status", "advance", "abandon"] as const;
 /**
  * A find task rides on a hunt for a creature that does not exist: the game never completes it by
- * itself, and the journal shows it as "0/1". A prop placed with nge_prop completes it.
+ * itself, and the journal shows it as "0/1". A prop placed with prop completes it.
  */
 export const RELIC_FIND = "relic_destroy_tusken_raider";
 export const FIND_TARGET = "gm_find";
@@ -371,11 +371,11 @@ export interface JournalEntry {
   ok?: boolean;
   /** Object ids the result reported (grant, spawn). */
   objects?: string[];
-  /** Whether nge_undo can reverse it (by destroying `objects`, or for an eval by running `undoCode`). */
+  /** Whether undo can reverse it (by destroying `objects`, or for an eval by running `undoCode`). */
   undoable: boolean;
   /** For an undo: the id it reverses. */
   undoes?: string;
-  /** nge_eval: the mode, the code, its undo body and the args both run with. */
+  /** eval: the mode, the code, its undo body and the args both run with. */
   mode?: string;
   code?: string;
   undoCode?: string;
@@ -410,19 +410,19 @@ export const QUEST_TABLES = ["dsrc/sku.0/sys.shared/compiled/game/datatables/que
 export const CATALOG_KINDS = {
   item: {
     path: "dsrc/sku.0/sys.server/compiled/game/datatables/item/master_item/master_item.tab",
-    use: "nge_grant kind=static_item name=<name>",
+    use: "grant kind=static_item name=<name>",
   },
   creature: {
     path: "dsrc/sku.0/sys.server/compiled/game/datatables/mob/creatures.tab",
-    use: "nge_spawn mobile=<name>",
+    use: "spawn mobile=<name>",
   },
   skill: {
     path: "dsrc/sku.0/sys.shared/compiled/game/datatables/skill/skills.tab",
-    use: "nge_grant kind=skill name=<name>",
+    use: "grant kind=skill name=<name>",
   },
   buff: {
     path: "dsrc/sku.0/sys.shared/compiled/game/datatables/buff/buff.tab",
-    use: "nge_grant kind=buff name=<name>",
+    use: "grant kind=buff name=<name>",
   },
   place: {
     // every planet's region table: city centres, named areas and the spots missions deliver to
@@ -432,7 +432,7 @@ export const CATALOG_KINDS = {
   },
   relic: {
     path: "dsrc/sku.0/sys.shared/compiled/game/datatables/collection/collection.tab",
-    use: "nge_chronicle tasks[].relic=<name> (UIType says the kind of task; the first relic_data number is its level)",
+    use: "chronicle tasks[].relic=<name> (UIType says the kind of task; the first relic_data number is its level)",
     nameColumn: 3,
     namePrefix: "relic_",
     explicitOnly: true,

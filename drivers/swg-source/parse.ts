@@ -266,7 +266,7 @@ export function sqlScript(q: string): string {
 // ---------------------------------------------------------------- paths
 
 /**
- * A path under the swg-main checkout for nge_find / nge_read: relative, no
+ * A path under the swg-main checkout for find / read: relative, no
  * `..`, one line, and inside one of `roots` (dsrc, exe, serverdata, …).
  * Returns the cleaned relative path.
  */

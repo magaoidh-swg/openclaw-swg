@@ -1,12 +1,15 @@
-import { useEffect, useState, type FormEvent } from "react";
-import { BrowserRouter, NavLink, Navigate, Route, Routes } from "react-router";
+import { useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { BrowserRouter, NavLink, Navigate, Route, Routes, useLocation } from "react-router";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Toaster } from "@/components/ui/sonner";
 import { api } from "@/lib/api";
+import { has, missingText, navFor, needOf } from "@/lib/features";
 import { LiveProvider, useLive } from "@/lib/live";
+import { ServerProvider, useServer } from "@/lib/server";
+import { Page } from "@/components/rows";
 import { cn } from "@/lib/utils";
 import { NAV } from "@/lib/words";
 import { WordsPage } from "@/pages/words";
@@ -60,8 +63,28 @@ function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
   );
 }
 
+/** The page at this address, or why this server does not have it. Nothing until the service has said what the server has. */
+function ForThisServer({ children }: { children: ReactNode }) {
+  const server = useServer();
+  const needs = needOf(NAV, useLocation().pathname);
+  if (has(server, needs)) return children;
+  if (server === undefined || needs === undefined) return null;
+  return (
+    <Page title="Not on this server" hint={missingText(needs, server)}>
+      <p className="text-sm text-muted-foreground">
+        One instance of this application serves one game server, and it shows the pages that server&apos;s tools make possible. Everything it can do is on the{" "}
+        <NavLink className="underline underline-offset-4" to="/tools">
+          Tools page
+        </NavLink>
+        .
+      </p>
+    </Page>
+  );
+}
+
 function Shell({ onSignOut }: { onSignOut?: () => void }) {
   const { connected } = useLive();
+  const server = useServer();
   // how many calls wait for a person: shown beside "Approvals", so it is seen from every page
   const waiting = useWaitingApprovals();
   return (
@@ -76,7 +99,7 @@ function Shell({ onSignOut }: { onSignOut?: () => void }) {
           </span>
         </div>
         <nav className="flex flex-wrap gap-x-8 gap-y-3 text-sm md:flex-col md:gap-4" aria-label="Pages">
-          {NAV.map((group) => (
+          {navFor(NAV, server).map((group) => (
             <div key={group.group} className="flex flex-col gap-1">
               <span className="text-[11px] font-medium tracking-wide text-muted-foreground uppercase" title={group.about}>
                 {group.group}
@@ -111,6 +134,7 @@ function Shell({ onSignOut }: { onSignOut?: () => void }) {
         ) : null}
       </aside>
       <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+        <ForThisServer>
         <Routes>
           <Route path="/" element={<NowPage />} />
           <Route path="/author" element={<StudioPage />} />
@@ -142,6 +166,7 @@ function Shell({ onSignOut }: { onSignOut?: () => void }) {
           <Route path="/tools/:name" element={<ToolPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
+        </ForThisServer>
       </main>
     </div>
   );
@@ -170,7 +195,9 @@ export default function App() {
       {signedIn ? (
         <BrowserRouter>
           <LiveProvider>
-            <Shell onSignOut={auth ? () => api.logout().finally(() => setSignedIn(false)) : undefined} />
+            <ServerProvider>
+              <Shell onSignOut={auth ? () => api.logout().finally(() => setSignedIn(false)) : undefined} />
+            </ServerProvider>
           </LiveProvider>
         </BrowserRouter>
       ) : (

@@ -152,8 +152,8 @@ describe("tools", () => {
   it("serves the documented tool list, in order", () => {
     const names = createTools(resolveSettings(CONFIG), createDockerClient({ socketPath: "/nonexistent.sock", timeoutMs: 1000 })).map((t) => t.name);
     expect(names).toEqual([
-      "nge_status", "nge_online", "nge_logs", "nge_console", "nge_sql", "nge_find", "nge_read", "nge_catalog", "nge_grant", "nge_inspect", "nge_quest",
-      "nge_faction", "nge_badge", "nge_collection", "nge_objvar", "nge_inventory", "nge_lots", "nge_broadcast", "nge_player", "nge_spawn", "nge_undo", "nge_journal", "nge_tell", "nge_events", "nge_canon", "nge_draft", "nge_activity", "nge_story", "nge_arc", "nge_stop", "nge_world", "nge_news", "nge_history", "nge_situation", "nge_scene", "nge_actor", "nge_scene_events", "nge_narrate", "nge_chronicle", "nge_prop", "nge_qatool", "nge_eval", "nge_backup", "nge_restart", "nge_approval", "nge_ticket", "nge_guide",
+      "status", "online", "logs", "console", "sql", "find", "read", "catalog", "grant", "inspect", "quest",
+      "faction", "badge", "collection", "objvar", "inventory", "lots", "broadcast", "player", "spawn", "undo", "journal", "tell", "events", "canon", "draft", "activity", "story", "arc", "stop", "world", "news", "history", "situation", "scene", "actor", "scene_events", "narrate", "chronicle", "prop", "qatool", "eval", "backup", "restart", "approval", "ticket", "guide",
     ]);
   });
 });

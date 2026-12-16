@@ -165,7 +165,7 @@ export interface GmSettings {
   budgetArc: number;
   budgetAgentDay: number;
   resultWaitMs: number;
-  /** nge_eval sources (and classes) kept in the container. */
+  /** eval sources (and classes) kept in the container. */
   evalKeep: number;
   /** Where the journal is kept between restarts (JSON lines). Unset: in memory only. */
   journalFile?: string;
@@ -449,7 +449,7 @@ export function createGm(d: GmDeps) {
           } catch {
             // no structured fields
           }
-          if (typeof data.mobile !== "string" || !/^[a-z0-9_]{1,64}$/.test(data.mobile)) throw new Refusal(`the cast entry ${spec.cast} names no creature: give it the structured field mobile (a creature name from nge_catalog)`);
+          if (typeof data.mobile !== "string" || !/^[a-z0-9_]{1,64}$/.test(data.mobile)) throw new Refusal(`the cast entry ${spec.cast} names no creature: give it the structured field mobile (a creature name from catalog)`);
           mobile = data.mobile;
           name ??= cast.title.slice(0, 40);
           if (!mood && typeof data.mood === "string" && /^[a-z0-9_]{1,40}$/.test(data.mood)) mood = data.mood;
@@ -548,9 +548,9 @@ export function createGm(d: GmDeps) {
 
   /** The open story with this id, or a refusal. */
   async function openStory(value: unknown) {
-    const id = nameArg(value, STORY_ID, "story: a story id from nge_story");
+    const id = nameArg(value, STORY_ID, "story: a story id from story");
     const story = await (await stories()).getStory(id);
-    if (!story) throw new Refusal(`no story ${id} (nge_story action=list shows them)`);
+    if (!story) throw new Refusal(`no story ${id} (story action=list shows them)`);
     if (story.status !== "open") throw new Refusal(`story ${id} is closed`);
     return story;
   }
@@ -666,7 +666,7 @@ export function createGm(d: GmDeps) {
         if (count > s.creditsCap) needsApproval(`${n} pays ${count} credits, which is above the cap of ${s.creditsCap}`);
         return { kind, count };
       }
-      if (typeof r.name !== "string" || !ITEM_NAME.test(r.name.trim())) throw new Refusal(`${n} name: the ${kind === "xp" ? "xp type" : kind === "buff" ? "buff name" : "item name from master_item.tab"} (nge_catalog)`);
+      if (typeof r.name !== "string" || !ITEM_NAME.test(r.name.trim())) throw new Refusal(`${n} name: the ${kind === "xp" ? "xp type" : kind === "buff" ? "buff name" : "item name from master_item.tab"} (catalog)`);
       const name = r.name.trim();
       if (kind === "xp") return { kind, name, count: wholeIn(r.count, `${n} count (the amount of xp)`, 1, 100_000_000) };
       if (kind === "buff") return { kind, name };
@@ -697,7 +697,7 @@ export function createGm(d: GmDeps) {
         t.count = 1;
         t.target = FIND_TARGET;
       }
-      const relic = nameArg(t.relic, RELIC_NAME, `${n} relic: a relic name (nge_catalog kind=relic), or find=true for something to find`);
+      const relic = nameArg(t.relic, RELIC_NAME, `${n} relic: a relic name (catalog kind=relic), or find=true for something to find`);
       const out: Record<string, string | number | undefined> = {
         relic,
         title: oneLine(t.title, `${n} title`, 60),
@@ -713,7 +713,7 @@ export function createGm(d: GmDeps) {
         out.z = wholeIn(t.z, `${n} z`, -8000, 8000);
         out.place = oneLine(t.place, `${n} place (the waypoint's name)`, 40);
       }
-      if (t.target !== undefined && t.target !== null) out.target = nameArg(t.target, RELIC_NAME, `${n} target: a creature name (nge_catalog kind=creature)`);
+      if (t.target !== undefined && t.target !== null) out.target = nameArg(t.target, RELIC_NAME, `${n} target: a creature name (catalog kind=creature)`);
       if (t.with_previous === true) {
         if (i === 0) throw new Refusal(`${n}: the first task has no task before it to be open with`);
         out.with = 1;
@@ -895,11 +895,11 @@ export function createGm(d: GmDeps) {
     if (ev) lines.push(`result: ${formatEvent(ev)}`);
     else {
       lines.push(
-        `no result within ${Math.round(s.resultWaitMs / 1000)} s; it may still arrive (nge_events types=result, nge_journal).` +
-          (entry.undoable ? " nge_undo looks the objects up in the events file when it runs." : ""),
+        `no result within ${Math.round(s.resultWaitMs / 1000)} s; it may still arrive (events types=result, journal).` +
+          (entry.undoable ? " undo looks the objects up in the events file when it runs." : ""),
       );
     }
-    if (entry.undoable) lines.push(e.ok === false ? "journalled (failed, nothing to undo)" : `journalled; undo with nge_undo id=${reply.id}`);
+    if (entry.undoable) lines.push(e.ok === false ? "journalled (failed, nothing to undo)" : `journalled; undo with undo id=${reply.id}`);
     else lines.push("journalled (not undoable)");
     return lines.join("\n");
   }
@@ -911,7 +911,7 @@ export function createGm(d: GmDeps) {
     const ev = await d.waitResult(reply.id, s.resultWaitMs, signal);
     if (!ev) {
       if (noResult) throw new Refusal(noResult, 4);
-      return `${method} ${reply.id} accepted, but no result within ${Math.round(s.resultWaitMs / 1000)} s; look for it with nge_events types=result`;
+      return `${method} ${reply.id} accepted, but no result within ${Math.round(s.resultWaitMs / 1000)} s; look for it with events types=result`;
     }
     if (ev.ok === false) throw new Refusal(ev.detail || `${method} failed`, 4);
     return ev.detail ?? "";
@@ -941,7 +941,7 @@ export function createGm(d: GmDeps) {
     const id = d.newId();
     const cls = evalClassName(id);
     const file = `${d.scriptDirs.src}/${EVAL_PACKAGE_DIR}/${cls}.java`;
-    const note = `nge_eval ${id} mode=${o.mode}${o.player ? ` player=${o.player}` : " console context"}${o.undoes ? ` undoes ${o.undoes}` : ""}`;
+    const note = `eval ${id} mode=${o.mode}${o.player ? ` player=${o.player}` : " console context"}${o.undoes ? ` undoes ${o.undoes}` : ""}`;
     const prune = () =>
       d.exec(["sh", "-c", PRUNE_SH, "sh", `${d.scriptDirs.src}/${EVAL_PACKAGE_DIR}`, `${d.scriptDirs.data}/${EVAL_PACKAGE_DIR}`, String(s.evalKeep)], { allowFail: true }).catch(
         () => undefined,
@@ -963,7 +963,7 @@ export function createGm(d: GmDeps) {
           id,
           cls,
           compiled: true,
-          text: `no result within ${Math.round(s.resultWaitMs / 1000)} s; it may still arrive (nge_events types=result, nge_journal)`,
+          text: `no result within ${Math.round(s.resultWaitMs / 1000)} s; it may still arrive (events types=result, journal)`,
         };
       }
       return { id, cls, compiled: true, ok: ev.ok !== false, text: mapLines(ev.detail ?? "", cls) };
@@ -984,7 +984,7 @@ export function createGm(d: GmDeps) {
   /** The class each reader was compiled into, while this service runs. */
   const readers = new Map<Reader, Promise<string>>();
 
-  /** The class of a reader: written and compiled the first time (the way nge_eval compiles a body), remembered after. */
+  /** The class of a reader: written and compiled the first time (the way eval compiles a body), remembered after. */
   function readerClass(reader: Reader, signal?: AbortSignal): Promise<string> {
     const have = readers.get(reader);
     if (have) return have;
@@ -1004,7 +1004,7 @@ export function createGm(d: GmDeps) {
 
   /**
    * Run a reader on the game server of one planet and return what it said. Its class is compiled
-   * again, once, when the game no longer has it (tidied away with old nge_eval classes, or the
+   * again, once, when the game no longer has it (tidied away with old eval classes, or the
    * container was made anew). Throws when the planet has no game server, or the game refuses.
    */
   async function askPlanet(scene: string, reader: Reader, args: Record<string, string | number>, signal?: AbortSignal): Promise<string> {
@@ -1098,7 +1098,7 @@ export function createGm(d: GmDeps) {
 
   /**
    * Ask every planet's game server for its map and remember the answers. The reader is compiled
-   * once (the same way nge_eval compiles a body) and run on each planet's own server, a page at a
+   * once (the same way eval compiles a body) and run on each planet's own server, a page at a
    * time. A planet that does not answer keeps the map it had.
    */
   async function readMaps(signal?: AbortSignal): Promise<PlanetMap[]> {
@@ -1206,7 +1206,7 @@ export function createGm(d: GmDeps) {
     verify: verifyPlan,
     openStory: async (player, title, brief) => {
       const store = await stories();
-      if ((await store.countOpen(player)) >= STORY_OPEN_MAX) throw new Refusal(`${player} already has ${STORY_OPEN_MAX} open stories: close one first (nge_story action=list player=${player})`);
+      if ((await store.countOpen(player)) >= STORY_OPEN_MAX) throw new Refusal(`${player} already has ${STORY_OPEN_MAX} open stories: close one first (story action=list player=${player})`);
       return (await store.openStory({ id: storyId(title, Math.random()), player, title, brief: brief.slice(0, STORY_BRIEF_MAX) }, d.iso())).id;
     },
     closeStory: async (story, result, text) => {
@@ -1251,7 +1251,7 @@ export function createGm(d: GmDeps) {
     questItem,
 
     /**
-     * nge_grant, and every other way something is given: a quest's reward and a phase's payout
+     * grant, and every other way something is given: a quest's reward and a phase's payout
      * come through here too, with `from` saying which. What reaches the game is recorded.
      */
     async grant(p: Record<string, unknown>, signal?: AbortSignal, from?: GiftFrom): Promise<string> {
@@ -1264,7 +1264,7 @@ export function createGm(d: GmDeps) {
       let name: string | undefined;
       if (k !== "frog" && k !== "credits") {
         if (typeof p.name !== "string" || !ITEM_NAME.test(p.name.trim())) {
-          throw new Refusal(`kind=${k} needs name: ${k === "template" ? "an object template path (object/…/x.iff)" : k === "xp" ? "the xp type" : `the ${k} name`} (letters, digits, _ . / : -); find names with nge_catalog`);
+          throw new Refusal(`kind=${k} needs name: ${k === "template" ? "an object template path (object/…/x.iff)" : k === "xp" ? "the xp type" : `the ${k} name`} (letters, digits, _ . / : -); find names with catalog`);
         }
         name = p.name.trim();
       }
@@ -1348,7 +1348,7 @@ export function createGm(d: GmDeps) {
         return readVerb("quest", { player, action, state, match }, signal);
       }
       if (typeof p.name !== "string" || !QUEST_NAME.test(p.name.trim().toLowerCase())) {
-        throw new Refusal(`action=${action} needs name: a ground quest name such as legacy_head_start (a-z, 0-9, _ and /); find names with nge_find under datatables/questlist/quest`);
+        throw new Refusal(`action=${action} needs name: a ground quest name such as legacy_head_start (a-z, 0-9, _ and /); find names with find under datatables/questlist/quest`);
       }
       const name = p.name.trim().toLowerCase().replace(/^quest\//, "");
       if ((QUEST_READS as readonly string[]).includes(action)) return readVerb("quest", { player, action, name }, signal);
@@ -1376,7 +1376,7 @@ export function createGm(d: GmDeps) {
     async badge(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
       const player = playerArg(p.player);
       const action = oneOf(p.action, BADGE_ACTIONS, "action");
-      const name = nameArg(p.name, SLOT_NAME, "name: the badge's collection slot name (letters, digits, _); find it with nge_find under datatables/collection");
+      const name = nameArg(p.name, SLOT_NAME, "name: the badge's collection slot name (letters, digits, _); find it with find under datatables/collection");
       if (action === "has") return readVerb("badge", { player, action, name }, signal);
       guardProtected(player, `badge ${action} on ${player}`);
       return asyncVerb("badge", { player, action, name }, { tool: "badge", player, detail: `badge ${action} ${name} for ${player}`, undoable: false }, signal);
@@ -1385,7 +1385,7 @@ export function createGm(d: GmDeps) {
     async collection(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
       const player = playerArg(p.player);
       const action = oneOf(p.action, COLLECTION_ACTIONS, "action");
-      const name = nameArg(p.name, SLOT_NAME, `name: the ${action === "status" ? "collection" : "collection slot"} name (letters, digits, _); find it with nge_find under datatables/collection`);
+      const name = nameArg(p.name, SLOT_NAME, `name: the ${action === "status" ? "collection" : "collection slot"} name (letters, digits, _); find it with find under datatables/collection`);
       if (action !== "add") return readVerb("collection", { player, action, name }, signal);
       const count = wholeIn(p.count, "count", 1, 1000, 1);
       guardProtected(player, `a collection change on ${player}`);
@@ -1447,7 +1447,7 @@ export function createGm(d: GmDeps) {
     async spawn(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
       const player = playerArg(p.player);
       if (typeof p.mobile !== "string" || !ITEM_NAME.test(p.mobile.trim())) {
-        throw new Refusal("mobile: a creature name from creatures.tab (nge_catalog kind=creature)");
+        throw new Refusal("mobile: a creature name from creatures.tab (catalog kind=creature)");
       }
       const mobile = p.mobile.trim();
       const count = wholeIn(p.count, "count", 1, SPAWN_MAX, 1);
@@ -1464,7 +1464,7 @@ export function createGm(d: GmDeps) {
         const entry = journal.find((e) => e.id === wanted);
         if (!entry) return `nothing to undo: ${wanted} is not in the journal (${kept})`;
         if (!entry.undoable && entry.tool === "eval") {
-          return `${wanted} (eval mode=${entry.mode ?? "?"}) has no undo body${entry.ok === false ? " (and it failed)" : ""}. Reverse it with another nge_eval if needed.`;
+          return `${wanted} (eval mode=${entry.mode ?? "?"}) has no undo body${entry.ok === false ? " (and it failed)" : ""}. Reverse it with another eval if needed.`;
         }
         if (!entry.undoable) {
           return `${wanted} (${entry.tool} ${entry.detail}) is not undoable: credits, skills, xp, buffs, player actions, tells and QA tool commands have no inverse. Reverse it by hand if needed.`;
@@ -1475,7 +1475,7 @@ export function createGm(d: GmDeps) {
       if (target.tool === "eval") {
         if (target.ok === undefined) applyResult(target, await d.findResult(target.id, signal));
         if (target.ok === false) return `${target.id} failed on the server; nothing to undo`;
-        if (target.ok === undefined) return `cannot undo ${target.id} yet: its result has not arrived (nge_events types=result). Try again shortly.`;
+        if (target.ok === undefined) return `cannot undo ${target.id} yet: its result has not arrived (events types=result). Try again shortly.`;
         const r = await runEval(target.undoCode ?? "", { mode: "undo", player: target.player, args: target.args ?? {}, undoes: target.id }, signal);
         record({
           t: d.iso(),
@@ -1495,7 +1495,7 @@ export function createGm(d: GmDeps) {
       }
       if (target.ok === false) return `${target.id} failed on the server; nothing to undo`;
       if (!target.objects?.length) {
-        return `cannot undo ${target.id} yet: no result with object ids has arrived for it (nge_events types=result). Try again shortly.`;
+        return `cannot undo ${target.id} yet: no result with object ids has arrived for it (events types=result). Try again shortly.`;
       }
       const oids = target.objects.join(",");
       return asyncVerb("destroy", { oids }, { tool: "undo", player: target.player, detail: `destroy ${oids} (${target.detail})`, undoable: false, undoes: target.id }, signal);
@@ -1522,10 +1522,10 @@ export function createGm(d: GmDeps) {
     async qatool(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
       const player = playerArg(p.player);
       if (!s.staffCharacters.length) {
-        throw new Refusal("nge_qatool is off: config staffCharacters is empty (the characters it may run /qatool as)");
+        throw new Refusal("qatool is off: config staffCharacters is empty (the characters it may run /qatool as)");
       }
       if (!isNamed(s.staffCharacters, player)) {
-        throw new Refusal(`${player} is not in config staffCharacters (${s.staffCharacters.join(", ")}); nge_qatool runs only as a listed staff character`);
+        throw new Refusal(`${player} is not in config staffCharacters (${s.staffCharacters.join(", ")}); qatool runs only as a listed staff character`);
       }
       const command = typeof p.command === "string" ? p.command.trim().replace(/^\/?qatool\s+/i, "") : "";
       if (!command) throw new Refusal("command: the /qatool subcommand and its arguments, e.g. `heal`");
@@ -1534,14 +1534,14 @@ export function createGm(d: GmDeps) {
       return asyncVerb("qatool", { player, command }, { tool: "qatool", player, detail: `/qatool ${command}`, undoable: false }, signal);
     },
 
-    /** nge_canon: the approved content that applies now, a kind of it, or one piece in full. Read-only. */
+    /** canon: the approved content that applies now, a kind of it, or one piece in full. Read-only. */
     async canon(p: Record<string, unknown>): Promise<string> {
       const store = await stories();
       const drafts = p.drafts === true;
       const states = drafts ? (["draft", ...CANON_STATES] as const) : CANON_STATES;
       if (p.id !== undefined && p.id !== null && p.id !== "") {
-        const c = await store.getContent(nameArg(p.id, CONTENT_ID, "id: a content id from nge_canon"));
-        if (!c || !(states as readonly string[]).includes(c.state)) throw new Refusal("no such content in the canon (nge_canon lists it; drafts=true includes drafts)");
+        const c = await store.getContent(nameArg(p.id, CONTENT_ID, "id: a content id from canon"));
+        if (!c || !(states as readonly string[]).includes(c.state)) throw new Refusal("no such content in the canon (canon lists it; drafts=true includes drafts)");
         return formatContentFull(c);
       }
       if (p.kind !== undefined && p.kind !== null && p.kind !== "") {
@@ -1568,11 +1568,11 @@ export function createGm(d: GmDeps) {
       const waiting = of("arc").filter((c) => c.state === "approved" && !arcs.some((l) => l.includes(`(${c.id})`)));
       out.push(...waiting.map((c) => `approved, not started: ${c.title}: ${c.summary}  (${c.id})`));
       const rest = CONTENT_KINDS.filter((k) => !["setting", "theme", "event", "arc"].includes(k)).map((k) => `${k}: ${of(k).length}`);
-      out.push("ALSO IN THE CANON (nge_canon kind=<kind> lists them, id=<id> reads one)", rest.join(", "));
+      out.push("ALSO IN THE CANON (canon kind=<kind> lists them, id=<id> reads one)", rest.join(", "));
       return out.join("\n");
     },
 
-    /** nge_draft: write a draft piece of content, or a new version of a draft. A person approves it. */
+    /** draft: write a draft piece of content, or a new version of a draft. A person approves it. */
     async draft(p: Record<string, unknown>): Promise<string> {
       const store = await stories();
       const given = p.id !== undefined && p.id !== null && p.id !== "";
@@ -1617,7 +1617,7 @@ export function createGm(d: GmDeps) {
       return `draft ${saved.id} saved (${saved.kind}, version ${saved.version}): "${saved.title}".${checked} It is not canon: ${saved.kind === "story" ? "a person approves it on the Canon page, and then it can be started for a character" : "in-game agents see it only after a person approves it"}.`;
     },
 
-    /** nge_activity: the tool calls agents have made through this server, newest first. Read-only. */
+    /** activity: the tool calls agents have made through this server, newest first. Read-only. */
     async activity(p: Record<string, unknown>): Promise<string> {
       const store = await stories();
       const text = (v: unknown, what: string, pattern: RegExp) => (v === undefined || v === null || v === "" ? undefined : nameArg(v, pattern, what).toLowerCase());
@@ -1644,7 +1644,7 @@ export function createGm(d: GmDeps) {
         .join("\n");
     },
 
-    /** nge_story: the plan and the log of a story, kept by this server. Changes nothing in the game. */
+    /** story: the plan and the log of a story, kept by this server. Changes nothing in the game. */
     async story(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
       const action = oneOf(p.action, STORY_ACTIONS, "action");
       const store = await stories();
@@ -1652,12 +1652,12 @@ export function createGm(d: GmDeps) {
         const player = playerArg(p.player);
         const title = oneLine(p.title, "title", 60);
         if (typeof p.brief !== "string" || !p.brief.trim() || p.brief.trim().length > STORY_BRIEF_MAX) throw new Refusal(`brief: your plan for the story, 1 to ${STORY_BRIEF_MAX} characters`);
-        if ((await store.countOpen(player)) >= STORY_OPEN_MAX) throw new Refusal(`${player} already has ${STORY_OPEN_MAX} open stories: close one first (nge_story action=list player=${player})`);
+        if ((await store.countOpen(player)) >= STORY_OPEN_MAX) throw new Refusal(`${player} already has ${STORY_OPEN_MAX} open stories: close one first (story action=list player=${player})`);
         const story = await store.openStory({ id: storyId(title, Math.random()), player, title, brief: p.brief.trim() }, d.iso());
-        return `story ${story.id} opened for ${player}: "${title}". Pass story=${story.id} to nge_scene and nge_chronicle, and note what happens.`;
+        return `story ${story.id} opened for ${player}: "${title}". Pass story=${story.id} to scene and chronicle, and note what happens.`;
       }
       if (action === "start") {
-        const plan = nameArg(p.plan, CONTENT_ID, "plan: the id of an approved story of the canon (nge_canon kind=story)");
+        const plan = nameArg(p.plan, CONTENT_ID, "plan: the id of an approved story of the canon (canon kind=story)");
         const player = p.player === undefined || p.player === null || p.player === "" ? undefined : playerArg(p.player);
         if (player) guardProtected(player, `a story for ${player}`);
         // The story was approved as written, for nobody in particular: what it pays is held to this character's level and day.
@@ -1674,7 +1674,7 @@ export function createGm(d: GmDeps) {
         }
         return runner.start(plan, player);
       }
-      if (action === "restage") return runner.restage(nameArg(p.story, STORY_ID, "story: a story id from nge_story"));
+      if (action === "restage") return runner.restage(nameArg(p.story, STORY_ID, "story: a story id from story"));
       if (action === "list") {
         const player = p.player === undefined || p.player === null || p.player === "" ? undefined : playerArg(p.player);
         const status = p.status === undefined || p.status === null ? "open" : oneOf(p.status, ["open", "closed", "all", "archived"] as const, "status");
@@ -1694,9 +1694,9 @@ export function createGm(d: GmDeps) {
           .join("\n");
       }
       if (action === "read") {
-        const id = nameArg(p.story, STORY_ID, "story: a story id from nge_story");
+        const id = nameArg(p.story, STORY_ID, "story: a story id from story");
         const story = await store.getStory(id);
-        if (!story) throw new Refusal(`no story ${id} (nge_story action=list status=all shows them)`);
+        if (!story) throw new Refusal(`no story ${id} (story action=list status=all shows them)`);
         const notes = await store.notes(id, 40);
         return [
           `story ${story.id} (${story.status}${story.result ? `, ${story.result}` : ""}${story.archived ? ", archived" : ""}) for ${story.player}: "${story.title}"`,
@@ -1709,9 +1709,9 @@ export function createGm(d: GmDeps) {
         ].join("\n");
       }
       if (action === "archive") {
-        const id = nameArg(p.story, STORY_ID, "story: a story id from nge_story");
+        const id = nameArg(p.story, STORY_ID, "story: a story id from story");
         const closed = await store.getStory(id);
-        if (!closed) throw new Refusal(`no story ${id} (nge_story action=list status=all shows them)`);
+        if (!closed) throw new Refusal(`no story ${id} (story action=list status=all shows them)`);
         if (closed.status === "open") throw new Refusal(`story ${id} is open: close it first, with its outcome`);
         const away = p.restore !== true;
         await store.archiveStory(id, away, d.iso());
@@ -1736,7 +1736,7 @@ export function createGm(d: GmDeps) {
     },
 
     /**
-     * nge_arc: a server-wide story in phases. The arc is canon a person approved; this runs it:
+     * arc: a server-wide story in phases. The arc is canon a person approved; this runs it:
      * start, count, advance, suspend, cancel. It changes nothing in the game by itself.
      */
     async arc(p: Record<string, unknown>): Promise<string> {
@@ -1757,9 +1757,9 @@ export function createGm(d: GmDeps) {
         for (const c of waiting) lines.push(`${c.id}  "${c.title}"  approved, not started (action=start, with the owner's yes)`);
         return lines.length ? lines.join("\n") : "(no arcs running, and none approved and waiting)";
       }
-      const id = nameArg(p.arc, CONTENT_ID, "arc: an arc's id (nge_arc action=list, or nge_canon kind=arc)");
+      const id = nameArg(p.arc, CONTENT_ID, "arc: an arc's id (arc action=list, or canon kind=arc)");
       const arc = await store.getContent(id);
-      if (!arc || arc.kind !== "arc") throw new Refusal(`no arc ${id} (nge_canon kind=arc lists them)`);
+      if (!arc || arc.kind !== "arc") throw new Refusal(`no arc ${id} (canon kind=arc lists them)`);
       const phases = phasesOf(arc);
       const run = await store.getArcRun(id);
       if (action === "read") {
@@ -1800,7 +1800,7 @@ export function createGm(d: GmDeps) {
         void api.syncWorld();
         const pays = arcBudgetLine(phases, budgets.arc);
         if (pays) await store.addArcLog(id, "budget", pays, nowIso);
-        return `arc ${id} started: phase 1 of ${phases.length} "${phases[0]?.title}". nge_situation and nge_canon now tell every agent what this phase says.${phases[0]?.world?.length ? ` Its ${phases[0].world.length} world change(s) are being placed (nge_world action=list).` : ""}${pays ? ` ${pays}` : ""}`;
+        return `arc ${id} started: phase 1 of ${phases.length} "${phases[0]?.title}". situation and canon now tell every agent what this phase says.${phases[0]?.world?.length ? ` Its ${phases[0].world.length} world change(s) are being placed (world action=list).` : ""}${pays ? ` ${pays}` : ""}`;
       }
       if (!run) throw new Refusal(`arc ${id} has not been started (action=start)`);
       if (run.state === "ended" || run.state === "cancelled") throw new Refusal(`arc ${id} is ${run.state}`);
@@ -1819,7 +1819,7 @@ export function createGm(d: GmDeps) {
         await store.addArcLog(id, "cancelled", `the arc was cancelled: ${why}`, nowIso);
         if (arc.state !== "ended") await store.setContentState(id, "ended", "agent", nowIso);
         void api.syncWorld();
-        return `arc ${id} cancelled. What it put into the world is being taken out (nge_world action=list). What scenes and quests it left in the game are still there: end scenes with nge_undo, and abandon chronicles with nge_chronicle.`;
+        return `arc ${id} cancelled. What it put into the world is being taken out (world action=list). What scenes and quests it left in the game are still there: end scenes with undo, and abandon chronicles with chronicle.`;
       }
       if (action === "note") {
         if (typeof p.text !== "string" || !p.text.trim() || p.text.trim().length > ARC_NOTE_MAX) throw new Refusal(`text: what happened, 1 to ${ARC_NOTE_MAX} characters`);
@@ -1903,7 +1903,7 @@ export function createGm(d: GmDeps) {
           if (spent + worth > budgets.arc) {
             const why = `NOT paid: the arc's budget is ${fmt(budgets.arc)} credits, ${fmt(spent)} of it are given or promised, and this payout is worth ${fmt(worth)}`;
             await store.markPayoutPaid(due.n, why, d.iso());
-            await store.addArcLog(due.arc, "budget", `${due.player}, for phase ${due.phase + 1}: ${why}. Nothing more is paid from this arc while it would go over; a person can give it by hand (nge_grant), or raise the setting budgetArc`, d.iso());
+            await store.addArcLog(due.arc, "budget", `${due.player}, for phase ${due.phase + 1}: ${why}. Nothing more is paid from this arc while it would go over; a person can give it by hand (grant), or raise the setting budgetArc`, d.iso());
             continue;
           }
           const done: string[] = [];
@@ -1952,7 +1952,7 @@ export function createGm(d: GmDeps) {
     },
 
     /**
-     * nge_stop: the stop switch. Every running arc is suspended and every live scene is ended.
+     * stop: the stop switch. Every running arc is suspended and every live scene is ended.
      * What stays: world changes (they belong to the suspended arcs), quests in journals, stories.
      */
     async stop(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
@@ -1966,7 +1966,7 @@ export function createGm(d: GmDeps) {
         await store.updateArcRun(run.arc, { state: "suspended", suspendedAt: now }, now);
         await store.addArcLog(run.arc, "suspended", `suspended: ${why}`, now);
       }
-      out.push(runs.length ? `suspended ${runs.length} arc(s): ${runs.map((r) => r.arc).join(", ")}. nge_arc action=resume continues each.` : "no arc was running");
+      out.push(runs.length ? `suspended ${runs.length} arc(s): ${runs.map((r) => r.arc).join(", ")}. arc action=resume continues each.` : "no arc was running");
       // every scene that can still be alive: staged in the last three hours, and not ended since
       const ended = new Set(journal.filter((e) => e.tool === "undo" && e.ok !== false && e.undoes).map((e) => e.undoes));
       // Its own minutes are in what was journalled ("…, 30 min"); an actor the game reported gone is not counted.
@@ -1986,7 +1986,7 @@ export function createGm(d: GmDeps) {
         }
       }
       out.push(live.length ? `ended ${live.length - failed.length} scene(s), ${actors} actor(s)${failed.length ? `; NOT ended: ${failed.join("; ")}` : ""}` : "no scene was live");
-      out.push("left as they are: what arcs put into the world (nge_world), quests in players' journals, and every story's memory.");
+      out.push("left as they are: what arcs put into the world (world), quests in players' journals, and every story's memory.");
       return out.join("\n");
     },
 
@@ -2077,7 +2077,7 @@ export function createGm(d: GmDeps) {
     newsOptions: (): Promise<NewsOptions> => newsOptions(),
 
     /**
-     * nge_news: the server's news. read: the edition a player on a planet reads, or every headline
+     * news: the server's news. read: the edition a player on a planet reads, or every headline
      * that is news now. add: a headline of an agent's own, which waits for a person. remove: take one out.
      */
     async news(p: Record<string, unknown>): Promise<string> {
@@ -2110,11 +2110,11 @@ export function createGm(d: GmDeps) {
           const id = newsId();
           await store.addNews({ id, text, planet, sourceKind: "agent", sourceId: "", expires: expiresFrom(nowIso, days) }, nowIso);
           void api.syncNews();
-          return `headline ${id} is published ${planet ? `on ${planet}` : "everywhere"}, news for ${days} day(s): ${text}\nPlayers hear it from characters that answer, and agents read it in nge_situation. nge_news action=remove id=${id} takes it out.`;
+          return `headline ${id} is published ${planet ? `on ${planet}` : "everywhere"}, news for ${days} day(s): ${text}\nPlayers hear it from characters that answer, and agents read it in situation. news action=remove id=${id} takes it out.`;
         }
-        const id = nameArg(p.id, NEWS_ID, "id: a headline's id (nge_news action=read shows them)");
+        const id = nameArg(p.id, NEWS_ID, "id: a headline's id (news action=read shows them)");
         const old = await store.getNews(id);
-        if (!old || old.state === "removed") throw new Refusal(`no headline ${id} (nge_news action=read shows them)`);
+        if (!old || old.state === "removed") throw new Refusal(`no headline ${id} (news action=read shows them)`);
         await store.updateNews(id, { state: "removed" }, nowIso);
         void api.syncNews();
         return `headline ${id} removed: ${old.text}`;
@@ -2185,7 +2185,7 @@ export function createGm(d: GmDeps) {
       return did;
     },
 
-    /** nge_world: what the game master has put into the world for everyone; place and remove by hand. */
+    /** world: what the game master has put into the world for everyone; place and remove by hand. */
     async world(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
       const store = await stories();
       const action = oneOf(p.action ?? "list", WORLD_ACTIONS, "action");
@@ -2209,7 +2209,7 @@ export function createGm(d: GmDeps) {
         const id = nameArg(p.change, WORLD_ID, "change: a change's id (action=list)");
         const c = await store.getWorldChange(id);
         if (!c || c.state === "removed") throw new Refusal(`no world change ${id} (action=list)`);
-        if (c.arc) throw new Refusal(`${id} belongs to arc ${c.arc}, phase ${(c.phase ?? 0) + 1}: it leaves when that phase ends (nge_arc action=advance, or cancel)`);
+        if (c.arc) throw new Refusal(`${id} belongs to arc ${c.arc}, phase ${(c.phase ?? 0) + 1}: it leaves when that phase ends (arc action=advance, or cancel)`);
         if (c.key.startsWith("story:")) throw new Refusal(`${id} belongs to story ${c.key.split(":")[1]}: it leaves when that step is done`);
         needsApproval(`removing the world change ${id} takes it away from every player there`);
         const boot = await d.gameBoot?.(signal);
@@ -2231,15 +2231,15 @@ export function createGm(d: GmDeps) {
       await store.addWorldChange({ id, key: id, kind: spec.kind, spec: JSON.stringify(spec) }, d.iso());
       await api.syncWorld(signal);
       const c = await store.getWorldChange(id);
-      if (c?.state === "applied") return `world change ${id}: ${worldText(spec)}\nin the game now${c.result && c.result !== "placed" ? ` (${c.result.replace(/^placed; /, "")})` : ""}. It is put back after a restart and stays until nge_world action=remove change=${id}`;
-      return `world change ${id}: ${worldText(spec)}\nNOT in the game: ${c?.result ?? "the game is not up"}. It is tried again every few minutes; nge_world action=remove change=${id} gives it up`;
+      if (c?.state === "applied") return `world change ${id}: ${worldText(spec)}\nin the game now${c.result && c.result !== "placed" ? ` (${c.result.replace(/^placed; /, "")})` : ""}. It is put back after a restart and stays until world action=remove change=${id}`;
+      return `world change ${id}: ${worldText(spec)}\nNOT in the game: ${c?.result ?? "the game is not up"}. It is tried again every few minutes; world action=remove change=${id} gives it up`;
     },
 
-    /** nge_history: what the game master knows a player has done, or who took part in an arc. Read-only. */
+    /** history: what the game master knows a player has done, or who took part in an arc. Read-only. */
     async playerHistory(p: Record<string, unknown>): Promise<string> {
       const store = await stories();
       if (p.arc !== undefined && p.arc !== null && p.arc !== "") {
-        const id = nameArg(p.arc, CONTENT_ID, "arc: an arc's id (nge_arc action=list all=true)");
+        const id = nameArg(p.arc, CONTENT_ID, "arc: an arc's id (arc action=list all=true)");
         const arc = await store.getContent(id);
         if (!arc || arc.kind !== "arc") throw new Refusal(`no arc ${id}`);
         const phases = phasesOf(arc);
@@ -2300,7 +2300,7 @@ export function createGm(d: GmDeps) {
       return out.join("\n");
     },
 
-    /** nge_situation: where a player is, the war there, who they are and who is near, with the server's setting note. */
+    /** situation: where a player is, the war there, who they are and who is near, with the server's setting note. */
     async situation(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
       const player = playerArg(p.player);
       const range = p.range === undefined || p.range === null ? undefined : wholeIn(p.range, "range (m)", 16, 128);
@@ -2321,15 +2321,15 @@ export function createGm(d: GmDeps) {
       } catch {
         // No store: the report stands without it.
       }
-      return [report, ...(world.length ? ["IN FORCE (nge_canon has the rest)", ...world] : []), ...(s.setting ? ["SETTING", s.setting] : [])].join("\n");
+      return [report, ...(world.length ? ["IN FORCE (canon has the rest)", ...world] : []), ...(s.setting ? ["SETTING", s.setting] : [])].join("\n");
     },
 
-    /** nge_scene: spawn the actors of a scene next to a player. Journalled; undo removes them. */
+    /** scene: spawn the actors of a scene next to a player. Journalled; undo removes them. */
     async scene(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
       const player = playerArg(p.player);
       const scene = nameArg(p.scene, SCENE_ID, "scene: a short id of a-z, 0-9, _ and - (up to 32), e.g. cantina-ambush");
       if (typeof p.mobile !== "string" || !ITEM_NAME.test(p.mobile.trim())) {
-        throw new Refusal("mobile: a creature name from creatures.tab (nge_catalog kind=creature)");
+        throw new Refusal("mobile: a creature name from creatures.tab (catalog kind=creature)");
       }
       const mobile = p.mobile.trim();
       const name = p.name === undefined || p.name === null ? undefined : oneLine(p.name, "name", 40);
@@ -2350,7 +2350,7 @@ export function createGm(d: GmDeps) {
     /** The planets' maps as the game has them: for the web application's place picker. */
     maps: (refresh?: boolean, signal?: AbortSignal) => maps(refresh === true, signal),
 
-    /** The map's places that match a search, as lines for an agent (nge_catalog kind=place). */
+    /** The map's places that match a search, as lines for an agent (catalog kind=place). */
     async mapSearch(query: string, max: number, signal?: AbortSignal): Promise<string[]> {
       let have: PlanetMap[];
       try {
@@ -2367,9 +2367,9 @@ export function createGm(d: GmDeps) {
       ];
     },
 
-    /** nge_actor: one action for one actor. Not journalled: a scene is many small actions. */
+    /** actor: one action for one actor. Not journalled: a scene is many small actions. */
     async actor(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
-      const oid = nameArg(p.actor, OBJECT_ID, "actor: the actor's object id, from nge_scene's result");
+      const oid = nameArg(p.actor, OBJECT_ID, "actor: the actor's object id, from scene's result");
       const action = oneOf(p.do, ACTOR_ACTIONS, "do");
       const gone = d.actorGone?.(oid);
       if (gone) {
@@ -2401,7 +2401,7 @@ export function createGm(d: GmDeps) {
       return readVerb("actor", params, signal, `actor ${oid} did not answer: it no longer exists (defeated, expired or removed) or the id is not an actor's. Nothing happened.`);
     },
 
-    /** nge_narrate: free text to one player. Journalled like a tell. */
+    /** narrate: free text to one player. Journalled like a tell. */
     async narrate(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
       const player = playerArg(p.player);
       const how = oneOf(p.how, NARRATE_HOW, "how");
@@ -2421,7 +2421,7 @@ export function createGm(d: GmDeps) {
     },
 
     /**
-     * nge_chronicle: a Chronicles quest written from outside. create sends the draft, each task and
+     * chronicle: a Chronicles quest written from outside. create sends the draft, each task and
      * the start as separate bridge calls (one console line cannot hold a whole quest); the game checks
      * every relic before anything is created.
      */
@@ -2440,9 +2440,9 @@ export function createGm(d: GmDeps) {
       const story = p.story === undefined || p.story === null || p.story === "" ? undefined : (await openStory(p.story)).id;
       let forArc: string | undefined;
       if (p.arc !== undefined && p.arc !== null && p.arc !== "") {
-        forArc = nameArg(p.arc, CONTENT_ID, "arc: an arc's id (nge_arc action=list)");
+        forArc = nameArg(p.arc, CONTENT_ID, "arc: an arc's id (arc action=list)");
         const run = await (await stories()).getArcRun(forArc);
-        if (!run || run.state !== "running") throw new Refusal(`arc ${forArc} is not running, so a quest cannot count for it (nge_arc action=list)`);
+        if (!run || run.state !== "running") throw new Refusal(`arc ${forArc} is not running, so a quest cannot count for it (arc action=list)`);
       }
       guardProtected(player, `a chronicle for ${player}`);
       // What the quest pays, and what the quests after it pay: each inside the table, all of it inside the budgets.
@@ -2494,7 +2494,7 @@ export function createGm(d: GmDeps) {
       return `${started}${movedText}${promised}`;
     },
 
-    /** nge_prop: place an object for one player to find. Journalled; undo removes it. */
+    /** prop: place an object for one player to find. Journalled; undo removes it. */
     async prop(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
       const player = playerArg(p.player);
       const name = oneLine(p.name, "name (what the object is called, e.g. A dusty crate)", 40);
@@ -2510,7 +2510,7 @@ export function createGm(d: GmDeps) {
       }
       const quest = p.chronicle !== undefined && p.chronicle !== null && p.chronicle !== "";
       if (quest) {
-        params.chronicle = nameArg(p.chronicle, OBJECT_ID, "chronicle: the quest's object id, from nge_chronicle");
+        params.chronicle = nameArg(p.chronicle, OBJECT_ID, "chronicle: the quest's object id, from chronicle");
         params.task = wholeIn(p.task, "task (the number of the find task in that quest)", 1, CHRONICLE_TASKS_MAX);
       } else if (p.task !== undefined && p.task !== null) {
         throw new Refusal("task needs chronicle: the quest whose task this object completes");
@@ -2653,15 +2653,15 @@ export function createGm(d: GmDeps) {
       const [verdict] = await checkPlaces(planet, [{ x: Math.round(x), z: Math.round(z) }], signal);
       return verdict ?? unchecked(x, z, "the game did not answer for this point");
     },
-    /** The same as lines for an agent (nge_catalog kind=place with a point as the query). */
+    /** The same as lines for an agent (catalog kind=place with a point as the query). */
     async placeLines(planet: string, x: number, z: number, signal?: AbortSignal): Promise<string> {
       const verdict = await api.checkPlace(planet, x, z, signal);
       return `[place] ${planet} ${verdict.x}, ${verdict.z}: ${placeSentence(verdict)}`;
     },
 
     /**
-     * nge_eval: compile and run a Java method body on the live server. Modes and
-     * guards as precu_eval: change needs an undo body; dangerous and destructive
+     * eval: compile and run a Java method body on the live server. Modes and
+     * guards as eval: change needs an undo body; dangerous and destructive
      * wait for a person's approval and take a backup first; so does a change to a
      * protected character. Every eval is journalled.
      */
@@ -2675,7 +2675,7 @@ export function createGm(d: GmDeps) {
       if (mode === "read" && undo) throw new Refusal("mode=read takes no undo: a read changes nothing. For a change use mode=change.");
       if (mode === "change" && !undo) {
         throw new Refusal(
-          'mode=change needs `undo`: another method body that reverses this change (nge_undo runs it the same way). For a lookup use mode=read; for a change that cannot be reversed use undo `return "cannot undo: <why>";`.',
+          'mode=change needs `undo`: another method body that reverses this change (undo runs it the same way). For a lookup use mode=read; for a change that cannot be reversed use undo `return "cannot undo: <why>";`.',
         );
       }
       const player = p.player === undefined || p.player === null || p.player === "" ? undefined : playerArg(p.player);
@@ -2710,7 +2710,7 @@ export function createGm(d: GmDeps) {
         ...(Object.keys(args).length ? { args } : {}),
       });
       const where = player ? `on ${player}` : "console context";
-      const tail = undoable ? `journalled; undo with nge_undo id=${r.id}` : `journalled${undo ? " (failed, nothing to undo)" : " (no undo)"}`;
+      const tail = undoable ? `journalled; undo with undo id=${r.id}` : `journalled${undo ? " (failed, nothing to undo)" : " (no undo)"}`;
       return `${backupNote}${evalHead(r, `eval (${mode}, ${where})`)}\n${clipResult(r.text)}\n${tail}`;
     },
   };

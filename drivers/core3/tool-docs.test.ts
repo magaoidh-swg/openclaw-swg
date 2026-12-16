@@ -8,7 +8,7 @@ import { TOOL_DOCS } from "./tool-docs.ts";
 import { createTools, resolveSettings, withDocs } from "./tools.ts";
 
 // The tools as the MCP server serves them: the driver's, plus the guide tool.
-const tools = [...createTools(resolveSettings({}), createDockerClient({ socketPath: "/nonexistent.sock", timeoutMs: 1000 })), withDocs(guideTool("precu_guide", GUIDES))];
+const tools = [...createTools(resolveSettings({}), createDockerClient({ socketPath: "/nonexistent.sock", timeoutMs: 1000 })), withDocs(guideTool("guide", GUIDES))];
 const PAGE = "docs/tools/core3.md";
 
 describe("tool documentation", () => {
@@ -30,9 +30,9 @@ describe("tool documentation", () => {
   });
 });
 
-describe("precu_restart", () => {
+describe("restart", () => {
   it("stop and restart are refused without the owner's confirmation, before anything reaches Docker", async () => {
-    const restart = tools.find((t) => t.name === "precu_restart");
+    const restart = tools.find((t) => t.name === "restart");
     for (const action of ["stop", "restart"]) {
       const result = await restart?.execute("t", { action });
       expect(result?.content[0]?.text).toMatch(new RegExp(`^error: ${action} stops the whole galaxy`));

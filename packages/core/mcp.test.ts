@@ -2,7 +2,7 @@ import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
-import { callerOf, HEALTH_PATH, MCP_PATH, serveHttp, type McpOptions } from "./mcp.ts";
+import { callerOf, HEALTH_PATH, MCP_PATH, serveHttp, toolName, type McpOptions } from "./mcp.ts";
 import { textResult, type ToolDefinition } from "./tool.ts";
 
 const TOKEN = "t".repeat(32);
@@ -149,6 +149,25 @@ describe("the activity hook", () => {
     ]);
     expect(seen[0]?.args).toEqual({ text: "hello" });
     expect(typeof seen[0]?.ms).toBe("number");
+  });
+
+  it("answers a name with the prefix tools once had, and records the call under the name of today", async () => {
+    const seen: Array<Record<string, unknown>> = [];
+    const limited: string[] = [];
+    const options = { ...OPTIONS, onCall: (c: Record<string, unknown>) => seen.push(c), limits: (tool: string) => void limited.push(tool) };
+    const http = await serveHttp(options, { port: 0, host: "127.0.0.1", token: TOKEN });
+    closers.push(() => new Promise((r) => http.close(r)));
+    const client = await connect(`http://127.0.0.1:${(http.address() as AddressInfo).port}`);
+    expect(text(await client.callTool({ name: "nge_echo", arguments: { text: "old" } }))).toBe("old");
+    expect(text(await client.callTool({ name: "precu_echo", arguments: { text: "older" } }))).toBe("older");
+    // only a prefix is read away, only at the start, and only when a tool has the rest as its name
+    expect(text(await client.callTool({ name: "nge_nope", arguments: {} }))).toBe("error: unknown tool nge_nope");
+    expect(text(await client.callTool({ name: "nge_nge_echo", arguments: {} }))).toBe("error: unknown tool nge_nge_echo");
+    expect(seen.map((c) => c.tool)).toEqual(["echo", "echo", "nge_nope", "nge_nge_echo"]);
+    // the limits of a role, like the log, are asked about the tool by the name it has
+    expect(limited).toEqual(["echo", "echo"]);
+    expect((await client.listTools()).tools.map((t) => t.name)).toEqual(["echo", "refuse", "crash"]);
+    expect(toolName([{ name: "nge_echo" }, { name: "echo" }], "nge_echo")).toBe("nge_echo");
   });
 
   it("names the caller by its User-Agent when the connection does not say who it is", async () => {

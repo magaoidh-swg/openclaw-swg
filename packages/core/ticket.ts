@@ -116,7 +116,7 @@ export const closedText = (as: ClosedAs): string => as.replace(/_/g, " ");
  * how the store, the pages and the desk tell the two apart. Undefined for any other approval.
  */
 export function planKept(tool: string, args: string): { ticket: number; calls: PlannedCall[] } | undefined {
-  if (!tool.endsWith("_ticket")) return undefined;
+  if (tool !== "ticket") return undefined;
   try {
     const v = JSON.parse(args) as { ticket?: unknown; calls?: unknown } | null;
     return typeof v === "object" && v !== null && typeof v.ticket === "number" && Number.isInteger(v.ticket) && Array.isArray(v.calls) ? { ticket: v.ticket, calls: v.calls as PlannedCall[] } : undefined;
@@ -211,7 +211,7 @@ export function checkCalls(value: unknown): PlannedCall[] {
 
 const shown = (v: unknown): string => (typeof v === "string" ? (/^[\w.:/-]+$/.test(v) ? v : JSON.stringify(v)) : JSON.stringify(v));
 
-/** A call on one line: `nge_grant player=kira kind=static_item name=item_quest_datapad`. */
+/** A call on one line: `grant player=kira kind=static_item name=item_quest_datapad`. */
 export function callLine(c: PlannedCall): string {
   const args = Object.entries(c.args).filter(([, v]) => v !== undefined);
   return [c.tool, ...args.map(([k, v]) => `${k}=${shown(v)}`)].join(" ");
@@ -222,22 +222,22 @@ export function nextStep(t: Ticket): string {
   const id = `ticket=${t.id}`;
   switch (t.state) {
     case "raised":
-      return `Next: verify by reading (nge_inspect, nge_inventory, nge_quest action=status, nge_events, nge_history), then nge_ticket action=verify ${id} text=<what the tools showed>. If it cannot be verified, say so: unverified=true with why.`;
+      return `Next: verify by reading (inspect, inventory, quest action=status, events, history), then ticket action=verify ${id} text=<what the tools showed>. If it cannot be verified, say so: unverified=true with why.`;
     case "verified":
-      return `Next: if something is to be put right, write the plan: nge_ticket action=plan ${id} text=<what and why> calls=[…]. If nothing is wrong or nothing can be done, close it (closed_as=not_a_fault or cannot_fix) with a summary.`;
+      return `Next: if something is to be put right, write the plan: ticket action=plan ${id} text=<what and why> calls=[…]. If nothing is wrong or nothing can be done, close it (closed_as=not_a_fault or cannot_fix) with a summary.`;
     case "planned":
-      return `Next: wait. A person decides the plan (approval ${t.approval ?? "?"}). Tell the player that a person is being asked; do not promise. nge_ticket action=read ${id} shows the decision.`;
+      return `Next: wait. A person decides the plan (approval ${t.approval ?? "?"}). Tell the player that a person is being asked; do not promise. ticket action=read ${id} shows the decision.`;
     case "approved":
-      return `Next: nge_ticket action=act ${id} runs call ${t.step + 1} of ${planOf(t).length}, exactly as planned.`;
+      return `Next: ticket action=act ${id} runs call ${t.step + 1} of ${planOf(t).length}, exactly as planned.`;
     case "refused":
       return `Next: tell the player it was not approved. Write another plan only if the reason given allows one; otherwise close it (closed_as=cannot_fix) with a summary.`;
     case "done":
       return t.asked
-        ? `Next: the player was asked. Their answer is their next tell to you: nge_ticket action=confirm ${id} fixed=true|false text=<their words>. If they do not answer, close it with closed_as=no_answer.`
-        : `Next: check by reading that the fix is there, then ask the player: nge_ticket action=ask ${id}.`;
+        ? `Next: the player was asked. Their answer is their next tell to you: ticket action=confirm ${id} fixed=true|false text=<their words>. If they do not answer, close it with closed_as=no_answer.`
+        : `Next: check by reading that the fix is there, then ask the player: ticket action=ask ${id}.`;
     case "confirmed":
       return t.fixed
-        ? `Next: close it: nge_ticket action=close ${id} closed_as=fixed text=<what was wrong and what was done>.`
+        ? `Next: close it: ticket action=close ${id} closed_as=fixed text=<what was wrong and what was done>.`
         : `Next: the player says it is not fixed. Verify again and write a new plan, or close it (closed_as=cannot_fix) with a summary.`;
     case "closed":
       return "It is closed: nothing more is done on it.";

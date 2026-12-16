@@ -10,6 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { api, studio, type AgentList, type Character, type FailingJob, type GameEvent, type Overview, type Participation, type Payout, type Story, type StoryNote, type StoryRun, type ToolCall } from "@/lib/api";
 import { ago, eventText, pretty, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
+import { useHas } from "@/lib/server";
 import { CharacterActions, StopSwitch, StoryActions } from "@/pages/operate";
 import { BudgetCard, GiftsTable } from "@/pages/given";
 import type { BudgetLeft, Gift } from "@/lib/api";
@@ -52,12 +53,14 @@ function Warnings({ failing, ceilings }: { failing: FailingJob[]; ceilings: NonN
 }
 
 export function NowPage() {
+  // What this server has: a section for something it does not have is left out, and not asked for.
+  const there = useHas();
   const overview = useLoad(() => api.get<Overview>("overview"), []);
   // The studio may not be running: then there is nothing to warn about from it, and nothing is shown.
-  const failing = useLoad(() => studio.failing().catch(() => [] as FailingJob[]), []);
-  const stories = useLoad(() => api.get<Story[]>("stories?status=open"), []);
+  const failing = useLoad(() => (there("studio") ? studio.failing().catch(() => [] as FailingJob[]) : Promise.resolve([] as FailingJob[])), [there("studio")]);
+  const stories = useLoad(() => (there("stories") ? api.get<Story[]>("stories?status=open") : Promise.resolve([] as Story[])), [there("stories")]);
   const calls = useLoad(() => api.get<ToolCall[]>("calls?limit=15"), []);
-  const events = useLoad(() => api.get<GameEvent[]>("events?limit=15"), []);
+  const events = useLoad(() => (there("events") ? api.get<GameEvent[]>("events?limit=15") : Promise.resolve([] as GameEvent[])), [there("events")]);
   return (
     <Page title="Now" hint="What the game master is doing on this server.">
       <Loading of={overview}>
@@ -65,10 +68,10 @@ export function NowPage() {
           <>
             <Warnings failing={failing.data ?? []} ceilings={o.voiceCeilings ?? []} />
             <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-              <Stat value={o.last24h.openStories} label="open stories" />
+              {there("stories") ? <Stat value={o.last24h.openStories} label="open stories" /> : null}
               <Stat value={o.last24h.calls} label="tool calls, 24 h" />
               <Stat value={o.last24h.failedCalls} label="failed or refused, 24 h" />
-              <Stat value={o.last24h.events} label="game events, 24 h" />
+              {there("events") ? <Stat value={o.last24h.events} label="game events, 24 h" /> : null}
             </div>
             <Card>
               <CardHeader>
@@ -78,7 +81,7 @@ export function NowPage() {
                 </CardDescription>
               </CardHeader>
               <CardContent className="flex flex-col gap-2 text-sm">
-                <div className="text-muted-foreground">
+                <div className={there("modes") && there("agents") ? "text-muted-foreground" : "hidden"}>
                   <Link className="underline-offset-4 hover:underline" to="/modes">
                     Modes
                   </Link>{" "}
@@ -95,16 +98,20 @@ export function NowPage() {
           </>
         )}
       </Loading>
-      <Section title="Stories in play">
-        <Loading of={stories}>{(s) => <StoriesTable stories={s} empty="No open stories." />}</Loading>
-      </Section>
+      {there("stories") ? (
+        <Section title="Stories in play">
+          <Loading of={stories}>{(s) => <StoriesTable stories={s} empty="No open stories." />}</Loading>
+        </Section>
+      ) : null}
       <StopSwitch />
       <Section title="Latest agent activity">
         <Loading of={calls}>{(c) => <CallsTable calls={c} />}</Loading>
       </Section>
-      <Section title="Latest from the game log">
-        <Loading of={events}>{(e) => <EventsTable events={e} />}</Loading>
-      </Section>
+      {there("events") ? (
+        <Section title="Latest from the game log">
+          <Loading of={events}>{(e) => <EventsTable events={e} />}</Loading>
+        </Section>
+      ) : null}
     </Page>
   );
 }
@@ -423,7 +430,7 @@ export function ActivityPage() {
             </SelectContent>
           </Select>
         ) : null}
-        <Filter name="tool" placeholder="tool, e.g. nge_actor" params={params} setParams={setParams} />
+        <Filter name="tool" placeholder="tool, e.g. actor" params={params} setParams={setParams} />
         <Filter name="role" placeholder="role" params={params} setParams={setParams} />
         <Filter name="player" placeholder="character" params={params} setParams={setParams} />
         <Filter name="story" placeholder="story id" params={params} setParams={setParams} />

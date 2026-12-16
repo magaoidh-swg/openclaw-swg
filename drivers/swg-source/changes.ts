@@ -6,13 +6,13 @@
 
 /** Tools that only read, whatever their arguments. */
 const READ_TOOLS: ReadonlySet<string> = new Set([
-  "nge_status", "nge_online", "nge_logs", "nge_console", "nge_sql", "nge_find", "nge_read", "nge_catalog", "nge_inspect", "nge_inventory",
-  "nge_journal", "nge_events", "nge_canon", "nge_activity", "nge_history", "nge_situation", "nge_scene_events", "nge_guide", "nge_approval",
+  "status", "online", "logs", "console", "sql", "find", "read", "catalog", "inspect", "inventory",
+  "journal", "events", "canon", "activity", "history", "situation", "scene_events", "guide", "approval",
   // A draft changes nothing until a person approves it on the Canon page: that is its approval.
-  "nge_draft",
+  "draft",
   // A ticket is the service's record. Its plan waits for a person as a whole, and `act` makes each
   // planned call through runTool, where the call is guarded and recorded as itself.
-  "nge_ticket",
+  "ticket",
 ]);
 
 /**
@@ -20,16 +20,16 @@ const READ_TOOLS: ReadonlySet<string> = new Set([
  * memory and an arc's notes are the agent's own notebook, kept by the service.
  */
 const READ_ACTIONS: Readonly<Record<string, readonly string[]>> = {
-  nge_quest: ["list", "status"],
-  nge_faction: ["get"],
-  nge_badge: ["has"],
-  nge_collection: ["status", "slot"],
-  nge_objvar: ["get", "list"],
-  nge_chronicle: ["status"],
-  nge_story: ["open", "note", "read", "list", "brief", "close", "archive"],
-  nge_arc: ["list", "read", "note"],
-  nge_world: ["list"],
-  nge_news: ["read"],
+  quest: ["list", "status"],
+  faction: ["get"],
+  badge: ["has"],
+  collection: ["status", "slot"],
+  objvar: ["get", "list"],
+  chronicle: ["status"],
+  story: ["open", "note", "read", "list", "brief", "close", "archive"],
+  arc: ["list", "read", "note"],
+  world: ["list"],
+  news: ["read"],
 };
 
 /**
@@ -38,11 +38,11 @@ const READ_ACTIONS: Readonly<Record<string, readonly string[]>> = {
  */
 export function changesSomething(tool: string, args: Record<string, unknown>): boolean {
   if (READ_TOOLS.has(tool)) return false;
-  if (tool === "nge_lots") return args.delta !== undefined && args.delta !== null;
+  if (tool === "lots") return args.delta !== undefined && args.delta !== null;
   // with no action these two list, or read
-  if ((tool === "nge_world" || tool === "nge_news") && (args.action === undefined || args.action === null)) return false;
+  if ((tool === "world" || tool === "news") && (args.action === undefined || args.action === null)) return false;
   // An eval in read mode is refused by the service when its code calls anything that changes the game.
-  if (tool === "nge_eval") return args.mode !== "read";
+  if (tool === "eval") return args.mode !== "read";
   const reads = READ_ACTIONS[tool];
   return !(reads && typeof args.action === "string" && reads.includes(args.action));
 }

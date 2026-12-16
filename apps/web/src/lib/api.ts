@@ -223,7 +223,7 @@ export const rewardText = (r: ArcReward) => (r.kind === "credits" ? `${r.count ?
 
 export const WORLD_KINDS = ["npc", "object", "gcw"] as const;
 
-/** Something a phase puts into the world while it runs. Fields by kind: see nge_world. */
+/** Something a phase puts into the world while it runs. Fields by kind: see world. */
 export interface WorldSpec {
   kind: (typeof WORLD_KINDS)[number];
   planet?: string;
@@ -666,7 +666,8 @@ export const api = {
   editNews: (id: string, change: { text?: string; planet?: string; days?: number }) => post<Headline>(`/api/news/${id}`, change),
   removeNews: (id: string) => post<Headline>(`/api/news/${id}/remove`, {}),
   setNewsNames: (names: boolean) => post<{ names: boolean }>("/api/news/names", { names }),
-  tools: () => request<{ actions: boolean; tools: Tool[] }>("/api/tools"),
+  /** The tools, whether the pages may run them, and what this server has: its driver and its features. */
+  tools: () => request<{ driver?: string; features?: string[]; actions: boolean; tools: Tool[] }>("/api/tools"),
   /** Run a tool as the operator: the same guards and the same activity log as an agent's call. */
   runTool: (name: string, args: Record<string, unknown>) => post<ToolRun>(`/api/tools/${name}`, { args }),
   /** Every mode of this server: its tools, limits, approval policy, who it may act on, and whether a token is set. */

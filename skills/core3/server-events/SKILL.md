@@ -30,21 +30,21 @@ lookalike from spawns: it has the client's own dialogue, music and animations.
 
 ### Starting one
 
-1. `precu_online`: say who will see it, and pick a city near them (or random).
-2. If the server has the magaoidh-swg profile (`precu_find pattern="function ServerProfile:cityLanding"`
+1. `online`: say who will see it, and pick a city near them (or random).
+2. If the server has the magaoidh-swg profile (`find pattern="function ServerProfile:cityLanding"`
    finds it), call it. The city number is optional:
    ```
-   precu_lua name="ServerProfile:cityLanding" args=["3"]
+   lua name="ServerProfile:cityLanding" args=["3"]
    ```
 3. On a stock server, do not call `CityControlLanding:spawnCityLanding` from the
    console: console arguments are strings, and it needs the city as a number.
-   Install a two-line module with `precu_script put` and call that:
+   Install a two-line module with `script put` and call that:
    ```lua
    CityLanding = {}
    function CityLanding:start(city) CityControlLanding:spawnCityLanding(tonumber(city), "true") return "ok" end
    ```
    `"true"` marks it manual, so it does not disturb the automatic schedule.
-4. Watch `precu_logs` for the next minute: a Lua error means it did not start. Say so.
+4. Watch `logs` for the next minute: a Lua error means it did not start. Say so.
 
 ### The automatic schedule
 

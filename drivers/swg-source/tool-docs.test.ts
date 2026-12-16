@@ -24,9 +24,9 @@ describe("tool documentation", () => {
   });
 });
 
-describe("nge_restart", () => {
+describe("restart", () => {
   it("stop and restart wait for a person, whatever the arguments say; no tool takes anyone's yes", async () => {
-    const restart = tools.find((t) => t.name === "nge_restart");
+    const restart = tools.find((t) => t.name === "restart");
     // the tool does not answer: it says the call needs a person, and runTool parks it
     await expect(async () => restart?.execute("t", { action: "restart" })).rejects.toBeInstanceOf(NeedsApproval);
     await expect(async () => restart?.execute("t", { action: "stop", confirmed_by_owner: true })).rejects.toThrow(/stop stops the whole galaxy/);

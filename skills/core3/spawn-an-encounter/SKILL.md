@@ -7,7 +7,7 @@ description: Use when asked to run an encounter or event on a SWGEmu (Core3) ser
 
 Before you start:
 
-1. `precu_online`: who is on, and where. Say who will see it.
+1. `online`: who is on, and where. Say who will see it.
 2. Pick templates with find-a-template. Read the creature's level and whether it
    is aggressive; a high-level aggressive creature in a city kills players.
 3. Pick coordinates with teleport-and-locations (`x, z, y`, `z` is height). Near
@@ -19,7 +19,7 @@ Before you start:
 (`custom_scripts/screenplays/dungeon_master/`), not upstream Core3. Check:
 
 ```text
-precu_lua name="DungeonMaster:list"
+lua name="DungeonMaster:list"
 ```
 
 - A line `DM {"ok":true,...}` means it is loaded. Use the workflow below.
@@ -30,13 +30,13 @@ precu_lua name="DungeonMaster:list"
 Every DungeonMaster call prints one result line starting `DM ` with JSON:
 `ok`, and `error` on failure (`bad_argument`, `object_not_found`,
 `player_not_loaded`, `spawn_failed`, `budget_exceeded`, `destructive_refused`,
-...). `precu_lua` may not return that line when `DungeonMaster` is not your
-`defaultLuaModule`; read it with `precu_logs since=1m grep="DM \{"`.
+...). `lua` may not return that line when `DungeonMaster` is not your
+`defaultLuaModule`; read it with `logs since=1m grep="DM \{"`.
 
 ## With DungeonMaster
 
 The console form is `DungeonMaster:<function>` with string arguments, so in
-`precu_lua` the arguments go in `args`. An argument cannot contain `:`. Write a
+`lua` the arguments go in `args`. An argument cannot contain `:`. Write a
 colon in text as `%3A`, a `%` as `%25`, a `|` as `%7C` and a `;` as `%3B`.
 
 **References** to things: `tag=<tag>` (or a bare tag this module recorded),
@@ -73,12 +73,12 @@ the fork's `dm*` bindings; a server without them answers `not_available`.
 Tag everything with one event name, so it can be listed and swept together.
 
 ```text
-precu_lua name="DungeonMaster:spawn" args=["mobile","dathomir","rancor","100","50","200","90","0","beast1","pit"]
-precu_lua name="DungeonMaster:spawn" args=["mobile","dathomir","rancor","110","50","205","270","0","beast2","pit"]
-precu_lua name="DungeonMaster:say" args=["beast1","The ground shakes."]
-precu_lua name="DungeonMaster:patrol" args=["beast2","110,50,205;130,50,220;110,50,240"]
-precu_lua name="DungeonMaster:attack" args=["beast1","player=Han"]
-precu_lua name="DungeonMaster:list" args=["pit"]
+lua name="DungeonMaster:spawn" args=["mobile","dathomir","rancor","100","50","200","90","0","beast1","pit"]
+lua name="DungeonMaster:spawn" args=["mobile","dathomir","rancor","110","50","205","270","0","beast2","pit"]
+lua name="DungeonMaster:say" args=["beast1","The ground shakes."]
+lua name="DungeonMaster:patrol" args=["beast2","110,50,205;130,50,220;110,50,240"]
+lua name="DungeonMaster:attack" args=["beast1","player=Han"]
+lua name="DungeonMaster:list" args=["pit"]
 ```
 
 Check each `DM` line is `"ok":true` before the next call. A `spawn_failed` is
@@ -92,8 +92,8 @@ usually a wrong template name or a zone that is not loaded.
 anchor must be a live object (a tagged spawn or `player=<name>`).
 
 ```text
-precu_lua name="DungeonMaster:eventStart" args=["wave1","beast1","0|say|beast1|It wakes.;10000|attack|beast1|player=Han;60000|despawn|beast1|"]
-precu_lua name="DungeonMaster:eventStop" args=["wave1"]
+lua name="DungeonMaster:eventStart" args=["wave1","beast1","0|say|beast1|It wakes.;10000|attack|beast1|player=Han;60000|despawn|beast1|"]
+lua name="DungeonMaster:eventStop" args=["wave1"]
 ```
 
 Events survive a screenplay reload but not a server restart.
@@ -101,8 +101,8 @@ Events survive a screenplay reload but not a server restart.
 ### Clean up
 
 ```text
-precu_lua name="DungeonMaster:sweep" args=["pit"]
-precu_lua name="DungeonMaster:list"
+lua name="DungeonMaster:sweep" args=["pit"]
+lua name="DungeonMaster:list"
 ```
 
 `sweep` despawns every record of that event (every record the module holds
@@ -117,7 +117,7 @@ destructive, delete database rows: only for objects you created.
 budget, spawn and item budgets, and checked wrappers:
 
 ```text
-precu_lua name="DungeonMaster:call" args=["MyGm","ambush","spawn_budget=6"]
+lua name="DungeonMaster:call" args=["MyGm","ambush","spawn_budget=6"]
 ```
 
 ## Without the module

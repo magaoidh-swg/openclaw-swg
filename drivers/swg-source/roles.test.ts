@@ -31,7 +31,7 @@ afterEach(async () => {
 });
 
 /** Tools that give, change a character, run code, read the database or stop the server. */
-const ADMIN = ["nge_grant", "nge_player", "nge_quest", "nge_faction", "nge_badge", "nge_collection", "nge_objvar", "nge_lots", "nge_spawn", "nge_undo", "nge_eval", "nge_qatool", "nge_sql", "nge_console", "nge_backup", "nge_restart", "nge_broadcast", "nge_stop"];
+const ADMIN = ["grant", "player", "quest", "faction", "badge", "collection", "objvar", "lots", "spawn", "undo", "eval", "qatool", "sql", "console", "backup", "restart", "broadcast", "stop"];
 
 describe("what a role may read", () => {
   const text = async (r: Promise<{ content: Array<{ text: string }> }> | { content: Array<{ text: string }> }) => (await r).content[0]?.text ?? "";
@@ -39,8 +39,8 @@ describe("what a role may read", () => {
   it("refuses the server's configuration, and paths that climb out of the data", async () => {
     for (const name of ["author", "gamemaster"]) {
       const view = roleOptions(base, role(name));
-      const read = view.tools.find((t) => t.name === "nge_read")!;
-      const find = view.tools.find((t) => t.name === "nge_find")!;
+      const read = view.tools.find((t) => t.name === "read")!;
+      const find = view.tools.find((t) => t.name === "find")!;
       expect(read.description).toContain("reads the game's data only: dsrc/, serverdata/");
       expect(await text(read.execute("1", { path: "exe/linux/localOptions.cfg" }))).toMatch(/^error: this role reads the game's data only .* exe\/linux\/localOptions\.cfg is outside it$/);
       expect(await text(read.execute("1", { path: "/exe/linux/localOptions.cfg" }))).toContain("is outside it");
@@ -54,7 +54,7 @@ describe("what a role may read", () => {
 
   it("leaves the developer's and QA's tools as they are", async () => {
     for (const view of [base, roleOptions(base, DEVELOPER), roleOptions(base, role("qa"))]) {
-      const read = view.tools.find((t) => t.name === "nge_read")!;
+      const read = view.tools.find((t) => t.name === "read")!;
       expect(read.description).not.toContain("In your role");
       expect(await text(read.execute("1", { path: "exe/linux/localOptions.cfg" }))).not.toContain("is outside it");
     }
@@ -102,28 +102,30 @@ describe("modes", () => {
       // a tool an `only` or a `free` names is one the role holds
       for (const tool of [...Object.keys(r.only ?? {}), ...(r.free ?? [])]) expect(r.tools).toContain(tool);
       // no prompt names a tool its role does not hold
-      for (const named of r.prompt.match(/nge_[a-z_]+/g) ?? []) expect(r.tools, `${r.name}'s prompt names ${named}`).toContain(named);
+      // (a tool is named in a prompt by how it is called: `story action=list`, `catalog kind=place`)
+      const everyTool = new Set(base.tools.map((t) => t.name));
+      for (const [, named] of r.prompt.matchAll(/\b([a-z_]+) [a-z_]+=/g)) if (named && everyTool.has(named)) expect(r.tools, `${r.name}'s prompt names ${named}`).toContain(named);
     });
   }
 
   it("the game master holds the story tools of the director and the stage manager, and no administrator's tool", () => {
     const gm = toolsOf("gamemaster");
-    for (const tool of ["nge_story", "nge_scene", "nge_actor", "nge_scene_events", "nge_chronicle", "nge_prop", "nge_narrate", "nge_arc", "nge_world", "nge_canon", "nge_catalog", "nge_history", "nge_events"]) expect(gm).toContain(tool);
+    for (const tool of ["story", "scene", "actor", "scene_events", "chronicle", "prop", "narrate", "arc", "world", "canon", "catalog", "history", "events"]) expect(gm).toContain(tool);
     expect(gm.filter((n) => ADMIN.includes(n))).toEqual([]);
-    for (const tool of ["nge_eval", "nge_sql", "nge_grant", "nge_console", "nge_restart", "nge_backup", "nge_player", "nge_objvar", "nge_qatool", "nge_tell", "nge_activity"]) expect(gm).not.toContain(tool);
+    for (const tool of ["eval", "sql", "grant", "console", "restart", "backup", "player", "objvar", "qatool", "tell", "activity"]) expect(gm).not.toContain(tool);
   });
 
   it("no role but the developer and QA holds a tool that runs code, reads the database or stops the server", () => {
     const holders = (tool: string) => ROLES.filter((r) => holds(r, tool)).map((r) => r.name);
-    for (const tool of ["nge_eval", "nge_sql", "nge_console", "nge_qatool"]) expect(holders(tool)).toEqual(["qa"]);
-    for (const tool of ["nge_restart", "nge_backup", "nge_broadcast", "nge_stop", "nge_undo"]) expect(holders(tool)).toEqual([]);
-    expect(holders("nge_grant")).toEqual(["qa", "support"]);
-    expect(holders("nge_actor")).toEqual(["gamemaster"]);
-    expect(holders("nge_scene")).toEqual(["gamemaster"]);
-    expect(holders("nge_chronicle")).toEqual(["qa", "support", "gamemaster"]);
-    expect(holders("nge_draft")).toEqual(["author"]);
-    expect(holders("nge_canon")).toEqual(["qa", "support", "gamemaster", "author", "narrator"]);
-    expect(holders("nge_narrate")).toEqual(["gamemaster", "narrator"]);
+    for (const tool of ["eval", "sql", "console", "qatool"]) expect(holders(tool)).toEqual(["qa"]);
+    for (const tool of ["restart", "backup", "broadcast", "stop", "undo"]) expect(holders(tool)).toEqual([]);
+    expect(holders("grant")).toEqual(["qa", "support"]);
+    expect(holders("actor")).toEqual(["gamemaster"]);
+    expect(holders("scene")).toEqual(["gamemaster"]);
+    expect(holders("chronicle")).toEqual(["qa", "support", "gamemaster"]);
+    expect(holders("draft")).toEqual(["author"]);
+    expect(holders("canon")).toEqual(["qa", "support", "gamemaster", "author", "narrator"]);
+    expect(holders("narrate")).toEqual(["gamemaster", "narrator"]);
     // the author and the narrator hold nothing that changes a character
     expect([...toolsOf("author"), ...toolsOf("narrator")].filter((n) => ADMIN.includes(n))).toEqual([]);
   });
@@ -131,25 +133,25 @@ describe("modes", () => {
   it("every role reads the news; only the game master and the developer write a headline or take one out", async () => {
     const refused = /^writing or removing a headline is not this role's: the game master does it/;
     for (const r of MODES) {
-      expect(holds(r, "nge_news"), r.name).toBe(true);
-      const add = await refusal(r, "nge_news", { action: "add", text: "The fair opens in Theed." });
-      const remove = await refusal(r, "nge_news", { action: "remove", id: "n-00000000" });
+      expect(holds(r, "news"), r.name).toBe(true);
+      const add = await refusal(r, "news", { action: "add", text: "The fair opens in Theed." });
+      const remove = await refusal(r, "news", { action: "remove", id: "n-00000000" });
       if (r.name === "gamemaster" || r.name === "developer") expect([add, remove]).toEqual([undefined, undefined]);
       else {
         expect(add).toMatch(refused);
         expect(remove).toMatch(refused);
       }
       // reading is every role's
-      expect(await refusal(r, "nge_news", { planet: "naboo" })).toBeUndefined();
-      expect(await refusal(r, "nge_news", { action: "read" })).toBeUndefined();
+      expect(await refusal(r, "news", { planet: "naboo" })).toBeUndefined();
+      expect(await refusal(r, "news", { action: "read" })).toBeUndefined();
     }
     // the game master's headline reaches the tool, where it waits for a person (the approvals tests park and approve one)
-    const news = roleOptions(base, role("gamemaster")).tools.find((t) => t.name === "nge_news")!;
+    const news = roleOptions(base, role("gamemaster")).tools.find((t) => t.name === "news")!;
     await expect(news.execute("1", { action: "add", text: "The fair opens in Theed." })).rejects.toThrow(/needs a person's approval: a headline is read by every player/);
   });
 
   it("refuses a role that names a tool the server does not have", () => {
-    expect(() => roleOptions(base, { ...role("narrator"), tools: ["nge_nope"] })).toThrow(/does not have: nge_nope/);
+    expect(() => roleOptions(base, { ...role("narrator"), tools: ["no_such_tool"] })).toThrow(/does not have: no_such_tool/);
   });
 });
 
@@ -169,96 +171,96 @@ describe("a role's limits, decided from the call alone", () => {
 
   it("the target rule: anyone, test characters only, or nobody", async () => {
     // anyone
-    expect(await refusal(role("gamemaster"), "nge_scene", { player: "kira" }, test)).toBeUndefined();
-    expect(await refusal(DEVELOPER, "nge_grant", { player: "kira", kind: "credits", count: 9 }, test)).toBeUndefined();
+    expect(await refusal(role("gamemaster"), "scene", { player: "kira" }, test)).toBeUndefined();
+    expect(await refusal(DEVELOPER, "grant", { player: "kira", kind: "credits", count: 9 }, test)).toBeUndefined();
     // test characters only: a change must name one; a read is for anyone
     const qa = role("qa");
-    expect(await refusal(qa, "nge_grant", { player: "TESTA", kind: "credits", count: 9 }, test)).toBeUndefined();
-    expect(await refusal(qa, "nge_grant", { player: "kira", kind: "credits", count: 9 }, test)).toContain("kira is not on the test list (testa)");
-    expect(await refusal(qa, "nge_tell", { to: "kira", text: "x" }, test)).toContain("kira is not on the test list");
-    expect(await refusal(qa, "nge_eval", { code: "x", undo: "y" }, test)).toContain("this call names no character");
-    expect(await refusal(qa, "nge_eval", { code: "x", mode: "read" }, test)).toBeUndefined();
-    expect(await refusal(qa, "nge_inspect", { player: "kira" }, test)).toBeUndefined();
-    expect(await refusal(qa, "nge_quest", { player: "kira", action: "list" }, test)).toBeUndefined();
-    expect(await refusal(qa, "nge_quest", { player: "kira", action: "complete", name: "x" }, test)).toContain("not on the test list");
-    expect(await refusal(qa, "nge_lots", { player: "kira" }, test)).toBeUndefined();
-    expect(await refusal(qa, "nge_lots", { player: "kira", delta: 1 }, test)).toContain("not on the test list");
+    expect(await refusal(qa, "grant", { player: "TESTA", kind: "credits", count: 9 }, test)).toBeUndefined();
+    expect(await refusal(qa, "grant", { player: "kira", kind: "credits", count: 9 }, test)).toContain("kira is not on the test list (testa)");
+    expect(await refusal(qa, "tell", { to: "kira", text: "x" }, test)).toContain("kira is not on the test list");
+    expect(await refusal(qa, "eval", { code: "x", undo: "y" }, test)).toContain("this call names no character");
+    expect(await refusal(qa, "eval", { code: "x", mode: "read" }, test)).toBeUndefined();
+    expect(await refusal(qa, "inspect", { player: "kira" }, test)).toBeUndefined();
+    expect(await refusal(qa, "quest", { player: "kira", action: "list" }, test)).toBeUndefined();
+    expect(await refusal(qa, "quest", { player: "kira", action: "complete", name: "x" }, test)).toContain("not on the test list");
+    expect(await refusal(qa, "lots", { player: "kira" }, test)).toBeUndefined();
+    expect(await refusal(qa, "lots", { player: "kira", delta: 1 }, test)).toContain("not on the test list");
     // with no context at all (nothing was set up), nobody is a test character
-    expect(await refusal(qa, "nge_grant", { player: "testa", kind: "credits", count: 9 })).toContain("(nobody yet)");
+    expect(await refusal(qa, "grant", { player: "testa", kind: "credits", count: 9 })).toContain("(nobody yet)");
     // nobody
-    expect(await refusal({ ...role("author"), tools: ["nge_grant"] }, "nge_grant", { player: "kira" }, test)).toBe("the author role changes no character: nge_grant for kira is not this role's");
-    expect(await refusal(role("author"), "nge_story", { action: "open", player: "kira" }, test)).toBeUndefined();
+    expect(await refusal({ ...role("author"), tools: ["grant"] }, "grant", { player: "kira" }, test)).toBe("the author role changes no character: grant for kira is not this role's");
+    expect(await refusal(role("author"), "story", { action: "open", player: "kira" }, test)).toBeUndefined();
   });
 
   it("support: no credits, skills or experience, one quest item at a time, a short list of fixes", async () => {
     const s = role("support");
-    for (const kind of ["credits", "skill", "xp", "buff", "frog"]) expect(await refusal(s, "nge_grant", { player: "kira", kind, name: "x", count: 1 }, test)).toMatch(/uses nge_grant with kind=static_item, template only/);
+    for (const kind of ["credits", "skill", "xp", "buff", "frog"]) expect(await refusal(s, "grant", { player: "kira", kind, name: "x", count: 1 }, test)).toMatch(/uses grant with kind=static_item, template only/);
     // what is left is a fix, and a fix is made as a call of a ticket's approved plan: `planned`, which only the service says
     const planned = (tool: string, args: Record<string, unknown>) => refusal(s, tool, args, test, undefined, true);
-    expect(await planned("nge_grant", { player: "kira", kind: "static_item", name: "item_quest_datapad" })).toBeUndefined();
-    expect(await planned("nge_grant", { player: "kira", kind: "static_item", name: "item_quest_datapad", count: 1 })).toBeUndefined();
+    expect(await planned("grant", { player: "kira", kind: "static_item", name: "item_quest_datapad" })).toBeUndefined();
+    expect(await planned("grant", { player: "kira", kind: "static_item", name: "item_quest_datapad", count: 1 })).toBeUndefined();
     // a plan does not get past the role's limits either
-    expect(await planned("nge_grant", { player: "kira", kind: "credits", count: 1 })).toMatch(/uses nge_grant with kind=static_item, template only/);
-    expect(await planned("nge_grant", { player: "kira", kind: "static_item", name: "armor_composite_helmet" })).toContain("the game's quest tables do not name armor_composite_helmet");
-    expect(await planned("nge_player", { player: "kira", action: "kill" })).toContain("action=kill is not this role's");
-    expect(await refusal(s, "nge_grant", { player: "kira", kind: "static_item", name: "item_quest_datapad", count: 2 }, test)).toContain("count must be 1");
-    expect(await refusal(s, "nge_grant", { player: "kira", kind: "static_item", name: "armor_composite_helmet" }, test)).toContain("the game's quest tables do not name armor_composite_helmet");
-    expect(await refusal(s, "nge_grant", { player: "kira", kind: "static_item" }, test)).toContain("name is required");
+    expect(await planned("grant", { player: "kira", kind: "credits", count: 1 })).toMatch(/uses grant with kind=static_item, template only/);
+    expect(await planned("grant", { player: "kira", kind: "static_item", name: "armor_composite_helmet" })).toContain("the game's quest tables do not name armor_composite_helmet");
+    expect(await planned("player", { player: "kira", action: "kill" })).toContain("action=kill is not this role's");
+    expect(await refusal(s, "grant", { player: "kira", kind: "static_item", name: "item_quest_datapad", count: 2 }, test)).toContain("count must be 1");
+    expect(await refusal(s, "grant", { player: "kira", kind: "static_item", name: "armor_composite_helmet" }, test)).toContain("the game's quest tables do not name armor_composite_helmet");
+    expect(await refusal(s, "grant", { player: "kira", kind: "static_item" }, test)).toContain("name is required");
     // when the game cannot be asked, the item is refused
-    expect(await refusal(s, "nge_grant", { player: "kira", kind: "static_item", name: "item_quest_datapad" })).toContain("cannot be read now");
-    expect(await refusal(s, "nge_grant", { player: "kira", kind: "static_item", name: "item_quest_datapad" }, { testCharacters: () => [], questItem: async () => undefined })).toContain("cannot be read now");
-    for (const action of ["heal", "revive", "warp", "unfreeze"]) expect(await planned("nge_player", { player: "kira", action })).toBeUndefined();
-    for (const action of ["kill", "freeze", "invulnerable", "vulnerable", "clearbuffs", "revoke_skills"]) expect(await refusal(s, "nge_player", { player: "kira", action }, test)).toContain(`action=${action} is not this role's`);
-    expect(await refusal(s, "nge_player", { player: "kira" }, test)).toBe("the support role uses nge_player with action=heal, revive, warp, unfreeze only");
-    for (const action of ["list", "status", "grant", "complete", "clear"]) expect(await planned("nge_quest", { player: "kira", action, name: "x" })).toBeUndefined();
-    expect(await refusal(s, "nge_chronicle", { player: "kira", action: "create" }, test)).toContain("action=status, advance only");
-    expect(s.free).toEqual(["nge_tell"]);
+    expect(await refusal(s, "grant", { player: "kira", kind: "static_item", name: "item_quest_datapad" })).toContain("cannot be read now");
+    expect(await refusal(s, "grant", { player: "kira", kind: "static_item", name: "item_quest_datapad" }, { testCharacters: () => [], questItem: async () => undefined })).toContain("cannot be read now");
+    for (const action of ["heal", "revive", "warp", "unfreeze"]) expect(await planned("player", { player: "kira", action })).toBeUndefined();
+    for (const action of ["kill", "freeze", "invulnerable", "vulnerable", "clearbuffs", "revoke_skills"]) expect(await refusal(s, "player", { player: "kira", action }, test)).toContain(`action=${action} is not this role's`);
+    expect(await refusal(s, "player", { player: "kira" }, test)).toBe("the support role uses player with action=heal, revive, warp, unfreeze only");
+    for (const action of ["list", "status", "grant", "complete", "clear"]) expect(await planned("quest", { player: "kira", action, name: "x" })).toBeUndefined();
+    expect(await refusal(s, "chronicle", { player: "kira", action: "create" }, test)).toContain("action=status, advance only");
+    expect(s.free).toEqual(["tell"]);
   });
 
   it("support changes the game only as a call of a ticket's approved plan; reading, the ticket and its own words are free", async () => {
     const s = role("support");
     expect(s.changes).toBe("ticket");
     expect(MODES.filter((r) => r.changes).map((r) => r.name)).toEqual(["support"]);
-    const outside = /^the support role changes the game only through a ticket, and this call is not the next call of a ticket's approved plan: nothing was done, and it is not kept for approval\. Open a ticket \(nge_ticket action=open\)/;
+    const outside = /^the support role changes the game only through a ticket, and this call is not the next call of a ticket's approved plan: nothing was done, and it is not kept for approval\. Open a ticket \(ticket action=open\)/;
     const changes: Array<[string, Record<string, unknown>]> = [
-      ["nge_grant", { player: "kira", kind: "static_item", name: "item_quest_datapad" }],
-      ["nge_player", { player: "kira", action: "warp", scene: "tatooine", x: 1, z: 1 }],
-      ["nge_quest", { player: "kira", action: "complete", name: "x" }],
-      ["nge_chronicle", { player: "kira", action: "advance", chronicle: "700", task: 1 }],
+      ["grant", { player: "kira", kind: "static_item", name: "item_quest_datapad" }],
+      ["player", { player: "kira", action: "warp", scene: "tatooine", x: 1, z: 1 }],
+      ["quest", { player: "kira", action: "complete", name: "x" }],
+      ["chronicle", { player: "kira", action: "advance", chronicle: "700", task: 1 }],
     ];
     for (const [tool, args] of changes) {
       expect(await refusal(s, tool, args, test), tool).toMatch(outside);
       expect(await refusal(s, tool, args, test, undefined, true), tool).toBeUndefined();
     }
     // what changes nothing needs no ticket
-    for (const [tool, args] of [["nge_inspect", { player: "kira" }], ["nge_quest", { player: "kira", action: "status", name: "x" }], ["nge_chronicle", { player: "kira", action: "status" }], ["nge_inventory", { player: "kira" }]] as Array<[string, Record<string, unknown>]>) {
+    for (const [tool, args] of [["inspect", { player: "kira" }], ["quest", { player: "kira", action: "status", name: "x" }], ["chronicle", { player: "kira", action: "status" }], ["inventory", { player: "kira" }]] as Array<[string, Record<string, unknown>]>) {
       expect(await refusal(s, tool, args, test), tool).toBeUndefined();
     }
     // the ticket itself, and the role's own words to the player
-    for (const action of ["open", "verify", "plan", "act", "ask", "confirm", "close", "read", "list"]) expect(await refusal(s, "nge_ticket", { action, ticket: 1 }, test), action).toBeUndefined();
-    expect(await refusal(s, "nge_tell", { to: "kira", text: "A person is being asked." }, test)).toBeUndefined();
-    expect(changesSomething("nge_ticket", { action: "act", ticket: 1 })).toBe(false);
+    for (const action of ["open", "verify", "plan", "act", "ask", "confirm", "close", "read", "list"]) expect(await refusal(s, "ticket", { action, ticket: 1 }, test), action).toBeUndefined();
+    expect(await refusal(s, "tell", { to: "kira", text: "A person is being asked." }, test)).toBeUndefined();
+    expect(changesSomething("ticket", { action: "act", ticket: 1 })).toBe(false);
     // only the developer holds it besides
-    expect(ROLES.filter((r) => holds(r, "nge_ticket")).map((r) => r.name)).toEqual(["support"]);
+    expect(ROLES.filter((r) => holds(r, "ticket")).map((r) => r.name)).toEqual(["support"]);
     // no other role is held to tickets: the game master's quest is not refused for want of one
-    expect(await refusal(role("gamemaster"), "nge_chronicle", { player: "kira", action: "create" }, test)).toBeUndefined();
+    expect(await refusal(role("gamemaster"), "chronicle", { player: "kira", action: "create" }, test)).toBeUndefined();
   });
 
   it("qa's eval, and the roles that keep stories but do not start them", async () => {
     const qa = role("qa");
-    expect(await refusal(qa, "nge_eval", { player: "testa", code: "x", undo: "y" }, test)).toBeUndefined();
-    expect(await refusal(qa, "nge_eval", { player: "testa", code: "x", mode: "dangerous" }, test)).toContain("mode=dangerous is not this role's");
-    expect(await refusal(qa, "nge_world", {}, test)).toBeUndefined();
-    expect(await refusal(qa, "nge_world", { action: "place" }, test)).toContain("action=list only");
-    expect(await refusal(qa, "nge_arc", { action: "start", arc: "x" }, test)).toContain("action=list, read only");
+    expect(await refusal(qa, "eval", { player: "testa", code: "x", undo: "y" }, test)).toBeUndefined();
+    expect(await refusal(qa, "eval", { player: "testa", code: "x", mode: "dangerous" }, test)).toContain("mode=dangerous is not this role's");
+    expect(await refusal(qa, "world", {}, test)).toBeUndefined();
+    expect(await refusal(qa, "world", { action: "place" }, test)).toContain("action=list only");
+    expect(await refusal(qa, "arc", { action: "start", arc: "x" }, test)).toContain("action=list, read only");
     for (const name of ["author", "narrator"]) {
-      expect(await refusal(role(name), "nge_story", { action: "start", story: "x", player: "kira" }, test)).toContain("action=start is not this role's");
-      expect(await refusal(role(name), "nge_story", { action: "restage", story: "x" }, test)).toContain("action=restage is not this role's");
-      expect(await refusal(role(name), "nge_story", { action: "note", story: "x", text: "y" }, test)).toBeUndefined();
+      expect(await refusal(role(name), "story", { action: "start", story: "x", player: "kira" }, test)).toContain("action=start is not this role's");
+      expect(await refusal(role(name), "story", { action: "restage", story: "x" }, test)).toContain("action=restage is not this role's");
+      expect(await refusal(role(name), "story", { action: "note", story: "x", text: "y" }, test)).toBeUndefined();
     }
-    expect(await refusal(role("gamemaster"), "nge_story", { action: "start", story: "x", player: "kira" }, test)).toBeUndefined();
-    expect(changesSomething("nge_eval", { mode: "read" })).toBe(false);
-    expect(changesSomething("nge_eval", {})).toBe(true);
+    expect(await refusal(role("gamemaster"), "story", { action: "start", story: "x", player: "kira" }, test)).toBeUndefined();
+    expect(changesSomething("eval", { mode: "read" })).toBe(false);
+    expect(changesSomething("eval", {})).toBe(true);
   });
 });
 
@@ -303,7 +305,7 @@ describe("tokens", () => {
     expect(await names(MAIN)).toEqual(base.tools.map((t) => t.name).sort());
     const old = await connect(T("d"));
     expect(old.getInstructions()).toMatch(/^You are connected in the gamemaster role/);
-    const denied = await old.callTool({ name: "nge_grant", arguments: { player: "kira", kind: "credits", count: 1 } });
-    expect((denied.content as Array<{ text: string }>)[0]?.text).toBe("error: unknown tool nge_grant");
+    const denied = await old.callTool({ name: "grant", arguments: { player: "kira", kind: "credits", count: 1 } });
+    expect((denied.content as Array<{ text: string }>)[0]?.text).toBe("error: unknown tool grant");
   });
 });

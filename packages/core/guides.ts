@@ -14,7 +14,7 @@ export interface Guide {
 
 const MARKDOWN = "text/markdown";
 
-/** `toolName` is the driver's own, e.g. nge_guide. */
+/** `toolName` is the driver's own, e.g. guide. */
 export function guideTool(toolName: string, guides: readonly Guide[]): ToolDefinition {
   const list = guides.map((g) => `- ${g.name}: ${g.description}`).join("\n");
   return {

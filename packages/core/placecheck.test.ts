@@ -158,7 +158,7 @@ describe("what is done with a point", () => {
 });
 
 describe("the method body run in the game", () => {
-  it("only reads, fits the rules of nge_eval mode=read, and carries the thresholds this side judges by", () => {
+  it("only reads, fits the rules of eval mode=read, and carries the thresholds this side judges by", () => {
     expect(() => checkEvalCode(PLACE_EVAL_BODY, "read")).not.toThrow();
     for (const native of ["getHeightAtLocation(", "isBelowWater(", "getWaterTableHeight(", "getCoverAtLocation(", "getNonCreaturesInRange(", "getObjectCollisionRadius(", "getGameObjectType(", "getTemplateName(", "getLocation(", "getCurrentSceneName("]) expect(PLACE_EVAL_BODY).toContain(native);
     // the natives that sound right and are not: one always says yes, one always says no

@@ -37,7 +37,7 @@ import { changesSomething, playersNamed } from "./changes.js";
 export const TICKET_ACTIONS = ["open", "verify", "plan", "act", "ask", "confirm", "close", "read", "list"] as const;
 
 /** Reads that say nothing about a player's state: they are not kept as what a verification read. */
-const NOT_EVIDENCE: ReadonlySet<string> = new Set(["nge_ticket", "nge_guide", "nge_approval", "nge_canon", "nge_news"]);
+const NOT_EVIDENCE: ReadonlySet<string> = new Set(["ticket", "guide", "approval", "canon", "news"]);
 /** Longest result of a read kept with a verification, and of a plan's call kept with the ticket. */
 const RESULT_KEPT = 600;
 const CHARACTER = /^[A-Za-z][A-Za-z'-]{0,39}$/;
@@ -89,7 +89,7 @@ function argsOf(json: string): Record<string, unknown> | undefined {
 
 /** Why a call cannot be part of this ticket's plan, in the role's view of the server; undefined when it can. */
 async function callProblem(view: McpOptions, role: string, t: Ticket, call: PlannedCall, signal?: AbortSignal): Promise<string | undefined> {
-  if (call.tool === "nge_ticket" || call.tool === "nge_approval") return "a plan lists the calls that put the game right, not calls to the ticket or the approvals";
+  if (call.tool === "ticket" || call.tool === "approval") return "a plan lists the calls that put the game right, not calls to the ticket or the approvals";
   const def = view.tools.find((x) => x.name === call.tool);
   if (!def) return `the ${role} role has no tool ${call.tool}`;
   if (!changesSomething(call.tool, call.args)) return "it changes nothing. Read now, without a plan: a plan lists only what changes the game";
@@ -137,7 +137,7 @@ export function openDesk(settings: object, o: DeskOptions): TicketDesk {
   async function ticketOf(value: unknown): Promise<Ticket> {
     const id = typeof value === "number" ? value : Number(value);
     const t = Number.isInteger(id) && id > 0 ? await (await o.store()).getTicket(id) : undefined;
-    if (!t) throw new TicketProblem(`no ticket ${String(value ?? "")} (nge_ticket action=list status=all shows them)`);
+    if (!t) throw new TicketProblem(`no ticket ${String(value ?? "")} (ticket action=list status=all shows them)`);
     return settle(t);
   }
 
@@ -202,7 +202,7 @@ export function openDesk(settings: object, o: DeskOptions): TicketDesk {
           });
         if (!unverified && !reads.some((c) => !c.isError)) {
           throw new TicketProblem(
-            `nothing was read since ticket ${t.id}'s last entry, so there is nothing to record as verified. Read ${t.player}'s state first (nge_inspect, nge_inventory, nge_quest action=status, nge_chronicle action=status, nge_events, nge_history) and call verify again. If what they say cannot be checked by reading, say so: unverified=true, with why in text.`,
+            `nothing was read since ticket ${t.id}'s last entry, so there is nothing to record as verified. Read ${t.player}'s state first (inspect, inventory, quest action=status, chronicle action=status, events, history) and call verify again. If what they say cannot be checked by reading, say so: unverified=true, with why in text.`,
           );
         }
         const kept: ReadCall[] = reads.map((c) => ({ n: c.n, ts: c.ts, tool: c.tool, args: c.args, ok: !c.isError, result: clip(c.result, RESULT_KEPT) }));
@@ -228,7 +228,7 @@ export function openDesk(settings: object, o: DeskOptions): TicketDesk {
         const policy: ApprovalPolicy = caller?.policy ?? "all";
         if (caller?.person !== undefined) {
           // A person wrote the plan themselves: it is approved as it was written, and kept with the approvals.
-          const a = await s.addApproval({ role, client, tool: "nge_ticket", args: JSON.stringify(kept), reason, expires: iso() }, iso(), { state: "done", by: caller.person, result: "written by a person: approved as it was written" });
+          const a = await s.addApproval({ role, client, tool: "ticket", args: JSON.stringify(kept), reason, expires: iso() }, iso(), { state: "done", by: caller.person, result: "written by a person: approved as it was written" });
           let after = await apply(t, undefined, { kind: "plan", who, text, data: { calls, approval: a.id } }, { ...change, plan, approval: a.id });
           after = await apply(after, { what: "approve" }, { kind: "approved", who: caller.person, text: `approval ${a.id}: the plan was written by a person`, data: { approval: a.id } });
           return [`ticket ${t.id}: the plan (${calls.length} call(s)) is approved, because a person wrote it.`, ...listed, nextStep(after)].join("\n");
@@ -238,12 +238,12 @@ export function openDesk(settings: object, o: DeskOptions): TicketDesk {
           after = await apply(after, { what: "approve" }, { kind: "approved", who: `the ${role} mode's policy`, text: "nobody is asked: this mode's approval policy is none" });
           return [`ticket ${t.id}: the plan (${calls.length} call(s)) is kept. Nobody is asked: this mode's approval policy is none.`, ...listed, nextStep(after)].join("\n");
         }
-        const a = await o.approvals.ask({ tool: "nge_ticket", args: kept, role, client, ...(caller?.agent ? { agent: caller.agent } : {}) }, reason);
+        const a = await o.approvals.ask({ tool: "ticket", args: kept, role, client, ...(caller?.agent ? { agent: caller.agent } : {}) }, reason);
         await apply(t, undefined, { kind: "plan", who, text, data: { calls, approval: a.id } }, { ...change, plan, approval: a.id });
         return [
           `ticket ${t.id}: the plan (${calls.length} call(s)) waits for a person: approval ${a.id}, on the Approvals page and on the ticket's page of the web application. Nothing was done and nothing was sent to the game.`,
           ...listed,
-          `Tell the player that a person is being asked; do not promise that it will happen. When it is approved (nge_ticket action=read ticket=${t.id}), run it: nge_ticket action=act ticket=${t.id}. It waits until ${a.expires}.`,
+          `Tell the player that a person is being asked; do not promise that it will happen. When it is approved (ticket action=read ticket=${t.id}), run it: ticket action=act ticket=${t.id}. It waits until ${a.expires}.`,
         ].join("\n");
       }
 
@@ -277,7 +277,7 @@ export function openDesk(settings: object, o: DeskOptions): TicketDesk {
         const at = iso();
         move(t, { what: "ask", at });
         const question = p.text === undefined || p.text === null || p.text === "" ? `About your report (ticket ${t.id}): we have made a change for you. Is it fixed now? Please answer yes or no, and say what is still wrong if it is not.` : textArg(p.text, "text: the question to the player", 400);
-        const told = await runTool(o.view(role), "nge_tell", { to: t.player, text: question }, { id: `ticket-${t.id}-ask`, client, role, signal, ...(caller?.person !== undefined ? { person: caller.person } : {}), ...(caller?.agent ? { agent: caller.agent } : {}), ticket: t.id });
+        const told = await runTool(o.view(role), "tell", { to: t.player, text: question }, { id: `ticket-${t.id}-ask`, client, role, signal, ...(caller?.person !== undefined ? { person: caller.person } : {}), ...(caller?.agent ? { agent: caller.agent } : {}), ticket: t.id });
         if (told.isError || told.text.startsWith("waiting for approval")) throw new TicketProblem(`ticket ${t.id}: the player could not be asked, so the ticket is not waiting for them: ${told.text.replace(/^error: /, "")}`);
         const after = await apply(t, { what: "ask", at }, { kind: "asked", who, text: question });
         return [`ticket ${t.id}: ${t.player} was asked by tell whether it is fixed. The ticket waits for them.`, nextStep(after)].join("\n");
@@ -292,7 +292,7 @@ export function openDesk(settings: object, o: DeskOptions): TicketDesk {
 
       // close
       const closed = await close(t, p.closed_as, p.text, who);
-      return `ticket ${closed.id} closed as ${closedText(closed.closedAs as ClosedAs)}. ${t.state === "planned" ? "Its plan was withdrawn: it will not be approved. " : ""}nge_ticket action=read ticket=${closed.id} shows the whole record.`;
+      return `ticket ${closed.id} closed as ${closedText(closed.closedAs as ClosedAs)}. ${t.state === "planned" ? "Its plan was withdrawn: it will not be approved. " : ""}ticket action=read ticket=${closed.id} shows the whole record.`;
     },
 
     async planApproved(a, by) {
@@ -334,10 +334,10 @@ export function openDesk(settings: object, o: DeskOptions): TicketDesk {
   return desk;
 }
 
-/** nge_ticket: a player's problem from the first message to "is it fixed?", kept by this server. */
+/** ticket: a player's problem from the first message to "is it fixed?", kept by this server. */
 export function ticketTool(settings: object): ToolDefinition {
   return {
-    name: "nge_ticket",
+    name: "ticket",
     label: "Support tickets",
     description: [
       "A support ticket: a player's problem, kept by this server from their first message to their answer to \"is it fixed?\". It is how a fix is made: you verify by reading, write the fix as a plan of exact tool calls, a person approves the plan as a whole, and then this server makes the plan's calls for you, one at a time and exactly as approved. The ticket outlasts this conversation: anyone can read it later and see what was checked, what was done and what the player said. Actions, in the order a ticket takes them:",
@@ -376,7 +376,7 @@ export function ticketTool(settings: object): ToolDefinition {
             additionalProperties: false,
             required: ["tool", "args"],
             properties: {
-              tool: { type: "string", description: "The tool's name, such as nge_grant." },
+              tool: { type: "string", description: "The tool's name, such as grant." },
               args: { type: "object", description: "Its arguments, exactly as the call is to be made." },
             },
           },
