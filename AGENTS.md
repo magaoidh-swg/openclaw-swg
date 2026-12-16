@@ -109,6 +109,23 @@ through the pointers in `.claude/skills/`). Load the one that fits before you st
 | [`core3-engine`](.agents/skills/core3-engine/SKILL.md) | Core3 as far as its driver needs |
 | [`gm-in-game-test`](.agents/skills/gm-in-game-test/SKILL.md) | Trying a change in the real game, and what went wrong before |
 
+**Agent setup**, the same for every coding harness. Run `npm run agents:setup` once after you
+clone, and again to update:
+
+- **Documentation servers**, declared in `.mcp.json` (Claude Code and others) and
+  `.codex/config.toml` (Codex): Context7, for current documentation of the libraries (its
+  queries leave the machine: ask about a library, never send project text), and the Strands
+  Agents documentation server for `apps/studio` (needs `uv`). A harness asks you to approve them,
+  and reads them only in a folder you trust.
+- **The shared SWG server skills**, the plugins `swg-source` and `core3` of
+  [magaoidh-swg/swg-server-skills](https://github.com/magaoidh-swg/swg-server-skills): what is
+  true of any SWG Source or Core3 server. `.claude/settings.json` offers them to Claude Code when
+  you trust the folder; the setup installs them for this clone with the `claude` and `codex`
+  command lines it finds on the PATH. Another harness: `npx skills add magaoidh-swg/swg-server-skills`.
+- **Third-party skills**, pinned to a commit in `scripts/agent-skills.json`: shadcn/ui's own skill
+  and three of Docker's. The setup copies them into `.agents/skills/` and `.claude/skills/`, where
+  git ignores them. To update one, change its commit there.
+
 **The engines' sources** are other repositories: SWG Source in
 [swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) (scripts, tables),
 [swgsource-src](https://github.com/magaoidh-swg/swgsource-src) (C++) and

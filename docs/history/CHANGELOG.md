@@ -6,6 +6,21 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### Agent setup for people and agents who work on this repository (issue #185)
+
+Nothing changes for a running server.
+
+- `.mcp.json` and `.codex/config.toml` declare two documentation servers: Context7 and the Strands
+  Agents documentation server (`uvx strands-agents-mcp-server`, now maintained in
+  `strands-agents/harness-sdk`).
+- `.claude/settings.json` offers Claude Code the plugins `swg-source` and `core3` of
+  magaoidh-swg/swg-server-skills.
+- `npm run agents:setup` installs those plugins with the `claude` and `codex` command lines it
+  finds, and copies the third-party skills pinned in `scripts/agent-skills.json` (shadcn/ui's
+  skill, Docker's `docker-build-strategies`, `docker-compose-patterns` and
+  `docker-destructive-guardrails`) into `.agents/skills/` and `.claude/skills/`, where git ignores
+  them.
+
 ### The Tools page names the modes it marks (issue #189)
 
 - The badges on a tool show each mode by its title (Game master, Support, QA, Author, Narrator)

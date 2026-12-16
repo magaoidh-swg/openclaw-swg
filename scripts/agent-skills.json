@@ -1,0 +1,24 @@
+{
+  "about": "Third-party skills for agents who work on this repository, pinned to a commit. `npm run agents:setup` copies each into .agents/skills/ and .claude/skills/, where git ignores them. To update one, change its commit here and run the setup again.",
+  "sources": [
+    {
+      "repo": "shadcn-ui/ui",
+      "commit": "e6e247e855b0a72d056db5645541a39399ddf6da",
+      "licence": "MIT",
+      "docs": "https://ui.shadcn.com/docs/skills",
+      "skills": ["skills/shadcn"]
+    },
+    {
+      "repo": "docker/skills",
+      "commit": "8dda0341f9789928a2bc94d76b5fa822500ad830",
+      "licence": "Apache-2.0",
+      "docs": "https://docs.docker.com/ai/skills/",
+      "skills": ["skills/docker-build-strategies", "skills/docker-compose-patterns", "skills/docker-destructive-guardrails"]
+    }
+  ],
+  "plugins": {
+    "marketplace": "magaoidh-swg/swg-server-skills",
+    "name": "swg-server-skills",
+    "install": ["swg-source", "core3"]
+  }
+}
