@@ -1,0 +1,379 @@
+"""The runner: this application's own agent answering players in game.
+
+The game master service keeps the turns (``drivers/swg-source/turns.ts``): a routed tell to a name
+that is answered here waits there in its player's lane. This loop asks for the next one
+(``POST /runner/claim``, with the key this service already holds), runs one plain Strands
+``Agent`` for it with the mode's tools through ``/mcp`` and the token made for that turn alone,
+and says how it ended (``POST /runner/turns/<n>/end``). The service sends the answer to the player.
+
+What a model cannot argue with is the service's: who the turn may act on, its tool calls, its
+token's death. This loop holds what only it can see: the time it runs (it cancels the agent),
+the tokens the model used, and a model that keeps making the same refused call. It also watches
+the turn's state, so that a person's Stop ends the loop at once and not at its next tool call.
+
+The agent gets no shell, no files and no web: only the tools the turn's token opens.
+"""
+
+import asyncio
+import contextlib
+import logging
+import threading
+import time
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
+from typing import Any, Literal, cast
+
+import httpx
+from pydantic import BaseModel, Field
+from strands import Agent
+from strands.tools.mcp import MCPClient
+
+from studio.agent import CLIENT_NAME, REPEATS_MAX, Refusals, _text_of, client_version
+from studio.models import ModelChoice, build_model
+from studio.usage import Tokens, tokens_from
+
+log = logging.getLogger("studio.runner")
+
+# Turns this runner runs at once. The service holds its own limit (four, every name together) when it hands them out.
+RUNNING_MAX = 4
+# How often an idle runner asks for work, and how long it waits after the service could not be asked.
+POLL_SECONDS = 2.0
+BACKOFF_SECONDS = 30.0
+# How often a running turn's state is read, so a person's Stop ends the loop between two tool calls.
+WATCH_SECONDS = 2.0
+# After the agent was told to stop, how long it may take to wind down before its task is cancelled outright.
+WIND_DOWN_SECONDS = 10.0
+
+type RunnerEnd = Literal["done", "failed", "timed_out", "over_limit"]
+
+
+class Limits(BaseModel):
+    """The limits the service gave this turn (packages/core/turns.ts, ``TurnLimits``)."""
+
+    seconds: int = 180
+    calls: int = 25
+    tokens: int = 200_000
+
+
+class Line(BaseModel):
+    """One earlier message of the session: the player's words, or the name's answer."""
+
+    role: Literal["user", "assistant"]
+    text: str
+
+
+class ClaimedTurn(BaseModel):
+    """What the service hands the runner for one turn."""
+
+    n: int
+    name: str
+    mode: str
+    player: str
+    text: str
+    history: list[Line] = Field(default_factory=list[Line])
+    system: str
+    token: str
+    limits: Limits = Field(default_factory=Limits)
+    agent: str | None = None
+
+
+class TurnEnd(BaseModel):
+    """How a turn ended, as the runner reports it. Never the prompt; the reply is what the player is sent."""
+
+    state: RunnerEnd
+    reply: str | None = None
+    why: str | None = None
+    tokensIn: int | None = None
+    tokensOut: int | None = None
+    model: str | None = None
+
+
+class OverLimit(Exception):
+    """The turn reached a limit the runner holds: its tokens, or the same refusal again and again."""
+
+
+class NoRunnerHere(Exception):
+    """The game master service does not hand out turns: it is older than the runner, or it answered something else."""
+
+
+class CoreLink:
+    """The game master service, as the runner talks to it."""
+
+    def __init__(self, client: httpx.AsyncClient, core_url: str, key: str) -> None:
+        self._client = client
+        self._base = f"{core_url.rstrip('/')}/runner"
+        self._headers = {"authorization": f"Bearer {key}"}
+
+    async def claim(self) -> ClaimedTurn | None:
+        """The next turn, or None when there is none. Raises when the service cannot be asked."""
+        reply = await self._client.post(f"{self._base}/claim", headers=self._headers, json={}, timeout=15)
+        if reply.status_code == httpx.codes.NO_CONTENT:
+            return None
+        reply.raise_for_status()
+        try:
+            body: object = reply.json()
+            turn = cast("dict[str, Any]", body).get("turn") if isinstance(body, dict) else None
+            if not isinstance(turn, dict):
+                raise NoRunnerHere("the game master service answered the runner with something that is not a turn")
+            return ClaimedTurn.model_validate(turn)
+        except ValueError as error:
+            raise NoRunnerHere(
+                f"the game master service answered the runner with something it cannot read: {error}"
+            ) from error
+
+    async def state(self, n: int) -> str | None:
+        """How the turn stands now; None when it cannot be said."""
+        try:
+            reply = await self._client.get(f"{self._base}/turns/{n}", headers=self._headers, timeout=10)
+            return str(cast("dict[str, Any]", reply.json()).get("state")) if reply.is_success else None
+        except httpx.HTTPError:
+            return None
+
+    async def end(self, n: int, end: TurnEnd) -> str | None:
+        """Report the end; the state the service holds after it, or None when it could not be told."""
+        for _ in range(3):
+            try:
+                reply = await self._client.post(
+                    f"{self._base}/turns/{n}/end",
+                    headers=self._headers,
+                    json=end.model_dump(exclude_none=True),
+                    timeout=30,
+                )
+                if reply.is_success:
+                    return str(cast("dict[str, Any]", reply.json()).get("state"))
+                log.warning("the end of turn %s was refused: %s", n, reply.text[:200])
+                return None
+            except httpx.HTTPError:
+                await asyncio.sleep(2)
+        log.warning("the end of turn %s could not be reported: the service will end it when its time runs out", n)
+        return None
+
+
+type Opened = tuple[list[Any], Callable[[], None]]
+type ToolSource = Callable[[str], Awaitable[Opened]]
+type ChoiceSource = Callable[[], Awaitable[ModelChoice]]
+type Recorder = Callable[[ModelChoice, float, Tokens | None, Exception | None, str, int], Awaitable[None]]
+
+
+def mcp_tools(core_url: str) -> ToolSource:
+    """The tools a turn's token opens, over one MCP connection made for the turn and closed after it."""
+
+    async def open_for(token: str) -> Opened:
+        client = MCPClient(
+            url=f"{core_url.rstrip('/')}/mcp",
+            headers={"Authorization": f"Bearer {token}", "User-Agent": f"{CLIENT_NAME}/{client_version()}"},
+            application_name=CLIENT_NAME,
+            application_version=client_version(),
+        )
+        await asyncio.to_thread(client.start)
+        try:
+            tools = list(await asyncio.to_thread(client.list_tools_sync))
+        except Exception:
+            with contextlib.suppress(Exception):
+                await asyncio.to_thread(client.stop, None, None, None)
+            raise
+
+        def close() -> None:
+            # A connection whose token died may fail to close; there is nothing more to do with it.
+            with contextlib.suppress(Exception):
+                client.stop(None, None, None)
+
+        return tools, close
+
+    return open_for
+
+
+# A turn that ends on a tool call has said nothing to the player: the model is asked once more for its answer.
+ANSWER_NOW = (
+    "You have not answered the player since your last tool call. Write your answer to them now: short and plain,"
+    " what you found and what happens next. Call no tool."
+)
+
+
+def system_prompt(turn: ClaimedTurn, server_name: str) -> str:
+    """The service's header and the mode's prompt, with the server's name, and the time."""
+    today = datetime.now(UTC).strftime("%A %d %B %Y, %H:%M UTC")
+    return f"{turn.system.replace('<server name>', server_name)}\n\nNow: {today}."
+
+
+class TurnRunner:
+    """Asks the service for turns and runs each, at most ``RUNNING_MAX`` at once."""
+
+    def __init__(  # noqa: PLR0913 - each part is given by the application, or by a test
+        self,
+        core: CoreLink,
+        tools: ToolSource,
+        choice: ChoiceSource,
+        record: Recorder,
+        server_name: str,
+        *,
+        poll: float = POLL_SECONDS,
+        watch: float = WATCH_SECONDS,
+        wind_down: float = WIND_DOWN_SECONDS,
+    ) -> None:
+        self._core = core
+        self._tools = tools
+        self._choice = choice
+        self._record = record
+        self._server_name = server_name
+        self._poll = poll
+        self._watch = watch
+        self._wind_down = wind_down
+        self._running: set[asyncio.Task[TurnEnd]] = set()
+
+    async def serve(self) -> None:
+        """Ask for work for ever. Cancelled when the service stops: the turns it was running end by their time."""
+        warned = False
+        try:
+            while True:
+                if len(self._running) >= RUNNING_MAX:
+                    await asyncio.wait(self._running, return_when=asyncio.FIRST_COMPLETED)
+                    continue
+                try:
+                    turn = await self._core.claim()
+                    warned = False
+                except (httpx.HTTPError, NoRunnerHere) as error:
+                    if not warned:
+                        log.warning("the runner cannot ask the game master service for turns: %s", error)
+                    warned = True
+                    await asyncio.sleep(BACKOFF_SECONDS)
+                    continue
+                if turn is None:
+                    await asyncio.sleep(self._poll)
+                    continue
+                task = asyncio.create_task(self.run(turn))
+                self._running.add(task)
+                task.add_done_callback(self._running.discard)
+        finally:
+            for task in self._running:
+                task.cancel()
+
+    async def run(self, turn: ClaimedTurn) -> TurnEnd:
+        """Run one turn to its end and report it. Never raises: whatever happened is the turn's end."""
+        began = time.monotonic()
+        choice: ModelChoice | None = None
+        tokens: Tokens | None = None
+        failure: Exception | None = None
+        try:
+            choice = await self._choice()
+            end, tokens = await self._turn(turn, choice)
+        except Exception as error:  # noqa: BLE001 - the person reads what went wrong on the Turns page
+            failure = error
+            end = TurnEnd(state="failed", why=explain(error))
+        if choice is not None:
+            end.model = f"{choice.provider} {choice.model}"
+            await self._record(choice, began, tokens, failure, turn.name, turn.n)
+        if tokens is not None:
+            end.tokensIn, end.tokensOut = (
+                tokens.input + (tokens.cache_read or 0) + (tokens.cache_write or 0),
+                tokens.output,
+            )
+        await self._core.end(turn.n, end)
+        return end
+
+    async def _turn(self, turn: ClaimedTurn, choice: ModelChoice) -> tuple[TurnEnd, Tokens | None]:
+        model = build_model(choice)
+        tools, close = await self._tools(turn.token)
+        try:
+            agent = Agent(
+                model=model,
+                tools=tools,
+                system_prompt=system_prompt(turn, self._server_name),
+                messages=cast(
+                    "Any", [{"role": line.role, "content": [{"text": line.text}]} for line in turn.history if line.text]
+                ),
+                callback_handler=None,
+            )
+            stop = threading.Event()
+            loop = asyncio.create_task(self._loop(agent, turn, stop))
+            why = await self._watch_over(loop, turn, stop)
+            tokens = tokens_from(agent.event_loop_metrics)
+            if why is not None:
+                state: RunnerEnd = "timed_out" if why == "time" else "failed"
+                return TurnEnd(state=state, why="its time ran out" if why == "time" else why), tokens
+            try:
+                reply = loop.result()
+            except OverLimit as limit:
+                return TurnEnd(state="over_limit", why=str(limit)), tokens
+            return TurnEnd(state="done", reply=reply), tokens
+        finally:
+            await asyncio.to_thread(close)
+
+    async def _watch_over(self, loop: asyncio.Task[str], turn: ClaimedTurn, stop: threading.Event) -> str | None:
+        """Wait for the loop, cancelling it at the turn's time or when the service says the turn is over.
+
+        Returns why it was stopped ("time", or the service's state), or None when it ended by itself.
+        """
+        deadline = time.monotonic() + turn.limits.seconds
+        why: str | None = None
+        while not loop.done():
+            left = deadline - time.monotonic()
+            await asyncio.wait({loop}, timeout=max(0.0, min(self._watch, left)))
+            if loop.done():
+                break
+            if time.monotonic() >= deadline:
+                why = "time"
+            else:
+                state = await self._core.state(turn.n)
+                if state is not None and state != "running":
+                    why = f"the service ended it as {state}"
+            if why is not None:
+                # The agent stops at its next safe point; a model that does not is cancelled outright.
+                stop.set()
+                with contextlib.suppress(TimeoutError, asyncio.CancelledError, Exception):
+                    await asyncio.wait_for(asyncio.shield(loop), self._wind_down)
+                if not loop.done():
+                    loop.cancel()
+                    with contextlib.suppress(asyncio.CancelledError, Exception):
+                        await loop
+                break
+        return why
+
+    @staticmethod
+    async def _loop(agent: Agent, turn: ClaimedTurn, stop: threading.Event) -> str:
+        """The agent's loop for one turn: its answer is the text after its last tool call."""
+        refusals = Refusals()
+        names: dict[str, str] = {}
+        answer: list[str] = []
+        for ask in (turn.text, ANSWER_NOW):
+            if ask is ANSWER_NOW and "".join(answer).strip():
+                break
+            async for raw in agent.stream_async(ask, cancel_signal=stop):
+                event = cast("dict[str, Any]", raw)
+                if "data" in event and isinstance(event["data"], str):
+                    answer.append(event["data"])
+                    continue
+                message = event.get("message")
+                if not isinstance(message, dict):
+                    continue
+                used = tokens_from(agent.event_loop_metrics)
+                if used.input + used.output + (used.cache_read or 0) + (used.cache_write or 0) > turn.limits.tokens:
+                    stop.set()
+                    raise OverLimit(f"it used more than its {turn.limits.tokens:,} tokens")
+                for block in cast("list[dict[str, Any]]", cast("dict[str, Any]", message).get("content", [])):
+                    use = block.get("toolUse")
+                    if isinstance(use, dict):
+                        call = cast("dict[str, Any]", use)
+                        names[str(call.get("toolUseId", ""))] = str(call.get("name", ""))
+                        # what the model said before a tool call was not its answer
+                        answer.clear()
+                    done = block.get("toolResult")
+                    if isinstance(done, dict):
+                        result = cast("dict[str, Any]", done)
+                        text = _text_of(result.get("content"))
+                        failed = result.get("status") == "error" or text.startswith("error:")
+                        if refusals.stuck(names.get(str(result.get("toolUseId", "")), ""), text, failed=failed):
+                            stop.set()
+                            raise OverLimit(f"the same call was refused {REPEATS_MAX} times in a row: {text[:200]}")
+        return "".join(answer).strip()
+
+
+PROBLEM_MAX = 300
+
+
+def explain(error: Exception) -> str:
+    """What went wrong, for the Turns page: short, never a key."""
+    detail = str(error)
+    if len(detail) > PROBLEM_MAX:
+        detail = f"{detail[:PROBLEM_MAX]}…"
+    return detail if isinstance(error, ValueError) else f"{type(error).__name__}: {detail}"

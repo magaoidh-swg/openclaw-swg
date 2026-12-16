@@ -168,6 +168,9 @@ class ModelCall(BaseModel):
     seconds: float
     # None: it worked. Else the class of what went wrong, such as "RateLimitError".
     error: str | None = None
+    # For a turn of the runner: the in-game name it answered for, and the turn's number in the game master's store.
+    name: str | None = None
+    turn: int | None = None
 
 
 class Sum(BaseModel):
