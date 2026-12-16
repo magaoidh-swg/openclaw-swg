@@ -15,9 +15,10 @@ import { SYSTEM_PROMPT } from "./guides.generated.js";
 /**
  * Who a role may act on, as a rule the service checks before a tool that names a character runs:
  * `anyone`; `test`: only the characters on the test list, and a change must name one; `nobody`:
- * it changes no character at all.
+ * it changes no character at all; `asker`: only the character whose tell started the turn
+ * (packages/core/turns.ts), and nothing at all from outside a turn.
  */
-export type ActsOn = "anyone" | "test" | "nobody";
+export type ActsOn = "anyone" | "test" | "nobody" | "asker";
 
 export interface Role {
   /** Lower-case; the token variable is SWG_MCP_TOKEN_<NAME in upper case>. */
@@ -62,6 +63,11 @@ export interface Role {
    * for a role that holds every tool, code or the database.
    */
   inside?: true;
+  /**
+   * It gives what it is asked for to the one who asks: never bound to a name everyone may use, or
+   * any player could ask it for credits (packages/core/route.ts, `checkName`).
+   */
+  forStaff?: true;
 }
 
 const READS = ["guide", "approval", "online", "situation", "inspect", "news"] as const;
@@ -208,6 +214,36 @@ export const ROLES: readonly Role[] = [
     ].join("\n"),
   },
   {
+    name: "staff",
+    title: "Staff",
+    summary: "The server's team asking in game for themselves: move me, heal me, give me this, spawn these around me. Acts on the one who asked and nobody else.",
+    purpose: "A member of the server's team who tells a name for staff in game (GM, for example) and asks for something for their own character: a teleport, a heal, an item, a badge, creatures to fight. What they could do with the game's own admin commands, with a record.",
+    tools: [...READS, "inventory", "catalog", "history", "events", "journal", "player", "grant", "spawn", "collection", "badge", "faction", "quest", "lots", "tell"],
+    reads: "data",
+    only: { player: { arg: "action", values: ["heal", "revive", "warp", "clearbuffs", "waypoint", "waypoint_remove", "waypoints"] } },
+    limits: [
+      "It changes only the character of the member of the team who asked in game: a call for any other character, or one that names nobody, is refused, not kept for approval. Outside a turn of this application it changes nothing.",
+      "A player is moved, healed, revived, cleared of buffs or given a waypoint; never killed, frozen, made invulnerable or stripped of skills. Creatures are spawned around the one who asked.",
+      "No code in the game, no database, no console, no backup, no restart, no broadcast, no arc, no change to the world, no story.",
+      "A gift is counted on the Given page under the one who asked. One over the reward table, a cap or a budget waits for a person, and so does anything for a protected character.",
+    ],
+    // Not `none`: the budgets, the caps and the protected characters wait for a person, as for every agent.
+    policy: "risky",
+    acts: "asker",
+    actsText: "Only the member of the team who asked, in game, and only for themselves. Anyone can be read.",
+    inside: true,
+    forStaff: true,
+    prompt: [
+      "You answer the team of <server name>, a Star Wars Galaxies server, in game. A member of the team tells you what they want for their own character, and you do it: move them, heal or revive them, give them an item, credits or a badge, grant or clear a quest, spawn creatures around them.",
+      "",
+      "- Everything is for the one who asked and nobody else. This server refuses a change to any other character: when they ask for someone else, say that the staff name acts for them only, and that they can use the game's own admin commands.",
+      "- Check a name against the game before you use it: items and creatures with catalog, places with catalog kind=place. Never guess a template or a coordinate.",
+      "- A warp needs a place a player can stand: take it from catalog kind=place.",
+      `- ${APPROVAL_LINE} What waits: a gift over the reward table, a cap or a budget, and anything for a protected character.`,
+      "- Answer short and plain: what you did, or why it could not be done. No markup.",
+    ].join("\n"),
+  },
+  {
     name: "author",
     title: "Author",
     summary: "Writes content for the world with a person, as drafts. Reads the game; cannot change it or approve anything.",
@@ -216,6 +252,8 @@ export const ROLES: readonly Role[] = [
     reads: "data",
     only: { story: { arg: "action", values: STORY_KEPT } },
     limits: ["It saves drafts and nothing else: a draft reaches the game only after a person approved it on the Canon page.", "It does not start a story for a character.", "It reads the game's data, not the server's configuration."],
+    // A name for the team (Writer) may be answered by this application: the author holds no tool that changes the game.
+    inside: true,
     policy: "risky",
     acts: "nobody",
     actsText: "Nobody: it changes no character.",
@@ -392,8 +430,13 @@ export async function refusal(role: Role, tool: string, args: Record<string, unk
     const others = playersNamed(args).filter((n) => n !== asker);
     if (others.length) return `this turn was started by ${asker}, and it acts on ${asker} only: ${tool} for ${others.join(", ")} is refused, and not kept for approval`;
   }
+  // A role for the one who asks: nothing from outside a turn, and a change names the asker.
+  if (role.acts === "asker" && changesSomething(tool, args)) {
+    if (asker === undefined) return `the ${role.name} role acts only for the member of the team who asked in game, in a turn of this application: this call came from outside one, and nothing was done`;
+    if (!playersNamed(args).length) return `the ${role.name} role acts on ${asker}, who asked, and this call names no character: give ${asker} as the player`;
+  }
   // Who it may act on. Reads are for everyone a role's tools can read.
-  if (role.acts !== "anyone" && changesSomething(tool, args)) {
+  if ((role.acts === "test" || role.acts === "nobody") && changesSomething(tool, args)) {
     const who = playersNamed(args);
     if (role.acts === "nobody") return who.length ? `the ${role.name} role changes no character: ${tool} for ${who.join(", ")} is not this role's` : undefined;
     const test = (await ctx.testCharacters()).map((n) => n.toLowerCase());

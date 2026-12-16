@@ -1164,6 +1164,13 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
       `create index tool_call_turn on tool_call (turn)`,
     ],
   },
+  // 22: the lowest admin level a name for the server's team asks of the sender (0: any admin).
+  // It adds a column to the table of 16.
+  {
+    id: 22,
+    sqlite: [`alter table name add column level integer not null default 0`],
+    postgres: [`alter table name add column level integer not null default 0`],
+  },
 ];
 
 /** The numbers of every migration this build knows, lowest first. */
@@ -1467,7 +1474,7 @@ function toTell(r: TellRow): Tell {
   };
 }
 
-type NameRow = { name: string; mode: string; access: string; characters: string; is_on: number | string; greeting: string; updated: string; updated_by: string; answers: number | string | null; limits: string | null };
+type NameRow = { name: string; mode: string; access: string; characters: string; is_on: number | string; greeting: string; updated: string; updated_by: string; answers: number | string | null; limits: string | null; level: number | string | null };
 
 type TurnRow = {
   n: number | string; kind: string; name: string; mode: string; player: string; lane: string; state: string; tells: string; text: string; reply: string | null; why: string | null;
@@ -1524,7 +1531,7 @@ function toName(r: NameRow): TellName {
   } catch {
     // unreadable limits are the defaults
   }
-  return { name: r.name, mode: r.mode, access: r.access as TellName["access"], characters, on: Number(r.is_on) === 1, greeting: r.greeting, answers: Number(r.answers ?? 0) === 1, limits: limitsOf(limits), updated: r.updated, updatedBy: r.updated_by };
+  return { name: r.name, mode: r.mode, access: r.access as TellName["access"], characters, on: Number(r.is_on) === 1, greeting: r.greeting, answers: Number(r.answers ?? 0) === 1, limits: limitsOf(limits), ...(Number(r.level ?? 0) > 0 ? { level: Number(r.level) } : {}), updated: r.updated, updatedBy: r.updated_by };
 }
 
 const clip = (s: string) => (s.length > CALL_TEXT_MAX ? `${s.slice(0, CALL_TEXT_MAX)}…` : s);
@@ -2158,16 +2165,16 @@ function build(db: Db, kind: string, where: string): Store {
     },
 
     async tellNames() {
-      return (await db.all<NameRow>("select name, mode, access, characters, is_on, greeting, updated, updated_by, answers, limits from name order by key")).map(toName);
+      return (await db.all<NameRow>("select name, mode, access, characters, is_on, greeting, updated, updated_by, answers, limits, level from name order by key")).map(toName);
     },
 
     async saveTellName(name, by, now) {
       await db.run(
-        `insert into name (key, name, mode, access, characters, is_on, greeting, updated, updated_by, answers, limits) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `insert into name (key, name, mode, access, characters, is_on, greeting, updated, updated_by, answers, limits, level) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          on conflict (key) do update set name = excluded.name, mode = excluded.mode, access = excluded.access, characters = excluded.characters,
            is_on = excluded.is_on, greeting = excluded.greeting, updated = excluded.updated, updated_by = excluded.updated_by,
-           answers = excluded.answers, limits = excluded.limits`,
-        [name.name.toLowerCase(), name.name, name.mode, name.access, JSON.stringify(name.characters), name.on ? 1 : 0, name.greeting, now, by, name.answers ? 1 : 0, JSON.stringify(name.limits)],
+           answers = excluded.answers, limits = excluded.limits, level = excluded.level`,
+        [name.name.toLowerCase(), name.name, name.mode, name.access, JSON.stringify(name.characters), name.on ? 1 : 0, name.greeting, now, by, name.answers ? 1 : 0, JSON.stringify(name.limits), name.level ?? 0],
       );
       return { ...name, updated: now, updatedBy: by };
     },

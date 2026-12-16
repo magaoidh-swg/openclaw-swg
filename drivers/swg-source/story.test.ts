@@ -14,7 +14,7 @@ import { openStore, sharedStore } from "../../packages/core/store.ts";
 import { runTool, type McpOptions } from "../../packages/core/mcp.ts";
 import { changesSomething, withApprovals } from "./approvals.ts";
 import { callLog } from "../../packages/core/calllog.ts";
-import { saveMode, modesView, roleContext } from "./modes.ts";
+import { saveMode, modesView, policyFrom, roleContext } from "./modes.ts";
 import { MODES, roleNamed, roleOptions } from "./roles.ts";
 import { createServer } from "./server.ts";
 import { createTools, resolveSettings } from "./tools.ts";
@@ -1877,6 +1877,7 @@ describe("approvals: a risky action waits for a person", () => {
         ["qa", "none", "built in", false],
         ["support", "all", "built in", false],
         ["gamemaster", "all", "saved", false],
+        ["staff", "risky", "built in", false],
         ["author", "risky", "built in", false],
         ["narrator", "risky", "built in", false],
       ]);
@@ -1891,6 +1892,10 @@ describe("approvals: a risky action waits for a person", () => {
       await saveMode(after.settings, "gamemaster", { policy: null }, "operator", iso());
       expect((await after.agent("chronicle", quest("Four"), "gamemaster")).text).toContain("accepted");
       await expect(saveMode(after.settings, "gamemaster", { policy: "sometimes" }, "operator", iso())).rejects.toThrow("policy must be one of none, risky, all");
+      // the staff mode never asks nobody, from the page or from the settings file
+      await expect(saveMode(after.settings, "staff", { policy: "none" }, "operator", iso())).rejects.toThrow(/the staff mode cannot ask nobody/);
+      expect(policyFrom({ approvalPolicy: { default: "none", staff: "none" } }, "staff").policy).toBe("risky");
+      expect(policyFrom({ approvalPolicy: { staff: "all" } }, "staff").policy).toBe("all");
       await expect(saveMode(after.settings, "director", { policy: "all" }, "operator", iso())).rejects.toThrow("no mode director");
       await expect(saveMode(after.settings, "qa", {}, "operator", iso())).rejects.toThrow(/nothing to save/);
       expect(MODES.map((m) => m.name)).toEqual(shown.map((m) => m.name));
@@ -2097,7 +2102,7 @@ describe("approvals: a risky action waits for a person", () => {
      * the agents, and /mcp and /runner over HTTP. The test plays the runner: it claims a turn, calls
      * the tools with the turn's token as the model would, and reports the end.
      */
-    async function inside(o: { limits?: Record<string, number>; online?: string[] } = {}) {
+    async function inside(o: { limits?: Record<string, number>; online?: string[]; admins?: string[] } = {}) {
       const s = await service(undefined, { bridge0: true });
       const store = s.store;
       const agents = createAgents({ store: async () => store, role: (n) => MODES.some((r) => r.name === n) });
@@ -2114,6 +2119,11 @@ describe("approvals: a risky action waits for a person", () => {
         notices: { ackAfterMs: 0, stillWorkingMs: 0 },
       });
       await store.saveTellName({ name: "Support", mode: "support", access: "everyone", characters: [], on: true, greeting: "Support here.", answers: true, limits: limitsOf(o.limits) }, "operator", new Date().toISOString());
+      // The team's names: GM bound to the staff mode, Writer to the author's, both for the game's own admins.
+      for (const [name, mode] of [["GM", "staff"], ["Writer", "author"]] as const) {
+        await store.saveTellName({ name, mode, access: "staff", characters: [], on: true, greeting: "", answers: true, limits: limitsOf(o.limits) }, "operator", new Date().toISOString());
+      }
+      const admins = o.admins ?? [];
       // The game's chat server: lines in the inbox file, read by the service's own intake.
       let inbox = Buffer.alloc(0);
       const intake = createTellIntake({
@@ -2124,13 +2134,13 @@ describe("approvals: a risky action waits for a person", () => {
           const body = offset < inbox.length ? inbox.subarray(offset, offset + Number(cmd[6])) : Buffer.alloc(0);
           return { code: 0, stdout: `SIZE ${inbox.length} 7\n${body.toString("utf8")}`, stderr: "" };
         },
-        inspect: async () => "admin=false",
+        inspect: async (who) => `level=34 god=false admin=${admins.includes(who)}`,
         sendTell: async (to, text, _signal, from) => void told.push(`${from ?? "Support"} -> ${to}: ${text}`),
         turns: desk,
       });
       await intake.round();
-      const tell = async (from: string, text: string) => {
-        inbox = Buffer.concat([inbox, Buffer.from(`${JSON.stringify({ ts: new Date().toISOString(), type: "tell", from, to: "Support", text })}\n`)]);
+      const tell = async (from: string, text: string, to = "Support") => {
+        inbox = Buffer.concat([inbox, Buffer.from(`${JSON.stringify({ ts: new Date().toISOString(), type: "tell", from, to, text })}\n`)]);
         return intake.round();
       };
       const http = await serveHttp(s.options, { port: 0, host: "127.0.0.1", token: "the-main-token-of-these-tests-0123", turn: (t) => desk.open(t), web: runnerRoutes(desk, SECRET) });
@@ -2287,6 +2297,42 @@ describe("approvals: a risky action waits for a person", () => {
       await agents.setOn(support.id, false, "operator");
       await tell("testa", "help");
       expect((await store.turns({ player: "testa" })).length).toBe(0);
+    });
+
+    it("a member of the team tells GM: their own teleport is made, another character's is refused, and a player's tell to GM is refused", async () => {
+      const { tell, claim, connect, end, told, store, calls } = await inside({ admins: ["mira"], online: ["mira", "kira"] });
+      // mira's account is in the game's admin table: her tell to GM is a turn of the staff mode, as its own agent
+      await tell("Mira", "teleport me to Theed", "GM");
+      const t = (await claim()) as ClaimedTurn;
+      expect(t).toMatchObject({ name: "GM", mode: "staff", player: "mira", agent: "Staff" });
+      expect(t.system).toContain("You answer the team of <server name>");
+      const c = await connect(t);
+      const tools = (await c.client.listTools()).tools.map((x) => x.name);
+      expect(tools).toEqual(expect.arrayContaining(["player", "grant", "spawn", "inspect"]));
+      expect(tools).not.toContain("eval");
+      expect(tools).not.toContain("world");
+      // her own teleport is made
+      const warp = { action: "warp", scene: "naboo", x: -4856, z: 4162 };
+      expect(await c.call("player", { player: "mira", ...warp })).not.toMatch(/^error/);
+      expect(calls.filter((x) => x.params.action === "warp").map((x) => x.params.player)).toEqual(["mira"]);
+      // the same for another character is refused by the service, and nothing reaches the game
+      expect(await c.call("player", { player: "kira", ...warp })).toBe("error: this turn was started by mira, and it acts on mira only: player for kira is refused, and not kept for approval");
+      expect(await c.call("spawn", { player: "kira", mobile: "kreetle" })).toMatch(/^error: this turn was started by mira, and it acts on mira only/);
+      expect(calls.filter((x) => x.params.action === "warp")).toHaveLength(1);
+      await end(t.n, { state: "done", reply: "You are in Theed." });
+      expect(told.at(-1)).toBe("GM -> mira: You are in Theed.");
+      // a player's tell to GM is refused, and starts nothing
+      await tell("kira", "teleport me to Theed", "GM");
+      expect((await store.tells({ from: "kira" }))[0]).toMatchObject({ to: "GM", decision: "refused", reason: "not_allowed", note: "GM answers the game's admins only, and kira is not one" });
+      expect(told.at(-1)).toBe("GM -> kira: GM answers the server's team only.");
+      expect(await claim()).toBeUndefined();
+      // Writer, for the team too, is answered by the author mode: drafts, no change to a character
+      await tell("mira", "draft a theme about a spice shortage", "Writer");
+      const w = (await claim()) as ClaimedTurn;
+      expect(w).toMatchObject({ name: "Writer", mode: "author", player: "mira", agent: "Studio author" });
+      const writer = await connect(w);
+      expect((await writer.client.listTools()).tools.map((x) => x.name)).toContain("draft");
+      expect(await writer.call("player", { player: "mira", ...warp })).toBe("error: unknown tool player");
     });
 
     it("a restart ends a running turn as interrupted and tells its player; a turn nobody claims expires", async () => {

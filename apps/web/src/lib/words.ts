@@ -96,6 +96,16 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
           "What a player types after /tell to reach this server's AI: Support, for example. On the Names page a name is bound to one mode and says who may use it: everyone, the server's team (the game's own admins), or the characters you list. Example: Support is bound to the support mode for everyone, and Writer to the author mode for the server's team. The service decides where a tell goes from this, never from what the tell says. A mode that holds every tool can never be bound to a name everyone may use.",
       },
       {
+        word: "Staff (the mode)",
+        means:
+          "The mode for the server's team asking in game for themselves: move me, heal me, give me this, spawn these around me. It acts on the one who asked and nobody else, only in a turn of this application, and never for a name everyone may use. A gift over the reward table, a cap or a budget waits for a person. Example: mira, an admin, tells GM \"teleport me to Theed\" and is moved; \"teleport kira\" is refused.",
+      },
+      {
+        word: "Lowest admin level",
+        means:
+          "For a name for the server's team: the admin level the game's admin table must give the sender's account, read from the game. Empty or 0: any account in the table. A game whose bridge does not say levels refuses everyone while one is set. Example: Writer for level 10 and above, GM for level 50 and above.",
+      },
+      {
         word: "Answered here",
         means:
           "A name whose tells this application answers with its own agent, instead of only recording them. Each tell becomes a turn of the Studio's runner, with the mode's tools, for the player who asked and nobody else. Only a mode the runner knows can be answered here: Support. Example: Support is answered here, so kira's \"my quest item is gone\" is answered by Support from this application; a name that is not is recorded only, and an agent host may answer it.",

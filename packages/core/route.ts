@@ -32,6 +32,11 @@ export interface TellName {
   answers: boolean;
   /** The limits of its turns; the defaults where a person set none. */
   limits: TurnLimits;
+  /**
+   * For access `staff`: the lowest admin level the game must report for the sender (the AdminLevel
+   * of the game's admin table, read by the bridge's `inspect`). 0: any account in the table.
+   */
+  level?: number;
   updated?: string;
   updatedBy?: string;
 }
@@ -53,7 +58,12 @@ export type TellDecision = (typeof TELL_DECISIONS)[number];
 /** What is known about the sender. `admin` undefined: the game could not be asked, or did not answer. */
 export interface Sender {
   admin?: boolean;
+  /** The account's admin level, when the game's bridge reports it. */
+  level?: number;
 }
+
+/** The highest admin level a name can ask for. */
+export const NAME_LEVEL_MAX = 100;
 
 export interface Routing {
   decision: TellDecision;
@@ -92,6 +102,17 @@ export function routeTell(tell: { from: string; to: string; text: string }, name
       reason: "not_allowed",
       ...known,
       note: sender.admin === false ? `${name.name} answers the game's admins only, and ${tell.from} is not one` : `${name.name} answers the game's admins only, and the game could not confirm that ${tell.from} is one`,
+    };
+  }
+  if (name.access === "staff" && (name.level ?? 0) > 0 && !((sender.level ?? -1) >= (name.level ?? 0))) {
+    return {
+      decision: "refused",
+      reason: "not_allowed",
+      ...known,
+      note:
+        sender.level === undefined
+          ? `${name.name} answers admins of level ${name.level} and above, and the game did not say ${tell.from}'s level: its bridge does not report admin levels yet`
+          : `${name.name} answers admins of level ${name.level} and above, and ${tell.from} is level ${sender.level}`,
     };
   }
   if (name.access === "list" && !name.characters.includes(characterKey(tell.from))) {
@@ -136,6 +157,8 @@ export interface NameRules {
   ownerOnly: readonly string[];
   /** Modes this application can answer a name with (its runner). A name bound to another mode is recorded only. */
   inside?: readonly string[];
+  /** Modes that give the one who asks what they ask for: never bound to a name everyone may use. */
+  staffOnly?: readonly string[];
 }
 
 /**
@@ -152,6 +175,15 @@ export function checkName(input: Record<string, unknown>, rules: NameRules): Tel
   if (!(NAME_ACCESS as readonly string[]).includes(access)) throw new NameProblem(`Say who may use ${name}: everyone, staff (the game's own admins) or list (the characters you name).`);
   if (rules.ownerOnly.includes(mode) && access === "everyone") {
     throw new NameProblem(`${name} cannot be bound to the ${mode} mode for everyone: that mode holds every tool, and a player's words must never reach it. Choose staff or a list of characters, or another mode.`);
+  }
+  if ((rules.staffOnly ?? []).includes(mode) && access === "everyone") {
+    throw new NameProblem(`${name} cannot be bound to the ${mode} mode for everyone: that mode gives the one who asks what they ask for, so any player could ask it for credits. Choose staff (the game's own admins) or a list of characters.`);
+  }
+  let level = 0;
+  if (access === "staff" && input.level !== undefined && input.level !== null && input.level !== "") {
+    const n = typeof input.level === "number" ? input.level : Number(input.level);
+    if (!Number.isInteger(n) || n < 0 || n > NAME_LEVEL_MAX) throw new NameProblem(`The admin level is a whole number from 0 (any admin) to ${NAME_LEVEL_MAX}.`);
+    level = n;
   }
   let characters: string[] = [];
   if (access === "list") {
@@ -174,5 +206,5 @@ export function checkName(input: Record<string, unknown>, rules: NameRules): Tel
   const wrong = limitsProblem(input.limits);
   if (wrong) throw new NameProblem(wrong);
   const limits = limitsOf(typeof input.limits === "object" && input.limits !== null ? (input.limits as Partial<TurnLimits>) : undefined);
-  return { name, mode, access: access as NameAccess, characters, on: input.on !== false, greeting, answers, limits };
+  return { name, mode, access: access as NameAccess, characters, on: input.on !== false, greeting, answers, limits, ...(level ? { level } : {}) };
 }

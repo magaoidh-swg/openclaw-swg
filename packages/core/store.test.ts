@@ -107,9 +107,9 @@ function behaves(name: string, open: () => Promise<Store>, reopen?: () => Promis
       expect((await s.tellNames()).find((x) => x.name === name)).toEqual(saved);
       expect((await s.heads()).name).not.toBe(told.name);
       // a name that differs only in case is the same name, changed
-      await s.saveTellName({ name: name.toUpperCase(), mode: "author", access: "staff", characters: [], on: false, greeting: "", answers: false, limits: TURN_LIMITS_DEFAULT }, "operator", "2026-12-16T12:03:00.000Z");
+      await s.saveTellName({ name: name.toUpperCase(), mode: "author", access: "staff", characters: [], on: false, greeting: "", answers: false, limits: TURN_LIMITS_DEFAULT, level: 25 }, "operator", "2026-12-16T12:03:00.000Z");
       const all = (await s.tellNames()).filter((x) => x.name.toLowerCase() === name.toLowerCase());
-      expect(all).toEqual([{ name: name.toUpperCase(), mode: "author", access: "staff", characters: [], on: false, greeting: "", answers: false, limits: TURN_LIMITS_DEFAULT, updated: "2026-12-16T12:03:00.000Z", updatedBy: "operator" }]);
+      expect(all).toEqual([{ name: name.toUpperCase(), mode: "author", access: "staff", characters: [], on: false, greeting: "", answers: false, limits: TURN_LIMITS_DEFAULT, level: 25, updated: "2026-12-16T12:03:00.000Z", updatedBy: "operator" }]);
       expect(await s.removeTellName(name)).toBe(true);
       expect(await s.removeTellName(name)).toBe(false);
       expect((await s.tellNames()).some((x) => x.name.toLowerCase() === name.toLowerCase())).toBe(false);

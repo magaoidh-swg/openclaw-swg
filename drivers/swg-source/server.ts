@@ -98,6 +98,12 @@ export interface NgeSettings {
   inboxFile: string;
   /** The name tells to the agent are addressed to, and replies come from ([ChatServer] agentChatName). */
   agentChatName: string;
+  /**
+   * Every name the game's chat server writes tells for: the game's `[ChatServer] agentChatName`
+   * once it takes a list (Support, Writer, GM). Default: agentChatName alone. The Names page warns
+   * about a name the game does not write tells for.
+   */
+  chatNames: string[];
   /** Whether the service itself reads the inbox (tells.ts): off, record (keep and route, say nothing) or answer-refusals. Default record. */
   tellIntake: "off" | "record" | "answer-refusals";
   /** What is particular about this server's world, in the owner's words; shown with every situation report. */

@@ -47,7 +47,7 @@ and writes the `login` and `logout` events.
 |---|---|---|
 | `ping` | | `OK <id> pong` |
 | `whois` | `player` | `oid=<n> online=<0/1>` |
-| `inspect` | `player` | event: `level= profession= faction= scene= x= y= z= indoors= cash= bank= skills= quests_active= quests_completed= god= admin=` (`admin`: the account is in the server's admin table) |
+| `inspect` | `player` | event: `level= profession= faction= scene= x= y= z= indoors= cash= bank= skills= quests_active= quests_completed= god= admin=` (`admin`: the account is in the server's admin table; `adminLevel=<n>`, its `AdminLevel` there, is issue #200 and is read when present) |
 | `quest` | `player`, `action`; see below | event |
 | `grant` | `player`, `kind` (`static_item`, `template`, `credits`, `skill`, `xp`, `buff`, `frog`), `name`, `count` | event with `objects` |
 | `act` | `player`, `action` (`heal`, `revive`, `warp` with `scene`,`x`,`y`,`z`, `clearbuffs`, `revoke_skills` with `prefixes`, `kill`, `freeze`, `unfreeze`, `invulnerable`, `vulnerable`) | event |
@@ -310,7 +310,9 @@ stop a game server: see the rules below, which exist so that it is not needed.
 ## 4. Tells to the bridge
 
 The chat server, when `[ChatServer] agentChatName` is set, appends a tell addressed to that name to
-`logs/agent-inbox.jsonl` (`{"ts","type":"tell","from","to","text"}`) and reports it delivered.
+`logs/agent-inbox.jsonl` (`{"ts","type":"tell","from","to","text"}`) and reports it delivered. It takes
+one name today; a comma-separated list, with `to` the name that matched, is issue #200. The service
+routes by `to` already, and its setting `chatNames` says which names the game writes for.
 
 The file is only appended to. Each reader follows it by byte offset and keeps its own place: the
 game master service ([a tell's way in](game-master.md#a-tells-way-in)) and, where one is used, an

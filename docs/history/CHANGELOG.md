@@ -6,6 +6,32 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### Names for the team: the staff mode, Writer and GM (issue #178)
+
+**Read this before you update a running server.**
+
+- **Store migration 22**: the column `name.level`; applied at the first start.
+- A seventh mode, **Staff**, with its agent on the Agents page. Nothing changes until a person
+  binds a name to it on the Names page.
+
+What is new:
+
+- **The `staff` mode**: the server's team asking in game for themselves. It moves, heals,
+  revives, clears buffs, gives a waypoint, grants, spawns, and sets collections, badges, faction,
+  quests and lots, **on the one who asked and nobody else**: a call for another character, or for
+  nobody, is refused and not parked, and outside a turn of this application it changes nothing. It
+  holds no code, database, console, world, arc or story. Its policy is `risky`, and `none` is
+  refused on the Modes page and read as `risky` from the settings file: a gift over the reward
+  table, a cap or a budget, and anything for a protected character, wait for a person.
+- A mode that gives the one who asks what they ask for cannot be bound to a name everyone may use.
+- **The author mode can answer a name** (Writer, for the team): drafts only, as in the Studio.
+- **A lowest admin level** for a name for the team, read from `inspect` (`adminLevel=<n>`). A game
+  whose bridge does not report it refuses every sender of such a name, and says why.
+- **`chatNames`**, a setting: every name the game's chat server writes tells for (default: the one
+  `agentChatName`). The Names page warns about a name the game does not write for.
+- **The game's side** (a list of names in the chat server, a reserved name for each, the admin level
+  in `inspect`) is issue #200: until a game image has it, the game writes tells for one name.
+
 ### The runner: this application answers a name's tells itself (issue #177)
 
 **Read this before you update a running server.**

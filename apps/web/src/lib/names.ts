@@ -14,8 +14,8 @@ export const ACCESS_WORDS: Record<Access, { label: string; means: string }> = {
 export const accessWords = (access: string) => ACCESS_WORDS[(ACCESS as readonly string[]).includes(access) ? (access as Access) : "everyone"];
 
 /** Who may use this name, as one phrase: "everyone", "the server's team", "kira and tobin". */
-export function accessText(name: { access: string; characters: readonly string[] }): string {
-  if (name.access === "staff") return "the server's team";
+export function accessText(name: { access: string; characters: readonly string[]; level?: number }): string {
+  if (name.access === "staff") return name.level ? `the server's team, admin level ${name.level} and above` : "the server's team";
   if (name.access !== "list") return "everyone";
   const who = name.characters;
   if (!who.length) return "nobody (its list is empty)";
@@ -78,12 +78,14 @@ export const turnStateWords = (state: string) => TURN_STATE_WORDS[state] ?? { la
  * What stops this form from being saved, as a sentence; undefined when nothing does. The service
  * checks again (packages/core/route.ts): this is so the person hears it before they press Save.
  */
-export function nameProblem(form: { name: string; mode: string; access: string; characters: string; answers?: boolean }, modes: ReadonlyArray<{ name: string; title: string; everyTool: boolean; inside?: boolean }>): string | undefined {
+export function nameProblem(form: { name: string; mode: string; access: string; characters: string; answers?: boolean; level?: string }, modes: ReadonlyArray<{ name: string; title: string; everyTool: boolean; inside?: boolean; forStaff?: boolean }>): string | undefined {
   if (!form.name.trim()) return "Give the name players type after /tell.";
   if (!/^[A-Za-z][A-Za-z0-9'-]{1,39}$/.test(form.name.trim())) return "A name is one word of 2 to 40 letters, digits, ' or -, starting with a letter.";
   const mode = modes.find((m) => m.name === form.mode);
   if (!mode) return "Choose the mode this name is bound to.";
   if (mode.everyTool && form.access === "everyone") return `The ${mode.title} mode holds every tool, and a player's words must never reach it: choose the server's team or a list of characters, or another mode.`;
+  if (mode.forStaff && form.access === "everyone") return `The ${mode.title} mode gives the one who asks what they ask for, so any player could ask it for credits: choose the server's team or a list of characters.`;
+  if (form.access === "staff" && form.level !== undefined && form.level.trim() !== "" && !/^(?:\d|[1-9]\d|100)$/.test(form.level.trim())) return "The admin level is a whole number from 0 (any admin) to 100.";
   if (form.access === "list" && !form.characters.trim()) return "Name at least one character who may use it.";
   if (form.answers && !mode.inside) return `This application cannot answer a name in the ${mode.title} mode: switch "Answered here" off, or choose a mode it can answer.`;
   return undefined;

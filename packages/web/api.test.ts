@@ -826,7 +826,7 @@ describe("names and tells in the data API", () => {
 
   it("adds a name with a form's fields, changes it, and removes it", async () => {
     const { get, post } = await startWith(true);
-    expect(await get("names")).toEqual({ actions: true, intake: "record", chatName: "Holocron", modes: MODES, names: [] });
+    expect(await get("names")).toEqual({ actions: true, intake: "record", chatName: "Holocron", chatNames: ["Holocron"], modes: MODES, names: [] });
     expect((await get("tools")).features).toEqual(["tells", "names", "turns"]);
     const made = await post("names", { name: "Holocron", mode: "support", access: "everyone", greeting: "Hello. What is the problem?" });
     expect(made.status).toBe(200);
@@ -858,7 +858,7 @@ describe("names and tells in the data API", () => {
     const bare = await startWith(false);
     expect((await bare.get("tools")).features).toEqual([]);
     expect((await bare.post("names", { name: "Support", mode: "support", access: "everyone" })).status).toBe(404);
-    expect(await bare.get("names")).toEqual({ actions: false, intake: "off", chatName: "", modes: [], names: [] });
+    expect(await bare.get("names")).toEqual({ actions: false, intake: "off", chatName: "", chatNames: [], modes: [], names: [] });
   });
 
   it("lists the tells with their decisions, by name and by decision, and counts the last day's", async () => {

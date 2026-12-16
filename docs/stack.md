@@ -283,6 +283,13 @@ one that runs. Two things must be true for a turn to run:
 On a server whose agent host also answers that name through its plugin, the player would get two
 answers: switch "Answered here" on only for a name the host does not answer.
 
+**Names for the team.** Bind a name to the **Staff** mode for "The server's team" (GM, for the
+team's own requests: move me, give me this, spawn these around me, on the one who asked only), and
+one to the **Author** mode (Writer, drafts for the canon). The game writes tells for one name until
+its chat server takes a list (issue #200); until then choose which one name the game's
+`agentChatName` is, and list the names in the service's setting `chatNames` when the game has
+more.
+
 - **With an agent host and its channel plugin**, leave `tellIntake` at `record` (the default). The
   plugin and the service read the same file, each from its own place, and only the host's agent
   speaks.
