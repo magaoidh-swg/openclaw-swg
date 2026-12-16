@@ -6,8 +6,8 @@ description: Writing a quest into a player's journal on a SWG Source (NGE) serve
 # Writing a chronicle
 
 Chronicles is the game's player-made quest system. A chronicle shows in the player's journal with
-your title and text, runs its tasks strictly in order, and pays the game's normal chronicle
-rewards when it completes. Each task is built on a **relic**, which fixes what the player has to
+your title and text, runs its tasks strictly in order, and pays quest experience when it
+completes. Each task is built on a **relic**, which fixes what the player has to
 do. You write everything the player reads.
 
 Plan the story first (guide `swg-source-storytelling`). A chronicle is the skeleton of the journey;
@@ -73,5 +73,12 @@ A travel task brings the player to the place. Watch for it:
 - The player progresses only while online.
 - There is no "talk to this NPC" task. A conversation is a scene.
 - Titles are at most 60 characters, the description 500, a task text 300, a message 500.
-- Rewards are the game's own for a completed chronicle. Anything more is a separate, deliberate
-  `nge_grant`, with the usual rules.
+- The game pays quest experience for a completed chronicle, and nothing else: no tokens and no
+  rating. A reward of your own is a separate, deliberate `nge_grant` when `status` shows the
+  chronicle gone from the active list, with the usual rules. Say in the quest text what is
+  promised, and keep the promise.
+- A Message task on `relic_comm_message_box` waits for the player to press OK. If they log out
+  with the window open it never completes: `action=advance` clears it. A comm call from a speaker
+  relic completes by itself after a few seconds.
+- A kill counts when the player or their group did most of the damage and is near the corpse. It
+  does not count if NPCs did most of it, so do not send strong allies along.
