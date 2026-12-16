@@ -42,3 +42,65 @@ export function outcomeId(label: string): string {
     .replace(/^-+|-+$/g, "")
     .slice(0, 40);
 }
+
+// ---------------------------------------------------------------- a phase's until, and patterns (#172)
+
+/** A phase's until: the resource type is gone (from a planet, or from every one), or has days left or fewer. */
+export interface Until {
+  kind: "resource";
+  type: string;
+  planet?: string;
+  days?: number;
+}
+
+/** The until a phase's fields make: none without a type; days only for "has days left". */
+export function untilFrom(type: string, how: "gone" | "days", days: number | undefined, planet: string): Until | undefined {
+  const t = type.trim();
+  if (!t) return undefined;
+  const out: Until = { kind: "resource", type: t };
+  if (planet.trim()) out.planet = planet.trim().toLowerCase();
+  if (how === "days") out.days = days && days >= 1 ? Math.min(21, Math.round(days)) : 2;
+  return out;
+}
+
+/** What the last phase gives by rule, with its until: "when its fact is true: The vein ran dry". */
+export function factWords(phase: { onFact?: string } | undefined, outcomes: readonly Outcome[]): string | undefined {
+  if (!phase?.onFact) return undefined;
+  return `when its fact is true: ${outcomes.find((o) => o.id === phase.onFact)?.label ?? phase.onFact}`;
+}
+
+/** An arc pattern's fields as the canon editor holds them. */
+export interface Pattern {
+  classes: string[];
+  planet?: string;
+  rare?: boolean;
+  minDays?: number;
+}
+
+/** The pattern a person typed: classes as a list of the game's class names, the rest left out when empty. */
+export function patternFrom(classes: string, planet: string, rare: boolean, minDays: number | undefined): Pattern {
+  const out: Pattern = { classes: [...new Set(classes.split(/[\s,]+/).map((c) => c.trim().toLowerCase()).filter(Boolean))] };
+  if (planet.trim()) out.planet = planet.trim().toLowerCase();
+  if (rare) out.rare = true;
+  if (minDays !== undefined && minDays >= 1) out.minDays = Math.min(21, Math.round(minDays));
+  return out;
+}
+
+/** The slots a pattern's words and fields may hold, and what fills each. */
+export const PATTERN_SLOTS: ReadonlyArray<[slot: string, means: string]> = [
+  ["{type}", "the new type's name, such as Oxaxis"],
+  ["{class}", "its class as players call it, such as Kammris Iron"],
+  ["{planet}", "the planet it is on"],
+  ["{x}", "x of its richest point"],
+  ["{z}", "z of its richest point"],
+  ["{density}", "how rich that point is, such as 91 %"],
+];
+
+/** Is this world change placed at the type's richest point (a pattern's planet, x and z slots)? */
+export const atRichest = (w: { planet?: unknown; x?: unknown; z?: unknown }): boolean => w.planet === "{planet}" && w.x === "{x}" && w.z === "{z}";
+
+/** A world change set to the type's richest point, or back to a place to pick. */
+export function setRichest<W extends { planet?: unknown; x?: unknown; z?: unknown }>(w: W, on: boolean): W {
+  const { planet: _p, x: _x, z: _z, ...rest } = w;
+  return (on ? { ...rest, planet: "{planet}", x: "{x}", z: "{z}" } : rest) as W;
+}

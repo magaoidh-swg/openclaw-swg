@@ -343,7 +343,8 @@ async function main(): Promise<void> {
         await tickets.sweep().catch((e: unknown) => console.error(`[swg-gamemaster] tickets: ${e instanceof Error ? e.message : String(e)}`));
         // Turns that waited or ran too long end; old ones are forgotten.
         await desk.sweep().catch((e: unknown) => console.error(`[swg-gamemaster] turns: ${e instanceof Error ? e.message : String(e)}`));
-        return tickArcs(store, Date.now(), (await game?.gm.newsOptions()) ?? { names: settings.newsNames });
+        // a phase that ends on a fact of the game reads it from the resource report's newest reading
+        return tickArcs(store, Date.now(), (await game?.gm.newsOptions()) ?? { names: settings.newsNames }, await game?.gm.arcFacts());
       })
       .then((moves) => {
         clockWarned = false;

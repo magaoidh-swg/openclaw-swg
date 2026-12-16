@@ -487,6 +487,10 @@ export interface ArcPhase {
   /** The last phase of an arc that names outcomes: the outcome it gives when its days run out, and when its count is reached. */
   onTime?: string;
   onCount?: string;
+  /** The phase ends when a resource type is gone, or has days left or fewer (#172). */
+  until?: { kind: "resource"; type: string; planet?: string; days?: number };
+  /** The last phase of an arc that names outcomes: the outcome it gives when it ends on its until. */
+  onFact?: string;
 }
 
 /** One way an arc can end. */
@@ -543,6 +547,8 @@ export interface ArcView {
   phases: ArcPhase[];
   /** The ways it can end; none when it names none. */
   outcomes: ArcOutcome[];
+  /** An arc pattern: what it drafts, in a sentence. It is never started itself. */
+  pattern?: string;
   /** An arc that follows this one has started: its outcome is a record and cannot be corrected. */
   outcomeFixed?: boolean;
   /** When it runs, in sentences, and what its schedule would do now for an arc that has not started. */

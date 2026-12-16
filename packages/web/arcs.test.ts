@@ -1,7 +1,8 @@
 // The Arcs pages' rules about outcomes (apps/web/src/lib/arcs.ts).
 import { describe, expect, it } from "vitest";
-import { byRuleWords, endedWords, outcomeId } from "../../apps/web/src/lib/arcs.ts";
-import { ARC_OUTCOME_ID } from "../core/arc.ts";
+import { atRichest, byRuleWords, endedWords, factWords, outcomeId, PATTERN_SLOTS, patternFrom, setRichest, untilFrom } from "../../apps/web/src/lib/arcs.ts";
+import { ARC_OUTCOME_ID, checkUntil } from "../core/arc.ts";
+import { checkPattern, PATTERN_SLOTS as CORE_SLOTS } from "../core/pattern.ts";
 
 const OUTCOMES = [
   { id: "held", label: "Anchorhead held" },
@@ -36,5 +37,27 @@ describe("an arc's outcome on its pages", () => {
       expect(ARC_OUTCOME_ID.test(outcomeId(label))).toBe(true);
     }
     expect(outcomeId("x".repeat(60))).toHaveLength(40);
+  });
+});
+
+describe("a phase's until and an arc pattern on the Canon page (#172)", () => {
+  it("a phase's until is made from its fields, and passes the service's check", () => {
+    expect(untilFrom("", "gone", undefined, "")).toBeUndefined();
+    expect(untilFrom(" Oxaxis ", "gone", 5, "")).toEqual({ kind: "resource", type: "Oxaxis" });
+    expect(untilFrom("Oxaxis", "days", undefined, "Tatooine")).toEqual({ kind: "resource", type: "Oxaxis", planet: "tatooine", days: 2 });
+    expect(untilFrom("{type}", "days", 40, "{planet}")).toEqual({ kind: "resource", type: "{type}", planet: "{planet}", days: 21 });
+    for (const u of [untilFrom("Oxaxis", "days", 3, "naboo"), untilFrom("{type}", "gone", undefined, "{planet}")]) expect(checkUntil(u, "phase 1 until")).toEqual(u);
+    expect(factWords({ onFact: "dry" }, [{ id: "dry", label: "The vein ran dry" }])).toBe("when its fact is true: The vein ran dry");
+  });
+
+  it("a pattern is made from what a person typed, and its richest point is three slots", () => {
+    const p = patternFrom("iron_kammris, Iron_Polonium iron_kammris", "", true, undefined);
+    expect(p).toEqual({ classes: ["iron_kammris", "iron_polonium"], rare: true });
+    const w = setRichest({ kind: "npc", mobile: "thug", planet: "naboo", x: 1, z: 2 }, true);
+    expect(w).toEqual({ kind: "npc", mobile: "thug", planet: "{planet}", x: "{x}", z: "{z}" });
+    expect(atRichest(w)).toBe(true);
+    expect(setRichest(w, false)).toEqual({ kind: "npc", mobile: "thug" });
+    expect(checkPattern({ pattern: p, phases: [{ title: "The {type} rush", text: "At {x}, {z}.", world: [w] }] })).toMatchObject({ classes: ["iron_kammris", "iron_polonium"] });
+    expect(PATTERN_SLOTS.map(([s]) => s)).toEqual([...CORE_SLOTS]);
   });
 });

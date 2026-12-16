@@ -25,7 +25,7 @@ import { createAgents } from "../../packages/core/agents.ts";
 import { MCP_PATH, serveHttp } from "../../packages/core/mcp.ts";
 import { limitsOf } from "../../packages/core/turns.ts";
 import { createTellIntake } from "./tells.ts";
-import { answer as resourceAnswer, madeUpGame } from "../../packages/core/resources.fixture.ts";
+import { answer as resourceAnswer, GAME_TIME, LOWPET, madeUpGame, VENDU } from "../../packages/core/resources.fixture.ts";
 import { createTurnDesk, runnerRoutes, type ClaimedTurn } from "./turns.ts";
 import { INSIDE_MODES } from "./roles.ts";
 
@@ -244,7 +244,7 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
   };
   engine.set("nge", cluster);
   // the game's database, when a test gives it one: the resource report's reading, and the players' structures of each planet
-  const db = { inputs: [] as string[], structures: (more.structures ?? {}) as Record<string, string[]>, down: false };
+  const db = { inputs: [] as string[], structures: (more.structures ?? {}) as Record<string, string[]>, down: false, game: madeUpGame() };
   if (more.databaseContainer) {
     engine.set(String(more.databaseContainer), {
       status: "running",
@@ -258,7 +258,7 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
         if (db.down) return { code: 1, stdout: "ORA-12541: TNS:no listener\n" };
         const planet = /o\.scene_id = '([a-z0-9_]+)'/.exec(script)?.[1];
         if (planet) return { code: 0, stdout: `\n${(db.structures[planet] ?? []).map((row) => `S|${row}`).join("\n")}\nE|\n` };
-        return { code: 0, stdout: resourceAnswer(madeUpGame()) };
+        return { code: 0, stdout: resourceAnswer(db.game) };
       },
     });
   }
@@ -3823,5 +3823,86 @@ describe("the ground: the bridge verb resource, and players' structures (issue #
     await store.kvSet("events_position", JSON.stringify({ offset: 0, inode: "100" }));
     await game.server.waitForResult("nothing", 0);
     expect(await store.events({ type: "survey" })).toMatchObject([{ type: "survey", player: "kira", raw: JSON.stringify(line) }]);
+  });
+});
+
+describe("a phase that ends on a fact of the game, and an arc pattern (issue #172)", () => {
+  const DB = { databaseContainer: "nge-db", dbConnect: "u/p@localhost/FREEPDB1" };
+  const approve = async (storyFile: string | undefined, settings: Parameters<typeof sharedStore>[1], id: string, data: unknown, title = "The Oxaxis rush") => {
+    const store = await sharedStore({ file: storyFile }, settings);
+    await store.saveContent({ id, kind: "arc", title, summary: "A rush, and the vein runs dry.", text: "Surveyors talk of nothing else.", data: JSON.stringify(data), author: "human" }, "operator", new Date(NOW).toISOString());
+    await store.setContentState(id, "approved", "operator", new Date(NOW).toISOString());
+    return store;
+  };
+
+  it("a phase ends at the reading that shows the type gone, and the run survives a restart of the service", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-arc-fact-")), "stories.db");
+    const first = await boot(file, ["kira"], false, { ...DB });
+    await first.server.resources.readNow();
+    const data = {
+      phases: [
+        { title: "The rush", text: "A vein of Oxaxis on Tatooine.", until: { kind: "resource", type: "Oxaxis", planet: "tatooine" } },
+        { title: "After", text: "Surveyors move on." },
+      ],
+    };
+    // nothing is invented: a type the report does not list is refused when the arc is checked
+    expect((await first.server.gm.checkArc([{ title: "A", until: { kind: "resource", type: "Nosuch" } }])).join("\n")).toContain("the resource report's newest reading has no live type Nosuch");
+    expect(await first.server.gm.checkArc(data.phases as never)).toEqual([]);
+    await approve(file, first.settings, "oxaxis-rush", data);
+    expect(await asPerson("operator", () => first.server.gm.arc({ action: "start", arc: "oxaxis-rush" }))).toContain("started");
+    // Oxaxis is live on tatooine: the phase runs on, and says what it waits for
+    expect(await first.server.gm.arc({ action: "list" })).toContain('phase 1 of 2 "The rush": until Oxaxis is gone from tatooine');
+
+    // the service is started again on the same store; meanwhile the game ended Oxaxis
+    const second = await boot(file, ["kira"], false, { ...DB });
+    expect(await second.server.gm.arc({ action: "list" })).toContain('phase 1 of 2 "The rush"');
+    second.db.game = { ...madeUpGame(), gameTime: GAME_TIME + 7 * 86_400, types: [VENDU, LOWPET] };
+    await second.server.resources.readNow();
+    const list = await second.server.gm.arc({ action: "list" });
+    expect(list).toContain('phase 2 of 2 "After"');
+    const log = await (await sharedStore({ file }, second.settings)).arcLog("oxaxis-rush", 10);
+    expect(log.map((l) => l.text).join("\n")).toMatch(/phase 2 of 2 "After" began \(Oxaxis is gone from tatooine \(the resource report read 2026-12-\d\dT\d\d:\d\dZ\)\)/);
+  });
+
+  it("an approved pattern is filled from the report as a draft that waits for a person, once; a pattern is never started", async () => {
+    const game = await boot(undefined, ["kira"], false, { ...DB });
+    const pattern = {
+      pattern: { classes: ["iron_kammris"] },
+      phases: [
+        { title: "The {type} rush", text: "A vein of {type}, a {class}, on {planet}: richest at {x}, {z} ({density}).", until: { kind: "resource", type: "{type}", days: 2 }, world: [{ kind: "npc", mobile: "thug", name: "Claim jumpers", planet: "{planet}", x: "{x}", z: "{z}", attackable: true }] },
+        { title: "Runs dry", text: "The {type} vein is spent.", until: { kind: "resource", type: "{type}", planet: "{planet}" } },
+      ],
+    };
+    const store = await approve(undefined, game.settings, "rush-pattern", pattern, "The {type} rush on {planet}");
+    // with no reading there is nothing to fill it from
+    expect(await game.server.gm.draftFromPatterns()).toEqual([]);
+    await game.server.resources.readNow();
+    const [id] = await game.server.gm.draftFromPatterns();
+    const draft = await store.getContent(id ?? "");
+    expect(draft).toMatchObject({ kind: "arc", state: "draft", title: "The Oxaxis rush on naboo", author: "both" });
+    const filled = JSON.parse(draft?.data ?? "{}") as { phases: Array<{ text: string; until: unknown; world?: Array<Record<string, unknown>> }>; from: unknown };
+    // the richest point of Oxaxis on naboo, asked of naboo's game server
+    expect(filled.phases[0]?.text).toBe("A vein of Oxaxis, a iron_kammris, on naboo: richest at -4100, 3900 (87 %).");
+    expect(filled.phases[0]?.world?.[0]).toMatchObject({ planet: "naboo", x: -4100, z: 3900 });
+    expect(filled.from).toEqual({ pattern: "rush-pattern", type: "Oxaxis", planet: "naboo" });
+    expect(game.calls.filter((c) => c.method === "resource")).toMatchObject([{ target: "10", params: { action: "richest", type: "Oxaxis", scene: "naboo" } }]);
+    expect((await store.arcLog("rush-pattern", 5)).map((l) => l.text).join("\n")).toContain(`drafted ${id} "The Oxaxis rush on naboo" for Oxaxis on naboo (its richest point -4100, 3900): it waits for a person on the Canon page`);
+    // one draft of a pattern waits at a time, and a type is drafted once
+    expect(await game.server.gm.draftFromPatterns()).toEqual([]);
+    await store.setContentState(id ?? "", "archived", "operator", new Date(NOW).toISOString());
+    expect(await game.server.gm.draftFromPatterns()).toEqual([]);
+    // the pattern itself is never started
+    await expect(asPerson("operator", () => game.server.gm.arc({ action: "start", arc: "rush-pattern" }))).rejects.toThrow(/is a pattern, and a pattern is never started itself: a draft is written for each new type of iron_kammris/);
+  });
+
+  it("a pattern that needs the richest point waits for a game that can say it, and says why in its log", async () => {
+    const game = await boot(undefined, ["kira"], false, { ...DB, bridge0: true });
+    const store = await approve(undefined, game.settings, "rush-pattern", { pattern: { classes: ["iron_kammris"] }, phases: [{ title: "{type}", text: "At {x}, {z}." }] }, "Rush for {type}");
+    await game.server.resources.readNow();
+    expect(await game.server.gm.draftFromPatterns()).toEqual([]);
+    expect((await store.arcLog("rush-pattern", 5)).map((l) => l.text).join("\n")).toMatch(/Oxaxis on naboo fits; its draft waits for its richest point, which cannot be read now: this needs bridge 1; the game runs bridge 0/);
+    // said once, not at every reading
+    await game.server.gm.draftFromPatterns();
+    expect((await store.arcLog("rush-pattern", 5)).filter((l) => l.kind === "pattern")).toHaveLength(1);
   });
 });

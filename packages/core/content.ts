@@ -6,6 +6,7 @@
 import { ArcProblem, checkAudience, checkOutcomes, checkPhases } from "./arc.js";
 import { checkSchedule } from "./schedule.js";
 import { checkPlan, PlanProblem } from "./plan.js";
+import { checkPattern, hasPattern } from "./pattern.js";
 import { CONTENT_ID, CONTENT_KINDS, CONTENT_SUMMARY_MAX, CONTENT_TEXT_MAX, CONTENT_TITLE_MAX, type Content, type ContentKind } from "./store.js";
 
 export const CONTENT_DATA_MAX = 8000;
@@ -70,10 +71,17 @@ export function checkContent(raw: Record<string, unknown>, id: string): ContentI
   if (kind === "event" && !starts) throw new ContentProblem("a server event needs starts (when it begins)");
   if (kind === "arc") {
     try {
-      const phases = checkPhases(JSON.parse(data));
-      checkOutcomes(JSON.parse(data), phases);
-      checkSchedule(JSON.parse(data), starts, ends, phases);
-      checkAudience(JSON.parse(data));
+      // a pattern has slots where a resource type, its planet and its place will be: it is checked filled with sample values.
+      // It runs never, so it has no schedule: each draft it writes gets one, if any, from the person who approves it
+      if (hasPattern(JSON.parse(data))) {
+        checkPattern(JSON.parse(data));
+        if ((JSON.parse(data) as { schedule?: unknown }).schedule !== undefined || starts || ends) throw new ArcProblem("a pattern has no schedule and no dates: it is never started itself. Give its drafts one when you approve them");
+      } else {
+        const phases = checkPhases(JSON.parse(data));
+        checkOutcomes(JSON.parse(data), phases);
+        checkSchedule(JSON.parse(data), starts, ends, phases);
+        checkAudience(JSON.parse(data));
+      }
     } catch (e) {
       if (e instanceof ArcProblem) throw new ContentProblem(e.message);
       throw e;

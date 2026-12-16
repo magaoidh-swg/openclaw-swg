@@ -346,6 +346,8 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
     timeScale: settings.resourceTimeScale,
     // a reading that wrote news: the terminals are sent it now (the game master is made on first use)
     newsChanged: () => void gmInstance?.syncNews(),
+    // a reading may show a type an approved arc pattern waits for: its draft is written for a person
+    afterReading: () => void gm().draftFromPatterns().catch((e: unknown) => console.error(`[swg-gamemaster] arc patterns: ${e instanceof Error ? e.message : String(e)}`)),
   });
 
   async function online(signal?: AbortSignal): Promise<OnlineReplay> {
@@ -623,6 +625,8 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
       resourceLines: (planet) => resources.situation(planet),
       resourceVoice: (planet, asked) => resources.voice(planet, asked),
       liveType: (name) => resources.liveType(name),
+      resourceFacts: () => resources.facts(),
+      resourceViews: () => resources.views(),
       dbUnset: () => resources.off(),
       sqlplus,
     }));
