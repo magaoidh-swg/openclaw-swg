@@ -14,10 +14,18 @@
  *   find      something to find at a waypoint      the thing is placed there        the player opens it
  *   scene     travel there, then the scene         cast placed, lines said in order its fighters are defeated,
  *                                                                                   or the last line is said
+ *   choice    a task only this server completes    a window asks the question       the player picks an answer
+ *
+ * A choice is the last step of its quest (packages/core/plan.ts says why). The answer is an event of
+ * the game; the task is completed for the player, the quest completes, and the branch of that
+ * answer is written into the journal as a quest of its own. When the branch is done the story goes
+ * on with the next quest of the plan, or ends. A window that was closed without an answer is opened
+ * again when the player next arrives (the game reports a login on every planet change), when they
+ * speak near one of the game master's characters, and by story action=restage.
  *
  * Everything here goes through the functions it is given, so it can be run against a made-up game.
  */
-import { planOutline, stepOfTask, PLAN_EMOTES, type Plan, type PlanCast, type PlanQuest, type PlanStep } from "../../packages/core/plan.js";
+import { branchQuest, choiceOf, planOutline, stepOfTask, PLAN_EMOTES, type Plan, type PlanCast, type PlanQuest, type PlanStep } from "../../packages/core/plan.js";
 import type { Store } from "../../packages/core/store.js";
 import { FIND_TARGET, RELIC_FIND, RELIC_GOTO_ANYWHERE, type AgentEvent } from "./bridge.js";
 import { Refusal } from "./parse.js";
@@ -27,6 +35,10 @@ import { placedIn, waitSentence, type ZoneChange, type ZoneWait } from "../../pa
 export const RELIC_MESSAGE_BOX = "relic_comm_message_box";
 /** The target of a scene's journal task: no creature has this name, so only this server completes the task. */
 export const SCENE_TARGET = "gm_scene";
+/** The target of a choice's journal task: completed by this server when the player has answered. */
+export const CHOICE_TARGET = "gm_choice";
+/** A window that was closed is opened again at most this often when the player speaks. */
+export const CHOICE_ASK_GAP_MS = 60_000;
 /** Most creatures a hunt keeps standing at once; the rest come as these are defeated. */
 export const HUNT_STANDING_MAX = 8;
 /** A scene's cast stays this long without being played out before it leaves. */
@@ -46,6 +58,10 @@ export interface RunState {
   /** Which quest (from 0) and which of its journal tasks (from 1; 0 before the first opens). */
   quest: number;
   task: number;
+  /** The option (from 0) whose branch is the quest in the journal now; unset while the plan's own quest is. */
+  branch?: number;
+  /** The option the player picked at the choice of the plan's quest, kept until that quest completes. */
+  chose?: number;
   /** The game's object id of the current quest. */
   chronicle?: string;
   state: "running" | "done" | "abandoned";
@@ -57,6 +73,8 @@ export interface RunState {
     boot?: string;
     world?: string;
     prop?: string;
+    /** A choice's question: its id, when its window was last opened, and how it stands. */
+    ask?: { id: string; at: string; state: "open" | "closed" | "answered" };
     scene?: { id: string; actors: Record<string, string[]>; fighters: string[]; defeated: number; played: boolean; fallen?: string[] };
   };
 }
@@ -92,6 +110,8 @@ export interface StoryRunDeps {
   /** Keep something in the world under a key until it is dropped (packages/core/world.ts). */
   worldKeep: (key: string, spec: Record<string, unknown>) => Promise<void>;
   worldDrop: (key: string) => Promise<void>;
+  /** Open a window with a list of answers for a player. The answer comes later, as an "answer" event with this id. Throws when the game cannot ask. */
+  ask?: (player: string, id: string, title: string, text: string, choices: string[]) => Promise<void>;
   /**
    * A character of a scene answers a player by itself: one line from a model, said through the character. Unset: the
    * server has no model to ask, and the in-game agent is woken to answer as before.
@@ -120,6 +140,10 @@ export function questTasks(quest: PlanQuest): Record<string, unknown>[] {
     const head = { title: step.title, text: step.text };
     if (step.kind === "message") {
       tasks.push({ relic: step.speaker ?? RELIC_MESSAGE_BOX, ...head, message: step.message });
+      continue;
+    }
+    if (step.kind === "choice") {
+      tasks.push({ relic: RELIC_FIND, ...head, count: 1, target: CHOICE_TARGET });
       continue;
     }
     const where = { planet: step.planet, x: step.x, z: step.z, place: step.place };
@@ -190,7 +214,22 @@ export function createStoryRunner(d: StoryRunDeps) {
     await (await d.store()).kvSet(ACTIVE, JSON.stringify(on ? [...now, story] : now));
   };
   const worldKey = (run: RunState, task: number) => `story:${run.story}:${run.quest}:${task}`;
-  const questOf = (run: RunState): PlanQuest | undefined => run.plan.quests[run.quest];
+  /** The quest that is in the journal: the plan's own, or the branch of the answer the player gave. */
+  const questOf = (run: RunState): PlanQuest | undefined => {
+    const own = run.plan.quests[run.quest];
+    return own && run.branch !== undefined ? branchQuest(own, run.branch) : own;
+  };
+  /** A question's id: the same for every window of one choice, so an answer to any of them counts. */
+  const askId = (run: RunState, task: number) => `qs-${run.story.slice(-24)}-${run.quest + 1}-${task}`.replace(/[^A-Za-z0-9_-]/g, "x");
+
+  /** Open the window of the choice that is the open task. */
+  async function askChoice(run: RunState, task: number, step: Extract<PlanStep, { kind: "choice" }>): Promise<void> {
+    if (!d.ask) throw new Refusal("this server cannot ask a player a question");
+    const id = askId(run, task);
+    await d.ask(run.player, id, step.title, step.question, step.options.map((o) => o.label));
+    run.staged = { task, boot: await d.boot(), ask: { id, at: d.iso(), state: "open" } };
+    await save(run);
+  }
 
   /** Take out whatever the open task put into the game. `now`: a scene's characters go at once (it is being staged again). */
   async function clear(run: RunState, now = false): Promise<void> {
@@ -372,6 +411,8 @@ export function createStoryRunner(d: StoryRunDeps) {
         await save(run);
         // long: it must not hold up the events that follow
         void playScene(run.story, task);
+      } else if (step.kind === "choice") {
+        await askChoice(run, task, step);
       }
     } catch (e) {
       await d.note(run.story, "run", `step "${step.title}" could not be set up: ${says(e)}. story action=restage story=${run.story} tries again.`);
@@ -443,7 +484,9 @@ export function createStoryRunner(d: StoryRunDeps) {
       const gone = !staged || (staged.boot !== undefined && !(mark !== undefined && placedIn(staged.boot, mark)));
       // A scene is played next to the player: it is staged again when they come back, never because a zone did.
       const scene = at.step.kind === "scene" && only.player !== undefined && (gone || !staged?.scene || (staged.scene.played && !staged.scene.fighters.length));
-      const needs = waiting !== undefined || (at.step.kind === "find" && (gone || !staged?.prop)) || scene;
+      // A choice's window is opened again for the player who is back: it is gone with the game's restart, was closed, or was never opened. One that may still be open is left alone.
+      const unasked = at.step.kind === "choice" && only.player !== undefined && (gone || !staged?.ask || staged.ask.state === "closed");
+      const needs = waiting !== undefined || unasked || (at.step.kind === "find" && (gone || !staged?.prop)) || scene;
       if (!needs) return;
       // what a step places is placed for a player who is there to see it
       if (only.player === undefined && !(await d.online(run.player))) return;
@@ -478,6 +521,27 @@ export function createStoryRunner(d: StoryRunDeps) {
     }
     if (ev.kind !== "complete") return;
     await clear(run);
+    // A quest that ended with a choice: the branch of the answer is the next quest in the journal.
+    const own = run.plan.quests[run.quest] as PlanQuest;
+    const picked = choiceOf(own)?.options[run.branch ?? run.chose ?? -1];
+    if (run.branch === undefined && picked?.steps.length) {
+      run.branch = run.chose;
+      run.chose = undefined;
+      run.chronicle = undefined;
+      await save(run);
+      try {
+        await startQuest(run);
+      } catch (e) {
+        await d.note(run.story, "run", `the branch "${picked.label}" could not be started: ${says(e)}. story action=restage story=${run.story} tries again.`);
+      }
+      return;
+    }
+    run.branch = undefined;
+    run.chose = undefined;
+    if (picked?.ends) {
+      await finish(run, "done", `played to the end the player chose ("${picked.label}"): ${run.plan.quests.slice(0, run.quest + 1).map((q) => `"${q.title}"`).join(", ")}`);
+      return;
+    }
     if (run.quest + 1 < run.plan.quests.length) {
       run.quest += 1;
       run.chronicle = undefined;
@@ -568,6 +632,10 @@ export function createStoryRunner(d: StoryRunDeps) {
       const quest = questOf(run);
       const at = quest && run.task ? stepOfTask(quest, run.task) : undefined;
       const out = [`RUN BY THE SERVER from ${run.content} (version ${run.version}): ${run.state}`];
+      const own = run.plan.quests[run.quest];
+      if (run.state === "running" && run.branch !== undefined && own) out.push(`on the branch the player chose at "${own.title}": "${choiceOf(own)?.options[run.branch]?.label ?? "?"}"`);
+      const ask = run.staged?.ask;
+      if (run.state === "running" && ask && ask.state !== "answered") out.push(ask.state === "open" ? "the question is open in a window" : "the player closed the window without an answer: it is asked again when they next arrive or speak, and by story action=restage");
       if (run.state === "running" && quest) {
         out.push(`quest ${run.quest + 1} of ${run.plan.quests.length} "${quest.title}", journal task ${run.task} of ${questTasks(quest).length}${at ? `: [${at.step.kind}] ${at.step.title}${at.journey ? " (on the way there)" : ""}` : ""}`);
         if (run.waiting) out.push(`WAITING since ${run.waiting.since}: ${waitSentence(run.waiting.zone, run.waiting.why)}. The step is set up when ${run.waiting.zone} is up; nothing is tried until then.`);
@@ -646,6 +714,41 @@ export function createStoryRunner(d: StoryRunDeps) {
                 })
                 .catch(() => undefined);
               break;
+            }
+          } else if (ev.type === "answer" && ev.id) {
+            // The window of a choice was answered or closed.
+            for (const id of await active()) {
+              await inTurn(id, async () => {
+                const run = await load(id);
+                const ask = run?.staged?.ask;
+                if (!run || run.state !== "running" || !ask || ask.id !== ev.id || ask.state === "answered") return;
+                const at = stepOfTask(questOf(run) as PlanQuest, run.task);
+                if (at?.step.kind !== "choice") return;
+                const option = ev.answer === "choice" && ev.index !== undefined ? at.step.options[ev.index] : undefined;
+                if (!option) {
+                  ask.state = "closed";
+                  await save(run);
+                  await d.note(run.story, "run", `"${at.step.title}": the player closed the window without an answer. It is asked again when they next arrive or speak`);
+                  return;
+                }
+                ask.state = "answered";
+                run.chose = ev.index;
+                await save(run);
+                await d.note(run.story, "run", `"${at.step.title}": the player chose "${option.label}"`);
+                await advance(run, run.task);
+              });
+            }
+          } else if (ev.type === "scene" && ev.kind === "heard" && ev.who) {
+            // The player spoke near one of the game master's characters: a question they closed is asked again.
+            const who = ev.who.toLowerCase();
+            for (const id of await active()) {
+              await inTurn(id, async () => {
+                const run = await load(id);
+                const ask = run?.staged?.ask;
+                if (!run || run.state !== "running" || run.player !== who || ask?.state !== "closed" || Date.parse(d.iso()) - Date.parse(ask.at) < CHOICE_ASK_GAP_MS) return;
+                const at = stepOfTask(questOf(run) as PlanQuest, run.task);
+                if (at?.step.kind === "choice") await askChoice(run, run.task, at.step).catch(() => undefined);
+              });
             }
           } else if (ev.type === "scene" && ev.actor && (ev.kind === "defeated" || ev.kind === "expired")) {
             for (const id of await active()) {

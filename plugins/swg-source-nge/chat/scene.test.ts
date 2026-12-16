@@ -90,3 +90,18 @@ describe("scene messages", () => {
     expect(isSceneMessage("a bounty hunter is after me")).toBe(false);
   });
 });
+
+describe("an answer to a question in a window", () => {
+  const answer = (id: string, value: string) => JSON.stringify({ ts: "2026-12-16T06:20:00Z", type: "answer", id, player: "Kira", oid: "2", kind: "yesno", answer: value });
+  it("wakes the agent for its own question and for a ticket's, and never for a story's choice", () => {
+    const out = sceneMessages([answer("qa-ak3f9a2bc1", "yes"), answer("qt-ak3f9a2bc2", "closed"), answer("qs-the-offer-ab12-1-2", "choice")], "Holocron", () => false);
+    expect(out).toHaveLength(2);
+    const [own, ticket] = out.map((line) => parseInboxLine(line));
+    expect(own).toMatchObject({ from: "kira", to: "Holocron" });
+    expect(own?.text).toBe("(answer qa-ak3f9a2bc1) This is not a tell. Kira answered your question (ask action=answer id=qa-ak3f9a2bc1). Read it and go on from there. What you write as your answer is not shown to the player.");
+    expect(ticket?.text).toContain("Kira closed the window of a support ticket's question (ticket action=list shows which");
+    expect(isSceneMessage(own?.text ?? "")).toBe(true);
+    // an id that is not one of the service's is nobody's
+    expect(sceneMessages([answer("x; rm -rf", "yes")], "Holocron", () => false)).toEqual([]);
+  });
+});

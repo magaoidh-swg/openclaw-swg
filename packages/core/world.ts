@@ -7,6 +7,8 @@
 // This file is the part that knows no game: what a change may say, and how it reads. A driver
 // places it (drivers/swg-source: the bridge's "world" verb).
 
+import { categoryLabel, MAP_CATEGORIES } from "./places.js";
+
 export const WORLD_KINDS = ["npc", "object", "gcw"] as const;
 export const WORLD_SIDES = ["imperial", "rebel"] as const;
 /** Most war points one change adds. 5,000 moved a quiet region to 100% for a side in a test. */
@@ -70,6 +72,12 @@ export interface WorldSpec {
   mood?: string;
   /** object: the server object template. */
   template?: string;
+  /**
+   * npc, object: list the place on the planetary map of every player there, under one of the game's
+   * map categories, for as long as the change is in the game. The game does not save it: it is
+   * added after the change is placed, again after a restart, and taken off before the change leaves.
+   */
+  onMap?: { name: string; category: string };
 }
 
 export class WorldProblem extends Error {}
@@ -110,7 +118,7 @@ export function checkWorldSpec(raw: unknown, what = "change"): WorldSpec {
       out.x = coordinate(r.x, `${what} x`);
       out.z = coordinate(r.z, `${what} z`);
     }
-    for (const key of ["template", "mobile", "cast", "count", "radius", "level", "attackable", "respawn", "wander", "listens", "answers", "about", "mood", "name", "yaw"]) {
+    for (const key of ["template", "mobile", "cast", "count", "radius", "level", "attackable", "respawn", "wander", "listens", "answers", "about", "mood", "name", "yaw", "onMap"]) {
       if (given(key)) throw new WorldProblem(`${what}: ${key} is not for kind gcw`);
     }
     return out;
@@ -124,6 +132,14 @@ export function checkWorldSpec(raw: unknown, what = "change"): WorldSpec {
   if (given("name")) {
     if (typeof r.name !== "string" || r.name.trim().length > WORLD_NAME_MAX || /[\r\n]/.test(r.name)) throw new WorldProblem(`${what} name: one line of up to ${WORLD_NAME_MAX} characters`);
     spec.name = r.name.trim();
+  }
+  if (given("onMap")) {
+    const m = r.onMap;
+    if (typeof m !== "object" || m === null || Array.isArray(m)) throw new WorldProblem(`${what} onMap: {name, category}: the name the place has on the planetary map, and the game's map category it is listed under`);
+    const { name, category } = m as Record<string, unknown>;
+    if (typeof name !== "string" || !name.trim() || name.trim().length > WORLD_NAME_MAX || /[\r\n]/.test(name)) throw new WorldProblem(`${what} onMap name: one line of 1 to ${WORLD_NAME_MAX} characters, as players read it on the map`);
+    if (typeof category !== "string" || !MAP_CATEGORIES.includes(category.trim())) throw new WorldProblem(`${what} onMap category: one of the game's map categories (${MAP_CATEGORIES.join(", ")})`);
+    spec.onMap = { name: name.trim(), category: category.trim() };
   }
   if (kind === "object") {
     if (typeof r.template !== "string" || !WORLD_TEMPLATE.test(r.template.trim())) throw new WorldProblem(`${what} template: a server object template under object/static/ or object/tangible/, ending in .iff`);
@@ -178,7 +194,8 @@ export function checkWorld(value: unknown, what: string, max = WORLD_CHANGES_MAX
 export function worldText(spec: WorldSpec): string {
   const where = `on ${spec.planet} at ${spec.x} ${spec.z}`;
   if (spec.kind === "gcw") return `${spec.points} war points for the ${spec.side === "imperial" ? "Empire" : "Rebellion"} in ${spec.region ?? `the war region ${where}`}`;
-  if (spec.kind === "object") return `${spec.template}${spec.name ? ` "${spec.name}"` : ""} ${where}`;
+  const onMap = spec.onMap ? `; listed on the map as "${spec.onMap.name}" (${categoryLabel(spec.onMap.category)})` : "";
+  if (spec.kind === "object") return `${spec.template}${spec.name ? ` "${spec.name}"` : ""} ${where}${onMap}`;
   const notes = [
     spec.attackable ? `can be fought, back ${spec.respawn ?? WORLD_RESPAWN_DEFAULT} s after a defeat` : "cannot be attacked",
     spec.wander ? `walking${spec.radius ? ` ${spec.radius} m around` : ""}` : "standing",
@@ -186,7 +203,7 @@ export function worldText(spec: WorldSpec): string {
     spec.answers ? "answers by itself" : "",
     spec.level ? `level ${spec.level}` : "",
   ].filter(Boolean);
-  return `${(spec.count ?? 1) > 1 ? `${spec.count} x ` : ""}${spec.mobile ?? `cast ${spec.cast}`}${spec.name ? ` "${spec.name}"` : ""} ${where} (${notes.join(", ")})`;
+  return `${(spec.count ?? 1) > 1 ? `${spec.count} x ` : ""}${spec.mobile ?? `cast ${spec.cast}`}${spec.name ? ` "${spec.name}"` : ""} ${where} (${notes.join(", ")})${onMap}`;
 }
 
 /** The id of a change whose character answers by itself. The prefix tells an agent's channel that those events are not for it. */

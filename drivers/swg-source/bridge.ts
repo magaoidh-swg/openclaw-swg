@@ -10,7 +10,7 @@
 import { Refusal } from "./parse.js";
 
 export const BRIDGE_SCRIPT = "gm.gm_bridge";
-export const BRIDGE_METHODS = ["ping", "whois", "inspect", "quest", "faction", "badge", "collection", "objvar", "inventory", "lots", "broadcast", "grant", "act", "spawn", "destroy", "tell", "qatool", "eval", "scene", "actor", "narrate", "chronicle", "situation", "prop", "world", "wake", "news"] as const;
+export const BRIDGE_METHODS = ["ping", "whois", "inspect", "quest", "faction", "badge", "collection", "objvar", "inventory", "lots", "broadcast", "grant", "act", "spawn", "destroy", "tell", "qatool", "eval", "scene", "actor", "narrate", "chronicle", "situation", "prop", "world", "wake", "news", "hello", "ask", "map", "waypoint", "motd"] as const;
 export type BridgeMethod = (typeof BRIDGE_METHODS)[number];
 
 /** §1: the query string is one line of at most 2000 bytes. */
@@ -99,6 +99,9 @@ export interface AgentEvent {
   kind?: string;
   who?: string;
   text?: string;
+  /** An answer event (type "answer"): yes, no, choice (with index, and text), text (with text) or closed. */
+  answer?: string;
+  index?: number;
   /** The line as written, for display. */
   raw: string;
 }
@@ -129,6 +132,8 @@ export function parseEventLine(line: string): AgentEvent | undefined {
   if (typeof v.kind === "string") ev.kind = v.kind;
   if (typeof v.who === "string") ev.who = v.who;
   if (typeof v.text === "string") ev.text = v.text;
+  if (typeof v.answer === "string") ev.answer = v.answer;
+  if (typeof v.index === "number" && Number.isInteger(v.index)) ev.index = v.index;
   if (Array.isArray(v.objects)) {
     ev.objects = v.objects.filter((o) => typeof o === "string" || typeof o === "number").map(String).filter((o) => /^-?\d+$/.test(o));
   }
@@ -154,6 +159,7 @@ export function formatEvent(ev: AgentEvent): string {
   if (ev.actor) parts.push(`actor=${ev.actor}`);
   if (ev.kind) parts.push(ev.kind);
   if (ev.who) parts.push(`who=${ev.who}`);
+  if (ev.answer) parts.push(`answer=${ev.answer}${ev.index !== undefined ? ` index=${ev.index}` : ""}`);
   if (ev.text) parts.push(JSON.stringify(ev.text));
   if (ev.detail) parts.push(ev.detail);
   if (ev.objects?.length) parts.push(`objects=${ev.objects.join(",")}`);
@@ -226,7 +232,26 @@ export const ITEM_GRANTS: readonly GrantKind[] = ["static_item", "template"];
 export const ITEM_NAME = /^[A-Za-z0-9_./:-]{1,200}$/;
 export const SCENE = /^[a-z0-9_]{1,40}$/;
 
-export const PLAYER_ACTIONS = ["heal", "revive", "warp", "clearbuffs", "revoke_skills", "kill", "freeze", "unfreeze", "invulnerable", "vulnerable"] as const;
+export const PLAYER_ACTIONS = ["heal", "revive", "warp", "clearbuffs", "revoke_skills", "kill", "freeze", "unfreeze", "invulnerable", "vulnerable", "waypoint", "waypoint_remove", "waypoints"] as const;
+/** The player actions that are a waypoint in the datapad (the bridge's "waypoint" verb), not the "act" verb. */
+export const WAYPOINT_ACTIONS: readonly string[] = ["waypoint", "waypoint_remove", "waypoints"];
+export const WAYPOINT_COLORS = ["blue", "green", "orange", "yellow", "purple", "white"] as const;
+export const WAYPOINT_NAME_MAX = 60;
+/** A question in a window (the bridge's "ask" verb). */
+export const ASK_ACTIONS = ["open", "answer", "list"] as const;
+export const ASK_KINDS = ["yesno", "list", "text"] as const;
+export type AskKind = (typeof ASK_KINDS)[number];
+export const ASK_TEXT_MAX = 1000;
+export const ASK_TITLE_MAX = 60;
+export const ASK_CHOICES_MAX = 8;
+export const ASK_CHOICE_MAX = 80;
+/** A question's id, chosen by this service: the bridge's rule for it. */
+export const ASK_ID = /^[A-Za-z0-9_-]{1,40}$/;
+/** How long a question waits for its answer before "no answer" is recorded, in minutes: the default and the most. */
+export const ASK_MINUTES_DEFAULT = 5;
+export const ASK_MINUTES_MAX = 60;
+/** The game's login message (the bridge's "motd" verb). */
+export const LOGIN_MESSAGE_MAX = 500;
 /** revoke_skills: each prefix is 6-60 of a-z, 0-9, _ (the bridge's rule, so a short prefix cannot sweep everything). */
 export const SKILL_PREFIX = /^[a-z0-9_]{6,60}$/;
 
@@ -296,7 +321,7 @@ export const SCENE_LIFE_MAX_MS = 180 * 60 * 1000;
 /** A returning player's open story wakes the agent at most this often. */
 export const STORY_WAKE_GAP_MS = 30 * 60 * 1000;
 export const WORLD_ACTIONS = ["list", "place", "remove", "sync"] as const;
-export const NEWS_ACTIONS = ["read", "add", "remove"] as const;
+export const NEWS_ACTIONS = ["read", "add", "remove", "login_read", "login_set", "login_clear"] as const;
 /** A world change's id: w- and eight characters. */
 export const WORLD_ID = /^wv?-[a-z0-9]{8}$/;
 export const ARC_ACTIONS = ["list", "read", "start", "count", "credit", "note", "advance", "suspend", "resume", "cancel"] as const;
@@ -340,7 +365,7 @@ export interface JournalEntry {
   t: string;
   /** The bridge request id. */
   id: string;
-  tool: "grant" | "spawn" | "player" | "quest" | "faction" | "badge" | "collection" | "objvar" | "lots" | "broadcast" | "qatool" | "tell" | "undo" | "eval" | "scene" | "narrate" | "chronicle" | "prop";
+  tool: "grant" | "spawn" | "player" | "quest" | "faction" | "badge" | "collection" | "objvar" | "lots" | "broadcast" | "qatool" | "tell" | "undo" | "eval" | "scene" | "narrate" | "chronicle" | "prop" | "waypoint" | "ask" | "login_message";
   player?: string;
   detail: string;
   /** true/false from the result event; undefined while no result has arrived. */

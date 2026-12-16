@@ -1,7 +1,7 @@
 // A playable story: what a plan may say, how it reads, which names it carries, and how its steps map to journal tasks.
 import { describe, expect, it } from "vitest";
 import { checkContent } from "./content.ts";
-import { checkPlan, planOutline, planRefs, PlanProblem, stepOfTask, taskOfStep } from "./plan.ts";
+import { branchQuest, checkPlan, choiceOf, everyQuest, planOutline, planRefs, PlanProblem, stepOfTask, taskOfStep } from "./plan.ts";
 
 /** A debt collected in Mos Eisley: a call, a journey, a talk that turns into an ambush, a letter, a call. */
 export const PLAN = {
@@ -91,7 +91,7 @@ describe("a playable story", () => {
       'quest 1 step 4 beat 2: "men" has not entered yet: it enters as an ambush, so put its line after the {ambush: "men"} beat',
       "quest 1 step 4 beat 3 ambush: the id of a cast group that enters as an ambush",
       "quest 1 step 4 beat 4 emote: one of laugh, nod, shake_head, shrug, bow, wave, point (say anything else with narrate)",
-      "quest 1 step 5 kind must be one of message, go, hunt, find, scene",
+      "quest 1 step 5 kind must be one of message, go, hunt, find, scene, choice",
       "quest 1 reward 1 kind must be one of static_item, credits, xp, buff",
       "quest 1 reward 2 count (the amount): a whole number from 1 to 2000000000",
     ]);
@@ -144,5 +144,75 @@ describe("a playable story", () => {
     expect(() => checkContent({ ...place, data: { planet: "corellia", x: 12345, z: 67890 } }, "the-hideout-0000")).toThrow(/a place needs data: planet .* x and z from -8000 to 8000/);
     expect(() => checkContent(place, "the-hideout-0000")).toThrow(/a place needs data/);
     expect(checkContent({ ...place, data: { planet: "corellia", x: -178, z: -4504 } }, "the-hideout-0000").kind).toBe("place");
+  });
+});
+
+describe("a choice in a playable story", () => {
+  const go = (title: string) => ({ kind: "go", title, text: "Go.", planet: "tatooine", x: 10, z: 20, place: "There" });
+  const choice = {
+    kind: "choice",
+    title: "Dravis's offer",
+    text: "Decide.",
+    question: "Do you take the job?",
+    options: [
+      { label: "Take the job", title: "The run", text: "Bring the crate.", steps: [go("To Bestine"), { kind: "hunt", title: "Clear the gate", text: "x", planet: "naboo", x: 1, z: 2, place: "Gate", creature: "thug", count: 3 }], rewards: [{ kind: "static_item", name: "item_crate_key" }] },
+      { label: "Walk away", ends: true },
+    ],
+  };
+  const PLAN = { quests: [{ title: "The Offer", text: "Dravis has work.", steps: [{ kind: "message", title: "Dravis calls", text: "Hear him.", message: "A crate." }, choice] }, { title: "The payment", text: "He pays.", steps: [go("Back")] }] };
+
+  it("is checked: the last step of its quest, 2 to 8 answers, a branch of steps without another choice", () => {
+    const plan = checkPlan(PLAN);
+    const step = choiceOf(plan.quests[0]!);
+    expect(step?.options.map((o) => [o.label, o.steps.length, o.ends, o.rewards.length])).toEqual([["Take the job", 2, false, 1], ["Walk away", 0, true, 0]]);
+    expect(choiceOf(plan.quests[1]!)).toBeUndefined();
+    const problems = (steps: unknown[]): string[] => {
+      try {
+        checkPlan({ quests: [{ title: "Q", text: "x", steps }] });
+        return [];
+      } catch (e) {
+        return e instanceof PlanProblem ? e.problems : [String(e)];
+      }
+    };
+    expect(problems([choice, go("After")])[0]).toMatch(/^quest 1 step 1: a choice is the last step of its quest\. The game fixes a quest's tasks when it is written/);
+    expect(problems([{ ...choice, options: [choice.options[0]] }])).toEqual(["quest 1 step 1 options: a list of 2 to 8 answers, each {label, steps}"]);
+    expect(problems([{ ...choice, options: new Array(9).fill({ label: "x" }) }])[0]).toMatch(/options: a list of 2 to 8 answers/);
+    expect(problems([{ ...choice, question: "" }])).toEqual(["quest 1 step 1 question (what the window asks): 1 to 500 characters"]);
+    expect(problems([{ ...choice, options: [{ label: "A", steps: [choice] }, { label: "B" }] }])).toEqual(["quest 1 step 1 option 1 step 1: a branch cannot hold another choice. End the branch here; a later quest of the plan can ask again"]);
+    expect(problems([{ ...choice, options: [{ label: "Yes|No" }, { label: "yes|no" }] }])).toEqual([
+      "quest 1 step 1 option 1 label: it cannot hold the character | (the game separates the answers with it)",
+      "quest 1 step 1 option 2 label: it cannot hold the character | (the game separates the answers with it)",
+      'quest 1 step 1 option 2 label: "yes|no" is there twice',
+    ]);
+    expect(problems([{ ...choice, options: [{ label: "A", rewards: [{ kind: "credits", count: 5 }] }, { label: "B", ends: "yes" }] }])).toEqual([
+      "quest 1 step 1 option 1: rewards are paid when the branch's steps are done, and it has none. Put the reward on the quest, or give the branch a step",
+      "quest 1 step 1 option 2 ends: true or false",
+    ]);
+    // a problem inside a branch says where it is
+    expect(problems([{ ...choice, options: [{ label: "A", steps: [{ kind: "go", title: "", text: "x", planet: "tatooine", x: 1, z: 2, place: "P" }] }, { label: "B" }] }])).toEqual(["quest 1 step 1 option 1 step 1 title: one line of 1 to 60 characters"]);
+  });
+
+  it("a branch is a quest of its own, and everything a branch names is looked up like the rest", () => {
+    const plan = checkPlan(PLAN);
+    expect(branchQuest(plan.quests[0]!, 0)).toMatchObject({ title: "The run", text: "Bring the crate.", rewards: [{ kind: "static_item", name: "item_crate_key" }] });
+    // without a title and a text of its own: the label, and a line that says what was chosen
+    expect(branchQuest(plan.quests[0]!, 1)).toEqual({ title: "Walk away", text: 'The Offer: you chose "Walk away".', steps: [], rewards: [] });
+    expect(branchQuest(plan.quests[0]!, 2)).toBeUndefined();
+    expect(branchQuest(plan.quests[1]!, 0)).toBeUndefined();
+    // the journal can hold: each quest, and each branch that has steps
+    expect(everyQuest(plan).map((q) => q.title)).toEqual(["The Offer", "The run", "The payment"]);
+    expect(planRefs(plan)).toEqual({ planets: ["tatooine", "naboo"], creatures: ["thug"], items: ["item_crate_key"], buffs: [], relics: [], templates: [] });
+    // a choice is one journal task, and the last
+    expect(stepOfTask(plan.quests[0]!, 2)).toMatchObject({ index: 1, journey: false });
+    expect(stepOfTask(plan.quests[0]!, 3)).toBeUndefined();
+  });
+
+  it("reads as an outline: the question, each answer, what it leads to and where the story goes after", () => {
+    const text = planOutline(checkPlan(PLAN));
+    expect(text).toContain('2. [choice] Dravis\'s offer: A choice, asked in a window: "Do you take the job?"');
+    expect(text).toContain('a) "Take the job": a quest of its own in the journal, "The run"; then the story goes on with the next quest');
+    expect(text).toContain("1. [go] To Bestine: Travel at There (tatooine 10, 20).");
+    expect(text).toContain("Pays: item_crate_key");
+    expect(text).toContain('b) "Walk away": the story ends at once');
   });
 });

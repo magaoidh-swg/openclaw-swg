@@ -1,0 +1,633 @@
+/**
+ * What the service does with the bridge verbs of version 1 (docs/design/gm-bridge-protocol.md):
+ *
+ *   hello     what the game's bridge is, asked once for each start of the game (hello.ts has the rules)
+ *   ask       a question in a window: an agent's (the tool `ask`), and a ticket's "is it fixed?"
+ *             (a story's choice asks through the same call; storyrun.ts keeps its own state)
+ *   waypoint  a waypoint in a character's datapad, journalled, with undo
+ *   motd      the game's login message: set, cleared, read, and the switch that shows a running arc's phase
+ *   map       a world change's place on the planetary map
+ *
+ * Everything the game is asked goes through the functions this is given (the same ones gm.ts
+ * uses), so the made-up game of the tests plays the game's part.
+ */
+import { asService, callerNow, needsApproval } from "../../packages/core/approvals.js";
+import { phasesOf } from "../../packages/core/arc.js";
+import { categoryLabel } from "../../packages/core/places.js";
+import type { Store } from "../../packages/core/store.js";
+import {
+  ASK_ACTIONS,
+  ASK_CHOICE_MAX,
+  ASK_CHOICES_MAX,
+  ASK_ID,
+  ASK_KINDS,
+  ASK_MINUTES_DEFAULT,
+  ASK_MINUTES_MAX,
+  ASK_TEXT_MAX,
+  ASK_TITLE_MAX,
+  CHRONICLE_PLANETS,
+  LOGIN_MESSAGE_MAX,
+  OBJECT_ID,
+  playerArg,
+  WAYPOINT_COLORS,
+  WAYPOINT_NAME_MAX,
+  type AgentEvent,
+  type AskKind,
+  type BridgeMethod,
+  type BridgeReply,
+  type JournalEntry,
+} from "./bridge.js";
+import { bridgeSummary, bridgeZero, hasVerb, lacking, missingVerb, parseHello, type BridgeInfo } from "./hello.js";
+import { Refusal } from "./parse.js";
+import { deskOf } from "./tickets.js";
+import { setTicketAsker } from "./ticketask.js";
+
+type Params = Record<string, string | number | undefined>;
+
+export interface VerbDeps {
+  /** The server's settings object: the key the ticket desk and this are found by. */
+  settings: object;
+  iso: () => string;
+  newId: () => string;
+  bridge: (method: BridgeMethod, params: Params, signal?: AbortSignal) => Promise<BridgeReply>;
+  bridgeAt?: (scene: string, method: BridgeMethod, params: Params, signal?: AbortSignal) => Promise<BridgeReply>;
+  gameBoot?: (signal?: AbortSignal) => Promise<string | undefined>;
+  waitResult: (id: string, timeoutMs: number, signal?: AbortSignal) => Promise<AgentEvent | undefined>;
+  /** Read what the game has reported since the last look. Unset: the intake does it on its own clock. */
+  pump?: (signal?: AbortSignal) => Promise<void>;
+  sleep: (ms: number) => Promise<void>;
+  store: () => Promise<Store>;
+  resultWaitMs: number;
+  /** The journal of gm.ts: add an entry, and read them. */
+  record: (entry: JournalEntry) => JournalEntry;
+  journal: () => readonly JournalEntry[];
+  /** Send an async verb, wait for its result, journal it, describe it (gm.ts). */
+  asyncVerb: (method: BridgeMethod, params: Params, entry: Omit<JournalEntry, "t" | "id">, signal?: AbortSignal) => Promise<string>;
+  /** Send a verb that only reads and return its result's text (gm.ts). */
+  readVerb: (method: BridgeMethod, params: Params, signal?: AbortSignal) => Promise<string>;
+  guardProtected: (player: string, what: string) => void;
+}
+
+/** A question an agent or a ticket asked, as it is kept under ask:<id>. A story's choice is kept with its run. */
+export interface Question {
+  id: string;
+  player: string;
+  kind: AskKind;
+  title: string;
+  text: string;
+  choices?: string[];
+  /** When the window was opened, and when "no answer" is recorded. */
+  asked: string;
+  expires: string;
+  /** Who asked: a role and a client, and the agent when its token named one. */
+  by: string;
+  /** What it is for: an agent's own question, or the "is it fixed?" of a ticket. */
+  purpose: "agent" | `ticket:${number}`;
+  state: "open" | "answered" | "closed" | "no_answer";
+  /** yes, no, choice or text. */
+  answer?: string;
+  index?: number;
+  /** The choice's line, or what the player typed. */
+  said?: string;
+  ended?: string;
+}
+
+/** What the service last set as the login message. */
+export interface LoginKept {
+  text: string;
+  at: string;
+  by: string;
+  /** hand: set by a person or an agent. arc:<id>:<phase>: set by the switch for that phase. */
+  source: string;
+}
+
+/** The login message for the News page. */
+export interface LoginView {
+  /** Whether the game's bridge can set it; the sentence that says why not. */
+  has: boolean;
+  missing?: string;
+  /** What the game shows at login now: `set` false is the game's own welcome line. Undefined: the game could not be asked. */
+  game?: { set: boolean; text?: string };
+  kept?: LoginKept;
+  /** The switch: show the running arc's phase as the login message. */
+  arc: boolean;
+}
+
+const ASK_KEY = (id: string) => `ask:${id}`;
+const ASK_INDEX = "asks:index";
+const ASK_INDEX_MAX = 60;
+const LOGIN_KEPT = "login:kept";
+const LOGIN_ARC = "login:arc";
+export const ASK_WAIT_DEFAULT_S = 20;
+export const ASK_WAIT_MAX_S = 50;
+
+function oneOf<T extends string>(value: unknown, allowed: readonly T[], what: string): T {
+  if (typeof value !== "string" || !(allowed as readonly string[]).includes(value)) throw new Refusal(`${what} must be one of ${allowed.join(", ")}`);
+  return value as T;
+}
+
+function wholeIn(value: unknown, what: string, min: number, max: number, fallback?: number): number {
+  if (value === undefined || value === null) {
+    if (fallback === undefined) throw new Refusal(`${what} is required`);
+    return fallback;
+  }
+  if (typeof value !== "number" || !Number.isInteger(value) || value < min || value > max) throw new Refusal(`${what} must be a whole number from ${min} to ${max}`);
+  return value;
+}
+
+function oneLine(value: unknown, what: string, max: number): string {
+  if (typeof value !== "string" || !value.trim() || value.trim().length > max || /[\r\n]/.test(value)) throw new Refusal(`${what}: one line of 1 to ${max} characters`);
+  return value.trim();
+}
+
+function block(value: unknown, what: string, max: number): string {
+  if (typeof value !== "string" || !value.trim() || value.trim().length > max) throw new Refusal(`${what}: 1 to ${max} characters`);
+  return value.trim().replace(/\s*[\r\n]+\s*/g, " ");
+}
+
+/** How a question stands, in a line an agent reads. */
+export function questionLine(q: Question, now: number): string {
+  const head = `question ${q.id} (${q.player}, ${q.kind === "yesno" ? "yes or no" : q.kind === "list" ? `a list of ${q.choices?.length ?? 0}` : "a line of text"}): "${q.text.length > 80 ? `${q.text.slice(0, 80)}…` : q.text}"`;
+  const minutes = Math.max(1, Math.round((Date.parse(q.expires) - Date.parse(q.asked)) / 60_000));
+  switch (q.state) {
+    case "open":
+      return `${head}: still open, asked ${Math.max(0, Math.round((now - Date.parse(q.asked)) / 1000))} s ago. No answer is recorded after ${minutes} minute(s)`;
+    case "closed":
+      return `${head}: the player closed the window without answering`;
+    case "no_answer":
+      return `${head}: no answer in ${minutes} minute(s) (the window was left open, or the player logged out). Ask again when they are back`;
+    default:
+      return q.answer === "choice" ? `${head}: chose ${(q.index ?? 0) + 1}, "${q.said ?? ""}"` : q.answer === "text" ? `${head}: typed "${q.said ?? ""}"` : `${head}: answered ${q.answer}`;
+  }
+}
+
+export function createVerbs(d: VerbDeps) {
+  // ── hello ──────────────────────────────────────────────────────────────────
+
+  /** What the bridge said it is, in the start of the game it was asked in. */
+  let known: BridgeInfo | undefined;
+  let asking: Promise<BridgeInfo | undefined> | undefined;
+
+  /**
+   * What the game's bridge is. Asked once for each start of the game, and again after the game
+   * restarted (a new game image can bring new scripts). Undefined while the game is not up, or
+   * did not answer in a way that says anything: then nothing is assumed, and it is asked again.
+   */
+  async function bridgeInfo(signal?: AbortSignal): Promise<BridgeInfo | undefined> {
+    const boot = await d.gameBoot?.(signal);
+    if (!boot) return undefined;
+    if (known?.boot === boot) return known;
+    asking ??= (async () => {
+      try {
+        const reply = await d.bridge("hello", {}, signal);
+        // An ERROR line is an answer too: the scripts took the call and have no such verb.
+        known = (reply.ok ? parseHello(reply.text, boot) : undefined) ?? bridgeZero(boot);
+      } catch (e) {
+        // The game answered a ping a moment ago (gameBoot): no reply line to hello means its scripts have no such method.
+        if (!/^no bridge reply/.test(e instanceof Error ? e.message : String(e))) return undefined;
+        known = bridgeZero(boot);
+      }
+      if (known.bridge === 0) console.error(`[swg-gamemaster] ${bridgeSummary(known)}`);
+      return known;
+    })().finally(() => (asking = undefined));
+    return asking;
+  }
+
+  /** Refuse, with the sentence that names both versions, when the game's bridge lacks this verb. A game that is not up is not judged: the call says so itself. */
+  async function need(verb: BridgeMethod, signal?: AbortSignal): Promise<void> {
+    const info = await bridgeInfo(signal);
+    if (info && !hasVerb(info, verb)) throw new Refusal(missingVerb(verb, info), 4);
+  }
+
+  /** Whether the game has this verb; undefined when the game cannot be asked now. */
+  async function has(verb: BridgeMethod, signal?: AbortSignal): Promise<boolean | undefined> {
+    const info = await bridgeInfo(signal);
+    return info ? hasVerb(info, verb) : undefined;
+  }
+
+  // ── ask ────────────────────────────────────────────────────────────────────
+
+  const loadQuestion = async (id: string): Promise<Question | undefined> => {
+    const raw = await (await d.store()).kvGet(ASK_KEY(id));
+    if (!raw) return undefined;
+    try {
+      return JSON.parse(raw) as Question;
+    } catch {
+      return undefined;
+    }
+  };
+  const saveQuestion = async (q: Question): Promise<void> => (await d.store()).kvSet(ASK_KEY(q.id), JSON.stringify(q));
+  const index = async (): Promise<string[]> => {
+    try {
+      const list = JSON.parse((await (await d.store()).kvGet(ASK_INDEX)) ?? "[]") as unknown;
+      return Array.isArray(list) ? list.filter((x): x is string => typeof x === "string") : [];
+    } catch {
+      return [];
+    }
+  };
+
+  /** Send the window to the game and wait for the game's word that it is open. Throws when it is not. */
+  async function sendAsk(player: string, id: string, kind: AskKind, title: string, text: string, choices: readonly string[] | undefined, signal?: AbortSignal): Promise<void> {
+    await need("ask", signal);
+    const reply = await d.bridge("ask", { player, ask: id, kind, title, text, choices: choices?.join("|") }, signal);
+    if (!reply.ok) throw new Refusal(`the bridge refused ask: ${reply.text || "no reason given"}`, 4);
+    const ev = await d.waitResult(reply.id, d.resultWaitMs, signal);
+    if (ev?.ok === false) throw new Refusal(`the window was not opened: ${ev.detail || "no reason given"}`, 4);
+  }
+
+  /** The answers of a list, checked: 2 to 8 lines, none with the separator. */
+  function choicesArg(value: unknown): string[] {
+    const list = Array.isArray(value) ? value : undefined;
+    if (!list || list.length < 2 || list.length > ASK_CHOICES_MAX) throw new Refusal(`choices: a list of 2 to ${ASK_CHOICES_MAX} answers`);
+    return list.map((raw, i) => {
+      const choice = oneLine(raw, `choice ${i + 1}`, ASK_CHOICE_MAX);
+      if (choice.includes("|")) throw new Refusal(`choice ${i + 1}: it cannot hold the character | (the game separates the answers with it)`);
+      return choice;
+    });
+  }
+
+  /** Open a question and remember it, so that its answer, or no answer, is recorded. */
+  async function openQuestion(o: { player: string; kind: AskKind; title: string; text: string; choices?: string[]; minutes: number; purpose: Question["purpose"]; prefix: string }, signal?: AbortSignal): Promise<Question> {
+    await need("ask", signal);
+    const c = callerNow();
+    const asked = d.iso();
+    const q: Question = {
+      id: `${o.prefix}-${d.newId()}`.slice(0, 40),
+      player: o.player,
+      kind: o.kind,
+      title: o.title,
+      text: o.text,
+      ...(o.choices ? { choices: o.choices } : {}),
+      asked,
+      expires: new Date(Date.parse(asked) + o.minutes * 60_000).toISOString(),
+      by: c ? (c.agent?.name ?? (c.client ? `${c.role} (${c.client})` : c.role)) : "service",
+      purpose: o.purpose,
+      state: "open",
+    };
+    if (!ASK_ID.test(q.id)) throw new Refusal("the question's id could not be made");
+    // Remembered before it is sent: its answer cannot arrive before the record does.
+    const store = await d.store();
+    await saveQuestion(q);
+    await store.kvSet(ASK_INDEX, JSON.stringify([...(await index()), q.id].slice(-ASK_INDEX_MAX)));
+    try {
+      await sendAsk(q.player, q.id, q.kind, q.title, q.text, q.choices, signal);
+    } catch (e) {
+      await saveQuestion({ ...q, state: "no_answer", ended: d.iso(), said: `never asked: ${e instanceof Error ? e.message : String(e)}`.slice(0, 300) });
+      await store.kvSet(ASK_INDEX, JSON.stringify((await index()).filter((id) => id !== q.id)));
+      throw e;
+    }
+    d.record({ t: asked, id: q.id, tool: "ask", player: q.player, detail: `asked ${q.player} (${q.kind}): ${q.text.length > 120 ? `${q.text.slice(0, 120)}…` : q.text}`, ok: true, undoable: false });
+    return q;
+  }
+
+  /** A question has ended: tell whoever it was for. Never throws. */
+  async function ended(q: Question): Promise<void> {
+    const ticket = /^ticket:(\d+)$/.exec(q.purpose)?.[1];
+    if (!ticket) return;
+    try {
+      await deskOf(d.settings)?.answered(Number(ticket), q.state === "answered" ? (q.answer === "yes" ? "yes" : "no") : q.state === "closed" ? "closed" : "no_answer", q.player);
+    } catch (e) {
+      console.error(`[swg-gamemaster] the answer to ticket ${ticket}'s question was not recorded: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  /** The game reported an answer: record it with its question. A story's choice is not kept here (storyrun.ts reads the same event). Never throws. */
+  async function answered(ev: AgentEvent): Promise<void> {
+    try {
+      if (!ev.id || !ASK_ID.test(ev.id)) return;
+      const q = await loadQuestion(ev.id);
+      if (!q || q.state !== "open") return;
+      const answer = ev.answer ?? "closed";
+      const done: Question =
+        answer === "closed"
+          ? { ...q, state: "closed", ended: d.iso() }
+          : { ...q, state: "answered", answer, ...(ev.index !== undefined ? { index: ev.index } : {}), ...(ev.text !== undefined ? { said: ev.text.slice(0, 200) } : {}), ended: d.iso() };
+      await saveQuestion(done);
+      await ended(done);
+    } catch (e) {
+      console.error(`[swg-gamemaster] an answer was not recorded: ${e instanceof Error ? e.message : String(e)}`);
+    }
+  }
+
+  /**
+   * Record "no answer" for every question whose time is over: the game sends nothing when a player
+   * logs out with the window open. Called by the clock and whenever an answer is read. Never throws.
+   */
+  async function sweepAsks(): Promise<number> {
+    let over = 0;
+    try {
+      const now = Date.parse(d.iso());
+      for (const id of await index()) {
+        const q = await loadQuestion(id);
+        if (!q || q.state !== "open" || Date.parse(q.expires) > now) continue;
+        const done: Question = { ...q, state: "no_answer", ended: d.iso() };
+        await saveQuestion(done);
+        await ended(done);
+        over += 1;
+      }
+    } catch (e) {
+      console.error(`[swg-gamemaster] questions could not be looked at: ${e instanceof Error ? e.message : String(e)}`);
+    }
+    return over;
+  }
+
+  /** ask: an agent's question to a player in a window, and its answer. */
+  async function ask(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
+    const action = oneOf(p.action ?? "open", ASK_ACTIONS, "action");
+    if (action === "list") {
+      await sweepAsks();
+      const now = Date.parse(d.iso());
+      const all = (await Promise.all((await index()).map(loadQuestion))).filter((q): q is Question => q !== undefined && q.purpose === "agent");
+      return all.length ? all.reverse().slice(0, 20).map((q) => questionLine(q, now)).join("\n") : "(no questions asked lately)";
+    }
+    if (action === "answer") {
+      if (typeof p.id !== "string" || !ASK_ID.test(p.id.trim())) throw new Refusal("id: the question's id, as action=open gave it");
+      const id = p.id.trim();
+      const seconds = wholeIn(p.wait_seconds, "wait_seconds", 0, ASK_WAIT_MAX_S, ASK_WAIT_DEFAULT_S);
+      const deadline = Date.parse(d.iso()) + seconds * 1000;
+      for (;;) {
+        if (signal?.aborted) throw new Refusal("aborted");
+        await d.pump?.(signal).catch(() => undefined);
+        await sweepAsks();
+        const q = await loadQuestion(id);
+        if (!q) throw new Refusal(`no question ${id} (ask action=list shows them)`);
+        const now = Date.parse(d.iso());
+        if (q.state !== "open" || now >= deadline) return questionLine(q, now);
+        await d.sleep(250);
+      }
+    }
+    const player = playerArg(p.player);
+    const kind = oneOf(p.kind ?? "yesno", ASK_KINDS, "kind");
+    const text = block(p.text, "text (the question)", ASK_TEXT_MAX);
+    const title = p.title === undefined || p.title === null || p.title === "" ? "" : oneLine(p.title, "title", ASK_TITLE_MAX);
+    const choices = kind === "list" ? choicesArg(p.choices) : undefined;
+    if (kind !== "list" && p.choices !== undefined && p.choices !== null) throw new Refusal("choices are for kind=list");
+    const minutes = wholeIn(p.minutes, "minutes", 1, ASK_MINUTES_MAX, ASK_MINUTES_DEFAULT);
+    const q = await openQuestion({ player, kind, title, text, ...(choices ? { choices } : {}), minutes, purpose: "agent", prefix: "qa" }, signal);
+    return [
+      `question ${q.id} is open in a window for ${player}: ${kind === "yesno" ? "yes or no" : kind === "list" ? choices?.map((c, i) => `${i + 1}. ${c}`).join("; ") : "a line of text"}.`,
+      `Read the answer with ask action=answer id=${q.id} (it waits). When the player closes the window that is the answer "closed"; with no answer in ${minutes} minute(s), "no answer" is recorded: the game says nothing when a player logs out.`,
+      "journalled (not undoable)",
+    ].join("\n");
+  }
+
+  // A ticket's "is it fixed?": a yes/no window when the game's bridge can ask, and undefined (the desk sends a tell) when it cannot.
+  setTicketAsker(d.settings, async (ticket, player, question, signal) => {
+    if ((await has("ask", signal)) !== true) return undefined;
+    try {
+      // The question is the support role's own words to the player, like its tell: it is not a change of a plan.
+      const q = await asService(() => openQuestion({ player, kind: "yesno", title: `Ticket ${ticket}`, text: question, minutes: ASK_MINUTES_DEFAULT, purpose: `ticket:${ticket}`, prefix: "qt" }, signal));
+      return q.id;
+    } catch {
+      return undefined; // offline, or the window could not be opened: a tell reaches them later
+    }
+  });
+
+  // ── waypoint ───────────────────────────────────────────────────────────────
+
+  /** Remove a waypoint this game master gave: the undo of its journal entry. */
+  function waypointUndo(entry: JournalEntry, signal?: AbortSignal): Promise<string> {
+    const oid = entry.objects?.[0] ?? "";
+    return d.asyncVerb("waypoint", { player: entry.player, action: "remove", oid }, { tool: "undo", player: entry.player, detail: `remove waypoint ${oid} (${entry.detail})`, undoable: false, undoes: entry.id }, signal);
+  }
+
+  /** player action=waypoint, waypoint_remove, waypoints: a waypoint in a character's datapad. */
+  async function waypoint(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
+    const player = playerArg(p.player);
+    if (p.action === "waypoints") {
+      await need("waypoint", signal);
+      return d.readVerb("waypoint", { player, action: "list" }, signal);
+    }
+    if (p.action === "waypoint_remove") {
+      if (typeof p.waypoint !== "string" || !OBJECT_ID.test(p.waypoint.trim())) throw new Refusal("waypoint: the waypoint's id, as action=waypoint gave it (journal shows it)");
+      const oid = p.waypoint.trim();
+      const journal = d.journal();
+      const entry = journal.find((e) => e.tool === "waypoint" && e.player === player && e.objects?.includes(oid));
+      // The game cannot tell a waypoint of ours from the player's own, so only one the journal knows is taken back.
+      if (!entry) throw new Refusal(`${oid} is not a waypoint the journal says this game master gave ${player}: a player's own waypoints are never removed`);
+      if (journal.some((e) => e.tool === "undo" && e.ok !== false && e.undoes === entry.id)) throw new Refusal(`waypoint ${oid} was already taken back`);
+      await need("waypoint", signal);
+      d.guardProtected(player, `taking a waypoint back from ${player}`);
+      return waypointUndo(entry, signal);
+    }
+    const planet = oneOf(p.planet, CHRONICLE_PLANETS, "planet");
+    const x = wholeIn(typeof p.x === "number" ? Math.round(p.x) : p.x, "x", -8000, 8000);
+    const z = wholeIn(typeof p.z === "number" ? Math.round(p.z) : p.z, "z", -8000, 8000);
+    const name = oneLine(p.name, "name (what the waypoint is called in the datapad)", WAYPOINT_NAME_MAX);
+    const color = p.color === undefined || p.color === null || p.color === "" ? undefined : oneOf(p.color, WAYPOINT_COLORS, "color");
+    await need("waypoint", signal);
+    d.guardProtected(player, `a waypoint for ${player}`);
+    return d.asyncVerb("waypoint", { player, action: "add", planet, x, z, name, color }, { tool: "waypoint", player, detail: `waypoint "${name}" at ${planet} ${x} ${z} for ${player}`, undoable: true }, signal);
+  }
+
+  // ── the login message ──────────────────────────────────────────────────────
+
+  const kept = async (): Promise<LoginKept | undefined> => {
+    try {
+      const raw = await (await d.store()).kvGet(LOGIN_KEPT);
+      return raw ? (JSON.parse(raw) as LoginKept) : undefined;
+    } catch {
+      return undefined;
+    }
+  };
+  const arcSwitch = async (): Promise<boolean> => (await (await d.store()).kvGet(LOGIN_ARC).catch(() => undefined)) === "on";
+  const who = (): string => {
+    const c = callerNow();
+    return c ? (c.agent?.name ?? c.person ?? c.role) : "service";
+  };
+
+  /** What the game shows at login now, read from the game. */
+  async function readLogin(signal?: AbortSignal): Promise<{ set: boolean; text?: string }> {
+    const reply = await d.bridge("motd", { action: "get" }, signal);
+    if (!reply.ok) throw new Refusal(`the bridge refused motd: ${reply.text || "no reason given"}`, 4);
+    const m = /^set=1 text=(.*)$/s.exec(reply.text);
+    return m ? { set: true, text: m[1] ?? "" } : { set: false };
+  }
+
+  /** What the game said for the News page, kept a few seconds: the page reads again at every live tick. Forgotten when this service changes the message. */
+  let lastRead: { at: number; game: { set: boolean; text?: string } } | undefined;
+  const LOGIN_READ_KEEP_MS = 10_000;
+
+  async function setLogin(text: string, source: string, signal?: AbortSignal): Promise<void> {
+    lastRead = undefined;
+    const reply = await d.bridge("motd", { action: "set", text }, signal);
+    if (!reply.ok) throw new Refusal(`the bridge refused motd: ${reply.text || "no reason given"}`, 4);
+    await (await d.store()).kvSet(LOGIN_KEPT, JSON.stringify({ text, at: d.iso(), by: who(), source } satisfies LoginKept));
+    d.record({ t: d.iso(), id: reply.id, tool: "login_message", detail: `login message set: ${text.length > 120 ? `${text.slice(0, 120)}…` : text}`, ok: true, undoable: false });
+  }
+
+  async function clearLogin(signal?: AbortSignal): Promise<void> {
+    lastRead = undefined;
+    const reply = await d.bridge("motd", { action: "clear" }, signal);
+    if (!reply.ok) throw new Refusal(`the bridge refused motd: ${reply.text || "no reason given"}`, 4);
+    await (await d.store()).kvSet(LOGIN_KEPT, "");
+    d.record({ t: d.iso(), id: reply.id, tool: "login_message", detail: "login message cleared", ok: true, undoable: false });
+  }
+
+  const SAVED = "The game saves this message itself (it is the game's own login message): it is still there after a restart, until it is cleared.";
+
+  /** news action=login_read, login_set, login_clear. */
+  async function loginMessage(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
+    if (p.action === "login_set") {
+      const text = block(p.text, "text (the login message)", LOGIN_MESSAGE_MAX);
+      await need("motd", signal);
+      // Words for everyone who logs in, like a galaxy broadcast that stays: an agent's go out only with a person behind them.
+      needsApproval(`the login message is shown to every player at every login, until it is cleared: "${text}"`);
+      await setLogin(text, "hand", signal);
+      return `the login message is set (${text.length} characters): every player reads it at login, and with /motd. ${SAVED} news action=login_clear takes it away.`;
+    }
+    await need("motd", signal);
+    if (p.action === "login_clear") {
+      await clearLogin(signal);
+      return "the login message is cleared: the game shows its own welcome line at login again.";
+    }
+    const game = await readLogin(signal);
+    const mine = await kept();
+    return [
+      game.set ? `the login message now: "${game.text}"` : "no login message is set: the game shows its own welcome line.",
+      mine ? `this service last set it ${mine.at} (${mine.by}${mine.source.startsWith("arc:") ? ", for a running arc's phase" : ""}): "${mine.text}"${game.set && game.text !== mine.text ? " (the game shows another text: it was changed in the game)" : ""}` : "this service has not set one.",
+      `the switch "show the running arc's phase as the login message" is ${(await arcSwitch()) ? "on" : "off"} (the News page).`,
+      SAVED,
+    ].join("\n");
+  }
+
+  /** The phase line a running arc puts into the login message, and the key that says which phase it is. */
+  async function arcLine(): Promise<{ text: string; source: string } | undefined> {
+    const store = await d.store();
+    // the arc whose phase began last
+    const run = (await store.listArcRuns(["running"])).sort((a, b) => b.phaseStarted.localeCompare(a.phaseStarted))[0];
+    const arc = run ? await store.getContent(run.arc) : undefined;
+    const phase = arc ? phasesOf(arc)[run?.phase ?? 0] : undefined;
+    if (!run || !arc || !phase) return undefined;
+    return { text: `${arc.title}: ${phase.title}.`.replace(/\s+/g, " ").slice(0, LOGIN_MESSAGE_MAX), source: `arc:${run.arc}:${run.phase}` };
+  }
+
+  /**
+   * The switch "show the running arc's phase as the login message": set it when a phase begins,
+   * clear it when no arc runs any more, and when the switch is turned off. Called by the clock
+   * every minute and when the switch is moved. The arc and its phases were approved by a person,
+   * and a person moved the switch: nobody is asked again. Never throws.
+   */
+  async function syncLogin(signal?: AbortSignal): Promise<string | undefined> {
+    try {
+      const on = await arcSwitch();
+      const mine = await kept();
+      const ours = mine?.source.startsWith("arc:") === true;
+      if (!on && !ours) return undefined;
+      // A message a person or an agent set by hand stands until it is cleared: the switch never writes over it.
+      if (mine && !ours) return undefined;
+      const want = on ? await arcLine() : undefined;
+      if (want ? mine?.source === want.source : !ours) return undefined;
+      if ((await has("motd", signal)) !== true) return undefined;
+      if (want) {
+        await asService(() => setLogin(want.text, want.source, signal));
+        return `the login message shows the arc's phase: ${want.text}`;
+      }
+      await asService(() => clearLogin(signal));
+      return "the login message of the arc is cleared";
+    } catch (e) {
+      console.error(`[swg-gamemaster] the login message could not be brought in line: ${e instanceof Error ? e.message : String(e)}`);
+      return undefined;
+    }
+  }
+
+  /** Move the switch. Turning it off clears a message the switch set. */
+  async function setLoginArc(on: boolean, signal?: AbortSignal): Promise<string | undefined> {
+    await (await d.store()).kvSet(LOGIN_ARC, on ? "on" : "off");
+    return syncLogin(signal);
+  }
+
+  /** The login message for the News page. Never throws. */
+  async function loginView(signal?: AbortSignal): Promise<LoginView> {
+    const out: LoginView = { has: false, arc: await arcSwitch().catch(() => false) };
+    const mine = await kept();
+    if (mine) out.kept = mine;
+    try {
+      const info = await bridgeInfo(signal);
+      if (!info) return { ...out, missing: "The game is not up, so its login message cannot be read or set now." };
+      if (!hasVerb(info, "motd")) return { ...out, missing: `The login message cannot be set on this game: ${missingVerb("motd", info)}.` };
+      const now = Date.parse(d.iso());
+      if (!lastRead || now - lastRead.at > LOGIN_READ_KEEP_MS) lastRead = { at: now, game: await readLogin(signal) };
+      return { ...out, has: true, game: lastRead.game };
+    } catch (e) {
+      return { ...out, missing: `The game's login message could not be read: ${e instanceof Error ? e.message : String(e)}` };
+    }
+  }
+
+  // ── a world change's place on the planetary map ────────────────────────────
+
+  /** Is the object's place on its planet's map? Undefined when the game did not say. */
+  async function mapOn(planet: string, oid: string, signal?: AbortSignal): Promise<boolean | undefined> {
+    try {
+      const reply = await d.bridgeAt?.(planet, "map", { action: "check", scene: planet, oid }, signal);
+      return reply?.ok ? /(?:^| )on=1(?: |$)/.test(reply.text) : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /** List a placed change on its planet's map, and look that it is there. Never throws: answers nothing when it is there, and otherwise what to say about it. */
+  async function mapAdd(planet: string | undefined, oid: string | undefined, m: { name: string; category: string }, signal?: AbortSignal): Promise<string> {
+    try {
+      if (!planet || !oid || !d.bridgeAt) return "NOT on the map: the game gave no object to hang the place on";
+      const info = await bridgeInfo(signal);
+      if (info && !hasVerb(info, "map")) return `NOT on the map: ${missingVerb("map", info)}`;
+      const reply = await d.bridgeAt(planet, "map", { action: "add", scene: planet, oid, name: m.name, category: m.category }, signal);
+      if (!reply.ok) return `NOT on the map: ${reply.text}`;
+      // The planet's map can be kept by another process: the game answers before it is there.
+      return (await mapOn(planet, oid, signal)) === false ? `sent to the map as "${m.name}" (${categoryLabel(m.category)}), not there yet: looked at again in a minute` : "";
+    } catch (e) {
+      return `NOT on the map: ${e instanceof Error ? e.message : String(e)}`;
+    }
+  }
+
+  /** Take a change's place off the map, before the change itself is taken out. Never throws. */
+  async function mapRemove(planet: string | undefined, oid: string | undefined, signal?: AbortSignal): Promise<void> {
+    try {
+      if (!planet || !oid || !d.bridgeAt || (await has("map", signal)) !== true) return;
+      await d.bridgeAt(planet, "map", { action: "remove", scene: planet, oid }, signal);
+    } catch {
+      // removing its object takes the place off the map as well
+    }
+  }
+
+  /** Each minute, for a change that is in the game: put its place back on the map when the game no longer has it. Never throws; answers what it did. */
+  async function mapKeep(planet: string | undefined, oid: string | undefined, m: { name: string; category: string } | undefined, signal?: AbortSignal): Promise<string | undefined> {
+    if (!m || !planet || !oid || (await has("map", signal).catch(() => undefined)) !== true) return undefined;
+    if ((await mapOn(planet, oid, signal)) !== false) return undefined;
+    const said = await mapAdd(planet, oid, m, signal);
+    return said ? undefined : `put back on the map: "${m.name}" on ${planet}`;
+  }
+
+  return {
+    bridgeInfo,
+    /** One line about the bridge for `status`. */
+    async bridgeStatus(signal?: AbortSignal): Promise<string> {
+      const info = await bridgeInfo(signal);
+      return info ? bridgeSummary(info) : "unknown (the game does not answer)";
+    },
+    /** The bridge for the Now page: what it is, and what this service uses that it lacks. Undefined while the game is not up. */
+    async bridgeView(signal?: AbortSignal): Promise<{ text: string; bridge: number; hello: boolean; protocol: number; eval?: boolean; verbs: string[]; lacks: Array<{ verb: string; since: number; use: string }> } | undefined> {
+      const info = await bridgeInfo(signal).catch(() => undefined);
+      return info ? { text: bridgeSummary(info), bridge: info.bridge, hello: info.hello, protocol: info.protocol, ...(info.eval !== undefined ? { eval: info.eval } : {}), verbs: info.verbs, lacks: lacking(info) } : undefined;
+    },
+    need,
+    has,
+    ask,
+    sendAsk,
+    answered,
+    sweepAsks,
+    question: loadQuestion,
+    waypoint,
+    waypointUndo,
+    loginMessage,
+    loginView,
+    setLoginArc,
+    syncLogin,
+    mapAdd,
+    mapRemove,
+    mapKeep,
+  };
+}
+
+export type Verbs = ReturnType<typeof createVerbs>;

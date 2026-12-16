@@ -1,4 +1,5 @@
 // The read pages: Now, Stories, one story, Characters, one character, Activity, Events.
+import { bridgeWords } from "@/lib/login";
 import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { CallsTable, Empty, EventsTable, Expand, Code, Loading, Page, PlayerLink, Section, StateBadge, StoriesTable, storyState } from "@/components/rows";
@@ -97,6 +98,17 @@ export function NowPage() {
                   </Link>
                   .
                 </div>
+                {bridgeWords(o.bridge) ? (
+                  <div>
+                    <span className="font-medium">The game&apos;s GM bridge:</span> {bridgeWords(o.bridge)?.text}.
+                    {bridgeWords(o.bridge)?.lacks.length ? (
+                      <span className="text-amber-600 dark:text-amber-400">
+                        {" "}
+                        Not in this game: {bridgeWords(o.bridge)?.lacks.join("; ")}. Bridge {bridgeWords(o.bridge)?.needs} has {bridgeWords(o.bridge)?.lacks.length === 1 ? "it" : "them"}: update the game&apos;s scripts, and the pages and tools that need them say so until then.
+                      </span>
+                    ) : null}
+                  </div>
+                ) : null}
                 {o.online ? <Code>{o.online}</Code> : null}
                 {o.error ? <div className="text-muted-foreground">Server details unavailable: {o.error}</div> : null}
               </CardContent>
@@ -223,6 +235,8 @@ export function StoryPage() {
                         Step {d.run.step} of {d.run.steps}
                         {d.run.stepTitle ? `: ${d.run.stepTitle}` : ""} <Badge variant="secondary">{d.run.stepKind}</Badge>
                         {d.run.onTheWay ? " The player is on the way there." : ""}
+                        {d.run.question === "open" ? " The question is open in a window." : d.run.question === "closed" ? " The player closed the window without an answer: it is asked again when they next arrive or speak." : ""}
+                        {d.run.branch ? ` On the branch they chose: "${d.run.branch}".` : ""}
                         {d.run.scene ? (d.run.scene.played ? ` The scene has been played; ${d.run.scene.toDefeat} still to defeat.` : " The scene is being played.") : ""}
                       </p>
                       {d.run.waiting ? (

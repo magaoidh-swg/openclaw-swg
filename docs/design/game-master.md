@@ -311,7 +311,14 @@ stateDiagram-v2
 | Which zones are up, and when each last changed | The service's memory | Asked again at once | **No**: asked again at the first look, within a minute; what was placed is recognised by its zone's mark | Yes |
 | The zones a person switched to "do not use", and what waits for a zone (a world change, a story's step) | The store | Yes | Yes | Yes |
 | The news: every headline, its planet, its source and when it stops being news | The store | Yes | Yes | Yes |
-| A planet's edition on its NewsNet terminals (once the game has the script) | Game memory only; not saved | **No**: the service sends it again within a minute of the game being up | Yes | Yes |
+| A planet's edition on its NewsNet terminals (bridge 1) | Game memory only; not saved | **No**: the service sends it again within a minute of the game being up | Yes | Yes |
+| What the game's bridge is: its version, its verbs | The service's memory, from the game's answer to `hello` | Asked again | Asked again | Yes |
+| A playable story's run: the quest and task it is on, the option picked at a choice, the branch being played, whether a question is open | The store | Yes | Yes | Yes |
+| A question in a window: who was asked what, and the answer or "no answer" | The store. The window itself is game memory only | The question, yes; **the window, no**: an agent's ends as "no answer", a story's is opened again at the player's next login | Yes: the answer is read from the event file | A question ends as "no answer" after its minutes; a story's choice waits |
+| A world change's place on the planetary map | Game memory only; not saved | **No**: added again with the change, within a minute | Yes | Yes |
+| A waypoint given to a character | The game, with the character; its id in the change journal | Yes | Yes | Yes |
+| The login message | **The game's own database** | Yes | Yes | Yes: they read it when they log in |
+| What the service last set as the login message, and the switch that follows an arc | The store | Yes | Yes | Yes |
 | The resource types, harvesters and market listings themselves | The game's own database. The service reads it and never writes it | Yes | Yes | Yes |
 | The resource report: the newest reading whole, older readings as one line each, a type's asking prices whenever they changed, and what changed between readings | The store (tables `resource_reading`, `resource_price`, `resource_change`), for 30 days | Yes: the days left stand still while the game is down | Yes: the next reading is compared with the stored one | Yes |
 
@@ -650,6 +657,9 @@ stateDiagram-v2
 | What follows a war score? | The town guards' side is chosen by the score each time one spawns. Some towns have patrols that are replaced within about seven minutes of the region crossing from one side to the other; from an exact tie, where a new server's regions start, they do not move. Banners re-check hourly |
 | Can an agent speak through a placed character? | Yes, when the change says `listens`: the character is an actor of a scene named after the change, reports what players say near it, and is directed with `actor` |
 | Can a placed character answer with no agent? | Yes, when the change says `answers`: see "A character that answers by itself" below |
+| Can players find it on their map? | Yes, when the change says `onMap: { name, category }`: its place is listed on the planetary map of every player on that planet, under one of the game's own map categories (the ones the planets' maps already use: a camp, a point of interest). The service adds it with the bridge verb `map` after the change is placed, and looks that it is there |
+| What keeps a place on the map? | The game keeps it in memory only. Every minute the service checks it together with the change's object: a place the map lost is added again, a change placed again after a restart gets its place again, and the place is taken off before the change is taken out (removing the object takes it off as well) |
+| What if the game's bridge cannot list a place (bridge 0)? | The change is placed as before, and its line says that it is not on the map and why, in the sentence that names both bridge versions |
 
 ```mermaid
 sequenceDiagram
@@ -661,16 +671,17 @@ sequenceDiagram
     S->>D: two changes wanted
     S->>G: world place (raiders: a keeper) / world place (tent)
     G-->>S: object ids
+    S->>G: map add (the tent's id, "The raiders' camp", camp), then map check
     S->>D: in the game, with the ids and this start of the game
     loop every minute
-        S->>G: world check (ids)
-        G-->>S: which are still there
+        S->>G: world check (ids), map check (the tent)
+        G-->>S: which are still there, and whether the place is on the map
     end
     Note over G: the game restarts: keepers, characters and tents are gone
     S->>G: world place, for each change of the phase
     S->>D: new ids, new start
     O->>S: advance (the raiders were driven off)
-    S->>G: world remove (ids)
+    S->>G: map remove (the tent), then world remove (ids)
     S->>D: removed
 ```
 
@@ -903,6 +914,94 @@ sequenceDiagram
 | What survives a restart of the service? | The conversation (it is in the database). A restart of the game: the character is put back like any world change, and goes on answering |
 | What if the server has no Studio service? | `SWG_MCP_VOICE_URL` is unset, and a change that says `answers` is refused with the reason: use `listens` |
 | Where can a person see it? | The World page shows the last lines said with each such character; the Game log page has `heard`, `answered` and `unanswered` |
+
+### What the game's bridge is
+
+The game's side is a set of scripts in another repository, built into the game image. The service
+does not assume which scripts a game runs: it asks. The verb `hello` answers the protocol, the
+version of the scripts (the bridge version), every verb they have, and whether eval is on
+([the protocol, section 6](gm-bridge-protocol.md#6-versions)).
+
+```mermaid
+stateDiagram-v2
+    [*] --> Unknown: the service starts
+    Unknown --> Known: the game answered hello (bridge 1 or later)
+    Unknown --> Zero: the game answered ping, and nothing to hello
+    Unknown --> Unknown: the game is not up, or the console did not answer
+    Known --> Unknown: the game restarted
+    Zero --> Unknown: the game restarted (a new image may bring new scripts)
+```
+
+| Question | Answer |
+|---|---|
+| When is it asked? | On the first call that needs to know, and by the clock within a minute of the service starting; then once for each start of the game. The start of the game is the time its container started, the same mark the world reconciler uses |
+| What is bridge 0? | A game that answers `ping` and gives no reply line to `hello`: its scripts are from before they carried a version. It is taken to have every verb from before the version, and none after |
+| What does a tool do when the game lacks its verb? | It refuses before anything is sent, with one sentence that names both versions: "this needs bridge 1; the game runs bridge 0 (no hello): update the game's scripts". The table of which bridge first had each verb is code (`BRIDGE_SINCE`, `drivers/swg-source/hello.ts`) |
+| Where is it shown? | `status` has a line for the bridge, and the Now page says what the game lacks. A page that needs a verb says so in the same sentence: the login message card of the News page, the line of a world change that is not on the map |
+| What survives a restart of the service? | Nothing needs to: it asks again. A restart of the game makes it ask again too |
+| What if the game is down? | Nothing is assumed. A call that needs the game says that the game is stopped |
+
+### A question in a window
+
+The game can show a player a window with yes and no, a list to pick from, or a line to type. The
+bridge verb `ask` opens one and writes the answer to the event file. Three things use it: an
+agent (the tool `ask`), a support ticket's "is it fixed?", and a playable story's choice (see "A
+playable story").
+
+```mermaid
+stateDiagram-v2
+    [*] --> Open: the game opened the window
+    Open --> Answered: the player clicked yes or no, picked a line, or typed one
+    Open --> Closed: the player closed the window without answering
+    Open --> NoAnswer: its minutes are over (five unless said otherwise)
+    Answered --> [*]
+    Closed --> [*]
+    NoAnswer --> [*]
+```
+
+```mermaid
+sequenceDiagram
+    participant A as Agent
+    participant S as Game master service
+    participant D as Store
+    participant G as Game
+    participant P as Player
+    A->>S: ask (player, yes or no, the question)
+    S->>D: the question, open, with when it is over
+    S->>G: ask (the question's id)
+    G->>P: the window
+    S-->>A: the question's id
+    P->>G: clicks Yes
+    G-->>S: event: answer, with the id
+    S->>D: answered yes
+    A->>S: ask action=answer (the id, and it waits)
+    S-->>A: answered yes
+```
+
+| Question | Answer |
+|---|---|
+| Why a tool of its own, and not a way of `narrate`? | `narrate` is words one way, and the narrator role holds it for exactly that. A question has an answer to read, a state and a time limit, and reading the answer is a read while asking is a change: on `narrate` the two could not be told apart by the roles and the approval policy |
+| How does the agent get the answer? | It reads it (`ask action=answer`, which waits like `scene_events`). The OpenClaw channel also wakes the agent with a message when the answer event is written, as it does for a scene event |
+| What if the player logs out with the window open? | The game writes nothing. The service records "no answer" when the question's minutes are over (the clock looks every minute, and whenever an answer is read) |
+| What survives a restart of the service? | The question and its state are in the store. An answer written while the service was down is read from the event file when it is back, from the place it had reached |
+| What survives a restart of the game? | Not the window: it is gone with the game, and nothing is written. The question ends as "no answer" when its time is over |
+| A ticket's "is it fixed?" | `ticket action=ask` opens a yes/no window when the game's bridge can ask. The player's click is recorded on the ticket as their answer by the service itself; no agent quotes it. A closed window and no answer are noted on the ticket, and the agent asks again or records a tell. On an older bridge, or for a player who is offline, the question is a tell as before |
+| Can a question be used to approve something? | No. An answer is a player's answer about their own story or their own ticket. A risky action waits for a person on the Approvals page, and no window stands in for that |
+
+### A waypoint for a character
+
+`player action=waypoint` puts a waypoint into one character's datapad: a planet, a point and a
+name, active at once. It points a player somewhere without a quest: an arc's camp, the place a
+support fix moved their belongings to.
+
+| Question | Answer |
+|---|---|
+| Why on `player`? | It changes one character's datapad, as the other actions of `player` change one character; support and QA hold `player` already, with a list of the actions each may use, and the game master is given `player` with the waypoint actions alone. The list is code (`only` in `roles.ts`), not a sentence in a prompt |
+| Who keeps it? | The game, with the character. It survives a restart of the game and of the service, and stays until it is removed |
+| How is it undone? | It is in the journal with the waypoint's id. `undo` (or `player action=waypoint_remove` with the id) removes that waypoint through the same verb |
+| Can it remove a player's own waypoint? | No. The game cannot tell them apart, so the service takes back only an id its journal says it gave to that character |
+| Who may give one? | The developer and QA (test characters); the game master; support only as a call of a ticket's approved plan, like every change of its. A protected character's waits for a person |
+| Is the place checked? | Not as a place to stand: a waypoint may point at a roof or across a river. The planet is one of the twelve a quest can name, and the point is on the map |
 
 ### A tell's way in
 
@@ -1213,7 +1312,7 @@ How a plan's approval differs from an approval of one call:
 | What does the support mode's approval policy still do? | It says whether the plan waits: with `all` (built in) or `risky` it does; with `none`, a choice a person makes on the Modes page, the plan is kept as approved and its timeline says that nobody was asked. Whatever the policy, the role changes the game only as a call of a ticket's plan |
 | May another mode use tickets? | The developer mode holds `ticket` too. Its plan waits or not by its own policy, and `act` makes a plan's calls with the limits of the role that calls it: support cannot run a developer's plan past its own limits |
 | What does a person do on a ticket? | Approve or refuse its plan (the same action as on the Approvals page), add a note, close it. A plan a person writes themselves (the Tools page) is approved as written and kept with the approvals |
-| How does the player take part? | By tell. `ask` sends "is it fixed?", and the answer is the player's next tell to the agent, which records it with their words. A window with yes and no is issue #151, and a ticket opened by the game's own `/report` command is a later step (it needs a handler in the bridge's script): neither is built |
+| How does the player take part? | `ask` puts "is it fixed?" to them. When the game's bridge can open a window (bridge 1) it is a window with yes and no, and their click is recorded on the ticket as their answer by the service itself. Otherwise, and for a player who is offline, it is a tell, and the answer is their next tell to the agent, which records it with their words ("A question in a window" above). A ticket opened by the game's own `/report` command is a later step (it needs a handler in the bridge's script) and is not built |
 | What about a call that was parked for support before tickets? | It is refused when a person approves it, with "open a ticket". The agent opens one |
 
 Not here yet: a ticket's outcome sent by mail to a player who is offline, the window with buttons,
@@ -1373,9 +1472,10 @@ phase's headline. The state `waiting`
 exists in the table for the step that is not built: a model that writes the news in a
 bulletin's voice, whose headlines wait for a person.
 
-**Into the game.** The game's side (a script on the terminal, and a bridge verb `news`) is step 2
-and is not in the game yet; its source is the appendix of
-[the assessment](../proposals/news-terminals.md). The service's side is built: every minute, and
+**Into the game.** The game's side is a script on the terminal and a bridge verb `news`
+([the assessment](../proposals/news-terminals.md) says why it is built so). A game has it from
+bridge 1; the service knows which bridge a game runs because the game says so ("What the game's
+bridge is" above). Every minute, and
 after anything that changes the news, it works out each running planet's edition and sends it to
 that planet's game server when it differs from what was sent in this start of the game, and again
 every ten minutes (a planet's game server can restart alone). A planet with no news left is told
@@ -1385,24 +1485,50 @@ to clear it.
 stateDiagram-v2
     [*] --> Unknown: the service starts, or the game restarts
     Unknown --> Sent: the planet's game server took its edition
-    Unknown --> NoTerminals: the game did not answer the verb news
+    Unknown --> NoTerminals: the game's bridge has no verb news (bridge 0)
     Sent --> Sent: the edition changed or ten minutes passed, so it is sent again
     Sent --> Unknown: the game restarts (it kept nothing)
     NoTerminals --> Unknown: the game restarts (a new build may have the script)
-    NoTerminals --> NoTerminals: not asked again in this start, logged once
+    NoTerminals --> NoTerminals: nothing is sent in this start, said once
 ```
 
 | Question | Answer |
 |---|---|
 | What survives a restart of the service? | Every headline: they are in the store. What it had sent to each planet is forgotten, so each edition is sent once more; sending is harmless to repeat |
 | What survives a restart of the game? | Nothing in the game: an edition is kept in the game's memory. The service notices the new start and sends every planet its edition again within a minute |
-| What if the game has no news script? | It does not answer the verb. The service takes that as "no news terminals yet", writes one line in its log, and does not ask again until the game's next start. The news is still told by characters and to agents |
+| What if the game has no news script? | Its bridge says so: it is bridge 0. The service sends nothing, and writes one line in its log for each start of the game: "the game has no news terminals (this needs bridge 1; the game runs bridge 0 (no hello): update the game's scripts)". The news is still told by characters and to agents |
 | What if the service is down? | The terminals keep the last edition until the game restarts, then show the game's own war headline |
 | What does a terminal show with no news? | The game's own war headline, exactly as today |
 | When does a headline stop being news? | When its days are over (seven unless said otherwise). It stays in the table and on the News page; it leaves every edition |
 | Can the same thing be reported twice? | No. A rule-made headline carries what it is about (an arc's phase and whether it began, passed half or ended; a story) and is written once |
 | What is not news? | Anything players do outside an arc or a playable story: the game reports none of it to the service. A story an agent closes by hand is not news either; only one the server ran to its end |
 | Does it cost anything? | No model is asked. Describing characters instead of naming them asks the game for each one's profession, once, when the headline is written |
+
+**The login message.** The game shows one stored line to every player at login, in red, and with
+`/motd`. A headline reaches who reads the news; a broadcast reaches who is online when it is sent;
+this reaches everyone, whenever they next log in. The service sets and clears it with the bridge
+verb `motd` (`news action=login_set`, `login_clear`, `login_read`, and the card on the News page).
+
+```mermaid
+stateDiagram-v2
+    [*] --> None: the game shows its own welcome line
+    None --> ByHand: a person set it on the News page, or approved an agent's
+    None --> ByArc: the switch is on and a phase of an arc began
+    ByArc --> ByArc: the next phase began
+    ByArc --> None: the arc ended, or the switch was turned off
+    ByHand --> None: cleared
+    ByHand --> ByHand: set again
+```
+
+| Question | Answer |
+|---|---|
+| Who keeps the message? | **The game**, in its own database (it is the game's login message, an object variable on a planet object). It survives a restart of the game and of the service, and stays until it is cleared. This is the one thing the service puts into the game that it does not have to put back |
+| What does the service keep? | What it last set, when, who set it, and whether a person or the switch did (the store). The page shows next to it what the game has now, read from the game: if a god command changed it in the game, the page says so |
+| Who may set it? | A person on the News page, at once. An agent's `login_set` is a risky action: it is parked, and set when a person approves it. Only the roles that may write a headline may ask (the game master and the developer). Clearing is not parked |
+| The switch "show the running arc's phase" | Off unless a person turns it on. On: within a minute of a phase beginning, the message becomes the arc's title and the phase's title; when no arc runs any more it is cleared; turning the switch off clears a message the switch set. The arc's phases were approved by a person and a person moved the switch, so nobody is asked again |
+| Can the switch write over a notice a person set? | No. A message set by hand stands until it is cleared; the switch sets one only when there is none, or the one that is there is its own |
+| What if the game's bridge is older? | The card says so in the sentence that names both versions, and shows no form. The tool refuses the same way |
+| What survives a restart of the service? | Everything: the game has the message, and the store has what was set and the switch |
 
 ### The resource report
 
@@ -1697,6 +1823,7 @@ one after the other; a quest is up to ten steps.
 | `hunt` | Defeat N of a creature, with a waypoint | keeps the creatures standing there (a world change) | the game has counted N |
 | `find` | Something to find, with a waypoint | places the thing there | the player opens it; a longer text follows in a window |
 | `scene` | Travel there, then the scene | places the cast next to the player and plays the beats in order: lines, gestures, narration, pauses, an ambush | its fighters are all defeated, or the last line is said |
+| `choice` | One task: decide | opens a window with the question and the options | the player picks one; the service completes the task for them |
 
 **Complete is checked, not hoped for.** A save is refused, with every reason listed, when the plan
 is malformed (a coordinate off the map, a line by a character who has not entered yet) or when it
@@ -1742,7 +1869,78 @@ sequenceDiagram
 | The player abandons the quest | Everything placed for it is taken out, and the story is closed as abandoned |
 | The character is offline when it is started | It starts at their next login |
 | Can a started story be changed? | No. A run keeps the plan as it was when it started; an edit of the canon changes the next start |
-| What can a scene not do? | Branch on what the player says or chooses. The beats are played in order; anything the player says is answered by the in-game agent, outside the script |
+| What can a scene not do? | Branch on what the player says. The beats are played in order; anything the player says is answered by the in-game agent, outside the script. A story branches on a `choice`: what the player picks in a window |
+
+#### A choice
+
+A quest can end with a `choice`: a window asks a question with two to eight options, and the one
+the player picks decides what comes next. No model is asked: the answer is an event of the game,
+and the service takes the branch by rule.
+
+**The rule for the journal.** The game fixes a quest's tasks when the quest is written. It cannot
+hide a task or skip one: the only thing the service can do with a task that was not taken is
+complete it for the player (`chronicle action=advance`), and the journal would then say
+"completed" under a step the player never played, and count it toward the quest's experience. So:
+
+- a choice is the **last step of its quest**, and one task in the journal (it stays open while the
+  question is);
+- each option's steps are a **branch**, and the branch the player picks is written into the journal
+  **as a quest of its own, at the moment they pick it**. The journal only ever lists what the
+  player was asked to do; the branch that was not taken was never there;
+- after the branch the story **rejoins** at the next quest of the plan, or **ends** there when the
+  option says so. An option with no steps goes straight on, or ends;
+- a branch cannot hold another choice. A later quest of the plan can ask again.
+
+This is the same move a chain of chronicles makes ("what must change later is a new quest":
+[what a chronicle cannot do](../knowledge/chronicle-limits.md)). It costs one more quest in the
+journal for each choice, never two at once: the branch starts when the quest before it has
+completed.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Asked: the choice's task opens, and the window is shown
+    Asked --> Chosen: the player picks an option
+    Asked --> Closed: the player closes the window
+    Asked --> Asked: the game restarted (the window is gone), and the player is back
+    Closed --> Asked: the player arrives (a login, a change of planet) or speaks near one of the game master's characters, or story action=restage
+    Chosen --> Branch: the task is completed for the player, the quest completes, the option's steps are written as a new quest
+    Chosen --> Next: the option has no steps
+    Branch --> Next: the branch's quest completes, and the option does not end the story
+    Branch --> Done: the option ends the story
+    Next --> [*]: the next quest of the plan, or the end
+    Done --> [*]
+```
+
+```mermaid
+sequenceDiagram
+    participant G as Game
+    participant C as Game master service
+    participant P as Player
+    G-->>C: event: task before the choice done
+    C->>G: ask (list: the question, the options' lines)
+    G->>P: the window
+    P->>G: picks "Take the job"
+    G-->>C: event: answer, choice 1
+    C->>G: chronicle advance (the choice's task)
+    G-->>C: event: quest complete
+    C->>G: the quest's rewards
+    C->>G: chronicle create: the branch "The run to Bestine"
+    G-->>C: event: the branch's quest complete
+    C->>G: the branch's rewards, then the next quest of the plan
+```
+
+| Question | Answer |
+|---|---|
+| Where is "which option" kept? | With the run, in the service's store: the option picked, then the branch that is the quest in the journal. The game holds the quests themselves, as for any chronicle |
+| The service restarts while the window is open | Nothing is lost. The run says a question is open; the answer is an event in the game's file, and the service reads on from the place it had reached. A window of the same choice always carries the same id, so an answer to any of them counts, once |
+| The service restarts on a branch | The run says which branch. The branch's quest completing moves the story on as before |
+| The game restarts while the window is open | The window is gone and the game wrote nothing. The run remembers which start of the game the window was opened in: at the player's next login it is opened again |
+| The player closes the window | Recorded, and said in the story's log. It is opened again when they next arrive (the game reports a login on every planet change), when they speak near one of the game master's characters (at most once a minute), and by `story action=restage`. It is never opened again while it may still be open: a second window would cover the first |
+| The player logs out with the window open | The game says nothing. At their next login the choice is still the open task; the window is opened again when the one before was closed or the game has restarted since. `restage` opens it at once |
+| The game's bridge cannot ask (bridge 0) | The story's log says so with the sentence that names both versions, and the choice's task stays open. `restage` tries again after the game's scripts were updated. Until then a person can complete the task by hand, and the story goes on without a branch |
+| What does a branch pay? | Its own rewards, when its quest completes, like any quest of the story. The budgets count every branch when a story is started for a character, though only one is played |
+| Can two branches be in the journal? | No. A branch is written after the quest before it has completed, and only the one that was picked |
+
 
 ## 10. How far each part has been tried
 
@@ -1765,6 +1963,7 @@ sequenceDiagram
 | World changes | Automated tests of placing, a lost keeper, a restart, and removal; in game with a test character watching, see the note below the table |
 | The resource report | Automated tests: the queries (that no owner or seller is selected, and that every number about them is behind the floor of three), a reading parsed from a made-up database container's answer, days left, what is rare, what changed between two readings, the store on SQLite and PostgreSQL, the timer across a restart, the tool for each mode, the crate refusal, a database that is not set or cannot be read, the data API. The page was looked at in a browser against the service built from the branch and a made-up game: by planet, one planet, the trend, "Read again". **Not run against a real database**: the six queries are written from the game's schema files and have never been executed on Oracle (what that leaves unverified is in [the proposal](../proposals/resources.md#11-questions)) |
 | The news | Automated tests: the rules, headlines from an arc and a finished story on SQLite and PostgreSQL, names off, an edition sent to a made-up game that takes the verb and to one that does not, the data API. Not run against a live game: the game has no news script yet, and the News page has not had a person's review |
+| The bridge's version (`hello`); a question in a window; a choice in a playable story; a place on the map; a waypoint; the login message | Automated tests against the made-up game, which answers the five verbs as the game's scripts do, and against one from before them (bridge 0): hello asked once and again after a restart, the sentence for a missing verb, a question answered, closed and timed out, a story that takes each branch and a service restart in the middle, a place added, checked, put back and removed, a waypoint given and undone, the login message parked for an agent and set by a person, the switch. The pages looked at in a browser with no game. **Not yet tried in a game**: the game's side is merged in the game's scripts and compiled, and no game has run it |
 | The stop switch; waking the agent for a returning player | Automated tests; driven in a browser; in game, see the note below the table |
 | Names checked before a tool sends anything; what a character knows, and the six questions | Automated tests: the lookups against a made-up container, every tool against the made-up game (refused with close names and nothing sent, a known name passed, tables that cannot be read), the awk programs run by hand against a checkout of the game's tables; the exam's grading with made-up replies. Not run against a live game, and the six questions were not put to a real model |
 | Approvals: a risky call parked, approved, refused, expired; the operator's own call; a role's policy | Automated tests of the rules, of the store on SQLite and PostgreSQL, of the data API, and of the tools against the made-up game. Not yet driven in a browser or in game |

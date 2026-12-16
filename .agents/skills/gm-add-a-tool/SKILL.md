@@ -23,6 +23,9 @@ once. `tests/eras.test.ts` refuses a prefixed name, and a plugin that registers 
 - Does the game already have the system ([AGENTS.md](../../../AGENTS.md) section 7)?
 - Does it need a bridge verb the game does not have? Then it also needs skill
   `swg-source-bridge`, a new game image and a restart.
+- Does it need a verb that only a newer bridge has? Call `verbs.need("<verb>")`
+  (`drivers/swg-source/verbs.ts`) before anything is sent: a game with an older bridge gets one
+  sentence that names both versions, never a guess from silence.
 
 ## 2. The places
 

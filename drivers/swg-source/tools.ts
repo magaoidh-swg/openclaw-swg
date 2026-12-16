@@ -45,11 +45,21 @@ import {
   TOUGHNESS,
   SPAWN_MAX,
   TELL_MAX,
+  ASK_ACTIONS,
+  ASK_KINDS,
+  ASK_MINUTES_DEFAULT,
+  ASK_MINUTES_MAX,
+  ASK_TEXT_MAX,
+  LOGIN_MESSAGE_MAX,
+  WAYPOINT_COLORS,
 } from "./bridge.js";
 import { EVAL_CODE_MAX, EVAL_KEEP_DEFAULT, EVAL_MODES } from "./eval.js";
 import { BUDGET_DEFAULTS, BULK_COUNT_DEFAULT, CREDITS_CAP_DEFAULT, fmt, rewardTable } from "../../packages/core/budget.js";
 import { CONTENT_KIND_HELP } from "../../packages/core/content.js";
 import { pointQuery } from "../../packages/core/placecheck.js";
+import { MAP_CATEGORIES } from "../../packages/core/places.js";
+import { PLAN_STEP_KINDS } from "../../packages/core/plan.js";
+import { ASK_WAIT_DEFAULT_S, ASK_WAIT_MAX_S } from "./verbs.js";
 import { CONTENT_KINDS, CONTENT_SUMMARY_MAX, CONTENT_TEXT_MAX, CONTENT_TITLE_MAX, STORY_BRIEF_MAX, STORY_NOTE_MAX, STORY_OPEN_MAX } from "../../packages/core/store.js";
 import { A_FEW, CRATE_REFUSAL, LEAVING_DAYS, RESOURCE_CRATE_FOLDER, RESOURCE_FLOOR, RESOURCE_KEEP_DAYS, RESOURCE_MINUTES_DEFAULT, RESOURCE_TIME_SCALE_DEFAULT } from "../../packages/core/resources.js";
 import { RESOURCE_ACTIONS } from "./resources.js";
@@ -288,7 +298,7 @@ export function createTools(settings: NgeSettings, docker: DockerClient, clock?:
         name: "status",
         label: "Server status",
         description: [
-          "Read-only. Report the SWG Source (NGE) cluster and Oracle containers: status, image, restarts; whether the cluster is ready for players (its last readiness line); CentralServer's run state with the planet and game server counts; which zones are up (a planet's ground, a space zone, a dungeon), which are not running now, and which a person switched off; who is online; and when the world was last saved to Oracle. A zone that is not running starts when a player travels there: what you place for it waits and is placed when it is up, and a tool that names it says so.",
+          "Read-only. Report the SWG Source (NGE) cluster and Oracle containers: status, image, restarts; whether the cluster is ready for players (its last readiness line); CentralServer's run state with the planet and game server counts; which zones are up (a planet's ground, a space zone, a dungeon), which are not running now, and which a person switched off; the game's GM bridge (its version, protocol, verbs and whether eval is on, as the game says itself, and what this server uses that the game's bridge lacks); who is online; and when the world was last saved to Oracle. A zone that is not running starts when a player travels there: what you place for it waits and is placed when it is up, and a tool that names it says so.",
           "Each part says `unknown (...)` with the reason when it cannot be read. Changes nothing.",
         ].join("\n"),
         parameters: NO_PARAMS,
@@ -428,6 +438,85 @@ const PLAYER = { type: "string", description: "The character's first name (as in
 
 const BRIDGE_NOTE =
   "Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.";
+
+/** The fields of one step of a playable story, by kind: a quest's steps and the steps of a choice's branch take the same ones. */
+const STEP_FIELDS = {
+  title: { type: "string", description: "The objective's title, up to 60 characters." },
+  text: { type: "string", description: "What the journal says to do, up to 300 characters." },
+  message: { type: "string", description: "message: what is said to the player, up to 500 characters." },
+  speaker: { type: "string", description: "message: a comm relic for the speaker's face (relic_comm_…). Optional." },
+  planet: { type: "string", description: "go, hunt, find, scene: the planet, such as corellia. One that is not running now is allowed: it starts when the player travels there, and what the step places waits until it is up. One that is switched off on this server is refused." },
+  x: { type: "integer", minimum: -8000, maximum: 8000, description: "go, hunt, find, scene: east-west, from catalog kind=place or situation. Never made up." },
+  z: { type: "integer", minimum: -8000, maximum: 8000, description: "go, hunt, find, scene: north-south, looked up the same way." },
+  place: { type: "string", description: "go, hunt, find, scene: the waypoint's name in the journal, up to 40 characters." },
+  creature: { type: "string", description: "hunt: the creature to defeat (catalog kind=creature)." },
+  count: { type: "integer", minimum: 1, maximum: 30, description: "hunt: how many." },
+  name: { type: "string", description: "hunt: the name shown over them. Optional." },
+  level: { type: "integer", minimum: 1, maximum: 90, description: "hunt: their level. Default: the character's own." },
+  spawn: { type: "boolean", description: "hunt: false when the creatures live at that place already. Default true: the server puts them there." },
+  thing: {
+    type: "object",
+    required: ["name", "text"],
+    additionalProperties: false,
+    description: "find: what is found.",
+    properties: {
+      name: { type: "string", description: "What it is called, up to 40 characters." },
+      text: { type: "string", description: "What the player reads when they open it, up to 300 characters." },
+      letter: { type: "string", description: "A longer text shown in a window afterwards, up to 1000 characters." },
+      template: { type: "string", description: "A server object template. Default: a crate." },
+    },
+  },
+  cast: {
+    type: "array",
+    minItems: 1,
+    maxItems: 6,
+    description: "scene: its characters, in groups.",
+    items: {
+      type: "object",
+      required: ["id", "creature"],
+      additionalProperties: false,
+      properties: {
+        id: { type: "string", description: "A short name the beats use: lower-case letters, digits and _." },
+        creature: { type: "string", description: "A creature name (catalog kind=creature)." },
+        name: { type: "string", description: "The name shown over them." },
+        count: { type: "integer", minimum: 1, maximum: 12, description: "How many. Default 1." },
+        level: { type: "integer", minimum: 1, maximum: 90, description: "Default: the character's own level." },
+        toughness: { type: "string", enum: ["normal", "elite", "boss"] },
+        fights: { type: "boolean", description: "true: attacks the player when the talking is over." },
+        enters: { type: "string", enum: ["start", "ambush"], description: "start: there on arrival. ambush: appears at its {ambush} beat, or when the talking is over." },
+      },
+    },
+  },
+  beats: {
+    type: "array",
+    maxItems: 40,
+    description: "scene: what happens, in order. Each beat has exactly one of say, emote, narrate, wait, ambush.",
+    items: {
+      type: "object",
+      additionalProperties: false,
+      properties: {
+        actor: { type: "string", description: "say, emote: the cast id that does it." },
+        say: { type: "string", description: "A spoken line, up to 400 characters." },
+        emote: { type: "string", enum: ["laugh", "nod", "shake_head", "shrug", "bow", "wave", "point"] },
+        narrate: { type: "string", description: "A line of narration the player reads, up to 400 characters." },
+        wait: { type: "integer", minimum: 1, maximum: 30, description: "A pause, in seconds." },
+        ambush: { type: "string", description: "The cast id of an ambush group that appears and attacks now." },
+      },
+    },
+  },
+} as const;
+
+/** A world change's place on the planetary map: the same field wherever a change is written. */
+const ON_MAP = {
+  type: "object",
+  required: ["name", "category"],
+  additionalProperties: false,
+  description: "npc, object: list the place on the planetary map of every player on that planet for as long as the change is in the game, so they can find it without being told. Needs bridge 1 in the game; without it the change is placed and its line says that it is not on the map.",
+  properties: {
+    name: { type: "string", description: "What the place is called on the map, up to 40 characters: The smugglers' camp." },
+    category: { type: "string", enum: [...MAP_CATEGORIES], description: "The game's map category it is listed under: poi (a point of interest) or camp for most places." },
+  },
+} as const;
 
 function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
   const protectedNote = settings.protectedCharacters.length
@@ -717,7 +806,8 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
         label: "Act on a player",
         description: [
           "heal (wounds and damage), revive (from incapacitation or death), warp (to scene x y z; y is height, default 0), clearbuffs, kill, freeze and unfreeze (frozen characters cannot move), invulnerable and vulnerable (take no damage, and back), revoke_skills (every skill whose name starts with one of `prefixes`, e.g. legacy pre-NGE profession trees that hand the NGE client commands it does not know; check the character first with inspect).",
-          `${protectedNote} Journalled, not undoable. ${BRIDGE_NOTE}`,
+          "waypoint: give the character a waypoint in their datapad, at planet x z with a name, active at once: a place to go without a quest. The game saves it with the character until it is removed. It is journalled and undoable: undo, or waypoint_remove with the waypoint's id, takes it back; only a waypoint this tool gave is ever removed. waypoints lists the datapad's waypoints (read-only). These three need bridge 1 in the game.",
+          `${protectedNote} Journalled; only a waypoint is undoable. ${BRIDGE_NOTE}`,
         ].join("\n"),
         parameters: {
           type: "object",
@@ -727,9 +817,13 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
             player: PLAYER,
             action: { type: "string", enum: [...PLAYER_ACTIONS] },
             scene: { type: "string", description: "warp: the planet scene, e.g. tatooine, naboo, corellia." },
-            x: { type: "number", description: "warp: world x." },
+            planet: { type: "string", enum: [...CHRONICLE_PLANETS], description: "waypoint: the planet the waypoint is on." },
+            x: { type: "number", description: "warp, waypoint: world x (east-west)." },
             y: { type: "number", description: "warp: height (default 0)." },
-            z: { type: "number", description: "warp: world z." },
+            z: { type: "number", description: "warp, waypoint: world z (north-south)." },
+            name: { type: "string", description: "waypoint: what it is called in the datapad, up to 60 characters: The old well." },
+            color: { type: "string", enum: [...WAYPOINT_COLORS], description: "waypoint: its colour. Default: the game's own (blue)." },
+            waypoint: { type: "string", description: "waypoint_remove: the waypoint's id, as waypoint gave it (journal shows it)." },
             prefixes: {
               type: "string",
               description: "revoke_skills: skill name prefixes, comma separated, each 6-60 of a-z 0-9 _ (e.g. combat_marksman,outdoors_scout). Not undoable.",
@@ -867,8 +961,9 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           "- hunt: {kind, title, text, planet, x, z, place, creature, count}: defeat count of that creature there. The server keeps them standing there while the step is open. level and name are optional.",
           "- find: {kind, title, text, planet, x, z, place, thing: {name, text, letter}}: something to find there; text is shown when it is opened, letter (up to 1000 characters) in a window after it. Use it for a note, a body's belongings, proof.",
           "- scene: {kind, title, text, planet, x, z, place, cast, beats}: the player travels there, then the cast is placed next to them and the beats play in order. cast is up to six groups {id, creature, name, count (up to 12), level, toughness, fights, enters}; enters is start (there on arrival) or ambush (appears later, and fights). beats are, in order: {actor, say}, {actor, emote} (laugh, nod, shake_head, shrug, bow, wave, point), {narrate} (a line of narration the player reads), {wait} (seconds), {ambush} (a cast id). When the beats are done every group with fights=true attacks, and the step ends when all of them are defeated; with no fighters it ends after the last beat.",
+          "- choice: {kind, title, text, question, options}: a window asks the question and the player picks one of 2 to 8 options {label, steps, title, text, rewards, ends}. A choice is the LAST step of its quest. The option's steps (any kind but another choice) are the branch: they are written into the journal as a quest of their own when the player picks it, and after them the story goes on with the next quest, or ends when the option says ends=true. An option with no steps goes straight on. No model runs: the answer picks the branch.",
           "Every creature, item, relic and planet in a story is checked against the game when you save it. A save that names something the game does not have is REFUSED with the list of what to fix: look each one up (catalog kind=creature, kind=item, kind=relic, kind=place), fix all of them, and save again. Keep every beat and every line the person gave you; do not add endings they did not ask for. A draft is revised by sending it again with its id, never by saving a second one.",
-          "A phase of an arc can change the world while it runs: world, a list of up to eight changes (characters kept at a place, objects, a push on a region's war score). Use real places: coordinates from situation of a character who stood there, creature names from catalog.",
+          "A phase of an arc can change the world while it runs: world, a list of up to eight changes (characters kept at a place, objects, a push on a region's war score). Use real places: coordinates from situation of a character who stood there, creature names from catalog. A change with onMap {name, category} is on every player's planetary map while the phase runs.",
           "A phase of an arc can pay those who took part in it: rewards, a list of up to five {kind, name, count} (static_item, credits, xp, buff), given to everyone in the phase's ledger when it ends.",
           "An arc needs data.phases: a list of phases in order, each {title, text, days?, count?, counts?}. text says what is true in that phase and what the game master should stage; days ends the phase by the clock; count with counts (\"raiders defeated by anyone\") ends it when that many are counted; with neither, it ends when someone advances it.",
           "A server event needs starts (and ends when known). Approved content cannot be rewritten by a draft: write a new one and say what it replaces.",
@@ -919,67 +1014,35 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
                           required: ["kind", "title", "text"],
                           additionalProperties: false,
                           properties: {
-                            kind: { type: "string", enum: ["message", "go", "hunt", "find", "scene"] },
-                            title: { type: "string", description: "The objective's title, up to 60 characters." },
-                            text: { type: "string", description: "What the journal says to do, up to 300 characters." },
-                            message: { type: "string", description: "message: what is said to the player, up to 500 characters." },
-                            speaker: { type: "string", description: "message: a comm relic for the speaker's face (relic_comm_…). Optional." },
-                            planet: { type: "string", description: "The planet, such as corellia. One that is not running now is allowed: it starts when the player travels there, and what the step places waits until it is up. One that is switched off on this server is refused." },
-                            x: { type: "integer", minimum: -8000, maximum: 8000, description: "East-west, from catalog kind=place or situation. Never made up." },
-                            z: { type: "integer", minimum: -8000, maximum: 8000, description: "North-south, looked up the same way." },
-                            place: { type: "string", description: "The waypoint's name in the journal, up to 40 characters." },
-                            creature: { type: "string", description: "hunt: the creature to defeat (catalog kind=creature)." },
-                            count: { type: "integer", minimum: 1, maximum: 30, description: "hunt: how many." },
-                            name: { type: "string", description: "hunt: the name shown over them. Optional." },
-                            level: { type: "integer", minimum: 1, maximum: 90, description: "hunt: their level. Default: the character's own." },
-                            spawn: { type: "boolean", description: "hunt: false when the creatures live at that place already. Default true: the server puts them there." },
-                            thing: {
-                              type: "object",
-                              required: ["name", "text"],
-                              additionalProperties: false,
-                              description: "find: what is found.",
-                              properties: {
-                                name: { type: "string", description: "What it is called, up to 40 characters." },
-                                text: { type: "string", description: "What the player reads when they open it, up to 300 characters." },
-                                letter: { type: "string", description: "A longer text shown in a window afterwards, up to 1000 characters." },
-                                template: { type: "string", description: "A server object template. Default: a crate." },
-                              },
-                            },
-                            cast: {
+                            kind: { type: "string", enum: [...PLAN_STEP_KINDS] },
+                            ...STEP_FIELDS,
+                            question: { type: "string", description: "choice: what the window asks, up to 500 characters. The step's title is the window's title, and its text is what the journal says while the question is open." },
+                            options: {
                               type: "array",
-                              minItems: 1,
-                              maxItems: 6,
-                              description: "scene: its characters, in groups.",
+                              minItems: 2,
+                              maxItems: 8,
+                              description: "choice: the answers, 2 to 8. Each leads to its own steps (a branch), written into the journal as a quest of its own when the player picks it.",
                               items: {
                                 type: "object",
-                                required: ["id", "creature"],
+                                required: ["label"],
                                 additionalProperties: false,
                                 properties: {
-                                  id: { type: "string", description: "A short name the beats use: lower-case letters, digits and _." },
-                                  creature: { type: "string", description: "A creature name (catalog kind=creature)." },
-                                  name: { type: "string", description: "The name shown over them." },
-                                  count: { type: "integer", minimum: 1, maximum: 12, description: "How many. Default 1." },
-                                  level: { type: "integer", minimum: 1, maximum: 90, description: "Default: the character's own level." },
-                                  toughness: { type: "string", enum: ["normal", "elite", "boss"] },
-                                  fights: { type: "boolean", description: "true: attacks the player when the talking is over." },
-                                  enters: { type: "string", enum: ["start", "ambush"], description: "start: there on arrival. ambush: appears at its {ambush} beat, or when the talking is over." },
-                                },
-                              },
-                            },
-                            beats: {
-                              type: "array",
-                              maxItems: 40,
-                              description: "scene: what happens, in order. Each beat has exactly one of say, emote, narrate, wait, ambush.",
-                              items: {
-                                type: "object",
-                                additionalProperties: false,
-                                properties: {
-                                  actor: { type: "string", description: "say, emote: the cast id that does it." },
-                                  say: { type: "string", description: "A spoken line, up to 400 characters." },
-                                  emote: { type: "string", enum: ["laugh", "nod", "shake_head", "shrug", "bow", "wave", "point"] },
-                                  narrate: { type: "string", description: "A line of narration the player reads, up to 400 characters." },
-                                  wait: { type: "integer", minimum: 1, maximum: 30, description: "A pause, in seconds." },
-                                  ambush: { type: "string", description: "The cast id of an ambush group that appears and attacks now." },
+                                  label: { type: "string", description: "The line the player picks in the window, up to 80 characters." },
+                                  title: { type: "string", description: "The branch's name in the journal, up to 60 characters. Default: the label." },
+                                  text: { type: "string", description: "What the journal says the branch is, up to 500 characters. Default: a line that says what was chosen." },
+                                  ends: { type: "boolean", description: "true: the story ends after this branch. Default false: it goes on with the next quest of the story." },
+                                  steps: {
+                                    type: "array",
+                                    maxItems: 10,
+                                    description: "The steps that follow this answer, in order: any kind but another choice. None: the story goes straight on (or ends, with ends=true).",
+                                    items: { type: "object", required: ["kind", "title", "text"], additionalProperties: false, properties: { kind: { type: "string", enum: PLAN_STEP_KINDS.filter((k) => k !== "choice") }, ...STEP_FIELDS } },
+                                  },
+                                  rewards: {
+                                    type: "array",
+                                    maxItems: 5,
+                                    description: "What finishing the branch pays. Only for a branch with steps.",
+                                    items: { type: "object", required: ["kind"], additionalProperties: false, properties: { kind: { type: "string", enum: ["static_item", "credits", "xp", "buff"] }, name: { type: "string" }, count: { type: "integer", minimum: 1 } } },
+                                  },
                                 },
                               },
                             },
@@ -1034,6 +1097,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
             region: { type: "string", description: "gcw: the war score category, such as gcw_region_tatooine_9. Or give planet, x and z for the war region at that point." },
             side: { type: "string", enum: ["imperial", "rebel"], description: "gcw: who gains." },
             points: { type: "integer", minimum: 1, maximum: 20000, description: "gcw: how many points. 5,000 moved a quiet region to 100% for a side." },
+            onMap: ON_MAP,
                           },
                         },
                       },
@@ -1193,6 +1257,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           "- remove: take a hand-placed change out again (change=<id>). It waits for a person's approval, as place does. An arc's changes leave when their phase ends.",
           "- sync: look now, instead of at the next minute: place what is wanted, put back what is missing, take out what is over.",
           "An arc's phase can list world changes (draft, data.phases[].world): they are placed when the phase begins and taken out when it ends, with no call to this tool.",
+          "onMap {name, category} lists a character's or an object's place on the planetary map of every player on that planet while the change is in the game: a camp players should be able to find. The game does not save it: it is added after the change is placed, put back after a restart, and taken off when the change is removed.",
           "A listening character is an actor of the scene named after its change id: scene_events scene=<change id> shows what it heard, and actor directs it by the actor id shown in the list.",
           "A character that answers (answers=true) speaks for itself: you are not told what it hears and you do not speak through it. Use it for someone players should be able to talk to at any hour; use listens for someone only you should voice.",
           "Kinds of war region and what follows a score: the guards of a town are chosen by the score at their next spawn, patrols of some towns flip within a few minutes of the region passing 50%, banners within the hour. The game lets the score decay over time.",
@@ -1227,6 +1292,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
             region: { type: "string", description: "gcw: the war score category, such as gcw_region_tatooine_9. Or give planet, x and z for the war region at that point." },
             side: { type: "string", enum: ["imperial", "rebel"], description: "gcw: who gains." },
             points: { type: "integer", minimum: 1, maximum: 20000, description: "gcw: how many points. 5,000 moved a quiet region to 100% for a side." },
+            onMap: ON_MAP,
           },
         },
       },
@@ -1243,6 +1309,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           "- read (the default): with planet, the edition a player there reads: the newest six of that planet's and of those for everywhere. Without planet: every headline that is news now, by planet, each with its id and where it came from.",
           "- add: a headline of your own: text (one or two sentences, up to 200 characters, written as news and true of what happened), planet (leave out for everywhere), days. Every player can come to read it, so it waits for a person's approval and is published when they approve (approval shows how it stands). Report what happened in a story or an arc, name a character only for what they did in one, and never write a rumour that the canon does not hold.",
           "- remove: take a headline out (id). For one that is wrong or unkind, whoever wrote it.",
+          `- login_read, login_set, login_clear: the game's login message, the one red line every player reads when they log in (and with /motd). login_set takes text (up to ${LOGIN_MESSAGE_MAX} characters) and reaches everyone, so it waits for a person's approval: ${PARKED}. login_clear takes it away and the game shows its own welcome line again. login_read shows what the game has now and what this service last set. The game saves this message itself: it is still there after a restart, until it is cleared. Use it for a planned restart or an event everyone should know of; a headline is for what happened. These need bridge 1 in the game.`,
           "In a role other than the game master's and the developer's this tool only reads.",
         ].join("\n"),
         parameters: {
@@ -1251,7 +1318,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           properties: {
             action: { type: "string", enum: [...NEWS_ACTIONS], description: "Default read." },
             planet: { type: "string", description: "read: whose edition. add: the planet it is news on, such as naboo; leave out for everywhere." },
-            text: { type: "string", description: "add: the headline, one or two sentences, up to 200 characters." },
+            text: { type: "string", description: "add: the headline, one or two sentences, up to 200 characters. login_set: the login message, up to 500 characters." },
             days: { type: "number", minimum: 1, maximum: 60, description: "add: how many days it is news. Default 7." },
             id: { type: "string", description: "remove: the headline's id, as read shows it (n-…)." },
           },
@@ -1433,6 +1500,36 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
         },
       },
       (s, p, signal) => s.sceneEvents(p.scene, p.wait_seconds, signal),
+    ),
+    tool(
+      server,
+      {
+        name: "ask",
+        label: "Ask a player in a window",
+        description: [
+          "Ask one online character a question in a window of the game, and read their answer. Use it when the story or the work needs the player's own decision: do they take the job, which of three doors, what name do they give. It is the only way to get an answer that is the player's own click and not your reading of a tell.",
+          "- open (the default): player, kind, text (the question), optionally title. kind=yesno shows Yes and No; kind=list shows choices, 2 to 8 lines, to pick one of; kind=text lets them type one line. You get the question's id at once; the answer comes later.",
+          `- answer: id, and wait_seconds (default ${ASK_WAIT_DEFAULT_S}, at most ${ASK_WAIT_MAX_S}): how the question stands. answered yes or no, chose <n> with its line, typed "<text>", closed (the player closed the window without answering), no answer (nobody answered in the question's minutes: the game says nothing when a player logs out with the window open), or still open: call again.`,
+          "- list: the questions asked lately and how each stands.",
+          `A question waits ${ASK_MINUTES_DEFAULT} minutes for its answer unless you give minutes. Do not ask again while one is open: a second window covers the first. Text goes through the game's text filter. Journalled, not undoable. Needs bridge 1 in the game: on an older one the call is refused with a sentence that says so, and you ask by tell instead.`,
+        ].join("\n"),
+        parameters: {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            action: { type: "string", enum: [...ASK_ACTIONS], description: "Default open." },
+            player: { type: "string", description: "open: the character to ask, by first name. They must be online." },
+            kind: { type: "string", enum: [...ASK_KINDS], description: "open: yesno (default), list or text." },
+            text: { type: "string", description: `open: the question, up to ${ASK_TEXT_MAX} characters.` },
+            title: { type: "string", description: "open: the window's title, up to 60 characters. Optional." },
+            choices: { type: "array", minItems: 2, maxItems: 8, items: { type: "string" }, description: "open: for kind=list, the 2 to 8 answers to pick from, each up to 80 characters." },
+            minutes: { type: "integer", minimum: 1, maximum: ASK_MINUTES_MAX, description: `open: how long the question waits before no answer is recorded. Default ${ASK_MINUTES_DEFAULT}.` },
+            id: { type: "string", description: "answer: the question's id, as open gave it (qa-…)." },
+            wait_seconds: { type: "integer", minimum: 0, maximum: ASK_WAIT_MAX_S, description: `answer: how long to wait for the answer. Default ${ASK_WAIT_DEFAULT_S}; 0 returns at once.` },
+          },
+        },
+      },
+      (s, p, signal) => s.gm.ask(p, signal),
     ),
     tool(
       server,

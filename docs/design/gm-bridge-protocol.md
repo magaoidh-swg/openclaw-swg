@@ -1,7 +1,8 @@
 # GM bridge protocol (SWG Source)
 
-Version **2**. The contract between the game-side endpoint `gm.gm_bridge` (Java, in the server's
-`dsrc` scripts) and any caller.
+Protocol version **2**, bridge version **1** ([section 6](#6-versions) says what each number
+means, and which bridge first had each verb). The contract between the game-side endpoint
+`gm.gm_bridge` (Java, in the server's `dsrc` scripts) and any caller.
 
 ## 1. Request
 
@@ -34,6 +35,7 @@ game any runScript gm.gm_bridge <method> <query>
 {"ts":"...","type":"scene","scene":"alley-ambush","actor":"456","kind":"heard","who":"Name","who_oid":"123","text":"who sent you?"}
 {"ts":"...","type":"chronicle","player":"name","oid":"789","kind":"task","title":"The Owed Crate","task":2,"tasks":3}
 {"ts":"...","type":"prop","player":"name","oid":"790","kind":"found","name":"A dusty crate","who":"Name","chronicle":"789"}
+{"ts":"...","type":"answer","id":"q7","player":"Name","oid":"123","kind":"yesno","answer":"yes"}
 ```
 
 `detail` is at most 3,000 characters. `gm.gm_bridge_player` is attached to every player at login
@@ -68,7 +70,16 @@ and writes the `login` and `logout` events.
 | `narrate` | `player`, `how` (`message`, `box`, `comm`, `mail`), `text`, and `title`, `portrait`, `seconds`, `from` | event |
 | `world` | `action` (`place`, `check`, `remove`, `gcw`); see below. No player | reply: `objects=`, `alive=`, `removed=`, or `region= imperial=` |
 | `wake` | `player`, `story` (a story id), `title` | `OK <id> written`; writes a `story` event with `kind` `returned` |
-| `news` | **Not in the game yet** (issue #131, step 2). `action` (`set`, `clear`), `scene`, and for `set` `title` (up to 60 characters) and `text` (1 to 1000 characters); see below. No player | reply: `set scene=<scene> chars=<n>` or `cleared scene=<scene>` |
+| `news` | `action` (`set`, `clear`), `scene`, and for `set` `title` (up to 60 characters) and `text` (1 to 1000 characters); see below. No player | reply: `set scene=<scene> chars=<n>` or `cleared scene=<scene>` |
+| `hello` | Bridge 1. Nothing but `id`; see below | reply: `protocol= bridge= verbs= eval= scene=` |
+| `ask` | Bridge 1. `player`, `ask` (the question's id), `kind` (`yesno`, `list`, `text`), `text`, `title`, `choices`; see below | event; the answer is a later `answer` event |
+| `map` | Bridge 1. `action` (`add`, `remove`, `check`), `scene`, `oid`, and for `add` `name`, `category`, `sub`; see below. No player | reply: `added=`, `removed=`, or `on=` |
+| `waypoint` | Bridge 1. `player`, `action` (`add`, `remove`, `list`); see below | event; `add` with `objects`: the waypoint |
+| `motd` | Bridge 1. `action` (`set`, `clear`, `get`), and for `set` `text`; see below. No player | reply: `set chars=<n>`, `cleared`, or `set=` |
+| `resource` | Bridge 1. Read-only: how rich the ground is in a resource type. The service does not call it yet (issue #173) | reply |
+
+The verbs marked "Bridge 1" are merged in the game's scripts and were compiled there; they have
+not been tried in a running game yet. What was not seen in a client is said with each verb below.
 
 Player verbs answer `ERROR <id> no such player` or `ERROR <id> player offline` when they cannot be
 delivered.
@@ -196,9 +207,8 @@ game: the caller adds the same points for the other side.
 
 ### `news` (the edition on a planet's NewsNet terminals)
 
-The service calls this verb today; the game does not have it yet. Its source, with the script
-`gm.gm_news` and the one changed line of the terminal's template, is the appendix of
-[the assessment](../proposals/news-terminals.md).
+Why it is built this way, with the script `gm.gm_news` and the one changed line of the
+terminal's template, is in [the assessment](../proposals/news-terminals.md).
 
 Like `world`, it has no player and runs on the game server the console line is sent to, which
 must be the one that runs the `scene`. `set` keeps `title` and `text` in script variables on the
@@ -206,9 +216,90 @@ planet object (`gm_news.title`, `gm_news.text`); `clear` removes them. Nothing i
 caller sends the edition again after a restart. While a planet has an edition, "Read Headline" on
 a NewsNet terminal there shows it; without one the terminal shows the game's own headline.
 
-A game built before this verb has no such console handler, and answers the call with no
-`OK`/`ERROR` line. The service takes that, after a `ping` that was answered, as "this game has no
-news terminals yet" and does not call the verb again until the game's next start.
+A game built before this verb has no such console handler. The service does not find that out
+by calling it: the bridge says what it has (`hello`), a game that does not answer `hello` is
+bridge 0, and the service treats `news` as a verb of bridge 1. It says once for each start of
+the game that this game has no news terminals, and sends nothing.
+
+### `hello` (what this bridge is)
+
+`game any runScript gm.gm_bridge hello id=h1` answers
+`OK h1 protocol=2 bridge=1 verbs=act,actor,ask,…,world eval=1 scene=tatooine`: the protocol, the
+version of the bridge's scripts (section 6), every verb the console can call (read from the script
+class itself, so the list cannot fall behind), whether eval is switched on, and the planet of the
+game server that answered. It changes nothing.
+
+A game whose scripts are from before the version has no such console handler and answers the call
+with no `OK`/`ERROR` line. The caller takes that, after a `ping` that was answered, as **bridge 0**.
+
+### `ask` (a question in a window)
+
+A player verb. `player`, `ask` (the question's id, chosen by the caller, `[A-Za-z0-9_-]{1,40}`),
+`kind`, `text` (1 to 1000 characters), `title` (up to 60), and for a list `choices`: 2 to 8
+answers of 1 to 80 characters each, separated by `|`.
+
+| `kind` | The window | `answer` in the event |
+|---|---|---|
+| `yesno` | Two buttons | `yes` or `no` |
+| `list` | A list and OK | `choice`, with `index` (from 0) and `text` (the line picked) |
+| `text` | A line to type and OK | `text`, with `text` (what was typed, up to 127 characters) |
+
+The reply is `OK <id> accepted`, then a `result` event (`asked <ask> (<kind>); the answer is an
+"answer" event`). The answer is one more event, written when the window closes:
+
+```json
+{"ts":"...","type":"answer","id":"q7","player":"Name","oid":"123","kind":"list","answer":"choice","index":1,"text":"Walk away"}
+```
+
+A window closed without a button, with Cancel, or with OK and no row selected, is `answer`
+`closed`. **A player who logs out with the window open sends nothing**: the caller keeps its own
+time limit. Text, title and choices go through the game's text filter. Nothing is saved: an open
+question is kept in script variables on the player and is gone with a restart.
+
+### `map` (a place on the planetary map)
+
+No player. Like `world`, it runs on the game server the line is sent to, which must run the
+`scene`. `action` is `add`, `remove` or `check`; `oid` is an object the `world` verb placed on
+that game server (an object, or the keeper of an npc change), and the place is where that object
+stands.
+
+| `action` | Params | Reply |
+|---|---|---|
+| `add` | `scene`, `oid`, `name` (1 to 40), `category` and optionally `sub` (rows of `datatables/player/planet_map_cat`) | `added=<oid> category=<category> x=<x> z=<z>` |
+| `check` | `scene`, `oid` | `on=0`, or `on=1 category=<c> x=<x> z=<z> name=<name>` |
+| `remove` | `scene`, `oid` | `removed=<oid>` |
+
+The game does not save such a place (it is a dynamic map location, kept in memory): it is gone
+after a restart, and the caller adds it again. `world action=remove` of its object takes the
+place off the map too. `add` can answer before the planet's map has the place, when the planet
+object is kept by another process; `check` reads it back. An unknown category is refused by the
+verb, because the engine would refuse it with only a line in its log.
+
+### `waypoint` (a waypoint in a datapad)
+
+A player verb. `action` is `add`, `remove` or `list`.
+
+| `action` | Params | Result event |
+|---|---|---|
+| `add` | `planet` (one of the twelve ground planets a chronicle takes), `x`, `z`, `name` (1 to 60), optional `color` (`blue`, `green`, `orange`, `yellow`, `purple`, `white`) | `waypoint <oid> at <planet> <x> <z>`, `objects` `["<oid>"]` |
+| `remove` | `oid` | `waypoint removed`; refused for an id that is not a waypoint in that player's datapad |
+| `list` | | `waypoints: <n>`, then a line `<oid> <planet> <x> <z> <name>` for each |
+
+The game saves a waypoint with the character: it survives a restart and stays until it is removed,
+by this verb or by the player. The verb cannot tell a waypoint it made from the player's own, so
+a caller passes `remove` only ids it was given by `add`.
+
+### `motd` (the login message)
+
+No player; any game server. `action` is `set` (with `text`, 1 to 500 characters), `clear` or
+`get`. Replies: `set chars=<n>`; `cleared`; `set=0`, or `set=1 text=<text>`.
+
+It is the game's own login message, the object variable `galaxyMessage` on the Tatooine planet
+object that the god command `/setLoginMessage` sets: every player reads it in red at login, once
+a session, and with `/motd`. **The game saves it itself**: it is still there after a restart and
+stays until `clear`. A `get` straight after a `set` can still show the old text, when the planet
+object is kept by another process.
+
 
 ### `eval`
 
@@ -235,3 +326,34 @@ external host's channel plugin. A reader takes a line that also says where the s
 4. A player verb runs on the player's authoritative server and ends in exactly one `result` event.
 5. Add a read alongside every change, so a caller can check state without `eval`.
 6. Keep the diff small: these scripts live in a fork of an upstream project.
+7. Raise the bridge's `VERSION` with the change, and give the verb its row in section 6.
+
+## 6. Versions
+
+Two numbers, both in `script/gm/gm_bridge.java`, and both in the `hello` reply.
+
+- **Protocol** (`PROTOCOL`, 2): how a request and a reply are written (sections 1 and 2). It
+  changes only when a caller built for the old one could no longer talk to the game at all.
+- **Bridge** (`VERSION`): the version of the scripts. It is raised by one with every change to
+  the bridge, in the same commit, and a new verb says here which version brings it.
+
+| Bridge | What it adds | In the game's scripts since |
+|---|---|---|
+| 0 | Everything before the scripts carried a version: `ping` to `wake` in the table of section 3. It does not answer `hello` | |
+| 1 | `hello`, `ask`, `map`, `waypoint`, `motd`, `resource`; `news` is known to be there (it came just before the version did) | [swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) pull request 19 |
+
+**What a caller does with it.** The service asks `hello` once for each start of the game, and
+again when the game has restarted (a new image can bring new scripts). It keeps the table above
+in code (`BRIDGE_SINCE` in `drivers/swg-source/hello.ts`): the version that first had each verb.
+Before a call that needs a verb the game's own list lacks, it refuses with one sentence that names
+both versions and sends nothing:
+
+```text
+this needs bridge 1; the game runs bridge 0 (no hello): update the game's scripts
+```
+
+`status` and the Now page of the web application show the bridge and what the game lacks. A game
+that is not up is not judged: the call says that the game is stopped.
+
+**Adding a verb** therefore touches three places besides the scripts: `VERSION`, this table, and
+`BRIDGE_SINCE`.

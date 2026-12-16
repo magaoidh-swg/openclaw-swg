@@ -131,6 +131,12 @@ when the phase ends. You do not place them yourself and you do not spawn their l
   the current phase: put what it should be able to tell players into those. Give `answers` to the
   innkeeper everyone talks to, and `listens` to the informant whose words must fit one player's
   story.
+- **On the map.** A character or an object with `onMap: { name, category }` is listed on the
+  planetary map of every player on that planet while the phase runs, so players find the place
+  without being told in chat: `onMap: { name: "The raiders' camp", category: "camp" }`. Use
+  `camp` or `poi` (a point of interest) for most places. One or two a phase is plenty: the map
+  is the game's, and a crowded one helps nobody. `world action=list` says when a place could not
+  be listed (an older game says which bridge version it needs).
 - **A group that can be fought** comes back after its respawn time for as long as the phase runs.
   Players cannot clear it for good: say so in the phase text, and end the phase by a count if
   clearing it is the point.

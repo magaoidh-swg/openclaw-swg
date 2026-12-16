@@ -141,7 +141,15 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       { word: "Draft, approved, active, ended, archived", means: "The state of a canon entry. A draft is seen by nobody but you. Agents see what is approved. Active means switched on now (a theme, a running arc). Ended and archived are kept and no longer used." },
       { word: "Phase", means: "One part of an arc. One phase runs at a time. It says what is true while it runs, and ends after its days, at its count, or when someone advances it." },
       { word: "Count", means: "What a phase counts toward its end, such as raiders defeated by anyone." },
-      { word: "Step", means: "One objective of a playable story's quest: a message, a journey, a hunt, a thing to find, or a scene." },
+      { word: "Step", means: "One objective of a playable story's quest: a message, a journey, a hunt, a thing to find, a scene, or a choice." },
+      {
+        word: "Choice, option, branch",
+        means: "A choice is the last step of a quest: a window asks the player a question with two to eight options. The option they pick decides what comes next, with no AI deciding anything: its steps are the branch, written into their journal as a quest of its own. After the branch the story goes on with the next quest, or ends, as the author wrote it. A window closed without an answer is opened again when the player next arrives or speaks. For example: Dravis offers a job. Take the job: bring his crate to Bestine, and the story goes on. Walk away: one last message, and the story ends.",
+      },
+      {
+        word: "Question in a window",
+        means: "A yes/no, a list or a line to type that an agent, a story or a support ticket shows a player in the game. The player's own click is the answer. A question nobody answers in its minutes is recorded as no answer: the game says nothing when a player logs out. For example: A ticket asks: is it fixed now? The player clicks Yes, and the ticket records that as their answer.",
+      },
     ],
   },
   {
@@ -151,6 +159,14 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       { word: "Scene", means: "A handful of characters the game master puts in front of a player and speaks through, live. It is gone when it is over." },
       { word: "Quest", means: "A quest in the player's journal, written by the game master with the game's own Chronicles system. The game runs it and counts its tasks." },
       { word: "World change", means: "Something put into the world for everyone, not for one player: a character in a town, a camp, a tent, a push on the war. It is put back after a restart, and taken out when its phase ends." },
+      {
+        word: "On the map",
+        means: "A world change can list its place on the planetary map of every player on that planet, under one of the game's own map categories, for as long as it is in the game. The game keeps such a place in memory only: it is added again after a restart, and taken off when the change is removed. For example: The raiders' camp, under Camp, on Tatooine's map while the phase runs.",
+      },
+      {
+        word: "Waypoint",
+        means: "A marker in one character's datapad that the game master gave them: a place to go, without a quest. The game saves it with the character. It can be taken back with undo; a waypoint the player made is never touched. For example: The old well, on Tatooine at 3900 -4600.",
+      },
       {
         word: "Zone",
         means:
@@ -178,6 +194,14 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       { word: "Promised", means: "The reward of a quest that is in a character's journal and not finished yet. It counts against the budgets from the moment the quest is written, and is dropped if the quest is abandoned." },
       { word: "Headline", means: "One or two sentences of news about what happened in an arc or a story, for one planet or for everywhere. For example: The raiders at the river mouth are beaten. Kira and Tobin took part. It is news for seven days unless you say otherwise." },
       { word: "Edition", means: "What a player on one planet reads: the newest six headlines for that planet and for everywhere. Characters that answer know it, agents read it, and a NewsNet terminal in a starport shows it." },
+      {
+        word: "Login message",
+        means: "The one line the game shows every player in red when they log in, and with /motd. The game saves it itself, so it survives a restart and stays until it is cleared. An agent's waits for your approval, because it reaches everyone. A switch on the News page can make it follow the running arc's phase. For example: The server restarts tonight at 20:00 UTC for an update.",
+      },
+      {
+        word: "GM bridge, bridge version",
+        means: "The scripts inside the game that this application talks to. They carry a version, and the game says which one it runs and what it can do. Bridge 0 is a game from before the scripts said so. A page or a tool that needs a newer bridge than the game runs says which, and that the game's scripts need updating. For example: This needs bridge 1; the game runs bridge 0 (no hello): update the game's scripts.",
+      },
     ],
   },
   {

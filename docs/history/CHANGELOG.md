@@ -6,6 +6,78 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### The bridge says what it is, and five of its new verbs are used
+
+The game's side of the GM bridge now carries a version, and the service asks for it (issue #174).
+On top of that version: a question in a window with a choice step for playable stories (issue
+#151), a world change's place on the planetary map and a waypoint for a character (issue #152),
+and the game's login message (issue #153).
+
+**Read this before you update a running server.**
+
+- **Needs the GM bridge at [swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) pull
+  request 19 or later in the game image** for everything below except the first point. The
+  service is safe to run against an older game: it finds out that the game is older, and every
+  tool and page that needs a newer bridge says so in one sentence and sends nothing.
+- **A game that has the news script and not `hello` loses its NewsNet editions until its image is
+  rebuilt.** The service no longer finds out whether a game has the `news` verb by calling it: it
+  counts `news` as a verb of bridge 1. A game built from the scripts of the NewsNet change alone
+  (between that change and the bridge's version) is bridge 0 to the service, and is not sent its
+  editions. Rebuild the game image from the current scripts.
+- No store migration. No setting changes. The game master role is given two tools it did not
+  hold: `ask`, and `player` with the waypoint actions only.
+- Plugin `swg-source-nge` 0.13.0 wakes the agent when a player answers one of its questions.
+  Older plugins work as before; their agent reads the answer when it next asks for it.
+
+**What a game says about itself.** At its first call, and again after each restart of the game,
+the service calls the bridge verb `hello` and keeps what it answers: the protocol, the bridge
+version, every verb, whether eval is on. `status` has a line for it and the Now page shows what
+the game lacks. A game that answers `ping` and not `hello` is bridge 0. A table in code
+(`BRIDGE_SINCE`, `drivers/swg-source/hello.ts`) says which bridge first had each verb, and a tool
+that needs a verb the game lacks answers, before anything is sent:
+`this needs bridge 1; the game runs bridge 0 (no hello): update the game's scripts`.
+
+**A question in a window.** A new tool, `ask`: a yes/no, a list of two to eight lines, or a line
+to type, shown to one online character. The answer is the player's own click; the agent reads it
+with `ask action=answer`, which waits, and the OpenClaw channel wakes it when the answer is
+written. A closed window is the answer "closed". The game says nothing when a player logs out
+with the window open, so the service records "no answer" after the question's minutes (five
+unless said otherwise). It is a tool of its own and not a way of `narrate`: it has an answer, a
+state and a time limit, and reading an answer is a read while asking is a change, which the roles
+and the approval policy tell apart by tool and action.
+
+**A choice in a playable story.** A quest can end with a `choice` step: a question with two to
+eight options, each with the steps that follow it. No model runs: the answer picks the branch.
+The rule for the journal: a choice is the last step of its quest, and the branch the player picks
+is written into the journal as a quest of its own when they pick it; after it the story goes on
+with the next quest, or ends where the option says so. The journal never lists a step of the
+branch that was not taken, because the game can only complete a task, not hide one. A window
+closed without a choice is opened again when the player next arrives or speaks near one of the
+game master's characters, and by `story action=restage`. The Studio writes a choice when the
+telling has the player decide, and the canon's step editor has the fields.
+
+**A ticket's "is it fixed?" is a window.** `ticket action=ask` opens a yes/no window when the
+game's bridge can ask, and the player's click is recorded on the ticket as their answer by the
+service itself. On an older bridge, and for a player who is offline, it is a tell as before.
+
+**Places on the map, and a waypoint.** A world change (by hand, or of an arc's phase) can say
+`onMap: { name, category }`: its place is on the planetary map of every player on that planet
+while the change is in the game. The game keeps such a place in memory only, so the service adds
+it after placing, checks it every minute with the change, puts it back after a restart, and takes
+it off before the change leaves. `player action=waypoint` gives a character a waypoint in their
+datapad, journalled; `undo` or `waypoint_remove` takes that one back, and a player's own waypoint
+is never touched. Support gives one only as a call of a ticket's approved plan.
+
+**The login message.** `news action=login_set`, `login_clear` and `login_read`, and a card on the
+News page, set, clear and show the one line every player reads at login. An agent's is parked for
+a person, because it reaches everyone; a person's on the page is set at once. The game saves this
+message itself, and the page says so. A switch on the page shows the running arc's phase as the
+login message: set within a minute of a phase beginning, cleared when the arc ends and when the
+switch is turned off. It never writes over a message a person set.
+
+**Not tried in a game yet.** The game's side is merged in the game's scripts and compiled; no
+game has run it. Everything here is tested against a made-up game that answers the five verbs as
+the scripts do, and against one from before them.
 ### The resource report: what the ground and the market hold
 
 The service reads the game's own database for resources, harvesters and the market, and keeps

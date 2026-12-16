@@ -107,12 +107,15 @@ import { asService, callerNow, isService, needsApproval } from "../../packages/c
 import { aboveTable, arcBudgetLine, arcCost, creditValue, dayStart, fmt, insideFloor, left, overBudget, rewardGifts, rewardTable, totalValue, type Budgets, type GiftItem } from "../../packages/core/budget.js";
 import type { Gift, GiftSource } from "../../packages/core/store.js";
 import { createStoryRunner, SCENE_TARGET } from "./storyrun.js";
+import { WAYPOINT_ACTIONS } from "./bridge.js";
+import { hasVerb, missingVerb } from "./hello.js";
+import { createVerbs } from "./verbs.js";
 import { createVoice, type AskVoice } from "./voice.js";
 import { createNames, guardNames } from "./names.js";
 import { phaseRefs, rewardRefs, worldRefs } from "../../packages/core/names.js";
 import { hasMap, MAP_EVAL_BODY, MAP_PAGE, MAP_STALE_MS, parseMapPage, placeLine, searchMaps, type MapPlace, type PlanetMap } from "../../packages/core/places.js";
 import { decidePlace, draftProblem, judgePlace, parsePlaceReply, PLACE_BATCH, PLACE_EVAL_BODY, placeSentence, pointsArg, unchecked, type PlaceDecision, type PlaceVerdict } from "../../packages/core/placecheck.js";
-import { planRefs, type Plan } from "../../packages/core/plan.js";
+import { everyQuest, planRefs, type Plan } from "../../packages/core/plan.js";
 import { advanceArc, audienceOf, checkPhases, phasesOf, standing, tickArcs } from "../../packages/core/arc.js";
 import {
   arcPlanet,
@@ -217,6 +220,8 @@ export interface GmDeps {
   voice?: AskVoice;
   /** The time, for what is counted by the hour. */
   now?: () => number;
+  /** Read what the game has reported since the last look (the event intake's one reader). */
+  pump?: (signal?: AbortSignal) => Promise<void>;
   /** What the resource report says about a planet, for the situation report (resources.ts); none when there is no report. */
   resourceLines?: (planet: string) => Promise<string[]>;
 }
@@ -333,8 +338,8 @@ export function createGm(d: GmDeps) {
   let newsSyncing: Promise<string[]> = Promise.resolve([]);
   /** What each planet's game server was last sent, and in which start of the game: the game keeps an edition in memory only. */
   const newsSent = new Map<string, { boot: string; text: string; at: number }>();
-  /** The start of the game whose bridge has no `news` verb: its terminals show the game's own headlines, and it is not asked again. */
-  let noNewsVerb: string | undefined;
+  /** The start of the game whose bridge was found to have no `news` verb (hello.ts): said once for each start, and the verb is not called. */
+  let noNewsSaid: string | undefined;
   /** A planet's edition is sent again after this long even when it did not change: a planet's game server can restart alone. */
   const NEWS_RESEND_MS = 10 * 60 * 1000;
   /** A change the game refused is tried again after this long. */
@@ -382,13 +387,13 @@ export function createGm(d: GmDeps) {
     problems.push(
       ...(await names.problems([
         ...refs.creatures.map((name) => ({ kind: "creature" as const, name })),
-        ...rewardRefs(plan.quests.flatMap((quest) => quest.rewards)),
+        ...rewardRefs(everyQuest(plan).flatMap((quest) => quest.rewards)),
         ...refs.relics.map((name) => ({ kind: "relic" as const, name, what: "comm relic" })),
         ...refs.templates.map((name) => ({ kind: "template" as const, name })),
       ])),
     );
     // A scene is played, and a thing to find is put, at the step's own point: a player must be able to stand there.
-    const steps = plan.quests.flatMap((quest) => quest.steps.flatMap((step) => (step.kind === "scene" || step.kind === "find" ? [step] : [])));
+    const steps = everyQuest(plan).flatMap((quest) => quest.steps.flatMap((step) => (step.kind === "scene" || step.kind === "find" ? [step] : [])));
     for (const planet of new Set(steps.map((step) => step.planet))) {
       if (!canAsk(view, planet)) continue; // not running, or the game is down: checked when the step is set up
       const here = steps.filter((step) => step.planet === planet);
@@ -494,6 +499,9 @@ export function createGm(d: GmDeps) {
       if (!reply.ok) throw new Refusal(reply.text);
       const objects = /objects=([0-9,]+)/.exec(reply.text)?.[1]?.split(",").filter(Boolean) ?? [];
       const actors = /actors=([0-9,]+)/.exec(reply.text)?.[1];
+      // Its place on the planetary map, when the change asks for one: added after it is placed, and looked at.
+      const mapNote = spec.onMap ? await verbs.mapAdd(spec.planet, objects[0], spec.onMap, signal) : "";
+      if (mapNote) placeNote = placeNote ? `${placeNote}; ${mapNote}` : mapNote;
       const result = (spec.kind === "gcw" ? reply.text : actors ? `actors ${actors}` : "placed") + (placeNote ? `; ${placeNote}` : "");
       await store.updateWorldChange(c.id, { state: "applied", objects: JSON.stringify(objects), boot, result }, now);
       const again = c.state !== "applied" ? "" : placedIn(c.boot, boot) ? "put back (it was gone from the game)" : sameGame(c.boot, boot) ? `put back after ${spec.planet ?? "its zone"} was started again` : "put back after the game restarted";
@@ -524,6 +532,7 @@ export function createGm(d: GmDeps) {
         const view = boot && oids.length ? await zones.look(false, signal) : undefined;
         if (spec && view && view.up(spec.planet ?? "") && placedIn(c.boot, markFor(view, boot, spec.planet)) && oids.length) {
           try {
+            if (spec.onMap) await verbs.mapRemove(spec.planet, oids[0], signal);
             const reply = await worldCall(spec.planet, { action: "remove", oids: oids.join(",") }, signal);
             if (!reply.ok) throw new Refusal(reply.text);
           } catch (e) {
@@ -1223,6 +1232,26 @@ export function createGm(d: GmDeps) {
     return { to: name, parts, ids };
   }
 
+  /** The verbs of bridge 1: what the bridge is, a question in a window, a waypoint, the login message, a place on the map (verbs.ts). */
+  const verbs = createVerbs({
+    settings: s,
+    iso: d.iso,
+    newId: d.newId,
+    bridge: d.bridge,
+    bridgeAt: d.bridgeAt,
+    gameBoot: d.gameBoot,
+    waitResult: d.waitResult,
+    pump: d.pump,
+    sleep: d.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms))),
+    store: () => stories(),
+    resultWaitMs: s.resultWaitMs,
+    record,
+    journal: () => journal,
+    asyncVerb,
+    readVerb,
+    guardProtected,
+  });
+
   /** Characters that answer by themselves: one line from a model for each line a player says near one. */
   const voice = d.voice
     ? createVoice({
@@ -1304,6 +1333,8 @@ export function createGm(d: GmDeps) {
       const boot = (await d.gameBoot?.()) ?? "";
       for (const c of await store.worldChanges()) if (c.key === key) await takeOut(store, c, specOf(c), boot);
     },
+    // A story's choice: a list in a window. The story was approved by a person, question and answers and all.
+    ask: (player, id, title, text, choices) => verbs.sendAsk(player, id, "list", title, text, choices),
   });
 
   const api = {
@@ -1365,6 +1396,7 @@ export function createGm(d: GmDeps) {
       if (typeof action !== "string" || !(PLAYER_ACTIONS as readonly string[]).includes(action)) {
         throw new Refusal(`action must be one of ${PLAYER_ACTIONS.join(", ")}`);
       }
+      if (WAYPOINT_ACTIONS.includes(action)) return verbs.waypoint(p, signal);
       const params: Record<string, string | number | undefined> = { player, action };
       let detail = `${action} ${player}`;
       if (action === "warp") {
@@ -1558,6 +1590,8 @@ export function createGm(d: GmDeps) {
       if (!target.objects?.length) {
         return `cannot undo ${target.id} yet: no result with object ids has arrived for it (events types=result). Try again shortly.`;
       }
+      // A waypoint is taken out of the datapad by the verb that put it there, not destroyed as an object.
+      if (target.tool === "waypoint") return verbs.waypointUndo(target, signal);
       const oids = target.objects.join(",");
       return asyncVerb("destroy", { oids }, { tool: "undo", player: target.player, detail: `destroy ${oids} (${target.detail})`, undoable: false, undoes: target.id }, signal);
     },
@@ -1732,7 +1766,7 @@ export function createGm(d: GmDeps) {
         }
         const whom = player ?? written?.for;
         if (content && whom && Array.isArray(written?.quests)) {
-          await holdToBudget(whom, written.quests.map((q) => ({ what: `the quest "${q.title}" of the story "${content.title}"`, gifts: rewardGifts(q.rewards) })), undefined, signal);
+          await holdToBudget(whom, everyQuest(written as Plan).map((q) => ({ what: `the quest "${q.title}" of the story "${content.title}"`, gifts: rewardGifts(q.rewards) })), undefined, signal);
         }
         return runner.start(plan, player);
       }
@@ -2136,7 +2170,12 @@ export function createGm(d: GmDeps) {
             if (line) did.push(line);
             continue;
           }
-          if (c.state === "applied" && placedIn(c.boot, markOf(spec)) && (unknown.has(spec.planet ?? "") || objectsOf(c).every((o) => alive.has(o)))) continue;
+          if (c.state === "applied" && placedIn(c.boot, markOf(spec)) && (unknown.has(spec.planet ?? "") || objectsOf(c).every((o) => alive.has(o)))) {
+            // still there: its place on the map is looked at with it, and put back when the game no longer has it
+            const back = unknown.has(spec.planet ?? "") ? undefined : await verbs.mapKeep(spec.planet, objectsOf(c)[0], spec.onMap, signal);
+            if (back) did.push(back);
+            continue;
+          }
           // Refused by the game: tried again after ten minutes. A planet whose game server is not up
           // (yet, after a restart) is asked for again at every look.
           if (c.state === "failed" && placedIn(c.boot, markOf(spec)) && Date.parse(now) - Date.parse(c.updated) < WORLD_RETRY_MS && !/^no game server runs /.test(c.result ?? "")) continue;
@@ -2157,6 +2196,7 @@ export function createGm(d: GmDeps) {
      */
     async news(p: Record<string, unknown>): Promise<string> {
       const action = oneOf(p.action ?? "read", NEWS_ACTIONS, "action");
+      if (action.startsWith("login_")) return verbs.loginMessage(p);
       const store = await stories();
       const nowIso = d.iso();
       const now = Date.parse(nowIso);
@@ -2224,13 +2264,17 @@ export function createGm(d: GmDeps) {
         // asked afresh: a planet's server that was started again alone has lost its edition
         const view = await zones.look(true, signal);
         const boot = view.known ? view.boot : await d.gameBoot?.(signal);
-        if (!boot || noNewsVerb === boot) return did;
-        const none = (why: string) => {
-          noNewsVerb = boot;
-          console.error(`[swg-gamemaster] the game has no news terminals yet (its bridge has no "news" verb: ${why.slice(0, 120)}); the news is told by characters and to agents only, and the game is asked again after its next restart`);
-          did.push("this game has no news terminals yet: its bridge does not know the news verb");
+        if (!boot) return did;
+        // What the bridge said it is (hello): a game without the news verb is not sent it, and that is said once for each start of the game.
+        const bridge = await verbs.bridgeInfo(signal);
+        if (!bridge) return did;
+        if (!hasVerb(bridge, "news")) {
+          if (noNewsSaid === boot) return did;
+          noNewsSaid = boot;
+          console.error(`[swg-gamemaster] the game has no news terminals (${missingVerb("news", bridge)}); the news is told by characters and to agents only`);
+          did.push(`this game has no news terminals: ${missingVerb("news", bridge)}`);
           return did;
-        };
+        }
         for (const planet of await upPlanets(signal)) {
           const text = editionForGame(planet, edition(all, planet, now));
           const last = newsSent.get(planet);
@@ -2245,13 +2289,10 @@ export function createGm(d: GmDeps) {
             reply = await d.bridgeAt(planet, "news", text ? { action: "set", scene: planet, title: editionTitle(planet), text } : { action: "clear", scene: planet }, signal);
           } catch (e) {
             const why = e instanceof Error ? e.message : String(e);
-            // The game answered a ping a moment ago: no reply line to this verb means its script has no such handler.
-            if (/^no bridge reply/.test(why)) return none(why);
             did.push(`${planet}: the edition was not sent (${why})`);
             continue;
           }
           if (!reply.ok) {
-            if (/unknown (verb|method)|no such (verb|method)/i.test(reply.text)) return none(reply.text);
             did.push(`${planet}: the game refused the edition (${reply.text})`);
             continue;
           }
@@ -2647,6 +2688,10 @@ export function createGm(d: GmDeps) {
      */
     async gameEvents(events: readonly AgentEvent[], signal?: AbortSignal): Promise<void> {
       for (const ev of events) {
+        if (ev.type === "answer") {
+          await verbs.answered(ev); // an agent's question or a ticket's; a story's choice is the runner's, below
+          continue;
+        }
         if (ev.type === "scene" && ev.kind === "heard") {
           // not waited for: a model takes seconds, and the events behind this one are not held up by it.
           // A placed character's is answered here; a story's scene is the runner's, below.
@@ -2729,6 +2774,20 @@ export function createGm(d: GmDeps) {
       // After the rewards are paid: stories the server runs move on (the next step, the next quest, the end).
       await runner.onEvents(events);
     },
+
+    /** ask: a question to a player in a window, and its answer (verbs.ts). */
+    ask: (p: Record<string, unknown>, signal?: AbortSignal): Promise<string> => verbs.ask(p, signal),
+    /** What the game's bridge is (hello): for status, the Now page, and every path that needs a verb. */
+    bridgeInfo: verbs.bridgeInfo,
+    bridgeStatus: verbs.bridgeStatus,
+    bridgeView: verbs.bridgeView,
+    /** The clock's part: questions nobody answered, and the login message of a running arc. */
+    sweepAsks: verbs.sweepAsks,
+    syncLogin: verbs.syncLogin,
+    /** The login message for the News page, and its switch. */
+    loginView: verbs.loginView,
+    setLoginArc: verbs.setLoginArc,
+    loginMessage: verbs.loginMessage,
 
     /** Which zones are up now, and which a person switched off. `fresh` asks the game again. */
     zones: (fresh = false, signal?: AbortSignal): Promise<ZoneView> => zones.look(fresh, signal),

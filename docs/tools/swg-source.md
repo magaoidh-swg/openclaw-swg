@@ -43,6 +43,7 @@ exactly what an agent reads: each tool's description, with its use case and exam
 | [`scene`](#scene) | To stage an encounter you will direct: NPCs that talk, react and fight on your cue, and that tell you what the player says and does. For creatures that should just be there, use spawn. |
 | [`actor`](#actor) | During a scene, for every line an actor speaks and every move it makes. Load reactions (do=react) right after scene for anything that must happen at once, such as what an actor shouts at half health. |
 | [`scene_events`](#scene_events) | While a scene is live, to learn what the player said to an actor, who came near, and how a fight is going. Not for the result of your own calls (they answer directly). |
+| [`ask`](#ask) | When the next step depends on what the player decides, and it should be their own click: take the job or refuse it, which of a few paths, a name or a password they type. Not for telling them something (narrate), not for a playable story's branch (that is a choice step of the story, which asks by itself), and not for a ticket's "is it fixed?" (ticket action=ask opens the window). |
 | [`narrate`](#narrate) | To tell one player a piece of story: a line of narration, a pop-up, a comm call from a character, or a mail they keep. For a plain message from you as game master, use tell. |
 | [`chronicle`](#chronicle) | To give a player a quest of your own writing that shows in their journal with tasks, waypoints and the game's chronicle rewards: a journey, a hunt, a message from a character. Pair it with a scene: a travel task brings the player to the place, your scene plays there, and advance completes the task. |
 | [`prop`](#prop) | When a story has something to find: a cache at the end of a journey, a datapad on a body, a crate a smuggler hid. With a find task in a chronicle it gives the player an objective that completes when they open it, and not before. For a creature use scene or spawn; for an item straight into the inventory use grant. |
@@ -59,7 +60,7 @@ exactly what an agent reads: each tool's description, with its use case and exam
 **Server status**
 
 ```text
-Read-only. Report the SWG Source (NGE) cluster and Oracle containers: status, image, restarts; whether the cluster is ready for players (its last readiness line); CentralServer's run state with the planet and game server counts; which zones are up (a planet's ground, a space zone, a dungeon), which are not running now, and which a person switched off; who is online; and when the world was last saved to Oracle. A zone that is not running starts when a player travels there: what you place for it waits and is placed when it is up, and a tool that names it says so.
+Read-only. Report the SWG Source (NGE) cluster and Oracle containers: status, image, restarts; whether the cluster is ready for players (its last readiness line); CentralServer's run state with the planet and game server counts; which zones are up (a planet's ground, a space zone, a dungeon), which are not running now, and which a person switched off; the game's GM bridge (its version, protocol, verbs and whether eval is on, as the game says itself, and what this server uses that the game's bridge lacks); who is online; and when the world was last saved to Oracle. A zone that is not running starts when a player travels there: what you place for it waits and is placed when it is up, and a tool that names it says so.
 Each part says `unknown (...)` with the reason when it cannot be read. Changes nothing.
 Use when: First call of a session, before a restart, and whenever something seems wrong with the server. Not for one character (inspect).
 Examples:
@@ -446,23 +447,31 @@ Examples:
 
 ```text
 heal (wounds and damage), revive (from incapacitation or death), warp (to scene x y z; y is height, default 0), clearbuffs, kill, freeze and unfreeze (frozen characters cannot move), invulnerable and vulnerable (take no damage, and back), revoke_skills (every skill whose name starts with one of `prefixes`, e.g. legacy pre-NGE profession trees that hand the NGE client commands it does not know; check the character first with inspect).
-A change to a character in config protectedCharacters waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and approval shows how it stands. Journalled, not undoable. Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
+waypoint: give the character a waypoint in their datapad, at planet x z with a name, active at once: a place to go without a quest. The game saves it with the character until it is removed. It is journalled and undoable: undo, or waypoint_remove with the waypoint's id, takes it back; only a waypoint this tool gave is ever removed. waypoints lists the datapad's waypoints (read-only). These three need bridge 1 in the game.
+A change to a character in config protectedCharacters waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and approval shows how it stands. Journalled; only a waypoint is undoable. Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
 Use when: To fix a character's body or place: heal, revive after death, move them, remove buffs, or strip skill trees that do not belong on this server.
 Examples:
 - "kira is dead and stuck, bring her back." → {"player":"kira","action":"revive"}
 - "Move kira to Mos Eisley." → {"player":"kira","action":"warp","scene":"tatooine","x":3528,"z":-4804}
 - "Remove the old brawler skills from kira." → {"player":"kira","action":"revoke_skills","prefixes":"combat_brawler"}
 - "Make kira invulnerable for the event." → {"player":"kira","action":"invulnerable"}
+- "Show kira where the old well is, without a quest." → {"player":"kira","action":"waypoint","planet":"tatooine","x":3900,"z":-4600,"name":"The old well","color":"yellow"}
+- "Take that waypoint back." → {"player":"kira","action":"waypoint_remove","waypoint":"281474993487213"}
+- "Which waypoints does kira have?" → {"player":"kira","action":"waypoints"}
 ```
 
 | Parameter | Type | Required | |
 |---|---|---|---|
 | `player` | string | yes | The character's first name (as in game; case does not matter). |
-| `action` | `heal` / `revive` / `warp` / `clearbuffs` / `revoke_skills` / `kill` / `freeze` / `unfreeze` / `invulnerable` / `vulnerable` | yes |  |
+| `action` | `heal` / `revive` / `warp` / `clearbuffs` / `revoke_skills` / `kill` / `freeze` / `unfreeze` / `invulnerable` / `vulnerable` / `waypoint` / `waypoint_remove` / `waypoints` | yes |  |
 | `scene` | string |  | warp: the planet scene, e.g. tatooine, naboo, corellia. |
-| `x` | number |  | warp: world x. |
+| `planet` | `tatooine` / `naboo` / `corellia` / `rori` / `talus` / `dantooine` / `lok` / `yavin4` / `endor` / `dathomir` / `kashyyyk_main` / `mustafar` |  | waypoint: the planet the waypoint is on. |
+| `x` | number |  | warp, waypoint: world x (east-west). |
 | `y` | number |  | warp: height (default 0). |
-| `z` | number |  | warp: world z. |
+| `z` | number |  | warp, waypoint: world z (north-south). |
+| `name` | string |  | waypoint: what it is called in the datapad, up to 60 characters: The old well. |
+| `color` | `blue` / `green` / `orange` / `yellow` / `purple` / `white` |  | waypoint: its colour. Default: the game's own (blue). |
+| `waypoint` | string |  | waypoint_remove: the waypoint's id, as waypoint gave it (journal shows it). |
 | `prefixes` | string |  | revoke_skills: skill name prefixes, comma separated, each 6-60 of a-z 0-9 _ (e.g. combat_marksman,outdoors_scout). Not undoable. |
 
 ## spawn
@@ -588,8 +597,9 @@ A STORY (kind=story) is a complete, playable story: once a person approves it, t
 - hunt: {kind, title, text, planet, x, z, place, creature, count}: defeat count of that creature there. The server keeps them standing there while the step is open. level and name are optional.
 - find: {kind, title, text, planet, x, z, place, thing: {name, text, letter}}: something to find there; text is shown when it is opened, letter (up to 1000 characters) in a window after it. Use it for a note, a body's belongings, proof.
 - scene: {kind, title, text, planet, x, z, place, cast, beats}: the player travels there, then the cast is placed next to them and the beats play in order. cast is up to six groups {id, creature, name, count (up to 12), level, toughness, fights, enters}; enters is start (there on arrival) or ambush (appears later, and fights). beats are, in order: {actor, say}, {actor, emote} (laugh, nod, shake_head, shrug, bow, wave, point), {narrate} (a line of narration the player reads), {wait} (seconds), {ambush} (a cast id). When the beats are done every group with fights=true attacks, and the step ends when all of them are defeated; with no fighters it ends after the last beat.
+- choice: {kind, title, text, question, options}: a window asks the question and the player picks one of 2 to 8 options {label, steps, title, text, rewards, ends}. A choice is the LAST step of its quest. The option's steps (any kind but another choice) are the branch: they are written into the journal as a quest of their own when the player picks it, and after them the story goes on with the next quest, or ends when the option says ends=true. An option with no steps goes straight on. No model runs: the answer picks the branch.
 Every creature, item, relic and planet in a story is checked against the game when you save it. A save that names something the game does not have is REFUSED with the list of what to fix: look each one up (catalog kind=creature, kind=item, kind=relic, kind=place), fix all of them, and save again. Keep every beat and every line the person gave you; do not add endings they did not ask for. A draft is revised by sending it again with its id, never by saving a second one.
-A phase of an arc can change the world while it runs: world, a list of up to eight changes (characters kept at a place, objects, a push on a region's war score). Use real places: coordinates from situation of a character who stood there, creature names from catalog.
+A phase of an arc can change the world while it runs: world, a list of up to eight changes (characters kept at a place, objects, a push on a region's war score). Use real places: coordinates from situation of a character who stood there, creature names from catalog. A change with onMap {name, category} is on every player's planetary map while the phase runs.
 A phase of an arc can pay those who took part in it: rewards, a list of up to five {kind, name, count} (static_item, credits, xp, buff), given to everyone in the phase's ledger when it ends.
 An arc needs data.phases: a list of phases in order, each {title, text, days?, count?, counts?}. text says what is true in that phase and what the game master should stage; days ends the phase by the clock; count with counts ("raiders defeated by anyone") ends it when that many are counted; with neither, it ends when someone advances it.
 A server event needs starts (and ends when known). Approved content cannot be rewritten by a draft: write a new one and say what it replaces.
@@ -743,6 +753,7 @@ What this game master has put into the world for every player, not for one playe
 - remove: take a hand-placed change out again (change=<id>). It waits for a person's approval, as place does. An arc's changes leave when their phase ends.
 - sync: look now, instead of at the next minute: place what is wanted, put back what is missing, take out what is over.
 An arc's phase can list world changes (draft, data.phases[].world): they are placed when the phase begins and taken out when it ends, with no call to this tool.
+onMap {name, category} lists a character's or an object's place on the planetary map of every player on that planet while the change is in the game: a camp players should be able to find. The game does not save it: it is added after the change is placed, put back after a restart, and taken off when the change is removed.
 A listening character is an actor of the scene named after its change id: scene_events scene=<change id> shows what it heard, and actor directs it by the actor id shown in the list.
 A character that answers (answers=true) speaks for itself: you are not told what it hears and you do not speak through it. Use it for someone players should be able to talk to at any hour; use listens for someone only you should voice.
 Kinds of war region and what follows a score: the guards of a town are chosen by the score at their next spawn, patrols of some towns flip within a few minutes of the region passing 50%, banners within the hour. The game lets the score decay over time.
@@ -752,7 +763,7 @@ Examples:
 - "What have we changed in the world?" → {"action":"list"}
 - "Put Vess Tarkin by the fountain in Theed; she should hear people who talk to her." → {"action":"place","kind":"npc","cast":"vess-tarkin-k3f9","planet":"naboo","x":-4895,"z":4106,"yaw":180,"listens":true}
 - "Raiders on the road north of Anchorhead, six of them, until I say otherwise." → {"action":"place","kind":"npc","mobile":"tusken_raider","name":"a sand raider","count":6,"radius":25,"wander":true,"attackable":true,"respawn":600,"planet":"tatooine","x":60,"z":-5100}
-- "A tent beside them." → {"action":"place","kind":"object","template":"object/static/structure/general/camp_tent_s01.iff","planet":"tatooine","x":64,"z":-5104}
+- "A tent beside them, and put the camp on everyone's map." → {"action":"place","kind":"object","template":"object/static/structure/general/camp_tent_s01.iff","planet":"tatooine","x":64,"z":-5104,"onMap":{"name":"The raiders' camp","category":"camp"}}
 - "Make Bestine lean Rebel." → {"action":"place","kind":"gcw","region":"gcw_region_tatooine_9","side":"rebel","points":5000}
 - "Take the raiders away again." → {"action":"remove","change":"w-k3f9a2bc"}
 ```
@@ -785,6 +796,7 @@ Examples:
 | `region` | string |  | gcw: the war score category, such as gcw_region_tatooine_9. Or give planet, x and z for the war region at that point. |
 | `side` | `imperial` / `rebel` |  | gcw: who gains. |
 | `points` | integer |  | gcw: how many points. 5,000 moved a quiet region to 100% for a side. |
+| `onMap` | object |  | npc, object: list the place on the planetary map of every player on that planet for as long as the change is in the game, so they can find it without being told. Needs bridge 1 in the game; without it the change is placed and its line says that it is not on the map. |
 
 ## news
 
@@ -796,6 +808,7 @@ Most headlines are written by the service, by rule, from what the author wrote: 
 - read (the default): with planet, the edition a player there reads: the newest six of that planet's and of those for everywhere. Without planet: every headline that is news now, by planet, each with its id and where it came from.
 - add: a headline of your own: text (one or two sentences, up to 200 characters, written as news and true of what happened), planet (leave out for everywhere), days. Every player can come to read it, so it waits for a person's approval and is published when they approve (approval shows how it stands). Report what happened in a story or an arc, name a character only for what they did in one, and never write a rumour that the canon does not hold.
 - remove: take a headline out (id). For one that is wrong or unkind, whoever wrote it.
+- login_read, login_set, login_clear: the game's login message, the one red line every player reads when they log in (and with /motd). login_set takes text (up to 500 characters) and reaches everyone, so it waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and approval shows how it stands. login_clear takes it away and the game shows its own welcome line again. login_read shows what the game has now and what this service last set. The game saves this message itself: it is still there after a restart, until it is cleared. Use it for a planned restart or an event everyone should know of; a headline is for what happened. These need bridge 1 in the game.
 In a role other than the game master's and the developer's this tool only reads.
 Use when: Before a scene or a conversation, to know what people in town are talking about. When the owner asks what the news says, or to take a headline out. To report something that happened in a story and that the rules did not catch: such a headline waits for a person's approval. The news of an arc's phases and of finished stories is written without you.
 Examples:
@@ -803,13 +816,16 @@ Examples:
 - "Show me every headline." → {}
 - "The fair's lanterns were lit last night; put that in the news on Naboo for three days." → {"action":"add","planet":"naboo","text":"The lanterns of the harvest fair were lit on the palace plaza in Theed last night.","days":3}
 - "Take that headline about the raid out again." → {"action":"remove","id":"n-k3f9a2bc"}
+- "Tell everyone at login that the server restarts tonight." → {"action":"login_set","text":"The server restarts tonight at 20:00 UTC for an update. It is back within half an hour."}
+- "What does the login message say now?" → {"action":"login_read"}
+- "The restart is done: take the notice away." → {"action":"login_clear"}
 ```
 
 | Parameter | Type | Required | |
 |---|---|---|---|
-| `action` | `read` / `add` / `remove` |  | Default read. |
+| `action` | `read` / `add` / `remove` / `login_read` / `login_set` / `login_clear` |  | Default read. |
 | `planet` | string |  | read: whose edition. add: the planet it is news on, such as naboo; leave out for everywhere. |
-| `text` | string |  | add: the headline, one or two sentences, up to 200 characters. |
+| `text` | string |  | add: the headline, one or two sentences, up to 200 characters. login_set: the login message, up to 500 characters. |
 | `days` | number |  | add: how many days it is news. Default 7. |
 | `id` | string |  | remove: the headline's id, as read shows it (n-…). |
 
@@ -979,6 +995,37 @@ Examples:
 |---|---|---|---|
 | `scene` | string | yes | The scene id given to scene. |
 | `wait_seconds` | integer |  | How long to wait for the first event. Default 20; 0 returns at once. |
+
+## ask
+
+**Ask a player in a window**
+
+```text
+Ask one online character a question in a window of the game, and read their answer. Use it when the story or the work needs the player's own decision: do they take the job, which of three doors, what name do they give. It is the only way to get an answer that is the player's own click and not your reading of a tell.
+- open (the default): player, kind, text (the question), optionally title. kind=yesno shows Yes and No; kind=list shows choices, 2 to 8 lines, to pick one of; kind=text lets them type one line. You get the question's id at once; the answer comes later.
+- answer: id, and wait_seconds (default 20, at most 50): how the question stands. answered yes or no, chose <n> with its line, typed "<text>", closed (the player closed the window without answering), no answer (nobody answered in the question's minutes: the game says nothing when a player logs out with the window open), or still open: call again.
+- list: the questions asked lately and how each stands.
+A question waits 5 minutes for its answer unless you give minutes. Do not ask again while one is open: a second window covers the first. Text goes through the game's text filter. Journalled, not undoable. Needs bridge 1 in the game: on an older one the call is refused with a sentence that says so, and you ask by tell instead.
+Use when: When the next step depends on what the player decides, and it should be their own click: take the job or refuse it, which of a few paths, a name or a password they type. Not for telling them something (narrate), not for a playable story's branch (that is a choice step of the story, which asks by itself), and not for a ticket's "is it fixed?" (ticket action=ask opens the window).
+Examples:
+- "Will kira take the smuggler's job? Let her say." → {"action":"open","player":"kira","kind":"yesno","title":"Dravis's offer","text":"Dravis slides a datapad across the table. \"Four thousand, and you ask no questions.\" Do you take the job?"}
+- "Three ways into the compound: let her pick." → {"action":"open","player":"kira","kind":"list","title":"The compound","text":"How do you go in?","choices":["Over the wall at night","Through the gate, as a trader","Wait for the patrol to leave"],"minutes":10}
+- "What name does she give the guard?" → {"action":"open","player":"kira","kind":"text","title":"The guard","text":"\"Name?\" the guard asks, stylus ready."}
+- "What did she answer?" → {"action":"answer","id":"qa-ak3f9a2bc1","wait_seconds":30}
+- "Which questions are still open?" → {"action":"list"}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `action` | `open` / `answer` / `list` |  | Default open. |
+| `player` | string |  | open: the character to ask, by first name. They must be online. |
+| `kind` | `yesno` / `list` / `text` |  | open: yesno (default), list or text. |
+| `text` | string |  | open: the question, up to 1000 characters. |
+| `title` | string |  | open: the window's title, up to 60 characters. Optional. |
+| `choices` | array |  | open: for kind=list, the 2 to 8 answers to pick from, each up to 80 characters. |
+| `minutes` | integer |  | open: how long the question waits before no answer is recorded. Default 5. |
+| `id` | string |  | answer: the question's id, as open gave it (qa-…). |
+| `wait_seconds` | integer |  | answer: how long to wait for the answer. Default 20; 0 returns at once. |
 
 ## narrate
 

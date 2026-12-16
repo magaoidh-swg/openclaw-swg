@@ -191,6 +191,8 @@ async function main(): Promise<void> {
           roles: [...new Set(roles.map((r) => r.name))],
           setting: settings.setting,
           online: game ? await game.online().catch((e: unknown) => `unavailable: ${e instanceof Error ? e.message : String(e)}`) : undefined,
+          // What the game's bridge said it is (hello), and what this service uses that it lacks. Undefined while the game is not up.
+          bridge: await game?.gm.bridgeView().catch(() => undefined),
           // What the Now page warns about: a character that answers by itself and has said all it may this hour.
           voiceCeilings: await sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings)
             .then((store) => voiceCeilings(store, Date.now()))
@@ -230,6 +232,16 @@ async function main(): Promise<void> {
         checkPlace: async (planet, x, z) => (await game?.gm.checkPlace(planet, x, z)) ?? { state: "unchecked", x, z, why: "this server has no game to ask" },
         newsNames: settings.newsNames,
         newsChanged: () => void game?.gm.syncNews(),
+        // The login message on the News page: read from the game, set and cleared through the news tool as the operator, and its switch.
+        login: {
+          view: async () => (await game?.gm.loginView()) ?? { has: false, arc: false, missing: "This server has no game to ask." },
+          ...(webActions
+            ? {
+                set: (text: string | undefined) => runTool(options, "news", text === undefined ? { action: "login_clear" } : { action: "login_set", text }, { id: `web-${++runs}`, client: "web", role: OPERATOR_ROLE, person: OPERATOR_ROLE }),
+                arc: async (on: boolean) => void (await game?.gm.setLoginArc(on)),
+              }
+            : {}),
+        },
         // The Resources page: the newest reading of the game's database, as aggregates. Hidden when there is none to show.
         resources: { on: async () => (await game?.resources.on()) ?? false, view: async () => ({ ...(await game?.resources.view()) }) },
         // Which zones are up; a game that is not configured answers that nothing is known.
@@ -288,6 +300,10 @@ async function main(): Promise<void> {
         void game?.gm.syncWorld();
         // The NewsNet terminals hold the edition in the game's memory: it is sent when it changed, and again after a restart.
         void game?.gm.syncNews();
+        // A question nobody answered in its time is recorded as "no answer": the game says nothing when a player logs out.
+        void game?.gm.sweepAsks();
+        // The login message follows the running arc's phase when the owner switched that on.
+        void game?.gm.syncLogin();
       })
       .catch((e) => {
         if (!clockWarned) console.error(`[swg-gamemaster] the arcs' clock cannot run: ${e instanceof Error ? e.message : String(e)}`);

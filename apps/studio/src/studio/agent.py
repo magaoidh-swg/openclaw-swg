@@ -120,7 +120,9 @@ def system_prompt(server_name: str) -> str:
             " ambush, a fight with named people: scene, with its cast and its beats in order (say, emote, narrate,"
             " wait, ambush). Something read or discovered, such as a letter, a body or evidence: find, with what"
             " the player reads in thing.text and a long text in thing.letter. Killing a number of creatures: hunt."
-            " A journey with nothing at its end: go. A scene, a find and a hunt each carry their own waypoint, so"
+            " A journey with nothing at its end: go. Where the telling has the player decide (take the job or walk"
+            " away), end that quest with a choice: its question and 2 to 8 options, each with the steps that follow."
+            " A scene, a find and a hunt each carry their own waypoint, so"
             " do not put a go in front of them. Start with a message that gives the player a reason. At most ten"
             " steps in a quest: begin a new quest where the story changes planet or chapter.",
             "   A fight that follows a conversation belongs to that scene (its cast fights): do not add a hunt for"

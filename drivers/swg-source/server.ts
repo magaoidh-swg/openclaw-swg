@@ -28,8 +28,6 @@ import { SCRIPT_DATA_DIR, SCRIPT_SRC_DIR } from "./eval.js";
 import { createGm, type Gm } from "./gm.js";
 import { createResources, type Resources } from "./resources.js";
 import { askOver } from "./voice.js";
-import { SCENE_ID_VOICED } from "./storyrun.js";
-import { ANSWERS_ID } from "../../packages/core/world.js";
 import { sharedStore, type Store } from "../../packages/core/store.js";
 import type { ApprovalPolicy } from "../../packages/core/approvals.js";
 import { createTailer } from "./tail.js";
@@ -200,7 +198,7 @@ const GONE_ACTORS_MAX = 500;
 const ACTOR_GONE_KINDS: readonly string[] = ["defeated", "expired", "left_scene"];
 export const SCENE_WAIT_DEFAULT_S = 20;
 export const SCENE_WAIT_MAX_S = 50;
-const ASYNC_METHODS: readonly BridgeMethod[] = ["inspect", "quest", "faction", "badge", "collection", "objvar", "inventory", "lots", "broadcast", "grant", "act", "spawn", "destroy", "qatool", "eval", "scene", "actor", "narrate", "chronicle", "situation"];
+const ASYNC_METHODS: readonly BridgeMethod[] = ["inspect", "quest", "faction", "badge", "collection", "objvar", "inventory", "lots", "broadcast", "grant", "act", "spawn", "destroy", "qatool", "eval", "scene", "actor", "narrate", "chronicle", "situation", "ask", "waypoint"];
 
 export interface NgeBackup extends BackupRecordBase {
   /** expdp exited 0 and reported the job successfully completed. */
@@ -437,7 +435,7 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
       // Rewards and the next quest of a chain: started here, not awaited. They send bridge calls of
       // their own, whose results this same reader delivers.
       // a scene's defeats and expiries too: a story the server runs ends a fight scene on them
-      const quests = events.filter((ev) => ev.type === "chronicle" || ev.type === "prop" || ev.type === "login" || (ev.type === "scene" && (ev.kind === "defeated" || ev.kind === "expired" || (ev.kind === "heard" && (ANSWERS_ID.test(ev.scene ?? "") || SCENE_ID_VOICED.test(ev.scene ?? ""))))));
+      const quests = events.filter((ev) => ev.type === "chronicle" || ev.type === "prop" || ev.type === "login" || (ev.type === "scene" && (ev.kind === "defeated" || ev.kind === "expired" || ev.kind === "heard")) || ev.type === "answer");
       if (quests.length) void gm().gameEvents(quests);
       try {
         const s = await store();
@@ -608,6 +606,7 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
       },
       voice: settings.voiceUrl ? askOver(settings.voiceUrl, settings.voiceToken) : undefined,
       now: () => clock.now(),
+      pump: (signal) => pump(signal),
       resourceLines: (planet) => resources.situation(planet),
     }));
 
@@ -667,6 +666,8 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
           const scenes = games.filter((g) => g.scene !== "database").length;
           return `${state || "?"}, ${planets || "?"} planet servers, ${scenes} game servers`;
         });
+        // What the game's bridge said it is (the hello verb): its version, and what this service uses that it lacks.
+        await part("bridge", () => gm().bridgeStatus(signal));
         // which zones are up, in the words every tool uses for one that is not
         for (const line of await gm().zoneLines(signal).catch(() => [])) lines.push("  " + line);
         await part("online", async () => {

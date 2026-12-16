@@ -69,6 +69,12 @@ const LABELS: Record<string, string> = {
   space: "Space",
 };
 
+/**
+ * The game's map categories a place of the game master's can be listed under: the ones the planets'
+ * own maps use. A world change's `onMap` names one of these; the game refuses any other without a word.
+ */
+export const MAP_CATEGORIES: readonly string[] = Object.keys(LABELS).filter((id) => id !== "space");
+
 const words = (id: string) => {
   const text = id.replace(/_/g, " ").trim();
   return text.charAt(0).toUpperCase() + text.slice(1);

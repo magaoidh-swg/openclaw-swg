@@ -64,6 +64,12 @@ an open story, it has the game write a `story` event, and the agent gets one mes
 with `(story <title>)` and names the story's id. The agent can then stage what the player's next
 step needs without being asked. At most once per player in half an hour.
 
+And for an answer: when a player answers, or closes, a window an agent opened with `ask`, the
+agent gets one message that starts with `(answer <question id>)` and reads the answer with
+`ask action=answer`. The same for a support ticket's "is it fixed?" window, whose yes or no the
+service has already recorded on the ticket. A playable story's choice wakes nobody: the server
+takes the branch by itself.
+
 ## Channel settings
 
 `channels.swg-source-nge` in `openclaw.json`:

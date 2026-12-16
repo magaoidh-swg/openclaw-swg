@@ -1,6 +1,14 @@
 // A playable story: what a person described, written down so completely that the game can run
 // it. One or more quests, each a list of steps the player sees in the journal: a message, a
-// journey, a hunt, something to find, a scene with its cast and its lines in order.
+// journey, a hunt, something to find, a scene with its cast and its lines in order, and at the end
+// of a quest a choice: a question in a window whose answer decides which steps come next.
+//
+// A choice and the journal. The game fixes a quest's tasks when the quest is written, and has no
+// way to hide or skip one: a task that was not taken could only be completed for the player, who
+// would then read "completed" for something they never did. So a choice is the LAST step of its
+// quest, and the branch the player takes is written into the journal as a quest of its own when
+// they choose: the journal only ever lists what the player was asked to do. After the branch the
+// story goes on with the next quest of the plan (it rejoins), or ends there (`ends`).
 //
 // This file is the part that knows no game: what a plan may say, how it reads, and which names in
 // it must exist in a game. A driver checks those names and runs the plan
@@ -10,9 +18,14 @@ export const PLAN_QUESTS_MAX = 5;
 /** Steps in one quest. A scene takes two journal tasks (the way there, and the scene), so ten steps always fit the game's twelve. */
 export const PLAN_STEPS_MAX = 10;
 export const PLAN_TASKS_MAX = 12;
-export const PLAN_STEP_KINDS = ["message", "go", "hunt", "find", "scene"] as const;
+export const PLAN_STEP_KINDS = ["message", "go", "hunt", "find", "scene", "choice"] as const;
 export type PlanStepKind = (typeof PLAN_STEP_KINDS)[number];
 export const PLAN_HUNT_MAX = 30;
+/** A choice: how many options, how long an option's line in the window, and how long the question. */
+export const PLAN_OPTIONS_MIN = 2;
+export const PLAN_OPTIONS_MAX = 8;
+export const PLAN_OPTION_MAX = 80;
+export const PLAN_QUESTION_MAX = 500;
 export const PLAN_CAST_MAX = 6;
 /** Most characters of one cast entry. A dozen fills a square. */
 export const PLAN_CAST_COUNT_MAX = 12;
@@ -86,12 +99,30 @@ interface StepBase {
   text: string;
 }
 
-export type PlanStep =
+/** A step of a branch: any step but another choice. */
+export type PlanBranchStep =
   | (StepBase & { kind: "message"; message: string; speaker?: string })
   | (StepBase & PlanPlace & { kind: "go" })
   | (StepBase & PlanPlace & { kind: "hunt"; creature: string; count: number; name?: string; level?: number; spawn: boolean })
   | (StepBase & PlanPlace & { kind: "find"; thing: { name: string; text: string; letter?: string; template?: string } })
   | (StepBase & PlanPlace & { kind: "scene"; cast: PlanCast[]; beats: PlanBeat[] });
+
+/** One answer to a choice, and what follows from it. */
+export interface PlanOption {
+  /** The line the player picks in the window. */
+  label: string;
+  /** The branch's name and text in the journal, when it has steps. Without them: the label, and a line that says what was chosen. */
+  title?: string;
+  text?: string;
+  /** The steps that follow this answer, as a quest of their own. None: the story goes straight on. */
+  steps: PlanBranchStep[];
+  /** What finishing the branch pays. */
+  rewards: PlanReward[];
+  /** true: the story ends after this branch. false: it goes on with the next quest of the plan. */
+  ends: boolean;
+}
+
+export type PlanStep = PlanBranchStep | (StepBase & { kind: "choice"; question: string; options: PlanOption[] });
 
 export interface PlanQuest {
   title: string;
@@ -169,6 +200,25 @@ export function checkPlan(data: unknown): Plan {
     place: line(r.place, `${what} place (the waypoint's name in the journal)`, PLACE_MAX),
   });
 
+  const readRewards = (rawRewards: unknown, of: string, rewards: PlanReward[]): void => {
+    if (!given(rawRewards)) return;
+    if (!Array.isArray(rawRewards) || rawRewards.length > PLAN_REWARDS_MAX) {
+      bad(`${of} rewards: a list of up to ${PLAN_REWARDS_MAX}, each {kind, name, count}`);
+      return;
+    }
+    rawRewards.forEach((rawReward, ri) => {
+      const r = `${of} reward ${ri + 1}`;
+      const reward = obj(rawReward);
+      if (!reward) return bad(`${r}: an object with kind, and name or count`);
+      if (typeof reward.kind !== "string" || !(PLAN_REWARD_KINDS as readonly string[]).includes(reward.kind)) return bad(`${r} kind must be one of ${PLAN_REWARD_KINDS.join(", ")}`);
+      const kind = reward.kind as PlanReward["kind"];
+      if (kind === "credits") return rewards.push({ kind, count: whole(reward.count, `${r} count (the amount)`, 1, 2_000_000_000) });
+      const name = named(reward.name, `${r} name`, ITEM, kind === "static_item" ? "the item's name" : kind === "xp" ? "the xp type" : "the buff's name");
+      if (kind === "xp") return rewards.push({ kind, name, count: whole(reward.count, `${r} count (the amount)`, 1, 2_000_000_000) });
+      return rewards.push({ kind, name, ...(kind === "static_item" && given(reward.count) ? { count: whole(reward.count, `${r} count`, 1, 1000) } : {}) });
+    });
+  };
+
   const root = obj(data);
   if (!root) throw new PlanProblem(["a story needs data: {quests: [{title, text, steps: [...], rewards: [...]}]}"]);
   const plan: Plan = { quests: [] };
@@ -185,28 +235,29 @@ export function checkPlan(data: unknown): Plan {
     if (!Array.isArray(quest.steps) || quest.steps.length < 1 || quest.steps.length > PLAN_STEPS_MAX) {
       bad(`${q} steps: a list of 1 to ${PLAN_STEPS_MAX} steps, played in order`);
     } else {
-      quest.steps.forEach((rawStep, si) => {
-        const s = `${q} step ${si + 1}`;
+      const readSteps = (raws: unknown[], of: string, steps: PlanStep[], inBranch: boolean): void => raws.forEach((rawStep, si) => {
+        const s = `${of} step ${si + 1}`;
         const step = obj(rawStep);
         if (!step) return bad(`${s}: an object with kind, title and text`);
         if (typeof step.kind !== "string" || !(PLAN_STEP_KINDS as readonly string[]).includes(step.kind)) return bad(`${s} kind must be one of ${PLAN_STEP_KINDS.join(", ")}`);
+        if (inBranch && step.kind === "choice") return bad(`${s}: a branch cannot hold another choice. End the branch here; a later quest of the plan can ask again`);
         const base = { title: line(step.title, `${s} title`, TITLE_MAX), text: block(step.text, `${s} text (what the journal says to do)`, STEP_TEXT_MAX) };
         switch (step.kind as PlanStepKind) {
           case "message": {
             const message = block(step.message, `${s} message (what is said to the player)`, MESSAGE_MAX);
             const speaker = given(step.speaker) ? named(step.speaker, `${s} speaker`, RELIC, "a comm relic, such as relic_comm_trandoshan_male (leave it out for a plain window)") : undefined;
-            out.steps.push({ kind: "message", ...base, message, ...(speaker ? { speaker } : {}) });
+            steps.push({ kind: "message", ...base, message, ...(speaker ? { speaker } : {}) });
             break;
           }
           case "go":
-            out.steps.push({ kind: "go", ...base, ...place(step, s) });
+            steps.push({ kind: "go", ...base, ...place(step, s) });
             break;
           case "hunt": {
             const creature = named(step.creature, `${s} creature`, CREATURE, "a creature name of lower-case letters, digits and _");
             const hunt: PlanStep = { kind: "hunt", ...base, ...place(step, s), creature, count: whole(step.count, `${s} count`, 1, PLAN_HUNT_MAX), spawn: flag(step.spawn, `${s} spawn`, true) };
             if (given(step.name)) hunt.name = line(step.name, `${s} name`, NAME_MAX);
             if (given(step.level)) hunt.level = whole(step.level, `${s} level`, 1, 90);
-            out.steps.push(hunt);
+            steps.push(hunt);
             break;
           }
           case "find": {
@@ -218,7 +269,7 @@ export function checkPlan(data: unknown): Plan {
             const found: { name: string; text: string; letter?: string; template?: string } = { name: line(thing.name, `${s} thing name`, NAME_MAX), text: block(thing.text, `${s} thing text (shown when it is opened)`, THING_TEXT_MAX) };
             if (given(thing.letter)) found.letter = block(thing.letter, `${s} thing letter (a longer text shown in a window after it is opened)`, LETTER_MAX);
             if (given(thing.template)) found.template = named(thing.template, `${s} thing template`, TEMPLATE, "a server object template, object/….iff");
-            out.steps.push({ kind: "find", ...base, ...place(step, s), thing: found });
+            steps.push({ kind: "find", ...base, ...place(step, s), thing: found });
             break;
           }
           case "scene": {
@@ -287,30 +338,50 @@ export function checkPlan(data: unknown): Plan {
                 beats.push({ ambush: who });
               }
             });
-            out.steps.push({ kind: "scene", ...base, ...place(step, s), cast, beats });
+            steps.push({ kind: "scene", ...base, ...place(step, s), cast, beats });
+            break;
+          }
+          case "choice": {
+            const question = block(step.question, `${s} question (what the window asks)`, PLAN_QUESTION_MAX);
+            const options: PlanOption[] = [];
+            if (!Array.isArray(step.options) || step.options.length < PLAN_OPTIONS_MIN || step.options.length > PLAN_OPTIONS_MAX) {
+              bad(`${s} options: a list of ${PLAN_OPTIONS_MIN} to ${PLAN_OPTIONS_MAX} answers, each {label, steps}`);
+            } else {
+              step.options.forEach((rawOption, oi) => {
+                const o = `${s} option ${oi + 1}`;
+                const option = obj(rawOption);
+                if (!option) return bad(`${o}: an object with label, and the steps that follow it`);
+                const label = line(option.label, `${o} label (the line the player picks)`, PLAN_OPTION_MAX);
+                if (label.includes("|")) bad(`${o} label: it cannot hold the character | (the game separates the answers with it)`);
+                if (label && options.some((x) => x.label.toLowerCase() === label.toLowerCase())) bad(`${o} label: "${label}" is there twice`);
+                const made: PlanOption = { label, steps: [], rewards: [], ends: flag(option.ends, `${o} ends`, false) };
+                if (given(option.title)) made.title = line(option.title, `${o} title (the branch's name in the journal)`, TITLE_MAX);
+                if (given(option.text)) made.text = block(option.text, `${o} text (what the journal says the branch is)`, QUEST_TEXT_MAX);
+                if (given(option.steps)) {
+                  if (!Array.isArray(option.steps) || option.steps.length > PLAN_STEPS_MAX) bad(`${o} steps: a list of up to ${PLAN_STEPS_MAX} steps, played in order after this answer (none: the story goes straight on)`);
+                  else readSteps(option.steps, o, made.steps, true);
+                }
+                const branchTasks = made.steps.reduce((n, x) => n + (x.kind === "scene" ? 2 : 1), 0);
+                if (branchTasks > PLAN_TASKS_MAX) bad(`${o}: its steps need ${branchTasks} journal tasks and the game allows ${PLAN_TASKS_MAX} (a scene takes two)`);
+                readRewards(option.rewards, o, made.rewards);
+                if (made.rewards.length && !made.steps.length) bad(`${o}: rewards are paid when the branch's steps are done, and it has none. Put the reward on the quest, or give the branch a step`);
+                options.push(made);
+              });
+            }
+            steps.push({ kind: "choice", ...base, question, options });
             break;
           }
         }
       });
+      readSteps(quest.steps, q, out.steps, false);
     }
     const tasks = out.steps.reduce((n, step) => n + (step.kind === "scene" ? 2 : 1), 0);
     if (tasks > PLAN_TASKS_MAX) bad(`${q}: its steps need ${tasks} journal tasks and the game allows ${PLAN_TASKS_MAX} (a scene takes two): move some steps to another quest`);
-    if (given(quest.rewards)) {
-      if (!Array.isArray(quest.rewards) || quest.rewards.length > PLAN_REWARDS_MAX) bad(`${q} rewards: a list of up to ${PLAN_REWARDS_MAX}, each {kind, name, count}`);
-      else {
-        quest.rewards.forEach((rawReward, ri) => {
-          const r = `${q} reward ${ri + 1}`;
-          const reward = obj(rawReward);
-          if (!reward) return bad(`${r}: an object with kind, and name or count`);
-          if (typeof reward.kind !== "string" || !(PLAN_REWARD_KINDS as readonly string[]).includes(reward.kind)) return bad(`${r} kind must be one of ${PLAN_REWARD_KINDS.join(", ")}`);
-          const kind = reward.kind as PlanReward["kind"];
-          if (kind === "credits") return out.rewards.push({ kind, count: whole(reward.count, `${r} count (the amount)`, 1, 2_000_000_000) });
-          const name = named(reward.name, `${r} name`, ITEM, kind === "static_item" ? "the item's name" : kind === "xp" ? "the xp type" : "the buff's name");
-          if (kind === "xp") return out.rewards.push({ kind, name, count: whole(reward.count, `${r} count (the amount)`, 1, 2_000_000_000) });
-          return out.rewards.push({ kind, name, ...(kind === "static_item" && given(reward.count) ? { count: whole(reward.count, `${r} count`, 1, 1000) } : {}) });
-        });
-      }
+    const choiceAt = out.steps.findIndex((step) => step.kind === "choice");
+    if (choiceAt >= 0 && choiceAt !== out.steps.length - 1) {
+      bad(`${q} step ${choiceAt + 1}: a choice is the last step of its quest. The game fixes a quest's tasks when it is written, so what follows an answer is a branch (the option's steps), and what follows every branch is the next quest of the plan: move the steps after the choice there`);
     }
+    readRewards(quest.rewards, q, out.rewards);
     plan.quests.push(out);
   });
   if (problems.length) throw new PlanProblem(problems);
@@ -327,10 +398,29 @@ export interface PlanRefs {
   templates: string[];
 }
 
+/** The choice a quest ends with, when it ends with one. */
+export function choiceOf(quest: PlanQuest): Extract<PlanStep, { kind: "choice" }> | undefined {
+  const last = quest.steps[quest.steps.length - 1];
+  return last?.kind === "choice" ? last : undefined;
+}
+
+/** The branch of one answer as the quest it is written into the journal as; undefined when the quest has no such option. */
+export function branchQuest(quest: PlanQuest, option: number): PlanQuest | undefined {
+  const picked = choiceOf(quest)?.options[option];
+  if (!picked) return undefined;
+  return { title: picked.title ?? picked.label.slice(0, TITLE_MAX), text: picked.text ?? `${quest.title}: you chose "${picked.label}".`.slice(0, QUEST_TEXT_MAX), steps: picked.steps, rewards: picked.rewards };
+}
+
+/** Every quest a plan can write into a journal: its quests, and after each one the branches of its choice that have steps. */
+export function everyQuest(plan: Plan): PlanQuest[] {
+  return plan.quests.flatMap((quest) => [quest, ...(choiceOf(quest)?.options ?? []).flatMap((option, i) => (option.steps.length ? [branchQuest(quest, i) as PlanQuest] : []))]);
+}
+
 export function planRefs(plan: Plan): PlanRefs {
   const sets = { planets: new Set<string>(), creatures: new Set<string>(), items: new Set<string>(), buffs: new Set<string>(), relics: new Set<string>(), templates: new Set<string>() };
-  for (const quest of plan.quests) {
+  for (const quest of everyQuest(plan)) {
     for (const step of quest.steps) {
+      if (step.kind === "choice") continue;
       if (step.kind !== "message") sets.planets.add(step.planet);
       if (step.kind === "message" && step.speaker) sets.relics.add(step.speaker);
       if (step.kind === "hunt") sets.creatures.add(step.creature);
@@ -349,6 +439,19 @@ const rewardLine = (r: PlanReward) => (r.kind === "credits" ? `${r.count} credit
 
 /** What happens in one step, in a sentence or a few lines a person can read. */
 export function stepOutline(step: PlanStep): string[] {
+  if (step.kind === "choice") {
+    const lines = [`A choice, asked in a window: "${step.question}"`];
+    step.options.forEach((option, oi) => {
+      const after = option.ends ? "the story ends" : "the story goes on with the next quest";
+      lines.push(`  ${String.fromCharCode(97 + oi)}) "${option.label}": ${option.steps.length ? `a quest of its own in the journal, "${option.title ?? option.label.slice(0, TITLE_MAX)}"; then ${after}` : `${after} at once`}`);
+      option.steps.forEach((branchStep, si) => {
+        const [first, ...rest] = stepOutline(branchStep);
+        lines.push(`     ${si + 1}. [${branchStep.kind}] ${branchStep.title}: ${first ?? ""}`, ...rest.map((l) => `      ${l}`));
+      });
+      if (option.rewards.length) lines.push(`     Pays: ${option.rewards.map(rewardLine).join(", ")}`);
+    });
+    return lines;
+  }
   const at = step.kind === "message" ? "" : ` at ${step.place} (${step.planet} ${step.x}, ${step.z})`;
   switch (step.kind) {
     case "message":

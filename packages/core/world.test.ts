@@ -1,4 +1,5 @@
 // World changes: what one may say, and how it reads.
+import { MAP_CATEGORIES } from "./places.ts";
 import { describe, expect, it } from "vitest";
 import { checkWorld, checkWorldSpec, worldId, worldText, WorldProblem } from "./world.ts";
 
@@ -69,5 +70,30 @@ describe("a world change", () => {
     expect(worldId()).toMatch(/^w-[a-z0-9]{8}$/);
     // a character that answers by itself has an id an agent's channel can tell apart
     expect(worldId(Math.random, true)).toMatch(/^wv-[a-z0-9]{8}$/);
+  });
+});
+
+describe("a world change on the planetary map", () => {
+  const tent = { kind: "object", template: "object/static/x.iff", planet: "naboo", x: 1, z: 2 };
+  it("names its place and one of the game's map categories, and reads as part of the change", () => {
+    const spec = checkWorldSpec({ ...tent, onMap: { name: " The fair ", category: "poi" } });
+    expect(spec.onMap).toEqual({ name: "The fair", category: "poi" });
+    expect(worldText(spec)).toBe('object/static/x.iff on naboo at 1 2; listed on the map as "The fair" (Point of interest)');
+    expect(worldText(checkWorldSpec({ kind: "npc", mobile: "thug", planet: "naboo", x: 1, z: 2, onMap: { name: "The camp", category: "camp" } }))).toBe('thug on naboo at 1 2 (cannot be attacked, standing); listed on the map as "The camp" (Camp)');
+    expect(checkWorld([{ ...tent, onMap: { name: "The fair", category: "poi" } }], "phase 1 world")[0]?.onMap?.category).toBe("poi");
+    expect(checkWorldSpec(tent).onMap).toBeUndefined();
+  });
+
+  it("is refused for a category the planets' maps do not have, a missing name, and a push on the war", () => {
+    const bad = (onMap: unknown) => () => checkWorldSpec({ ...tent, onMap });
+    expect(bad({ name: "The fair", category: "disco" })).toThrow(/onMap category: one of the game's map categories \(bank, cantina, capitol/);
+    expect(bad({ name: "The fair", category: "space" })).toThrow(/onMap category/);
+    expect(bad({ name: "The fair" })).toThrow(/onMap category/);
+    expect(bad({ category: "poi" })).toThrow(/onMap name: one line of 1 to 40 characters/);
+    expect(bad({ name: "x".repeat(41), category: "poi" })).toThrow(/onMap name/);
+    expect(bad("poi")).toThrow(/onMap: \{name, category\}/);
+    expect(() => checkWorldSpec({ kind: "gcw", side: "rebel", points: 10, region: "gcw_region_naboo_1", onMap: { name: "x", category: "poi" } })).toThrow(/onMap is not for kind gcw/);
+    expect(MAP_CATEGORIES).toContain("camp");
+    expect(MAP_CATEGORIES).not.toContain("space");
   });
 });

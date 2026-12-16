@@ -12,6 +12,10 @@ export const SCENE_MESSAGE_PREFIX = "(scene ";
 export const QUEST_MESSAGE_PREFIX = "(quest ";
 /** How the message about a returning player's open story starts. Handled like a scene message. */
 export const STORY_MESSAGE_PREFIX = "(story ";
+/** How the message about a player's answer to a question in a window starts. Handled like a scene message. */
+export const ANSWER_MESSAGE_PREFIX = "(answer ";
+/** A question an agent asked with the ask tool (qa-), or a ticket's "is it fixed?" (qt-). A story's choice (qs-) is the server's own. */
+const AGENT_QUESTION = /^q[at]-[A-Za-z0-9_-]{1,37}$/;
 
 /** The moments worth waking an agent for. Arrivals, departures and expiries are not. */
 const WAKING_KINDS = new Set(["heard", "attacked", "half", "low", "defeated", "gift"]);
@@ -33,7 +37,7 @@ const SPOKEN_MAX = 300;
 const MOMENTS_MAX = 6;
 
 export function isSceneMessage(text: string): boolean {
-  return text.startsWith(SCENE_MESSAGE_PREFIX) || text.startsWith(QUEST_MESSAGE_PREFIX) || text.startsWith(STORY_MESSAGE_PREFIX);
+  return text.startsWith(SCENE_MESSAGE_PREFIX) || text.startsWith(QUEST_MESSAGE_PREFIX) || text.startsWith(STORY_MESSAGE_PREFIX) || text.startsWith(ANSWER_MESSAGE_PREFIX);
 }
 
 /** A quest the game master wrote has ended, or something it placed was found: worth one message, so the story can go on. */
@@ -61,6 +65,11 @@ function questMessage(line: string, agentName: string): string | undefined {
         `Read it (story action=read story=${story}) and look at where they are (situation). If their next step needs something staged that is no longer there, stage it now; if the story is waiting on them, do nothing. ` +
         `What you write as your answer is not shown to the player: speak to them through narrate or an actor.`,
     });
+  }
+  if (ev && ev.type === "answer" && ev.player && ev.id && AGENT_QUESTION.test(ev.id)) {
+    // The player answered, or closed, a window an agent opened: the agent wakes and reads the answer the service recorded.
+    const what = ev.id.startsWith("qt-") ? "a support ticket's question (ticket action=list shows which; a yes or no is already recorded on the ticket)" : `your question (ask action=answer id=${ev.id})`;
+    return JSON.stringify({ ts: ev.ts, type: "tell", from: ev.player.trim().toLowerCase(), to: agentName, text: `${ANSWER_MESSAGE_PREFIX}${ev.id}) This is not a tell. ${ev.player} ${ev.answer === "closed" ? "closed the window of" : "answered"} ${what}. Read it and go on from there. What you write as your answer is not shown to the player.` });
   }
   if (ev && ev.type === "prop" && ev.kind === "found" && ev.player) {
     let name = "";
