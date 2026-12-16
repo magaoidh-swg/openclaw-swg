@@ -30,6 +30,8 @@ export const SCENE_TARGET = "gm_scene";
 export const HUNT_STANDING_MAX = 8;
 /** A scene's cast stays this long without being played out before it leaves. */
 export const SCENE_MINUTES = 45;
+/** A scene's characters who are still standing leave this long after the scene is over, not in the same second. */
+export const SCENE_LINGER_MS = 45_000;
 /** The game's limit of actors in one scene call. */
 const SCENE_CALL_MAX = 6;
 
@@ -52,7 +54,7 @@ export interface RunState {
     boot?: string;
     world?: string;
     prop?: string;
-    scene?: { id: string; actors: Record<string, string[]>; fighters: string[]; defeated: number; played: boolean };
+    scene?: { id: string; actors: Record<string, string[]>; fighters: string[]; defeated: number; played: boolean; fallen?: string[] };
   };
 }
 
@@ -166,16 +168,24 @@ export function createStoryRunner(d: StoryRunDeps) {
   const worldKey = (run: RunState, task: number) => `story:${run.story}:${run.quest}:${task}`;
   const questOf = (run: RunState): PlanQuest | undefined => run.plan.quests[run.quest];
 
-  /** Take out whatever the open task put into the game. */
-  async function clear(run: RunState): Promise<void> {
+  /** Take out whatever the open task put into the game. `now`: a scene's characters go at once (it is being staged again). */
+  async function clear(run: RunState, now = false): Promise<void> {
     const staged = run.staged;
     if (!staged) return;
     run.staged = undefined;
     try {
       if (staged.world) await d.worldDrop(staged.world);
       if (staged.prop) await d.destroy([staged.prop]);
-      const actors = staged.scene ? Object.values(staged.scene.actors).flat() : [];
-      if (actors.length) await d.destroy(actors);
+      // The defeated lie where they fell, for the game to clear in its own time (a body can be searched).
+      // Whoever still stands walks off a little later: a scene that vanishes with its last word looks broken.
+      const fallen = new Set(staged.scene?.fallen ?? []);
+      const standing = staged.scene ? Object.values(staged.scene.actors).flat().filter((oid) => !fallen.has(oid)) : [];
+      if (standing.length) {
+        void d
+          .sleep(now ? 0 : SCENE_LINGER_MS)
+          .then(() => d.destroy(standing))
+          .catch(() => undefined);
+      }
     } catch (e) {
       await d.note(run.story, "run", `could not clear everything of task ${staged.task}: ${says(e)}`);
     }
@@ -447,7 +457,7 @@ export function createStoryRunner(d: StoryRunDeps) {
           return `the quest "${questOf(run)?.title}" was started again for ${run.player}`;
         }
         const task = Math.max(1, run.task);
-        await clear(run);
+        await clear(run, true);
         await open(run, task);
         const at = stepOfTask(questOf(run) as PlanQuest, task);
         return `task ${task} of "${questOf(run)?.title}" (${at ? `${at.step.kind}${at.journey ? ", the way there" : ""}: ${at.step.title}` : "?"}) was set up again for ${run.player}`;
@@ -500,7 +510,10 @@ export function createStoryRunner(d: StoryRunDeps) {
                 const scene = run?.staged?.scene;
                 if (!run || run.state !== "running" || !scene || scene.id !== ev.scene || !scene.fighters.includes(ev.actor as string)) return;
                 scene.fighters = scene.fighters.filter((o) => o !== ev.actor);
-                if (ev.kind === "defeated") scene.defeated += 1;
+                if (ev.kind === "defeated") {
+                  scene.defeated += 1;
+                  scene.fallen = [...(scene.fallen ?? []), ev.actor as string];
+                }
                 await save(run);
                 if (scene.played && !scene.fighters.length) {
                   // all gone: won when any was defeated; left alone too long otherwise, and staged again at the next login
@@ -552,7 +565,7 @@ export function createStoryRunner(d: StoryRunDeps) {
                 const gone = !staged || (staged.boot !== undefined && staged.boot !== boot);
                 const needs = (at.step.kind === "find" && (gone || !staged?.prop)) || (at.step.kind === "scene" && (gone || !staged?.scene || (staged.scene.played && !staged.scene.fighters.length)));
                 if (!needs) return;
-                await clear(run);
+                await clear(run, true);
                 await open(run, run.task);
                 await d.note(run.story, "run", `"${at.step.title}" was set up again for the returning player`);
               });
