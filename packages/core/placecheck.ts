@@ -13,6 +13,13 @@
  *   with a fixed sphere of 4 m. So a point is called bad when it is in the inner quarter of a
  *   building's bounds, or when something solid is within 4 m on every side of it and an object's
  *   bounds reach it. A narrow street can be called bad; the middle of a very large hall can pass.
+ * - From a known good point the line of sight can be asked: canSee(object, location) runs the
+ *   server's own line-of-sight query (ServerObject::checkLOSTo, LineOfSightCache::checkLOS: a
+ *   collision query between the object's head and the point, both ways, terrain included). When an
+ *   anchor is given (a character who stands in the open), a point it cannot see from where it
+ *   stands is bad: something solid is between them, and the point may be inside a wall or behind
+ *   one. With no anchor this is not asked. canSee says yes when the anchor does not exist, so the
+ *   body asks only of one that exists and is in the world.
  * - What is not an object is not seen at all. Tried against a live game: two points on a palace
  *   plaza that were believed to be inside the palace wall read exactly like the open plaza beside
  *   them (no collision, no building in reach). Either that wall is part of the world's own
@@ -42,11 +49,14 @@ export const PLACE_INSIDE = 0.25;
 export const PLACE_SEARCH_MS = 400;
 /** Every one of the nine collision samples hit something: the centre and eight around it. */
 export const PLACE_COVER_ALL = 511;
+/** How high above the ground the line of sight from an anchor ends, in metres: a standing player's chest. */
+export const PLACE_SIGHT_HEIGHT = 1.5;
 
 /**
  * The body of the method run on a planet's game server. Argument `pts`: "x,z;x,z;…" (at most
- * PLACE_BATCH points). It only reads. Reply: "scene=<planet> n=<points>", then for each point
- *   p|x|z|h=<terrain height>|w=<1 below water, 0 not>|d=<water depth>|r=<largest height difference PLACE_PROBE m away>|c=<collision samples that hit, bits 0-8>|n=<objects whose bounds reach the point>|b=<building>:<metres to its centre>:<its bounding radius>
+ * PLACE_BATCH points), and `anchor`, the object id of an anchor, when there is one. It only reads.
+ * Reply: "scene=<planet> n=<points>", then for each point
+ *   p|x|z|h=<terrain height>|w=<1 below water, 0 not>|d=<water depth>|r=<largest height difference PLACE_PROBE m away>|c=<collision samples that hit, bits 0-8>|n=<objects whose bounds reach the point>|b=<building>:<metres to its centre>:<its bounding radius>|v=<1 the anchor sees the point, 0 not, - no anchor>
  * and, when the point is bad, the nearest good point it found in the same form starting with
  * "s|", or "s|none", or "s|late" when it ran out of time. A question the game could not answer is "?".
  * The depth is asked only of a point below water: for any other it is "-" (it was "?" until the
@@ -59,6 +69,14 @@ String[] pts = asked == null ? new String[0] : asked.split(";");
 float[] DX = { 0f, 0.7071f, 1f, 0.7071f, 0f, -0.7071f, -1f, -0.7071f };
 float[] DZ = { 1f, 0.7071f, 0f, -0.7071f, -1f, -0.7071f, 0f, 0.7071f };
 float[] RINGS = { ${PLACE_RINGS.map((r) => `${r}f`).join(", ")} };
+obj_id anchor = null;
+try {
+    String from = args.getString("anchor");
+    if (from != null && from.length() > 0) {
+        obj_id o = obj_id.getObjId(Long.parseLong(from));
+        if (isIdValid(o) && exists(o) && isInWorld(o)) anchor = o;
+    }
+} catch (Throwable t) { }
 long began = System.currentTimeMillis();
 StringBuilder sb = new StringBuilder();
 int count = 0;
@@ -135,7 +153,11 @@ for (int i = 0; i < pts.length && count < ${PLACE_BATCH}; i++) {
                 }
             }
         } catch (Throwable t) { }
-        boolean bad = (w == 1 && !(d < ${PLACE_WATER_DEPTH}f)) || rise > ${PLACE_RISE_MAX}f || (c == ${PLACE_COVER_ALL} && n > 0) || inside <= ${PLACE_INSIDE}f;
+        int v = -1;
+        if (anchor != null) {
+            try { v = canSee(anchor, new location(px, (Float.isNaN(h) ? 0f : h) + ${PLACE_SIGHT_HEIGHT}f, pz, scene)) ? 1 : 0; } catch (Throwable t) { }
+        }
+        boolean bad = (w == 1 && !(d < ${PLACE_WATER_DEPTH}f)) || rise > ${PLACE_RISE_MAX}f || (c == ${PLACE_COVER_ALL} && n > 0) || inside <= ${PLACE_INSIDE}f || v == 0;
         String line = (Math.round(px * 10f) / 10f) + "|" + (Math.round(pz * 10f) / 10f)
             + "|h=" + (Float.isNaN(h) ? "?" : String.valueOf(Math.round(h * 10f) / 10f))
             + "|w=" + (w < 0 ? "?" : String.valueOf(w))
@@ -143,7 +165,8 @@ for (int i = 0; i < pts.length && count < ${PLACE_BATCH}; i++) {
             + "|r=" + (Float.isNaN(rise) ? "?" : String.valueOf(Math.round(rise * 10f) / 10f))
             + "|c=" + (c < 0 ? "?" : String.valueOf(c))
             + "|n=" + (n < 0 ? "?" : String.valueOf(n))
-            + "|b=" + b;
+            + "|b=" + b
+            + "|v=" + (anchor == null ? "-" : v < 0 ? "?" : String.valueOf(v));
         if (k == 0) {
             sb.append("p|").append(line).append("\\n");
             firstBad = bad;
@@ -176,6 +199,8 @@ export interface PlaceFacts {
   objects?: number;
   /** The building whose centre is nearest for its size: its name, metres to its centre, and its bounding radius. */
   building?: { name: string; distance: number; radius: number };
+  /** Whether the anchor sees the point from where it stands; undefined when there was no anchor, or the game could not say. */
+  sight?: boolean;
 }
 
 export interface PlaceAnswer {
@@ -196,6 +221,10 @@ function factsOf(cells: string[]): PlaceFacts | undefined {
     if (at < 1) continue;
     const key = cell.slice(0, at);
     const value = cell.slice(at + 1).trim();
+    if (key === "v") {
+      if (value === "1" || value === "0") facts.sight = value === "1";
+      continue;
+    }
     if (key === "b") {
       const m = /^(.*):(-?\d+(?:\.\d+)?):(-?\d+(?:\.\d+)?)$/.exec(value);
       if (m) facts.building = { name: (m[1] ?? "").trim() || "a building", distance: Number(m[2]), radius: Number(m[3]) };
@@ -260,6 +289,7 @@ export function placeProblems(f: PlaceFacts): string[] {
   } else if (f.cover === PLACE_COVER_ALL && (f.objects ?? 0) > 0) {
     out.push(`inside or against something solid (${b ? `at ${b.name}; ` : ""}the game finds something to collide with within 4 m on every side; an estimate, and a narrow street reads the same)`);
   }
+  if (f.sight === false) out.push("out of sight of the one it is beside: something solid stands between them, so it may be inside a wall or behind one");
   return out;
 }
 
@@ -364,3 +394,17 @@ export function draftProblem(what: string, planet: string, v: PlaceVerdict): str
   const instead = v.near ? `Use x ${v.near.x}, z ${v.near.z} instead (${v.near.metres} m ${v.near.direction}), which the game finds good` : v.searched ? `The game found no good point within ${reach} m: pick another place` : "Save again to have the game look for a good point nearby, or pick another place";
   return `${what} is at ${planet} ${v.x}, ${v.z}, which is ${v.reasons.join("; ")}. ${instead}.`;
 }
+
+/** How far from a character the points beside them are, in metres: eight directions at each. */
+export const BESIDE_RINGS = [4, 8] as const;
+/** The eight directions, north first, as steps of one metre on x (east) and z (north). */
+export const COMPASS_STEPS: ReadonlyArray<readonly [number, number]> = [
+  [0, 1],
+  [0.7071, 0.7071],
+  [1, 0],
+  [0.7071, -0.7071],
+  [0, -1],
+  [-0.7071, -0.7071],
+  [-1, 0],
+  [-0.7071, 0.7071],
+];

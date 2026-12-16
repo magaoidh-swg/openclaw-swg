@@ -243,6 +243,11 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       { word: "Promised", means: "The reward of a quest that is in a character's journal and not finished yet. It counts against the budgets from the moment the quest is written, and is dropped if the quest is abandoned." },
       { word: "Headline", means: "One or two sentences of news about what happened in an arc or a story, or in the resource report, for one planet or for everywhere. For example: The raiders at the river mouth are beaten. Kira and Tobin took part. It is news for seven days unless you say otherwise; one from the resource report for one to three days, and two of those at most in an edition. For example: Oxaxis, a Kammris Iron, is gone from Tatooine. Quadrene has taken its place." },
       {
+        word: "Good spot",
+        means:
+          "A place in the canon that a person saw working in game: something was placed there and it stood where it should, in the open and in sight. Kept from the World page with \"Keep as a good spot\". Agents are offered good spots before any other place. For example: By the fair tent, naboo -4890 4104, kept from the tent an arc put on the plaza.",
+      },
+      {
         word: "A model's headline",
         means:
           "A headline the model of the job \"Writing the news\" wrote again from one the rules made, while the News page's switch \"A model writes the news\" is on. It is told to keep the news and every name and number, in a bulletin's words; one that adds a number is not kept. It waits for you under \"Waiting for you\" and reaches no player until you publish it; publishing it takes the place of the rule-made one. For example: the rules wrote \"The raids: all 30 raider camps cleared.\", and the model offers \"All 30 raider camps cleared! Tatooine breathes again.\"",

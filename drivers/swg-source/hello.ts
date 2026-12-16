@@ -48,6 +48,8 @@ export const BRIDGE_SINCE: Readonly<Record<BridgeMethod, number>> = {
   map: 1,
   waypoint: 1,
   motd: 1,
+  // the place check without eval, with a line of sight from an anchor (issue #138); the game side is specified on that issue
+  place: 3,
 };
 
 /** The newest bridge this service knows verbs of. */
@@ -60,6 +62,7 @@ export const VERB_USE: Partial<Record<BridgeMethod, string>> = {
   map: "a world change's place on the planetary map",
   waypoint: "a waypoint given to a character",
   motd: "the login message",
+  place: "the place check without eval, and a line of sight from a character",
 };
 
 export interface BridgeInfo {
@@ -120,9 +123,15 @@ export function missingVerb(verb: BridgeMethod, info: BridgeInfo): string {
   return `${what}; the game runs ${bridgeName(info)}: update the game's scripts`;
 }
 
+/**
+ * Verbs that do what the service otherwise does through eval: a game lacks one only when its eval is off. With
+ * eval on (or not said), the service asks through eval and nothing is missing.
+ */
+export const INSTEAD_OF_EVAL: ReadonlySet<BridgeMethod> = new Set<BridgeMethod>(["place"]);
+
 /** The verbs this service uses that the game lacks, each with the bridge that has it and what it is for. */
 export function lacking(info: BridgeInfo): Array<{ verb: BridgeMethod; since: number; use: string }> {
-  return BRIDGE_METHODS.filter((v) => !hasVerb(info, v)).map((verb) => ({ verb, since: BRIDGE_SINCE[verb], use: VERB_USE[verb] ?? `the ${verb} verb` }));
+  return BRIDGE_METHODS.filter((v) => !hasVerb(info, v) && (!INSTEAD_OF_EVAL.has(v) || info.eval === false)).map((verb) => ({ verb, since: BRIDGE_SINCE[verb], use: VERB_USE[verb] ?? `the ${verb} verb` }));
 }
 
 /** One line for `status`: the bridge, its protocol, how many verbs, eval, and what is missing. */

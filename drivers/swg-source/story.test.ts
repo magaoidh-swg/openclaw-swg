@@ -57,6 +57,11 @@ const BAD_PLACES: Record<string, [string, string?]> = {
   // a lake, with nothing good in reach
   "tatooine 100 100": ["h=-3.0|w=1|d=1.4|r=0.6|c=0|n=0|b=", "s|none"],
 };
+/**
+ * Points that read as open ground and are inside the world's own scenery: only a line of sight from a character who
+ * stands in the open shows it (the made-up game's Kira stands at naboo -4890 4100 when a test says where she stands).
+ */
+const OUT_OF_SIGHT = new Set(["naboo -4886 4100", "naboo -4882 4100", "naboo -4887 4103", "naboo -4884 4106"]);
 
 async function boot(storyFile?: string, online: string[] = ["kira"], fast = false, more: Record<string, unknown> = {}) {
   const engine = await startFakeDocker();
@@ -93,7 +98,7 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
         if (m[1] === "ping") return { code: 0, stdout: `OK ${params.id} pong\n` };
         // The verbs of bridge 1. A game from before the bridge carried a version has no such console handler: it answers nothing.
         if (["hello", "ask", "map", "waypoint", "motd"].includes(m[1] ?? "") && more.bridge0 === true) return { code: 0, stdout: "" };
-        if (m[1] === "hello") return { code: 0, stdout: `OK ${params.id} protocol=2 bridge=1 verbs=${BRIDGE_ONE.join(",")} eval=1 scene=tatooine\n` };
+        if (m[1] === "hello") return { code: 0, stdout: more.placeVerb === true ? `OK ${params.id} protocol=2 bridge=3 verbs=${[...BRIDGE_ONE, "place"].join(",")} eval=0 scene=tatooine\n` : `OK ${params.id} protocol=2 bridge=1 verbs=${BRIDGE_ONE.join(",")} eval=1 scene=tatooine\n` };
         if (m[1] === "map") {
           // a place on the planet's map hangs on an object the world verb placed; the game keeps it in memory only
           const oid = params.oid ?? "";
@@ -161,8 +166,10 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
           const from = Number(params.from);
           return { code: 0, stdout: `OK ${params.id} scene=${planet} total=${rows.length} from=${from}\\n${rows.slice(from, from + 18).join("\\n")}\\n\n` };
         }
-        if (m[1] === "eval" && params.pts !== undefined) {
-          // is each point a place to stand, from that planet's game server: good, unless the made-up game says otherwise
+        if ((m[1] === "eval" || m[1] === "place") && params.pts !== undefined) {
+          // is each point a place to stand, from that planet's game server: good, unless the made-up game says otherwise.
+          // The verb place answers as the place checker does, on a game whose bridge has it (more.placeVerb)
+          if (m[1] === "place" && more.placeVerb !== true) return { code: 0, stdout: "" };
           if (world.silent) return { code: 0, stdout: `OK ${params.id} accepted\n` };
           if (world.lost > 0) {
             world.lost -= 1;
@@ -173,7 +180,10 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
           const lines = points.flatMap((pt) => {
             const [x, z] = pt.split(",").map(Number);
             const bad = BAD_PLACES[`${planet} ${x} ${z}`];
-            return bad ? [`p|${x}.0|${z}.0|${bad[0]}`, bad[1] ?? ""].filter(Boolean) : [`p|${x}.0|${z}.0|h=5.0|w=0|d=?|r=0.3|c=0|n=0|b=`];
+            // the line of sight from an anchor: only the made-up Kira (oid 1) is one, and only when the test says where she stands
+            const sight = params.anchor === undefined ? "" : params.anchor === "1" && more.stands ? `|v=${OUT_OF_SIGHT.has(`${planet} ${x} ${z}`) ? 0 : 1}` : "|v=?";
+            if (sight === "|v=0") return [`p|${x}.0|${z}.0|h=5.0|w=0|d=?|r=0.3|c=0|n=0|b=${sight}`, "s|none"];
+            return bad ? [`p|${x}.0|${z}.0|${bad[0]}${sight}`, bad[1] ?? ""].filter(Boolean) : [`p|${x}.0|${z}.0|h=5.0|w=0|d=?|r=0.3|c=0|n=0|b=${sight}`];
           });
           return { code: 0, stdout: `OK ${params.id} scene=${planet} n=${points.length}\\n${lines.join("\\n")}\\n\n` };
         }
@@ -185,7 +195,8 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
         const objects = cast ?? (m[1] === "scene" ? ["501"] : m[1] === "prop" ? ["900"] : params.action === "start" ? [String(700 + (world.manyQuests ? world.quests++ : 0))] : undefined);
         // what the game says of a character, and where one is: the little of each that the news reads
         // every character of the made-up game is level 34, unless a test says otherwise
-        const detail = m[1] === "inspect" ? `level=${levels[params.player ?? ""] ?? 34} profession=${params.player === "tobin" ? "medic_1a" : "smuggler_1a"} faction=neutral` : m[1] === "situation" ? "WHERE\nplanet: tatooine\nposition: 3470 -4850, day" : "done";
+        const where = m[1] === "inspect" && params.player === "kira" && more.stands ? ` scene=naboo x=-4890 y=12 z=4100 indoors=${more.stands === "indoors" ? 1 : 0}` : "";
+        const detail = m[1] === "inspect" ? `level=${levels[params.player ?? ""] ?? 34} profession=${params.player === "tobin" ? "medic_1a" : "smuggler_1a"} faction=neutral${where}` : m[1] === "situation" ? "WHERE\nplanet: tatooine\nposition: 3470 -4850, day" : "done";
         file = Buffer.concat([file, Buffer.from(`${JSON.stringify({ ts: new Date(NOW).toISOString(), type: "result", id: params.id, ok: true, detail, objects })}\n`)]);
         return { code: 0, stdout: `OK ${params.id} accepted\n` };
       }
@@ -3554,5 +3565,41 @@ describe("a model writes the news (issue #131)", () => {
     const before = asked.length;
     expect(await server.gm.rewriteNews()).toEqual([]);
     expect(asked).toHaveLength(before);
+  });
+});
+
+describe("places beside a character, in their sight (issue #138)", () => {
+  const checks = (calls: Array<{ method: string; params: Record<string, string>; target?: string }>) => calls.filter((c) => (c.method === "eval" || c.method === "place") && c.params.pts !== undefined);
+
+  it("gives the good points around a character who stands in the open, and leaves out those behind something solid", async () => {
+    const { server, calls } = await boot(undefined, ["kira"], false, { stands: "open" });
+    const text = await server.gm.besideLines("Kira");
+    expect(text.split("\n")[0]).toBe("[place] beside kira on naboo, who stands at -4890, 4100: good points, nearest first, each in their sight (use one as x and z):");
+    // four of the sixteen are in the palace's own scenery: the line of sight from where she stands says so
+    expect(text).not.toMatch(/-4886 4100|-4882 4100|-4887 4103|-4884 4106/);
+    expect(text).toContain("  naboo -4890 4104  (4 m north)");
+    expect(text).toContain("  naboo -4898 4100  (8 m west)");
+    expect(text.split("\n")).toHaveLength(13);
+    // asked through the place checker, with her object as the anchor, six points a call
+    expect(checks(calls).map((c) => `${c.method} ${c.target} ${c.params.anchor} ${c.params.pts.split(";").length}`)).toEqual(["eval 10 1 6", "eval 10 1 6", "eval 10 1 4"]);
+    // the same tool an agent calls
+    expect(await server.gm.placeLines("naboo", -4886, 4100)).toBe("[place] naboo -4886, 4100: a player can stand here");
+  });
+
+  it("asks with the verb place on a game whose bridge has it, and needs no eval", async () => {
+    const { server, calls } = await boot(undefined, ["kira"], false, { stands: "open", placeVerb: true });
+    const text = await server.gm.besideLines("kira");
+    expect(text.split("\n")).toHaveLength(13);
+    expect(checks(calls).map((c) => `${c.method} ${c.params.scene} ${c.params.anchor}`)).toEqual(["place naboo 1", "place naboo 1", "place naboo 1"]);
+    expect(calls.some((c) => c.method === "eval")).toBe(false);
+  });
+
+  it("says why when the character is inside, offline, or nowhere the game will say", async () => {
+    const inside = await boot(undefined, ["kira"], false, { stands: "indoors" });
+    expect(await inside.server.gm.besideLines("kira")).toBe("[place] beside kira: kira is inside a building. Points are checked in the open world: ask again when they stand outside.");
+    expect(checks(inside.calls)).toEqual([]);
+    expect(await inside.server.gm.besideLines("tobin")).toBe("[place] beside tobin: tobin is not online, so where they stand is not known. A point beside a character is found while they are in the world.");
+    const unknown = await boot(undefined, ["kira"], false);
+    expect(await unknown.server.gm.besideLines("kira")).toBe("[place] beside kira: the game did not say where kira stands.");
   });
 });

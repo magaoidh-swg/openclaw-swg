@@ -125,7 +125,7 @@ export function ZonesCard() {
   );
 }
 
-export function WorldTable({ rows, onRemove, busy }: { rows: WorldChange[]; onRemove?: (c: WorldChange) => void; busy?: boolean }) {
+export function WorldTable({ rows, onRemove, onKeep, busy }: { rows: WorldChange[]; onRemove?: (c: WorldChange) => void; onKeep?: (c: WorldChange) => void; busy?: boolean }) {
   if (!rows.length) return <Empty>Nothing.</Empty>;
   return (
     <Table>
@@ -135,7 +135,7 @@ export function WorldTable({ rows, onRemove, busy }: { rows: WorldChange[]; onRe
           <TableHead>What and where</TableHead>
           <TableHead>Belongs to</TableHead>
           <TableHead>Last change</TableHead>
-          {onRemove ? <TableHead /> : null}
+          {onRemove || onKeep ? <TableHead /> : null}
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -170,13 +170,20 @@ export function WorldTable({ rows, onRemove, busy }: { rows: WorldChange[]; onRe
             <TableCell className="text-muted-foreground tabular-nums" title={c.updated}>
               {when(c.updated)} <span className="text-xs">({ago(c.updated)})</span>
             </TableCell>
-            {onRemove ? (
+            {onRemove || onKeep ? (
               <TableCell>
-                {!c.arc && c.state !== "removed" ? (
-                  <Button size="sm" variant="outline" disabled={busy} onClick={() => onRemove(c)}>
-                    Take out
-                  </Button>
-                ) : null}
+                <div className="flex flex-wrap gap-2">
+                  {onKeep && c.state === "applied" && c.kind !== "gcw" ? (
+                    <Button size="sm" variant="outline" disabled={busy} title="You saw it where it should be in game: keep its point in the canon for agents to use" onClick={() => onKeep(c)}>
+                      Keep as a good spot
+                    </Button>
+                  ) : null}
+                  {onRemove && !c.arc && c.state !== "removed" ? (
+                    <Button size="sm" variant="outline" disabled={busy} onClick={() => onRemove(c)}>
+                      Take out
+                    </Button>
+                  ) : null}
+                </div>
               </TableCell>
             ) : null}
           </TableRow>
@@ -200,6 +207,17 @@ export function WorldPage() {
       past.reload();
     }
   };
+  /** A good spot: a person saw it working in game, and its point is kept in the canon. */
+  const keep = async (c: WorldChange) => {
+    setBusy(true);
+    try {
+      await api.keepSpot(c.id);
+      toast.success("Kept as a good spot: it is a place in the canon, and agents are offered it first");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    }
+    setBusy(false);
+  };
   return (
     <Page
       title="World"
@@ -222,7 +240,7 @@ export function WorldPage() {
             rows.length ? (
               <Card>
                 <CardContent className="flex flex-col gap-3">
-                  <WorldTable rows={rows} busy={busy} onRemove={tools?.actions ? (c) => run({ action: "remove", change: c.id }, "Taken out") : undefined} />
+                  <WorldTable rows={rows} busy={busy} onRemove={tools?.actions ? (c) => run({ action: "remove", change: c.id }, "Taken out") : undefined} onKeep={keep} />
                 </CardContent>
               </Card>
             ) : (

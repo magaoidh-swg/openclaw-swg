@@ -811,7 +811,8 @@ fixtures in `packages/core/placecheck.test.ts`.
 | A point below the edge of the city's platform (height -32 m) | The ground changes by 14.5 m within 3 m | Too steep; the nearest good point is 16 m away, so it is refused with that point |
 
 So the game does hold collision shapes for buildings (the cantina), and the checker tells a
-building from open ground. It does not see the palace wall. Either that wall is part of the
+building from open ground. Its probes around the point do not see the palace wall; the line of
+sight from a character beside it (below) is the probe from a known good point. Either that wall is part of the
 world's own geometry (terrain or scenery that is no object, which none of these natives can be
 asked about), or the two points were never inside it: the test was at night and nobody proved
 it. Issue #138 stays open until one of the two is shown in game.
@@ -837,8 +838,52 @@ look for a good point; the service judges that point again by the same rule.
 | Does the game need a change for this? | No. The checker is compiled in the game's script folder like an `eval` body and only reads. It is compiled once while the service runs, and again when the game no longer has the class |
 | What if the planet has no game server running, or the game does not answer? | The point is not checked and is used as it was before this existed. The answer says "not checked" and why. A world change for such a planet fails as before, and is tried again |
 | What does it cost the game? | One console call for up to six points. For a bad point the game samples up to 64 points nearby, and stops looking after 400 ms |
-| Is anything kept? | An answer is remembered in memory for five minutes, so a form asking about the same point does not ask the game again. Nothing is stored: a restart of the service loses nothing. A point that was checked good is not kept as a "verified spot"; a list of those is not built |
+| Is anything kept? | An answer is remembered in memory for five minutes, so a form asking about the same point does not ask the game again. A point a person saw working in game can be kept as a good spot (below), in the canon. Nothing else is stored: a restart of the service loses nothing |
 | What survives a restart of the game? | A world change keeps the point that was asked for, not the point it was moved to: when it is put back it is checked again, as the game is then |
+
+**Beside a character, in their sight.** The safest place for a new thing is next to someone who
+stands in the open. `catalog kind=place` with `beside <character>` asks the game where an online
+character stands (`whois` for the object, `inspect` for the planet, the point and whether they are
+indoors), and checks sixteen points around them (eight directions at 4 and 8 m) with the character
+as the **anchor**: for each point the checker also asks `canSee(anchor, the point 1.5 m above the
+ground)`. That is the server's own line-of-sight query (`ServerObject::checkLOSTo`,
+`LineOfSightCache::checkLOS` in `src:engine/server/library/serverGame/src/shared/object/LineOfSightCache.cpp:284`):
+a collision query between the character's head and the point, both ways, terrain included. A point
+the character cannot see is bad: something solid stands between them, and the point may be inside
+a wall or behind one. That is the probe the palace wall needs, from a known good point; whether
+the server's collision world holds that wall is what placing something there in daylight shows.
+A character inside a building is refused (the points are checked in the open world). `canSee`
+answers yes for an anchor that does not exist, so the checker asks only of one that exists and is
+in the world, and says `v=-` otherwise.
+
+**The verb `place`.** The checker runs through `eval`, so on a game with eval off nothing is
+checked. A read-only bridge verb `place` is specified for the game's side on issue #138 (the same
+arguments and the same reply as the checker, run by the bridge itself); the service asks with it
+when the game's `hello` lists it, and through `eval` otherwise. `status` lists it as missing only
+on a game whose eval is off.
+
+**Good spots.** A world change that is in the game can be kept from the World page as a **good
+spot**: "Keep as a good spot" makes an approved place in the canon with its point and where it
+came from (`packages/core/spots.ts`). The person who clicks says they saw it working in game. `catalog
+kind=place` lists the canon's approved places that match the search, good spots first, before the
+planets' maps.
+
+```mermaid
+flowchart TD
+    A["An agent needs a place on a planet"] --> B{"What does it have?"}
+    B -- "a character who stands there" --> C["catalog kind=place beside the character"]
+    C --> D["whois and inspect: the object, the planet,<br/>the point, indoors or not"]
+    D --> E["Sixteen points around them,<br/>each checked, each with canSee from them"]
+    E --> F["The good points in their sight, nearest first"]
+    B -- "a word: cantina, plaza" --> G["catalog kind=place"]
+    G --> H["The canon's places, good spots first,<br/>then the planets' maps"]
+    B -- "a point" --> I["The point is checked as before"]
+    F --> J["Placed: checked again on the way in"]
+    H --> J
+    I --> J
+    J --> K["A person sees it in game<br/>and keeps it as a good spot"]
+    K --> H
+```
 
 ### A name is checked before anything is sent
 

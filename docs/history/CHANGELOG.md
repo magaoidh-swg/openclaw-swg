@@ -6,6 +6,24 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### Places beside a character, in their sight; good spots; the verb place (issue #138)
+
+Nothing to do for a running server. No store migration. No change to the game is needed for the
+first two points; the third waits for the game's side.
+
+- **Beside a character.** `catalog kind=place` with `beside <character>` gives good points around
+  an online character who stands in the open, nearest first: each is checked like any point, and
+  each is one the character can see from where they stand (`canSee`, the server's own line of
+  sight). A point out of their sight is bad: it may be inside a wall or behind one. The place
+  checker takes an `anchor` for this and answers `v=` for each point.
+- **Good spots.** "Keep as a good spot" on the World page keeps a world change that is in the game
+  as an approved place in the canon, with its point and where it came from. `catalog kind=place`
+  lists the canon's places, good spots first, before the planets' maps. Data API:
+  `POST /api/world/<id>/spot`.
+- **The verb `place`** (specified on issue #138 for the game's side): the place check without
+  eval. The service asks with it when the game's `hello` lists it, and through `eval` as before
+  otherwise. `status` names it as missing only on a game whose eval is off.
+
 ### News and voices from the resource report (issue #171)
 
 Nothing to do for a running server. No store migration. A server with the resource report on

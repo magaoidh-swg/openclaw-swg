@@ -13,6 +13,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { audienceOf, checkPhases, phasesOf, standing, type ArcPhase } from "../core/arc.js";
 import { placeSentence, unchecked, type PlaceVerdict } from "../core/placecheck.js";
 import { checkContent, ContentProblem } from "../core/content.js";
+import { SpotProblem, spotFrom } from "../core/spots.js";
 import { ANSWERS_ID, checkWorldSpec, worldText } from "../core/world.js";
 import { byModel, checkDays, checkHeadline, checkPlanet, edition, editionText, editionTitle, expiresFrom, NEWS_ID, NEWS_NAMES_KEY, newsId, newsModelSince, newsNames, newsPlanets, NewsProblem, publishWaiting, setNewsModel } from "../core/news.js";
 import { categoriesOf, categoryLabel, type PlanetMap } from "../core/places.js";
@@ -450,6 +451,26 @@ export function createWeb(o: WebOptions): WebHandler {
         return json(res, 200, await store.saveContent({ ...input, author: old ? (old.author === "human" ? "human" : "both") : "human" }, "operator", new Date(now()).toISOString()));
       } catch (e) {
         if (e instanceof ContentProblem) return json(res, 400, { error: e.message });
+        throw e;
+      }
+    }
+    // A good spot: a world change a person saw working in game, kept as an approved canon place (issue #138).
+    const spotOf = /^\/api\/world\/([a-z0-9_:-]{3,80})\/spot$/.exec(path);
+    if (spotOf && req.method === "POST") {
+      const body = await readBody(req).catch(() => ({}) as Record<string, unknown>);
+      const change = await store.getWorldChange(spotOf[1] ?? "");
+      if (!change) return json(res, 404, { error: "no such world change" });
+      try {
+        const at = new Date(now()).toISOString();
+        const spot = spotFrom(change, at, typeof body.title === "string" ? body.title : undefined);
+        const id = storyId(spot.title, Math.random());
+        const input = checkContent({ ...spot }, id);
+        await store.saveContent({ ...input, author: "human" }, "operator", at);
+        // the person who saw it is the one who approves it
+        await store.setContentState(id, "approved", "operator", at);
+        return json(res, 200, await store.getContent(id));
+      } catch (e) {
+        if (e instanceof SpotProblem || e instanceof ContentProblem) return json(res, 400, { error: e.message });
         throw e;
       }
     }
