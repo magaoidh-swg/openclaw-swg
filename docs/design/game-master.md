@@ -1121,8 +1121,8 @@ the runner in the Studio service claims the turn, runs the model with the mode's
 here runs for a name that is not answered here: its tells are recorded, and an agent host may
 answer them as before. The runner's side (the model's loop, its limits on time and tokens) is
 [the Studio's](#which-model-does-which-job); this section is the service's side, which holds
-every limit a model cannot argue with. The runner is not in the Studio yet: until it is, nothing
-claims a turn, and each one expires after ten minutes.
+every limit a model cannot argue with. The runner's own part is below,
+[the runner in the Studio](#the-runner-in-the-studio).
 
 ```mermaid
 sequenceDiagram
@@ -1209,6 +1209,47 @@ player is allowed, as for the mode outside a turn.
 | The stop switch? | It also stops every running and waiting turn. Tells that come after it are queued as usual: switch the name or its agent off to keep it quiet |
 | Is the Studio's key enough to run tools? | No. The runner signs in to `/runner` with the key the Studio already holds (the author mode's, `SWG_MCP_TOKEN_AUTHOR`), and gets one token for each turn. That token opens one mode, for one player, until the turn ends |
 | Where can a person see it? | The Turns page: who asked, what they wrote, the reply, how it ended and why, the tool calls the service recorded, the tokens. Stop on a running or waiting turn. The Tells page links a routed tell to its turn; Now counts the turns running |
+
+#### The runner in the Studio
+
+`apps/studio/src/studio/runner.py`. A loop in the Studio service, started with it (setting
+`STUDIO_RUNNER`, on by default), that asks the game master service for a turn every two seconds
+while it has fewer than four running. For each turn it builds one plain Strands `Agent`: the
+model of the job **Answering a player in game** on the Settings page (falling back to the chat's,
+then to the server's variables), the service's header and the mode's prompt as its instructions,
+the lane's session as its messages, and the tools the turn's token opens over one `MCPClient`
+made for the turn and closed after it. No shell, no files, no web. It gets the player's words and
+runs until the model answers in words; the answer is the text after its last tool call, and a
+model that ends on a tool call is asked once more for its answer.
+
+```mermaid
+flowchart TD
+    claim["POST /runner/claim, with the Studio's key"] -- "204: nothing to do" --> wait["wait two seconds"] --> claim
+    claim -- "a turn and its token" --> model{"Can the job's model be built?<br/>a provider, a key, an address"}
+    model -- "no" --> failed["end: failed, with the sentence<br/>(the player hears the name cannot answer now)"]
+    model -- "yes" --> run["Agent with the turn's tools<br/>stream_async with a cancel signal"]
+    run --> watch{"every two seconds:<br/>past the turn's seconds?<br/>the service says it is not running?"}
+    watch -- "yes" --> cancel["set the cancel signal; after ten seconds<br/>cancel the task outright"] --> ended["end: timed_out, or what the service says"]
+    watch -- "no" --> run
+    run -- "too many tokens, or the same refusal three times" --> over["end: over_limit"]
+    run -- "an answer in words" --> done["end: done, with the reply"]
+    run -- "the provider refused, or broke" --> failed
+```
+
+| What the runner holds | How |
+|---|---|
+| The turn's seconds | It watches the clock beside the loop. At the limit it sets the agent's `cancel_signal` (Strands stops at its next safe point: between two events of the model, before a tool, inside an MCP call) and, if the model sends nothing at all for ten seconds more, cancels the task. The service's token dies 30 seconds after the limit anyway |
+| A person's Stop | The same watch reads `GET /runner/turns/<n>`: a turn that is not running any more is cancelled the same way. The service has already told the player and killed the token |
+| Tokens in one turn | Read from the agent's metrics after each message of the model; over the name's limit, the turn ends as `over_limit` |
+| The same refusal three times | As the authoring agent: `Refusals` in `agent.py` |
+| What the model cost | One row in `studio.model_call` for each turn, job `answer`, with the name and the turn (Studio migration 5), also for a turn that failed. The tokens are also reported to the service with the end, which counts a name's day from them |
+
+| Question | Answer |
+|---|---|
+| What if no model is set, or the key is refused? | The turn ends as `failed`. The player is told "Support cannot answer right now"; the Turns page shows the sentence, such as "Anthropic (Claude) has no API key: add one on the Settings page"; Model use shows the failed run, and Now warns when the job keeps failing |
+| What if the game master service is away? | The runner says so once in its log and asks again every thirty seconds. A turn it was running ends by its time on the service's side |
+| What if the Studio restarts in the middle of a turn? | The task is gone. The service ends the turn as `timed_out` when its token runs out and tells the player. It is not run again |
+| Is anything of the conversation kept in the Studio? | No: the session is the service's turns. The Studio keeps only the model-use row |
 
 ### An approval
 
@@ -1872,7 +1913,8 @@ holds no tool that changes the game, and it cannot rewrite approved content.
 
 ### Which model does which job
 
-The Studio service does three jobs with a model: the chat, writing a story, writing an arc. The
+The Studio service does five jobs with a model: the chat, writing a story, writing an arc, a
+character's line, and answering a player for a name that is answered here (the runner). The
 Settings page stores, for each job, a provider, one of its models and an effort: what a new
 conversation starts with. The person says in the Studio what they are making, and that names the
 job. Above the conversation they may then choose another provider, model, effort, and for
@@ -1897,7 +1939,7 @@ flowchart TD
 
 | Question | Answer |
 |---|---|
-| Where are the choices kept? | In the stack's database, schema `studio`: one row for each provider, one for each job, and the chat's own choice in its conversation's row (column `choice`, Studio migration 4) |
+| Where are the choices kept? | In the stack's database, schema `studio`: one row for each provider, one for each job, and the chat's own choice in its conversation's row (column `choice`, Studio migration 4). A model call of the runner also keeps the in-game name and the turn (Studio migration 5) |
 | Where are the keys kept? | In the same row, encrypted (Fernet) with a key derived from the author token. The service decrypts one only to call the provider. The API never returns a key: only whether one is set and its last four characters |
 | What happens on a restart? | Nothing is lost and nothing has to be set again. The model is built for each turn from what is stored |
 | What happens when the author token changes? | The stored keys can no longer be read. The page shows them as not set, and they are entered again |

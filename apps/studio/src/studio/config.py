@@ -28,6 +28,10 @@ class Settings(BaseSettings):
 
     server_name: str = Field(default="this server", description="How the agent names the game server to a person.")
     history_limit: int = Field(default=40, description="Most earlier messages of a conversation sent to the model.")
+    runner: bool = Field(
+        default=True,
+        description="Run the turns of the names that are answered here (the Names page). Off: they expire.",
+    )
 
 
 def load_settings() -> Settings:

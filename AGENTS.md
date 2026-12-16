@@ -85,7 +85,7 @@ around it.
 |---|---|---|
 | Game master service | `packages/core`, `packages/web`, `drivers/swg-source` (SWG Source, NGE), `drivers/core3` (SWGEmu Pre-CU) | TypeScript on Node. The MCP endpoint, the guards, the store (PostgreSQL or SQLite), the data API |
 | Web application | `apps/web` | React, shadcn/ui, built with Bun |
-| Studio service | `apps/studio` | Python 3.15, FastAPI, Strands Agents. Holds the models and their keys; the authoring agent and a character's voice |
+| Studio service | `apps/studio` | Python 3.15, FastAPI, Strands Agents. Holds the models and their keys; the authoring agent, a character's voice, and the runner that answers the names answered here |
 | OpenClaw channel plugins | `plugins/` | In-game tells to an agent. No tools |
 | Guides for in-game agents | `skills/<driver>/`, `prompts/` | Served with the tools by the product. `npm run gen` after editing. Not the skills below |
 | The game's side | Not in this repository: the GM bridge scripts live with the game's scripts | A change there needs a new game image and a restart |

@@ -6,6 +6,28 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### The runner: this application answers a name's tells itself (issue #177)
+
+**Read this before you update a running server.**
+
+- **Studio migration 5**: the columns `name` and `turn` on `studio.model_call`; applied at the
+  Studio's first start.
+- The Studio starts **the runner** (setting `STUDIO_RUNNER`, on by default). It does nothing until
+  a name is switched to "Answered here" on the Names page, and it needs the game master service of
+  this release (an older one is asked again every thirty seconds, and the runner says so once).
+- A new job on the Settings page, **Answering a player in game**. Until a model is chosen for it,
+  it uses the chat's, then the server's variables. A turn whose model has no key ends as failed,
+  and the player is told the name cannot answer now.
+
+What is new:
+
+- `apps/studio/src/studio/runner.py`: claims a turn, runs one plain Strands `Agent` with the
+  tools the turn's token opens (one MCP connection for the turn), and reports the end with the
+  reply and the tokens. It holds the turn's seconds and tokens and stops a model that repeats a
+  refused call; a person's Stop ends the loop at its next safe point (Strands' `cancel_signal`),
+  and a model that sends nothing is cancelled outright after ten seconds.
+- Every turn's model call is on the Model use page under its job, kept with the name and the turn.
+
 ### A name can be answered here: turns, a token for each, Stop, the Turns page (issue #177, first half)
 
 **Read this before you update a running server.**
@@ -40,8 +62,6 @@ What is new:
 - **The Turns page** (Records): who asked, what they wrote, the answer, how it ended and why, the
   tool calls the service recorded for it, the tokens. The Tells page links a tell to its turn; Now
   counts the turns running.
-- The runner in the Studio is the second half of issue #177: until it is there, a turn waits ten
-  minutes and expires.
 
 ### The engine facts are kept once, in the shared SWG server skills (issue #185)
 

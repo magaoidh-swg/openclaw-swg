@@ -1,0 +1,330 @@
+"""The runner of the turns (studio.runner), with no model and no game master service.
+
+A scripted model plays the model: it answers each request with the next step of its script, a
+tool call or words, and can be slow on purpose. A made-up game master service (an
+``httpx.MockTransport``) hands out turns and takes their ends. The tools are plain Python
+functions given to the agent in place of the turn's MCP connection.
+"""
+
+import asyncio
+import json
+import time
+from collections.abc import AsyncGenerator, AsyncIterable, Sequence
+from dataclasses import dataclass, field
+from typing import Any
+
+import httpx
+from pydantic import SecretStr
+from strands import tool
+from strands.models import Model
+
+from studio.models import ModelChoice
+from studio.runner import ANSWER_NOW, ClaimedTurn, CoreLink, TurnEnd, TurnRunner, system_prompt
+from studio.usage import Tokens
+
+USAGE = {"inputTokens": 1000, "outputTokens": 50, "totalTokens": 1050}
+
+
+@dataclass
+class Step:
+    """One answer of the scripted model: words, or a tool call."""
+
+    text: str = ""
+    tool: str = ""
+    args: dict[str, Any] = field(default_factory=dict[str, Any])
+    usage: dict[str, int] = field(default_factory=lambda: dict(USAGE))
+    # seconds before each event: a model that is slow on purpose
+    slow: float = 0.0
+    fail: Exception | None = None
+
+
+class ScriptedToolModel(Model):
+    """A Strands model that answers each request with the next step of its script."""
+
+    def __init__(self, script: Sequence[Step]) -> None:
+        self._script = list(script)
+        self.config: dict[str, Any] = {"model_id": "scripted"}
+        self.prompts: list[Any] = []
+
+    def update_config(self, **model_config: Any) -> None:
+        self.config.update(model_config)
+
+    def get_config(self) -> dict[str, Any]:
+        return self.config
+
+    async def structured_output(self, *args: Any, **kwargs: Any) -> AsyncGenerator[dict[str, Any]]:
+        del args, kwargs
+        raise NotImplementedError
+        yield {}
+
+    async def stream(self, messages: Any, *args: Any, **kwargs: Any) -> AsyncIterable[Any]:
+        self.prompts.append(
+            {"messages": messages, "system": kwargs.get("system_prompt", args[1] if len(args) > 1 else None)}
+        )
+        step = self._script.pop(0) if self._script else Step(text="(the script ran out)")
+        if step.fail is not None:
+            raise step.fail
+        events: list[dict[str, Any]] = [{"messageStart": {"role": "assistant"}}]
+        if step.tool:
+            events += [
+                {
+                    "contentBlockStart": {
+                        "start": {"toolUse": {"toolUseId": f"t{len(self.prompts)}", "name": step.tool}}
+                    }
+                },
+                {"contentBlockDelta": {"delta": {"toolUse": {"input": json.dumps(step.args)}}}},
+                {"contentBlockStop": {}},
+                {"messageStop": {"stopReason": "tool_use"}},
+            ]
+        else:
+            events += [{"contentBlockStart": {"start": {}}}]
+            events += [{"contentBlockDelta": {"delta": {"text": word}}} for word in step.text.split(" ") if word]
+            events += [{"contentBlockStop": {}}, {"messageStop": {"stopReason": "end_turn"}}]
+        events.append({"metadata": {"usage": step.usage, "metrics": {"latencyMs": 5}}})
+        for event in events:
+            if step.slow:
+                await asyncio.sleep(step.slow)
+            delta = event.get("contentBlockDelta", {}).get("delta", {})
+            yield {"contentBlockDelta": {"delta": {"text": delta["text"] + " "}}} if "text" in delta else event
+
+
+@tool
+def inspect(player: str) -> str:
+    """What the game says about a character."""
+    return f"{player}: level 34, online, on tatooine"
+
+
+@tool
+def ticket(action: str) -> str:
+    """A support ticket."""
+    return f"error: the ticket tool refuses {action}"
+
+
+class Core:
+    """The game master service's /runner routes, made up."""
+
+    def __init__(self, turns: Sequence[dict[str, Any]] = ()) -> None:
+        self.queue = list(turns)
+        self.states: dict[int, str] = {}
+        self.ends: dict[int, dict[str, Any]] = {}
+        self.keys: list[str] = []
+
+    def handle(self, request: httpx.Request) -> httpx.Response:
+        self.keys.append(request.headers.get("authorization", ""))
+        path = request.url.path
+        if path == "/runner/claim":
+            if not self.queue:
+                return httpx.Response(204)
+            turn = self.queue.pop(0)
+            self.states[turn["n"]] = "running"
+            return httpx.Response(200, json={"turn": turn})
+        n = int(path.split("/")[3])
+        if path.endswith("/end"):
+            self.ends[n] = json.loads(request.content)
+            if self.states.get(n) == "running":
+                self.states[n] = self.ends[n]["state"]
+            return httpx.Response(200, json={"n": n, "state": self.states.get(n)})
+        return httpx.Response(200, json={"n": n, "state": self.states.get(n, "running")})
+
+
+def a_turn(n: int = 7, **more: Any) -> dict[str, Any]:
+    return {
+        "n": n,
+        "kind": "tell",
+        "name": "Support",
+        "mode": "support",
+        "player": "kira",
+        "text": "I lost my datapad.",
+        "history": [{"role": "user", "text": "hello"}, {"role": "assistant", "text": "Hello, kira."}],
+        "system": "You answer tells in game as Support.\nYou are the support agent on <server name>.",
+        "token": "swgt_made_up",
+        "limits": {"seconds": 30, "calls": 25, "tokens": 200000},
+        "agent": "Support",
+        **more,
+    }
+
+
+A_CHOICE = ModelChoice(job="answer", provider="ollama", model="made-up", base_url="http://nowhere:11434")
+
+
+@dataclass
+class Setup:
+    core: Core
+    runner: TurnRunner
+    model: ScriptedToolModel
+    recorded: list[tuple[str, int, Tokens | None, str | None]]
+    opened: list[str]
+    closed: list[str]
+
+
+def setup(
+    script: Sequence[Step], turns: Sequence[dict[str, Any]] = (), choice: ModelChoice = A_CHOICE, **timing: float
+) -> Setup:
+    core = Core(turns)
+    model = ScriptedToolModel(script)
+    recorded: list[tuple[str, int, Tokens | None, str | None]] = []
+    opened: list[str] = []
+    closed: list[str] = []
+
+    async def tools(token: str) -> tuple[list[Any], Any]:
+        opened.append(token)
+        return [inspect, ticket], lambda: closed.append(token)
+
+    async def pick() -> ModelChoice:
+        return choice
+
+    async def record(
+        chosen: ModelChoice, began: float, tokens: Tokens | None, error: Exception | None, name: str, turn: int
+    ) -> None:
+        del chosen, began
+        recorded.append((name, turn, tokens, type(error).__name__ if error else None))
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(core.handle), base_url="http://core:8080")
+    runner = TurnRunner(
+        CoreLink(client, "http://core:8080", "the-studio-key"), tools, pick, record, "Made-up Galaxy", **timing
+    )
+    return Setup(core, runner, model, recorded, opened, closed)
+
+
+def with_model(s: Setup, monkeypatch: Any) -> None:
+    monkeypatch.setattr("studio.runner.build_model", lambda choice: s.model)
+
+
+async def test_a_turn_reads_the_game_through_its_tools_and_answers_the_player(monkeypatch: Any) -> None:
+    s = setup(
+        [Step(tool="inspect", args={"player": "kira"}), Step(text="Your datapad is gone; I have asked a person.")]
+    )
+    with_model(s, monkeypatch)
+    end = await s.runner.run(ClaimedTurn.model_validate(a_turn()))
+    assert end.state == "done"
+    assert end.reply == "Your datapad is gone; I have asked a person."
+    assert (end.tokensIn, end.tokensOut, end.model) == (2000, 100, "ollama made-up")
+    # the service was told, with the Studio's key; the tools were opened with the turn's token and closed after
+    assert s.core.ends[7] == {
+        "state": "done",
+        "reply": end.reply,
+        "tokensIn": 2000,
+        "tokensOut": 100,
+        "model": "ollama made-up",
+    }
+    assert set(s.core.keys) == {"Bearer the-studio-key"}
+    assert (s.opened, s.closed) == (["swgt_made_up"], ["swgt_made_up"])
+    # what the model read: the session, the tell, the header with the server's name, a tool result
+    first = s.model.prompts[0]
+    assert [m["content"][0]["text"] for m in first["messages"]] == ["hello", "Hello, kira.", "I lost my datapad."]
+    assert "You are the support agent on Made-up Galaxy." in first["system"]
+    assert "kira: level 34" in json.dumps(s.model.prompts[1]["messages"])
+    # its use is recorded under the name and the turn
+    assert s.recorded == [("Support", 7, Tokens(requests=2, input=2000, output=100), None)]
+
+
+async def test_no_key_fails_the_turn_with_a_sentence_and_the_player_is_not_shown_it() -> None:
+    no_key = ModelChoice(job="answer", provider="anthropic", model="claude-made-up", api_key=None)
+    s = setup([], choice=no_key)
+    end = await s.runner.run(ClaimedTurn.model_validate(a_turn()))
+    assert end == TurnEnd(
+        state="failed",
+        why="Anthropic (Claude) has no API key: add one on the Settings page",
+        model="anthropic claude-made-up",
+    )
+    assert s.core.ends[7]["state"] == "failed"
+    # nothing was opened, and the failed run is recorded
+    assert s.opened == []
+    assert s.recorded == [("Support", 7, None, "ValueError")]
+
+
+async def test_a_refused_key_fails_the_turn_with_what_the_provider_said(monkeypatch: Any) -> None:
+    s = setup([Step(fail=PermissionError("Error code: 401 - invalid x-api-key"))])
+    with_model(s, monkeypatch)
+    end = await s.runner.run(ClaimedTurn.model_validate(a_turn()))
+    assert end.state == "failed"
+    assert end.why is not None
+    assert "invalid x-api-key" in end.why
+    assert s.closed == ["swgt_made_up"]
+    assert s.recorded[0][3] is not None
+
+
+async def test_a_turn_that_ends_on_a_tool_call_is_asked_once_for_its_answer(monkeypatch: Any) -> None:
+    s = setup([Step(tool="inspect", args={"player": "kira"}), Step(text=""), Step(text="Here is what I found.")])
+    with_model(s, monkeypatch)
+    end = await s.runner.run(ClaimedTurn.model_validate(a_turn()))
+    assert end.reply == "Here is what I found."
+    assert ANSWER_NOW in json.dumps(s.model.prompts[-1]["messages"])
+
+
+async def test_the_same_refusal_three_times_ends_the_turn_over_its_limit(monkeypatch: Any) -> None:
+    s = setup([Step(tool="ticket", args={"action": "close"})] * 5)
+    with_model(s, monkeypatch)
+    end = await s.runner.run(ClaimedTurn.model_validate(a_turn()))
+    assert end.state == "over_limit"
+    assert end.why is not None
+    assert end.why.startswith("the same call was refused 3 times in a row")
+
+
+async def test_too_many_tokens_end_the_turn_over_its_limit(monkeypatch: Any) -> None:
+    big = {"inputTokens": 150_000, "outputTokens": 1_000, "totalTokens": 151_000}
+    s = setup(
+        [
+            Step(tool="inspect", args={"player": "kira"}, usage=big),
+            Step(tool="inspect", args={"player": "kira"}, usage=big),
+        ]
+    )
+    with_model(s, monkeypatch)
+    end = await s.runner.run(ClaimedTurn.model_validate(a_turn()))
+    assert (end.state, end.why) == ("over_limit", "it used more than its 200,000 tokens")
+
+
+async def test_a_person_s_stop_ends_a_slow_model_between_two_of_its_words(monkeypatch: Any) -> None:
+    # A model that writes slowly: the agent's cancel signal stops it at its next event.
+    words = " ".join(f"word{i}" for i in range(200))
+    s = setup([Step(text=words, slow=0.05)], watch=0.1, wind_down=5)
+    with_model(s, monkeypatch)
+    turn = ClaimedTurn.model_validate(a_turn())
+    s.core.states[7] = "running"
+    began = time.monotonic()
+    running = asyncio.create_task(s.runner.run(turn))
+    await asyncio.sleep(0.5)
+    s.core.states[7] = "stopped"
+    end = await running
+    assert time.monotonic() - began < 3
+    assert (end.state, end.why) == ("failed", "the service ended it as stopped")
+    # the service keeps its own end: a turn a person stopped stays stopped
+    assert s.core.states[7] == "stopped"
+
+
+async def test_a_model_that_hangs_is_cancelled_at_the_turn_s_time(monkeypatch: Any) -> None:
+    # A model that sends nothing at all: the cancel signal is not read, and the task is cancelled after the wind-down.
+    s = setup([Step(text="never", slow=60)], watch=0.1, wind_down=0.3)
+    with_model(s, monkeypatch)
+    began = time.monotonic()
+    end = await s.runner.run(ClaimedTurn.model_validate(a_turn(limits={"seconds": 1, "calls": 25, "tokens": 200000})))
+    assert time.monotonic() - began < 4
+    assert (end.state, end.why) == ("timed_out", "its time ran out")
+    assert s.closed == ["swgt_made_up"]
+
+
+async def test_serve_claims_turns_until_there_are_none_and_runs_them(monkeypatch: Any) -> None:
+    s = setup([Step(text="One."), Step(text="Two.")], turns=[a_turn(1), a_turn(2, player="tobin")], poll=0.05)
+    with_model(s, monkeypatch)
+    serving = asyncio.create_task(s.runner.serve())
+    for _ in range(100):
+        if len(s.core.ends) == 2:
+            break
+        await asyncio.sleep(0.05)
+    serving.cancel()
+    assert sorted(e["reply"] for e in s.core.ends.values()) == ["One.", "Two."]
+
+
+def test_the_system_prompt_names_the_server_and_the_time() -> None:
+    text = system_prompt(ClaimedTurn.model_validate(a_turn()), "Made-up Galaxy")
+    assert "<server name>" not in text
+    assert "support agent on Made-up Galaxy" in text
+    assert "\n\nNow: " in text
+
+
+def test_a_key_is_never_part_of_what_is_reported() -> None:
+    secret = ModelChoice(job="answer", provider="anthropic", model="m", api_key=SecretStr("sk-made-up-0000"))
+    assert (
+        "sk-made-up"
+        not in TurnEnd(state="done", reply="x", model=f"{secret.provider} {secret.model}").model_dump_json()
+    )

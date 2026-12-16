@@ -67,6 +67,15 @@ MIGRATIONS: tuple[tuple[int, tuple[LiteralString, ...]], ...] = (
             "alter table studio.conversation add column choice jsonb",
         ),
     ),
+    (
+        5,
+        (
+            # A turn of the runner: the in-game name it answered for and its number in the game master's store
+            # (table turn). Null for every other job.
+            "alter table studio.model_call add column name text",
+            "alter table studio.model_call add column turn bigint",
+        ),
+    ),
 )
 
 # How many of a job's newest runs are read to see whether it keeps failing.
@@ -186,8 +195,8 @@ class Database:
         async with self._pool.connection() as conn:
             await conn.execute(
                 "insert into studio.model_call (at, job, provider, model, effort, requests, input_tokens,"
-                " output_tokens, cache_read_tokens, cache_write_tokens, seconds, ok, error)"
-                " values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                " output_tokens, cache_read_tokens, cache_write_tokens, seconds, ok, error, name, turn)"
+                " values (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                 (
                     at or now(),
                     call.job,
@@ -202,6 +211,8 @@ class Database:
                     call.seconds,
                     call.error is None,
                     call.error[:100] if call.error else None,
+                    call.name[:40] if call.name else None,
+                    call.turn,
                 ),
             )
 
@@ -220,6 +231,14 @@ class Database:
                 )
             ).fetchall()
         return [Sum.model_validate(row) for row in rows]
+
+    async def turn_runs(self, turn: int) -> list[tuple[str, str, bool]]:
+        """The model runs of one turn of the runner, oldest first: the name, the job, whether it worked."""
+        async with self._pool.connection() as conn:
+            rows = await (
+                await conn.execute("select name, job, ok from studio.model_call where turn = %s order by n", (turn,))
+            ).fetchall()
+        return [(str(row["name"]), str(row["job"]), bool(row["ok"])) for row in rows]
 
     async def latest_runs(self, since: datetime | None = None) -> dict[str, list[tuple[str, str | None]]]:
         """For each job, its newest runs, newest first: when, and the error class (None when it worked)."""

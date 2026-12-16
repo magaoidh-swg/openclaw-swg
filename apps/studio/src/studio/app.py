@@ -4,6 +4,8 @@ A signed-in operator talks to the authoring agent here. The chat endpoint speaks
 data stream protocol, so the web application's thread shows text and tool calls as they happen.
 """
 
+import asyncio
+import contextlib
 import json
 import logging
 import re
@@ -56,6 +58,7 @@ from studio.models import (
     picked,
     reach,
 )
+from studio.runner import CoreLink, ToolSource, TurnRunner, mcp_tools
 from studio.usage import Failing, ModelCall, Tokens, Usage, failing_jobs, summarise, tokens_from
 from studio.voice import Speaker, VoiceReply, VoiceRequest, asked, clean, instructions, speak
 
@@ -67,8 +70,15 @@ STORED_RESULT_MAX = 4000
 USAGE_DAYS_MAX = 90
 
 
-async def record_call(
-    db: Database, choice: ModelChoice, began: float, tokens: Tokens | None, error: Exception | None
+async def record_call(  # noqa: PLR0913 - a turn of the runner also names its name and its number
+    db: Database,
+    choice: ModelChoice,
+    began: float,
+    tokens: Tokens | None,
+    error: Exception | None,
+    *,
+    name: str | None = None,
+    turn: int | None = None,
 ) -> None:
     """Keep what one run of a job used. A failure to keep it never fails the run itself."""
     call = ModelCall(
@@ -79,6 +89,8 @@ async def record_call(
         tokens=tokens or Tokens(),
         seconds=round(time.monotonic() - began, 1),
         error=type(error).__name__ if error is not None else None,
+        name=name,
+        turn=turn,
     )
     try:
         await db.add_model_call(call)
@@ -224,9 +236,49 @@ async def stored(db: Database) -> tuple[dict[JobId, JobSaved], dict[ProviderId, 
 
 
 async def choice_for(request: Request, settings: Settings, job: JobId) -> ModelChoice:
-    jobs, providers = await stored(_database(request))
-    vault: Vault = request.app.state.vault
+    return await choice_of(request.app, settings, job)
+
+
+async def choice_of(app: FastAPI, settings: Settings, job: JobId) -> ModelChoice:
+    """The model of a job as the Settings page has it now."""
+    db: Database = app.state.db
+    jobs, providers = await stored(db)
+    vault: Vault = app.state.vault
     return choose(settings, vault, job, jobs, providers)
+
+
+@asynccontextmanager
+async def answering(
+    app: FastAPI, settings: Settings, client: httpx.AsyncClient, tools: ToolSource | None
+) -> AsyncGenerator[None]:
+    """The runner of the turns, while the application runs: off when the setting says so."""
+    if not settings.runner:
+        yield
+        return
+    db: Database = app.state.db
+
+    async def record(  # noqa: PLR0913, PLR0917 - the recorder the runner calls, with the turn it ran
+        choice: ModelChoice, began: float, tokens: Tokens | None, error: Exception | None, name: str, turn: int
+    ) -> None:
+        await record_call(db, choice, began, tokens, error, name=name, turn=turn)
+
+    async def choice() -> ModelChoice:
+        return await choice_of(app, settings, "answer")
+
+    turns = TurnRunner(
+        CoreLink(client, settings.core_url, settings.mcp_token.get_secret_value()),
+        tools or mcp_tools(settings.core_url),
+        choice,
+        record,
+        settings.server_name,
+    )
+    task = asyncio.create_task(turns.serve())
+    try:
+        yield
+    finally:
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
 
 
 def settings_routes(api: APIRouter, settings: Settings) -> None:
@@ -646,15 +698,16 @@ def chat_routes(api: APIRouter, settings: Settings) -> None:
         return DataStreamResponse(create_run(run))
 
 
-def create_app(
+def create_app(  # noqa: PLR0913 - each part is given by tests
     settings: Settings,
     *,
     runner: ChatRunner | None = None,
     database: Database | None = None,
     core: httpx.AsyncClient | None = None,
     speaker: Speaker | None = None,
+    turn_tools: ToolSource | None = None,
 ) -> FastAPI:
-    """The application. ``runner``, ``database``, ``core`` and ``speaker`` are given by tests."""
+    """The application. ``runner``, ``database``, ``core``, ``speaker`` and ``turn_tools`` are given by tests."""
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
@@ -672,11 +725,13 @@ def create_app(
         try:
             if database is not None:
                 app.state.db = database
-                yield
+                async with answering(app, settings, client, turn_tools):
+                    yield
             else:
                 async with Database.open(settings.database_url) as db:
                     app.state.db = db
-                    yield
+                    async with answering(app, settings, client, turn_tools):
+                        yield
         finally:
             if own_runner is not None:
                 own_runner.close()

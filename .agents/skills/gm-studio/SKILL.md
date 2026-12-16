@@ -12,7 +12,9 @@ source for how Strands is used, and this skill does not repeat it.
 ## Facts
 
 - **Layout** (`apps/studio/src/studio/`): `app.py` (FastAPI routes under `/studio`), `agent.py`
-  (the authoring agent on Strands), `voice.py` (one line for a character), `models.py` (providers,
+  (the authoring agent on Strands), `runner.py` (the turns of the names answered here: claims a
+  turn from the service, runs an `Agent` with the turn's token, reports the end), `voice.py` (one
+  line for a character), `models.py` (providers,
   jobs, keys), `usage.py` (model calls and prices), `exam.py` (six questions that try a voice
   model), `db.py` (PostgreSQL, its own schema `studio`), `auth.py`, `config.py`.
 - **Its tools are the game master's.** The agent connects to the service's `/mcp` with the token
@@ -21,8 +23,8 @@ source for how Strands is used, and this skill does not repeat it.
   holds no tool that does. Do not give it a tool of its own.
 - **A plain Strands `Agent`, built for each turn**, with the stored conversation as its messages.
   No Strands session manager, no pre-assembled harness (it would bring a shell and file tools).
-- **Four jobs**, each with its own model and effort (`JOBS` in `models.py`): `chat`, `story`,
-  `arc`, `voice`. A new use of a model is a new job there, so that it has a row on the Settings
+- **Five jobs**, each with its own model and effort (`JOBS` in `models.py`): `chat`, `story`,
+  `arc`, `voice`, `answer` (the runner). A new use of a model is a new job there, so that it has a row on the Settings
   page and a line on the Model use page.
 - **The chat chooses its own model.** A chat turn may carry a `choice` (`ChatChoice`: job,
   provider, model, effort, thinking); `picked` in `models.py` checks it against the provider and
@@ -41,6 +43,11 @@ source for how Strands is used, and this skill does not repeat it.
 - **A price is data with a date.** Never write one into `PRICES` from memory: take it from the
   provider's own list and change `PRICES_WRITTEN` and `PRICES_SOURCE`. An unknown price is shown
   as unknown.
+- **A running agent is stopped** with `stream_async(..., cancel_signal=threading.Event())`: it
+  stops at its next safe point. A model that sends nothing at all is not reached by it: cancel the
+  task after a grace period, as `runner.py` does.
+- **A closed port on localhost may hang in WSL** instead of refusing: a test that needs a model
+  that cannot be reached uses a host under `.invalid`, which fails at once everywhere.
 - **A turn that goes in a circle is stopped**: the same refusal three times in a row
   (`Refusals`, `REPEATS_MAX` in `agent.py`). Why:
   [what small local models could not do](../../../docs/knowledge/small-local-models.md).
@@ -57,6 +64,7 @@ No test calls a real model, and none needs a key.
 | `ScriptedModel` | `apps/studio/tests/test_usage.py` | A Strands `Model` that answers each request with the next scripted text and usage: for anything that must run a real `Agent` |
 | `core_service()` | `apps/studio/tests/test_app.py` | The game master service's `/api/me`, as an `httpx.MockTransport` |
 | `speaker` | `create_app(…, speaker=…)` | The function that gets a voice line, for `test_voice.py` |
+| `ScriptedToolModel`, `Core` | `apps/studio/tests/test_runner.py` | A model that answers each request with a tool call or words, slow on purpose when asked; and the service's `/runner` routes. The tools are plain `@tool` functions instead of the turn's MCP connection (`create_app(…, turn_tools=…)`) |
 
 - The database is real: set `TEST_DATABASE_URL`. Without it most tests are skipped
   (`pytestmark`), and the run still ends green.

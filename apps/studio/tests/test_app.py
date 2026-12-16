@@ -3,9 +3,10 @@
 The database is real: set TEST_DATABASE_URL to a PostgreSQL the tests may write to.
 """
 
+import asyncio
 import json
 import os
-from collections.abc import AsyncGenerator, AsyncIterator, Sequence
+from collections.abc import AsyncGenerator, AsyncIterator, Callable, Sequence
 
 import httpx
 import pytest
@@ -72,7 +73,8 @@ def core_service() -> httpx.AsyncClient:
 @pytest.fixture
 async def stack() -> AsyncGenerator[tuple[httpx.AsyncClient, ScriptedRunner]]:
     assert DATABASE_URL
-    settings = Settings(database_url=DATABASE_URL, mcp_token=SecretStr("t" * 32), core_url="http://core")
+    # The turns of the runner are tried on their own: test_runner.py, and the last test here.
+    settings = Settings(database_url=DATABASE_URL, mcp_token=SecretStr("t" * 32), core_url="http://core", runner=False)
     runner = ScriptedRunner()
     async with Database.open(DATABASE_URL) as database:
         app = create_app(settings, runner=runner, database=database, core=core_service())
@@ -193,7 +195,7 @@ async def test_settings_keep_a_key_secret_and_give_each_job_its_model(
     assert (await client.get("/studio/settings")).status_code == 401
     client.cookies.set("gm_session", GOOD_COOKIE)
     # start from nothing, whatever an earlier test left
-    for job in ("chat", "story", "arc"):
+    for job in ("chat", "story", "arc", "answer"):
         await client.delete(f"/studio/settings/jobs/{job}")
     await client.put("/studio/settings/providers/anthropic", json={"clear_key": True})
 
@@ -204,6 +206,7 @@ async def test_settings_keep_a_key_secret_and_give_each_job_its_model(
         "story": "environment",
         "arc": "environment",
         "voice": "environment",
+        "answer": "environment",
     }
     assert first["elsewhere"][0][0] == "The in-game game master"
 
@@ -357,3 +360,63 @@ async def test_with_no_operator_password_everyone_is_the_operator() -> None:
             httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://studio") as client,
         ):
             assert (await client.get("/studio/info")).status_code == 200
+
+
+async def test_the_application_runs_a_turn_and_keeps_its_use_with_the_name_and_the_turn() -> None:
+    """The runner as the application starts it: a turn from the service, a model that cannot be reached."""
+    assert DATABASE_URL
+    handed: list[int] = []
+    ends: dict[str, dict[str, object]] = {}
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        path = request.url.path
+        if path == "/runner/claim":
+            if handed:
+                return httpx.Response(204)
+            handed.append(1)
+            turn = {
+                "n": 4100,
+                "name": "Support",
+                "mode": "support",
+                "player": "kira",
+                "text": "my datapad is gone",
+                "system": "You answer tells in game as Support.",
+                "token": "swgt_made_up",
+            }
+            return httpx.Response(200, json={"turn": turn})
+        if path.endswith("/end"):
+            ends[path] = json.loads(request.content)
+            return httpx.Response(200, json={"state": "failed"})
+        if path.startswith("/runner/turns/"):
+            return httpx.Response(200, json={"state": "running"})
+        return httpx.Response(200, json={"signedIn": True})
+
+    async def no_tools(token: str) -> tuple[list[object], Callable[[], None]]:
+        del token
+        return [], lambda: None
+
+    settings = Settings(database_url=DATABASE_URL, mcp_token=SecretStr("t" * 32), core_url="http://core")
+    core = httpx.AsyncClient(transport=httpx.MockTransport(handle))
+    async with Database.open(DATABASE_URL) as database:
+        # the model of the job: a local server where nothing listens
+        await database.save_job("answer", "ollama", "nothing-listens-here", "default")
+        await database.save_provider("ollama", "http://nowhere.invalid:11434", None)
+        app = create_app(settings, runner=ScriptedRunner(), database=database, core=core, turn_tools=no_tools)
+        try:
+            async with app.router.lifespan_context(app):
+                for _ in range(200):
+                    if ends:
+                        break
+                    await asyncio.sleep(0.05)
+        finally:
+            await database.clear_job("answer")
+            await database.save_provider("ollama", None, None)
+        assert list(ends) == ["/runner/turns/4100/end"]
+        end = ends["/runner/turns/4100/end"]
+        assert (end["state"], end["model"]) == ("failed", "ollama nothing-listens-here")
+        assert (
+            "ConnectError" in str(end["why"]) or "nodename" in str(end["why"]) or "resolve" in str(end["why"]).lower()
+        )
+        # its use is kept as a failed run of the job, with the name and the turn
+        assert (await database.latest_runs())["answer"][0][1] is not None
+        assert await database.turn_runs(4100) == [("Support", "answer", False)]

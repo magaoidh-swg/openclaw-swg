@@ -2,6 +2,8 @@
 
 The authoring agent behind the web application's chat. A person asks for a theme, a server-wide
 event, a character or a template; the agent checks the game for what exists and saves a draft.
+It also gives a character that answers by itself its line, and runs **the runner**: the turns of
+the in-game names that are answered here (`runner.py`).
 
 Python 3.15, FastAPI, Strands Agents, typed throughout (checked with ty), dependencies locked
 with uv.
@@ -21,6 +23,7 @@ TEST_DATABASE_URL=postgres://... uv run pytest
 | `STUDIO_MODEL_PROVIDER`, `STUDIO_MODEL_ID` | `anthropic`, `openai` or `ollama`, and the model |
 | `STUDIO_MODEL_API_KEY`, `STUDIO_MODEL_BASE_URL` | The provider's key; the address of an Ollama or OpenAI-compatible server |
 | `STUDIO_SERVER_NAME` | How the agent names the game server |
+| `STUDIO_RUNNER` | `true` (the default): answer the turns of the names answered here; `false`: they expire on the service |
 
 ## How it uses Strands
 
@@ -43,6 +46,19 @@ TEST_DATABASE_URL=postgres://... uv run pytest
 Working on this service with a coding agent: the Strands documentation has an MCP server of its
 own, which keeps generated code on the current API. In Claude Code:
 `claude mcp add strands uvx strands-agents-mcp-server` (needs uv).
+
+## The runner
+
+`runner.py` asks the game master service for the next turn (`POST /runner/claim`, with
+`STUDIO_MCP_TOKEN`), and for each builds a plain `Agent` like the authoring one: the job
+`answer`'s model, the service's header and the mode's prompt, the lane's earlier turns as
+messages, and the tools of **that turn's own token** over one `MCPClient` opened for the turn and
+closed after it. The token opens the name's mode for the player who asked, and the service refuses
+it once the turn has ended. The runner holds the turn's seconds and tokens and stops a model that
+repeats a refused call; it watches the turn's state and stops the agent with
+`stream_async(..., cancel_signal=...)` when a person stops it. It reports the end with the reply
+and the tokens (`POST /runner/turns/<n>/end`), and keeps the model call with the name and the
+turn. Tests: `tests/test_runner.py`, with a scripted model that calls tools and a made-up service.
 
 The agent cannot change the game or approve its own drafts: its role holds no tool that does.
 `tests/live_agent.py` runs one real turn against a running game master service and model.

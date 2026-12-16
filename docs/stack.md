@@ -274,7 +274,10 @@ one that runs. Two things must be true for a turn to run:
 
 - The Studio's runner signs in to `/runner` with the key the Studio already holds: set
   `SWG_MCP_TOKEN_AUTHOR` on the game master service (the stack does). Without it every turn waits
-  ten minutes and expires.
+  ten minutes and expires. The runner is on unless `STUDIO_RUNNER=false`.
+- A model for the job **Answering a player in game** on the Settings page (else the chat's is
+  used), with a key that works: **Try it** on that row says so. A model that calls tools well is
+  needed; a small local model is not enough.
 - The mode's agent is switched on on the **Agents** page. Switching it off stops its turns.
 
 On a server whose agent host also answers that name through its plugin, the player would get two

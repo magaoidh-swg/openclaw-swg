@@ -25,7 +25,7 @@ from strands.models.openai import OpenAIModel
 from studio.config import Settings
 
 type ProviderId = Literal["anthropic", "openai", "xai", "compatible", "ollama"]
-type JobId = Literal["chat", "story", "arc", "voice"]
+type JobId = Literal["chat", "story", "arc", "voice", "answer"]
 type Effort = Literal["default", "low", "medium", "high", "xhigh", "max"]
 # Whether the model thinks before it answers: on, off, or what the model does when it is not told.
 type Thinking = Literal["default", "on", "off"]
@@ -117,13 +117,21 @@ JOBS: dict[JobId, JobKind] = {
         " model and a low effort.",
         max_tokens=2000,
     ),
+    "answer": JobKind(
+        label="Answering a player in game",
+        help="A name the Names page sets to be answered here, such as Support: the model reads the player's tell,"
+        " calls the mode's tools and writes the answer while the player waits. Use a model that calls tools well;"
+        " every turn's tokens count against the name's limits.",
+        max_tokens=8000,
+    ),
 }
 
 # Jobs the application does not do with a model of its own yet. Shown on the page so that nobody looks for them.
 ELSEWHERE: tuple[tuple[str, str], ...] = (
     (
         "The in-game game master",
-        "Answers tells and runs live scenes. It is an agent on your agent host (OpenClaw), and its model is set there.",
+        "Runs live scenes and answers the names this application does not answer. It is an agent on your agent host"
+        " (OpenClaw), and its model is set there.",
     ),
     (
         "A character of a scene the game master stages live, or a placed one that only listens",
