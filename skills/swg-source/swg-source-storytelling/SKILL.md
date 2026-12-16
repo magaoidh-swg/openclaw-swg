@@ -13,6 +13,12 @@ second, act third.
 
 Your conversation ends; the player's story should not. This server keeps it for you.
 
+- **Before you plan a story for someone**, read them once in full: `nge_situation full=true`.
+  It adds what they chose and own: expertise, a pilot's career, what they wear and wield, their
+  vehicles and ships, their home, city and guild, their war record, the places they have been. A
+  story that knows a character flies for the Rebellion, or lives in a player city on Naboo, reads
+  as written for them. If the weapon is marked OUT OF SCALE, do not plan a fight as the
+  challenge: nothing you cast will survive it. Plan a chase, a choice or a conversation.
 - **Every session starts with** `nge_story action=list`. It shows the open stories and which of
   their players are online now. Read the one you are about to continue (`action=read`): the brief,
   and the log of what has happened.

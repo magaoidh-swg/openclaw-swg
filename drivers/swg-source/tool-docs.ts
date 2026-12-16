@@ -218,9 +218,11 @@ export const TOOL_DOCS: ToolDocs = {
     ],
   },
   nge_situation: {
+    // full=true is the read for planning; the plain read is for each beat
     when: "Before you stage a scene or write a quest for someone, and whenever you need to know what is around them: the place, who holds it in the war, who the character is, and who else is there. A story that ignores these reads as tone deaf. For a character's inventory or exact skills use nge_inspect and nge_inventory.",
     examples: [
       { ask: "What is going on around kira right now?", args: { player: "kira" } },
+      { ask: "I am about to plan a story for kira: who is she, beyond her class?", args: { player: "kira", full: true } },
       { ask: "Who and what is within earshot of kira?", args: { player: "kira", range: 24 } },
     ],
   },

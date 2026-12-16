@@ -1020,7 +1020,7 @@ export function createGm(d: GmDeps) {
     async situation(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
       const player = playerArg(p.player);
       const range = p.range === undefined || p.range === null ? undefined : wholeIn(p.range, "range (m)", 16, 128);
-      const report = await readVerb("situation", { player, range }, signal);
+      const report = await readVerb("situation", { player, range, full: p.full === true ? 1 : undefined }, signal);
       // What the people who run the server have decided is in force, so an agent that only looks here still sees it.
       const world: string[] = [];
       try {

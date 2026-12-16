@@ -921,6 +921,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
         description: [
           "Read-only. What a storyteller needs to know before staging anything for an online character, in one call:",
           "- WHERE: planet, position, the city or the nearest one, a player city, indoors or out, day or night.",
+          "- With full=true, also who the character is beyond their class: CAREERS (expertise chosen, pilot, beast master, chronicler), GEAR (the weapon with its damage, and what is worn; a weapon far above anything the game hands out is marked OUT OF SCALE: a fight cannot be balanced against it, so do not build the story on one), OWNS (vehicles, mounts, pets, ships), BELONGS (residence, city, guild and title), WAR RECORD, BADGES (places visited). Read it once when you plan a story, not on every beat.",
           "- WAR: how the Galactic Civil War stands in this region, on this planet and in the galaxy (which side holds it, or contested). City guards follow the region.",
           "- CHARACTER: profession and level, species, faction and standing, whether a Jedi, guild, group, what they are doing now, weapon, how long they have played.",
           "- NEARBY: other players in range (profession, level, faction) and the kinds of NPCs around, hostile ones first. Game masters in god mode and hidden players are left out.",
@@ -935,6 +936,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           properties: {
             player: PLAYER,
             range: { type: "integer", minimum: 16, maximum: 128, description: "Metres searched for players and NPCs. Default 64." },
+            full: { type: "boolean", description: "true adds the fuller picture of the character: careers, gear, what they own, where they belong, the war record, badges. For planning a story." },
           },
         },
       },

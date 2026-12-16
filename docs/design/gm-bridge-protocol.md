@@ -125,6 +125,14 @@ A quest is too long for one console line, so it is built in steps kept on the pl
 | `advance` | `oid` | Completes the current task of that chronicle |
 | `abandon` | `oid` | Abandons it and destroys the holocron |
 
+**The fuller picture.** `situation` with `full=1` adds, after the nearby list: `CAREERS`
+(expertise boxes, pilot, beast master, chronicler), `GEAR` (the wielded weapon with its damage
+and speed, and worn items with their required level), `OWNS` (vehicles and mounts, pets,
+familiars, ships), `BELONGS` (residence, city, guild and title), `WAR RECORD` and `BADGES`. A
+weapon whose damage is more than twice the highest in the game's own weapon table is marked
+`OUT OF SCALE`. Account names and ids are never written. Each part that cannot be read says so
+and the rest still shows.
+
 **Chronicle events.** `start` attaches a watcher script (`gm.gm_chronicle`) to the quest before
 it is activated. The watcher writes `chronicle` events, each once: `activated`; `task` with the
 number of the task just completed and the total; `complete`; `abandoned` (by the player in the
