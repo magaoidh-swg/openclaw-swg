@@ -103,6 +103,28 @@ let memory: Promise<Store> | undefined;
 behaves("store in memory", () => (memory ??= openStore({})));
 
 const url = process.env.TEST_DATABASE_URL;
+if (url) {
+  describe("migrations on PostgreSQL", () => {
+    it("are applied once when several processes start on an empty database together", async () => {
+      const { default: pg } = await import("pg");
+      const schema = `race_${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`;
+      const admin = new pg.Client({ connectionString: url });
+      await admin.connect();
+      await admin.query(`create schema ${schema}`);
+      try {
+        const there = new URL(url);
+        there.searchParams.set("options", `-c search_path=${schema}`);
+        const stores = await Promise.all(Array.from({ length: 6 }, () => openStore({ databaseUrl: there.toString() })));
+        const applied = await admin.query(`select id from ${schema}.schema_migration order by id`);
+        expect(applied.rows.map((r: { id: number }) => Number(r.id))).toEqual(Array.from({ length: SCHEMA_VERSION }, (_, i) => i + 1));
+        await Promise.all(stores.map((s) => s.close()));
+      } finally {
+        await admin.query(`drop schema ${schema} cascade`);
+        await admin.end();
+      }
+    });
+  });
+}
 if (url) behaves("store on PostgreSQL", () => openStore({ databaseUrl: url }), () => openStore({ databaseUrl: url }));
 else describe.skip("store on PostgreSQL (set TEST_DATABASE_URL)", () => it("is skipped", () => undefined));
 

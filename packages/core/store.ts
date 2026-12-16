@@ -268,8 +268,16 @@ export interface Store {
 interface Db {
   run(sql: string, params?: unknown[]): Promise<void>;
   all<T>(sql: string, params?: unknown[]): Promise<T[]>;
+  /**
+   * Run work that no other process may run at the same time (the schema's migrations): on
+   * PostgreSQL in one transaction under a lock that others wait for; on SQLite, as it is.
+   */
+  alone(work: (db: Pick<Db, "run" | "all">) => Promise<void>): Promise<void>;
   close(): Promise<void>;
 }
+
+/** The PostgreSQL advisory lock that migrations hold. Any number; this one is the store's. */
+const MIGRATION_LOCK = 736_600_1;
 
 /** Schema changes, applied once each, in order. Never edit one that has shipped: add the next. */
 const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string[] }> = [
@@ -400,14 +408,17 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
   },
 ];
 
-async function migrate(db: Db, dialect: "sqlite" | "postgres"): Promise<void> {
-  await db.run("create table if not exists schema_migration (id integer primary key, applied text not null)");
-  const done = new Set((await db.all<{ id: number }>("select id from schema_migration")).map((r) => Number(r.id)));
-  for (const m of MIGRATIONS) {
-    if (done.has(m.id)) continue;
-    for (const sql of m[dialect]) await db.run(sql);
-    await db.run("insert into schema_migration (id, applied) values (?, ?)", [m.id, new Date().toISOString()]);
-  }
+async function migrate(whole: Db, dialect: "sqlite" | "postgres"): Promise<void> {
+  await whole.alone(async (db) => {
+    await db.run("create table if not exists schema_migration (id integer primary key, applied text not null)");
+    // Read under the lock: a process that waited for another's migrations finds them done.
+    const done = new Set((await db.all<{ id: number }>("select id from schema_migration")).map((r) => Number(r.id)));
+    for (const m of MIGRATIONS) {
+      if (done.has(m.id)) continue;
+      for (const sql of m[dialect]) await db.run(sql);
+      await db.run("insert into schema_migration (id, applied) values (?, ?)", [m.id, new Date().toISOString()]);
+    }
+  });
 }
 
 /** The newest migration: the schema version a running server reports. */
@@ -460,6 +471,9 @@ function sqliteDb(file?: string): Db {
     async all<T>(sql: string, params: unknown[] = []) {
       return db.prepare(sql).all(...(params as Param[])) as unknown as T[];
     },
+    async alone(work) {
+      await work(this);
+    },
     async close() {
       db.close();
     },
@@ -483,6 +497,27 @@ async function postgresDb(url: string): Promise<Db> {
     },
     async all<T>(sql: string, params: unknown[] = []) {
       return (await pool.query(numbered(sql), params)).rows as T[];
+    },
+    async alone(work) {
+      const client = await pool.connect();
+      try {
+        await client.query("begin");
+        await client.query("select pg_advisory_xact_lock($1)", [MIGRATION_LOCK]);
+        await work({
+          async run(sql, params = []) {
+            await client.query(numbered(sql), params);
+          },
+          async all<T>(sql: string, params: unknown[] = []) {
+            return (await client.query(numbered(sql), params)).rows as T[];
+          },
+        });
+        await client.query("commit");
+      } catch (e) {
+        await client.query("rollback").catch(() => undefined);
+        throw e;
+      } finally {
+        client.release();
+      }
     },
     async close() {
       await pool.end();

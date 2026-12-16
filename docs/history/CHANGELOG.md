@@ -19,6 +19,8 @@ Who took part in an arc, and what they are paid for it. Store migration 7.
 - **Web application:** the arc's page shows who took part in each phase and what each is owed,
   names a character as having taken part, and writes an ended arc again as a new draft; the phase
   editor sets a phase's rewards; a character's page lists their arcs.
+- **Fixed:** two processes starting together on an empty or older PostgreSQL store could both
+  apply a migration, and one failed. Migrations now run in one transaction under a lock.
 - `/api/arcs/<id>` and `/api/characters/<name>` return `ledger` and `payouts`;
   `POST /api/content/<id>/copy` makes a new draft from any piece of the canon.
 
