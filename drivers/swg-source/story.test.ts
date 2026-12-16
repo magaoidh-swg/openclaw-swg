@@ -469,7 +469,7 @@ describe("arc", () => {
     expect(await (await sharedStore({ file }, {})).getArcRun(advanced)).toMatchObject({ state: "ended", endCause: "last_phase", outcome: "fell" });
   });
 
-  it("an agent's draft keeps when the arc runs, refuses a chain that loops, and the arc says it to agents; nothing starts by it", async () => {
+  it("an agent's draft keeps when the arc runs, refuses a chain that loops, and the arc says it to agents; nothing starts by it until it is on the roadmap", async () => {
     const file = join(mkdtempSync(join(tmpdir(), "swg-when-")), "stories.db");
     const { server } = await boot(file);
     const store = await sharedStore({ file }, {});
@@ -483,7 +483,7 @@ describe("arc", () => {
       new RegExp(`the arcs it follows come back to it: ${first} → ${second} → ${first}`),
     );
     const read = await server.gm.arc({ action: "read", arc: second });
-    expect(read).toContain("WHEN IT RUNS (written with the arc; it starts only when a person starts it): starts not before 2026-12-20 00:00 UTC; starts after Smugglers' Winter ended with driven-out, and 3 days more; starts at least 3 characters online, for 10 minutes");
+    expect(read).toContain("WHEN IT RUNS (written with the arc; not on the roadmap: it starts only when a person starts it, or puts it on the roadmap): starts not before 2026-12-20 00:00 UTC; starts after Smugglers' Winter ended with driven-out, and 3 days more; starts at least 3 characters online, for 10 minutes");
     // nothing acts on it: approved and past its date, it has not started
     await store.setContentState(second, "approved", "operator", "2026-12-16T12:00:00.000Z");
     const was = tick;
@@ -1016,7 +1016,7 @@ describe("the stop switch, and a returning player's story", () => {
     tick += 2 * 60 * 1000;
     expect(await asPerson("operator", () => server.gm.stop({}))).toContain("no scene was live");
     // again: nothing is left to stop
-    expect(await asPerson("operator", () => server.gm.stop({}))).toBe("no arc was running\npaused what the gamemaster mode may do alone: a person resumes it on the Modes page or the Now page.\nno scene was live\nleft as they are: what arcs put into the world (world), quests in players' journals, and every story's memory.");
+    expect(await asPerson("operator", () => server.gm.stop({}))).toBe("no arc was running\nheld the schedule: no arc starts, ends or is missed by its schedule until a person releases it (arc action=release, the Now page or the Settings page).\npaused what the gamemaster mode may do alone: a person resumes it on the Modes page or the Now page.\nno scene was live\nleft as they are: what arcs put into the world (world), quests in players' journals, and every story's memory.");
   });
 
   it("wakes the agent once when a player with an open story is back, and not for anyone else", async () => {
@@ -1218,6 +1218,84 @@ describe("world", () => {
     expect(places().at(-1)).toBe("any gcw rebel 3000");
     expect(await server.gm.arc({ action: "read", arc: id })).toContain("[world] taken out: 3000 war points for the Empire in gcw_region_tatooine_10");
     expect((await store.worldChanges({ arc: id, states: ["removed"] })).length).toBe(3);
+  });
+
+  it("the schedule runs with no agent: an armed arc starts by itself and its change is placed, expires and it is taken out, its follower starts and the branch not taken is missed; Stop everything holds it, and a restart starts what was due, late", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-schedule-")), "stories.db");
+    const { server, calls } = await boot(file);
+    const store = await sharedStore({ file }, {});
+    const at = (min: number) => new Date(NOW + min * 60_000).toISOString();
+    const write = async (title: string, data: Record<string, unknown>, when: { starts?: string; ends?: string } = {}) => {
+      const id = /draft (\S+) saved/.exec(await server.gm.draft({ kind: "arc", title, summary: "S", text: "x", ...when, data }))?.[1] ?? "";
+      await store.setContentState(id, "approved", "operator", at(0));
+      return id;
+    };
+    const outcomes = [
+      { id: "held", label: "Anchorhead held" },
+      { id: "fell", label: "Anchorhead fell" },
+    ];
+    const raids = await write("The Raids", { outcomes, phases: [{ title: "The camp", text: "A camp at Anchorhead.", days: 3, world: [tent], onTime: "fell" }] }, { starts: at(2), ends: at(5) });
+    const after = await write("The Long Night", { phases: [{ title: "Night", text: "x", days: 3 }], schedule: { follows: [{ arc: raids, outcomes: ["expired"] }] } });
+    const held = await write("The Feast", { phases: [{ title: "Feast", text: "x", days: 3 }], schedule: { follows: [{ arc: raids, outcomes: ["held"] }] } });
+    const closed = await write("The Old Fair", { phases: [{ title: "Fair", text: "x", days: 3 }], schedule: { startBy: at(-24 * 60) } }, { starts: at(-48 * 60) });
+    const later = await write("The Market", { phases: [{ title: "Market", text: "x", days: 3 }] }, { starts: at(10) });
+    const places = () => calls.filter((c) => c.method === "world" && c.params.action === "place").length;
+    const removes = () => calls.filter((c) => c.method === "world" && c.params.action === "remove").length;
+    const place = async (id: string) => store.getArcSchedule(id);
+    tick = NOW;
+    try {
+      // An agent asks: it waits for a person. A person puts each on the roadmap.
+      await expect(server.gm.arc({ action: "schedule", arc: raids })).rejects.toThrow(/needs a person's approval: putting the arc "The Raids" on the roadmap/);
+      for (const id of [raids, after, held, closed, later]) expect(await asPerson("operator", () => server.gm.arc({ action: "schedule", arc: id }))).toContain(`arc ${id} is on the roadmap`);
+      expect(await asPerson("operator", () => server.gm.arc({ action: "read", arc: closed }))).toContain("[schedule] put on the roadmap by operator");
+      await expect(asPerson("operator", () => server.gm.arc({ action: "schedule", arc: raids }))).rejects.toThrow(/is already on the roadmap/);
+      expect(await server.gm.arc({ action: "read", arc: raids })).toContain("WHEN IT RUNS (written with the arc; on the roadmap, scheduled: armed: the clock looks at it within a minute): starts not before 2026-12-16 12:02 UTC; it expires at 2026-12-16 12:05 UTC");
+
+      // 12:00: the window of the old fair closed before it was armed, so it is missed; the raids wait for their window
+      await server.gm.clock();
+      expect(await place(closed)).toMatchObject({ state: "missed", status: "its window closed at 2026-12-15 12:00 UTC before it started" });
+      // a missed arc is what happened: nobody starts it by hand either
+      await expect(asPerson("operator", () => server.gm.arc({ action: "start", arc: closed }))).rejects.toThrow(/was missed \(its window closed .*\)\. An arc runs once/);
+      expect(await place(raids)).toMatchObject({ state: "armed", status: "not before 2026-12-16 12:02 UTC" });
+      expect(await server.gm.arc({ action: "list" })).toContain(`${raids}  "The Raids"  approved, on the roadmap (scheduled): not before 2026-12-16 12:02 UTC`);
+
+      // 12:02, nobody connected: it starts by itself, and its tent is placed
+      tick = NOW + 2 * 60_000;
+      expect((await server.gm.clock()).schedule.map((m) => m.text)).toEqual(['"The Raids" started by its schedule']);
+      await server.gm.syncWorld();
+      expect(places()).toBe(1);
+      expect(await store.getArcRun(raids)).toMatchObject({ state: "running" });
+
+      // 12:05: it expires at its end by date and its tent is taken out; the arc that follows it on "expired" starts that minute, the one on "held" is missed
+      tick = NOW + 5 * 60_000;
+      const moved = (await server.gm.clock()).schedule.map((m) => `${m.what} ${m.title}`);
+      expect(moved).toEqual(["expired The Raids", "started The Long Night", "missed The Feast"]);
+      await server.gm.syncWorld();
+      expect(removes()).toBe(1);
+      expect(await store.getArcRun(raids)).toMatchObject({ state: "ended", endCause: "expired" });
+      expect(await store.getArcRun(raids).then((r) => r?.outcome)).toBeUndefined();
+      expect(await place(held)).toMatchObject({ state: "missed", status: "The Raids expired" });
+      expect(await server.gm.arc({ action: "read", arc: raids })).toContain('[expired] the arc expired in phase 1 "The camp": its end by date (2026-12-16 12:05 UTC) has passed');
+
+      // Stop everything: the market, due at 12:10, does not start while the schedule is held
+      expect(await asPerson("operator", () => server.gm.stop({ text: "a bad night" }))).toContain("held the schedule");
+      expect((await store.getArcRun(after))?.suspendedBy).toBe("stop");
+      tick = NOW + 11 * 60_000;
+      expect((await server.gm.clock()).schedule).toEqual([]);
+      expect(await store.getArcRun(later)).toBeUndefined();
+      await expect(server.gm.arc({ action: "release" })).rejects.toThrow(/needs a person's approval: releasing the schedule/);
+      expect(await asPerson("operator", () => server.gm.arc({ action: "release" }))).toContain("the schedule is released (it was held since");
+
+      // The service is stopped across 12:11 to 12:40 and started again: the market starts late, and its log says how late
+      tick = NOW + 40 * 60_000;
+      const again = await boot(file);
+      expect((await again.server.gm.clock()).schedule.map((m) => m.text)).toEqual(['"The Market" started by its schedule, 30 min after its date (the service was not running, or the schedule was held or switched off)']);
+      expect(await again.server.gm.arc({ action: "read", arc: later })).toContain("began by its schedule with phase 1 of 1 \"Market\", 30 min after its date");
+      // a person's pause by Stop everything is not undone by the schedule
+      expect((await store.getArcRun(after))?.state).toBe("suspended");
+    } finally {
+      tick = NOW;
+    }
   });
 
   it("drops what never reached the game when its arc is cancelled, even with the game down", async () => {

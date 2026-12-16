@@ -1,6 +1,6 @@
 // The Arcs pages' rules about outcomes (apps/web/src/lib/arcs.ts).
 import { describe, expect, it } from "vitest";
-import { atRichest, byRuleWords, endedWords, factWords, outcomeId, PATTERN_SLOTS, patternFrom, setRichest, untilFrom } from "../../apps/web/src/lib/arcs.ts";
+import { atRichest, byRuleWords, endedWords, factWords, outcomeId, PATTERN_SLOTS, patternFrom, placeWords, setRichest, untilFrom } from "../../apps/web/src/lib/arcs.ts";
 import { ARC_OUTCOME_ID, checkUntil } from "../core/arc.ts";
 import { checkPattern, PATTERN_SLOTS as CORE_SLOTS } from "../core/pattern.ts";
 
@@ -19,6 +19,17 @@ describe("an arc's outcome on its pages", () => {
     expect(endedWords({ state: "ended", endCause: "last_phase", outcome: "gone" }, OUTCOMES)).toBe("Ended after its last phase: gone");
     expect(endedWords({ state: "running" }, OUTCOMES)).toBeUndefined();
     expect(endedWords(undefined, OUTCOMES)).toBeUndefined();
+  });
+
+  it("says where an arc stands on the roadmap, in a sentence", () => {
+    expect(placeWords(undefined, undefined)).toBeUndefined();
+    expect(placeWords("scheduled", { status: "not before 2027-04-01 00:00 UTC", armedBy: "operator" })).toBe(
+      "On the roadmap, put there by operator: its window has not opened yet (not before 2027-04-01 00:00 UTC). The service starts it by itself when everything it needs is true.",
+    );
+    expect(placeWords("waiting", { status: "Smugglers' Winter has not ended" })).toBe("On the roadmap, waiting: Smugglers' Winter has not ended. The service starts it by itself the minute everything it needs is true.");
+    expect(placeWords("missed", { status: "Smugglers' Winter ended with driven-out" })).toBe("Missed: Smugglers' Winter ended with driven-out. An arc runs once: to tell it again, write it again as a new draft.");
+    expect(placeWords("started", { status: "started by its schedule, 2027-04-01 00:00 UTC" })).toBe("It left the roadmap when it started (started by its schedule, 2027-04-01 00:00 UTC).");
+    expect(endedWords({ state: "ended", endCause: "expired" }, [])).toBe("Ended when its time ran out");
   });
 
   it("says what the last phase gives by rule", () => {

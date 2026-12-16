@@ -1,0 +1,134 @@
+// The schedule of the arcs, as a person changes it: the Settings page's switch and how many arcs it
+// runs at once, and the warning on the Now page while Stop everything holds it. Releasing the hold
+// is the arc tool's `release`, run as the operator, so it goes through the same guard as an agent's.
+import { useState } from "react";
+import { Link } from "react-router";
+import { toast } from "sonner";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { api, type ScheduleView } from "@/lib/api";
+import { when } from "@/lib/format";
+import { useLoad } from "@/lib/live";
+import { act } from "@/pages/operate";
+
+/** Release the schedule held by Stop everything: the arc tool's `release`, as the operator. */
+async function release(done: () => void): Promise<void> {
+  const r = await act("arc", { action: "release" }, "The schedule is released: what was due starts within a minute, late, or is missed");
+  if (r && !r.isError) done();
+}
+
+/** The Settings page's section: whether arcs start and end by their schedules, and how many at once. */
+export function ScheduleSettings() {
+  const view = useLoad(() => api.schedule(), []);
+  const [many, setMany] = useState("");
+  const [busy, setBusy] = useState(false);
+  const v = view.data;
+  if (!v) return view.error ? <p className="text-sm text-muted-foreground">The schedule's settings cannot be read: {view.error}</p> : null;
+  const save = async (change: { on?: boolean; atOnce?: number }, done: string) => {
+    setBusy(true);
+    try {
+      await api.saveSchedule(change);
+      toast.success(done);
+      setMany("");
+      view.reload();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    }
+    setBusy(false);
+  };
+  const n = Number(many);
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">Arcs on the roadmap</CardTitle>
+        <CardDescription>
+          An arc a person put on the roadmap is started by this server when its schedule allows, ended at its end by date, and marked missed when its window closes first, with nobody connected. Nothing starts until a person puts it there, on the arc&apos;s page.
+          {` ${v.armed} arc${v.armed === 1 ? " is" : "s are"} on the roadmap, ${v.running} running or paused.`}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4 text-sm">
+        {v.held ? <HeldLine view={v} onReleased={() => view.reload()} /> : null}
+        <label className="flex items-start gap-2">
+          <input
+            className="mt-1"
+            type="checkbox"
+            checked={v.on}
+            disabled={busy || !v.actions}
+            onChange={(e) => void save({ on: e.target.checked }, e.target.checked ? "Arcs start and end by their schedules again" : "No arc starts, ends or is missed by its schedule until this is on again")}
+          />
+          <span>
+            Arcs start and end by their schedules
+            <span className="block text-muted-foreground">
+              Off: arcs on the roadmap wait, and none expires by its date; running arcs keep their phases. {v.onBy ? `Last changed by ${v.onBy}, ${when(v.onSince ?? "")}.` : "On unless switched off here."}
+            </span>
+          </span>
+        </label>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor="arcs-at-once">Arcs at once</Label>
+          <div className="flex flex-wrap items-center gap-2">
+            <Input id="arcs-at-once" className="w-24" type="number" min={1} max={20} placeholder={String(v.atOnce)} value={many} disabled={!v.actions} onChange={(e) => setMany(e.target.value)} />
+            <Button size="sm" variant="outline" disabled={busy || !v.actions || !Number.isInteger(n) || n < 1 || n > 20 || n === v.atOnce} onClick={() => void save({ atOnce: n }, `The schedule runs at most ${n} arc${n === 1 ? "" : "s"} at once`)}>
+              Save
+            </Button>
+            <span className="text-muted-foreground">
+              Now {v.atOnce}. The schedule starts no arc while this many run (those started by hand count); a person may still start more by hand.
+            </span>
+          </div>
+        </div>
+        {!v.actions ? <p className="text-muted-foreground">This server does not let the web application change its settings (SWG_MCP_WEB_ACTIONS).</p> : null}
+      </CardContent>
+    </Card>
+  );
+}
+
+/** The schedule held by Stop everything: since when, by whom, why, and Release. */
+function HeldLine({ view, onReleased }: { view: ScheduleView; onReleased: () => void }) {
+  const [busy, setBusy] = useState(false);
+  if (!view.held) return null;
+  return (
+    <div role="alert" className="flex flex-wrap items-center gap-2 rounded-md border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-sm">
+      <span>
+        <span className="font-medium">The schedule is held</span> since {when(view.held.since)}, by {view.held.by}: {view.held.why}. No arc on the{" "}
+        <Link className="underline underline-offset-4" to="/arcs">
+          roadmap
+        </Link>{" "}
+        starts, expires or is missed until a person releases it.
+      </span>
+      {view.actions ? (
+        <Button
+          size="sm"
+          variant="outline"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            await release(onReleased);
+            setBusy(false);
+          }}
+        >
+          Release
+        </Button>
+      ) : null}
+    </div>
+  );
+}
+
+/** The Now page's line: a warning while the schedule is held, a note while it is switched off. Nothing otherwise. */
+export function ScheduleLine() {
+  const view = useLoad(() => api.schedule(), []);
+  const v = view.data;
+  if (!v) return null;
+  if (v.held) return <HeldLine view={v} onReleased={() => view.reload()} />;
+  if (!v.on && v.armed > 0)
+    return (
+      <p className="text-sm text-muted-foreground">
+        Arcs do not start or end by their schedules: switched off on the{" "}
+        <Link className="underline underline-offset-4" to="/settings">
+          Settings page
+        </Link>
+        . {v.armed} on the roadmap wait{v.armed === 1 ? "s" : ""}.
+      </p>
+    );
+  return null;
+}

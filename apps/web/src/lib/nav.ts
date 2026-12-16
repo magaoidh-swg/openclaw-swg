@@ -52,7 +52,7 @@ export const NAV: Array<{ group: string; about: string; items: Array<{ to: strin
       { to: "/agents", needs: "agents", label: "Agents", about: "This server's agents, one for each mode: switch one off or on, connect a program as one, see when each was last used." },
       { to: "/names", needs: "names", label: "Names", about: "The names players can tell in game: the mode each is bound to, who may use it, and whether it is switched on." },
       { to: "/tools", label: "Tools", about: "Everything an agent can do on this server. Any of it can be run from here." },
-      { to: "/settings", label: "Settings", about: "Which AI model does which job, and the keys for them." },
+      { to: "/settings", label: "Settings", about: "Which AI model does which job, the keys for them, and whether arcs start by their schedules." },
       { to: "/words", label: "What the words mean", about: "This application's words, each explained with an example." },
     ],
   },

@@ -26,7 +26,7 @@
 import { readFileSync } from "node:fs";
 import { runTool, serveHttp, serveStdio, type McpOptions } from "../../packages/core/mcp.js";
 import { createAgents, offText } from "../../packages/core/agents.js";
-import { tickArcs } from "../../packages/core/arc.js";
+import { clockArcs } from "../../packages/core/arc-clock.js";
 import { openStore, sharedStore } from "../../packages/core/store.js";
 import { createDockerClient } from "../../packages/docker-engine/docker.js";
 import { CHRONICLE_PLANETS } from "./bridge.js";
@@ -343,12 +343,15 @@ async function main(): Promise<void> {
         await tickets.sweep().catch((e: unknown) => console.error(`[swg-gamemaster] tickets: ${e instanceof Error ? e.message : String(e)}`));
         // Turns that waited or ran too long end; old ones are forgotten.
         await desk.sweep().catch((e: unknown) => console.error(`[swg-gamemaster] turns: ${e instanceof Error ? e.message : String(e)}`));
-        // a phase that ends on a fact of the game reads it from the resource report's newest reading
-        return tickArcs(store, Date.now(), (await game?.gm.newsOptions()) ?? { names: settings.newsNames }, await game?.gm.arcFacts());
+        // The arcs: what their schedules expire, the phases that end (a phase that ends on a fact of the game reads
+        // the resource report's newest reading), what the schedules start and miss. Without a game nothing is
+        // started by a schedule (nothing answers), and the rest runs as always.
+        return game ? game.gm.clock() : clockArcs(store, Date.now(), { budgetArc: settings.budgetArc, news: { names: settings.newsNames }, gameUp: async () => false });
       })
-      .then((moves) => {
+      .then(({ moves, schedule }) => {
         clockWarned = false;
         for (const m of moves) console.error(`[swg-gamemaster] arc: ${m.text}`);
+        for (const m of schedule) console.error(`[swg-gamemaster] schedule: ${m.text}`);
         // A phase that just ended owes its rewards to whoever took part and is online now. Every ten
         // minutes the rest are looked at again: a login event that was missed must not cost a player.
         if (moves.length || ++ticks % 10 === 0) void game?.gm.payPending();

@@ -143,6 +143,8 @@ export function whoText(people: readonly NewsPerson[], names: boolean): string {
 
 export type NewsFact =
   | { what: "arc_started"; arc: string; title: string; phase: string }
+  /** An arc that ran past its end by date, its most days or its event, and ended in whatever phase. */
+  | { what: "arc_expired"; arc: string; title: string }
   | {
       what: "phase_ended";
       arc: string;
@@ -207,6 +209,9 @@ function fit(keep: string[], extra?: { at: number; text: string }): string {
 export function headlineFrom(fact: NewsFact, names: boolean): MadeHeadline {
   if (fact.what === "arc_started") {
     return { text: fit([`${bare(fact.title)} has begun: ${bare(fact.phase)}.`]), sourceKind: "arc", sourceId: fact.arc, key: `${fact.arc}:0:start` };
+  }
+  if (fact.what === "arc_expired") {
+    return { text: fit([`${bare(fact.title)} is over: its time has run out.`]), sourceKind: "arc", sourceId: fact.arc, key: `${fact.arc}:expired` };
   }
   if (fact.what === "count_half") {
     return { text: fit([`${bare(fact.title)}: ${fact.count} of ${fact.of} ${bare(fact.counts)}.`]), sourceKind: "arc", sourceId: fact.arc, key: `${fact.arc}:${fact.index}:half` };

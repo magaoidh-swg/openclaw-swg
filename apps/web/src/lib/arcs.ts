@@ -10,7 +10,7 @@ export interface Outcome {
 /** How a run ended, in words for a person. */
 export const END_CAUSE_WORDS: Record<string, string> = {
   last_phase: "after its last phase",
-  expired: "on its end date",
+  expired: "when its time ran out",
   event: "when its event ended",
   cancelled: "cancelled",
   out_of_canon: "when it was taken out of the canon",
@@ -22,6 +22,35 @@ export function endedWords(run: { state: string; endCause?: string; outcome?: st
   const how = END_CAUSE_WORDS[run.endCause ?? (run.state === "cancelled" ? "cancelled" : "")] ?? "";
   const label = run.outcome ? (outcomes.find((o) => o.id === run.outcome)?.label ?? run.outcome) : undefined;
   return `${run.state === "cancelled" ? "Cancelled" : `Ended${how ? ` ${how}` : ""}`}${label ? `: ${label}` : ""}`;
+}
+
+/** An arc's place on the roadmap, in a word for its badge. */
+export const PLACE_WORDS: Record<string, string> = {
+  scheduled: "scheduled",
+  waiting: "waiting",
+  started: "started by its schedule",
+  missed: "missed",
+};
+
+/**
+ * What a person reads about an arc's place on the roadmap: a sentence from its state and the line
+ * the clock stored. Undefined for an arc that is not on it.
+ */
+export function placeWords(place: string | undefined, row: { status: string; armedBy?: string } | undefined): string | undefined {
+  if (!place || !row) return undefined;
+  const by = row.armedBy ? `, put there by ${row.armedBy}` : "";
+  switch (place) {
+    case "scheduled":
+      return `On the roadmap${by}: its window has not opened yet (${row.status}). The service starts it by itself when everything it needs is true.`;
+    case "waiting":
+      return `On the roadmap${by}, waiting: ${row.status}. The service starts it by itself the minute everything it needs is true.`;
+    case "missed":
+      return `Missed: ${row.status}. An arc runs once: to tell it again, write it again as a new draft.`;
+    case "started":
+      return `It left the roadmap when it started (${row.status}).`;
+    default:
+      return undefined;
+  }
 }
 
 /** What the last phase gives by rule: "on its count: Anchorhead held; when its days run out: Anchorhead fell". */

@@ -23,6 +23,9 @@ error above its last line has failed.
 - **A PostgreSQL test that times out at 5000 ms** on a busy machine is the machine, not the change:
   run that file alone before you look further. CI is the judge.
 - **The Docker tests need a Unix socket**: run on Linux, macOS or WSL, not in a Windows shell.
+- **`tests/eras.test.ts` fails locally on a folder under `plugins/` that git ignores**: an old build
+  leaves `plugins/<old id>/dist/` behind after a plugin is renamed or removed, and the test counts
+  folders. `git status --ignored plugins` shows it; it is not the change.
 - One test file: `npx vitest run drivers/swg-source/roles.test.ts`. One test: add `-t "<name>"`.
 - **Mermaid is not checked by any test.** Parse every block you add or change: load
   `mermaid.min.js` in a headless browser and call `mermaid.parse` on each block of the file. A `;`

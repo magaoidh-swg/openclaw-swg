@@ -11,7 +11,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { api, rewardText, type ArcReward, type ArcView } from "@/lib/api";
-import { byRuleWords, endedWords, factWords } from "@/lib/arcs";
+import { byRuleWords, endedWords, factWords, PLACE_WORDS, placeWords } from "@/lib/arcs";
 import { ago, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
 import { cn } from "@/lib/utils";
@@ -20,7 +20,20 @@ import { WorldBadge } from "@/pages/world";
 import { BudgetCard, GiftsTable } from "@/pages/given";
 import { num } from "@/lib/format";
 
-const stateOf = (a: ArcView) => (a.run ? a.run.state : a.pattern && a.arc.state === "approved" ? "pattern" : a.arc.state === "approved" ? "ready to start" : a.arc.state);
+const stateOf = (a: ArcView) =>
+  a.run
+    ? a.run.state === "suspended" && a.run.suspendedBy === "stop"
+      ? "suspended (Stop everything)"
+      : a.run.state === "ended" && (a.run.endCause === "expired" || a.run.endCause === "event")
+        ? "expired"
+        : a.run.state
+    : a.pattern && a.arc.state === "approved"
+      ? "pattern"
+      : a.place
+        ? (PLACE_WORDS[a.place] ?? a.place)
+        : a.arc.state === "approved"
+          ? "ready to start"
+          : a.arc.state;
 
 export function ArcsPage() {
   const arcs = useLoad(() => api.get<ArcView[]>("arcs"), []);
@@ -45,7 +58,8 @@ export function ArcsPage() {
                     <StateBadge state={stateOf(a)} />
                   </div>
                   <p className="mt-1 text-sm text-muted-foreground">{a.arc.summary}</p>
-                  <p className="mt-2 text-sm">{a.run ? a.standing : a.pattern ? `A pattern: ${a.pattern}.` : `${a.phases.length} phase(s): ${a.phases.map((p) => p.title).join(" → ")}`}</p>
+                  <p className="mt-2 text-sm">{a.run ? (endedWords(a.run, a.outcomes) ?? a.standing) : a.pattern ? `A pattern: ${a.pattern}.` : `${a.phases.length} phase(s): ${a.phases.map((p) => p.title).join(" → ")}`}</p>
+                  {!a.run && a.armed && (a.place === "waiting" || a.place === "missed") ? <p className="mt-1 text-sm text-muted-foreground">{a.place === "missed" ? "Missed" : "Waits"}: {a.armed.status}</p> : null}
                 </Link>
               ))}
             </div>
@@ -165,16 +179,22 @@ export function ArcPage() {
                     <li key={w}>{w.charAt(0).toUpperCase() + w.slice(1)}.</li>
                   ))}
                 </ul>
-                {a.schedule.would ? (
+                {placeWords(a.place, a.armed) ? (
+                  <p className="text-sm font-medium">{placeWords(a.place, a.armed)}</p>
+                ) : a.schedule.would ? (
                   <p className="text-sm text-muted-foreground">
                     {a.schedule.would.what === "start"
-                      ? "Everything it needs is true now: on the roadmap it would start."
+                      ? "Everything it needs is true now: on the roadmap it would start within a minute."
                       : a.schedule.would.what === "missed"
                         ? `On the roadmap it would be missed: ${a.schedule.would.why}.`
                         : `On the roadmap it would ${a.schedule.would.open ? "wait" : "wait for its window"}: ${a.schedule.would.why.join("; ")}.`}{" "}
-                    Nothing starts it by itself yet: a person starts it below.
+                    It is not on the roadmap: it starts only when a person starts it, or puts it on the roadmap below.
                   </p>
                 ) : null}
+              </Section>
+            ) : placeWords(a.place, a.armed) ? (
+              <Section title="When it runs">
+                <p className="text-sm font-medium">{placeWords(a.place, a.armed)}</p>
               </Section>
             ) : null}
 
@@ -239,6 +259,13 @@ export function ArcPage() {
                 </Card>
               ) : !tools ? null : !tools.actions ? (
                 <ActionsOff />
+              ) : !a.run && a.place === "missed" ? (
+                <div className="flex flex-wrap items-center gap-3">
+                  <p className="text-sm text-muted-foreground">It was missed, and is kept as what happened: an arc runs once. To tell this story, start from a copy with new dates.</p>
+                  <Button size="sm" variant="outline" onClick={again}>
+                    Write it again as a new draft
+                  </Button>
+                </div>
               ) : !a.run ? (
                 <Card>
                   <CardHeader>
@@ -251,8 +278,22 @@ export function ArcPage() {
                   </CardHeader>
                   <CardContent className="flex flex-wrap items-center gap-3">
                     <Button disabled={busy || !(a.arc.state === "approved" || a.arc.state === "active")} onClick={() => run({ action: "start" }, "The arc has started")}>
-                      Start
+                      Start now
                     </Button>
+                    {a.armed?.state === "armed" ? (
+                      <Button variant="outline" disabled={busy} onClick={() => run({ action: "unschedule" }, "Taken off the roadmap: it no longer starts by itself")}>
+                        Take off the roadmap
+                      </Button>
+                    ) : a.armed?.state !== "missed" ? (
+                      <Button variant="outline" disabled={busy || a.arc.state !== "approved"} onClick={() => run({ action: "schedule" }, "On the roadmap: it starts by itself when its schedule allows")}>
+                        Put on the roadmap
+                      </Button>
+                    ) : null}
+                    <span className="text-xs text-muted-foreground">
+                      {a.armed?.state === "armed"
+                        ? "The service starts it by itself when its schedule allows, ends it at its end by date, and marks it missed if its window closes first."
+                        : "On the roadmap, the service starts it by itself when its schedule allows (When it runs, above), with nobody connected."}
+                    </span>
                   </CardContent>
                 </Card>
               ) : !live ? (

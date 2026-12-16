@@ -536,6 +536,38 @@ export interface ArcRun {
   endCause?: string;
   /** The outcome it ended with, by its id. */
   outcome?: string;
+  /** Who paused it: person, stop (Stop everything) or rule (a hold). */
+  suspendedBy?: string;
+}
+
+/** An arc's place on the roadmap: armed by a person, and what the schedule made of it. */
+export interface ArcScheduleRow {
+  arc: string;
+  state: "armed" | "started" | "missed" | "disarmed";
+  armedBy?: string;
+  armedAt?: string;
+  armedVersion?: number;
+  /** Why it waits, why it was missed, or how it started. */
+  status: string;
+  updated: string;
+}
+
+/** How a person sees an arc's place on the roadmap. */
+export type RoadmapPlace = "scheduled" | "waiting" | "started" | "missed";
+
+/** The schedule's settings, and how many arcs it holds. */
+export interface ScheduleView {
+  on: boolean;
+  atOnce: number;
+  onBy?: string;
+  onSince?: string;
+  held?: { why: string; by: string; since: string };
+  /** Arcs on the roadmap that have not started. */
+  armed: number;
+  /** Runs that are running or paused. */
+  running: number;
+  /** Whether this page may change them. */
+  actions?: boolean;
 }
 
 /** An arc of the canon with its run, when it has been started. */
@@ -555,6 +587,9 @@ export interface ArcView {
   schedule?: { words: string[]; would?: { what: "start" } | { what: "wait"; why: string[]; open: boolean } | { what: "missed"; why: string } };
   /** One line on where the run stands. */
   standing?: string;
+  /** Its place on the roadmap, when it was ever put there. */
+  armed?: ArcScheduleRow;
+  place?: RoadmapPlace;
   log?: Array<{ ts: string; kind: string; text: string }>;
   ledger?: Participation[];
   payouts?: Payout[];
@@ -836,6 +871,9 @@ export const api = {
   /** A new draft with the same words: to tell an arc again, or to start from a piece that worked. */
   copyContent: (id: string) => post<Content>(`/api/content/${id}/copy`, {}),
   correctOutcome: (arc: string, outcome: string) => post<ArcRun>(`/api/arcs/${arc}/outcome`, { outcome }),
+  /** The schedule's settings: whether arcs start and end by their schedules, how many at once, and whether Stop everything holds it. */
+  schedule: () => request<ScheduleView>("/api/schedule"),
+  saveSchedule: (change: { on?: boolean; atOnce?: number }) => post<ScheduleView>("/api/schedule", change),
   news: (all = false) => request<News>(`/api/news${all ? "?all=1" : ""}`),
   addNews: (headline: { text: string; planet: string; days: number }) => post<Headline>("/api/news", headline),
   editNews: (id: string, change: { text?: string; planet?: string; days?: number }) => post<Headline>(`/api/news/${id}`, change),

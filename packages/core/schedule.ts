@@ -12,7 +12,7 @@
  */
 import { ARC_OUTCOME_ID, ArcProblem, checkPhases, outcomesOf, type ArcPhase } from "./arc.js";
 import type { ArcRun, Content, Store } from "./store.js";
-import { check, playersInRange, sentence, SPECIAL_OUTCOMES, type Condition, type Facts } from "./conditions.js";
+import { check, dateWords, playersInRange, sentence, SPECIAL_OUTCOMES, type Condition, type Facts } from "./conditions.js";
 import { appliesNow } from "./content.js";
 
 export const SCHEDULE_MAX_DAYS = 365;
@@ -259,7 +259,9 @@ export function endConditions(s: Schedule): Condition[] {
 /** The schedule in sentences: what it waits for, what ends it, what holds it. */
 export function scheduleWords(s: Schedule, f: Pick<Facts, "titles"> = {}): string[] {
   return [
-    ...startConditions(s).filter((c) => c.kind !== "end_by").map((c) => `starts ${sentence(c, f)}`),
+    ...startConditions(s)
+      .filter((c) => c.kind !== "end_by")
+      .map((c) => (c.kind === "start_by" ? `must start by ${dateWords(c.at)}, or it is missed` : `starts ${sentence(c, f)}`)),
     ...endConditions(s).map((c) => sentence(c, f)),
     ...(s.hold ? [sentence({ kind: "hold", ...s.hold }, f)] : []),
     ...(s.repeat === "yearly" ? ["when it is over, next year's draft is written"] : []),

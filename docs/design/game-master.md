@@ -326,6 +326,7 @@ stateDiagram-v2
 | Conversations with the authoring agent | The store (the studio's own schema) | Yes | Yes | Yes |
 | What the AI did not write down | The agent's conversation on the host | Yes | Yes | Only if the host keeps that conversation |
 | An arc's run, its log, the ledger of who took part, and payouts owed | The store | Yes | Yes | Yes |
+| An arc's place on the roadmap (armed by whom, why it waits, missed), the schedule's switch, how many at once, and the hold of Stop everything | The store (tables `arc_schedule`, `setting`) | Yes | Yes: what was due meanwhile is done at the first tick, late, or missed if its window closed | Yes: nothing starts by the schedule while the game does not answer |
 | A world change: what it is, where, which arc and phase it belongs to | The store | Yes | Yes | Yes |
 | The characters and objects of a world change | Game memory only; not saved | **No**: the service places them again within a minute of the game being up | Yes | Yes |
 | A push on a region's war score | The game's database; it decays by itself | Yes | Yes | Yes |
@@ -507,19 +508,35 @@ phase it is in, since when, and what has been counted.
 stateDiagram-v2
     [*] --> Draft: a person writes it, or an agent drafts it
     Draft --> Approved: a person approves
-    Approved --> Running: start (an agent's start waits for a person)
+    Approved --> Scheduled: a person puts it on the roadmap (an agent's request waits for a person)
+    Scheduled --> Approved: taken off the roadmap, or sent back to draft
+    Scheduled --> Waiting: its window opened, a requirement is not met
+    Waiting --> Scheduled: its dates moved, the window has not opened
+    Scheduled --> Running: its window opened and everything it needs is true
+    Waiting --> Running: the last requirement came true
+    Approved --> Running: start by hand (an agent's start waits for a person)
+    Scheduled --> Missed: its start by date passed, or the arc it follows ended another way
+    Waiting --> Missed: the same
     state Running {
         [*] --> Phase
         Phase --> Phase: its days are over, its count is reached, its fact of the game is true, or an outcome advances it
     }
-    Running --> Suspended: suspend
+    Running --> Suspended: suspend, or Stop everything
     Suspended --> Running: resume (the time it stood still does not count)
     Running --> Ended: after the last phase, with an outcome when the arc names them
+    Running --> Expired: its end by date, its most days, or its event ended
+    Suspended --> Expired: the same, a pause does not stop the calendar
     Running --> Cancelled: cancel (an agent's cancel waits for a person)
     Suspended --> Cancelled
     Ended --> [*]
+    Expired --> [*]
     Cancelled --> [*]
+    Missed --> [*]
 ```
+
+Scheduled, Waiting and Missed are the arc's place on the roadmap (`arc_schedule.state`: `armed`,
+`missed`; scheduled or waiting is whether its *not before* has come). Expired is a run that
+`ended` with `end_cause` `expired` or `event`. No code that reads a run learns a new state.
 
 **Outcomes.** An arc may name 2 to 6 ways it can end (`data.outcomes`: an id such as `held` and
 the words "Anchorhead held"). Its last phase then ends with one of them, and arcs that follow it
@@ -532,6 +549,7 @@ in a line: a quest cannot branch, and a branch is a second arc.
 | Its days run out | The phase's `onTime` | `last_phase` |
 | Its fact of the game is true (`until`) | The phase's `onFact` | `last_phase` |
 | Someone advances it | The `outcome` they give (`arc action=advance outcome=held`): required when the arc names outcomes, refused when it is not one of them or the phase is not the last | `last_phase` |
+| It expires (its end by date, its most days, its event) | None; an arc that follows it on `expired` may start | `expired`, `event` |
 | It is cancelled | None | `cancelled` |
 | Its content leaves the canon | None | `out_of_canon` |
 | The arc names no outcomes | None | `last_phase` |
@@ -556,7 +574,8 @@ the Canon page has a section "When it runs".
 |---|---|---|
 | The kinds of requirement | `packages/core/conditions.ts` | Each checked against the facts of one moment (the time, every arc's run, the events in force, who is online), and said in a sentence. Met, not met, or unknown; **unknown is never taken for true** |
 | The schedule | `packages/core/schedule.ts` | The fields checked when the arc is saved (dates in order, numbers in range); the arcs and the event it names checked against the canon (`scheduleProblems`): on save of a draft a followed arc may not exist yet, on approval it must; an outcome must be the followed arc's (or `expired`, `cancelled`); **a chain that comes back to the arc is refused, naming the loop**. And the decisions, from facts: may it start (`mayStart`: start, wait with every reason, or missed), must it end (`mustEnd`), is it held (`holdNow`), and since when a timed requirement holds (`nextSince`) |
-| The pages and the agents | `/api/arcs/<id>`, `arc action=read` | The schedule in sentences, and for an arc that has not started what it would do now. Who is online is not asked there, so a requirement on players says it is not known |
+| The schedule at work | `packages/core/arc-clock.ts` | Arming and disarming (`armArc`, `disarmArc`), the checks every start makes (`startProblem`: it runs once, it is approved, no zone it needs is switched off, its budget), the start itself (`startArc`, shared by a person's start, an agent's and the clock's), an expiry (`expireArc`), and the clock's part (`clockArcs`) |
+| The pages and the agents | `/api/arcs/<id>`, `arc action=read`, the Settings and Now pages | The schedule in sentences; for an arc on the roadmap, where it stands and the one line the clock stored (why it waits, why it was missed); for one that is not, what it would do now. Who is online is not asked yet (#191, slice 4), so a requirement on players waits, saying it is not known |
 
 **A phase that ends on a fact of the game** (issue #172). A phase may say `until`: a resource
 type is gone (from one planet, or from every planet), or has so many days left or fewer. It is the
@@ -601,9 +620,46 @@ stateDiagram-v2
 | What if the game's bridge cannot give the richest point? | The pattern waits for that type and says why in its log once; a pattern that uses no place slot is drafted without asking the game |
 | Can it start an arc by itself? | No. Each draft waits for a person, and a person starts it or gives it a schedule (#191). An owner who wants a draft started with no one asked is asking for #144's mode |
 
-Nothing acts on a schedule yet: a person or an agent (with a person's approval) starts the arc,
-and its phases end as above. Putting an arc on the roadmap so that the clock starts it is issue
-#191's next slice.
+**On the roadmap.** A person puts an approved arc on the roadmap (arms it) on its page, or an agent
+asks with `arc action=schedule`, which waits for a person (`needsPerson`): arming is consent for the
+service to start the arc unattended, maybe months later. Approving is not arming. Taking it off
+(`unschedule`) asks nobody. An arc sent back to draft or archived leaves the roadmap, at once on the
+page and at the next tick for any other way. A missed arc is not armed again: it runs once.
+
+**The clock** (`clockArcs`, every minute, in `drivers/swg-source/main.ts`), with no model and no
+agent:
+
+```mermaid
+flowchart TD
+    t["tick, every 60 s"] --> held{"switched off on the Settings page,<br/>or held by Stop everything?"}
+    held -- "yes" --> phases
+    held -- "no" --> ends["1. ends: a running or paused run past its end by,<br/>its most days or its event expires"]
+    ends --> phases["3. the phases, as always: on time or count"]
+    phases --> gate{"switched on and not held?"}
+    gate -- "no" --> rest["payouts, zones, world changes, news"]
+    gate -- "yes" --> starts["4. starts: armed arcs, the earliest not before first,<br/>while fewer than arcs at once run and the game answers"]
+    starts --> missed["5. missed: the window closed,<br/>or the arc it follows ended another way"]
+    missed --> rest
+```
+
+- **A start by the schedule** goes through `startArc`, as a person's does, after the same checks
+  (`startProblem`). One that fails waits with the reason (its budget, a zone switched off), written
+  to its log once. The world changes are placed by the next `syncWorld`.
+- **An expiry** queues the payouts of the phase in progress (the arc's budget still holds), writes
+  a headline by rule ("… is over: its time has run out"), ends the content, and the next `syncWorld`
+  takes its world changes out.
+- **Arcs at once** (a setting, 2 unless changed): the schedule starts nothing while that many run;
+  arcs started by hand count and are never refused.
+- **The game down**: nothing starts by the schedule (there is nobody to tell); expiries and misses
+  still happen, being dates.
+- **Late is said**: a start or an expiry whose date fell while the schedule did not run (the
+  service was down, the schedule held or off) says in the arc's log how late it was.
+- **Stop everything** suspends every running arc with `suspended_by = stop` and holds the schedule
+  (`arcs:schedule_held` in the table `setting`). Releasing it is a person's: the Now page, the
+  Settings page, or `arc action=release`, which waits for a person. What was due meanwhile is
+  judged at the next tick, as after a restart.
+- **The Settings page** switches the schedule off (`arcSchedule`: off) and sets arcs at once
+  (`arcsAtOnce`). Off, armed arcs wait and nothing expires; running arcs keep their phases.
 
 ```mermaid
 flowchart TD
@@ -619,14 +675,19 @@ flowchart TD
 | What survives | Where |
 |---|---|
 | The schedule and the phases' least days | The arc's content (`starts`, `ends`, `data`) and its history, as the rest of the arc: across a restart of the service and of the game |
-| What it would wait for | Nowhere: worked out from the rows on each read |
+| Whether it is on the roadmap, by whom, which version, why it waits or was missed | The table `arc_schedule` (migration 20): across a restart of the service and of the game |
+| Who paused a run (a person, Stop everything, a rule) | `arc_run.suspended_by` (migration 20). A run paused before it has none, and is treated as a person's pause: never resumed by a rule |
+| Whether the schedule is on, held, and how many at once | The table `setting`: `arcSchedule`, `arcsAtOnce`, `arcs:schedule_held` |
+| When the schedule last ran | The key-value table, `arcs:schedule_ran`: a date that fell after it is late |
+| What it would wait for, for an arc not on the roadmap | Nowhere: worked out from the rows on each read |
 
 | Question | Answer |
 |---|---|
 | Who is the clock? | The game master service. Every minute it ends each phase whose days are over. No agent has to be connected |
 | Where is the run kept? | In the game master's database (`arc_run`, `arc_log`, `participation`, `payout`). Nothing in the game. How it ended and its outcome are columns of `arc_run`; a run that ended before migration 19 has neither, and is shown as ended with no outcome |
-| What survives a restart of the service? | Everything, the outcome included. After a long stop, the phase whose time passed ends at the first tick, and the next one starts then with its full length; a last phase that ends so gives its `onTime` outcome |
-| What survives a restart of the game? | Everything: the game holds none of it |
+| What survives a restart of the service? | Everything, the outcome and the roadmap included. After a long stop, the phase whose time passed ends at the first tick, and the next one starts then with its full length; a last phase that ends so gives its `onTime` outcome. At the first tick an armed arc whose *not before* passed meanwhile starts, its log saying how late; one whose *start by* passed too is missed ("while the service was not running"), never started late into a window a person closed; a run past its *end by* expires, its log giving the date it was due; a follower's delay counts from the other arc's end, not from the restart; Stop everything is still held |
+| What if a start was half made? | `startArc` writes the run first. The next tick sees the run and does not start it again; a second process that tries fails on the run's key and does nothing. The headline of a start may be missing; the log says it started |
+| What survives a restart of the game? | Everything: the game holds none of it. While the game does not answer, no arc starts by its schedule (it waits, saying so); expiries happen. When it answers, what was due starts at the next tick, and the world changes are placed again |
 | How does an in-game agent know? | `situation` ("IN FORCE") and `canon` ("ARCS") give the current phase's text on every read; `arc` reads the whole arc |
 | What does a phase do in the game? | Nothing by itself. Agents stage scenes and quests that fit it, per player |
 | Who counts? | An agent that saw it happen (`arc action=count`), or a person on the arc's page. The game does not report kills to the arc |

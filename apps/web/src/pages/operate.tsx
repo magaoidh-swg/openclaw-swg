@@ -208,7 +208,7 @@ export function StopSwitch() {
     <Card>
       <CardHeader>
         <CardTitle className="text-base">Stop everything</CardTitle>
-        <CardDescription>Suspends every running arc and ends every live scene. World changes, quests in journals and every story&apos;s memory stay. An arc continues from its page.</CardDescription>
+        <CardDescription>Suspends every running arc, ends every live scene, and holds the schedule: no arc on the roadmap starts or ends by itself until a person releases it. World changes, quests in journals and every story&apos;s memory stay. An arc continues from its page.</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-3">

@@ -310,7 +310,7 @@ export const TOOL_DOCS: ToolDocs = {
     ],
   },
   arc: {
-    when: "At the start of a storytelling session (list), before writing a story while an arc runs (read: your story belongs inside its current phase), when something the phase counts just happened (count), when an outcome ends a phase early (advance), and when the owner asks to start or stop an arc.",
+    when: "At the start of a storytelling session (list), before writing a story while an arc runs (read: your story belongs inside its current phase), when something the phase counts just happened (count), when an outcome ends a phase early (advance), and when the owner asks to start or stop an arc, or to put it on the roadmap to start by itself.",
     examples: [
       { ask: "Is a server-wide story running?", args: { action: "list" } },
       { ask: "What does the smuggler war arc say right now?", args: { action: "read", arc: "the-smuggler-war-k3f9" } },
@@ -319,6 +319,8 @@ export const TOOL_DOCS: ToolDocs = {
       { ask: "Tobin carried the warning to the farmers in a scene of yours: he took part. (Parked for a person when the game reported nothing he did in this phase.)", args: { action: "credit", arc: "the-smuggler-war-k3f9", player: "tobin", text: "carried the warning to the farms" } },
       { ask: "The players exposed Dravis: the raids phase is over.", args: { action: "advance", arc: "the-smuggler-war-k3f9", text: "Dravis was named in the cantina in front of a dozen players." } },
       { ask: "The last stand at Anchorhead is over and the town held. (The arc names its outcomes: held or fell.)", args: { action: "advance", arc: "the-raids-on-anchorhead-p2x7", outcome: "held", text: "The militia broke the last raid at the south gate." } },
+      { ask: "Let the Reprisal start by itself when the Smugglers' Winter ends. (It is parked until a person approves it.)", args: { action: "schedule", arc: "the-reprisal-m4t1" } },
+      { ask: "Do not let the Long Dark start by itself after all.", args: { action: "unschedule", arc: "the-long-dark-q8w2" } },
     ],
   },
   prop: {
