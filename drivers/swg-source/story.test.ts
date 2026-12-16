@@ -332,3 +332,13 @@ describe("chronicle rewards and chains", () => {
     expect(await make({ rewards: [{ kind: "credits", count: 5_000_000 }], confirmed_by_owner: true })).toContain("pays 5000000 credits");
   });
 });
+
+describe("nge_situation full", () => {
+  it("asks the bridge for the fuller picture only when told to", async () => {
+    const { server, calls } = await boot();
+    await server.gm.situation({ player: "kira" });
+    await server.gm.situation({ player: "kira", full: true });
+    await server.gm.situation({ player: "kira", full: "yes" });
+    expect(calls.filter((c) => c.method === "situation").map((c) => c.params.full)).toEqual([undefined, "1", undefined]);
+  });
+});

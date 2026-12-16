@@ -3,6 +3,15 @@
 Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions are tags
 `<plugin id>-v<version>`.
 
+## Server 0.19.0
+
+- **`nge_situation full=true`**: who the character is beyond their class. Expertise chosen,
+  pilot, beast master and chronicler careers; the weapon with its damage and what is worn;
+  vehicles, mounts, pets and ships; residence, city, guild and title; the war record; badges and
+  places visited. A weapon far above anything the game hands out is marked OUT OF SCALE, so an
+  agent does not build a fight around it. Needs the GM bridge at swgsource-dsrc ce81309 or later
+  (the `full` option of `situation`).
+
 ## Server 0.18.0, plugin `swg-source-nge` 0.7.0
 
 The game reports how a quest moves on, and a quest can pay and continue by itself. Needs the GM

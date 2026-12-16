@@ -695,6 +695,7 @@ Examples:
 ```text
 Read-only. What a storyteller needs to know before staging anything for an online character, in one call:
 - WHERE: planet, position, the city or the nearest one, a player city, indoors or out, day or night.
+- With full=true, also who the character is beyond their class: CAREERS (expertise chosen, pilot, beast master, chronicler), GEAR (the weapon with its damage, and what is worn; a weapon far above anything the game hands out is marked OUT OF SCALE: a fight cannot be balanced against it, so do not build the story on one), OWNS (vehicles, mounts, pets, ships), BELONGS (residence, city, guild and title), WAR RECORD, BADGES (places visited). Read it once when you plan a story, not on every beat.
 - WAR: how the Galactic Civil War stands in this region, on this planet and in the galaxy (which side holds it, or contested). City guards follow the region.
 - CHARACTER: profession and level, species, faction and standing, whether a Jedi, guild, group, what they are doing now, weapon, how long they have played.
 - NEARBY: other players in range (profession, level, faction) and the kinds of NPCs around, hostile ones first. Game masters in god mode and hidden players are left out.
@@ -704,6 +705,7 @@ Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console):
 Use when: Before you stage a scene or write a quest for someone, and whenever you need to know what is around them: the place, who holds it in the war, who the character is, and who else is there. A story that ignores these reads as tone deaf. For a character's inventory or exact skills use nge_inspect and nge_inventory.
 Examples:
 - "What is going on around kira right now?" → {"player":"kira"}
+- "I am about to plan a story for kira: who is she, beyond her class?" → {"player":"kira","full":true}
 - "Who and what is within earshot of kira?" → {"player":"kira","range":24}
 ```
 
@@ -711,6 +713,7 @@ Examples:
 |---|---|---|---|
 | `player` | string | yes | The character's first name (as in game; case does not matter). |
 | `range` | integer |  | Metres searched for players and NPCs. Default 64. |
+| `full` | boolean |  | true adds the fuller picture of the character: careers, gear, what they own, where they belong, the war record, badges. For planning a story. |
 
 ## nge_scene
 
