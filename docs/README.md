@@ -5,14 +5,19 @@ notes) is kept only in [history/](history/README.md).
 
 | Document | What it covers |
 |---|---|
+| [getting-started.md](getting-started.md) | Trying it beside your own SWG Source test server: what it takes, in order, with a check for each step and the steps that are still rough; and one prompt to give to your own coding agent |
 | [stack.md](stack.md) | Running everything together: the web application, the game master service, the studio and their database behind one address; the pages; the model behind the Studio; sign-in; backup |
 | [mcp-server.md](mcp-server.md) | Running the server for either driver, every setting, connecting a client |
 | [tools/swg-source.md](tools/swg-source.md) | Every SWG Source tool as an agent reads it: description, use case, examples, parameters (generated) |
 | [tools/core3.md](tools/core3.md) | The same for Core3 (generated) |
+| [core3.md](core3.md) | The Core3 driver: every setting, what the game server's image must provide, how its tools work, and what the web application shows on a Core3 server |
 | [design/architecture.md](design/architecture.md) | The layers, what is shared and what belongs to a driver, how guidance reaches an agent |
 | [design/game-master.md](design/game-master.md) | How the storytelling side works on SWG Source: layers, technology choices, what the AI decides live and what it writes once, where every piece of state lives, flows and lifecycles as diagrams, and what happens across restarts and absences |
 | [design/gm-bridge-protocol.md](design/gm-bridge-protocol.md) | The SWG Source game-master endpoint: wire format, verbs, events, rules for adding a verb |
-| [../skills/](../skills/README.md) | How-to guides for agents, per driver |
+| [knowledge/](knowledge/README.md) | What we know about the game engines: one file for each finding, with how it was found and what it means for this product |
+| [showcase.md](showcase.md) | The pictures on the project site, and how to take them again |
+| [../AGENTS.md](../AGENTS.md) | For an agent that works on this repository: what every change is held to, how work is done, and the skills in `.agents/skills/` |
+| [../skills/](../skills/README.md) | How-to guides for in-game agents, per driver, served by the product |
 | [../prompts/](../prompts/README.md) | System prompt examples, one per kind of server |
 
 ## Proposals
@@ -25,4 +30,6 @@ content has moved into the documents above.
 | [proposals/living-world.md](proposals/living-world.md) | AI-directed scenes, AI-written Chronicles quests, towns that change, and story arcs that run for weeks: what the game offers today, the design, and the order of building |
 | [proposals/platform.md](proposals/platform.md) | The supporting service: a web application to see what the AI is doing and what is stored, a PostgreSQL database, and one address for people (`/`) and agents (`/mcp`). What stays in the game and what stays out, the records, the pages, and the order of building |
 | [proposals/studio.md](proposals/studio.md) | People and AI writing the world together: the React, Bun, shadcn and assistant-ui web application, a Python agent service behind a chat, the content admins author (setting, themes, server events, templates, cast), approval, and how the in-game AI uses it |
+| [proposals/agents-inside.md](proposals/agents-inside.md) | Where the in-game agents run: an external agent host over MCP beside the application running them itself, a recommendation, and the design of a runner (a tell's path, sessions, a turn's limits and states, prompts and feedback on a page). Who a player talks to: the names Support, Writer and GM, the modes behind them, who may use each, what each refuses. The bridge as something other servers can install |
+| [proposals/resources.md](proposals/resources.md) | Resources, harvesting and the market as a source of stories: how the game spawns and replaces resources (with the file each fact was read in), what a script and the database can tell, the resource report for a planet, an arc that follows a resource's life, news of prices, what the game master must never do to the economy, privacy, and the steps |
 | [proposals/game-systems.md](proposals/game-systems.md) | The game's own systems and what the game master does with each, for operations and for the living world, with the file each was read in: what is used, what could be, what the game pays by level, where the product built its own, the ten things worth building next, how far Chronicles go, what can be known about a player, and what a design must not assume |

@@ -83,6 +83,7 @@ docker compose up -d
 - Agents connect to `http://<host>:8080/mcp` with `Authorization: Bearer <token>`.
 
 Details, the pages, the models and their API keys, sign-in and backup: [docs/stack.md](docs/stack.md).
+Trying it on your own test server, step by step or with a prompt for your coding agent: [docs/getting-started.md](docs/getting-started.md).
 The game master service alone, without the web application (either driver):
 [docs/mcp-server.md](docs/mcp-server.md).
 
@@ -165,32 +166,35 @@ A person in the web application acts through the same tools, recorded as `operat
 
 ## State of the project
 
-A working first version, run on one private server.
+A working first version, run on one private server. "Tested" means automated tests against a
+made-up game; "played in game" means a person watched it with a test character. What each part
+is, and the detail of how far it was tried:
+[the design document](docs/design/game-master.md#10-how-far-each-part-has-been-tried).
 
 | | State |
 |---|---|
 | Game-master support tools, both drivers | In use |
 | Scenes, the situation report, journal quests | Built; played in game |
 | Story memory, activity log, event intake | Built; tested |
-| Modes (developer, QA, support, game master, author, narrator) with limits, an approval policy and a target rule; the Modes page | Built; tested. Not yet run with two agents on a live server |
+| Modes: six roles, each with limits, an approval policy and a target rule; the Modes page | Built; tested. Not yet run with two agents on a live server |
 | The canon, the web application, the studio | Built as a first version; not yet used by people other than its author |
-| An agent running a whole story by itself from a plain request; quest events, rewards, chains, things to find and objectives open together; a scene that wakes the agent | Built; played in game with a test character |
-| Acting from the web application; arcs with phases, a clock, a ledger of who took part and payouts held until a player's next login | Built as a first version; tested, not yet run over days with players |
-| A complete, playable story from one description: written by the Studio, checked against the game, approved by a person, started for a character and run by the server with no model | Built as a first version; see the changelog for how far it has been played |
-| Towns that change with an arc: characters, patrols, objects and war score pushes that a phase places and takes out again; the stop switch; an agent woken when a player with an open story returns | Built as a first version; placed, lost, put back and removed in game with a test character, and put back after a restart of the whole game |
-| Approvals: a risky action an agent asks for is parked, shown on a page with who asked and why, and runs only after a person's click; a policy for each role (nothing, risky actions, everything) | Built as a first version; tested, not yet used in a browser or in game |
-| Support tickets: a player's problem kept from the first message to "is it fixed?"; verified by reading, with the reads kept; the fix as a plan of exact calls that a person approves as a whole; the support mode changes the game only as a call of an approved plan; the player's answer by tell; the Tickets pages | Built as a first version; tested against the made-up game, and the pages driven in a browser against the service with no game. Not yet used in game with an agent and a player. The player answers by tell: a window with buttons (issue #151) and the game's own `/report` are not built |
-| Budgets: everything given is recorded and counted against a reward table by level (from the game's own mission and quest tables) and budgets for a character's day, an agent's day and an arc; over one, an agent's call waits for a person with the numbers; an arc's payout stops at the arc's budget; a ledger line needs a reason the service can see; the Given page | Built as a first version; tested, and the pages looked at in a browser with made-up records; not yet used in game |
-| A token for each agent: made on the Agents page and shown once, kept as a hash, named in the activity log, the approvals and the budgets, withdrawn alone | Built; tested over HTTP, and driven in a browser with no game. Not yet used by an agent on a live server |
-| What the models cost: every run of a Studio job and every line of a character that answers, with its tokens, on a Model use page with an estimated cost where the price is known; warnings on the Now page for a job that keeps failing and a character at its hourly ceiling | Built as a first version; tested with a scripted model. Prices are listed for Anthropic's models only; no real provider's usage has been recorded yet |
+| An agent running a whole story from a plain request; quest events, rewards, chains, things to find, objectives open together; a scene that wakes the agent | Built; played in game with a test character |
+| Acting from the web application; arcs with phases, a clock, a ledger and payouts held until a player's next login | Built as a first version; tested, not yet run over days with players |
+| A playable story from one description: written by the Studio, checked against the game, approved by a person, run by the server with no model | Built as a first version; see the changelog for how far it has been played |
+| Towns that change with an arc; the stop switch; an agent woken when a player with an open story returns | Built as a first version; placed, lost, put back and removed in game with a test character, and put back after a restart of the whole game |
+| Approvals: a risky action is parked and runs only after a person's click; a policy for each role | Built as a first version; tested, not yet used in a browser or in game |
+| Support tickets: verify by reading, a plan of exact calls, one approval, the player's answer; the Tickets pages | Built as a first version; tested against the made-up game, and the pages driven in a browser against the service with no game. Not yet used in game with an agent and a player. The player answers by tell: a window with buttons (issue #151) and the game's own `/report` are not built |
+| Budgets: every gift recorded and counted against a reward table by level and budgets for a character's day, an agent's day and an arc; the Given page | Built as a first version; tested, and the pages looked at in a browser with made-up records; not yet used in game |
+| A token for each agent: shown once, kept as a hash, named in every record, withdrawn alone | Built; tested over HTTP, and driven in a browser with no game. Not yet used by an agent on a live server |
+| What the models cost: the Model use page, and warnings on the Now page | Built as a first version; tested with a scripted model. Prices are listed for Anthropic's models only; no real provider's usage has been recorded yet |
 | Settings: API keys for Anthropic, OpenAI, xAI, a compatible server or a local Ollama, and a model with an effort for each job | Built as a first version; tried in a browser against a local model |
-| Places picked from the planets' own maps (banks, cantinas, starports, trainers, points of interest), read from the running game | Built as a first version; read from a live game (four zones in 11 seconds) and used in a browser |
-| Places checked against the game before anything is put there: a world change, a prop, the waypoint of a find or a scene; a bad point moved to the good one within 15 m or refused with the reason; a draft story or arc with a bad place refused; the picker says whether a player can stand at a point | Built as a first version; the checker was run once against a live game (six points in Theed). It tells a building from open ground and refuses a cliff edge. It does **not** detect the case it was written for: two points believed to be inside a palace wall read like the open plaza, because world geometry that is not an object is not seen (issue #138 stays open). Placing through it, and the page, have not been tried live |
-| Names checked before a tool sends anything: a creature, item, buff, skill, xp type, relic, quest, badge, collection or object template the game does not have is refused with close names, for every tool that names one, and for a cast entry and an arc as drafts; a table that cannot be read does not block | Built; tested against a made-up game, not yet run against a live one |
-| A character's voice kept to what it knows: a list of facts for a cast entry or a placed character, the instruction to say it does not know the rest, and six questions that try the chosen model from the Settings page | Built; the grading is tested, the questions have not been put to a real model |
-| The place picker names the planets that have not started (the game starts them when a player first travels there), whose maps cannot be read yet | Built; the API is tested, the page has not been tried in a browser |
+| Places picked from the planets' own maps, read from the running game | Built as a first version; read from a live game (four zones in 11 seconds) and used in a browser |
+| Places checked against the game before anything is put there; a bad point moved within 15 m or refused | Built as a first version; the checker was run once against a live game (six points in Theed). It tells a building from open ground and refuses a cliff edge. It does **not** detect the case it was written for: two points believed to be inside a palace wall read like the open plaza, because world geometry that is not an object is not seen (issue #138 stays open). Placing through it, and the page, have not been tried live |
+| Names checked before a tool sends anything: one the game does not have is refused with close names | Built; tested against a made-up game, not yet run against a live one |
+| A character's voice kept to what it knows; six questions that try the chosen model | Built; the grading is tested, the questions have not been put to a real model |
+| The place picker names the planets that have not started | Built; the API is tested, the page has not been tried in a browser |
 | A placed character that answers players by itself, with a model of your choice and no agent awake | Built as a first version; talked to in game with a test character |
-| The news: headlines written by rule when an arc or a playable story moves, an edition for each planet, told to characters that answer and to agents, a News page to write, change and remove them | Built as a first version; tested, not yet tried with players. The NewsNet terminals in the game do not show it yet: that needs a change to the game's scripts (issue #131, step 2) |
+| The news: headlines by rule when an arc or a story moves, an edition for each planet, the News page | Built as a first version; tested, not yet tried with players. The NewsNet terminals in the game do not show it yet: that needs a change to the game's scripts (issue #131, step 2) |
 
 ## In-game tells (OpenClaw)
 
@@ -215,10 +219,11 @@ apps/web/                the web application (React, Bun) and the stack's entry
 apps/studio/             the studio service (Python)
 deploy/                  the stack as a compose file
 plugins/                 OpenClaw adapters: in-game tells channels
-skills/                  how-to guides for agents, baked into each driver
+skills/                  how-to guides for in-game agents, baked into each driver
 prompts/                 system prompt examples
 site/                    the project site (GitHub Pages)
 docs/                    how to run it, tool reference, design
+docs/knowledge/          what was learned about the game engines, one finding to a file
 docs/proposals/          designs for what is not built yet
 docs/history/            decisions, earlier plans and release notes: the only place the past is kept
 ```
@@ -240,6 +245,12 @@ cd apps/studio && uv sync && uv run ruff check src tests && uv run ty check src 
 Tests keep the documentation honest: every tool must have a use case and examples that fit its
 schema, the pages in `docs/tools/` are generated from the tools (`UPDATE_DOCS=1 npm test`), every
 link must resolve, and nothing outside `docs/history/` may tell how the repository got here.
+
+Working on this repository, as a person or with a coding agent, starts at
+[AGENTS.md](AGENTS.md): what every change is held to and how work is done. The step-by-step
+guides are the skills in [`.agents/skills/`](.agents/skills/) (the checks, adding a tool, the
+store, a page, the Studio, the GM bridge, trying a change in game), and what has been learned
+about the two game engines is in [docs/knowledge/](docs/knowledge/README.md).
 
 Releases: a tag `v<version>` publishes the three images (`swg-gamemaster`, `swg-gamemaster-web`,
 `swg-gamemaster-studio`) under that version; a tag `<plugin id>-v<version>` publishes that plugin's

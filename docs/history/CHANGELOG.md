@@ -1,12 +1,15 @@
 # Changelog
 
 Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions are tags
-`<plugin id>-v<version>`.
+`<plugin id>-v<version>`. A change that has merged and is not released yet is under "Unreleased";
+a release gives that heading its version and starts an empty one.
 
-## Unreleased: tool names without a prefix
+## Unreleased
+
+### Tool names without a prefix, one web application, the Pre-CU plugin as a channel
 
 Tool names without a prefix, one web application that shows what a server has, and the Pre-CU
-plugin as a channel only (issue #122). Not released yet: no version, no tag.
+plugin as a channel only (issue #122).
 
 **Read this before you update a running server.**
 
@@ -33,7 +36,7 @@ plugin as a channel only (issue #122). Not released yet: no version, no tag.
   approval and an approved plan stay valid. The arguments and results of past calls keep the words
   they had. The Studio's conversations are not changed: nothing in them is read by tool name.
 
-### Names
+#### Names
 
 - **A tool is named for what it does**: `status`, `story`, `world`, `grant`, `guide`. One
   instance serves one game server with one driver, so the name need not say which kind of server
@@ -42,7 +45,7 @@ plugin as a channel only (issue #122). Not released yet: no version, no tag.
   plans, the story runner, hints in results, the guides and prompts, the web application, the
   Studio's prompt, the reference pages.
 
-### One web application for every kind of server
+#### One web application for every kind of server
 
 - **The service says what this server has.** `GET /api/tools` answers with the driver's name and
   a list of features, read from the tools that exist and the parts the service has
@@ -58,12 +61,40 @@ plugin as a channel only (issue #122). Not released yet: no version, no tag.
   game server or stop it are not run from the page. Core3 keeps no approvals, modes or agents:
   its one token is the developer's.
 
-### Moved
+#### Moved
 
 - Core3's guides are in `skills/core3/` (they were in the plugin's folder), and the plugin's long
   README is `docs/core3.md`: the driver's settings and what the game server's image must provide.
 - `drivers/swg-source/calllog.ts` is `packages/core/calllog.ts`: both drivers write the activity
   log with it.
+
+### Skills and a knowledge base for agents who work on this repository
+
+Issue #156. Documents and one test; the service, the web application and the Studio are
+unchanged, and a running server needs nothing.
+
+- **Ten skills in `.agents/skills/`**, with pointers in `.claude/skills/`: the workflow from an
+  issue to a release, the checks and the made-up game, adding a tool, the store, a page, the
+  Studio, the SWG Source engine, a verb of the GM bridge, Core3 as far as its driver needs, and
+  trying a change in the real game. `AGENTS.md` lists them.
+- **`docs/knowledge/`**: one file for each finding about the game engines that was expensive to
+  learn, each with the fact, how it was found and what it means for this product. Eighteen to
+  start with, taken from this changelog, the proposals, the design document and the game's
+  source.
+- **`AGENTS.md` has a section "When you learn something"**: a fact about an engine goes to the
+  knowledge base, a way of working into a skill, a decision into the section it belongs to, in
+  the same pull request. A pull request template asks where it went. `CLAUDE.md` points at
+  `AGENTS.md`.
+- `AGENTS.md` is shorter: the detail of its rules moved to the skills, and the index of the
+  game's systems to the top of `docs/proposals/game-systems.md`. The README's status table names
+  each part in fewer words and keeps how far each was tried.
+- **A correction.** `docs/proposals/game-systems.md` said a script the bridge attaches runs after
+  the game's own. It runs first: `obj_id.attachScript` puts a new script at the front of the
+  list. The appendix of `docs/proposals/news-terminals.md` still describes the first design,
+  which listed the news script first in the terminal's template; the script that is in the game
+  is listed last.
+- `tests/skills.test.ts`: a skill's front matter and pointer, the knowledge base's index, and
+  that a path written in backticks in `AGENTS.md`, a skill or the knowledge base exists.
 
 ## Server 0.34.0
 
