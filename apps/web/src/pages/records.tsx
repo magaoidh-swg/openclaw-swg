@@ -73,6 +73,11 @@ export function NowPage() {
               <Stat value={o.last24h.calls} label="tool calls, 24 h" />
               <Stat value={o.last24h.failedCalls} label="failed or refused, 24 h" />
               {there("events") ? <Stat value={o.last24h.events} label="game events, 24 h" /> : null}
+              {there("tells") ? (
+                <Link to="/tells" title="Every tell a player sent to one of this server's names">
+                  <Stat value={o.last24h.tells ?? 0} label="tells from players, 24 h" />
+                </Link>
+              ) : null}
             </div>
             <Card>
               <CardHeader>

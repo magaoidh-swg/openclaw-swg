@@ -99,6 +99,8 @@ export interface NgeSettings {
   inboxFile: string;
   /** The name tells to the agent are addressed to, and replies come from ([ChatServer] agentChatName). */
   agentChatName: string;
+  /** Whether the service itself reads the inbox (tells.ts): off, record (keep and route, say nothing) or answer-refusals. Default record. */
+  tellIntake: "off" | "record" | "answer-refusals";
   /** What is particular about this server's world, in the owner's words; shown with every situation report. */
   setting: string;
   /** Characters an agent changes only after a person approved the call. */

@@ -53,6 +53,43 @@ central server's own, never given twice
 
 Not tried on a live game: no zone was taken down for it.
 
+### The service reads the tells, and routes them to names
+
+The game master service takes in the tells players send to the game's agent name, keeps each one
+once, and records where it would go by a table of names (issue #176, the first step of
+[running the agents inside](../proposals/agents-inside.md)). No model runs and nothing answers.
+
+**Read this before you update a running server.**
+
+- **Store migration 16**: the tables `tell` and `name`; applied at the first start.
+- **The service now reads the game's inbox file** (`inboxFile`), every three seconds, on every
+  `swg-source` server. It only reads: nothing is taken from the OpenClaw channel plugin, which
+  keeps its own place in the same file and works as before. Nothing written before this version
+  first starts is taken in.
+- **A new setting, `tellIntake`**, default `record`: tells are kept and routed, and the service
+  says nothing to any player. `answer-refusals` also tells a refused sender why, once in ten
+  minutes: do not use it on a server whose channel plugin refuses senders too, or a player gets
+  two answers. `off` stops the reading and hides the two pages.
+- **Until a name is added on the Names page, every tell is recorded as refused: no such name.**
+  Add the game's `agentChatName` there and bind it to a mode.
+
+What is new:
+
+- **Names** (Setup): a name players can tell, the mode it is bound to, who may use it (everyone,
+  the server's team as the game's own admin table knows it, or the characters you list), on or
+  off, a greeting. Added and changed with a form. A mode that holds every tool cannot be saved
+  for a name everyone may use: the service refuses it.
+- **Tells** (Records): every tell with its decision, "would go to Support (support)" or refused
+  with the reason (no such name, switched off, not allowed, sent by a name itself, no text), by
+  name and by decision. The Now page counts the last day's.
+- The rules are `packages/core/route.ts`; the intake is `drivers/swg-source/tells.ts`. How a line
+  of the inbox is read moved to `packages/core/tells.ts`, which the channel plugin
+  `swg-source-nge` uses too.
+- The data API says whether a server has the pages (features `tells` and `names`).
+
+Not tried in game: the tests feed a made-up inbox, and the pages were driven in a browser against
+the service with no game.
+
 ## Server 0.35.0, plugin `swg-emu-precu` 0.8.0
 
 ### Tool names without a prefix, one web application, the Pre-CU plugin as a channel

@@ -15,10 +15,9 @@ export function parseAccessMode(value: unknown): AccessMode {
   return typeof value === "string" && (ACCESS_MODES as readonly string[]).includes(value) ? (value as AccessMode) : "all";
 }
 
-/** `god=true admin=false` out of the bridge's inspect line; a missing field is false. */
-export function parseStaffFlags(inspectText: string): { god: boolean; admin: boolean } {
-  return { god: /(^|\s)god=true(\s|$)/.test(inspectText), admin: /(^|\s)admin=true(\s|$)/.test(inspectText) };
-}
+// How the bridge's inspect line is read is shared with the service's own intake of tells.
+import { parseStaffFlags } from "../../../packages/core/tells.js";
+export { parseStaffFlags };
 
 export interface AccessChecker {
   /** True when this character may talk to the agent under `mode`. Anything that cannot be confirmed is refused. */

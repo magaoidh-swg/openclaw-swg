@@ -143,7 +143,7 @@ A person in the web application acts through the same tools, recorded as `operat
 |---|---|
 | Quests the game master wrote, and a player's progress in them | In the game, as ordinary game objects the game saves |
 | NPCs of a scene | In the game's memory only; they expire |
-| Stories, arcs and the phase each is in, the news, the activity log, the agents (never their tokens), the game's events as reported, the canon, the studio's conversations, what the application's own model calls used | The game master's PostgreSQL (a SQLite file when the service runs alone) |
+| Stories, arcs and the phase each is in, the news, the activity log, the agents (never their tokens), the game's events as reported, the tells players sent to a name and the names, the canon, the studio's conversations, what the application's own model calls used | The game master's PostgreSQL (a SQLite file when the service runs alone) |
 | The change journal, for undo | A file in the state folder |
 | The game's database | Read on request (`sql`); never written |
 
@@ -176,6 +176,7 @@ is, and the detail of how far it was tried:
 | Game-master support tools, both drivers | In use |
 | Scenes, the situation report, journal quests | Built; played in game |
 | Story memory, activity log, event intake | Built; tested |
+| Tells taken in by the service: each tell kept once and routed by a table of names (a name in game, its mode, who may use it); the Names and Tells pages | Built as a first version; tested against a made-up inbox, and the pages driven in a browser against the service with no game. Not yet run against a game. Nothing answers a player from it: a routed tell is recorded as "would go to Support" |
 | Modes: six roles, each with limits, an approval policy and a target rule; the Modes page | Built; tested. Not yet run with two agents on a live server |
 | The canon, the web application, the studio | Built as a first version; not yet used by people other than its author |
 | An agent running a whole story from a plain request; quest events, rewards, chains, things to find, objectives open together; a scene that wakes the agent | Built; played in game with a test character |

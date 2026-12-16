@@ -5,7 +5,7 @@
  */
 
 /** Every feature a page can need. The web application has the same list (apps/web/src/lib/features.ts); a test holds them together. */
-export const FEATURES = ["studio", "canon", "arcs", "approvals", "tickets", "world", "news", "stories", "characters", "events", "changes", "budgets", "modes", "agents", "map"] as const;
+export const FEATURES = ["studio", "canon", "arcs", "approvals", "tickets", "world", "news", "stories", "characters", "events", "changes", "budgets", "modes", "agents", "map", "tells", "names"] as const;
 export type Feature = (typeof FEATURES)[number];
 
 /** What a feature is read from. */
@@ -20,6 +20,8 @@ export interface Has {
   maps?: boolean;
   /** The service keeps the change journal where the web application can read it. */
   changes?: boolean;
+  /** The service reads the tells players send to a name in game, and keeps the names. */
+  tells?: boolean;
 }
 
 /** The features of this instance, in the order of FEATURES. */
@@ -44,6 +46,9 @@ export function featuresOf(has: Has): Feature[] {
     modes: has.modes === true,
     agents: has.agents === true,
     map: has.maps === true,
+    // Both come with the service's own intake of the game's tell inbox: a server without it has neither page.
+    tells: has.tells === true,
+    names: has.tells === true,
   };
   return FEATURES.filter((f) => there[f]);
 }

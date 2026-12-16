@@ -39,6 +39,7 @@ import { createTools, resolveSettings } from "./tools.js";
 import { withApprovals } from "./approvals.js";
 import { voiceCeilings } from "./voice.js";
 import { callLog } from "../../packages/core/calllog.js";
+import { createTellIntake } from "./tells.js";
 
 /** The repository's version (package.json); tests/version.test.ts holds them together. */
 export const VERSION = "0.35.0";
@@ -235,11 +236,28 @@ async function main(): Promise<void> {
           return game.gm.zones(fresh);
         },
         zonesChanged: () => void game?.gm.zonesChanged(),
+        // The Names and Tells pages: there when this service reads the game's inbox itself.
+        names:
+          settings.tellIntake === "off"
+            ? undefined
+            : { intake: settings.tellIntake, chatName: settings.agentChatName, actions: webActions, modes: MODES.map((r) => ({ name: r.name, title: r.title, everyTool: r.tools === "all" })) },
       })
     : undefined;
   const http = await serveHttp(options, { port, host: env.SWG_MCP_HOST, token: readToken(env), roles, agent: agentOf, web });
   // Read the game's events into the store whether or not an agent is waiting for them.
   game?.startIntake(3000);
+  // The tells players send to a name in game: kept and routed by the names table, whether or not an external host reads them too.
+  createTellIntake({
+    settings,
+    store: () => sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings),
+    exec: async (cmd, signal) => {
+      if (!settings.serverContainer) throw new Error("serverContainer is not set");
+      return docker.exec(settings.serverContainer, cmd, signal ? { signal } : undefined);
+    },
+    inspect: (name, signal) => (game ? game.gm.inspect({ player: name }, signal) : Promise.reject(new Error("no game"))),
+    sendTell: (to, text, signal) => (game ? game.gm.sendTell(to, text, signal) : Promise.reject(new Error("no game"))),
+    log: (message) => console.error(`[swg-gamemaster] ${message}`),
+  }).start(3000);
   // The clock of the arcs: a phase ends on time whether or not an agent is connected.
   let clockWarned = false;
   let ticks = 0;

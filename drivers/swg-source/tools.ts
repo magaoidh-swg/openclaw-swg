@@ -52,6 +52,7 @@ import { CONTENT_KIND_HELP } from "../../packages/core/content.js";
 import { pointQuery } from "../../packages/core/placecheck.js";
 import { CONTENT_KINDS, CONTENT_SUMMARY_MAX, CONTENT_TEXT_MAX, CONTENT_TITLE_MAX, STORY_BRIEF_MAX, STORY_NOTE_MAX, STORY_OPEN_MAX } from "../../packages/core/store.js";
 import { guideTool } from "./guides.js";
+import { parseTellIntake } from "./tells.js";
 import { docLines } from "./tool-docs.js";
 import { CONSOLE_ALLOWED, Refusal } from "./parse.js";
 import {
@@ -85,6 +86,7 @@ type PluginCfg = {
   eventsFile?: unknown;
   inboxFile?: unknown;
   agentChatName?: unknown;
+  tellIntake?: unknown;
   voiceUrl?: unknown;
   voiceToken?: unknown;
   newsNames?: unknown;
@@ -182,6 +184,7 @@ export function resolveSettings(raw: unknown): NgeSettings {
     eventsFile: str(cfg.eventsFile, "exe/linux/logs/gm-bridge-events.jsonl"),
     inboxFile: str(cfg.inboxFile, "exe/linux/logs/agent-inbox.jsonl"),
     agentChatName: str(cfg.agentChatName, "Holocron"),
+    tellIntake: parseTellIntake(cfg.tellIntake),
     setting: str(cfg.setting, "").slice(0, 2000),
     protectedCharacters: names(cfg.protectedCharacters),
     staffCharacters: names(cfg.staffCharacters),

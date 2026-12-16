@@ -23,6 +23,7 @@ import { ApprovalProblem } from "../core/approvals.js";
 import { AgentProblem } from "../core/agents.js";
 import { entryData, planOf, TICKET_STATES, TicketProblem, type Ticket, type TicketEntry, type TicketState } from "../core/ticket.js";
 import { featuresOf } from "./features.js";
+import { checkName, findName, NameProblem, NAMES_MAX, TELL_DECISIONS, type TellDecision } from "../core/route.js";
 import { arcCost, BUDGET_DEFAULTS, dayStart, fmt, givenTotals, left, type Budgets } from "../core/budget.js";
 
 /** The phases of an arc's data; none when they cannot be read (the content check says what is wrong with them). */
@@ -261,6 +262,15 @@ export interface WebOptions {
     create?: (name: unknown, role: unknown) => Promise<{ agent: Agent; token: string }>;
     withdraw?: (id: string) => Promise<Agent>;
   };
+  /**
+   * The names players can tell in game, and the tells the service took in. Set when the service
+   * reads the game's tell inbox itself; unset: this server has neither page. `intake`: whether it
+   * only records (record) or also tells a refused sender why (answer-refusals). `chatName`: the one
+   * name the game's chat server writes tells for today. `modes`: what a name can be bound to;
+   * `everyTool` marks a mode that is never bound to a name everyone may use. `actions` false: the
+   * page only shows the names (the operator's actions are off).
+   */
+  names?: { intake: string; chatName: string; actions: boolean; modes: Array<{ name: string; title: string; everyTool: boolean }> };
   /** The change journal, oldest first. */
   changes?: () => readonly WebChange[];
   /** What is wrong with a story's plan against the game as it is now; none when the game cannot be asked. */
@@ -568,7 +578,46 @@ export function createWeb(o: WebOptions): WebHandler {
       o.zonesChanged?.();
       return json(res, 200, { zone, use: body.use });
     }
+    // A name players can tell: added or changed with a form, or removed.
+    const nameGone = /^\/api\/names\/([A-Za-z][A-Za-z0-9'-]{1,39})\/remove$/.exec(path);
+    if ((path === "/api/names" || nameGone) && req.method === "POST") {
+      if (!o.names) return json(res, 404, { error: "this server keeps no names: its service does not read the game's tells" });
+      if (!o.names.actions) return json(res, 403, { error: "this server does not let the web application change the names (SWG_MCP_WEB_ACTIONS)" });
+      if (nameGone) {
+        if (!(await store.removeTellName(nameGone[1] ?? ""))) return json(res, 404, { error: "no such name" });
+        return json(res, 200, { names: await store.tellNames() });
+      }
+      try {
+        const body = await readBody(req).catch(() => ({}) as Record<string, unknown>);
+        const name = checkName(body, { modes: o.names.modes.map((m) => m.name), ownerOnly: o.names.modes.filter((m) => m.everyTool).map((m) => m.name) });
+        const held = await store.tellNames();
+        if (!findName(held, name.name) && held.length >= NAMES_MAX) throw new NameProblem(`This server keeps at most ${NAMES_MAX} names. Remove one first.`, 409);
+        await store.saveTellName(name, "operator", new Date(now()).toISOString());
+        return json(res, 200, { names: await store.tellNames() });
+      } catch (e) {
+        if (e instanceof NameProblem) return json(res, e.status, { error: e.message });
+        throw e;
+      }
+    }
     if (req.method !== "GET") return json(res, 405, { error: "read only" });
+
+    if (path === "/api/names") {
+      if (!o.names) return json(res, 200, { actions: false, intake: "off", chatName: "", modes: [], names: [] });
+      return json(res, 200, { actions: o.names.actions, intake: o.names.intake, chatName: o.names.chatName, modes: o.names.modes, names: await store.tellNames() });
+    }
+    if (path === "/api/tells") {
+      const decision = q.get("decision");
+      return json(
+        res,
+        200,
+        await store.tells({
+          name: text(q, "name", /^[A-Za-z][A-Za-z0-9'-]{1,39}$/),
+          decision: (TELL_DECISIONS as readonly string[]).includes(decision ?? "") ? (decision as TellDecision) : undefined,
+          from: text(q, "from", NAME)?.toLowerCase(),
+          limit: limit(q, 200, 1000),
+        }),
+      );
+    }
 
     if (path === "/api/agents") {
       const waiting = await store.approvals({ states: ["waiting"], limit: 500 });
@@ -645,7 +694,7 @@ export function createWeb(o: WebOptions): WebHandler {
     if (path === "/api/tools") {
       const tools = o.tools?.() ?? [];
       // What this server has: the web application shows the pages for these and no others.
-      const features = featuresOf({ tools: tools.map((t) => t.name), modes: o.modes !== undefined, agents: o.agents !== undefined, maps: o.maps !== undefined, changes: o.changes !== undefined });
+      const features = featuresOf({ tools: tools.map((t) => t.name), modes: o.modes !== undefined, agents: o.agents !== undefined, maps: o.maps !== undefined, changes: o.changes !== undefined, tells: o.names !== undefined });
       return json(res, 200, { ...(o.driver ? { driver: o.driver } : {}), features, actions: o.runTool !== undefined, tools });
     }
     if (path === "/api/changes") {
