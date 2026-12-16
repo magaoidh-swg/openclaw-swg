@@ -26,6 +26,7 @@ import {
   REACT_WHEN,
   SCENE_ACTORS_MAX,
   SCENE_EVENT_KINDS,
+  TOUGHNESS,
   SPAWN_MAX,
   TELL_MAX,
 } from "./bridge.js";
@@ -727,6 +728,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
         description: [
           `Spawn 1-${SCENE_ACTORS_MAX} actors next to a character: NPCs you direct with nge_actor and that report what happens around them (read with nge_scene_events). All actors and events of one encounter share the scene id you choose.`,
           "By default an actor holds: it stands where it is and cannot be attacked until you tell it to attack. Pass hold=false for creatures that should behave as the game makes them.",
+          "Balance: actors are spawned at the character's own level unless you set level. toughness sets how strong they are for that level: normal dies in a few hits to a player of the same level, elite (twice the health, three times the damage) is a real duel for one player, boss (eight times the health) is a long fight or one for a group. Several fighters at once are harder than one.",
           "Actors remove themselves after minutes (default 30) and do not survive a server restart.",
           `${protectedNote} Journalled; nge_undo removes the actors. ${BRIDGE_NOTE}`,
         ].join("\n"),
@@ -741,7 +743,8 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
             name: { type: "string", description: "Display name for the actors, up to 40 characters. Omit to keep the creature's own name." },
             count: { type: "integer", minimum: 1, maximum: SCENE_ACTORS_MAX, description: "Default 1." },
             radius: { type: "integer", minimum: 0, maximum: 60, description: "Metres from the character. Default 6." },
-            level: { type: "integer", minimum: 1, maximum: 90 },
+            level: { type: "integer", minimum: 1, maximum: 90, description: "Default: the character's own level, so a fight is a fair one. Set it only to make an actor deliberately weaker or stronger." },
+            toughness: { type: "string", enum: [...TOUGHNESS], description: "Health and damage class for the level. Default: the creature's own (normal for most). Use elite for an actor one player is meant to fight." },
             minutes: { type: "integer", minimum: 1, maximum: 180, description: "Lifetime. Default 30." },
             hold: { type: "boolean", description: "Default true: stand still and be safe from attack until told to attack." },
             confirmed_by_owner: CONFIRM,

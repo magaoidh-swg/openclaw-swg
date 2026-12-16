@@ -15,8 +15,14 @@ starts and when it ends.
   in to role-play.
 - `nge_inspect player=<name>`: online, where, what level. Do not start a scene on a character who
   is in combat, in an instance or dungeon, or in a player city.
-- Pick creatures with `nge_catalog kind=creature`. Keep fighters near the character's level: a
-  scene that kills the player in two hits is not a story.
+- Pick creatures with `nge_catalog kind=creature`.
+- **Balance the fight to the player.** Actors are spawned at the character's own level when you
+  leave `level` out. Level alone is not enough: a normal creature dies in a few hits to a player of
+  its own level. Set `toughness=elite` for an actor one player is meant to fight, and
+  `toughness=boss` for the climax of a story or a fight for a group. A fight that is over in one
+  hit, either way, is not a story. For several fighters at once, set each two to five
+  levels below the character. For a villain meant to be hard, one to three above, never more
+  without the owner's say. Bystanders and talkers need no thought: they hold and cannot be hurt.
 - Know the ending you are heading for, and one other way it could go.
 
 ## The loop
@@ -41,7 +47,7 @@ starts and when it ends.
 |---|---|---|
 | `heard` | A player spoke within earshot; `text` is what they said | A line in character from the actor being addressed |
 | `near`, `left` | A player came within 16 m, or walked away | Greet or call after them; end the scene if they are gone for good |
-| `attacked` | First hit on the actor | Nothing, if a reaction is loaded |
+| `attacked` | First hit on the actor; `text` gives the hit's damage and the actor's health | Nothing, if a reaction is loaded. If one hit took most of its health, the fight is unbalanced: say so to the owner rather than staging another |
 | `half`, `low` | Half health, a quarter | A turn in the story: yield, call for help, flee |
 | `defeated` | The actor is down, and by whom | Narrate; move to the ending |
 | `gift` | A player handed the actor an item; `text` is its template | Acknowledge it in character |

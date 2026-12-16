@@ -156,3 +156,14 @@ describe("nge_scene_events", () => {
     await expect(server.sceneEvents("informant", 600)).rejects.toThrow(/0 to 50/);
   });
 });
+
+describe("nge_scene balance", () => {
+  it("leaves level to the game (the character's own) and passes toughness", async () => {
+    const { server, calls } = await boot();
+    const text = await server.gm.scene({ player: "kira", scene: "duel", mobile: "bounty_hunter", toughness: "elite" });
+    expect(calls[0]?.params.level).toBeUndefined();
+    expect(calls[0]?.params.toughness).toBe("elite");
+    expect(text).toContain("at the character's level elite");
+    await expect(server.gm.scene({ player: "kira", scene: "duel", mobile: "bounty_hunter", toughness: "godlike" })).rejects.toThrow(/toughness must be one of/);
+  });
+});

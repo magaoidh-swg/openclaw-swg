@@ -276,6 +276,8 @@ export const BROADCAST_MAX = 400;
 /** A scene id: the name that ties a scene's actors and events together. */
 export const SCENE_ID = /^[a-z0-9_-]{1,32}$/;
 export const SCENE_ACTORS_MAX = 6;
+/** How strong an actor is for its level: the game's normal, elite and boss health and damage. */
+export const TOUGHNESS = ["normal", "elite", "boss"] as const;
 export const ACTOR_ACTIONS = ["say", "emote", "mood", "name", "move", "follow", "stay", "face", "attack", "calm", "flee", "react", "leave"] as const;
 /** Actions that need a target player. */
 export const ACTOR_NEEDS_TARGET: readonly string[] = ["follow", "face", "attack"];
@@ -287,7 +289,7 @@ export const NARRATE_MAX = { message: 400, box: 1000, comm: 500, mail: 1000 } as
 /** An object id as the bridge prints it. */
 export const OBJECT_ID = /^[1-9][0-9]{0,18}$/;
 /** What an actor reports, for the tool descriptions. */
-export const SCENE_EVENT_KINDS = "heard (a player spoke nearby; text is what they said), near and left (a player came within 16 m or went), attacked, half and low (first hit, half health, a quarter), defeated, gift, emote, reacted (a pre-loaded reaction ran), expired, left_scene";
+export const SCENE_EVENT_KINDS = "heard (a player spoke nearby; text is what they said), near and left (a player came within 16 m or went), attacked, half and low (first hit, half health, a quarter; text gives the hit's damage and the actor's health), defeated, gift, emote, reacted (a pre-loaded reaction ran), expired, left_scene";
 
 /** §2: spawn count 1–20. */
 export const SPAWN_MAX = 20;

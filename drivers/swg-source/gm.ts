@@ -39,6 +39,7 @@ import {
   SCENE,
   SCENE_ID,
   SCENE_ACTORS_MAX,
+  TOUGHNESS,
   ACTOR_ACTIONS,
   ACTOR_NEEDS_TARGET,
   ACTOR_TEXT_MAX,
@@ -617,9 +618,10 @@ export function createGm(d: GmDeps) {
       const level = p.level === undefined || p.level === null ? undefined : wholeIn(p.level, "level", 1, 90);
       const minutes = wholeIn(p.minutes, "minutes", 1, 180, 30);
       const hold = p.hold === false ? 0 : 1;
+      const toughness = p.toughness === undefined || p.toughness === null ? undefined : oneOf(p.toughness, TOUGHNESS, "toughness");
       guardProtected(player, p.confirmed_by_owner, `a scene at ${player}`);
-      const detail = `scene ${scene}: ${count} x ${mobile}${name ? ` named "${name}"` : ""} within ${radius} m of ${player}, ${minutes} min`;
-      return asyncVerb("scene", { player, scene, mobile, name, count, radius, level, minutes, hold }, { tool: "scene", player, detail, undoable: true }, signal);
+      const detail = `scene ${scene}: ${count} x ${mobile}${name ? ` named "${name}"` : ""} within ${radius} m of ${player}, ${level ? `level ${level}` : "at the character's level"}${toughness ? ` ${toughness}` : ""}, ${minutes} min`;
+      return asyncVerb("scene", { player, scene, mobile, name, count, radius, level, toughness, minutes, hold }, { tool: "scene", player, detail, undoable: true }, signal);
     },
 
     /** nge_actor: one action for one actor. Not journalled: a scene is many small actions. */

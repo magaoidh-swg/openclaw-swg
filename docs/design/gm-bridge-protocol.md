@@ -59,7 +59,7 @@ and writes the `login` and `logout` events.
 | `tell` | `from`, `to`, `text` (split at 512 characters) | `OK <id> sent` |
 | `qatool` | `player` (in god mode, QA tool attached), `command` | event |
 | `eval` | `class` (`e_[A-Za-z0-9_]{1,40}`), optional `player` | reply (console context) or event (player) |
-| `scene` | `player`, `scene` (`[a-z0-9_-]{1,32}`), `mobile`, `count` (1–6), `radius` (0–60), `level`, `minutes` (1–180), `hold` (0/1), `name` | event with `objects`: the actors |
+| `scene` | `player`, `scene` (`[a-z0-9_-]{1,32}`), `mobile`, `count` (1–6), `radius` (0–60), `level` (default: the player's own), `toughness` (`normal`, `elite`, `boss`), `minutes` (1–180), `hold` (0/1), `name` | event with `objects`: the actors |
 | `actor` | `oid`, `do`, and per action `text`, `target` (player), `dx`, `dz`, `run`, `when`, `then`; see below | event |
 | `narrate` | `player`, `how` (`message`, `box`, `comm`, `mail`), `text`, and `title`, `portrait`, `seconds`, `from` | event |
 
@@ -84,6 +84,8 @@ are a different system and are not covered.
 
 `scene` spawns creatures next to the player and attaches `gm.gm_actor` to each. An actor is not
 persisted, removes itself after `minutes`, and with `hold` stands still and cannot be attacked.
+`toughness` `elite` or `boss` gives it that class's health and weapon damage for its level from the
+game's `stat_balance` table.
 
 `actor` is not a player verb: the bridge sends the action straight to the object `oid`, on
 whichever game server holds it. An `oid` that is not an actor gives no result event. `target` is
@@ -100,7 +102,7 @@ resolved to an online player by the bridge and must be within 200 m of the actor
 | `react` | `when` (`near`, `attacked`, `half`, `low`, `defeated`), `text`, `then` (`attack`, `calm`, `flee`, `leave`) | Stored on the actor and run by it when the moment comes, with no call from outside |
 
 An actor writes `scene` events: `heard` (a player spoke in earshot; at most one a second), `near`
-and `left` (16 m), `attacked`, `half`, `low` (once each), `defeated`, `gift`, `emote` (only
+and `left` (16 m), `attacked`, `half`, `low` (once each; `text` is `damage=<n> health=<now>/<max>`), `defeated`, `gift`, `emote` (only
 when the player is looking at the actor), `reacted`, `expired`, `left_scene`. Only players are
 reported.
 

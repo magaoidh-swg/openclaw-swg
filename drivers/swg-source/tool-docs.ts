@@ -165,7 +165,8 @@ export const TOOL_DOCS: ToolDocs = {
     when: "To stage an encounter you will direct: NPCs that talk, react and fight on your cue, and that tell you what the player says and does. For creatures that should just be there, use nge_spawn.",
     examples: [
       { ask: "Set up a nervous informant who wants to talk to kira.", args: { player: "kira", scene: "informant", mobile: "commoner", name: "Vess Tarkin", radius: 4, minutes: 20 } },
-      { ask: "Three thugs close in on kira, ready to fight when I say.", args: { player: "kira", scene: "alley-ambush", mobile: "thug", count: 3, radius: 12, level: 10 } },
+      { ask: "Three thugs close in on kira, ready to fight when I say.", args: { player: "kira", scene: "alley-ambush", mobile: "thug", count: 3, radius: 12 } },
+      { ask: "A lone bounty hunter, a little tougher than kira (who is level 40).", args: { player: "kira", scene: "hunter", mobile: "bounty_hunter", level: 43, toughness: "elite", radius: 20, hold: false } },
     ],
   },
   nge_actor: {

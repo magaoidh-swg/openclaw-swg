@@ -542,12 +542,14 @@ Examples:
 ```text
 Spawn 1-6 actors next to a character: NPCs you direct with nge_actor and that report what happens around them (read with nge_scene_events). All actors and events of one encounter share the scene id you choose.
 By default an actor holds: it stands where it is and cannot be attacked until you tell it to attack. Pass hold=false for creatures that should behave as the game makes them.
+Balance: actors are spawned at the character's own level unless you set level. toughness sets how strong they are for that level: normal dies in a few hits to a player of the same level, elite (twice the health, three times the damage) is a real duel for one player, boss (eight times the health) is a long fight or one for a group. Several fighters at once are harder than one.
 Actors remove themselves after minutes (default 30) and do not survive a server restart.
 Characters in config protectedCharacters are refused unless confirmed_by_owner=true. Journalled; nge_undo removes the actors. Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
 Use when: To stage an encounter you will direct: NPCs that talk, react and fight on your cue, and that tell you what the player says and does. For creatures that should just be there, use nge_spawn.
 Examples:
 - "Set up a nervous informant who wants to talk to kira." → {"player":"kira","scene":"informant","mobile":"commoner","name":"Vess Tarkin","radius":4,"minutes":20}
-- "Three thugs close in on kira, ready to fight when I say." → {"player":"kira","scene":"alley-ambush","mobile":"thug","count":3,"radius":12,"level":10}
+- "Three thugs close in on kira, ready to fight when I say." → {"player":"kira","scene":"alley-ambush","mobile":"thug","count":3,"radius":12}
+- "A lone bounty hunter, a little tougher than kira (who is level 40)." → {"player":"kira","scene":"hunter","mobile":"bounty_hunter","level":43,"toughness":"elite","radius":20,"hold":false}
 ```
 
 | Parameter | Type | Required | |
@@ -558,7 +560,8 @@ Examples:
 | `name` | string |  | Display name for the actors, up to 40 characters. Omit to keep the creature's own name. |
 | `count` | integer |  | Default 1. |
 | `radius` | integer |  | Metres from the character. Default 6. |
-| `level` | integer |  |  |
+| `level` | integer |  | Default: the character's own level, so a fight is a fair one. Set it only to make an actor deliberately weaker or stronger. |
+| `toughness` | `normal` / `elite` / `boss` |  | Health and damage class for the level. Default: the creature's own (normal for most). Use elite for an actor one player is meant to fight. |
 | `minutes` | integer |  | Lifetime. Default 30. |
 | `hold` | boolean |  | Default true: stand still and be safe from attack until told to attack. |
 | `confirmed_by_owner` | boolean |  | true only when the owner asked for exactly this in this conversation. Needed for protected characters and bulk grants. |
@@ -604,7 +607,7 @@ Examples:
 
 ```text
 Read-only. What the actors of a scene have sensed since your last call for that scene; waits up to wait_seconds (default 20, at most 50) for the first event. Each event is returned once.
-Kinds: heard (a player spoke nearby; text is what they said), near and left (a player came within 16 m or went), attacked, half and low (first hit, half health, a quarter), defeated, gift, emote, reacted (a pre-loaded reaction ran), expired, left_scene.
+Kinds: heard (a player spoke nearby; text is what they said), near and left (a player came within 16 m or went), attacked, half and low (first hit, half health, a quarter; text gives the hit's damage and the actor's health), defeated, gift, emote, reacted (a pre-loaded reaction ran), expired, left_scene.
 Several actors near the same player each report what they hear, so one spoken line can appear once per actor.
 Call it in a loop while a scene is live: read, decide, act with nge_actor, read again.
 Use when: While a scene is live, to learn what the player said to an actor, who came near, and how a fight is going. Not for the result of your own calls (they answer directly).

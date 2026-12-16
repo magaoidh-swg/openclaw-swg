@@ -1,12 +1,14 @@
 # Living world: AI-directed scenes, quests and story arcs
 
-**Status: proposal. Nothing in this document is built.** It records what the game already offers,
-what that makes possible, and a design to build on it. It covers SWG Source (NGE) first; Core3
-differences are in the last section.
+**Status: proposal, with step 1 built.** Scenes and narration (section 5.1) exist as the tools
+`nge_scene`, `nge_actor`, `nge_scene_events` and `nge_narrate`; see the
+[tool reference](../tools/swg-source.md). Everything else in this document is not built. It
+records what the game already offers, what that makes possible, and a design to build on it. It
+covers SWG Source (NGE) first; Core3 differences are in the last section.
 
 Findings marked *verified* were read in the server's scripts or C++ code. Findings marked
-*inferred* follow from that code but were not proven. Nothing here has been run in game yet; the
-[spikes](#10-spikes-to-run-first) are the list of things to prove before building.
+*inferred* follow from that code but were not proven. The [spikes](#10-spikes-to-run-first) list
+what has been proven in game and what has not.
 
 ## 1. What we want
 
@@ -338,8 +340,12 @@ All in the SWG Source scripts, in the style of the existing bridge verbs:
 
 - **Opt-in.** A player chooses to be part of role-play. Scenes do not happen to people who have
   not asked.
-- **Budgets.** Per scene and per arc: number of spawns, their level relative to the player,
-  duration, model calls.
+- **Balanced to the player.** Anything a player is meant to fight is spawned at or near that
+  player's own level, and at a strength (normal, elite, boss) that makes it a fight; scene actors
+  default to the player's level. Fight events carry the damage dealt, so a director can see when
+  an encounter was too easy or too hard and adjust the next one. A phase that many players of different levels
+  take part in scales each encounter to the player it is staged for.
+- **Budgets.** Per scene and per arc: number of spawns, duration, model calls.
 - **Everything expires.** Actors, scenes and props carry their own end time.
 - **Everything undoes.** No world change without its undo stored.
 - **No-go places.** Not in instances, not in player cities without the mayor, not on top of
@@ -358,22 +364,33 @@ in Lua, and leave out chronicles and GCW changes. This document does not go furt
 
 ## 10. Spikes to run first
 
-Each is small and answers one question. All on a test character.
+Each is small and answers one question.
 
-| # | Question | Done when |
-|---|---|---|
-| 1 | Does the comm-window carrier string show our free text? | A comm call with a chosen portrait shows a sentence we wrote |
-| 2 | Can the bridge author a chronicle? | A chronicle with our title and three tasks appears in the journal, credited to a persona, and completes |
-| 3 | Does an actor hear and answer? | A spawned NPC repeats back what the player says nearby |
-| 4 | Does a pre-loaded reaction fire in a fight? | An actor speaks and flees at half health with no model call |
-| 5 | Does a town change survive a restart when reapplied? | A swapped spawner and a persisted prop are both back after a restart |
-| 6 | Do guards follow a GCW nudge? | A town's guards change side after points are added |
-| 7 | Does a login event arrive on planet change? | The event file shows it |
+| # | Question | Done when | Result |
+|---|---|---|---|
+| 1 | Does the comm-window carrier string show our free text? | A comm call shows a sentence we wrote | **Yes.** The player read the sentence in the comm window. A chosen portrait was not tried |
+| 2 | Can the bridge author a chronicle? | A chronicle with our title and three tasks appears in the journal, credited to a persona, and completes | Open |
+| 3 | Does an actor hear and answer? | A spawned NPC answers what the player says nearby | **Yes.** Every actor in earshot reported the spoken line, with no setup call, and answered in spatial chat |
+| 4 | Does a pre-loaded reaction fire in a fight? | An actor speaks and flees at half health with no model call | **Yes.** The reaction ran in the same second as the hit. Thresholds fire in order even when one hit crosses several. Whether an actor survives to react depends on balance: see the note below |
+| 5 | Does a town change survive a restart when reapplied? | A swapped spawner and a persisted prop are both back after a restart | Open |
+| 6 | Do guards follow a GCW nudge? | A town's guards change side after points are added | Open |
+| 7 | Does a login event arrive on planet change? | The event file shows it | Open |
+
+Also proven while running these: a system message, a pop-up window and an in-game mail from a
+made-up sender all show free text; an actor takes a runtime name; "near" fires when an actor is
+spawned next to a player.
+
+On balance: the test character carries a weapon with developer-level damage and killed a
+level-90 boss-strength actor (130,000 health) in one hit. The event showed exactly that
+(`damage=130000 health=0/130000`), which confirms that the strength setting took effect and that
+the numbers in fight events are right. A fight against an ordinarily equipped character has not
+been tried.
 
 ## 11. Order of building
 
-1. **Scenes.** Actor script, scene object, scene and actor tools, narration, events and the wait
-   tool. Result: a directed encounter that reacts to speech and combat.
+1. **Scenes.** Actor script, scene and actor tools, narration, events and the wait tool. Result:
+   a directed encounter that reacts to speech and combat. **Built**, without a separate scene
+   object: actors carry their scene id and expire by themselves, which has been enough so far.
 2. **Chronicles.** The entry point and tools. Result: AI-written quests in the journal, and scenes
    wrapped in them.
 3. **Arc store and director.** Arcs, phases, cast, the clock, reapply on restart. Result: a
