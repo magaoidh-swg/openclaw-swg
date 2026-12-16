@@ -10,6 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { api, studio, type AgentList, type Character, type FailingJob, type GameEvent, type Overview, type Participation, type Payout, type Story, type StoryNote, type StoryRun, type ToolCall } from "@/lib/api";
 import { ago, eventText, pretty, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
+import { stepWaits } from "@/lib/zones";
 import { useHas } from "@/lib/server";
 import { CharacterActions, StopSwitch, StoryActions } from "@/pages/operate";
 import { BudgetCard, GiftsTable } from "@/pages/given";
@@ -224,6 +225,11 @@ export function StoryPage() {
                         {d.run.onTheWay ? " The player is on the way there." : ""}
                         {d.run.scene ? (d.run.scene.played ? ` The scene has been played; ${d.run.scene.toDefeat} still to defeat.` : " The scene is being played.") : ""}
                       </p>
+                      {d.run.waiting ? (
+                        <p>
+                          <Badge variant="secondary">waiting for {d.run.waiting.zone}</Badge> {stepWaits(d.run.waiting)} <Link to="/world">Zones</Link>
+                        </p>
+                      ) : null}
                     </CardContent>
                   ) : null}
                 </Card>

@@ -21,6 +21,7 @@ import { planOutline, stepOfTask, PLAN_EMOTES, type Plan, type PlanCast, type Pl
 import type { Store } from "../../packages/core/store.js";
 import { FIND_TARGET, RELIC_FIND, RELIC_GOTO_ANYWHERE, type AgentEvent } from "./bridge.js";
 import { Refusal } from "./parse.js";
+import { placedIn, waitSentence, type ZoneChange, type ZoneWait } from "../../packages/core/zones.js";
 
 /** A comm relic that is a plain window: a message with no speaker's face. */
 export const RELIC_MESSAGE_BOX = "relic_comm_message_box";
@@ -48,6 +49,8 @@ export interface RunState {
   /** The game's object id of the current quest. */
   chronicle?: string;
   state: "running" | "done" | "abandoned";
+  /** The open task's step is on a zone that is not up, or that a person switched off: nothing is placed, and it is set up when the zone is up. */
+  waiting?: { task: number; zone: string; why: ZoneWait; since: string; told?: boolean };
   /** What is in the game for the task that is open. */
   staged?: {
     task: number;
@@ -68,6 +71,11 @@ export interface StoryRunDeps {
   /** The character's level, for creatures a step leaves at the character's level; undefined when it cannot be read. */
   level: (player: string) => Promise<number | undefined>;
   boot: () => Promise<string | undefined>;
+  /**
+   * How a step's zone stands: why the step must wait (when it must), the mark of the zone's run (it changes when the
+   * zone was started again), and whether the zone was seen up before. Unset: zones are not told apart.
+   */
+  zone?: (planet: string, fresh?: boolean) => Promise<{ wait?: ZoneWait; mark?: string; wasUp: boolean }>;
   /** Problems with a plan against the game as it is now: names that do not exist, planets that are not running. */
   verify: (plan: Plan) => Promise<string[]>;
   openStory: (player: string, title: string, brief: string) => Promise<string>;
@@ -93,6 +101,9 @@ export interface StoryRunDeps {
 
 /** A scene's id: its characters answer by themselves (sv-), or the in-game agent answers through them (st-). An agent's channel tells them apart by this. */
 export const SCENE_ID_VOICED = /^sv-/;
+
+/** The planet a step puts something on (creatures to hunt, a thing to find, a scene); none for a step that places nothing. */
+export const stagedPlanet = (step: PlanStep): string | undefined => (step.kind === "find" || step.kind === "scene" || (step.kind === "hunt" && step.spawn) ? step.planet : undefined);
 
 const RUN = (story: string) => `run:${story}`;
 const RUN_OF = (chronicle: string) => `runof:${chronicle}`;
@@ -240,7 +251,7 @@ export function createStoryRunner(d: StoryRunDeps) {
     const scene: NonNullable<NonNullable<RunState["staged"]>["scene"]> = { id: sceneId, actors: {}, fighters: [], defeated: 0, played: false };
     try {
       for (const group of step.cast.filter((c) => c.enters === "start")) scene.actors[group.id] = await enter(run, sceneId, group, true);
-      run.staged = { ...(run.staged ?? { task }), task, boot: await d.boot(), scene };
+      run.staged = { ...(run.staged ?? { task }), task, boot: (await zoneOf(step.planet))?.mark ?? (await d.boot()), scene };
       await save(run);
       if (!Object.values(scene.actors).flat().length && step.cast.some((c) => c.enters === "start")) throw new Refusal("the game placed none of the scene's characters");
       await d.sleep(3000);
@@ -296,15 +307,55 @@ export function createStoryRunner(d: StoryRunDeps) {
     }
   }
 
+  const zoneOf = async (planet: string, fresh = false) => {
+    try {
+      return await d.zone?.(planet, fresh);
+    } catch {
+      return undefined; // not known this moment: the step is tried as before
+    }
+  };
+
+  /**
+   * The step's zone is not up, or a person switched it off: nothing is tried and nothing fails. The run waits, the
+   * story's log says so once, and the player is told once, by a message. A message and not the journal: a quest's
+   * text is written with the quest and cannot be changed after. And only when the place was there before (the zone
+   * was up and went away, or was switched off): a planet that has merely not started yet starts when the player
+   * travels there, and saying it cannot be reached would keep them from the one thing that starts it.
+   */
+  async function park(run: RunState, task: number, step: PlanStep, planet: string, zone: { wait?: ZoneWait; wasUp: boolean }, before: RunState["waiting"]): Promise<void> {
+    const why = zone.wait ?? "down";
+    const first = !before || before.zone !== planet || before.why !== why;
+    let told = !first && before?.told === true;
+    if (!told && (why === "off" || zone.wasUp)) {
+      try {
+        await d.narrate(run.player, "message", `${"place" in step ? step.place : planet} on ${planet} cannot be reached at the moment. "${step.title}" stays in your journal, and what waits for you there is set out when the planet is back.`);
+        told = true;
+      } catch {
+        // not online now: told when the step is next looked at
+      }
+    }
+    run.waiting = { task, zone: planet, why, since: first ? d.iso() : (before?.since ?? d.iso()), told };
+    await save(run);
+    if (first) await d.note(run.story, "run", `step "${step.title}" waits: ${waitSentence(planet, why)}. It is set up when ${planet} is up.`);
+  }
+
   /** A task has opened: put into the game what its step needs. */
   async function open(run: RunState, task: number): Promise<void> {
     const quest = questOf(run);
     const at = quest ? stepOfTask(quest, task) : undefined;
+    const before = run.waiting?.task === task ? run.waiting : undefined;
     run.task = task;
     run.staged = undefined;
+    run.waiting = undefined;
     await save(run);
     if (!at || at.journey) return;
     const step: PlanStep = at.step;
+    const planet = stagedPlanet(step);
+    const zone = planet ? await zoneOf(planet, true) : undefined;
+    if (planet && zone?.wait) {
+      await park(run, task, step, planet, zone, before);
+      return;
+    }
     try {
       if (step.kind === "hunt" && step.spawn) {
         const key = worldKey(run, task);
@@ -314,7 +365,7 @@ export function createStoryRunner(d: StoryRunDeps) {
         await save(run);
       } else if (step.kind === "find") {
         const text = await d.prop({ player: run.player, name: step.thing.name, text: step.thing.text, template: step.thing.template, planet: step.planet, x: step.x, z: step.z, chronicle: run.chronicle, task, minutes: 720, story: run.story });
-        run.staged = { task, boot: await d.boot(), prop: oidsIn(text)[0] };
+        run.staged = { task, boot: zone?.mark ?? (await d.boot()), prop: oidsIn(text)[0] };
         await save(run);
       } else if (step.kind === "scene") {
         run.staged = { task };
@@ -365,6 +416,41 @@ export function createStoryRunner(d: StoryRunDeps) {
     } catch (e) {
       await d.note(run.story, "run", `the story could not be closed: ${says(e)}`);
     }
+  }
+
+  /**
+   * Look at the open step of a run again: set it up when what it needs is gone (the game or its zone was started
+   * again, a day away) or was never placed because its zone was not up; let it wait when its zone is not up now.
+   * `player`: only this player's runs, at their login. `zones`: only steps on these zones, when they came or went.
+   */
+  async function again(id: string, only: { player?: string; zones?: ReadonlySet<string> }): Promise<void> {
+    await inTurn(id, async () => {
+      const run = await load(id);
+      if (!run || run.state !== "running" || !run.chronicle || !run.task) return;
+      if (only.player !== undefined && run.player !== only.player) return;
+      const at = stepOfTask(questOf(run) as PlanQuest, run.task);
+      if (!at || at.journey) return;
+      const planet = stagedPlanet(at.step);
+      if (only.zones && (!planet || !only.zones.has(planet))) return;
+      const waiting = run.waiting?.task === run.task ? run.waiting : undefined;
+      const zone = planet ? await zoneOf(planet, true) : undefined;
+      if (planet && zone?.wait) {
+        await park(run, run.task, at.step, planet, zone, waiting);
+        return;
+      }
+      const mark = zone?.mark ?? (await d.boot());
+      const staged = run.staged;
+      const gone = !staged || (staged.boot !== undefined && !(mark !== undefined && placedIn(staged.boot, mark)));
+      // A scene is played next to the player: it is staged again when they come back, never because a zone did.
+      const scene = at.step.kind === "scene" && only.player !== undefined && (gone || !staged?.scene || (staged.scene.played && !staged.scene.fighters.length));
+      const needs = waiting !== undefined || (at.step.kind === "find" && (gone || !staged?.prop)) || scene;
+      if (!needs) return;
+      // what a step places is placed for a player who is there to see it
+      if (only.player === undefined && !(await d.online(run.player))) return;
+      await clear(run, true);
+      await open(run, run.task);
+      if (!run.waiting) await d.note(run.story, "run", `"${at.step.title}" was set up again ${only.player !== undefined ? "for the returning player" : `now that ${planet ?? "its planet"} is up`}`);
+    });
   }
 
   /** One event of the game about a quest of a run. Called in the story's turn. */
@@ -484,6 +570,7 @@ export function createStoryRunner(d: StoryRunDeps) {
       const out = [`RUN BY THE SERVER from ${run.content} (version ${run.version}): ${run.state}`];
       if (run.state === "running" && quest) {
         out.push(`quest ${run.quest + 1} of ${run.plan.quests.length} "${quest.title}", journal task ${run.task} of ${questTasks(quest).length}${at ? `: [${at.step.kind}] ${at.step.title}${at.journey ? " (on the way there)" : ""}` : ""}`);
+        if (run.waiting) out.push(`WAITING since ${run.waiting.since}: ${waitSentence(run.waiting.zone, run.waiting.why)}. The step is set up when ${run.waiting.zone} is up; nothing is tried until then.`);
         const scene = run.staged?.scene;
         if (scene) out.push(scene.played ? `the scene is played; ${scene.fighters.length} still to defeat` : "the scene is being played");
       }
@@ -501,6 +588,18 @@ export function createStoryRunner(d: StoryRunDeps) {
     },
 
     run: load,
+
+    /** Zones came up, went away or were started again (packages/core/zones.ts): the steps on them wait, or are set up. Never throws. */
+    async onZones(changes: readonly ZoneChange[]): Promise<void> {
+      try {
+        const all = changes.some((c) => c.kind === "game_up");
+        const names = new Set(changes.flatMap((c) => ("zone" in c ? [c.zone] : [])));
+        if (!all && !names.size) return;
+        for (const id of await active()) await again(id, all ? {} : { zones: names });
+      } catch (e) {
+        console.error(`[swg-gamemaster] a story's zone was not looked at: ${says(e)}`);
+      }
+    },
 
     /** What the game reported. Never throws. */
     async onEvents(events: readonly AgentEvent[]): Promise<void> {
@@ -598,23 +697,8 @@ export function createStoryRunner(d: StoryRunDeps) {
                 }
               }
             }
-            // 2. stories in play: what the open step needs may be gone (a restart, a day away)
-            const boot = await d.boot();
-            for (const id of await active()) {
-              await inTurn(id, async () => {
-                const run = await load(id);
-                if (!run || run.state !== "running" || run.player !== player || !run.chronicle || !run.task) return;
-                const at = stepOfTask(questOf(run) as PlanQuest, run.task);
-                if (!at || at.journey) return;
-                const staged = run.staged;
-                const gone = !staged || (staged.boot !== undefined && staged.boot !== boot);
-                const needs = (at.step.kind === "find" && (gone || !staged?.prop)) || (at.step.kind === "scene" && (gone || !staged?.scene || (staged.scene.played && !staged.scene.fighters.length)));
-                if (!needs) return;
-                await clear(run, true);
-                await open(run, run.task);
-                await d.note(run.story, "run", `"${at.step.title}" was set up again for the returning player`);
-              });
-            }
+            // 2. stories in play: what the open step needs may be gone (a restart, a day away), or was never placed because its zone was not up
+            for (const id of await active()) await again(id, { player });
           }
         } catch (e) {
           console.error(`[swg-gamemaster] a story's event was not handled: ${says(e)}`);

@@ -26,7 +26,13 @@ point to check, nothing to place, and a console line sent to it has no process t
   started", never as an error of the caller.
 - The data API lists such planets as `notStarted`, and the place picker shows them and does not
   let them be chosen.
-- A world change for a planet that is not up is tried again every minute, so it is back as soon
-  as the planet is.
+- On a planet that is not up nothing is tried and nothing fails: a world change, a story's step
+  and the planet's news wait, and are placed within a minute of the planet coming up. The one place
+  that says which zones are up is `packages/core/zones.ts`; the rule and what each feature does
+  are in the [design document](../design/game-master.md#zones-that-come-and-go).
+- A story or an arc may name a planet that is not up right now: it starts when a player travels
+  there. Only a planet a person switched off is refused.
+- A tool says one sentence about such a planet: "<planet> is not running now; it starts when a
+  player travels there. Nothing was placed; it will be placed when it is up".
 - A place on a planet that has not started is "not checked", and the answer says so.
 - In a test in game, travel to the planet with the test character first, then read its map.

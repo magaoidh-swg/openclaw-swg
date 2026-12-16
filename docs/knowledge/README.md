@@ -39,6 +39,7 @@ in `swgsource-src`.
 |---|---|
 | [The limits of one console call](console-call-limits.md) | A request is one line of 2,000 bytes; a reply from a console handler is cut at 1,500 characters |
 | [Planets start when first visited](planets-start-when-first-visited.md) | A planet nobody has travelled to has no game server: nothing to read, check or place |
+| [A zone's restart is told by its process number](a-zones-restart-is-a-new-process-number.md) | `game enumerate` lists a number the central server never gives twice; there is no start time |
 | [Nothing the bridge places is saved](nothing-placed-is-saved.md) | Actors, world changes and a planet's news are gone with a restart; the service places them again |
 
 ## SWG Source: data

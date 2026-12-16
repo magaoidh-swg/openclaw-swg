@@ -9,7 +9,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { toast } from "sonner";
 import { api, type WorldChange } from "@/lib/api";
+import { waitingCount, waitingText, waitsForZone, ZONE_STATES, zoneOrder, zoneSince, zoneTitle, type ZoneLine } from "@/lib/zones";
 import { ago, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
 import { ActionsOff, act, useTools } from "@/pages/operate";
@@ -22,7 +24,106 @@ const STATE: Record<WorldChange["state"], { label: string; variant: "default" | 
 };
 
 /** One change's state, as a badge. */
-export const WorldBadge = ({ state }: { state: WorldChange["state"] }) => <Badge variant={STATE[state].variant}>{STATE[state].label}</Badge>;
+export const WorldBadge = ({ state, result }: { state: WorldChange["state"]; result?: string }) => (
+  // a change whose zone is not up says which zone it waits for
+  <Badge variant={STATE[state].variant}>{state === "wanted" && waitsForZone(result) ? result : STATE[state].label}</Badge>
+);
+
+/**
+ * Zones: every zone the game has, whether it is up, since when, what waits for it, and the switch
+ * "do not use". It is on this page because a zone is where the world's things are placed: what
+ * waits is listed right under it.
+ */
+export function ZonesCard() {
+  const zones = useLoad(() => api.zones(), []);
+  const [busy, setBusy] = useState("");
+  async function use(z: ZoneLine, on: boolean) {
+    setBusy(z.zone);
+    try {
+      await api.setZoneUse(z.zone, on);
+      toast.success(on ? `${zoneTitle(z.zone)} is used again: what waited for it is placed when it is up` : `${zoneTitle(z.zone)} is not used: nothing is placed there`);
+      zones.reload();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    }
+    setBusy("");
+  }
+  return (
+    <Loading of={zones}>
+      {(data) => (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Which zones are up</CardTitle>
+            <CardDescription>
+              A game server is made of zones: a planet&apos;s ground, a space zone, a dungeon. Some start with the game and the others when a player first travels there, and one can stop and start again alone. On a zone that is not up nothing is tried
+              and nothing fails: what is for it waits, and is placed within a minute of the zone coming up. Switch a zone to &quot;do not use&quot; and nothing is placed there at all.
+              {data.problem ? ` ${data.problem}` : !data.game ? " The game is not up now." : ""}
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            {data.zones.length ? (
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Zone</TableHead>
+                    <TableHead>State</TableHead>
+                    <TableHead>Since</TableHead>
+                    <TableHead>Waiting for it</TableHead>
+                    <TableHead />
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {zoneOrder(data.zones).map((z) => (
+                    <TableRow key={z.zone}>
+                      <TableCell>
+                        {zoneTitle(z.zone)} {z.ground ? null : <span className="text-xs text-muted-foreground">(no ground)</span>}
+                      </TableCell>
+                      <TableCell>
+                        <Badge variant={ZONE_STATES[z.state].variant} title={ZONE_STATES[z.state].about}>
+                          {ZONE_STATES[z.state].label}
+                        </Badge>
+                      </TableCell>
+                      <TableCell className="text-muted-foreground" title={z.up ? z.since : z.wentDown}>
+                        {zoneSince(z, ago)}
+                      </TableCell>
+                      <TableCell className="whitespace-normal">
+                        {waitingCount(z) ? (
+                          <span className="flex flex-wrap gap-x-2">
+                            <span>{waitingText(z)}:</span>
+                            {z.waiting.changes ? <a href="#in-the-world">in the list below</a> : null}
+                            {z.waiting.arcs.map((arc) => (
+                              <Link key={arc} to={`/arcs/${arc}`}>
+                                arc {arc}
+                              </Link>
+                            ))}
+                            {z.waiting.stories.map((story) => (
+                              <Link key={story} to={`/stories/${story}`}>
+                                story {story}
+                              </Link>
+                            ))}
+                          </span>
+                        ) : (
+                          <span className="text-muted-foreground">nothing</span>
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        <Button size="sm" variant="outline" disabled={busy === z.zone} aria-pressed={!z.use} onClick={() => use(z, !z.use)}>
+                          {z.use ? "Do not use" : "Use again"}
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            ) : (
+              <Empty>No zone is known yet.</Empty>
+            )}
+          </CardContent>
+        </Card>
+      )}
+    </Loading>
+  );
+}
 
 export function WorldTable({ rows, onRemove, busy }: { rows: WorldChange[]; onRemove?: (c: WorldChange) => void; busy?: boolean }) {
   if (!rows.length) return <Empty>Nothing.</Empty>;
@@ -41,7 +142,7 @@ export function WorldTable({ rows, onRemove, busy }: { rows: WorldChange[]; onRe
         {rows.map((c) => (
           <TableRow key={c.id}>
             <TableCell>
-              <WorldBadge state={c.state} />
+              <WorldBadge state={c.state} result={c.result} />
             </TableCell>
             <TableCell className="whitespace-normal">
               <div>{c.text}</div>
@@ -54,7 +155,7 @@ export function WorldTable({ rows, onRemove, busy }: { rows: WorldChange[]; onRe
                   ))}
                 </div>
               ) : null}
-              {c.result && c.state !== "removed" && c.result !== "placed" ? <div className="text-xs text-muted-foreground">{c.result}</div> : null}
+              {c.result && c.state !== "removed" && c.result !== "placed" && !waitsForZone(c.result) ? <div className="text-xs text-muted-foreground">{c.result}</div> : null}
               <div className="font-mono text-xs text-muted-foreground">{c.id}</div>
             </TableCell>
             <TableCell>
@@ -111,7 +212,11 @@ export function WorldPage() {
         ) : null
       }
     >
+      <Section title="Zones">
+        <ZonesCard />
+      </Section>
       <Section title="In the world now">
+        <span id="in-the-world" />
         <Loading of={now}>
           {(rows) =>
             rows.length ? (
@@ -132,7 +237,7 @@ export function WorldPage() {
           <CardHeader>
             <CardTitle className="text-base">Placed, watched, put back, taken out</CardTitle>
             <CardDescription>
-              Every minute the service asks the game whether each thing is still there. What a restart took is placed again. A patrol&apos;s defeated characters come back by themselves. When a phase ends, what it put there leaves; a war score push is given back as the same points
+              Every minute the service asks the game which zones are up and whether each thing is still there. What a restart took is placed again, of the whole game or of one zone alone. What is for a zone that is not up waits. A patrol&apos;s defeated characters come back by themselves. When a phase ends, what it put there leaves; a war score push is given back as the same points
               for the other side.
             </CardDescription>
           </CardHeader>

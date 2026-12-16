@@ -7,8 +7,9 @@ description: Running a SWG Source (NGE) server through the swg-gamemaster tools 
 
 ## Health
 
-`status` in one call: both containers, readiness, the planet and game server counts, who is
-online and the last save. `console` answers narrower questions (`runState`, `dbconnected`,
+`status` in one call: both containers, readiness, the planet and game server counts, which zones
+are up, who is online and the last save. A zone that is not running starts when a player travels
+there; what is for it waits and is placed when it is up, and nothing you do there fails. `console` answers narrower questions (`runState`, `dbconnected`,
 `hasPlanetServer <scene>`, `game enumerate`). Scenes may start on demand: a scene with no game
 server is normal until a player travels there.
 

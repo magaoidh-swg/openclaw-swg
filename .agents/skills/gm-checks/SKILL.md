@@ -58,7 +58,8 @@ answers the service's `docker exec` calls, and the test decides what the game sa
   call in `calls`, and answers `OK <id> …` or appends a `result` event to the events file.
 - What it holds: who is online (`online`), every character's level (`levels`, 34 unless said),
   the names its tables do not have (`UNKNOWN`), its quest items (`QUEST_ITEMS`), where nobody can
-  stand (`BAD_PLACES`), two planets that run (`game enumerate`), and switches a test can flip
+  stand (`BAD_PLACES`), two planets that run (`game enumerate`, from `world.zones`: delete a zone to take it down, give
+  it a new number to bring it back as another process), and switches a test can flip
   (`world.silent`, `world.tablesDown`, `more.noNewsVerb`).
 - **To extend it**: add the reply of your verb or action to `onExec`, next to the others, as
   the real game answers it ([the protocol](../../../docs/design/gm-bridge-protocol.md)). Keep

@@ -178,6 +178,9 @@ Each is one line here. Where a skill or a note has the detail, it is named.
   ([note](docs/knowledge/a-valid-point-can-be-inside-a-wall.md)).
 - A planet that has not started has no game server: no map to read, nothing to check or place
   ([note](docs/knowledge/planets-start-when-first-visited.md)).
+- Anything new that acts on a planet asks `packages/core/zones.ts` whether its zone is up, and on
+  one that is not it tries nothing, fails nothing, waits, and shows that it waits and why
+  ([design](docs/design/game-master.md#zones-that-come-and-go)).
 - The game's tables have Windows line endings ([note](docs/knowledge/tables-have-crlf.md)).
 
 ## 5. When you learn something
