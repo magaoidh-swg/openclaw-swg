@@ -31,9 +31,10 @@ edited by hand. If one fails for you, that is worth an issue.
   (`swgMainDir`, [mcp-server.md](mcp-server.md#settings)); the compose file does not mount one,
   so that is **rough**.
 - A test account and character you can log in with.
-- A model: an API key for Anthropic, OpenAI or xAI, or a local Ollama with a model that supports
-  tools. A subscription cannot be used. Small local models write short pieces and fail at whole
-  stories ([stack.md](stack.md#models-the-settings-page)).
+- A model: an API key for Anthropic (recommended), xAI or OpenAI. A subscription cannot be used
+  ([why](proposals/subscription-sign-in.md)). A local Ollama with a model that supports tools can be
+  used, but the models one machine runs were not good enough for this server's jobs
+  ([stack.md](stack.md#models-the-settings-page)).
 - About an hour, most of it the game's build.
 
 ## Part 1: the steps, for a person
@@ -107,16 +108,18 @@ Leave the other tokens empty: step 6 makes tokens on a page.
 
 ### 4. A model
 
-In `.env`, one model for every job until you choose on the Settings page:
+The recommended set-up is Claude with an API key. Leave `GM_MODEL_PROVIDER=anthropic` and
+`GM_MODEL_ID` empty as `.env.example` has them, and enter the key on the Settings page after the
+start: it is stored encrypted and never shown again. Each job then uses its recommended model:
+Claude Haiku 5.5 at low effort where players wait for an answer, Claude Sonnet 5.5 at low effort for
+the Studio's writing. Another provider, until you choose on the Settings page:
 
 | Provider | Set |
 |---|---|
-| Ollama | `GM_MODEL_PROVIDER=ollama`, `GM_MODEL_BASE_URL=http://<address the containers can reach>:11434`, `GM_MODEL_ID=<a model with tool support>` |
-| Anthropic | `GM_MODEL_PROVIDER=anthropic`, `GM_MODEL_API_KEY`, `GM_MODEL_ID` |
+| Anthropic | `GM_MODEL_PROVIDER=anthropic`; the key on the Settings page or in `GM_MODEL_API_KEY` |
+| xAI | `GM_MODEL_PROVIDER=xai`, `GM_MODEL_API_KEY` |
 | OpenAI, or a compatible server | `GM_MODEL_PROVIDER=openai`, `GM_MODEL_API_KEY`, `GM_MODEL_ID`, and `GM_MODEL_BASE_URL` for a compatible server |
-
-You can also leave this and enter a key on the Settings page after the start. A key entered
-there is stored encrypted and is never shown again.
+| Ollama, a model on your own machine | `GM_MODEL_PROVIDER=ollama`, `GM_MODEL_BASE_URL=http://<address the containers can reach>:11434`, `GM_MODEL_ID=<a model with tool support>`. Not recommended: see the warnings on the Settings page |
 
 ### 5. Start it, and check it
 
@@ -209,8 +212,8 @@ STEP 0: LOOK
   names. Check that the cluster container has /swg-main/exe/linux/bin/ServerConsole. If the
   layout is different, tell me what you found and stop.
 - Check that port 8080 on this host is free, or ask me for another (GM_PORT).
-- Ask me which model I will use: an API key (Anthropic, OpenAI, xAI), or a local Ollama and its
-  address. Do not ask me to paste the key into this chat: tell me which line of .env to fill in
+- Ask me which model I will use: an API key for Anthropic (recommended), xAI or OpenAI; a local
+  Ollama and its address only if I have no key. Do not ask me to paste the key into this chat: tell me which line of .env to fill in
   myself, or to enter it later on the Settings page.
 
 STEP 1: THE BRIDGE

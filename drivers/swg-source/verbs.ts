@@ -36,6 +36,7 @@ import {
   type BridgeMethod,
   type BridgeReply,
   type JournalEntry,
+  forGameChat,
 } from "./bridge.js";
 import { bridgeSummary, bridgeZero, hasVerb, lacking, missingVerb, parseHello, type BridgeInfo } from "./hello.js";
 import { Refusal } from "./parse.js";
@@ -229,7 +230,7 @@ export function createVerbs(d: VerbDeps) {
   /** Send the window to the game and wait for the game's word that it is open. Throws when it is not. */
   async function sendAsk(player: string, id: string, kind: AskKind, title: string, text: string, choices: readonly string[] | undefined, signal?: AbortSignal): Promise<void> {
     await need("ask", signal);
-    const reply = await d.bridge("ask", { player, ask: id, kind, title, text, choices: choices?.join("|") }, signal);
+    const reply = await d.bridge("ask", { player, ask: id, kind, title: forGameChat(title), text: forGameChat(text), choices: choices?.map(forGameChat).join("|") }, signal);
     if (!reply.ok) throw new Refusal(`the bridge refused ask: ${reply.text || "no reason given"}`, 4);
     const ev = await d.waitResult(reply.id, d.resultWaitMs, signal);
     if (ev?.ok === false) throw new Refusal(`the window was not opened: ${ev.detail || "no reason given"}`, 4);

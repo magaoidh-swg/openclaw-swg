@@ -1075,6 +1075,10 @@ export interface JobSetting {
   source: "settings" | "inherited" | "environment";
   ready: boolean;
   problem: string | null;
+  /** Why the model is known to be too small for this job, or null. */
+  warning?: string | null;
+  /** What this product recommends for the job with a key that is set, or null when none is set. */
+  recommended?: { provider: ProviderId; model: string; effort: Effort } | null;
 }
 
 export interface StudioSettings {

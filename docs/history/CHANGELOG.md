@@ -35,6 +35,39 @@ What it adds:
   "may give credits" is still refused credits by the service. An agent connected from outside
   still gets the mode's built-in prompt.
 
+### Hosted models first, plain text in the chat, where the player stands (#218)
+
+**Read this before you update a running server.** The Studio's default provider is now Anthropic
+with no model named, where it was Ollama with `qwen3:14b`. A server whose `.env` sets
+`GM_MODEL_PROVIDER` and `GM_MODEL_ID`, or whose Settings page chooses each job's model, is not
+changed. A server that relied on the old default now needs an Anthropic key on the Settings page,
+or its old values written into `.env` (`GM_MODEL_PROVIDER=ollama`, `GM_MODEL_ID=qwen3:14b` and
+the address): until then its jobs say "no API key" on the Settings page.
+
+- **The recommended set-up is a hosted model with an API key.** With an Anthropic key set, each job
+  on the Settings page shows its recommended model with a **Use it** button: Claude Haiku 5.5 at
+  low effort where players wait (answering in game, a character's line, the news), Claude Sonnet
+  5.5 at low effort for the Studio's writing. xAI is offered the same way when only its key is set.
+  With no model named in `.env`, the server's variables give each job its recommended model. A
+  local model is never a default: `.env.example`, the compose file and getting-started say so.
+- **A warning, not a silent failure.** A job set to a model this product has seen fail it (qwen3 14b
+  and smaller for every job with tools, gpt-oss 20b for an arc; a list kept as data) is marked on
+  the Settings page, and the Names page says so when it is the model answering players.
+- **Thinking off is sent as each Claude model takes it.** Claude Sonnet 5.5 refuses
+  `{"type": "disabled"}`: "off" in the chat is sent there as `{"type": "between_tools"}` (effort
+  high or below), and refused with a sentence for a model that always thinks (Claude Opus 5.5,
+  Fable, Mythos), before anything is sent. The effort is `output_config.effort`; a thinking budget
+  is never sent.
+- **Replies are plain in the game's chat.** A narrow no-break space or a non-breaking hyphen showed
+  as a box: every tell, a character's spoken line and a question in a window are reduced to what
+  the chat shows, in the service.
+- **A turn knows where the player is.** When the runner claims a turn, the service reads where the
+  asker stands (planet, position) and gives it to the model before it answers; the Support prompt
+  says a distance or a direction is only given when worked out from a lookup.
+- **Signing in with a subscription** instead of a key: the answer, with links to the providers'
+  documents, is in [docs/proposals/subscription-sign-in.md](../proposals/subscription-sign-in.md).
+  Nothing is built on it.
+
 ### What running 0.38.0 found: the report's queries on the live game's database
 
 Documents only. Nothing to do for a running server.

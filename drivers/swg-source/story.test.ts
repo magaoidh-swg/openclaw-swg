@@ -2402,6 +2402,7 @@ describe("approvals: a risky action waits for a person", () => {
         prompt: (mode) => roleNamed(mode)?.prompt ?? "",
         sendTell: async (from, to, text) => void told.push(`${from} -> ${to}: ${text}`),
         online: async (player) => online.includes(player),
+        where: (player) => s.server.gm.whereNow(player),
         notices: { ackAfterMs: 0, stillWorkingMs: 0 },
       });
       await store.saveTellName({ name: "Support", mode: "support", access: "everyone", characters: [], on: true, greeting: "Support here.", answers: true, limits: limitsOf(o.limits) }, "operator", new Date().toISOString());
@@ -2496,6 +2497,8 @@ describe("approvals: a risky action waits for a person", () => {
       expect(first?.system).toMatch(/^THE SERVICE'S RULES [^\n]*\nYou answer tells in game as Support\. This turn was started by kira: you act for kira and nobody else/);
       expect(first?.system).toContain("You are the support agent on <server name>");
       expect(first).toMatchObject({ prompt: "built-in", lessons: [], toolLessons: {} });
+      // where kira stands, read from the game as the turn was claimed: a question about places is answered from it (#218)
+      expect(first?.system).toContain("Where kira is now, read from the game as this turn started:\nplanet: tatooine\nposition: 3470 -4850, day");
       // a conversation that starts opens with the name's greeting
       expect(told).toEqual(["Support -> kira: Support here."]);
       // one turn of a lane runs at a time

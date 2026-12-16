@@ -272,8 +272,9 @@ findings with a file and line are in [docs/knowledge/](docs/knowledge/README.md)
 Keep this list short and current. Remove a question when it is answered, and write the answer
 into the section it belongs to.
 
-- Which model writes playable stories on the live server? A local 14B model could not hold a
-  whole story (issue #112). A hosted model needs a key entered on the Settings page.
+- Does a hosted model write whole playable stories on the live server? A local 14B model could not
+  (issue #112); the recommended set-up is now Claude with a key (Sonnet 5.5 at low effort for the
+  Studio's writing), and no whole story has been written with it yet.
 - Should characters be named in the news, or described ("a smuggler")? Until this is answered they
   are named, and the News page has the switch.
 - May a ticket be closed as fixed when the player was asked and never answered? Until this is

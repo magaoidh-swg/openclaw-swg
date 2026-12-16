@@ -66,9 +66,10 @@ services:
       STUDIO_CORE_URL: http://core:8080
       STUDIO_MCP_TOKEN: ${GM_TOKEN_AUTHOR}
       STUDIO_SERVER_NAME: ${GM_SERVER_NAME:-this server}
-      # The model behind the authoring agent: anthropic, openai, or ollama.
-      STUDIO_MODEL_PROVIDER: ${GM_MODEL_PROVIDER:-ollama}
-      STUDIO_MODEL_ID: ${GM_MODEL_ID:-qwen3:14b}
+      # The models until the Settings page chooses them: anthropic (recommended), xai, openai, or ollama.
+      # An empty model id: each job's recommended model of the provider.
+      STUDIO_MODEL_PROVIDER: ${GM_MODEL_PROVIDER:-anthropic}
+      STUDIO_MODEL_ID: ${GM_MODEL_ID:-}
       STUDIO_MODEL_BASE_URL: ${GM_MODEL_BASE_URL:-}
       STUDIO_MODEL_API_KEY: ${GM_MODEL_API_KEY:-}
 

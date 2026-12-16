@@ -16,6 +16,8 @@ import {
   REQUEST_ID,
   requestId,
   splitTell,
+  forGameChat,
+  whereLines,
   undoTarget,
   type JournalEntry,
 } from "./bridge.ts";
@@ -89,6 +91,25 @@ describe("tells", () => {
     for (const p of parts) expect(p.length).toBeLessThanOrEqual(512);
     expect(parts.join(" ")).toBe(`${"word ".repeat(200)}end`);
     expect(splitTell("x".repeat(600)).map((p) => p.length)).toEqual([512, 88]);
+  });
+
+  it("are reduced to what the game's chat shows: no box for a narrow space or a non-breaking hyphen", () => {
+    // what a model wrote to a player (issue #218): a narrow no-break space and a non-breaking hyphen showed as boxes
+    expect(forGameChat("About 6\u202Fkm north\u2011east of Mos\u00A0Eisley.")).toBe("About 6 km north-east of Mos Eisley.");
+    expect(forGameChat("\u201CRead it,\u201D she said \u2014 it\u2019s done\u2026")).toBe("\"Read it,\" she said - it's done...");
+    expect(forGameChat("Steps:\r\n\u2022 one\n\u2022 two \u2192 three")).toBe("Steps:\n- one\n- two -> three");
+    // what has no plain form is left out; Latin-1 letters and line breaks stay
+    expect(forGameChat("Done \u2705\uFE0F caf\u00E9\u200B \u00D7 2")).toBe("Done caf\u00E9 x 2");
+    expect(forGameChat("plain text stays as it was")).toBe("plain text stays as it was");
+    for (const ch of forGameChat("\u2009\u2002\u2212\u2013\uFF21\u00BD")) expect(ch.codePointAt(0)).toBeLessThanOrEqual(0xff);
+  });
+});
+
+describe("the situation report", () => {
+  it("gives its WHERE part, up to the next heading", () => {
+    expect(whereLines("WHERE\nplanet: tatooine\nposition: 3470 -4850, day\n\nWAR\nimperial 10")).toBe("planet: tatooine\nposition: 3470 -4850, day");
+    expect(whereLines("CHARACTER\nlevel 34")).toBeUndefined();
+    expect(whereLines("WHERE\r\nNEARBY")).toBeUndefined();
   });
 });
 
