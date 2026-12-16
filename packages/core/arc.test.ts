@@ -1,6 +1,6 @@
 // Arcs: phases checked with the content, a run that moves by the clock and by count, on both stores.
 import { afterAll, describe, expect, it } from "vitest";
-import { advanceArc, audienceOf, checkAudience, checkPhases, phaseOver, phasesOf, queuePayouts, standing, tickArcs } from "./arc.ts";
+import { advanceArc, audienceOf, checkAudience, checkOutcomes, checkPhases, correctOutcome, followersStarted, outcomeByRule, OutcomeProblem, phaseOver, phasesOf, queuePayouts, standing, tickArcs } from "./arc.ts";
 import { checkContent, ContentProblem } from "./content.ts";
 import { openStore, type Store } from "./store.ts";
 
@@ -32,6 +32,42 @@ describe("an arc's phases", () => {
     expect(() => arc("x".repeat(201))).toThrow(/data.audience: who the arc is for, in one line/);
     expect(() => arc(["rebel"])).toThrow(ContentProblem);
     expect(() => arc("two\nlines")).toThrow(ContentProblem);
+  });
+
+  it("an arc may name 2 to 6 outcomes, and its last phase the one it gives on its count and on time", () => {
+    const LAST = { title: "The raids", text: "x", days: 7, count: 30, counts: "raiders defeated" };
+    const OUT = [
+      { id: "held", label: "Anchorhead held" },
+      { id: "fell", label: " Anchorhead fell " },
+    ];
+    const arc = (data: Record<string, unknown>) => checkContent({ kind: "arc", title: "T", summary: "S", text: "X", data }, "an-arc-0000");
+    const ok = arc({ outcomes: OUT, phases: [{ title: "A", text: "x" }, { ...LAST, onCount: "held", onTime: "fell" }] });
+    expect(checkOutcomes(JSON.parse(ok.data), checkPhases(JSON.parse(ok.data)))).toEqual([
+      { id: "held", label: "Anchorhead held" },
+      { id: "fell", label: "Anchorhead fell" },
+    ]);
+    expect(outcomeByRule(checkPhases(JSON.parse(ok.data)), "count")).toBe("held");
+    expect(outcomeByRule(checkPhases(JSON.parse(ok.data)), "time")).toBe("fell");
+    expect(outcomeByRule(checkPhases(JSON.parse(ok.data)), undefined)).toBeUndefined();
+    expect(checkOutcomes({ phases: PHASES }, checkPhases({ phases: PHASES }))).toEqual([]);
+    expect(checkOutcomes({ outcomes: [], phases: PHASES }, checkPhases({ phases: PHASES }))).toEqual([]);
+    const refused = (data: Record<string, unknown>) => {
+      try {
+        arc(data);
+        return "";
+      } catch (e) {
+        return e instanceof ContentProblem ? e.message : String(e);
+      }
+    };
+    expect(refused({ outcomes: [OUT[0]], phases: [LAST] })).toContain("data.outcomes: 2 to 6 ways the arc can end");
+    expect(refused({ outcomes: [OUT[0], OUT[0]], phases: [LAST] })).toBe("outcome held is named twice: each outcome needs its own id");
+    expect(refused({ outcomes: [{ id: "Held!", label: "x" }, OUT[1]], phases: [LAST] })).toContain("outcome 1 id: lower-case letters, digits and - only");
+    expect(refused({ outcomes: [{ id: "held", label: "two\nlines" }, OUT[1]], phases: [LAST] })).toContain("outcome 1 label");
+    expect(refused({ outcomes: OUT, phases: [{ ...LAST, onCount: "won" }] })).toBe("phase 1 onCount: won is not one of the arc's outcomes (held, fell)");
+    expect(refused({ outcomes: OUT, phases: [{ ...LAST, onTime: "held" }, LAST] })).toBe("phase 1 onTime: only the last phase gives an outcome");
+    expect(refused({ phases: [{ ...LAST, onTime: "held" }] })).toBe("phase 1 onTime: the arc names no outcomes (data.outcomes)");
+    expect(refused({ outcomes: OUT, phases: [{ title: "A", text: "x", days: 3, onCount: "held" }] })).toBe("phase 1 onCount: the phase counts nothing, so it cannot end on its count");
+    expect(refused({ outcomes: OUT, phases: [{ title: "A", text: "x", count: 3, counts: "c", onTime: "held" }] })).toBe("phase 1 onTime: the phase has no days, so it cannot end on time");
   });
 
   it("are checked when the arc is written", () => {
@@ -197,6 +233,63 @@ function behaves(name: string, open: () => Promise<Store>) {
       // removed: the same thing can be wanted again (a phase run again after a cancel is a new arc, but a retry is not refused)
       expect(await s.addWorldChange({ id: `${id}y`, key, arc: `an-arc-${run}`, phase: 0, kind: "npc", spec: "{}" }, iso(T0 + 3000))).toBe(true);
       await s.updateWorldChange(`${id}y`, { state: "removed" }, iso(T0 + 4000));
+    });
+
+    it("ends with an outcome by rule or as given, keeps how it ended (migration 19), and lets a person correct it until a follower starts", async () => {
+      const s = await get();
+      const OUT = [
+        { id: "held", label: "Anchorhead held" },
+        { id: "fell", label: "Anchorhead fell" },
+      ];
+      const save = async (id: string, data: Record<string, unknown>) => {
+        const input = checkContent({ kind: "arc", title: `Arc ${id}`, summary: "S", text: "X", data }, id);
+        await s.saveContent({ ...input, author: "human" }, "operator", iso(T0));
+        await s.setContentState(id, "approved", "operator", iso(T0));
+        await s.startArcRun(id, iso(T0));
+        return (await s.getContent(id))!;
+      };
+      const last = { title: "The raids", text: "x", days: 2, count: 3, counts: "raiders", onCount: "held", onTime: "fell" };
+      // by count: onCount
+      const counted = `counted-${run}`;
+      await save(counted, { outcomes: OUT, phases: [last] });
+      await s.updateArcRun(counted, { count: 3 }, iso(T0 + 1000));
+      const [byCount] = (await tickArcs(s, T0 + 2000)).filter((m) => m.arc === counted);
+      expect(byCount?.text).toBe(`"Arc ${counted}" ended (3 of 3 raiders): Anchorhead held`);
+      expect(await s.getArcRun(counted)).toMatchObject({ state: "ended", endCause: "last_phase", outcome: "held" });
+      // by time: onTime
+      const timed = `timed-${run}`;
+      await save(timed, { outcomes: OUT, phases: [last] });
+      await tickArcs(s, T0 + 3 * DAY);
+      expect(await s.getArcRun(timed)).toMatchObject({ state: "ended", endCause: "last_phase", outcome: "fell" });
+      expect((await s.arcLog(timed, 10)).map((l) => l.text).join("\n")).toContain("with the outcome Anchorhead fell (fell)");
+      // as given by whoever advances it
+      const given = `given-${run}`;
+      const arc = await save(given, { outcomes: OUT, phases: [{ title: "Siege", text: "x" }] });
+      await advanceArc(s, arc, (await s.getArcRun(given))!, phasesOf(arc), "the gate broke", iso(T0 + 1000), { outcome: "fell" });
+      expect(await s.getArcRun(given)).toMatchObject({ endCause: "last_phase", outcome: "fell" });
+      // an arc without outcomes ends without one
+      const plain = `plain-${run}`;
+      const p = await save(plain, { phases: [{ title: "Only", text: "x" }] });
+      await advanceArc(s, p, (await s.getArcRun(plain))!, phasesOf(p), "done", iso(T0 + 1000));
+      expect(await s.getArcRun(plain)).toMatchObject({ state: "ended", endCause: "last_phase" });
+      expect((await s.getArcRun(plain))?.outcome).toBeUndefined();
+      await expect(correctOutcome(s, p, "held", "operator", iso(T0 + 2000))).rejects.toThrow(/names no outcomes/);
+
+      // a person corrects it, and the log says who
+      expect(await correctOutcome(s, arc, "held", "operator", iso(T0 + 5000))).toMatchObject({ outcome: "held" });
+      expect((await s.arcLog(given, 5)).at(-1)).toMatchObject({ kind: "outcome", text: "the outcome was corrected by operator: Anchorhead fell became Anchorhead held" });
+      await expect(correctOutcome(s, arc, "won", "operator", iso(T0 + 5000))).rejects.toThrow(/won is not one of the outcomes/);
+      // until an arc that follows it has started
+      const follower = `follower-${run}`;
+      await save(follower, { phases: [{ title: "Reprisal", text: "x" }], schedule: { follows: [{ arc: given, outcomes: ["held"] }] } });
+      expect(await followersStarted(s, given)).toEqual([follower]);
+      await expect(correctOutcome(s, arc, "fell", "operator", iso(T0 + 6000))).rejects.toThrow(OutcomeProblem);
+      // a run whose arc was taken out of the canon ended that way
+      const gone = `gone-${run}`;
+      await save(gone, { phases: [{ title: "Only", text: "x" }] });
+      await s.setContentState(gone, "archived", "operator", iso(T0 + 1000));
+      await tickArcs(s, T0 + 2000);
+      expect(await s.getArcRun(gone)).toMatchObject({ state: "ended", endCause: "out_of_canon" });
     });
 
     it("does not move a suspended run", async () => {

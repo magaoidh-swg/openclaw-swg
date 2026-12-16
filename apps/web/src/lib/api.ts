@@ -482,6 +482,15 @@ export interface ArcPhase {
   counts?: string;
   rewards?: ArcReward[];
   world?: WorldSpec[];
+  /** The last phase of an arc that names outcomes: the outcome it gives when its days run out, and when its count is reached. */
+  onTime?: string;
+  onCount?: string;
+}
+
+/** One way an arc can end. */
+export interface ArcOutcome {
+  id: string;
+  label: string;
 }
 
 /** One line of an arc's ledger: a player took part in a phase. */
@@ -517,6 +526,10 @@ export interface ArcRun {
   updated: string;
   suspendedAt?: string;
   ended?: string;
+  /** How it ended: last_phase, expired, event, cancelled, out_of_canon. */
+  endCause?: string;
+  /** The outcome it ended with, by its id. */
+  outcome?: string;
 }
 
 /** An arc of the canon with its run, when it has been started. */
@@ -526,6 +539,10 @@ export interface ArcView {
   arc: Content;
   run?: ArcRun;
   phases: ArcPhase[];
+  /** The ways it can end; none when it names none. */
+  outcomes: ArcOutcome[];
+  /** An arc that follows this one has started: its outcome is a record and cannot be corrected. */
+  outcomeFixed?: boolean;
   /** One line on where the run stands. */
   standing?: string;
   log?: Array<{ ts: string; kind: string; text: string }>;
@@ -808,6 +825,7 @@ export const api = {
   setContentState: (id: string, state: ContentState) => post<Content>(`/api/content/${id}/state`, { state }),
   /** A new draft with the same words: to tell an arc again, or to start from a piece that worked. */
   copyContent: (id: string) => post<Content>(`/api/content/${id}/copy`, {}),
+  correctOutcome: (arc: string, outcome: string) => post<ArcRun>(`/api/arcs/${arc}/outcome`, { outcome }),
   news: (all = false) => request<News>(`/api/news${all ? "?all=1" : ""}`),
   addNews: (headline: { text: string; planet: string; days: number }) => post<Headline>("/api/news", headline),
   editNews: (id: string, change: { text?: string; planet?: string; days?: number }) => post<Headline>(`/api/news/${id}`, change),

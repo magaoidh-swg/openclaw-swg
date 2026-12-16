@@ -704,7 +704,7 @@ An arc is a story for the whole server in phases, over days or weeks. A person w
 A line in the ledger is a payout later, so it needs a reason this server can see for itself: something the game reported that the character did since the phase began (an event of a scene you cast for them, a task of a quest, a find), or a quest written for the arc (chronicle arc=<id>) that they completed. That last one puts them in the ledger by itself. A count or credit that names a character this server knows nothing of waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and approval shows how it stands. A count with no player moves the phase and pays nobody.
 When a phase ends, everyone in its ledger is paid the phase's rewards, if the arc gives it any: at once when they are online, otherwise at their next login. history shows the ledger. An arc has a budget for all it gives (500,000 credits' worth; action=read shows what is left): a payout that would go over it is not paid, and the arc's log says so.
 - note: one line in the arc's log: what happened in the world, for whoever continues.
-- advance: end the current phase now because of an outcome, with the reason in text. After the last phase the arc ends.
+- advance: end the current phase now because of an outcome, with the reason in text. After the last phase the arc ends. When the arc names its outcomes (action=read shows them), the last phase needs outcome: the id of the one it ends with, which arcs that follow it read.
 - suspend / resume: stop and continue the arc's clock.
 - cancel: end the arc for good. It waits for a person's approval, as start does.
 This server is the clock: a phase with days ends when they are over, also while no agent is connected, and across restarts.
@@ -716,6 +716,7 @@ Examples:
 - "Kira just cleared a raider camp of six." → {"action":"count","arc":"the-smuggler-war-k3f9","n":6,"player":"kira","text":"the camp north of Anchorhead"}
 - "Tobin carried the warning to the farmers in a scene of yours: he took part. (Parked for a person when the game reported nothing he did in this phase.)" → {"action":"credit","arc":"the-smuggler-war-k3f9","player":"tobin","text":"carried the warning to the farms"}
 - "The players exposed Dravis: the raids phase is over." → {"action":"advance","arc":"the-smuggler-war-k3f9","text":"Dravis was named in the cantina in front of a dozen players."}
+- "The last stand at Anchorhead is over and the town held. (The arc names its outcomes: held or fell.)" → {"action":"advance","arc":"the-raids-on-anchorhead-p2x7","outcome":"held","text":"The militia broke the last raid at the south gate."}
 ```
 
 | Parameter | Type | Required | |
@@ -725,6 +726,7 @@ Examples:
 | `n` | integer |  | count: how many to add. Default 1. |
 | `player` | string |  | count, credit: the character who did it. They go into the ledger for the current phase. |
 | `text` | string |  | note: what happened. advance: the outcome that ends the phase. count, suspend, cancel: an optional reason. Up to 600 characters. |
+| `outcome` | string |  | advance: on the last phase of an arc that names outcomes, the id of the one it ends with, such as held. Required there, refused elsewhere. |
 | `all` | boolean |  | list: include ended and cancelled arcs. |
 
 ## stop

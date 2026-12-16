@@ -316,6 +316,7 @@ export const TOOL_DOCS: ToolDocs = {
       { ask: "Kira just cleared a raider camp of six.", args: { action: "count", arc: "the-smuggler-war-k3f9", n: 6, player: "kira", text: "the camp north of Anchorhead" } },
       { ask: "Tobin carried the warning to the farmers in a scene of yours: he took part. (Parked for a person when the game reported nothing he did in this phase.)", args: { action: "credit", arc: "the-smuggler-war-k3f9", player: "tobin", text: "carried the warning to the farms" } },
       { ask: "The players exposed Dravis: the raids phase is over.", args: { action: "advance", arc: "the-smuggler-war-k3f9", text: "Dravis was named in the cantina in front of a dozen players." } },
+      { ask: "The last stand at Anchorhead is over and the town held. (The arc names its outcomes: held or fell.)", args: { action: "advance", arc: "the-raids-on-anchorhead-p2x7", outcome: "held", text: "The militia broke the last raid at the south gate." } },
     ],
   },
   prop: {

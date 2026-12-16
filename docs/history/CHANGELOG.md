@@ -6,6 +6,29 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### Outcomes of an arc (issue #191, slice 1)
+
+**Read this before you update a running server.**
+
+- **Store migration 19** (`arc_run.outcome`, `arc_run.end_cause`) is applied at the first start.
+  Back up the game master's database first. Runs that ended before it have neither and are shown
+  as ended with no outcome.
+- **An agent's `arc action=advance` on the last phase of an arc that names outcomes needs
+  `outcome`**, and `outcome` is refused on any other phase. Arcs written before this name none, so
+  nothing changes for them.
+
+What it adds:
+
+- An arc may name 2 to 6 outcomes (`data.outcomes`), and its last phase the one it gives when its
+  count is reached (`onCount`) and when its days run out (`onTime`). The Canon page edits them as
+  fields under the phases ("How it can end").
+- The run keeps how it ended (after its last phase, cancelled, out of the canon) and its outcome;
+  the arc's log, the arc's page, `arc action=read` and the last phase's headline say it ("The
+  Raids ended: Anchorhead held").
+- A person corrects an outcome on the arc's page until an arc that follows it has started
+  (`POST /api/arcs/<id>/outcome`); the log keeps who. Following arcs come with the schedule
+  (slices 2 and 3).
+
 ### Places beside a character, in their sight; good spots; the verb place (issue #138)
 
 Nothing to do for a running server. No store migration. No change to the game is needed for the

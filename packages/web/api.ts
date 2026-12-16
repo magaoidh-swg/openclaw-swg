@@ -10,7 +10,7 @@
  */
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { audienceOf, checkPhases, phasesOf, standing, type ArcPhase } from "../core/arc.js";
+import { audienceOf, checkPhases, correctOutcome, followersStarted, OutcomeProblem, outcomesOf, phasesOf, standing, type ArcPhase } from "../core/arc.js";
 import { placeSentence, unchecked, type PlaceVerdict } from "../core/placecheck.js";
 import { checkContent, ContentProblem } from "../core/content.js";
 import { SpotProblem, spotFrom } from "../core/spots.js";
@@ -615,6 +615,21 @@ export function createWeb(o: WebOptions): WebHandler {
         throw e;
       }
     }
+    // A person corrects the outcome an arc ended with, until an arc that follows it has started.
+    const outcomeOf = /^\/api\/arcs\/([a-z0-9-]{1,80})\/outcome$/.exec(path);
+    if (outcomeOf && req.method === "POST") {
+      if (!o.runTool) return json(res, 403, { error: "this server does not let the web application change an arc (SWG_MCP_WEB_ACTIONS)" });
+      const arc = await store.getContent(outcomeOf[1] ?? "");
+      if (!arc || arc.kind !== "arc") return json(res, 404, { error: "no such arc" });
+      const body = await readBody(req).catch(() => ({}) as Record<string, unknown>);
+      if (typeof body.outcome !== "string") return json(res, 400, { error: "outcome: the id of one of the arc's outcomes" });
+      try {
+        return json(res, 200, await correctOutcome(store, arc, body.outcome, "operator", new Date(now()).toISOString()));
+      } catch (e) {
+        if (e instanceof OutcomeProblem) return json(res, 400, { error: e.message });
+        throw e;
+      }
+    }
     // A person's choice for one mode: its approval policy, and for QA the test characters.
     const mode = /^\/api\/modes\/([a-z]{1,20})$/.exec(path);
     if (mode && req.method === "POST") {
@@ -983,7 +998,7 @@ export function createWeb(o: WebOptions): WebHandler {
         arcs.map((arc) => {
           const run = runs.find((r) => r.arc === arc.id);
           const phases = phasesOf(arc);
-          return { arc, run, phases, audience: audienceOf(arc), standing: run ? standing(run, phases, now()) : undefined };
+          return { arc, run, phases, outcomes: outcomesOf(arc), audience: audienceOf(arc), standing: run ? standing(run, phases, now()) : undefined };
         }),
       );
     }
@@ -997,6 +1012,9 @@ export function createWeb(o: WebOptions): WebHandler {
         arc,
         run,
         phases,
+        outcomes: outcomesOf(arc),
+        // An outcome can be corrected until an arc that follows this one has started.
+        outcomeFixed: run?.outcome ? (await followersStarted(store, id)).length > 0 : undefined,
         audience: audienceOf(arc),
         standing: run ? standing(run, phases, now()) : undefined,
         log: run ? await store.arcLog(id, 200) : [],

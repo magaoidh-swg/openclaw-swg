@@ -380,6 +380,55 @@ describe("arc", () => {
     },
   };
 
+  it("an arc ends with an outcome: on its count, by an advance that names it, or when its days run out; the news says it and a restart keeps it", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-outcome-")), "stories.db");
+    const { server } = await boot(file);
+    const store = await sharedStore({ file }, {});
+    const outcomes = [
+      { id: "held", label: "Anchorhead held" },
+      { id: "fell", label: "Anchorhead fell" },
+    ];
+    const write = async (title: string, phases: unknown[]) => {
+      const id = /draft (\S+) saved/.exec(await server.gm.draft({ kind: "arc", title, summary: "Raiders press Anchorhead.", text: "x", data: { outcomes, phases } }))?.[1] ?? "";
+      await store.setContentState(id, "approved", "operator", "2026-12-16T12:00:00.000Z");
+      await asPerson("operator", () => server.gm.arc({ action: "start", arc: id }));
+      return id;
+    };
+    await expect(server.gm.draft({ kind: "arc", title: "Bad", summary: "S", text: "x", data: { outcomes, phases: [{ title: "A", text: "x", days: 2, onTime: "won" }] } })).rejects.toThrow(/won is not one of the arc's outcomes/);
+    const last = { title: "The last stand", text: "Raiders at the gate.", days: 3, count: 5, counts: "raiders defeated", onCount: "held", onTime: "fell" };
+
+    // 1. on its count: the last phase's onCount
+    const counted = await write("The Raids", [last]);
+    expect(await server.gm.arc({ action: "read", arc: counted })).toContain("OUTCOMES (the last phase ends with one; advance it with outcome=<id>): held (Anchorhead held), fell (Anchorhead fell). On its count: held. When its days run out: fell");
+    expect(await server.gm.arc({ action: "count", arc: counted, n: 5 })).toContain('"The Raids" ended (5 of 5 raiders defeated): Anchorhead held');
+
+    // 2. advanced by someone who names it: required on the last phase, refused when it is not one of them
+    const advanced = await write("The Siege", [
+      { title: "Walls", text: "x" },
+      { title: "The gate", text: "x" },
+    ]);
+    await expect(server.gm.arc({ action: "advance", arc: advanced, text: "The walls held a week.", outcome: "held" })).rejects.toThrow(/outcome is for the last phase: phase 1 of 2 is not/);
+    await server.gm.arc({ action: "advance", arc: advanced, text: "The walls held a week." });
+    await expect(server.gm.arc({ action: "advance", arc: advanced, text: "The gate broke." })).rejects.toThrow(/this is the last phase of arc .*, which names its outcomes: give outcome, one of held \(Anchorhead held\), fell \(Anchorhead fell\)/);
+    await expect(server.gm.arc({ action: "advance", arc: advanced, text: "The gate broke.", outcome: "won" })).rejects.toThrow(/won is not an outcome of arc/);
+    expect(await server.gm.arc({ action: "advance", arc: advanced, text: "The gate broke.", outcome: "fell" })).toContain(": Anchorhead fell");
+
+    // 3. its days run out: the last phase's onTime, by the clock
+    const timed = await write("The Long Watch", [last]);
+    tick += 4 * 24 * 60 * 60 * 1000;
+    await server.gm.arc({ action: "list" });
+    const outcomeOf = async (id: string) => (await store.getArcRun(id))?.outcome;
+    expect([await outcomeOf(counted), await outcomeOf(advanced), await outcomeOf(timed)]).toEqual(["held", "fell", "fell"]);
+    expect((await store.listNews()).map((h) => h.text).filter((t) => t.includes(" ended: "))).toEqual(
+      expect.arrayContaining(["The last stand: all 5 raiders defeated. The Raids ended: Anchorhead held.", "The gate broke. The Siege ended: Anchorhead fell.", "The last stand is over. The Long Watch ended: Anchorhead fell."]),
+    );
+    // a service started again on the same store still has them
+    const again = await boot(file);
+    expect(await again.server.gm.arc({ action: "read", arc: counted })).toContain("ENDED WITH: Anchorhead held (held)");
+    expect(await again.server.gm.arc({ action: "read", arc: timed })).toContain("ENDED WITH: Anchorhead fell (fell)");
+    expect(await (await sharedStore({ file }, {})).getArcRun(advanced)).toMatchObject({ state: "ended", endCause: "last_phase", outcome: "fell" });
+  });
+
   it("an approved arc starts with the owner's yes, counts, advances on an outcome and ends; every agent reads its phase", async () => {
     const file = join(mkdtempSync(join(tmpdir(), "swg-arc-")), "stories.db");
     const { server } = await boot(file);
