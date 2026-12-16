@@ -6,6 +6,48 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+## Server 0.38.0
+
+A mode that acts alone inside its list, and prompt versions for the Studio's jobs (issue #144,
+slices 1 and 2), outcomes of an arc, when it may run, and the schedule that runs it (issue #191,
+slices 1 to 3), a model writing the news (issue #131), news and voices from the resource report
+(issue #171), the ground: density, the richest point and players' structures (issue #173), a phase
+that ends on a fact of the game and an arc pattern (issue #172), places beside a character and
+good spots (issue #138), the game's holidays as events of the canon (issue #154), the hunting
+grounds the game runs (issue #155, documents only), and links that land on a mode's card
+(issue #205).
+
+**Read this before you update a running server.** Each point is in the entry it belongs to, below.
+
+- **Approvals are stricter (#144, slice 1).** The held reasons (a gift over the reward table or a
+  budget, more credits than the cap, a bulk grant, a change to a protected character, starting or
+  cancelling an arc, a change to the world by hand, a broadcast, a headline, the login message,
+  the stop switch, a restart, a dangerous eval) now wait for a person for every mode but the
+  developer and QA, whatever its policy. **A saved "nobody is asked" (`none`) on any other mode is
+  read as `autonomous` for the game master and as `risky` for the others** (support, staff,
+  author, narrator); the Modes page says so on the mode's card. A server that had set support to
+  `none` sees its plans wait for a person again.
+- **An agent ending an arc that names outcomes must give one (#191, slice 1):** `arc
+  action=advance` on the last phase of such an arc needs `outcome`, and `outcome` is refused on
+  any other phase. Arcs written before name none, so nothing changes for them.
+- **Back up the game master's database first.** The service applies **store migrations 19, 20, 23
+  and 24** at its first start (`arc_run.outcome` and `end_cause`; the table `arc_schedule` and
+  `arc_run.suspended_by`; `approval.how`; the table `prompt_version`). The Studio applies **Studio
+  migration 6** (`studio.model_call.prompt`). Update the service, the web application and the
+  Studio together: the Studio asks the service for each job's live prompt.
+- **The schedule is on by default (#191, slice 3)**, and nothing starts by itself until a person
+  puts an arc on the roadmap. "Stop everything" now also holds the schedule until a person releases
+  it. Runs suspended before this release count as paused by a person.
+- **World changes keep clear of players' structures (#173):** a change by hand or by an arc's phase
+  keeps 150 m (a character) or 40 m (an object) from players' buildings and installations, and is
+  moved up to 500 m or not placed, wherever the resource report is configured.
+- **A new job, "Writing the news" (#131)**, appears on the Settings page; nothing uses it until a
+  person turns on "A model writes the news" on the News page.
+- **Bridge versions.** `resources action=richest` and `density` need bridge 1, the `survey` event
+  bridge 2, the verb `place` bridge 3 (until then the place check goes through `eval` as before),
+  and an event naming a holiday bridge 4: on an older game such an event is refused when saved,
+  with both versions named.
+
 ### Hunting grounds the game runs: what was read (issue #155)
 
 Documents only. The game's timed spawn regions are not used: they spawn their table once and run
