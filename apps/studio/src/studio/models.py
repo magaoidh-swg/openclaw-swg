@@ -25,7 +25,7 @@ from strands.models.openai import OpenAIModel
 from studio.config import Settings
 
 type ProviderId = Literal["anthropic", "openai", "xai", "compatible", "ollama"]
-type JobId = Literal["chat", "story", "arc", "voice", "answer"]
+type JobId = Literal["chat", "story", "arc", "voice", "answer", "news"]
 type Effort = Literal["default", "low", "medium", "high", "xhigh", "max"]
 # Whether the model thinks before it answers: on, off, or what the model does when it is not told.
 type Thinking = Literal["default", "on", "off"]
@@ -123,6 +123,13 @@ JOBS: dict[JobId, JobKind] = {
         " calls the mode's tools and writes the answer while the player waits. Use a model that calls tools well;"
         " every turn's tokens count against the name's limits.",
         max_tokens=8000,
+    ),
+    "news": JobKind(
+        label="Writing the news",
+        help="A headline made by rule, written again as a NewsNet bulletin would put it, when the News page's"
+        " switch is on. Each one waits on the News page until you publish it. A short request for each piece of"
+        " news, a few a day: a fast, cheap model is enough.",
+        max_tokens=2000,
     ),
 }
 

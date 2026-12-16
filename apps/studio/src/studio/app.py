@@ -58,6 +58,10 @@ from studio.models import (
     picked,
     reach,
 )
+from studio.news import NewsReply, NewsRequest
+from studio.news import asked as news_asked
+from studio.news import clean as news_clean
+from studio.news import instructions as news_instructions
 from studio.runner import CoreLink, ToolSource, TurnRunner, mcp_tools
 from studio.usage import Failing, ModelCall, Tokens, Usage, failing_jobs, summarise, tokens_from
 from studio.voice import Speaker, VoiceReply, VoiceRequest, asked, clean, instructions, speak
@@ -504,6 +508,24 @@ def voice_routes(api: APIRouter, settings: Settings) -> None:
         await record_call(_database(request), choice, began, tokens, None)
         return VoiceReply(
             line=clean(said, body.character),
+            seconds=round(time.monotonic() - began, 1),
+            model=f"{choice.provider} {choice.model}",
+        )
+
+    @api.post("/news")
+    async def news(request: Request, _: Service, body: Annotated[NewsRequest, Body()]) -> NewsReply:
+        """A rule-made headline in a bulletin's voice. Asked by the game master service, never by a browser."""
+        choice = await choice_for(request, settings, "news")
+        speaker: Speaker = request.app.state.speaker
+        began = time.monotonic()
+        try:
+            said, tokens = await speaker(choice, news_instructions(body), news_asked(body))
+        except Exception as error:
+            await record_call(_database(request), choice, began, None, error)
+            raise HTTPException(status.HTTP_502_BAD_GATEWAY, explain(error)) from error
+        await record_call(_database(request), choice, began, tokens, None)
+        return NewsReply(
+            text=news_clean(said),
             seconds=round(time.monotonic() - began, 1),
             model=f"{choice.provider} {choice.model}",
         )

@@ -279,5 +279,5 @@ into the section it belongs to.
 - May a ticket be closed as fixed when the player was asked and never answered? Until this is
   answered, no: `fixed` needs the player's yes, for an agent and for a person alike, and a ticket
   with no answer is closed as `no_answer` with a summary that says what was done.
-- May an agent's words reach every player unread? A headline an agent writes waits for a person.
+- May an agent's words reach every player unread? A headline an agent or a model writes waits for a person.
   The outcome it gives when it advances a phase does not: it is printed in that phase's headline.

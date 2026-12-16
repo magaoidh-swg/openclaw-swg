@@ -14,7 +14,7 @@ import { audienceOf, checkPhases, phasesOf, standing, type ArcPhase } from "../c
 import { placeSentence, unchecked, type PlaceVerdict } from "../core/placecheck.js";
 import { checkContent, ContentProblem } from "../core/content.js";
 import { ANSWERS_ID, checkWorldSpec, worldText } from "../core/world.js";
-import { checkDays, checkHeadline, checkPlanet, edition, editionText, editionTitle, expiresFrom, NEWS_ID, NEWS_NAMES_KEY, newsId, newsNames, newsPlanets, NewsProblem } from "../core/news.js";
+import { byModel, checkDays, checkHeadline, checkPlanet, edition, editionText, editionTitle, expiresFrom, NEWS_ID, NEWS_NAMES_KEY, newsId, newsModelSince, newsNames, newsPlanets, NewsProblem, publishWaiting, setNewsModel } from "../core/news.js";
 import { categoriesOf, categoryLabel, type PlanetMap } from "../core/places.js";
 import { isWaiting, parseOff, ZONE_NAME, ZONES_OFF_KEY, zoneTable, type ZoneView, type ZoneWaiting } from "../core/zones.js";
 import { branchQuest, checkPlan, choiceOf, planOutline, stepOfTask, type Plan } from "../core/plan.js";
@@ -318,6 +318,10 @@ export interface WebOptions {
   zones?: (fresh: boolean) => Promise<ZoneView>;
   /** Called after the operator switched a zone off or on, so that what it changes is done now. */
   zonesChanged?: () => void;
+  /** What the game's bridge said it is (hello), for the News page's word on the NewsNet terminals. Undefined while the game is not up. */
+  newsBridge?: () => Promise<{ bridge: number; hello: boolean; verbs: string[] } | undefined>;
+  /** Whether this server can have a model write the news again (the Studio's job "Writing the news"): the News page's switch is shown only then. */
+  newsModel?: boolean;
   /** Called after the operator changed the news, so the game's terminals are told without waiting for the next minute. */
   newsChanged?: () => void;
   /**
@@ -511,15 +515,22 @@ export function createWeb(o: WebOptions): WebHandler {
           if (done?.isError) return json(res, 400, { error: done.text.replace(/^error: /, "") });
           return json(res, 200, await o.login.view());
         }
+        if (path === "/api/news/model") {
+          if (!o.newsModel) return json(res, 404, { error: "this server has no model to write the news: it needs the Studio service (SWG_MCP_VOICE_URL or SWG_MCP_NEWS_URL)" });
+          if (typeof body.on !== "boolean") return json(res, 400, { error: "on: true to have a model write each new headline again for you to publish, false to stop" });
+          await setNewsModel(store, body.on, at);
+          return json(res, 200, { on: body.on, since: (await newsModelSince(store)) ?? null });
+        }
         if (path === "/api/news/names") {
           if (typeof body.names !== "boolean") return json(res, 400, { error: "names: true to name characters in the news, false to describe them" });
           await store.kvSet(NEWS_NAMES_KEY, body.names ? "on" : "off");
           return json(res, 200, { names: body.names });
         }
-        const one = /^\/api\/news\/(n-[a-z0-9]{8})(\/remove)?$/.exec(path);
+        const one = /^\/api\/news\/(n-[a-z0-9]{8})(\/remove|\/publish)?$/.exec(path);
         const old = one && NEWS_ID.test(one[1] ?? "") ? await store.getNews(one[1] ?? "") : undefined;
         if (!one || !old) return json(res, 404, { error: "no such headline" });
-        if (one[2]) await store.updateNews(old.id, { state: "removed" }, at);
+        if (one[2] === "/publish") await publishWaiting(store, old.id, at);
+        else if (one[2]) await store.updateNews(old.id, { state: "removed" }, at);
         else {
           await store.updateNews(
             old.id,
@@ -911,7 +922,7 @@ export function createWeb(o: WebOptions): WebHandler {
       for (const h of rows) {
         const key = `${h.sourceKind}:${h.sourceId}`;
         if (h.sourceId && !titles.has(key)) titles.set(key, (h.sourceKind === "arc" ? (await store.getContent(h.sourceId))?.title : h.sourceKind === "story" ? (await store.getStory(h.sourceId))?.title : undefined) ?? h.sourceId);
-        headlines.push({ ...h, sourceTitle: titles.get(key), live: h.state === "published" && Date.parse(h.expires) > at });
+        headlines.push({ ...h, sourceTitle: titles.get(key), live: h.state === "published" && Date.parse(h.expires) > at, byModel: byModel(h) });
       }
       const editionOf = (planet: string) => {
         const list = edition(rows, planet || undefined, at);
@@ -919,6 +930,13 @@ export function createWeb(o: WebOptions): WebHandler {
       };
       return json(res, 200, {
         names: await newsNames(store, o.newsNames !== false),
+        // What the bridge said it is: whether the NewsNet terminals show the editions. Left out when it is not known.
+        ...(await (async () => {
+          const b = await o.newsBridge?.().catch(() => undefined);
+          return b ? { bridge: { bridge: b.bridge, hello: b.hello, news: b.verbs.includes("news") } } : {};
+        })()),
+        // Whether a model writes each new headline again for a person to publish, and since when. Left out on a server that has no model for it.
+        ...(o.newsModel ? { model: { since: (await newsModelSince(store)) ?? null } } : {}),
         // The login message: read from the game now. Left out on a server that has none.
         ...(o.login ? { login: await o.login.view().catch((e: unknown) => ({ has: false, arc: false, missing: e instanceof Error ? e.message : String(e) })) } : {}),
         editions: only ? [editionOf(only)] : ["", ...newsPlanets(rows, at)].map(editionOf),

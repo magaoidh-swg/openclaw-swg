@@ -18,6 +18,7 @@
  * a model keeps to that is tried from the Settings page (the Studio's exam, apps/studio/src/studio/exam.py).
  */
 import { phasesOf } from "../../packages/core/arc.js";
+import type { WriteNews } from "../../packages/core/news.js";
 import type { Store } from "../../packages/core/store.js";
 import { ANSWERS_ID, type WorldSpec } from "../../packages/core/world.js";
 import type { AgentEvent } from "./bridge.js";
@@ -334,5 +335,27 @@ export function createVoice(d: VoiceDeps): Voice {
       const now = d.now();
       return (await history(change)).filter((l) => l.t > now - VOICE_HISTORY_MS);
     },
+  };
+}
+
+/** Where a model writes the news again: the setting, else the voice's address with /news for /voice. Undefined when neither is there. */
+export function newsUrlOf(s: { newsUrl?: string; voiceUrl?: string }): string | undefined {
+  if (s.newsUrl) return s.newsUrl;
+  return s.voiceUrl && /\/voice\/?$/.test(s.voiceUrl) ? s.voiceUrl.replace(/\/voice\/?$/, "/news") : undefined;
+}
+
+/** Asks the Studio service for a rule-made headline in a bulletin's voice (POST <url>, the token both services share). */
+export function writeOver(url: string, token: string | undefined): WriteNews {
+  return async (ask, signal) => {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { "content-type": "application/json", ...(token ? { authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify(ask),
+      signal: signal ?? AbortSignal.timeout(VOICE_TIMEOUT_MS * 4),
+    });
+    const body = (await response.json().catch(() => undefined)) as { text?: unknown; model?: unknown; detail?: unknown } | undefined;
+    if (!response.ok) throw new Error(typeof body?.detail === "string" ? body.detail : `the Studio service answered ${response.status}`);
+    if (typeof body?.text !== "string") throw new Error("the Studio service's answer has no text");
+    return { text: body.text, model: typeof body.model === "string" ? body.model : "" };
   };
 }

@@ -27,7 +27,7 @@ import {
 import { SCRIPT_DATA_DIR, SCRIPT_SRC_DIR } from "./eval.js";
 import { createGm, type Gm } from "./gm.js";
 import { createResources, type Resources } from "./resources.js";
-import { askOver } from "./voice.js";
+import { askOver, newsUrlOf, writeOver } from "./voice.js";
 import { sharedStore, type Store } from "../../packages/core/store.js";
 import type { ApprovalPolicy } from "../../packages/core/approvals.js";
 import { createTailer } from "./tail.js";
@@ -71,6 +71,8 @@ export interface NgeSettings {
   voiceUrl?: string;
   /** The token this server and the Studio service share (the author role's). */
   voiceToken?: string;
+  /** Where a model writes a rule-made headline again (the Studio service's /studio/news). Unset: the voice's address with /news for /voice; with neither, the News page has no switch for it. */
+  newsUrl?: string;
   /** Docker container of the cluster (LoginServer, TaskManager and everything it starts, stationchat). No default. */
   serverContainer?: string;
   /** Docker container of Oracle. No default. */
@@ -613,6 +615,7 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
         return gameServers.rows.map((row) => ({ scene: row.scene, pid: row.pid }));
       },
       voice: settings.voiceUrl ? askOver(settings.voiceUrl, settings.voiceToken) : undefined,
+      writeNews: newsUrlOf(settings) ? writeOver(newsUrlOf(settings) as string, settings.voiceToken) : undefined,
       now: () => clock.now(),
       pump: (signal) => pump(signal),
       resourceLines: (planet) => resources.situation(planet),

@@ -6,6 +6,24 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### A model writes the news, and a person publishes it (issue #131)
+
+Nothing changes until a person turns the new switch on. No store migration.
+
+- A new job on the Settings page, **"Writing the news"**, and a switch on the News page, **"A model
+  writes the news"** (off). While it is on, the service gives each new rule-made headline to that
+  job's model (the Studio's `POST /studio/news`, no tools), with its planet and the title of its
+  arc or story. What the model writes waits under "Waiting for you" on the News page; a person
+  publishes, edits or removes it, and publishing it takes the place of the rule-made headline. It
+  never reaches a player unread. One that is empty, too long, the same, or adds a number is not
+  kept; each headline is tried three times at most, and the rule-made one stands meanwhile.
+- The News page says whether this game's NewsNet terminals show the editions, from what its bridge
+  said (`hello`): a game at bridge 0 shows the game's own war headline.
+- The service finds the Studio's job at `SWG_MCP_NEWS_URL`; unset, at the address of
+  `SWG_MCP_VOICE_URL` with `/news` for `/voice`. The compose file needs nothing new.
+- Data API: `POST /api/news/model` (`on`), `POST /api/news/<id>/publish`; `GET /api/news` has
+  `model`, `bridge` and each headline's `byModel`.
+
 ### Risky and held: a mode that acts alone inside its list (issue #144, slice 1)
 
 **Read this before you update a running server.**

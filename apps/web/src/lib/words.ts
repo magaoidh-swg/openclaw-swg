@@ -242,6 +242,11 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       },
       { word: "Promised", means: "The reward of a quest that is in a character's journal and not finished yet. It counts against the budgets from the moment the quest is written, and is dropped if the quest is abandoned." },
       { word: "Headline", means: "One or two sentences of news about what happened in an arc or a story, for one planet or for everywhere. For example: The raiders at the river mouth are beaten. Kira and Tobin took part. It is news for seven days unless you say otherwise." },
+      {
+        word: "A model's headline",
+        means:
+          "A headline the model of the job \"Writing the news\" wrote again from one the rules made, while the News page's switch \"A model writes the news\" is on. It is told to keep the news and every name and number, in a bulletin's words; one that adds a number is not kept. It waits for you under \"Waiting for you\" and reaches no player until you publish it; publishing it takes the place of the rule-made one. For example: the rules wrote \"The raids: all 30 raider camps cleared.\", and the model offers \"All 30 raider camps cleared! Tatooine breathes again.\"",
+      },
       { word: "Edition", means: "What a player on one planet reads: the newest six headlines for that planet and for everywhere. Characters that answer know it, agents read it, and a NewsNet terminal in a starport shows it." },
       {
         word: "Login message",

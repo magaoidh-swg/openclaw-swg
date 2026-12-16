@@ -1049,3 +1049,47 @@ describe("the login message in the web API", () => {
     expect((await fetch(`${none.base}/api/news/login`, { method: "POST", headers: { cookie }, body: JSON.stringify({ text: "x" }) })).status).toBe(404);
   });
 });
+
+describe("a model that writes the news, in the web API", () => {
+  async function startNews(newsModel: boolean, bridge?: { bridge: number; hello: boolean; verbs: string[] }) {
+    const store = await openStore({});
+    const web = createWeb({ store: async () => store, info: async () => ({}), now: () => Date.parse("2026-12-16T13:00:00.000Z"), newsModel, newsBridge: async () => bridge });
+    const http = await serveHttp(OPTIONS, { port: 0, host: "127.0.0.1", token: TOKEN, web });
+    closers.push(() => new Promise((r) => http.close(r)));
+    closers.push(() => store.close());
+    const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const get = async (path: string): Promise<any> => (await fetch(`${base}/api/${path}`)).json();
+    const post = (path: string, body: unknown = {}) => fetch(`${base}/api/${path}`, { method: "POST", body: JSON.stringify(body) });
+    return { store, get, post };
+  }
+
+  it("has a switch only where a model can write it; a person publishes what it wrote, in the place of the rule-made headline", async () => {
+    const without = await startNews(false);
+    expect((await without.get("news")).model).toBeUndefined();
+    expect((await without.post("news/model", { on: true })).status).toBe(404);
+
+    const { store, get, post } = await startNews(true, { bridge: 0, hello: false, verbs: ["ping"] });
+    expect((await get("news")).model).toEqual({ since: null });
+    expect((await get("news")).bridge).toEqual({ bridge: 0, hello: false, news: false });
+    expect((await post("news/model", { on: "yes" })).status).toBe(400);
+    expect(await (await post("news/model", { on: true })).json()).toEqual({ on: true, since: "2026-12-16T13:00:00.000Z" });
+    expect((await get("news")).model).toEqual({ since: "2026-12-16T13:00:00.000Z" });
+
+    await store.addNews({ id: "n-rule0000", text: "The raids are over.", planet: "naboo", sourceKind: "arc", sourceId: "an-arc-0000", key: "an-arc-0000:0:end", expires: "2026-12-23T13:00:00.000Z" }, "2026-12-16T13:00:00.000Z");
+    await store.addNews({ id: "n-model000", text: "Raids over! Naboo breathes again.", planet: "naboo", sourceKind: "arc", sourceId: "an-arc-0000", key: "an-arc-0000:0:end:model", state: "waiting", expires: "2026-12-23T13:00:00.000Z" }, "2026-12-16T13:00:01.000Z");
+    const listed = await get("news");
+    expect(listed.headlines.map((h: { id: string; state: string; byModel: boolean }) => `${h.id} ${h.state} ${h.byModel}`)).toEqual(["n-model000 waiting true", "n-rule0000 published false"]);
+    expect(listed.editions.find((e: { planet: string }) => e.planet === "naboo").text).toBe("The raids are over.");
+
+    // a person may change its words before publishing it
+    expect(await (await post("news/n-model000", { text: "Raids over: Naboo breathes again." })).json()).toMatchObject({ state: "waiting", text: "Raids over: Naboo breathes again." });
+    expect(await (await post("news/n-rule0000/publish")).json()).toEqual({ error: "only a headline that waits for a person can be published" });
+    expect(await (await post("news/n-model000/publish")).json()).toMatchObject({ state: "published" });
+    const after = await get("news?all=1");
+    expect(after.headlines.map((h: { id: string; state: string }) => `${h.id} ${h.state}`)).toEqual(["n-model000 published", "n-rule0000 removed"]);
+    expect(after.editions.find((e: { planet: string }) => e.planet === "naboo").text).toBe("Raids over: Naboo breathes again.");
+
+    expect(await (await post("news/model", { on: false })).json()).toEqual({ on: false, since: null });
+  });
+});

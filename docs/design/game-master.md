@@ -1723,9 +1723,37 @@ is words for every player there, like a broadcast: the call is parked and the he
 published when a person approves it on the Approvals page. A person can change or remove any
 headline. The other roles read the news and cannot write it. One thing still reaches players
 unread: the outcome an agent gives when it advances a phase is the first sentence of that
-phase's headline. The state `waiting`
-exists in the table for the step that is not built: a model that writes the news in a
-bulletin's voice, whose headlines wait for a person.
+phase's headline.
+
+**A model's voice.** A switch on the News page, "A model writes the news", is off until a person
+turns it on, and is kept as the time it was turned on (`news:model` in the store's settings).
+While it is on, the service's clock gives each new rule-made headline to the Studio's job "Writing
+the news" (`POST /studio/news`, no tools): the headline, its planet, and the title of the arc or
+story it came from, never a phase's text. What the model writes is kept beside the rule-made
+headline as `waiting`, with the same planet, source and end, and the rule-made key with `:model`
+after it. It is in no edition. A person publishes, edits or removes it under "Waiting for you";
+publishing it removes the rule-made headline it rewrites, so the edition carries one of the two.
+The service refuses what a model wrote when it is empty, longer than a headline, the same words,
+or has a number the headline and its facts do not have; a person reads the rest. The proposal's
+switch to publish a model's headline unread is not built (AGENTS.md section 8).
+
+```mermaid
+stateDiagram-v2
+    [*] --> Published: a rule writes the headline
+    Published --> Asked: the switch is on, at the next minute
+    Asked --> Waiting: the model wrote it again, and the service kept it
+    Asked --> Published: refused or failed, tried again up to three times, then left as it is
+    Waiting --> Replaced: a person publishes the model's headline
+    Waiting --> Published: a person removes the model's headline
+    Replaced --> [*]: the model's headline is in the edition instead
+```
+
+| Question | Answer |
+|---|---|
+| What survives a restart of the service? | The switch and every headline, waiting ones too: they are in the store. How often each headline was tried is forgotten, so one that failed is tried up to three times more |
+| What if the Studio is down, or has no model? | The rule-made headline stands and is in the editions as before. The service writes one line in its log and asks again at the next minute, three times at most |
+| Is anything written while the switch is off? | No. Turned on, only headlines written from then on are given to the model |
+| What does it cost? | One short request for each rule-made headline, a few a day, on the Model use page under "Writing the news" |
 
 **Into the game.** The game's side is a script on the terminal and a bridge verb `news`
 ([the assessment](../proposals/news-terminals.md) says why it is built so). A game has it from

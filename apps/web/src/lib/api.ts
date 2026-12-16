@@ -449,6 +449,8 @@ export interface Headline {
   expires: string;
   /** Published and not yet expired: it can be in an edition. */
   live: boolean;
+  /** A model wrote it again from a rule-made headline; it takes that one's place when it is published. */
+  byModel?: boolean;
 }
 
 /** What a player on one planet reads; planet empty: what every planet's edition carries. */
@@ -466,6 +468,10 @@ export interface News {
   login?: LoginView;
   editions: Edition[];
   headlines: Headline[];
+  /** What the game's bridge said it is, and whether it has the verb that sends the editions to the NewsNet terminals. Left out while the game is not up. */
+  bridge?: { bridge: number; hello: boolean; news: boolean };
+  /** The switch "A model writes the news": since when it is on, null when off. Left out on a server with no model for it. */
+  model?: { since: string | null };
 }
 
 export interface ArcPhase {
@@ -806,6 +812,8 @@ export const api = {
   addNews: (headline: { text: string; planet: string; days: number }) => post<Headline>("/api/news", headline),
   editNews: (id: string, change: { text?: string; planet?: string; days?: number }) => post<Headline>(`/api/news/${id}`, change),
   removeNews: (id: string) => post<Headline>(`/api/news/${id}/remove`, {}),
+  publishNews: (id: string) => post<Headline>(`/api/news/${id}/publish`, {}),
+  setNewsModel: (on: boolean) => post<{ on: boolean; since: string | null }>("/api/news/model", { on }),
   setNewsNames: (names: boolean) => post<{ names: boolean }>("/api/news/names", { names }),
   /** The game's login message: set it, clear it, and the switch that follows a running arc. Each answers how it stands after. */
   setLogin: (text: string) => post<LoginView>("/api/news/login", { text }),

@@ -14,7 +14,7 @@ source for how Strands is used, and this skill does not repeat it.
 - **Layout** (`apps/studio/src/studio/`): `app.py` (FastAPI routes under `/studio`), `agent.py`
   (the authoring agent on Strands), `runner.py` (the turns of the names answered here: claims a
   turn from the service, runs an `Agent` with the turn's token, reports the end), `voice.py` (one
-  line for a character), `models.py` (providers,
+  line for a character), `news.py` (a rule-made headline in a bulletin's voice), `models.py` (providers,
   jobs, keys), `usage.py` (model calls and prices), `exam.py` (six questions that try a voice
   model), `db.py` (PostgreSQL, its own schema `studio`), `auth.py`, `config.py`.
 - **Its tools are the game master's.** The agent connects to the service's `/mcp` with the token
@@ -23,9 +23,12 @@ source for how Strands is used, and this skill does not repeat it.
   holds no tool that does. Do not give it a tool of its own.
 - **A plain Strands `Agent`, built for each turn**, with the stored conversation as its messages.
   No Strands session manager, no pre-assembled harness (it would bring a shell and file tools).
-- **Five jobs**, each with its own model and effort (`JOBS` in `models.py`): `chat`, `story`,
-  `arc`, `voice`, `answer` (the runner). A new use of a model is a new job there, so that it has a row on the Settings
-  page and a line on the Model use page.
+- **Six jobs**, each with its own model and effort (`JOBS` in `models.py`): `chat`, `story`,
+  `arc`, `voice`, `answer` (the runner), `news`. A new use of a model is a new job there, so that it has a row on the Settings
+  page and a line on the Model use page. A job the service asks for (a line, a headline) is a route behind
+  `require_service` that records its call with `record_call` and answers 502 with `explain` when the model fails:
+  `/studio/voice` and `/studio/news` are the pattern, and the service's side of each is in `drivers/swg-source/voice.ts`.
+  A test adds the job to the jobs listed in `test_app.py`.
 - **The chat chooses its own model.** A chat turn may carry a `choice` (`ChatChoice`: job,
   provider, model, effort, thinking); `picked` in `models.py` checks it against the provider and
   the keys the Settings page holds, and it is kept in `studio.conversation.choice`. Without one the
@@ -63,7 +66,7 @@ No test calls a real model, and none needs a key.
 | `ScriptedRunner` | `apps/studio/tests/test_app.py` | The whole agent: yields text, a tool start and a tool result, as `StrandsRunner` would. Passed to `create_app(settings, runner=…)` |
 | `ScriptedModel` | `apps/studio/tests/test_usage.py` | A Strands `Model` that answers each request with the next scripted text and usage: for anything that must run a real `Agent` |
 | `core_service()` | `apps/studio/tests/test_app.py` | The game master service's `/api/me`, as an `httpx.MockTransport` |
-| `speaker` | `create_app(…, speaker=…)` | The function that gets a voice line, for `test_voice.py` |
+| `speaker` | `create_app(…, speaker=…)` | The function that gets a voice line or a headline, for `test_voice.py` and `test_news.py` |
 | `ScriptedToolModel`, `Core` | `apps/studio/tests/test_runner.py` | A model that answers each request with a tool call or words, slow on purpose when asked; and the service's `/runner` routes. The tools are plain `@tool` functions instead of the turn's MCP connection (`create_app(…, turn_tools=…)`) |
 
 - The database is real: set `TEST_DATABASE_URL`. Without it most tests are skipped

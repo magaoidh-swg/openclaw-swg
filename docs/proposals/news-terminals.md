@@ -162,7 +162,15 @@ page, told to characters that answer and to agents. It is described in
   bridge verb `news`. A game without that verb does not answer it; the service takes that as "no
   news terminals yet", says so once in its log, and asks again after the game's next restart.
 
-Steps 2 (the game's side) and 3 are not built. The appendix is step 2, ready to apply.
+The game's side of step 2 is merged in the game's scripts (the news script listed last in the
+terminal's template, and the verb `news`, at bridge 1). A game whose image predates bridge 1 shows
+the game's own headline; the News page says which this game does.
+
+Step 3 is built: the Studio's job "Writing the news" and a switch on the News page. One thing
+differs from section 3: a model's headline always waits for a person, with no switch to publish
+it unread (AGENTS.md section 8). It is described in `docs/design/game-master.md`, "The news".
+
+The appendix below is the first design of step 2.
 
 ## Appendix: the change to the game (step 2)
 
