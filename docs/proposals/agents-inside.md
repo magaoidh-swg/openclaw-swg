@@ -595,13 +595,13 @@ Each is useful alone, and none needs the one after it.
 
 | # | Step | Useful alone because |
 |---|---|---|
-| 1 | **The bridge says what it is.** The `hello` verb, a version in the scripts, `status` shows it, a missing verb is named | Every later step, and every other server, needs to know which bridge it talks to. It replaces guessing from a missing reply |
-| 2 | **The getting-started document is tried by someone else.** One person who is not the owner follows [getting-started.md](../getting-started.md) on a fresh machine, and every rough step found is fixed or filed | It is the only way to learn what a stranger trips over |
-| 3 | **The service reads the tells.** Intake of the inbox file into the store, with the place saved; tells on the Game log page | People see what players write to the agent, with an external host too. Nothing answers yet |
-| 4 | **Names and routing.** The names table, the access rules in the service, a Names page. A tell is routed and recorded as "would go to Support"; no model runs | The access rules can be tried in game with a test character before any agent answers |
-| 5 | **The runner, for Support.** A turn's token, the loop on Strands, sessions, the limits, working notices, Stop, the Turns page, the turn's use on the Model use page. Support's plan acts on the sender | A server without an agent host can answer players' problems. The external plugin keeps working for the game master |
+| 1 | **The bridge says what it is** (issue #174). The `hello` verb, a version in the scripts, `status` shows it, a missing verb is named | Every later step, and every other server, needs to know which bridge it talks to. It replaces guessing from a missing reply |
+| 2 | **The getting-started document is tried by someone else** (issue #175). One person who is not the owner follows [getting-started.md](../getting-started.md) on a fresh machine, and every rough step found is fixed or filed | It is the only way to learn what a stranger trips over |
+| 3 | **The service reads the tells** (issue #176). Intake of the inbox file into the store, with the place saved; tells on the Game log page | People see what players write to the agent, with an external host too. Nothing answers yet |
+| 4 | **Names and routing** (issue #176). The names table, the access rules in the service, a Names page. A tell is routed and recorded as "would go to Support"; no model runs | The access rules can be tried in game with a test character before any agent answers |
+| 5 | **The runner, for Support** (issue #177). A turn's token, the loop on Strands, sessions, the limits, working notices, Stop, the Turns page, the turn's use on the Model use page. Support's plan acts on the sender | A server without an agent host can answer players' problems. The external plugin keeps working for the game master |
 | 6 | **Prompts on the Names page, feedback and lessons** (issue #144) | An owner can change how Support speaks without a release, and say what went wrong |
-| 7 | **Several names in the chat server**, a reserved name for each; the `staff` mode with "acts on the asker"; the names Writer and GM; `inspect` answers the admin level | The team gets its two names. Needs a build of the game |
+| 7 | **Several names in the chat server** (issue #178), a reserved name for each; the `staff` mode with "acts on the asker"; the names Writer and GM; `inspect` answers the admin level | The team gets its two names. Needs a build of the game |
 | 8 | **`/report` opens a ticket**, with the chat the game attached | Abuse reports have evidence and a record. Needs a build of the game's scripts |
 | 9 | **Events start turns**: scenes, quests, a returning player, a decided approval. The game master and the narrator run inside | The agent host is optional for every use |
 | 10 | **A bridge release and an install step** | Another server can try the product without reading two forks |
