@@ -1914,6 +1914,8 @@ export function createGm(d: GmDeps) {
     /** The stories the server is running, for the pages. */
     storyRuns: () => runner.runs(),
     storyRun: (story: string) => runner.run(story),
+    /** What is wrong with a story's plan against the game as it is now. */
+    checkStory: (plan: Plan) => verifyPlan(plan),
 
     /**
      * nge_eval: compile and run a Java method body on the live server. Modes and

@@ -5,6 +5,7 @@ data stream protocol, so the web application's thread shows text and tool calls 
 """
 
 import json
+import re
 from collections.abc import AsyncGenerator, Sequence
 from contextlib import asynccontextmanager
 from typing import Annotated
@@ -133,6 +134,49 @@ def explain(error: Exception) -> str:
     return f"{type(error).__name__}: {detail}"
 
 
+SAVED = re.compile(r"^draft (\S+) saved \(([a-z_]+), version (\d+)\): \"(.*?)\"")
+
+
+def drafts_saved(parts: Sequence[JsonValue]) -> list[str]:
+    """One line for each draft a turn's tool calls saved: what a later turn must know to revise it, not copy it."""
+    lines: dict[str, str] = {}
+    for part in parts:
+        if not isinstance(part, dict) or part.get("type") != "tool-result" or part.get("isError"):
+            continue
+        found = SAVED.match(str(part.get("result", "")))
+        if found:
+            lines[found.group(1)] = (
+                f'{found.group(2)} "{found.group(4)}", id {found.group(1)}, version {found.group(3)}'
+            )
+    return list(lines.values())
+
+
+def remembered(text: str, parts: Sequence[JsonValue]) -> str:
+    """An earlier answer as the agent reads it again: its words, and the drafts it saved then."""
+    saved = drafts_saved(parts)
+    if not saved:
+        return text
+    return f"{text}\n\n(Drafts saved in that turn: {'; '.join(saved)}. To change one, save it again with its id.)"
+
+
+def closing_words(parts: Sequence[JsonValue]) -> str:
+    """What to tell the person when the agent ended its turn without a word."""
+    saved = drafts_saved(parts)
+    if saved:
+        return (
+            "The authoring agent finished without describing its work. It saved: "
+            + "; ".join(saved)
+            + ". Open it on the Canon page to read it."
+        )
+    last = next((p for p in reversed(parts) if isinstance(p, dict) and p.get("type") == "tool-result"), None)
+    if isinstance(last, dict):
+        return (
+            "The authoring agent finished without an answer and saved nothing. Its last tool said: "
+            + str(last.get("result", ""))[:PROBLEM_MAX]
+        )
+    return "The authoring agent finished without an answer and did nothing. Ask again, or choose a stronger model."
+
+
 async def stream_turn(  # noqa: PLR0913, PLR0917 - one turn needs each of these
     controller: RunController,
     runner: ChatRunner,
@@ -171,6 +215,10 @@ async def stream_turn(  # noqa: PLR0913, PLR0917 - one turn needs each of these
         text.append(f"\n\n(The authoring agent stopped: {problem})")
         controller.add_error(problem)
     finally:
+        if not "".join(text).strip():
+            words = closing_words(parts)
+            text.append(words)
+            controller.append_text(words)
         await db.add_message(conversation_id, "assistant", "".join(text), parts)
 
 
@@ -187,7 +235,13 @@ def chat_routes(api: APIRouter, settings: Settings) -> None:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "the message is empty")
         # The stored conversation is the history the agent reads, not what the browser sent.
         earlier = await db.messages(conversation.id, settings.history_limit)
-        history = [Turn(role=message.role, text=message.text) for message in earlier]
+        history = [
+            Turn(
+                role=message.role,
+                text=remembered(message.text, message.parts) if message.role == "assistant" else message.text,
+            )
+            for message in earlier
+        ]
         await db.add_message(conversation.id, "user", prompt, [])
         if not earlier:
             await db.rename_conversation(conversation.id, prompt[:TITLE_FROM_FIRST_MESSAGE])
@@ -233,7 +287,7 @@ def create_app(
 
     app = FastAPI(
         title="swg-gamemaster studio",
-        version="0.23.1",
+        version="0.24.0",
         lifespan=lifespan,
         docs_url="/studio/docs",
         openapi_url="/studio/openapi.json",

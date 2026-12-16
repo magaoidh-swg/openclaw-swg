@@ -13,6 +13,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { api, CONTENT_KINDS, REWARD_KINDS, WORLD_KINDS, type ArcPhase, type ArcReward, type Content, type ContentHistory, type ContentKind, type ContentState, type WorldSpec } from "@/lib/api";
 import { ago, kindLabel, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
+import { ActionsOff, act, useTools } from "@/pages/operate";
 
 const KIND_HELP: Record<ContentKind, string> = {
   setting: "What is true of this server's world.",
@@ -20,6 +21,7 @@ const KIND_HELP: Record<ContentKind, string> = {
   event: "Something happening to the whole server, with dates.",
   cast: "A recurring character: name, voice, what they want and know.",
   place: "A named spot with coordinates.",
+  story: "A complete, playable story: quests made of steps. Tell it to the Studio; once you approve it here, start it for a character.",
   story_template: "A story's shape with the names left open.",
   scene_template: "A cast, their lines and reactions, and a place.",
   chronicle_template: "A quest's tasks with the places and targets left open.",
@@ -395,6 +397,10 @@ function Editor({ initial, id, onSaved }: { initial: Draft; id?: string; onSaved
         ) : null}
         {draft.kind === "arc" ? (
           <PhasesEditor data={draft.data} onChange={(data) => set("data", data)} />
+        ) : draft.kind === "story" ? (
+          <p className="text-sm text-muted-foreground">
+            {id ? "The quests and steps are shown below. To change them, tell the Studio what should be different: it revises this same draft." : "A story's quests and steps are written by the Studio from your telling. Describe the story there."}
+          </p>
         ) : (
           <div className="flex flex-col gap-1.5">
             <Label htmlFor="data">Structured fields (JSON, optional)</Label>
@@ -423,9 +429,48 @@ export function CanonNewPage() {
   );
 }
 
+/** Start an approved story for a character: its quests go into their journal and the server runs it from there. */
+function StartStory({ id }: { id: string }) {
+  const tools = useTools();
+  const navigate = useNavigate();
+  const [player, setPlayer] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState<string>();
+  if (!tools) return null;
+  if (!tools.actions) return <ActionsOff />;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">Start it for a character</CardTitle>
+        <CardDescription>The first quest goes into their journal, and the server runs every step from there: it places what a step needs, plays the scenes, and completes them. A character who is offline gets it at their next login.</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <Input aria-label="Character to start the story for" className="w-56" placeholder="Character (first name)" value={player} onChange={(e) => setPlayer(e.target.value)} />
+          <Button
+            disabled={busy || !player.trim()}
+            onClick={async () => {
+              setBusy(true);
+              const r = await act("nge_story", { action: "start", plan: id, player: player.trim() });
+              setBusy(false);
+              if (!r || r.isError) return;
+              setSaid(r.text);
+              const story = /as story (\S+):/.exec(r.text)?.[1];
+              if (story) await navigate(`/stories/${story}`);
+            }}
+          >
+            Start
+          </Button>
+        </div>
+        {said ? <p className="text-sm text-muted-foreground">{said}</p> : null}
+      </CardContent>
+    </Card>
+  );
+}
+
 export function CanonItemPage() {
   const { id = "" } = useParams();
-  const detail = useLoad(() => api.get<{ content: Content; history: ContentHistory[] }>(`content/${id}`), [id]);
+  const detail = useLoad(() => api.get<{ content: Content; history: ContentHistory[]; outline?: string }>(`content/${id}`), [id]);
   async function move(to: ContentState) {
     try {
       await api.setContentState(id, to);
@@ -437,7 +482,7 @@ export function CanonItemPage() {
   }
   return (
     <Loading of={detail}>
-      {({ content: c, history }) => (
+      {({ content: c, history, outline }) => (
         <Page
           title={
             <span className="inline-flex items-center gap-2">
@@ -470,6 +515,14 @@ export function CanonItemPage() {
           <p className="text-sm text-muted-foreground">
             {c.state === "draft" ? "A draft: in-game agents do not see it." : c.state === "approved" || c.state === "active" ? "In the canon: in-game agents read it." : "Kept, but not shown to in-game agents."}
           </p>
+          {c.kind === "story" && (c.state === "approved" || c.state === "active") ? <StartStory id={c.id} /> : null}
+          {c.kind === "story" && outline ? (
+            <Section title="What happens, step by step">
+              <Card>
+                <CardContent className="text-sm leading-relaxed whitespace-pre-wrap">{outline}</CardContent>
+              </Card>
+            </Section>
+          ) : null}
           <Editor key={c.version} id={c.id} initial={{ kind: c.kind, title: c.title, summary: c.summary, text: c.text, data: c.data === "{}" ? "" : JSON.stringify(JSON.parse(c.data), null, 2), starts: toLocal(c.starts), ends: toLocal(c.ends) }} onSaved={() => detail.reload()} />
           <Section title="History">
             <Card>

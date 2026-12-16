@@ -506,6 +506,66 @@ In-game agents see content that is approved or active. A server event is announc
 before it starts until it ends. The authoring agent can read the game and write drafts; its role
 holds no tool that changes the game, and it cannot rewrite approved content.
 
+### A playable story
+
+A person tells the Studio a story in one message. What comes back is one draft of kind `story`:
+the telling itself as its text, and a plan the game can run. A plan is one to five quests played
+one after the other; a quest is up to ten steps.
+
+| Step | In the journal | When it opens, the service | It is done when |
+|---|---|---|---|
+| `message` | A comm call or a window | does nothing | the game has shown it |
+| `go` | Travel to a waypoint | does nothing | the player arrives |
+| `hunt` | Defeat N of a creature, with a waypoint | keeps the creatures standing there (a world change) | the game has counted N |
+| `find` | Something to find, with a waypoint | places the thing there | the player opens it; a longer text follows in a window |
+| `scene` | Travel there, then the scene | places the cast next to the player and plays the beats in order: lines, gestures, narration, pauses, an ambush | its fighters are all defeated, or the last line is said |
+
+**Complete is checked, not hoped for.** A save is refused, with every reason listed, when the plan
+is malformed (a coordinate off the map, a line by a character who has not entered yet) or when it
+names something the game does not have: a creature, an item, a relic, an object, a planet with no
+game server. The answer names close matches from the game's own tables. The authoring agent is
+told to fix every item and save again until it passes, and a second draft with the same title is
+refused, so a revision is always the same draft. A place of the canon must be on the map.
+`nge_catalog kind=place` gives city centres and named spots with their coordinates.
+
+```mermaid
+sequenceDiagram
+    participant P as Person
+    participant S as Studio (authoring agent)
+    participant C as Game master service
+    participant G as Game
+    P->>S: the story, told in one message
+    S->>C: nge_catalog kind=place, kind=creature
+    C-->>S: real coordinates, real names
+    S->>C: nge_draft kind=story
+    C->>G: is every name in the game's tables? does the planet run?
+    C-->>S: refused: 1. no creature "crime_lord". Names with "crime": …
+    S->>C: nge_draft again, fixed
+    C-->>S: saved, checked
+    S-->>P: what happens step by step, what it chose, what could not be done
+    P->>C: approve, then "Start it for kira"
+    C->>G: the first quest, in kira's journal
+    loop each step
+        G-->>C: event: task N done
+        C->>G: what the next step needs (creatures, the thing to find, the cast and its lines)
+    end
+    G-->>C: event: quest complete
+    C->>G: rewards; the next quest, or the story closed as done
+```
+
+| Question | Answer |
+|---|---|
+| Who runs it? | The game master service, from the game's own events. No model is called while it is played |
+| What does the in-game agent do? | It answers in character when the player speaks to one of a scene's characters. The story's brief tells it to stage and complete nothing |
+| Where is the progress? | The quest and its tasks: in the game, as for any chronicle. Which step is open and what was placed for it: in the service's store |
+| The player logs off in the middle | The quest stays in the journal. At their next login the open step is set up again if what it needs is gone (the thing to find, a scene's cast) |
+| The game restarts | The same: the creatures of a hunt are put back by the world reconciler, and a find or a scene is set up again at the player's next login |
+| The service restarts | Nothing is lost: the run is in the store. A scene whose lines were being said is set up again at the next login, or with `nge_story action=restage` |
+| The player abandons the quest | Everything placed for it is taken out, and the story is closed as abandoned |
+| The character is offline when it is started | It starts at their next login |
+| Can a started story be changed? | No. A run keeps the plan as it was when it started; an edit of the canon changes the next start |
+| What can a scene not do? | Branch on what the player says or chooses. The beats are played in order; anything the player says is answered by the in-game agent, outside the script |
+
 ## 10. How far each part has been tried
 
 | Part | Tried |

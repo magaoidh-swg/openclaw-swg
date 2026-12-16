@@ -54,7 +54,25 @@ export interface Character {
   lastSeen: string;
 }
 
-export const CONTENT_KINDS = ["setting", "theme", "event", "cast", "place", "story_template", "scene_template", "chronicle_template", "arc"] as const;
+export const CONTENT_KINDS = ["setting", "theme", "event", "cast", "place", "story", "story_template", "scene_template", "chronicle_template", "arc"] as const;
+
+/** Where a story the server runs stands. */
+export interface StoryRun {
+  content: string;
+  version: number;
+  player: string;
+  state: "running" | "done" | "abandoned";
+  quest: number;
+  quests: number;
+  questTitle?: string;
+  step: number;
+  steps: number;
+  stepTitle?: string;
+  stepKind?: string;
+  onTheWay: boolean;
+  scene?: { played: boolean; toDefeat: number };
+  outline?: string;
+}
 export type ContentKind = (typeof CONTENT_KINDS)[number];
 export const CONTENT_STATES = ["draft", "approved", "active", "ended", "archived"] as const;
 export type ContentState = (typeof CONTENT_STATES)[number];

@@ -13,7 +13,47 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { phasesOf, standing } from "../core/arc.js";
 import { checkContent, ContentProblem } from "../core/content.js";
 import { checkWorldSpec, worldText } from "../core/world.js";
+import { checkPlan, planOutline, stepOfTask, type Plan } from "../core/plan.js";
 import { CONTENT_ID, CONTENT_KINDS, CONTENT_STATES, SCHEMA_VERSION, storyId, type ContentKind, type ContentState, type Store, type WorldChange } from "../core/store.js";
+
+/** A story's plan as an outline a person reads; undefined for anything that is not a complete story. */
+function outlineOf(kind: string, data: string): string | undefined {
+  if (kind !== "story") return undefined;
+  try {
+    return planOutline(checkPlan(JSON.parse(data)));
+  } catch {
+    return undefined;
+  }
+}
+
+/** Where a story the server runs stands, from what the runner keeps in the store. */
+async function runOf(store: Store, story: string): Promise<Record<string, unknown> | undefined> {
+  try {
+    const raw = await store.kvGet(`run:${story}`);
+    if (!raw) return undefined;
+    const run = JSON.parse(raw) as { content: string; version: number; player: string; plan: Plan; quest: number; task: number; state: string; staged?: { scene?: { played: boolean; fighters: string[] } } };
+    const quest = run.plan.quests[run.quest];
+    const at = quest && run.task ? stepOfTask(quest, run.task) : undefined;
+    return {
+      content: run.content,
+      version: run.version,
+      player: run.player,
+      state: run.state,
+      quest: run.quest + 1,
+      quests: run.plan.quests.length,
+      questTitle: quest?.title,
+      step: at ? at.index + 1 : 0,
+      steps: quest?.steps.length ?? 0,
+      stepTitle: at?.step.title,
+      stepKind: at?.step.kind,
+      onTheWay: at?.journey === true,
+      scene: run.staged?.scene ? { played: run.staged.scene.played, toDefeat: run.staged.scene.fighters.length } : undefined,
+      outline: planOutline(run.plan),
+    };
+  } catch {
+    return undefined;
+  }
+}
 
 /** A world change with one line a person can read. */
 function worldRow(c: WorldChange): WorldChange & { text: string } {
@@ -29,7 +69,7 @@ export const WEB_PASSWORD_MIN = 12;
 const SESSION_COOKIE = "gm_session";
 const SESSION_MS = 12 * 60 * 60 * 1000;
 const BODY_MAX = 4096;
-const CONTENT_BODY_MAX = 64 * 1024;
+const CONTENT_BODY_MAX = 160 * 1024;
 const STREAM_POLL_MS = 2000;
 const TOOL_BODY_MAX = 64 * 1024;
 
@@ -70,6 +110,8 @@ export interface WebOptions {
   runTool?: (name: string, args: Record<string, unknown>, signal?: AbortSignal) => Promise<{ text: string; isError: boolean }>;
   /** The change journal, oldest first. */
   changes?: () => readonly WebChange[];
+  /** What is wrong with a story's plan against the game as it is now; none when the game cannot be asked. */
+  verifyStory?: (plan: Plan) => Promise<string[]>;
   now?: () => number;
 }
 
@@ -175,6 +217,10 @@ export function createWeb(o: WebOptions): WebHandler {
       try {
         const old = await store.getContent(id);
         const input = checkContent({ ...body, kind: old ? old.kind : body.kind }, id);
+        if (input.kind === "story" && o.verifyStory) {
+          const problems = await o.verifyStory(JSON.parse(input.data) as Plan);
+          if (problems.length) return json(res, 400, { error: `The story names things this game does not have. ${problems.map((p, i) => `${i + 1}. ${p}`).join(" ")}` });
+        }
         return json(res, 200, await store.saveContent({ ...input, author: old ? (old.author === "human" ? "human" : "both") : "human" }, "operator", new Date(now()).toISOString()));
       } catch (e) {
         if (e instanceof ContentProblem) return json(res, 400, { error: e.message });
@@ -244,9 +290,18 @@ export function createWeb(o: WebOptions): WebHandler {
       const id = path.slice("/api/content/".length);
       const content = CONTENT_ID.test(id) ? await store.getContent(id) : undefined;
       if (!content) return json(res, 404, { error: "no such content" });
-      return json(res, 200, { content, history: await store.contentHistory(id) });
+      return json(res, 200, { content, history: await store.contentHistory(id), outline: outlineOf(content.kind, content.data) });
     }
 
+    if (path === "/api/runs") {
+      const ids = JSON.parse((await store.kvGet("runs:active")) ?? "[]") as string[];
+      const out: Array<Record<string, unknown>> = [];
+      for (const id of ids) {
+        const run = await runOf(store, id);
+        if (run) out.push({ story: id, ...run, outline: undefined });
+      }
+      return json(res, 200, out);
+    }
     if (path === "/api/world") {
       const all = q.get("all") === "1";
       return json(res, 200, (await store.worldChanges(all ? { states: ["wanted", "applied", "failed", "removed"], limit: 500 } : {})).map(worldRow));
@@ -306,6 +361,7 @@ export function createWeb(o: WebOptions): WebHandler {
       if (!story) return json(res, 404, { error: "no such story" });
       return json(res, 200, {
         story,
+        run: await runOf(store, id),
         notes: await store.notes(id, 500),
         calls: await store.calls({ story: id, limit: 500 }),
         // What the game reported for this character while the story has been open.

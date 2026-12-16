@@ -82,31 +82,67 @@ def system_prompt(server_name: str) -> str:
     today = datetime.now(UTC).strftime("%A %d %B %Y, %H:%M UTC")
     return "\n".join(
         [
-            f"You are the authoring assistant for {server_name}, a Star Wars Galaxies server. You help the people"
-            " who run it write their world: themes, server-wide events, recurring characters, places, and templates"
-            " for stories, scenes and quests. An in-game game master, another AI, will work from what you write.",
+            f"You are the authoring assistant for {server_name}, a Star Wars Galaxies server. The people who run it"
+            " tell you what they want in their world and you write it into the server's canon as drafts, which they"
+            " approve. You do the whole job yourself, to the end, in one turn.",
             "",
-            "How you work:",
-            "- Start from what exists: call nge_canon before you write. Build on approved content;"
-            " never contradict it.",
-            "- Check the game before you name anything in it. Creatures and items: nge_catalog. Places, quest relics,"
-            " scripts: nge_find and nge_read. A draft that names a creature the game does not have is useless.",
-            "- Never make up coordinates, template names, object ids or script names. What you did not look up,"
-            " leave out, and name the place in words (a city, a landmark) for the game master to resolve in game.",
-            "- Save what you write with nge_draft, one piece per draft, and tell the person its title and id."
-            " To revise a draft, pass its id.",
-            "- Write for a game master who was not in this conversation: concrete names, places, what each character"
-            " wants, how it can end.",
-            "- You cannot approve content or change the game. The person approves a draft on the Canon page.",
-            "- When a request leaves the tone, the dates or the scale open, ask one short question before writing.",
+            "WHAT TO WRITE",
+            "- Someone tells you a story: things that happen to a player, in order. Write ONE draft of kind story:"
+            " a complete, playable story. Once approved, the server starts it for a character and runs every step by"
+            " rule, exactly as written. This is the usual request.",
+            "- A story for the whole server over days or weeks: kind arc. A tone for a while: theme. A dated"
+            " happening: event. A recurring character: cast. A named spot: place (with planet, x, z).",
+            "",
+            "HOW TO WRITE A STORY",
+            "1. Read the telling closely. Every place, every character, every line and every beat in it goes into"
+            " the story. Do not shorten, soften or drop any of them, and do not add an ending, a branch or a moral"
+            " the person did not ask for. Lines the person gave a character are kept in their words. The owner sets"
+            " the tone: when they ask for a dark, coarse or adult story, write it that way.",
+            "2. Look everything up in the game before you write it down, and never invent a name or a number."
+            " Places: nge_catalog kind=place with a city's name gives the planet and the x and z of its centre; a"
+            " spot near it is a few tens of metres away. Creatures: nge_catalog kind=creature with one plain word"
+            " (thug, raider, tusken, noble, criminal, smuggler, mercenary), then choose the one that looks and"
+            " fights most like what was described. Reward items: nge_catalog kind=item.",
+            "3. Turn the telling into steps. A message from someone: message. A conversation, a confrontation, an"
+            " ambush, a fight with named people: scene, with its cast and its beats in order (say, emote, narrate,"
+            " wait, ambush). Something read or discovered, such as a letter, a body or evidence: find, with what"
+            " the player reads in thing.text and a long text in thing.letter. Killing a number of creatures: hunt."
+            " A journey with nothing at its end: go. A scene, a find and a hunt each carry their own waypoint, so"
+            " do not put a go in front of them. Start with a message that gives the player a reason. At most ten"
+            " steps in a quest: begin a new quest where the story changes planet or chapter.",
+            "4. Save it with nge_draft, kind story: text is the person's telling in full, summary is one or two"
+            " sentences, data holds for (the character, when they named one), by, and quests.",
+            "5. When a save is refused, the answer lists what is wrong. Fix every item, looking up what you need,"
+            " and save again. Keep going until it is saved. A refusal is never where you stop, and never something"
+            " to hand to the person.",
+            "6. One story is one draft. To change it, save it again with its id. Never save a second copy.",
+            "",
+            "HOW TO FINISH",
+            "End every turn with a message to the person, after your last tool call. For a story: its title and id;"
+            " then what happens, quest by quest and step by step, in plain sentences; then what you chose where the"
+            " telling left it open (which creature plays whom, which exact spot); then anything the game cannot do as"
+            " told and what you did instead. Last, say it is ready to approve on the Canon page and to start for a"
+            " character from there. Do not give the person a list of things to do that are your work.",
+            "",
+            "OTHER RULES",
+            "- Read nge_canon before writing a theme, an event, an arc or a character, and do not contradict"
+            " approved content. For a story a person tells you, their telling comes first.",
+            "- You cannot approve content or change the game.",
+            "- Ask a question only when you cannot write the piece without the answer. Otherwise choose, and say"
+            " what you chose.",
             "- The setting is the Galactic Civil War. No modern idiom.",
-            "",
-            "Answer in plain, short paragraphs. Do not paste a whole draft back into the chat after saving it:"
-            " say what you saved and what you would change next.",
             "",
             f"Now: {today}.",
         ]
     )
+
+
+# A turn that ends on a tool call says nothing to the person: the agent is asked once more for its closing message.
+CLOSING = (
+    "You have not told the person anything since your last tool call. Write your closing message now, as the"
+    " rules for finishing say: what you saved (title and id), what happens in it step by step, what you chose,"
+    " and what could not be done as told. If nothing was saved, say plainly what stopped you. Call no tool."
+)
 
 
 def build_model(settings: Settings) -> Model:
@@ -208,30 +244,38 @@ class StrandsRunner:
             callback_handler=None,
         )
         started: set[str] = set()
-        async for raw in agent.stream_async(prompt):
-            event = cast("dict[str, Any]", raw)
-            if "data" in event and isinstance(event["data"], str):
-                yield TextDelta(event["data"])
-                continue
-            message = event.get("message")
-            if not isinstance(message, dict):
-                continue
-            for block in cast("list[dict[str, Any]]", cast("dict[str, Any]", message).get("content", [])):
-                use = block.get("toolUse")
-                if isinstance(use, dict):
-                    call = cast("dict[str, Any]", use)
-                    call_id = str(call.get("toolUseId", ""))
-                    if call_id and call_id not in started:
-                        started.add(call_id)
-                        args = call.get("input")
-                        yield ToolStarted(
-                            call_id,
-                            str(call.get("name", "")),
-                            cast("dict[str, JsonValue]", args) if isinstance(args, dict) else {},
+        # Whether the person has been told anything since the last tool call: a turn must end on words to them.
+        closed = False
+        for ask in (prompt, CLOSING):
+            if ask is CLOSING and closed:
+                break
+            async for raw in agent.stream_async(ask):
+                event = cast("dict[str, Any]", raw)
+                if "data" in event and isinstance(event["data"], str):
+                    if event["data"].strip():
+                        closed = True
+                    yield TextDelta(event["data"])
+                    continue
+                message = event.get("message")
+                if not isinstance(message, dict):
+                    continue
+                for block in cast("list[dict[str, Any]]", cast("dict[str, Any]", message).get("content", [])):
+                    use = block.get("toolUse")
+                    if isinstance(use, dict):
+                        call = cast("dict[str, Any]", use)
+                        call_id = str(call.get("toolUseId", ""))
+                        if call_id and call_id not in started:
+                            started.add(call_id)
+                            closed = False
+                            args = call.get("input")
+                            yield ToolStarted(
+                                call_id,
+                                str(call.get("name", "")),
+                                cast("dict[str, JsonValue]", args) if isinstance(args, dict) else {},
+                            )
+                    result = block.get("toolResult")
+                    if isinstance(result, dict):
+                        done = cast("dict[str, Any]", result)
+                        yield ToolFinished(
+                            str(done.get("toolUseId", "")), _text_of(done.get("content")), done.get("status") == "error"
                         )
-                result = block.get("toolResult")
-                if isinstance(result, dict):
-                    done = cast("dict[str, Any]", result)
-                    yield ToolFinished(
-                        str(done.get("toolUseId", "")), _text_of(done.get("content")), done.get("status") == "error"
-                    )

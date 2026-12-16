@@ -24,7 +24,7 @@ class Settings(BaseSettings):
     model_id: str = "qwen3:14b"
     model_api_key: SecretStr | None = Field(default=None, description="For anthropic and openai.")
     model_base_url: str | None = Field(default=None, description="For ollama, or an OpenAI-compatible server.")
-    model_max_tokens: int = 4096
+    model_max_tokens: int = Field(default=16000, description="A story with every line of its scenes is long.")
 
     server_name: str = Field(default="this server", description="How the agent names the game server to a person.")
     history_limit: int = Field(default=40, description="Most earlier messages of a conversation sent to the model.")
