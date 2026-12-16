@@ -6,6 +6,27 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### The ground: density, the richest point, and players' structures (issue #173)
+
+Read this before you update a running server: a world change (by hand, or an arc's phase) now
+keeps 150 m (a character) or 40 m (an object) from players' buildings and installations, and is
+moved up to 500 m to keep clear, or not placed. It is on wherever the resource report is
+(`databaseContainer` and `dbConnect` set). No store migration. Needs the GM bridge at
+swgsource-dsrc `702f2953` (bridge 1) for the verb, and `d070ca03` (bridge 2) for the survey event:
+a new game image.
+
+- **`resources action=richest`** asks the planet's own game server where a resource type is
+  richest (a grid over the whole planet, then a finer one), and keeps the answer for each type and
+  planet. **`action=density`** reads one point. Both are reads. A type the resource report lists
+  on other planets only is refused: with the game's `spawnAllResources` on, the game answers for
+  any planet. A game without the verb is told so with both bridge versions.
+- **Players' structures.** Read from the game's database for the planet, with their points only,
+  and kept ten minutes. A result says a change was moved to keep clear of them, never where one
+  stands. The query is *not run* against a real database yet.
+- **A player's survey** (bridge 2) is an event the intake keeps in the game log; `events` and the
+  Game log page show the type, the best density and its point.
+- The protocol has the verb's section, the `survey` event and the row for bridge 2.
+
 ### When an arc may run (issue #191, slice 2)
 
 Nothing to do for a running server: no migration, and nothing acts on a schedule yet.

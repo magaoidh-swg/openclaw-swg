@@ -10,7 +10,7 @@
 import { Refusal } from "./parse.js";
 
 export const BRIDGE_SCRIPT = "gm.gm_bridge";
-export const BRIDGE_METHODS = ["ping", "whois", "inspect", "quest", "faction", "badge", "collection", "objvar", "inventory", "lots", "broadcast", "grant", "act", "spawn", "destroy", "tell", "qatool", "eval", "scene", "actor", "narrate", "chronicle", "situation", "prop", "world", "wake", "news", "hello", "ask", "map", "waypoint", "motd", "place"] as const;
+export const BRIDGE_METHODS = ["ping", "whois", "inspect", "quest", "faction", "badge", "collection", "objvar", "inventory", "lots", "broadcast", "grant", "act", "spawn", "destroy", "tell", "qatool", "eval", "scene", "actor", "narrate", "chronicle", "situation", "prop", "world", "wake", "news", "hello", "ask", "map", "waypoint", "motd", "resource", "place"] as const;
 export type BridgeMethod = (typeof BRIDGE_METHODS)[number];
 
 /** §1: the query string is one line of at most 2000 bytes. */
@@ -102,6 +102,12 @@ export interface AgentEvent {
   /** An answer event (type "answer"): yes, no, choice (with index, and text), text (with text) or closed. */
   answer?: string;
   index?: number;
+  /** A survey event (type "survey", bridge 2): the type a player surveyed, the richest point of the survey's grid, its density, and how many points it read. */
+  resource?: string;
+  x?: number;
+  z?: number;
+  density?: number;
+  points?: number;
   /** The line as written, for display. */
   raw: string;
 }
@@ -134,6 +140,8 @@ export function parseEventLine(line: string): AgentEvent | undefined {
   if (typeof v.text === "string") ev.text = v.text;
   if (typeof v.answer === "string") ev.answer = v.answer;
   if (typeof v.index === "number" && Number.isInteger(v.index)) ev.index = v.index;
+  if (typeof v.resource === "string" && /^[A-Za-z0-9_]{0,60}$/.test(v.resource)) ev.resource = v.resource;
+  for (const k of ["x", "z", "density", "points"] as const) if (typeof v[k] === "number" && Number.isFinite(v[k])) ev[k] = v[k];
   if (Array.isArray(v.objects)) {
     ev.objects = v.objects.filter((o) => typeof o === "string" || typeof o === "number").map(String).filter((o) => /^-?\d+$/.test(o));
   }
@@ -159,6 +167,7 @@ export function formatEvent(ev: AgentEvent): string {
   if (ev.actor) parts.push(`actor=${ev.actor}`);
   if (ev.kind) parts.push(ev.kind);
   if (ev.who) parts.push(`who=${ev.who}`);
+  if (ev.type === "survey") parts.push(`surveyed ${ev.resource || "?"}${ev.density !== undefined ? ` best ${ev.density.toFixed(3)}` : ""}${ev.x !== undefined && ev.z !== undefined ? ` at ${Math.round(ev.x)} ${Math.round(ev.z)}` : ""}${ev.points !== undefined ? ` (${ev.points} points)` : ""}`);
   if (ev.answer) parts.push(`answer=${ev.answer}${ev.index !== undefined ? ` index=${ev.index}` : ""}`);
   if (ev.text) parts.push(JSON.stringify(ev.text));
   if (ev.detail) parts.push(ev.detail);

@@ -221,6 +221,18 @@ export function createResources(d: ResourcesDeps) {
 
     readNow,
 
+    /**
+     * A type in the newest reading, by its name (any case): the planets it is live on. `null` when
+     * there is a reading and the type is not in it; undefined when the report is off or has no reading.
+     */
+    async liveType(name: string): Promise<{ name: string; planets: string[] } | null | undefined> {
+      if (d.unset()) return undefined;
+      const r = await stored();
+      if (!r) return undefined;
+      const t = r.types.find((type) => type.name.toLowerCase() === name.toLowerCase());
+      return t ? { name: t.name, planets: t.planets } : null;
+    },
+
     /** The two lines of `situation` for a planet; none when there is no report or nothing lives there. Never throws. */
     async situation(planet: string): Promise<string[]> {
       try {

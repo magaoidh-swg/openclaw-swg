@@ -41,6 +41,12 @@ export function eventText(raw: string, hasScene: boolean): string {
   try {
     const v = JSON.parse(raw) as Record<string, unknown>;
     const parts: string[] = [];
+    // a player's survey (bridge 2): the type, and the best spot of the survey's grid
+    if (v.type === "survey") {
+      const density = typeof v.density === "number" ? ` · best ${Math.round(v.density * 100)} %` : "";
+      const at = typeof v.x === "number" && typeof v.z === "number" ? ` at ${Math.round(v.x)}, ${Math.round(v.z)}` : "";
+      return `surveyed ${typeof v.resource === "string" && v.resource ? v.resource : "a resource"}${density}${at}${typeof v.scene === "string" ? ` on ${v.scene}` : ""}`;
+    }
     for (const k of ["kind", "who", "text", "detail", "id", "scene"]) {
       if (v[k] === undefined || (k === "scene" && hasScene)) continue;
       parts.push(k === "kind" || k === "text" || k === "detail" ? String(v[k]) : `${k}=${String(v[k])}`);

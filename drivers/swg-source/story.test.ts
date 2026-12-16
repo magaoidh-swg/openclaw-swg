@@ -25,6 +25,7 @@ import { createAgents } from "../../packages/core/agents.ts";
 import { MCP_PATH, serveHttp } from "../../packages/core/mcp.ts";
 import { limitsOf } from "../../packages/core/turns.ts";
 import { createTellIntake } from "./tells.ts";
+import { answer as resourceAnswer, madeUpGame } from "../../packages/core/resources.fixture.ts";
 import { createTurnDesk, runnerRoutes, type ClaimedTurn } from "./turns.ts";
 import { INSIDE_MODES } from "./roles.ts";
 
@@ -61,6 +62,12 @@ const BAD_PLACES: Record<string, [string, string?]> = {
  * Points that read as open ground and are inside the world's own scenery: only a line of sight from a character who
  * stands in the open shows it (the made-up game's Kira stands at naboo -4890 4100 when a test says where she stands).
  */
+/** The made-up game's resource types that the verb resource knows, with the richest point of each on a planet where it has ground. */
+const GROUND: Record<string, Record<string, [number, number, number]>> = {
+  Oxaxis: { naboo: [-4100, 3900, 0.874], tatooine: [1200, -800, 0.912] },
+  Vendu: { naboo: [-3000, 2500, 0.64] },
+};
+
 const OUT_OF_SIGHT = new Set(["naboo -4886 4100", "naboo -4882 4100", "naboo -4887 4103", "naboo -4884 4106"]);
 
 async function boot(storyFile?: string, online: string[] = ["kira"], fast = false, more: Record<string, unknown> = {}) {
@@ -97,8 +104,19 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
         calls.push({ method: m[1] ?? "", params, target: line[1] });
         if (m[1] === "ping") return { code: 0, stdout: `OK ${params.id} pong\n` };
         // The verbs of bridge 1. A game from before the bridge carried a version has no such console handler: it answers nothing.
-        if (["hello", "ask", "map", "waypoint", "motd"].includes(m[1] ?? "") && more.bridge0 === true) return { code: 0, stdout: "" };
+        if (["hello", "ask", "map", "waypoint", "motd", "resource"].includes(m[1] ?? "") && more.bridge0 === true) return { code: 0, stdout: "" };
         if (m[1] === "hello") return { code: 0, stdout: more.placeVerb === true ? `OK ${params.id} protocol=2 bridge=3 verbs=${[...BRIDGE_ONE, "place"].join(",")} eval=0 scene=tatooine\n` : `OK ${params.id} protocol=2 bridge=1 verbs=${BRIDGE_ONE.join(",")} eval=1 scene=tatooine\n` };
+        if (m[1] === "resource") {
+          // the ground of the planet whose game server answers: the made-up types are those of GROUND, the density of a point is made up
+          const planet = planetOf(line[1]);
+          if (params.scene !== planet) return { code: 0, stdout: `ERROR ${params.id} this game server runs ${planet}, not ${params.scene}\n` };
+          const ground = GROUND[params.type ?? ""];
+          if (!ground) return { code: 0, stdout: `ERROR ${params.id} no such resource type\n` };
+          const best = ground[planet];
+          if (params.action === "richest") return { code: 0, stdout: `OK ${params.id} type=${params.type} scene=${planet} x=${best?.[0] ?? 0} z=${best?.[1] ?? 0} density=${(best?.[2] ?? 0).toFixed(3)} step=25\n` };
+          if (params.action !== "density") return { code: 0, stdout: `ERROR ${params.id} action: density or richest\n` };
+          return { code: 0, stdout: `OK ${params.id} type=${params.type} scene=${planet} x=${params.x} z=${params.z} density=${best ? "0.431" : "0.000"}\n` };
+        }
         if (m[1] === "map") {
           // a place on the planet's map hangs on an object the world verb placed; the game keeps it in memory only
           const oid = params.oid ?? "";
@@ -225,11 +243,30 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
     },
   };
   engine.set("nge", cluster);
+  // the game's database, when a test gives it one: the resource report's reading, and the players' structures of each planet
+  const db = { inputs: [] as string[], structures: (more.structures ?? {}) as Record<string, string[]>, down: false };
+  if (more.databaseContainer) {
+    engine.set(String(more.databaseContainer), {
+      status: "running",
+      startedAt: "2026-12-16T06:00:00.000000000Z",
+      restarts: 0,
+      image: "oracle-free:test",
+      onExec(cmd, input) {
+        if (cmd[0] !== "sqlplus") return undefined;
+        const script = input?.toString("utf8") ?? "";
+        db.inputs.push(script);
+        if (db.down) return { code: 1, stdout: "ORA-12541: TNS:no listener\n" };
+        const planet = /o\.scene_id = '([a-z0-9_]+)'/.exec(script)?.[1];
+        if (planet) return { code: 0, stdout: `\n${(db.structures[planet] ?? []).map((row) => `S|${row}`).join("\n")}\nE|\n` };
+        return { code: 0, stdout: resourceAnswer(madeUpGame()) };
+      },
+    });
+  }
   const settings = resolveSettings({ serverContainer: "nge", socketPath: engine.socketPath, resultWaitMs: 2000, pollIntervalMs: 5, storyFile, ...more });
   const clock = fast ? { now: () => (tick += 100), sleep: async (ms: number) => void (tick += ms) } : { now: () => (tick += 100) };
   const docker = createDockerClient({ socketPath: engine.socketPath, timeoutMs: 5000 });
   const server = createServer(settings, docker, clock);
-  return { server, calls, cluster, world, levels, settings, docker, clock };
+  return { server, calls, cluster, world, levels, settings, docker, clock, db };
 }
 
 const BRIEF = "For: kira, smuggler 34. Here: Mos Eisley, contested. Premise: a farmer is being bled by raiders.";
@@ -2917,7 +2954,7 @@ describe("the bridge says what it is", () => {
     expect((await server.gm.bridgeInfo())?.verbs).toContain("world");
     expect(await server.status()).toContain("  bridge: bridge 0 (the game does not answer hello: its scripts are from before the bridge carried a version); not in this game: the news on NewsNet terminals; ");
     expect(await server.status()).toContain("(bridge 1 has them: update the game's scripts)");
-    expect((await server.gm.bridgeView())?.lacks.map((l) => `${l.verb} ${l.since}`)).toEqual(["news 1", "hello 1", "ask 1", "map 1", "waypoint 1", "motd 1"]);
+    expect((await server.gm.bridgeView())?.lacks.map((l) => `${l.verb} ${l.since}`)).toEqual(["news 1", "hello 1", "ask 1", "map 1", "waypoint 1", "motd 1", "resource 1"]);
     await expect(server.gm.ask({ player: "kira", text: "Do you take the job?" })).rejects.toThrow(NEEDS_ONE);
     await expect(server.gm.player({ player: "kira", action: "waypoint", planet: "tatooine", x: 3900, z: -4600, name: "The old well" })).rejects.toThrow(NEEDS_ONE);
     await expect(server.gm.player({ player: "kira", action: "waypoints" })).rejects.toThrow(NEEDS_ONE);
@@ -3677,5 +3714,114 @@ describe("places beside a character, in their sight (issue #138)", () => {
     expect(await inside.server.gm.besideLines("tobin")).toBe("[place] beside tobin: tobin is not online, so where they stand is not known. A point beside a character is found while they are in the world.");
     const unknown = await boot(undefined, ["kira"], false);
     expect(await unknown.server.gm.besideLines("kira")).toBe("[place] beside kira: the game did not say where kira stands.");
+  });
+});
+
+describe("the ground: the bridge verb resource, and players' structures (issue #173)", () => {
+  const DB = { databaseContainer: "nge-db", dbConnect: "u/p@localhost/FREEPDB1" };
+  /** The tool resources as an agent calls it, through the same tools a server offers. */
+  const resources = (game: Awaited<ReturnType<typeof boot>>) => {
+    const options: McpOptions = { name: "test", version: "0.0.0", instructions: "", role: "developer", tools: createTools(game.settings, game.docker, game.clock) };
+    return async (args: Record<string, unknown>) => (await runTool(options, "resources", args, { id: "1", client: "openclaw" })).text;
+  };
+  const asked = (calls: Awaited<ReturnType<typeof boot>>["calls"]) => calls.filter((c) => c.method === "resource");
+
+  it("density and richest are asked of the planet's own game server, read only; the richest point is kept", async () => {
+    const game = await boot();
+    const ask = resources(game);
+    const richest = await ask({ action: "richest", planet: "tatooine", name: "Oxaxis" });
+    expect(richest).toContain("Oxaxis is richest on tatooine at x 1200, z -800: density 0.912 (91 %, rich).");
+    expect(richest).toContain("25 m apart: the true best is within about 25 m. Asked now");
+    expect(richest).toContain("The resource report is not read on this server");
+    expect(asked(game.calls)).toEqual([{ method: "resource", target: "13", params: { id: expect.any(String), scene: "tatooine", action: "richest", type: "Oxaxis" } }]);
+    // the ground of a type does not change while it lives: asked once
+    expect(await ask({ action: "richest", planet: "tatooine", name: "Oxaxis" })).toMatch(/\. Found 2026-12-\d\dT\d\d:\d\dZ; a type/);
+    expect(asked(game.calls)).toHaveLength(1);
+    const density = await ask({ action: "density", planet: "naboo", name: "Oxaxis", x: -4100.4, z: 3900 });
+    expect(density).toMatch(/^Oxaxis on naboo at -4100, 3900: density 0\.431 \(43 %, fair\)\./);
+    expect(asked(game.calls).at(-1)).toMatchObject({ target: "10", params: { action: "density", scene: "naboo", type: "Oxaxis", x: "-4100", z: "3900" } });
+    // a read: no approval, under any policy
+    expect(changesSomething("resources", { action: "richest" })).toBe(false);
+    expect(changesSomething("resources", { action: "density" })).toBe(false);
+  });
+
+  it("refuses what the game cannot answer, and what the report says is elsewhere, before anything is sent", async () => {
+    const game = await boot(undefined, ["kira"], false, { ...DB });
+    const ask = resources(game);
+    expect(await ask({ action: "richest", planet: "tatooine", name: "Nosuch" })).toMatch(/the game refused: no such resource type/);
+    expect(await ask({ action: "density", planet: "naboo", name: "Oxaxis" })).toMatch(/density needs x/);
+    expect(await ask({ action: "richest", planet: "naboo", name: "Ox axis" })).toMatch(/name: the resource type's name/);
+    // dantooine has ground, and no game server runs it now
+    expect(await ask({ action: "richest", planet: "dantooine", name: "Oxaxis" })).toMatch(/dantooine is not running now/);
+    // with a reading of the report: Vendu is live on naboo only, and the game would answer for tatooine all the same
+    await game.server.resources.readNow();
+    const before = asked(game.calls).length;
+    expect(await ask({ action: "richest", planet: "tatooine", name: "Vendu" })).toMatch(/Vendu is live on naboo, not on tatooine: the resource report says so/);
+    expect(asked(game.calls)).toHaveLength(before);
+    expect(await ask({ action: "richest", planet: "naboo", name: "Vendu" })).not.toContain("resource report");
+  });
+
+  it("a game from before bridge 1 is told so, with both versions, and nothing is sent", async () => {
+    const game = await boot(undefined, ["kira"], false, { bridge0: true });
+    expect(await resources(game)({ action: "richest", planet: "tatooine", name: "Oxaxis" })).toMatch(/this needs bridge 1; the game runs bridge 0 \(no hello\): update the game's scripts/);
+    expect(asked(game.calls)).toEqual([]);
+  });
+
+  it("a world change at the richest point keeps clear of players' structures, and says so without saying where they stand", async () => {
+    // a harvester and a house beside the richest point of Oxaxis on tatooine
+    const game = await boot(undefined, ["kira"], false, { ...DB, structures: { tatooine: ["1210|-790|i", "1150|-820|b"] } });
+    const placed = await asPerson("operator", () => game.server.gm.world({ action: "place", kind: "npc", mobile: "noble", name: "Claim Boss", attackable: true, planet: "tatooine", x: 1200, z: -800 }));
+    expect(placed).toContain("in the game now");
+    const place = game.calls.find((c) => c.method === "world" && c.params.action === "place");
+    const x = Number(place?.params.x);
+    const z = Number(place?.params.z);
+    for (const [sx, sz] of [[1210, -790], [1150, -820]] as const) expect(Math.hypot(x - sx, z - sz)).toBeGreaterThanOrEqual(150);
+    const list = await game.server.gm.world({ action: "list" });
+    expect(list).toMatch(/moved \d+ m [a-z-]+ from 1200, -800 to -?\d+, -?\d+, to keep 150 m from players' structures/);
+    expect(list).not.toMatch(/1210|1150|-790|-820/);
+    // the database was asked for tatooine's structures, with a query that names nobody
+    expect(game.db.inputs.some((s) => s.includes("o.scene_id = 'tatooine'"))).toBe(true);
+    // an object keeps 40 m: one that is far enough is placed where it was asked, and the database is not asked again within ten minutes
+    const asks = game.db.inputs.length;
+    await asPerson("operator", () => game.server.gm.world({ action: "place", kind: "object", template: "object/tangible/camp/camp_spit.iff", name: "Fire", planet: "tatooine", x: 1260, z: -790 }));
+    const second = game.calls.filter((c) => c.method === "world" && c.params.action === "place").at(-1);
+    expect(second?.params).toMatchObject({ x: "1260", z: "-790" });
+    expect(game.db.inputs).toHaveLength(asks);
+  });
+
+  it("a point with no room within reach is not placed; a database that cannot be read is said, and the change is placed", async () => {
+    const field: string[] = [];
+    for (let x = 0; x <= 1600; x += 100) for (let z = -1600; z <= 0; z += 100) field.push(`${x}|${z}|i`);
+    const game = await boot(undefined, ["kira"], false, { ...DB, structures: { tatooine: field } });
+    const refused = await asPerson("operator", () => game.server.gm.world({ action: "place", kind: "npc", mobile: "noble", name: "Claim Boss", planet: "tatooine", x: 800, z: -800 }));
+    expect(refused).toMatch(/not placed: 800, -800 on tatooine is within 150 m of players' structures, and no point within 500 m keeps clear of them/);
+    expect(game.calls.some((c) => c.method === "world" && c.params.action === "place")).toBe(false);
+    const down = await boot(undefined, ["kira"], false, { ...DB });
+    down.db.down = true;
+    expect(await asPerson("operator", () => down.server.gm.world({ action: "place", kind: "npc", mobile: "noble", name: "Claim Boss", planet: "tatooine", x: 800, z: -800 }))).toContain("in the game now");
+    expect(await down.server.gm.world({ action: "list" })).toContain("players' structures not checked: the game's database refused (sqlplus exited 1): ORA-12541");
+  });
+
+  it("a player's survey is taken into the game log and the events an agent reads", async () => {
+    const game = await boot();
+    const line = { ts: "2026-12-16T12:00:00Z", type: "survey", player: "kira", oid: "123", scene: "tatooine", resource: "Oxaxis", x: -1200, z: 340, density: 0.873, points: 25 };
+    const raw = JSON.stringify(line) + String.fromCharCode(10);
+    // the made-up game's events file holds the one line: read whole by the tool events, and from an offset by the intake
+    const inner = game.cluster.onExec?.bind(game.cluster);
+    game.cluster.onExec = (cmd, input) => {
+      if (cmd[0] === "tail") return { code: 0, stdout: raw };
+      if (cmd[0] === "sh" && cmd[2]?.includes("SIZE")) {
+        const body = Buffer.from(raw);
+        const offset = Number(cmd[5]);
+        return { code: 0, stdout: Buffer.concat([Buffer.from("SIZE " + body.length + " 100" + String.fromCharCode(10)), offset < body.length ? body.subarray(offset) : Buffer.alloc(0)]) };
+      }
+      return inner?.(cmd, input);
+    };
+    expect(await game.server.events({ types: ["survey"] })).toBe("2026-12-16T12:00:00Z survey player=kira oid=123 scene=tatooine surveyed Oxaxis best 0.873 at -1200 340 (25 points)");
+    // the intake reads it into the store, which the Game log page shows
+    const store = await sharedStore({ file: undefined }, game.settings);
+    await store.kvSet("events_position", JSON.stringify({ offset: 0, inode: "100" }));
+    await game.server.waitForResult("nothing", 0);
+    expect(await store.events({ type: "survey" })).toMatchObject([{ type: "survey", player: "kira", raw: JSON.stringify(line) }]);
   });
 });

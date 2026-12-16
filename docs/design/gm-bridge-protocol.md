@@ -1,6 +1,6 @@
 # GM bridge protocol (SWG Source)
 
-Protocol version **2**, bridge version **1** ([section 6](#6-versions) says what each number
+Protocol version **2**, bridge version **2** ([section 6](#6-versions) says what each number
 means, and which bridge first had each verb). The contract between the game-side endpoint
 `gm.gm_bridge` (Java, in the server's `dsrc` scripts) and any caller.
 
@@ -36,10 +36,18 @@ game any runScript gm.gm_bridge <method> <query>
 {"ts":"...","type":"chronicle","player":"name","oid":"789","kind":"task","title":"The Owed Crate","task":2,"tasks":3}
 {"ts":"...","type":"prop","player":"name","oid":"790","kind":"found","name":"A dusty crate","who":"Name","chronicle":"789"}
 {"ts":"...","type":"answer","id":"q7","player":"Name","oid":"123","kind":"yesno","answer":"yes"}
+{"ts":"...","type":"survey","player":"name","oid":"123","scene":"tatooine","resource":"Oxaxis","x":-1200,"z":340,"density":0.873,"points":25}
 ```
 
 `detail` is at most 3,000 characters. `gm.gm_bridge_player` is attached to every player at login
 and writes the `login` and `logout` events.
+
+A `survey` event (bridge 2) is written when a player's survey tool finishes a survey: `resource` is
+the type the player picked (kept in a script variable from the survey tool, since
+`OnSurveyDataReceived` carries none; `""` for a survey started any other way), `x`, `z` and
+`density` are the richest point of the survey's own grid, where the game also puts its "Resource
+Survey" waypoint, and `points` is how many points the grid read. Nothing is sent back. The service
+keeps it in its game log.
 
 ## 3. Methods
 
@@ -76,7 +84,7 @@ and writes the `login` and `logout` events.
 | `map` | Bridge 1. `action` (`add`, `remove`, `check`), `scene`, `oid`, and for `add` `name`, `category`, `sub`; see below. No player | reply: `added=`, `removed=`, or `on=` |
 | `waypoint` | Bridge 1. `player`, `action` (`add`, `remove`, `list`); see below | event; `add` with `objects`: the waypoint |
 | `motd` | Bridge 1. `action` (`set`, `clear`, `get`), and for `set` `text`; see below. No player | reply: `set chars=<n>`, `cleared`, or `set=` |
-| `resource` | Bridge 1. Read-only: how rich the ground is in a resource type. The service does not call it yet (issue #173) | reply |
+| `resource` | Bridge 1. Read-only, no player. `action` (`density`, `richest`), `scene`, `type`, and `x`, `z`, `range`; see below | reply: `type= scene= x= z= density=`, with `step=` for `richest` |
 
 The verbs marked "Bridge 1" are merged in the game's scripts and were compiled there; they have
 not been tried in a running game yet. What was not seen in a client is said with each verb below.
@@ -315,6 +323,40 @@ a session, and with `/motd`. **The game saves it itself**: it is still there aft
 stays until `clear`. A `get` straight after a `set` can still show the old text, when the planet
 object is kept by another process.
 
+### `resource` (how rich the ground is in a resource type)
+
+Read-only, no player. A console handler, sent to **the game server of the planet** (the pid from
+`game enumerate`): the density map is that server's planet's.
+
+```text
+game <pid> runScript gm.gm_bridge resource id=<id>&action=density&scene=<planet>&type=<type name>&x=<x>&z=<z>
+game <pid> runScript gm.gm_bridge resource id=<id>&action=richest&scene=<planet>&type=<type name>[&x=<cx>&z=<cz>][&range=<m>]
+```
+
+| Param | Bounds |
+|---|---|
+| `scene` | Must be the answering server's scene, else `ERROR <id> this game server runs <scene>, not <asked>` |
+| `type` | `[A-Za-z0-9_]{1,60}`, a resource **type**'s name (not a class), looked up with `getResourceTypeByName` before any other native; unknown: `ERROR <id> no such resource type` |
+| `x`, `z` | Required for `density`; clamped to -8000..8000. For `richest`, the centre, default 0 0 |
+| `range` | `richest` only: 320..8000 m from the centre to the edge, default 8000 (the whole map) |
+
+Any other `action`: `ERROR <id> action: density or richest`. The reply is one line:
+
+```text
+OK <id> type=<name> scene=<planet> x=<int> z=<int> density=<0.000..1.000>
+OK <id> type=<name> scene=<planet> x=<int> z=<int> density=<0.000..1.000> step=<m>     (richest)
+```
+
+The density is `getResourceEfficiency`, whose C++ is `ResourcePoolObject::getEfficiencyAtLocation`,
+the multifractal the survey tool reads. It is **0** for a type that has ended, a type with no pool
+on that planet, and a point in a cell, so `density=0.000` from `richest` means "not here". With
+the game's `spawnAllResources` on, a type has a pool on every planet
+([resources](../proposals/resources.md#14-the-configuration-that-changes-all-of-this)), so the
+service takes the planets a type is on from its database, not from this verb. `richest` reads a
+65 × 65 grid `range/32` apart, then 21 × 21 points a tenth of that apart around the best one
+(4,666 reads): `step` is the finer spacing (25 m for the whole map), and the true best is within
+about one step. The service asks `richest` once for each type and planet and keeps the answer: a
+type's ground does not change while it lives.
 
 ### `eval`
 
@@ -358,6 +400,8 @@ Two numbers, both in `script/gm/gm_bridge.java`, and both in the `hello` reply.
 |---|---|---|
 | 0 | Everything before the scripts carried a version: `ping` to `wake` in the table of section 3. It does not answer `hello` | |
 | 1 | `hello`, `ask`, `map`, `waypoint`, `motd`, `resource`; `news` is known to be there (it came just before the version did) | [swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) pull request 19 |
+| 2 | No new verb. `inspect` adds `adminLevel=` (issue #200); the `survey` event (issue #173); the names `support`, `writer` and `gm` are reserved, so no player can take one | [swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) pull request 20 |
+| 3 | `place`: the number the service gives it (`BRIDGE_SINCE`); specified on issue #138, not in the game's scripts yet | |
 
 **What a caller does with it.** The service asks `hello` once for each start of the game, and
 again when the game has restarted (a new image can bring new scripts). It keeps the table above

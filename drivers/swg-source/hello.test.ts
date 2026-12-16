@@ -8,7 +8,7 @@ const HELLO = "protocol=2 bridge=1 verbs=act,actor,ask,hello,map,motd,news,ping,
 describe("what the bridge says it is", () => {
   it("every verb this service can call has the bridge version that first had it", () => {
     expect(Object.keys(BRIDGE_SINCE).sort()).toEqual([...BRIDGE_METHODS].sort());
-    for (const verb of ["hello", "ask", "map", "waypoint", "motd", "news"] as const) expect(BRIDGE_SINCE[verb]).toBe(1);
+    for (const verb of ["hello", "ask", "map", "waypoint", "motd", "news", "resource"] as const) expect(BRIDGE_SINCE[verb]).toBe(1);
     for (const verb of ["ping", "grant", "world", "chronicle", "eval"] as const) expect(BRIDGE_SINCE[verb]).toBe(0);
     // the place check without eval (issue #138) is specified for the game side as a later bridge
     expect(BRIDGE_SINCE.place).toBe(3);
@@ -40,7 +40,7 @@ describe("what the bridge says it is", () => {
     const zero = bridgeZero(BOOT);
     expect(zero).toMatchObject({ hello: false, bridge: 0 });
     expect(zero.verbs).toEqual(BRIDGE_METHODS.filter((v) => BRIDGE_SINCE[v] === 0));
-    expect(lacking(zero).map((l) => l.verb)).toEqual(["news", "hello", "ask", "map", "waypoint", "motd"]);
+    expect(lacking(zero).map((l) => l.verb)).toEqual(["news", "hello", "ask", "map", "waypoint", "motd", "resource"]);
   });
 
   it("a missing verb is one sentence that names both versions", () => {
@@ -53,6 +53,6 @@ describe("what the bridge says it is", () => {
   it("status gets one line: the bridge, and what this service uses that the game lacks", () => {
     const full = parseHello(`protocol=2 bridge=1 verbs=${BRIDGE_METHODS.join(",")} eval=1 scene=tatooine`, BOOT);
     expect(full && bridgeSummary(full)).toBe(`bridge 1, protocol 2, ${BRIDGE_METHODS.length} verbs, eval on`);
-    expect(bridgeSummary(bridgeZero(BOOT))).toMatch(/^bridge 0 \(the game does not answer hello: its scripts are from before the bridge carried a version\); not in this game: the news on NewsNet terminals; .*the login message \(bridge 1 has them: update the game's scripts\)$/);
+    expect(bridgeSummary(bridgeZero(BOOT))).toMatch(/^bridge 0 \(the game does not answer hello: its scripts are from before the bridge carried a version\); not in this game: the news on NewsNet terminals; .*the login message; how rich the ground is in a resource type \(resources density and richest\) \(bridge 1 has them: update the game's scripts\)$/);
   });
 });
