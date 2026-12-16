@@ -35,7 +35,7 @@ the game's database. Quests the AI writes are ordinary quests the game runs and 
 
 | Server | Driver | What is supported |
 |---|---|---|
-| **SWG Source** (NGE; C++ engine, Java scripts, Oracle) | `swg-source` | Everything: 45 `nge_*` tools ([reference](docs/tools/swg-source.md)), storytelling, the web application and the studio |
+| **SWG Source** (NGE; C++ engine, Java scripts, Oracle) | `swg-source` | Everything: 46 `nge_*` tools ([reference](docs/tools/swg-source.md)), storytelling, the web application and the studio |
 | **Core3** (SWGEmu Pre-CU; C++ engine, Lua scripts, MariaDB) | `core3` | Game-master support: 18 `precu_*` tools ([reference](docs/tools/core3.md)) that read the server and run Lua on it, each change with its undo |
 
 Core3 is an emulator of an earlier version of the game, and several systems the storytelling side
@@ -86,7 +86,7 @@ and never to one a player's message can reach.
 | See the server | `nge_status`, `nge_online`, `nge_logs`, `nge_console`, `nge_sql`, `nge_events` |
 | Look things up | `nge_catalog`, `nge_find`, `nge_read`, `nge_guide` |
 | Help a character | `nge_inspect`, `nge_inventory`, `nge_grant`, `nge_player`, `nge_quest`, `nge_faction`, `nge_badge`, `nge_collection`, `nge_lots`, `nge_objvar`, `nge_tell`, `nge_broadcast`, `nge_spawn` |
-| Know the world | `nge_canon` (what the owner wrote and approved), `nge_situation` (place, war standing, the character, who is near), `nge_history` (what a character has done with the game master; who took part in an arc) |
+| Know the world | `nge_canon` (what the owner wrote and approved), `nge_situation` (place, war standing, the character, who is near), `nge_history` (what a character has done with the game master; who took part in an arc), `nge_news` (the server's news: each planet's edition, and a headline of your own) |
 | Tell a story | `nge_chronicle` (a quest in the journal, with objectives in order or open together, rewards, and the quest that follows), `nge_prop` (something to find), `nge_scene`, `nge_actor`, `nge_scene_events` (NPCs it directs), `nge_narrate`, `nge_story` (the plan and the log, kept between sessions; starts an approved story of the canon for a character, which the server then runs step by step), `nge_arc` (a story for the whole server, in phases, with a ledger of who took part and what each phase pays them) |
 | Change the world | `nge_world` (characters kept at a place, objects, a push on a region's war score: for everyone, put back after a restart, taken out when their phase ends) |
 | Write the world | `nge_draft` (a draft for the canon; a person approves it) |
@@ -105,7 +105,7 @@ shows them and lets a person choose each mode's approval policy and the test cha
 | `developer` (the main token) | The owner alone | Every tool | Nothing | Anyone |
 | `qa` | Developers and testers | Every read; the tools that change a character; `qatool`; `eval` in read and change modes | Nothing | Test characters only |
 | `support` | A player with a problem | Reads of a player's state; move, heal, revive, unfreeze; quest fixes; one quest item; `tell`. Never credits, skills or experience | Every change | Any player, after approval |
-| `gamemaster` | Every player, as story | Stories, scenes, actors, chronicles, props, narration, arcs, the world, the canon | The risky actions | Any player |
+| `gamemaster` | Every player, as story | Stories, scenes, actors, chronicles, props, narration, arcs, the world, the canon, a headline for the news (with a person's approval) | The risky actions | Any player |
 | `author` | The studio's authoring agent | Reads, the canon, drafts | Nothing it can do | Nobody |
 | `narrator` | Recaps, and a player's questions about their own story | Reads, the canon, the story memory, narration | The risky actions | Any player, with words |
 
@@ -123,7 +123,7 @@ A person in the web application acts through the same tools, recorded as `operat
 |---|---|
 | Quests the game master wrote, and a player's progress in them | In the game, as ordinary game objects the game saves |
 | NPCs of a scene | In the game's memory only; they expire |
-| Stories, arcs and the phase each is in, the activity log, the game's events as reported, the canon, the studio's conversations | The game master's PostgreSQL (a SQLite file when the service runs alone) |
+| Stories, arcs and the phase each is in, the news, the activity log, the game's events as reported, the canon, the studio's conversations | The game master's PostgreSQL (a SQLite file when the service runs alone) |
 | The change journal, for undo | A file in the state folder |
 | The game's database | Read on request (`nge_sql`); never written |
 
@@ -162,7 +162,10 @@ A working first version, run on one private server.
 | Approvals: a risky action an agent asks for is parked, shown on a page with who asked and why, and runs only after a person's click; a policy for each role (nothing, risky actions, everything) | Built as a first version; tested, not yet used in a browser or in game |
 | Settings: API keys for Anthropic, OpenAI, xAI, a compatible server or a local Ollama, and a model with an effort for each job | Built as a first version; tried in a browser against a local model |
 | Places picked from the planets' own maps (banks, cantinas, starports, trainers, points of interest), read from the running game | Built as a first version; read from a live game (four zones in 11 seconds) and used in a browser |
+| Places checked against the game before anything is put there: a world change, a prop, the waypoint of a find or a scene; a bad point moved to the good one within 15 m or refused with the reason; a draft story or arc with a bad place refused; the picker says whether a player can stand at a point | Built as a first version; the checker was run once against a live game (six points in Theed). It tells a building from open ground and refuses a cliff edge. It does **not** detect the case it was written for: two points believed to be inside a palace wall read like the open plaza, because world geometry that is not an object is not seen (issue #138 stays open). Placing through it, and the page, have not been tried live |
+| The place picker names the planets that have not started (the game starts them when a player first travels there), whose maps cannot be read yet | Built; the API is tested, the page has not been tried in a browser |
 | A placed character that answers players by itself, with a model of your choice and no agent awake | Built as a first version; talked to in game with a test character |
+| The news: headlines written by rule when an arc or a playable story moves, an edition for each planet, told to characters that answer and to agents, a News page to write, change and remove them | Built as a first version; tested, not yet tried with players. The NewsNet terminals in the game do not show it yet: that needs a change to the game's scripts (issue #131, step 2) |
 
 ## In-game tells (OpenClaw)
 

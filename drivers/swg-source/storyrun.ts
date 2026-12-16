@@ -313,7 +313,7 @@ export function createStoryRunner(d: StoryRunDeps) {
         run.staged = { task, world: key };
         await save(run);
       } else if (step.kind === "find") {
-        const text = await d.prop({ player: run.player, name: step.thing.name, text: step.thing.text, template: step.thing.template, x: step.x, z: step.z, chronicle: run.chronicle, task, minutes: 720, story: run.story });
+        const text = await d.prop({ player: run.player, name: step.thing.name, text: step.thing.text, template: step.thing.template, planet: step.planet, x: step.x, z: step.z, chronicle: run.chronicle, task, minutes: 720, story: run.story });
         run.staged = { task, boot: await d.boot(), prop: oidsIn(text)[0] };
         await save(run);
       } else if (step.kind === "scene") {

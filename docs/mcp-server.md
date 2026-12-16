@@ -85,7 +85,7 @@ Settings in the JSON file:
 
 | Driver | Keys |
 |---|---|
-| `swg-source` | `protectedCharacters`, `staffCharacters`, `testCharacters` (who the QA mode may change, until a list is saved on the Modes page), `agentChatName`, `setting` (what is particular about this server's world, shown with every situation report), `storyFile` (the store as a SQLite file; `SWG_MCP_STATE_DIR` sets it to `stories.db` in that folder), `databaseUrl` (the store on PostgreSQL instead; `SWG_MCP_DATABASE_URL` sets it), `creditsCap`, `bulkCount`, `resultWaitMs`, `readRoots`, `evalKeep`, `approvalPolicy`, `approvalHours` (see Approvals below), `swgMainDir`, `eventsFile`, `inboxFile` (all of `resolveSettings` in `drivers/swg-source/tools.ts`) |
+| `swg-source` | `protectedCharacters`, `staffCharacters`, `testCharacters` (who the QA mode may change, until a list is saved on the Modes page), `agentChatName`, `setting` (what is particular about this server's world, shown with every situation report), `storyFile` (the store as a SQLite file; `SWG_MCP_STATE_DIR` sets it to `stories.db` in that folder), `databaseUrl` (the store on PostgreSQL instead; `SWG_MCP_DATABASE_URL` sets it), `newsNames` (false: the news describes characters instead of naming them, until the News page's switch is used; default true), `creditsCap`, `bulkCount`, `resultWaitMs`, `readRoots`, `evalKeep`, `approvalPolicy`, `approvalHours` (see Approvals below), `swgMainDir`, `eventsFile`, `inboxFile` (all of `resolveSettings` in `drivers/swg-source/tools.ts`) |
 | `core3` | `scriptsDir`, `consoleCommand`, `onlineFile`, `agentScriptsDir`, `backupsDir`, `defaultLuaModule`, `protectedCharacters`, `coreDir`, `databaseName`, `luaApiDir`, `docsDir` (all of `resolveSettings` in `drivers/core3/tools.ts`) |
 
 ### Approvals
@@ -179,7 +179,7 @@ was talked into and whatever a person approves. `swg-source` driver.
 | `developer` | `SWG_MCP_TOKEN` (the main token) | Every tool | None | Nothing | Anyone |
 | `qa` | `SWG_MCP_TOKEN_QA` | Every read (status, online, logs, console, sql, find, read, catalog, inspect, inventory, journal, events, canon, activity, history, situation, scene_events, story, arc and world as reads, guide, approval); grant, player, quest, faction, badge, collection, objvar, lots, spawn, tell, chronicle, qatool, eval | A change must name a test character. `eval` in the `read` and `change` modes only. `qatool` as a test character that is also in `staffCharacters`. It reads the server's configuration too | Nothing | The characters on the test list. A change to anyone else is refused, not parked |
 | `support` | `SWG_MCP_TOKEN_SUPPORT` | inspect, inventory, situation, online, quest, chronicle, journal, logs, events, history, catalog, canon, player, grant, tell, guide, approval | `grant`: one quest item (a `static_item` or `template` the game's own quest tables name), never credits, skills, experience, buffs or a frog. `player`: `heal`, `revive`, `warp`, `unfreeze`. `chronicle`: `status`, `advance`. Refused outright, whatever is approved | Every change. `tell` to answer the player is not parked | Any player, after approval |
-| `gamemaster` | `SWG_MCP_TOKEN_GAMEMASTER` | story, arc, world, chronicle, prop, narrate, scene, actor, scene_events, canon, catalog, find, read, history, events, journal, situation, inspect, online, guide, approval | No `grant`, `sql`, `eval`, `console`, `restart`, `backup`, `player`, `objvar`, `qatool`. A reward is only what a quest it writes pays, inside the caps | The risky actions | Any player, as story; a protected character waits |
+| `gamemaster` | `SWG_MCP_TOKEN_GAMEMASTER` | story, arc, world, chronicle, prop, narrate, scene, actor, scene_events, news (also writing a headline, which waits for a person), canon, catalog, find, read, history, events, journal, situation, inspect, online, guide, approval | No `grant`, `sql`, `eval`, `console`, `restart`, `backup`, `player`, `objvar`, `qatool`. A reward is only what a quest it writes pays, inside the caps | The risky actions | Any player, as story; a protected character waits |
 | `author` | `SWG_MCP_TOKEN_AUTHOR` | canon, draft, story, situation, inspect, online, catalog, find, read, guide, approval | Drafts only. Does not start a story | The risky actions (it has none) | Nobody |
 | `narrator` | `SWG_MCP_TOKEN_NARRATOR` | canon, catalog, history, events, story, narrate, situation, inspect, online, guide, approval | Words only: narration, a comm call, a mail. Does not start a story | The risky actions | Any player, with words |
 
@@ -187,7 +187,8 @@ A mode other than the developer's is on when its variable (or `<variable>_FILE`)
 token must be its own, at least 24 characters. An agent in a mode receives instructions that begin
 with what the mode is, which tools it has and what its limits are, and the MCP prompt
 `system_prompt` is a starting prompt written for it (`drivers/swg-source/roles.ts`). The modes
-share the story store. `qa` and `developer` read the server's runtime folder with its
+share the story store. Every mode reads the news (`nge_news`); only the game master and the
+developer write a headline. `qa` and `developer` read the server's runtime folder with its
 configuration; the others read the game's data only (`dsrc/`, `serverdata/`).
 
 **The developer's token asks nobody.** Before this release the main token's risky calls waited for

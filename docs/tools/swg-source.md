@@ -36,6 +36,7 @@ exactly what an agent reads: each tool's description, with its use case and exam
 | [`nge_arc`](#nge_arc) | At the start of a storytelling session (list), before writing a story while an arc runs (read: your story belongs inside its current phase), when something the phase counts just happened (count), when an outcome ends a phase early (advance), and when the owner asks to start or stop an arc. |
 | [`nge_stop`](#nge_stop) | Only when the owner says to stop everything: a scene that got out of hand, an arc that misleads players, an agent that keeps staging things. It is the one call that quiets all of it at once. For one scene use nge_undo; for one arc, nge_arc action=suspend. |
 | [`nge_world`](#nge_world) | When the owner wants something to be in the world for everyone and to stay: a character standing in a town, a patrol on a road, a camp. Also to see what an arc has changed, and why a change is not in the game. For one player's encounter use nge_scene; for something one player should find, nge_prop. |
+| [`nge_news`](#nge_news) | Before a scene or a conversation, to know what people in town are talking about. When the owner asks what the news says, or to take a headline out. To report something that happened in a story and that the rules did not catch: such a headline waits for a person's approval. The news of an arc's phases and of finished stories is written without you. |
 | [`nge_history`](#nge_history) | Before you write for a player you have met before: what they have already done with you is the best material for what comes next. Also when a player asks what they did, and when the owner asks who took part in an arc. |
 | [`nge_situation`](#nge_situation) | Before you stage a scene or write a quest for someone, and whenever you need to know what is around them: the place, who holds it in the war, who the character is, and who else is there. A story that ignores these reads as tone deaf. For a character's inventory or exact skills use nge_inspect and nge_inventory. |
 | [`nge_scene`](#nge_scene) | To stage an encounter you will direct: NPCs that talk, react and fight on your cue, and that tell you what the player says and does. For creatures that should just be there, use nge_spawn. |
@@ -190,6 +191,7 @@ Read-only. Search the game's datatables for names to use with nge_grant and nge_
 - place: region → a story step's or a world change's planet, x and z: the centre, or any point within the radius
 - relic: collection.tab → nge_chronicle tasks[].relic=<name> (UIType says the kind of task; the first relic_data number is its level)
 kind=place also searches the planets' own maps, as a player sees them in game: banks, cantinas, cloning and medical centers, starports, shuttleports, trainers, points of interest, player cities. Ask by a kind of place (cantina), a name (mos eisley), or both (cantina mos eisley).
+kind=place with a point as the query (planet x z, such as `naboo -4860 4160`) asks that planet's game server whether a player can stand there, before you use the point in a story step, a quest task, a prop or a world change: it answers `a player can stand here`, or what is wrong (inside a building, under water, on a steep slope) and the nearest good point to use instead. "Inside a building" is an estimate from the building's bounds, and the game sees only objects, water and ground: a wall that is part of the world's own scenery is not seen, so `a player can stand here` beside a palace or a cliff face is not proof. A planet with no game server running cannot be checked, and the answer says so.
 Object templates (kind=template) are paths like object/tangible/…/x.iff; search them with nge_find.
 Use when: To turn what a player asked for ("a good rifle", "a krayt") into the exact name nge_grant or nge_spawn needs. Always look the name up; do not guess it.
 Examples:
@@ -771,6 +773,33 @@ Examples:
 | `region` | string |  | gcw: the war score category, such as gcw_region_tatooine_9. Or give planet, x and z for the war region at that point. |
 | `side` | `imperial` / `rebel` |  | gcw: who gains. |
 | `points` | integer |  | gcw: how many points. 5,000 moved a quiet region to 100% for a side. |
+
+## nge_news
+
+**The server's news**
+
+```text
+The news of this server: short headlines about what happened in its arcs and stories, as a NewsNet bulletin would put it. Players hear it from characters that answer by themselves, agents read it under IN FORCE in nge_situation, and where the game has the script a NewsNet terminal in a starport shows it under Read Headline.
+Most headlines are written by the service, by rule, from what the author wrote: an arc begins, a phase ends (with the outcome given to nge_arc action=advance, so write that outcome as a sentence players may read), a count passes half, a character finishes a playable story. A headline is news for seven days.
+- read (the default): with planet, the edition a player there reads: the newest six of that planet's and of those for everywhere. Without planet: every headline that is news now, by planet, each with its id and where it came from.
+- add: a headline of your own: text (one or two sentences, up to 200 characters, written as news and true of what happened), planet (leave out for everywhere), days. Every player can come to read it, so it waits for a person's approval and is published when they approve (nge_approval shows how it stands). Report what happened in a story or an arc, name a character only for what they did in one, and never write a rumour that the canon does not hold.
+- remove: take a headline out (id). For one that is wrong or unkind, whoever wrote it.
+In a role other than the game master's and the developer's this tool only reads.
+Use when: Before a scene or a conversation, to know what people in town are talking about. When the owner asks what the news says, or to take a headline out. To report something that happened in a story and that the rules did not catch: such a headline waits for a person's approval. The news of an arc's phases and of finished stories is written without you.
+Examples:
+- "What is the news on Naboo?" → {"action":"read","planet":"naboo"}
+- "Show me every headline." → {}
+- "The fair's lanterns were lit last night; put that in the news on Naboo for three days." → {"action":"add","planet":"naboo","text":"The lanterns of the harvest fair were lit on the palace plaza in Theed last night.","days":3}
+- "Take that headline about the raid out again." → {"action":"remove","id":"n-k3f9a2bc"}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `action` | `read` / `add` / `remove` |  | Default read. |
+| `planet` | string |  | read: whose edition. add: the planet it is news on, such as naboo; leave out for everywhere. |
+| `text` | string |  | add: the headline, one or two sentences, up to 200 characters. |
+| `days` | number |  | add: how many days it is news. Default 7. |
+| `id` | string |  | remove: the headline's id, as read shows it (n-…). |
 
 ## nge_history
 

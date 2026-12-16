@@ -51,7 +51,7 @@ export interface Role {
   prompt: string;
 }
 
-const READS = ["nge_guide", "nge_approval", "nge_online", "nge_situation", "nge_inspect"] as const;
+const READS = ["nge_guide", "nge_approval", "nge_online", "nge_situation", "nge_inspect", "nge_news"] as const;
 
 /** Every tool that only reads, and the reading half of the story tools. */
 const EVERY_READ = [
@@ -319,6 +319,9 @@ export interface RoleContext {
   questItem?(name: string, signal?: AbortSignal): Promise<boolean | undefined>;
 }
 
+/** The roles that may write a headline and take one out. The others read the news. */
+const NEWS_WRITERS = ["developer", "gamemaster"];
+
 const NO_CONTEXT: RoleContext = { testCharacters: () => [] };
 
 const listed = (names: readonly string[]) => (names.length ? names.join(", ") : "nobody yet");
@@ -336,6 +339,7 @@ export async function refusal(role: Role, tool: string, args: Record<string, unk
       return `the ${role.name} role uses ${tool} with ${only.arg}=${only.values.join(", ")} only${typeof given === "string" ? `; ${only.arg}=${given} is not this role's, and no approval changes that` : ""}`;
     }
   }
+  if (tool === "nge_news" && !NEWS_WRITERS.includes(role.name) && changesSomething(tool, args)) return "writing or removing a headline is not this role's: the game master does it, or a person on the News page";
   if (role.name === "support" && tool === "nge_grant") {
     // What is left after `only`: one object. It has to be a quest item, and one of it.
     if (args.count !== undefined && args.count !== null && args.count !== 1) return "the support role gives one quest item at a time: count must be 1";

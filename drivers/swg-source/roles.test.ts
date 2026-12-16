@@ -128,6 +128,26 @@ describe("modes", () => {
     expect([...toolsOf("author"), ...toolsOf("narrator")].filter((n) => ADMIN.includes(n))).toEqual([]);
   });
 
+  it("every role reads the news; only the game master and the developer write a headline or take one out", async () => {
+    const refused = /^writing or removing a headline is not this role's: the game master does it/;
+    for (const r of MODES) {
+      expect(holds(r, "nge_news"), r.name).toBe(true);
+      const add = await refusal(r, "nge_news", { action: "add", text: "The fair opens in Theed." });
+      const remove = await refusal(r, "nge_news", { action: "remove", id: "n-00000000" });
+      if (r.name === "gamemaster" || r.name === "developer") expect([add, remove]).toEqual([undefined, undefined]);
+      else {
+        expect(add).toMatch(refused);
+        expect(remove).toMatch(refused);
+      }
+      // reading is every role's
+      expect(await refusal(r, "nge_news", { planet: "naboo" })).toBeUndefined();
+      expect(await refusal(r, "nge_news", { action: "read" })).toBeUndefined();
+    }
+    // the game master's headline reaches the tool, where it waits for a person (the approvals tests park and approve one)
+    const news = roleOptions(base, role("gamemaster")).tools.find((t) => t.name === "nge_news")!;
+    await expect(news.execute("1", { action: "add", text: "The fair opens in Theed." })).rejects.toThrow(/needs a person's approval: a headline is read by every player/);
+  });
+
   it("refuses a role that names a tool the server does not have", () => {
     expect(() => roleOptions(base, { ...role("narrator"), tools: ["nge_nope"] })).toThrow(/does not have: nge_nope/);
   });

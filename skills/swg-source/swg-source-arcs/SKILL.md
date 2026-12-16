@@ -38,6 +38,14 @@ playable story (`nge_story action=start`) or a story you open for them.
 6. When an outcome ends the phase before its time (the players exposed the paymaster),
    `action=advance text=<the outcome>`. The owner can do the same from the web application.
 
+**It becomes news.** The server writes a headline when an arc starts, when a count passes half,
+and when a phase ends, from the arc's and the phases' titles. The outcome you give to
+`action=advance` is printed as its first sentence, and those in the phase's ledger are named with
+it. So write the outcome as one sentence a player may read on a NewsNet bulletin ("The raiders at
+the river mouth are beaten."), not as a note to yourself. `nge_news` shows the news; the
+director can add a headline of their own, which waits for a person like any risky call, or remove
+one.
+
 **Who is paid.** A phase can carry rewards, written and approved with the arc. When the phase
 ends, everyone in its ledger is paid them: at once when online, otherwise at their next login. You
 do not pay them yourself, and you do not grant a second time. So the ledger is what you owe your
@@ -90,6 +98,14 @@ when the phase ends. You do not place them yourself and you do not spawn their l
 
 - **Use real places.** Take coordinates from `nge_situation` of a character who stood there.
   A planet needs a game server running; `nge_status` says how many there are.
+- **Ask the game about a point before you use it**: `nge_catalog kind=place query="naboo -4860 4160"`
+  says `a player can stand here`, or what is wrong (inside a building, under water, on a steep
+  slope) and the nearest good point. When a change is placed, the service asks again: a bad point
+  is moved to a good one within 15 m and the answer says `moved from … to … because …`; further
+  than that it is refused with the reason. A draft of an arc with a change at a bad point is
+  refused. "Inside a building" is an estimate from the building's bounds, so read the reason.
+  The game sees objects, water and ground. A wall that is part of the world's own scenery is not
+  seen: `a player can stand here` does not prove a point beside a palace is outside its wall.
 - **A character that `listens`** is one character, cannot be fought, and reports what players say
   near it as scene events under its change id (`nge_world action=list` shows the id and the actor).
   Answer through it with `nge_actor`. This is how a recurring character of the canon lives in a

@@ -76,6 +76,7 @@ application uses, with an example for each.
 | Now | Stories in play, who is online, the latest agent activity and game log lines, live | |
 | Approvals | What an agent asked for that waits for a person: who asked, the tool, its arguments as lines to read, and why it needs a person. Below, what was decided and how it ended. The number of waiting ones shows beside the page's name on every page | Approve (the call runs at once, with the arguments shown) or refuse (it never runs), with a reason the agent reads |
 | World | What the game master has put into the world for everyone, and what was last said with a character that answers by itself | Look now; take a hand-placed change out |
+| News | Each planet's edition as a player reads it, every headline with the arc or story it came from, and whether characters are named | Write a headline (its words, a planet or everywhere, for how many days); change or remove any; switch names on or off |
 | Stories in play, and one of them | One character's story as it is played: the brief and one timeline of its notes, the tool calls made for it and what the game reported | Add a note for the agent, rewrite the brief, close it as done, failed or abandoned, archive it |
 | Characters, and one character | Every player's character the game master has dealt with | Ask the game for the character's situation, sheet and journal quests; abandon a quest the game master wrote |
 
@@ -101,6 +102,17 @@ canon, a step of a story, a world change, a tool's arguments), "Pick from the ga
 the planet's own map: the planet, the kind of place (bank, cantina, starport, trainer, point of
 interest, player city …) and the place. The map is read from each planet's game server the first
 time, remembered, and read again after a day or when asked.
+
+Under the same fields one line says what the planet's game server thinks of the point: "A player
+can stand here", or what is wrong with it (inside a building, under water, on a steep slope) and
+the nearest good point, with "Use it" to take that point. "Not checked" means the planet has no
+game server running, or the game did not answer; the point is then used as it is. The line is the
+game's view of objects, water and ground: a wall that is part of the world's own scenery is not
+seen, so look in game at anything placed beside one.
+
+The game starts some planets when it boots and the others when a player first travels there, and
+a map can only be read from a planet that runs. The picker lists a planet that has not started as
+"not started: its map is read when someone first travels there", and it cannot be chosen.
 
 ## Models: the Settings page
 
