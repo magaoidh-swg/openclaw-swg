@@ -408,11 +408,10 @@ document calls the new mode `staff` and leaves the name a player tells as the ow
 
 **Weather.** The game has an admin command for it (`setWeather` with clear, mild, heavy or
 severe, in `script/gm/cmd.java` of [the game's scripts](https://github.com/magaoidh-swg/swgsource-dsrc)),
-and the bridge has no verb that calls it. Two cautions. It changes the planet for everyone, so
-it is not an action "on the asker": for the `staff` mode it waits for a person on a server with
-players. And the game's own weather script sets the weather again within minutes
-([living-world.md](living-world.md)), so a change does not last unless the service repeats it,
-as it does for world changes. A verb for it is small bridge work; holding it is a world change.
+and bridge 3 has the verb `weather` that calls the same native. It changes the planet for everyone, so
+it is not an action "on the asker": it always waits for a person. Nothing in the game changes the
+weather on its own, but the game does not save it, so the service sets it again after a restart:
+it is a world change of kind `weather` (issue #213, [the note](../knowledge/weather-is-not-saved-or-read.md)).
 
 ### 6.2 How a tell to a name reaches the right mode
 

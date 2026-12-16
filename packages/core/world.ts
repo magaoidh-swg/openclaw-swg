@@ -9,7 +9,10 @@
 
 import { categoryLabel, MAP_CATEGORIES } from "./places.js";
 
-export const WORLD_KINDS = ["npc", "object", "gcw"] as const;
+export const WORLD_KINDS = ["npc", "object", "gcw", "weather"] as const;
+/** The game's weather indexes 0 to 3, by name (setWeatherData; the bridge verb weather, bridge 3). */
+export const WORLD_WEATHERS = ["clear", "mild", "heavy", "severe"] as const;
+export type Weather = (typeof WORLD_WEATHERS)[number];
 export const WORLD_SIDES = ["imperial", "rebel"] as const;
 /** Most war points one change adds. 5,000 moved a quiet region to 100% for a side in a test. */
 export const WORLD_POINTS_MAX = 20000;
@@ -42,6 +45,11 @@ export interface WorldSpec {
   z?: number;
   /** gcw: the war score category, such as gcw_region_tatooine_9; or give planet, x and z for the war region at that point. */
   region?: string;
+  /**
+   * weather: the planet's weather while the change stands. The game does not save it (every planet starts clear) and no
+   * native reads it, so the service sets it again after a restart, and takes it out by setting what the verb said was there.
+   */
+  weather?: Weather;
   /** gcw: who gains, and how many points. Taken back by the same points for the other side. */
   side?: (typeof WORLD_SIDES)[number];
   points?: number;
@@ -126,6 +134,15 @@ export function checkWorldSpec(raw: unknown, what = "change"): WorldSpec {
   for (const key of ["region", "side", "points"]) {
     if (given(key)) throw new WorldProblem(`${what}: ${key} is for kind gcw`);
   }
+  if (kind === "weather") {
+    if (typeof r.planet !== "string" || !PLANET.test(r.planet.trim().toLowerCase())) throw new WorldProblem(`${what} planet: the planet whose weather it sets, such as tatooine`);
+    if (typeof r.weather !== "string" || !(WORLD_WEATHERS as readonly string[]).includes(r.weather.trim().toLowerCase())) throw new WorldProblem(`${what} weather: one of ${WORLD_WEATHERS.join(", ")}`);
+    for (const key of ["x", "z", "template", "mobile", "cast", "count", "radius", "level", "attackable", "respawn", "wander", "listens", "answers", "about", "mood", "name", "yaw", "onMap"]) {
+      if (given(key)) throw new WorldProblem(`${what}: ${key} is not for kind weather (it is the whole planet's)`);
+    }
+    return { kind, planet: r.planet.trim().toLowerCase(), weather: r.weather.trim().toLowerCase() as Weather };
+  }
+  if (given("weather")) throw new WorldProblem(`${what}: weather is for kind weather`);
   if (typeof r.planet !== "string" || !PLANET.test(r.planet.trim().toLowerCase())) throw new WorldProblem(`${what} planet: the planet's name, such as tatooine`);
   const spec: WorldSpec = { kind, planet: r.planet.trim().toLowerCase(), x: coordinate(r.x, `${what} x`), z: coordinate(r.z, `${what} z`) };
   if (given("yaw")) spec.yaw = whole(r.yaw, `${what} yaw`, -180, 360);
@@ -193,6 +210,7 @@ export function checkWorld(value: unknown, what: string, max = WORLD_CHANGES_MAX
 /** One line a person can read: `3 x tusken_raider "Sand raiders" on tatooine at -1300 -3600 (can be fought, walking 12 m around)`. */
 export function worldText(spec: WorldSpec): string {
   const where = `on ${spec.planet} at ${spec.x} ${spec.z}`;
+  if (spec.kind === "weather") return `${spec.weather} weather on ${spec.planet}`;
   if (spec.kind === "gcw") return `${spec.points} war points for the ${spec.side === "imperial" ? "Empire" : "Rebellion"} in ${spec.region ?? `the war region ${where}`}`;
   const onMap = spec.onMap ? `; listed on the map as "${spec.onMap.name}" (${categoryLabel(spec.onMap.category)})` : "";
   if (spec.kind === "object") return `${spec.template}${spec.name ? ` "${spec.name}"` : ""} ${where}${onMap}`;

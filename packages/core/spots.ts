@@ -27,7 +27,7 @@ export function spotFrom(change: WorldChange, now: string, title?: string): { ki
     throw new SpotProblem("this world change cannot be read");
   }
   const { planet, x, z } = spec as { planet?: string; x?: number; z?: number };
-  if (spec.kind === "gcw" || !planet || typeof x !== "number" || typeof z !== "number") throw new SpotProblem("this world change has no point on a planet (a push on a war score is not a place)");
+  if (spec.kind === "gcw" || spec.kind === "weather" || !planet || typeof x !== "number" || typeof z !== "number") throw new SpotProblem("this world change has no point on a planet (a push on a war score is not a place, nor is a planet's weather)");
   const what = worldText(spec);
   const name = (title ?? "").trim().replace(/\s+/g, " ").slice(0, 80) || `Where ${spec.name ?? spec.kind} stood`;
   const seen: SpotSeen = { at: now, from: change.id, what };

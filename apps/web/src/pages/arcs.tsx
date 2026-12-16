@@ -74,7 +74,9 @@ export function ArcsPage() {
 
 /** A world change of a phase that has not begun, in a few words. The service's own line replaces it once it has. */
 const worldLine = (w: NonNullable<ArcView["phases"][number]["world"]>[number]) =>
-  w.kind === "gcw"
+  w.kind === "weather"
+    ? `${w.weather ?? "?"} weather on ${w.planet}`
+    : w.kind === "gcw"
     ? `${w.points} war points for the ${w.side === "imperial" ? "Empire" : "Rebellion"} in ${w.region ?? `the war region on ${w.planet} at ${w.x} ${w.z}`}`
     : `${w.kind === "object" ? w.template : `${(w.count ?? 1) > 1 ? `${w.count} x ` : ""}${w.mobile ?? `cast ${w.cast}`}`}${w.name ? ` "${w.name}"` : ""} on ${w.planet} at ${w.x} ${w.z}`;
 

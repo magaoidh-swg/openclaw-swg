@@ -173,7 +173,7 @@ export function WorldTable({ rows, onRemove, onKeep, busy }: { rows: WorldChange
             {onRemove || onKeep ? (
               <TableCell>
                 <div className="flex flex-wrap gap-2">
-                  {onKeep && c.state === "applied" && c.kind !== "gcw" ? (
+                  {onKeep && c.state === "applied" && c.kind !== "gcw" && c.kind !== "weather" ? (
                     <Button size="sm" variant="outline" disabled={busy} title="You saw it where it should be in game: keep its point in the canon for agents to use" onClick={() => onKeep(c)}>
                       Keep as a good spot
                     </Button>
@@ -221,7 +221,7 @@ export function WorldPage() {
   return (
     <Page
       title="World"
-      hint="What the game master has put into the world for every player: characters kept at a place, objects, pushes on a region's war score. The game keeps none of the characters and objects over a restart; they are put back from here."
+      hint="What the game master has put into the world for every player: characters kept at a place, objects, pushes on a region's war score, a planet's weather. The game keeps none of the characters, objects and weather over a restart; they are put back from here."
       actions={
         tools?.actions ? (
           <Button variant="outline" disabled={busy} onClick={() => run({ action: "sync" }, "Looked: the game holds what it should")}>
@@ -257,6 +257,14 @@ export function WorldPage() {
             <CardDescription>
               Every minute the service asks the game which zones are up and whether each thing is still there. What a restart took is placed again, of the whole game or of one zone alone. What is for a zone that is not up waits. A patrol&apos;s defeated characters come back by themselves. When a phase ends, what it put there leaves; a war score push is given back as the same points
               for the other side.
+            </CardDescription>
+          </CardHeader>
+        </Card>
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">A planet&apos;s weather</CardTitle>
+            <CardDescription>
+              Clear, mild, heavy or severe, for everyone on the planet; players see it within about 30 seconds, and how each looks depends on the planet. The game does not keep the weather over a restart (every planet starts clear) and cannot be asked what it is, so this service sets it again after each start, and taking a weather change out sets back what the game said was there before it. A weather set in game with an admin command (/admin setWeather) is not seen here: this page shows only what this service set. One weather change a planet at a time.
             </CardDescription>
           </CardHeader>
         </Card>

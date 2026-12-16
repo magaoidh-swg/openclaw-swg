@@ -769,6 +769,7 @@ An arc's phase can list world changes (draft, data.phases[].world): they are pla
 onMap {name, category} lists a character's or an object's place on the planetary map of every player on that planet while the change is in the game: a camp players should be able to find. The game does not save it: it is added after the change is placed, put back after a restart, and taken off when the change is removed.
 A listening character is an actor of the scene named after its change id: scene_events scene=<change id> shows what it heard, and actor directs it by the actor id shown in the list.
 A character that answers (answers=true) speaks for itself: you are not told what it hears and you do not speak through it. Use it for someone players should be able to talk to at any hour; use listens for someone only you should voice.
+weather sets a planet's weather (clear, mild, heavy, severe) for every player there, and always waits for a person. The game does not save the weather and cannot be asked what it is: this server sets it again after a restart, and remove sets back what the game said was there before. A weather set in game with an admin command is not seen by this server. One weather change a planet at a time. Needs the game's bridge 3.
 Kinds of war region and what follows a score: the guards of a town are chosen by the score at their next spawn, patrols of some towns flip within a few minutes of the region passing 50%, banners within the hour. The game lets the score decay over time.
 Names are checked against the game before anything is sent (place: the creature (a cast entry's too) or the object template). One the game does not have is refused with close names to choose from, such as `the game has no creature named "crime_lord". Names with "crime": criminal, crimelord_guard.`: pick one and call again. When the game's tables cannot be read the call goes on, and its result says `name not checked`.
 Use when: When the owner wants something to be in the world for everyone and to stay: a character standing in a town, a patrol on a road, a camp. Also to see what an arc has changed, and why a change is not in the game. For one player's encounter use scene; for something one player should find, prop.
@@ -778,6 +779,7 @@ Examples:
 - "Raiders on the road north of Anchorhead, six of them, until I say otherwise." → {"action":"place","kind":"npc","mobile":"tusken_raider","name":"a sand raider","count":6,"radius":25,"wander":true,"attackable":true,"respawn":600,"planet":"tatooine","x":60,"z":-5100}
 - "A tent beside them, and put the camp on everyone's map." → {"action":"place","kind":"object","template":"object/static/structure/general/camp_tent_s01.iff","planet":"tatooine","x":64,"z":-5104,"onMap":{"name":"The raiders' camp","category":"camp"}}
 - "Make Bestine lean Rebel." → {"action":"place","kind":"gcw","region":"gcw_region_tatooine_9","side":"rebel","points":5000}
+- "A sandstorm over Tatooine for the raid." → {"action":"place","kind":"weather","planet":"tatooine","weather":"severe"}
 - "Take the raiders away again." → {"action":"remove","change":"w-k3f9a2bc"}
 ```
 
@@ -787,7 +789,7 @@ Examples:
 | `change` | string |  | remove: the change's id. |
 | `arc` | string |  | list: only this arc's changes. |
 | `all` | boolean |  | list: include what was taken out again. |
-| `kind` | `npc` / `object` / `gcw` |  | npc: characters kept at a place. object: one object. gcw: a push on a region's war score, which its guards, patrols and banners follow. |
+| `kind` | `npc` / `object` / `gcw` / `weather` |  | npc: characters kept at a place. object: one object. gcw: a push on a region's war score, which its guards, patrols and banners follow. weather: a planet's weather, with planet and weather only. |
 | `planet` | string |  | The planet, such as tatooine. On one that is not running now the change waits and is placed when it is up (status says which zones are up); one that is switched off on this server is refused. |
 | `x` | number |  | East-west position on the planet's ground. |
 | `z` | number |  | North-south position on the planet's ground. |
@@ -809,6 +811,7 @@ Examples:
 | `region` | string |  | gcw: the war score category, such as gcw_region_tatooine_9. Or give planet, x and z for the war region at that point. |
 | `side` | `imperial` / `rebel` |  | gcw: who gains. |
 | `points` | integer |  | gcw: how many points. 5,000 moved a quiet region to 100% for a side. |
+| `weather` | `clear` / `mild` / `heavy` / `severe` |  | weather: the planet's weather while the change stands. Players see it within about 30 seconds; how each looks depends on the planet. |
 | `onMap` | object |  | npc, object: list the place on the planetary map of every player on that planet for as long as the change is in the game, so they can find it without being told. Needs bridge 1 in the game; without it the change is placed and its line says that it is not on the map. |
 
 ## news

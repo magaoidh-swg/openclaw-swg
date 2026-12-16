@@ -159,7 +159,7 @@ export function Group({ id, spec, value, onChange }: Pick<ControlProps, "id" | "
       {visible.map((key) => (
         <SchemaField key={key} path={`${id}-${key}`} name={key} spec={properties[key] ?? {}} required={required.includes(key)} value={held[key]} onChange={(v) => set(key, v)} />
       ))}
-      {placed && held.kind !== "gcw" ? <PlaceCheck planet={held.planet} x={held.x} z={held.z} onUse={(x, z) => onChange({ ...held, x, z })} /> : null}
+      {placed && held.kind !== "gcw" && held.kind !== "weather" ? <PlaceCheck planet={held.planet} x={held.x} z={held.z} onUse={(x, z) => onChange({ ...held, x, z })} /> : null}
       {hidden > 0 || all ? (
         <div>
           <Button type="button" variant="link" size="sm" className="h-auto p-0 text-xs" onClick={() => setAll(!all)}>

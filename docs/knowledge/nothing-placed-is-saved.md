@@ -2,7 +2,7 @@
 
 **The fact.** What the bridge puts into the world is in the game's memory only: the actors of a
 scene, a prop, a world change's object or keeper and its characters, a change's place on the
-planetary map, a planet's news edition, a window that asks a player something. A restart of the
+planetary map, a planet's news edition, a planet's weather (issue #213), a window that asks a player something. A restart of the
 game removes all of it. Three things are the game's own and are saved: a chronicle (a quest the
 game master wrote is an ordinary quest object, saved with the player's progress), a waypoint in a
 datapad (saved with the character), and the login message (an object variable on a planet object).
