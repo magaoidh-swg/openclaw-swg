@@ -1,0 +1,63 @@
+/**
+ * A tell to an agent's name, as the game's chat server writes it to the inbox file
+ * (docs/design/gm-bridge-protocol.md, section 4). Shared by the service's own intake
+ * (drivers/swg-source/tells.ts) and by the OpenClaw channel plugin (plugins/swg-source-nge),
+ * so one line is read the same way by both. No I/O.
+ */
+import { createHash } from "node:crypto";
+
+export interface InboxTell {
+  ts: string;
+  from: string;
+  to: string;
+  text: string;
+  /** Where the sender stood, when the line says (`planet`, with `x` and `z`): "tatooine 3470 -4850". */
+  where?: string;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** One line of agent-inbox.jsonl: `{"ts","type":"tell","from","to","text"}`. Anything else is undefined. */
+export function parseInboxLine(line: string): InboxTell | undefined {
+  const raw = line.trim();
+  if (!raw.startsWith("{")) return undefined;
+  let v: unknown;
+  try {
+    v = JSON.parse(raw);
+  } catch {
+    return undefined;
+  }
+  if (!isRecord(v) || v.type !== "tell") return undefined;
+  if (typeof v.from !== "string" || !v.from.trim() || typeof v.text !== "string") return undefined;
+  const tell: InboxTell = {
+    ts: typeof v.ts === "string" ? v.ts : "",
+    from: v.from.trim(),
+    to: typeof v.to === "string" ? v.to : "",
+    text: v.text,
+  };
+  if (typeof v.planet === "string" && /^[a-z0-9_]{1,40}$/.test(v.planet)) {
+    const at = typeof v.x === "number" && typeof v.z === "number" && Number.isFinite(v.x) && Number.isFinite(v.z) ? ` ${Math.round(v.x)} ${Math.round(v.z)}` : "";
+    tell.where = `${v.planet}${at}`;
+  }
+  return tell;
+}
+
+/** A character's name as a key: trimmed, lower case. */
+export const characterKey = (name: string): string => name.trim().toLowerCase();
+
+/**
+ * What makes a tell the same tell when its line is read again: its time, its sender and its text.
+ * Two readers of one file (the service and an external host's plugin) get the same key for a line.
+ */
+export function tellKey(tell: Pick<InboxTell, "ts" | "from" | "text">): string {
+  const from = characterKey(tell.from);
+  const h = createHash("sha256").update(`${tell.ts}\u0000${from}\u0000${tell.text}`).digest("hex").slice(0, 16);
+  return `${tell.ts || "-"}:${from}:${h}`;
+}
+
+/** `god=true admin=false` out of the bridge's inspect line; a missing field is false. */
+export function parseStaffFlags(inspectText: string): { god: boolean; admin: boolean } {
+  return { god: /(^|\s)god=true(\s|$)/.test(inspectText), admin: /(^|\s)admin=true(\s|$)/.test(inspectText) };
+}

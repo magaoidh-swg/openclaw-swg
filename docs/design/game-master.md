@@ -35,7 +35,7 @@ flowchart TB
         web["Web application<br/>React: pages, Canon editor, Studio chat"]
         studio["Studio service<br/>Python: the authoring agent"]
         core["Game master service<br/>Node: MCP endpoint, tools, guards, data API"]
-        store[("PostgreSQL<br/>stories, activity, events, canon, conversations")]
+        store[("PostgreSQL<br/>stories, activity, events, tells, canon, conversations")]
         journal[("Change journal<br/>file on disk")]
     end
     model["Model provider"]
@@ -43,6 +43,7 @@ flowchart TB
         bridge["GM bridge<br/>Java scripts: gm_bridge, gm_bridge_player, gm_actor"]
         engine["Game engine<br/>combat AI, quests, waypoints, rewards"]
         events[("Event file<br/>what the bridge and actors report")]
+        inbox[("Inbox file<br/>tells to an agent's name")]
         db[("Game database (Oracle)<br/>written only by the game")]
     end
     people --> web
@@ -59,6 +60,8 @@ flowchart TB
     bridge --> engine
     bridge --> events
     events -- "read" --> core
+    engine --> inbox
+    inbox -- "read" --> core
     engine --> db
 ```
 
@@ -287,6 +290,8 @@ stateDiagram-v2
 | Reactions loaded on an actor | On the actor | No | Yes | No |
 | The game's events, and which scene events an agent has been given | The store, read from the event file with its place saved | Yes | Yes | Yes |
 | The event file | A log file in the game's folder | Yes | Yes | Yes |
+| The tells players sent to a name, each with what was decided about it; the names players can tell; where the reader of the inbox stands | The store (tables `tell`, `name`; the key `inbox_position`) | Yes | Yes: tells written meanwhile are read from the saved place | Yes |
+| The inbox file | A log file in the game's folder, written by the chat server | Yes, unless the container is new | Yes | Yes |
 | The change journal (what was done, for undo) | A file in the MCP state folder | Yes | Yes | Yes |
 | The AI's brief and the log of a story | The store | Yes | Yes | Yes |
 | The activity log: every tool call, its arguments and result | The store | Yes | Yes | Yes |
@@ -787,6 +792,92 @@ sequenceDiagram
 | What if the server has no Studio service? | `SWG_MCP_VOICE_URL` is unset, and a change that says `answers` is refused with the reason: use `listens` |
 | Where can a person see it? | The World page shows the last lines said with each such character; the Game log page has `heard`, `answered` and `unanswered` |
 
+### A tell's way in
+
+A player writes `/tell <name> ...`. The game's chat server appends the tell to the inbox file
+([the protocol](gm-bridge-protocol.md#4-tells-to-the-bridge)), and the game master service takes
+it in: it keeps the tell once, decides from the names table where it would go, and records the
+decision. No model runs and nothing answers: a routed tell is recorded as "would go to Support
+(support)". It is the first step of [running the agents inside](../proposals/agents-inside.md).
+
+```mermaid
+flowchart TB
+    player["A player in game<br/>/tell Support my quest item is gone"]
+    chat["Chat server<br/>appends one line to the inbox file"]
+    subgraph core["Game master service"]
+        read["Intake (drivers/swg-source/tells.ts)<br/>reads from its saved place, every 3 seconds"]
+        route{"Routing (packages/core/route.ts)<br/>is it a name, switched on, has it text,<br/>may this sender use it?"}
+        ask["inspect the sender<br/>only for a name for the server's team;<br/>the answer is kept 3 minutes"]
+        answer["One tell back: why it was refused<br/>only with tellIntake answer-refusals,<br/>once per sender in ten minutes"]
+    end
+    store[("Store<br/>tell: once, by its key<br/>name: the names<br/>kv: the reader's place")]
+    host["An external host's plugin<br/>reads the same file from its own place"]
+    pages["Tells page, Names page"]
+    player --> chat
+    chat -- "inbox file" --> read
+    chat -. "the same file" .-> host
+    read --> route
+    route -- "a staff name" --> ask --> route
+    route -- "routed: would go to Support (support)" --> store
+    route -- "refused, with one reason" --> store
+    route -- "refused, the name exists" --> answer
+    store --> pages
+```
+
+| Layer | Where | What it does |
+|---|---|---|
+| The line's reader | `packages/core/tells.ts` | One line of the inbox as a tell, its key, and who is staff out of an `inspect` line. Shared with the OpenClaw channel plugin, so both read a line alike |
+| The rules | `packages/core/route.ts` | For a tell, the names and what is known of the sender: routed to a name and its mode, or refused with one reason. Also what makes a name savable. Pure, with unit tests |
+| The intake | `drivers/swg-source/tells.ts` | Follows the file by byte offset with the tailer that follows the event file, asks the game about a sender, keeps the tell, saves its place, and sends the one refusal answer |
+| The store | Tables `tell` and `name` (migration 16); the key `inbox_position` | Each tell once, with its decision; the names; where the reader stands |
+| The pages | Names (Setup), Tells (Records), a count on Now | A name is added and changed with a form. The pages are there when the service reads the inbox: feature `tells`, `names` |
+
+**The names.** A name is what a player types after `/tell`. It is bound to one mode (a role of
+`drivers/swg-source/roles.ts`), says who may use it, can be switched off, and has a greeting line
+that is kept for when a name answers. The game's chat server writes tells for one name today
+(`agentChatName`); the table holds a list because issue #178 adds more, and the Names page says
+which names the game does not write for yet.
+
+| Who may use it | How it is decided |
+|---|---|
+| `everyone` | Nothing is asked |
+| `staff` | The bridge's `inspect` says `admin=true`: the sender's account is in the game's own admin table. The answer is remembered for three minutes. What cannot be confirmed (the sender is offline, the bridge is down) is refused, and that is not remembered |
+| `list` | The sender is one of the characters the name lists |
+
+**The decision.** One of `routed`, or `refused` with one reason:
+
+| Reason | When |
+|---|---|
+| `self` | The sender is one of the names: nothing a name sends may start anything |
+| `no_name` | The tell was sent to a name that is not on the Names page |
+| `off` | The name is switched off |
+| `empty` | The tell has no text |
+| `not_allowed` | The name is for the server's team or for a list, and the sender is not one of them, or the game could not confirm it |
+
+**A mode that holds every tool is never bound to a name everyone may use** (principle 3 of
+[AGENTS.md](../../AGENTS.md)). The rule is `checkName` in `packages/core/route.ts`: saving such a
+name is refused with the reason, for the page and for anything else that saves one. The page
+says it before the form is sent.
+
+**The setting `tellIntake`** (the settings file):
+
+| Value | What the service does |
+|---|---|
+| `off` | Does not read the inbox. The Names and Tells pages are not shown |
+| `record` (the default) | Reads, keeps and routes every tell. Says nothing to any player |
+| `answer-refusals` | The same, and a refused tell to a name that exists (switched off, or not for this sender) gets one tell back saying why: "Writer answers the server's team only." At most once per sender in ten minutes, and not for a tell that waited more than ten minutes to be read |
+
+| Question | Answer |
+|---|---|
+| What survives a restart of the service? | Every tell and name (rows), and the reader's place (the key `inbox_position`: the byte offset and the file's inode). Tells written while the service was stopped are read from that place when it is back: none is lost. A line read twice is one tell: its key (its time, sender, text and the name it was sent to) is unique. That a sender was told why is on the tell's row, so "once in ten minutes" holds across a restart. What the game said about a sender is memory only: it is asked again |
+| What survives a restart of the game? | The same. A new container has a new, shorter inbox file: the reader sees the other inode or the smaller size and starts at the file's beginning |
+| What is read at the very first start? | Nothing that was written before it: the reader starts at the end of the file and saves that place at once |
+| What if the store cannot be written? | The reader goes back to where the round began and reads the lines again next time. It says so once in the service's log |
+| What if an external host's plugin reads the inbox too? | Both work. The file is only read, never cut, and each reader keeps its own place, so neither takes a tell from the other. With `record` the service says nothing, so the host's agent is the one voice. With `answer-refusals` both may tell a refused sender why (the plugin by its own `access` setting): keep `record` on such a server. The two decide by different settings: the Tells page shows what this service would do, not what the host did |
+| Does a tell wake an agent? | Not from here. An external host's plugin still does that. A turn started by a routed tell is issue #177 |
+| Two tells with the same words in the same second? | From one sender to one name they are one tell: the chat server's time has whole seconds |
+| Where can a person see it? | The Tells page (every tell, by name and by decision), the Names page, and the count of the last day on Now |
+
 ### An approval
 
 A risky action waits for a person. No tool takes anyone's yes as an argument: a call that needs
@@ -1214,8 +1305,9 @@ up.
 **The MCP server restarts.**
 The game does not notice. Chronicles continue. Actors keep standing and reacting, because their
 reactions are on them. Events the game wrote meanwhile are read when the server is back, from the
-place it had saved, and `scene_events` hands out what an agent has not yet been given. The
-journal is intact. A call that waits for a person's approval still waits: it is a row in the
+place it had saved, and `scene_events` hands out what an agent has not yet been given. Tells
+players wrote meanwhile are taken in the same way, each once
+([a tell's way in](#a-tells-way-in)). The journal is intact. A call that waits for a person's approval still waits: it is a row in the
 database. One that was running at that moment is marked failed and is not run again. Every agent's
 token works as before, and a withdrawn one is still refused: the agents are rows too.
 
@@ -1420,6 +1512,7 @@ sequenceDiagram
 | The operator's actions in the web application | Automated tests; driven in a real browser against the three images, and read-only against a live server |
 | A token for each agent; the Agents page | Automated tests over HTTP on SQLite and PostgreSQL; driven in a browser against the service and the Studio with no game: an agent added, its token used and withdrawn, an approval of a withdrawn agent refused. Not yet used by an agent on a live server |
 | What the models cost; the Model use page; the two warnings on the Now page | Automated tests with a scripted Strands model; the pages looked at in a browser with made-up rows. No real provider's usage has been recorded yet |
+| Tells taken in by the service; names and routing; the Names and Tells pages | Automated tests of the rules, of the intake against a made-up inbox (a restart, a new file, a store that is away) and of the store on SQLite and PostgreSQL; the pages driven in a browser against the service with no game and made-up tells. Not yet run against a game: no tell of a real character has been taken in |
 | Arcs | Automated tests of the clock, counts, suspension and a long stop, on SQLite and PostgreSQL; driven in a real browser. Not yet run over days with players |
 | Things to find (`prop`, find tasks) and the fuller picture of a character | Played in game with a test character: a crate opened in the client completed its task, and not before; a developer-strength weapon was marked, a normal one was not |
 | An in-game agent running a whole story from a plain request | Done in game with a test character: situation, brief, a quest with a journey, an actor that heard the player and answered, an ending with a thread left open |

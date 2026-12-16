@@ -3,7 +3,7 @@
 // list of features). No imports, so it is tested as it is (packages/web/features.test.ts).
 
 /** Every feature a page can need: the list the service answers from (packages/web/features.ts). */
-export const FEATURES = ["studio", "canon", "arcs", "approvals", "tickets", "world", "news", "stories", "characters", "events", "changes", "budgets", "modes", "agents", "map"] as const;
+export const FEATURES = ["studio", "canon", "arcs", "approvals", "tickets", "world", "news", "stories", "characters", "events", "changes", "budgets", "modes", "agents", "map", "tells", "names"] as const;
 export type Feature = (typeof FEATURES)[number];
 
 /** What a feature is called in a sentence: "This server does not have <words>." */
@@ -23,6 +23,8 @@ export const FEATURE_WORDS: Record<Feature, string> = {
   modes: "modes",
   agents: "agents with a token of their own",
   map: "maps of the planets",
+  tells: "a record of the tells players send",
+  names: "names players can tell",
 };
 
 /** What the service said about this server. `features` undefined: it did not say (an older service), and nothing is hidden. */

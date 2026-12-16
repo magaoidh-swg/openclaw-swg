@@ -8,6 +8,7 @@
  */
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
+import type { TellDecision, TellName, TellRefusal } from "./route.js";
 import { planKept, type Ticket, type TicketChange, type TicketEntry, type TicketState } from "./ticket.js";
 
 export interface Story {
@@ -73,6 +74,43 @@ export interface GameEvent {
   /** The line as the game wrote it (JSON). */
   raw: string;
 }
+
+/** One tell a player sent to a name in game, as the service took it in, with what was decided about it. */
+export interface Tell {
+  /** Its number in the store; grows with arrival. */
+  n: number;
+  /** What makes it the same tell when its line is read again (packages/core/tells.ts). */
+  key: string;
+  ts: string;
+  /** The character who sent it, lower case. */
+  from: string;
+  /** The name it was sent to, as the game wrote it. */
+  to: string;
+  text: string;
+  /** Where the sender stood, when the game said. */
+  where?: string;
+  /** The name it was routed to or refused for, as the Names page spells it; none when there is no such name. */
+  name?: string;
+  /** That name's mode when the tell came. */
+  mode?: string;
+  decision: TellDecision;
+  /** Why it was refused; empty when it was routed. */
+  reason: TellRefusal | "";
+  /** One sentence for a person. */
+  note: string;
+  /** When the sender was told why they were refused, if they were. */
+  answered?: string;
+}
+
+export interface TellFilter {
+  /** A name, in any case. */
+  name?: string;
+  decision?: TellDecision;
+  from?: string;
+  limit?: number;
+}
+
+export const TELL_TEXT_MAX = 2000;
 
 export interface EventFilter {
   type?: string;
@@ -512,13 +550,27 @@ export interface Store {
   revokeAgent(id: string, now: string): Promise<boolean>;
   /** A request came with this agent's token. */
   touchAgent(id: string, now: string): Promise<void>;
+  /** Keep a tell. Its number, or undefined when a tell with this key is already kept: the line was read before. */
+  addTell(t: Omit<Tell, "n" | "answered">): Promise<number | undefined>;
+  /** Newest first. */
+  tells(filter?: TellFilter): Promise<Tell[]>;
+  /** The sender of this tell was told why they were refused. */
+  markTellAnswered(n: number, now: string): Promise<void>;
+  /** When this character was last told why they were refused. */
+  lastTellAnswer(from: string): Promise<string | undefined>;
+  /** The names players can tell, by name. */
+  tellNames(): Promise<TellName[]>;
+  /** Add a name, or change the one that differs only in case. */
+  saveTellName(name: TellName, by: string, now: string): Promise<TellName>;
+  /** False when there is no such name. */
+  removeTellName(name: string): Promise<boolean>;
   kvGet(key: string): Promise<string | undefined>;
   kvSet(key: string, value: string): Promise<void>;
   characters(): Promise<CharacterSummary[]>;
   /** The newest call and event numbers and the latest story and arc change: what a live view compares to know something happened. */
-  heads(): Promise<{ call: number; event: number; story: string; arc: string; world: string; approval: string; news: string; gift: string; agent: string; ticket: string }>;
-  /** Stories, calls and events counted, for an overview. `since` bounds the calls and events. */
-  counts(since: string): Promise<{ openStories: number; closedStories: number; calls: number; failedCalls: number; events: number }>;
+  heads(): Promise<{ call: number; event: number; story: string; arc: string; world: string; approval: string; news: string; gift: string; agent: string; ticket: string; tell: number; name: string }>;
+  /** Stories, calls, events and tells counted, for an overview. `since` bounds the calls, events and tells. */
+  counts(since: string): Promise<{ openStories: number; closedStories: number; calls: number; failedCalls: number; events: number; tells: number }>;
   /** Everything, oldest first: for moving to another store. */
   exportAll(): Promise<StoreDump>;
   /** Add a dump to this store. Stories that already exist here are left as they are, with their notes. */
@@ -850,6 +902,35 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
   // filter of the activity log, a waiting approval and a ticket's plan name the tools as they are
   // named now. A call's own arguments and results keep the words they had.
   { id: 15, sqlite: UNPREFIX, postgres: UNPREFIX },
+  // 16: tells and names. Each tell a player sent to a name in game, once (its key is unique), with
+  // what was decided about it; and the names players can tell, each bound to a mode.
+  {
+    id: 16,
+    sqlite: [
+      `create table tell (
+         n integer primary key autoincrement, key text not null, ts text not null, sender text not null, sent_to text not null,
+         text text not null, place text, name text, mode text, decision text not null, reason text not null,
+         note text not null, answered text)`,
+      `create unique index tell_key on tell (key)`,
+      `create index tell_ts on tell (ts)`,
+      `create index tell_sender on tell (sender)`,
+      `create table name (
+         key text primary key, name text not null, mode text not null, access text not null, characters text not null,
+         is_on integer not null, greeting text not null, updated text not null, updated_by text not null)`,
+    ],
+    postgres: [
+      `create table tell (
+         n bigserial primary key, key text not null, ts text not null, sender text not null, sent_to text not null,
+         text text not null, place text, name text, mode text, decision text not null, reason text not null,
+         note text not null, answered text)`,
+      `create unique index tell_key on tell (key)`,
+      `create index tell_ts on tell (ts)`,
+      `create index tell_sender on tell (sender)`,
+      `create table name (
+         key text primary key, name text not null, mode text not null, access text not null, characters text not null,
+         is_on integer not null, greeting text not null, updated text not null, updated_by text not null)`,
+    ],
+  },
 ];
 
 /** The numbers of every migration this build knows, lowest first. */
@@ -1120,6 +1201,39 @@ export function describeUrl(url: string): string {
   } catch {
     return "postgres";
   }
+}
+
+type TellRow = { n: number | string; key: string; ts: string; sender: string; sent_to: string; text: string; place: string | null; name: string | null; mode: string | null; decision: string; reason: string; note: string; answered: string | null };
+
+function toTell(r: TellRow): Tell {
+  return {
+    n: Number(r.n),
+    key: r.key,
+    ts: r.ts,
+    from: r.sender,
+    to: r.sent_to,
+    text: r.text,
+    ...(r.place ? { where: r.place } : {}),
+    ...(r.name ? { name: r.name } : {}),
+    ...(r.mode ? { mode: r.mode } : {}),
+    decision: r.decision as TellDecision,
+    reason: r.reason as TellRefusal | "",
+    note: r.note,
+    ...(r.answered ? { answered: r.answered } : {}),
+  };
+}
+
+type NameRow = { name: string; mode: string; access: string; characters: string; is_on: number | string; greeting: string; updated: string; updated_by: string };
+
+function toName(r: NameRow): TellName {
+  let characters: string[] = [];
+  try {
+    const v: unknown = JSON.parse(r.characters);
+    if (Array.isArray(v)) characters = v.filter((c): c is string => typeof c === "string");
+  } catch {
+    // an unreadable list is an empty one: nobody is on it
+  }
+  return { name: r.name, mode: r.mode, access: r.access as TellName["access"], characters, on: Number(r.is_on) === 1, greeting: r.greeting, updated: r.updated, updatedBy: r.updated_by };
 }
 
 const clip = (s: string) => (s.length > CALL_TEXT_MAX ? `${s.slice(0, CALL_TEXT_MAX)}…` : s);
@@ -1700,6 +1814,60 @@ function build(db: Db, kind: string, where: string): Store {
       await db.run("update agent set last_used = ?, updated = ? where id = ?", [now, now, id]);
     },
 
+    async addTell(t) {
+      const rows = await db.all<{ n: number | string }>(
+        "insert into tell (key, ts, sender, sent_to, text, place, name, mode, decision, reason, note) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) on conflict (key) do nothing returning n",
+        [t.key, t.ts, t.from.trim().toLowerCase(), t.to, t.text.slice(0, TELL_TEXT_MAX), t.where ?? null, t.name ?? null, t.mode ?? null, t.decision, t.reason, t.note.slice(0, 300)],
+      );
+      return rows[0] ? Number(rows[0].n) : undefined;
+    },
+
+    async tells(f = {}) {
+      const where: string[] = [];
+      const args: unknown[] = [];
+      if (f.name) {
+        where.push("lower(name) = ?");
+        args.push(f.name.trim().toLowerCase());
+      }
+      if (f.decision) {
+        where.push("decision = ?");
+        args.push(f.decision);
+      }
+      if (f.from) {
+        where.push("sender = ?");
+        args.push(f.from.trim().toLowerCase());
+      }
+      args.push(Math.max(1, Math.min(1000, f.limit ?? 100)));
+      const rows = await db.all<TellRow>(`select n, key, ts, sender, sent_to, text, place, name, mode, decision, reason, note, answered from tell${where.length ? ` where ${where.join(" and ")}` : ""} order by n desc limit ?`, args);
+      return rows.map(toTell);
+    },
+
+    async markTellAnswered(n, now) {
+      await db.run("update tell set answered = ? where n = ?", [now, n]);
+    },
+
+    async lastTellAnswer(from) {
+      return (await db.all<{ v: string | null }>("select max(answered) as v from tell where sender = ?", [from.trim().toLowerCase()]))[0]?.v ?? undefined;
+    },
+
+    async tellNames() {
+      return (await db.all<NameRow>("select name, mode, access, characters, is_on, greeting, updated, updated_by from name order by key")).map(toName);
+    },
+
+    async saveTellName(name, by, now) {
+      await db.run(
+        `insert into name (key, name, mode, access, characters, is_on, greeting, updated, updated_by) values (?, ?, ?, ?, ?, ?, ?, ?, ?)
+         on conflict (key) do update set name = excluded.name, mode = excluded.mode, access = excluded.access, characters = excluded.characters,
+           is_on = excluded.is_on, greeting = excluded.greeting, updated = excluded.updated, updated_by = excluded.updated_by`,
+        [name.name.toLowerCase(), name.name, name.mode, name.access, JSON.stringify(name.characters), name.on ? 1 : 0, name.greeting, now, by],
+      );
+      return { ...name, updated: now, updatedBy: by };
+    },
+
+    async removeTellName(name) {
+      return (await db.all("delete from name where key = ? returning key", [name.trim().toLowerCase()])).length === 1;
+    },
+
     async kvGet(key) {
       return (await db.all<{ v: string }>("select v from kv where k = ?", [key]))[0]?.v;
     },
@@ -1740,6 +1908,9 @@ function build(db: Db, kind: string, where: string): Store {
         agent: String((await one("select max(updated) as v from agent")) ?? ""),
         news: String((await one("select max(updated) as v from news")) ?? ""),
         ticket: String((await one("select max(updated) as v from ticket")) ?? ""),
+        // a tell that was answered changes no number: the count of answers moves instead
+        tell: Number((await one("select max(n) as v from tell")) ?? 0) + Number((await one("select count(answered) as v from tell")) ?? 0),
+        name: `${String((await one("select max(updated) as v from name")) ?? "")} ${String((await one("select count(*) as v from name")) ?? 0)}`.trim(),
       };
     },
 
@@ -1751,6 +1922,7 @@ function build(db: Db, kind: string, where: string): Store {
         calls: await one("select count(*) as v from tool_call where ts >= ?", [since]),
         failedCalls: await one("select count(*) as v from tool_call where ts >= ? and is_error = 1", [since]),
         events: await one("select count(*) as v from game_event where ts >= ?", [since]),
+        tells: await one("select count(*) as v from tell where ts >= ?", [since]),
       };
     },
 

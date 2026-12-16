@@ -1,0 +1,172 @@
+/**
+ * The service's own intake of tells. The game's chat server appends every tell to an agent's name
+ * to the inbox file (settings.inboxFile); this reads it the way server.ts reads the bridge's
+ * events: one reader, by byte offset, with the position saved in the store, so a restart neither
+ * loses a tell nor takes one in twice. Each tell is kept once (its key is unique) with what the
+ * names table decides about it (packages/core/route.ts). No model runs here: a routed tell is
+ * recorded as "would go to <name> (<mode>)".
+ *
+ * An external host's channel plugin may read the same file: each reader keeps its own position.
+ * So that such a server does not get two voices, this intake says nothing to a player unless
+ * `tellIntake` is `answer-refusals`, and then only why a tell to a name that exists was refused,
+ * at most once per sender in ten minutes.
+ */
+import { posix } from "node:path";
+import { findName, needsSender, refusalAnswer, REFUSAL_ANSWER_MS, routeTell, SENDER_CACHE_MS, TELL_FRESH_MS, type Sender } from "../../packages/core/route.js";
+import type { Store } from "../../packages/core/store.js";
+import { characterKey, parseInboxLine, parseStaffFlags, tellKey, type InboxTell } from "../../packages/core/tells.js";
+import { createTailer, type TailExec } from "./tail.js";
+
+/** off: the inbox is not read. record: tells are kept and routed, nothing is said. answer-refusals: a refused sender is also told why. */
+export const TELL_INTAKE = ["off", "record", "answer-refusals"] as const;
+export type TellIntakeMode = (typeof TELL_INTAKE)[number];
+
+export const parseTellIntake = (value: unknown): TellIntakeMode => (typeof value === "string" && (TELL_INTAKE as readonly string[]).includes(value) ? (value as TellIntakeMode) : "record");
+
+/** Where the reader of the inbox stands, in the store's key-value table. */
+export const INBOX_POSITION_KEY = "inbox_position";
+
+export interface TellIntakeDeps {
+  settings: { tellIntake: TellIntakeMode; inboxFile: string; swgMainDir: string; agentChatName: string };
+  store: () => Promise<Store>;
+  /** Run a command in the game's container. */
+  exec: TailExec;
+  /** What the game says of a character (the bridge's `inspect`): `admin=true` when its account is in the game's admin table. */
+  inspect: (name: string, signal?: AbortSignal) => Promise<string>;
+  /** Send a tell to a character, from the game's agent name. */
+  sendTell: (to: string, text: string, signal?: AbortSignal) => Promise<unknown>;
+  now?: () => number;
+  log?: (message: string) => void;
+}
+
+export interface TellIntake {
+  /** Read what is new in the inbox, once. How many tells were kept. Calls run one after another. */
+  round(signal?: AbortSignal): Promise<number>;
+  start(intervalMs: number): void;
+  stop(): void;
+}
+
+export function createTellIntake(deps: TellIntakeDeps): TellIntake {
+  const { settings } = deps;
+  const now = deps.now ?? Date.now;
+  const path = posix.isAbsolute(settings.inboxFile) ? settings.inboxFile : posix.join(settings.swgMainDir, settings.inboxFile);
+  const tail = createTailer(path, deps.exec);
+  /** What the game said about a sender, for a few minutes. A question that failed is not remembered. */
+  const senders = new Map<string, { at: number; admin: boolean }>();
+
+  async function prime(store: Store, signal?: AbortSignal): Promise<void> {
+    if (tail.primed) return;
+    const saved = await store.kvGet(INBOX_POSITION_KEY);
+    const p = saved ? (JSON.parse(saved) as { offset?: unknown; inode?: unknown }) : undefined;
+    if (p && typeof p.offset === "number") {
+      tail.primeAt(p.offset, typeof p.inode === "string" ? p.inode : undefined);
+      return;
+    }
+    // The first start: nothing written before it is taken in. The place is saved at once, so that
+    // a restart before the first tell does not skip what was written in between.
+    await tail.prime("end", signal);
+    const at = tail.position();
+    if (at) await store.kvSet(INBOX_POSITION_KEY, JSON.stringify(at));
+  }
+
+  async function senderOf(tell: InboxTell, signal?: AbortSignal): Promise<Sender> {
+    const key = characterKey(tell.from);
+    const known = senders.get(key);
+    if (known && now() - known.at <= SENDER_CACHE_MS) return { admin: known.admin };
+    try {
+      const fresh = { at: now(), admin: parseStaffFlags(await deps.inspect(key, signal)).admin };
+      senders.set(key, fresh);
+      while (senders.size > 500) senders.delete(senders.keys().next().value as string);
+      return { admin: fresh.admin };
+    } catch {
+      // offline, unknown, or the bridge is down: it cannot be confirmed, and routing refuses
+      return {};
+    }
+  }
+
+  async function take(store: Store, tell: InboxTell, signal?: AbortSignal): Promise<boolean> {
+    const names = await store.tellNames();
+    // A line without a name is the chat server's one agent name.
+    const to = tell.to.trim() || settings.agentChatName;
+    const asked = { from: tell.from, to, text: tell.text };
+    const routing = routeTell(asked, names, needsSender(asked, names) ? await senderOf(tell, signal) : {});
+    const at = new Date(now()).toISOString();
+    const n = await store.addTell({
+      // one tell, to one name: the same words sent to two names in one second are two tells
+      key: `${tellKey(tell)}:${characterKey(to)}`,
+      ts: tell.ts && !Number.isNaN(Date.parse(tell.ts)) ? tell.ts : at,
+      from: tell.from,
+      to,
+      text: tell.text,
+      ...(tell.where ? { where: tell.where } : {}),
+      ...(routing.name ? { name: routing.name, mode: routing.mode } : {}),
+      decision: routing.decision,
+      reason: routing.reason,
+      note: routing.note,
+    });
+    // Read before (the file was replaced, or the place could not be saved last time): nothing more is done with it.
+    if (n === undefined) return false;
+    const answer = settings.tellIntake === "answer-refusals" ? refusalAnswer(routing, findName(names, to)) : undefined;
+    if (!answer) return true;
+    // Someone who wrote long ago has moved on, and a sender who was told lately is not told again.
+    const written = Date.parse(tell.ts);
+    if (!Number.isNaN(written) && now() - written > TELL_FRESH_MS) return true;
+    const last = Date.parse((await store.lastTellAnswer(tell.from)) ?? "");
+    if (!Number.isNaN(last) && now() - last < REFUSAL_ANSWER_MS) return true;
+    // Marked first: a tell that cannot be sent is not tried again, and never sent twice.
+    await store.markTellAnswered(n, at);
+    await deps.sendTell(tell.from, answer, signal).catch((e: unknown) => deps.log?.(`could not tell ${tell.from} why their tell was refused: ${e instanceof Error ? e.message : String(e)}`));
+    return true;
+  }
+
+  let turn: Promise<unknown> = Promise.resolve();
+  let timer: ReturnType<typeof setInterval> | undefined;
+  let warned = false;
+
+  function round(signal?: AbortSignal): Promise<number> {
+    const mine = turn.then(async () => {
+      if (settings.tellIntake === "off") return 0;
+      const store = await deps.store();
+      await prime(store, signal);
+      const before = tail.position();
+      let kept = 0;
+      try {
+        for (const line of await tail.read(signal)) {
+          const tell = parseInboxLine(line);
+          if (tell && (await take(store, tell, signal))) kept += 1;
+        }
+        const at = tail.position();
+        if (at && JSON.stringify(at) !== JSON.stringify(before)) await store.kvSet(INBOX_POSITION_KEY, JSON.stringify(at));
+      } catch (e) {
+        // What was read and not kept is read again: a tell that was kept is not kept twice.
+        if (before) tail.primeAt(before.offset, before.inode);
+        throw e;
+      }
+      return kept;
+    });
+    turn = mine.catch(() => undefined);
+    return mine;
+  }
+
+  return {
+    round,
+    start(intervalMs) {
+      if (timer || settings.tellIntake === "off") return;
+      timer = setInterval(() => {
+        round().then(
+          () => (warned = false),
+          (e: unknown) => {
+            // A stopped game or no container: said once, and tried again.
+            if (!warned) deps.log?.(`tells are not being read: ${e instanceof Error ? e.message : String(e)}`);
+            warned = true;
+          },
+        );
+      }, Math.max(500, intervalMs));
+      timer.unref?.();
+    },
+    stop() {
+      if (timer) clearInterval(timer);
+      timer = undefined;
+    },
+  };
+}

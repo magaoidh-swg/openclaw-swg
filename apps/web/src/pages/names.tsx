@@ -1,0 +1,339 @@
+// Names and Tells. A name is what a player types after /tell: it is bound to one mode and says who
+// may use it. The service reads the game's tells itself and records, for each, the name it would
+// go to or why it was refused. No name answers a player from here yet: the record is what there is.
+import { useState, type FormEvent } from "react";
+import { Link, useSearchParams } from "react-router";
+import { toast } from "sonner";
+import { Empty, Loading, Page, PlayerLink, Section } from "@/components/rows";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { api, type NameList, type Tell, type TellName } from "@/lib/api";
+import { when } from "@/lib/format";
+import { useLoad } from "@/lib/live";
+import { ACCESS, ACCESS_WORDS, accessText, accessWords, decisionText, intakeText, nameProblem } from "@/lib/names";
+import { ActionsOff } from "@/pages/operate";
+
+type Form = { name: string; mode: string; access: string; characters: string; on: boolean; greeting: string };
+const EMPTY: Form = { name: "", mode: "", access: "everyone", characters: "", on: true, greeting: "" };
+const formOf = (n: TellName): Form => ({ name: n.name, mode: n.mode, access: n.access, characters: n.characters.join(", "), on: n.on, greeting: n.greeting });
+
+/** The form a name is added and changed with. `old`: the name being changed, whose name stays as it is. */
+function NameForm({ list, old, onSaved, onCancel }: { list: NameList; old?: TellName; onSaved: () => void; onCancel?: () => void }) {
+  const [form, setForm] = useState<Form>(old ? formOf(old) : { ...EMPTY, name: list.names.length ? "" : list.chatName });
+  const [busy, setBusy] = useState(false);
+  const set = (change: Partial<Form>) => setForm((f) => ({ ...f, ...change }));
+  const problem = nameProblem(form, list.modes);
+  const id = old ? `name-${old.name}` : "name-new";
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await api.saveName({ name: form.name.trim(), mode: form.mode, access: form.access, characters: form.access === "list" ? form.characters : "", on: form.on, greeting: form.greeting });
+      toast.success(old ? `${form.name} is saved.` : `${form.name.trim()} is added.`);
+      if (!old) setForm(EMPTY);
+      onSaved();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : String(err));
+    }
+    setBusy(false);
+  };
+  return (
+    <form className="flex flex-col gap-3" onSubmit={submit}>
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor={`${id}-name`}>Name in game</Label>
+          <Input id={`${id}-name`} className="w-56" maxLength={40} placeholder={list.chatName || "Support"} disabled={old !== undefined} value={form.name} onChange={(e) => set({ name: e.target.value })} />
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor={`${id}-mode`}>Mode</Label>
+          <Select value={form.mode} onValueChange={(mode) => set({ mode })}>
+            <SelectTrigger id={`${id}-mode`} className="w-48" aria-label="Mode">
+              <SelectValue placeholder="Choose a mode" />
+            </SelectTrigger>
+            <SelectContent>
+              {list.modes.map((m) => (
+                <SelectItem key={m.name} value={m.name}>
+                  {m.title}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor={`${id}-access`}>Who may use it</Label>
+          <Select value={form.access} onValueChange={(access) => set({ access })}>
+            <SelectTrigger id={`${id}-access`} className="w-60" aria-label="Who may use it">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {ACCESS.map((a) => (
+                <SelectItem key={a} value={a}>
+                  {ACCESS_WORDS[a].label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        <label className="flex h-9 items-center gap-2 text-sm">
+          <input type="checkbox" checked={form.on} onChange={(e) => set({ on: e.target.checked })} />
+          Switched on
+        </label>
+      </div>
+      <p className="text-sm text-muted-foreground">{accessWords(form.access).means}</p>
+      {form.access === "list" ? (
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor={`${id}-characters`}>Characters who may use it</Label>
+          <Input id={`${id}-characters`} className="max-w-xl" placeholder="kira, tobin" value={form.characters} onChange={(e) => set({ characters: e.target.value })} />
+          <span className="text-xs text-muted-foreground">First names, separated by commas or spaces.</span>
+        </div>
+      ) : null}
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor={`${id}-greeting`}>Greeting</Label>
+        <Input id={`${id}-greeting`} className="max-w-xl" maxLength={200} placeholder="Hello. Tell me what happened, and I will look into it." value={form.greeting} onChange={(e) => set({ greeting: e.target.value })} />
+        <span className="text-xs text-muted-foreground">One line the name opens a conversation with. It is kept for when a name answers from this application: nothing says it yet.</span>
+      </div>
+      {problem && (form.name || form.mode) ? (
+        <p className="text-sm text-amber-700 dark:text-amber-400" role="alert">
+          {problem}
+        </p>
+      ) : null}
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" size="sm" disabled={busy || problem !== undefined}>
+          {old ? "Save" : "Add this name"}
+        </Button>
+        {onCancel ? (
+          <Button type="button" size="sm" variant="outline" disabled={busy} onClick={onCancel}>
+            Cancel
+          </Button>
+        ) : null}
+      </div>
+    </form>
+  );
+}
+
+function NameRow({ name, list, onChanged }: { name: TellName; list: NameList; onChanged: () => void }) {
+  const [editing, setEditing] = useState(false);
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const mode = list.modes.find((m) => m.name === name.mode);
+  const written = list.chatName.toLowerCase() === name.name.toLowerCase();
+  const remove = async () => {
+    setBusy(true);
+    try {
+      await api.removeName(name.name);
+      toast.success(`${name.name} is removed. The tells it took stay on the Tells page.`);
+      onChanged();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    }
+    setBusy(false);
+    setAsking(false);
+  };
+  return (
+    <li className="flex flex-col gap-3 p-4" id={name.name.toLowerCase()}>
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        <span className="text-base font-medium">{name.name}</span>
+        {name.on ? <Badge>switched on</Badge> : <Badge variant="outline">switched off</Badge>}
+        <span className="text-sm">
+          <Link className="underline underline-offset-4" to={`/modes#${name.mode}`}>
+            {mode?.title ?? name.mode}
+          </Link>{" "}
+          mode, for {accessText(name)}
+        </span>
+        <Link className="text-sm text-muted-foreground underline-offset-4 hover:underline" to={`/tells?name=${encodeURIComponent(name.name)}`}>
+          its tells
+        </Link>
+      </div>
+      {name.greeting ? <p className="text-sm text-muted-foreground">Greeting: {name.greeting}</p> : null}
+      {written ? null : (
+        <p className="text-sm text-amber-700 dark:text-amber-400">
+          The game&apos;s chat server writes tells for one name today, {list.chatName}. A tell to {name.name} reaches nobody until the game takes more names.
+        </p>
+      )}
+      {mode ? null : <p className="text-sm text-amber-700 dark:text-amber-400">This server has no mode called {name.mode}: choose another.</p>}
+      <p className="text-xs text-muted-foreground">
+        Saved {when(name.updated)} by {name.updatedBy ?? "someone"}.
+      </p>
+      {!list.actions ? null : editing ? (
+        <NameForm
+          list={list}
+          old={name}
+          onSaved={() => {
+            setEditing(false);
+            onChanged();
+          }}
+          onCancel={() => setEditing(false)}
+        />
+      ) : asking ? (
+        <div className="flex flex-col gap-2">
+          <p className="text-sm">Tells to {name.name} will then be recorded as refused: no such name. To stop it for a while, switch it off instead.</p>
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="destructive" disabled={busy} onClick={() => void remove()}>
+              Remove {name.name}
+            </Button>
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => setAsking(false)}>
+              Keep it
+            </Button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          <Button size="sm" variant="outline" onClick={() => setEditing(true)}>
+            Change
+          </Button>
+          <Button size="sm" variant="outline" onClick={() => setAsking(true)}>
+            Remove
+          </Button>
+        </div>
+      )}
+    </li>
+  );
+}
+
+export function NamesPage() {
+  const loaded = useLoad(() => api.names(), []);
+  return (
+    <Page title="Names" hint="The names players can tell in game. Each is bound to one mode and says who may use it: the service decides where a tell goes from this page and from what the game says about the sender, never from the tell's words.">
+      <Loading of={loaded}>
+        {(list: NameList) => (
+          <>
+            <p className="text-sm text-muted-foreground">
+              {intakeText(list.intake)} Every tell and what was decided about it is on the{" "}
+              <Link className="underline underline-offset-4" to="/tells">
+                Tells page
+              </Link>
+              .
+            </p>
+            <Section title="The names of this server">
+              {list.names.length ? (
+                <ul className="flex flex-col divide-y rounded-lg border">
+                  {list.names.map((n) => (
+                    <NameRow key={n.name} name={n} list={list} onChanged={loaded.reload} />
+                  ))}
+                </ul>
+              ) : (
+                <Empty>
+                  No name is set up yet, so every tell is recorded as refused: no such name. The game&apos;s chat server writes tells for the name {list.chatName}: add it below, bound to the mode its tells should reach.
+                </Empty>
+              )}
+            </Section>
+            {list.actions ? (
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-base">Add a name</CardTitle>
+                  <CardDescription>
+                    The name must be one the game&apos;s chat server writes tells for. Today that is one name, {list.chatName} (the game&apos;s setting agentChatName). A mode that holds every tool can never be bound to a name everyone may use.
+                  </CardDescription>
+                </CardHeader>
+                <CardContent>
+                  <NameForm list={list} onSaved={loaded.reload} />
+                </CardContent>
+              </Card>
+            ) : (
+              <ActionsOff />
+            )}
+          </>
+        )}
+      </Loading>
+    </Page>
+  );
+}
+
+const ANY = "any";
+
+export function TellsPage() {
+  const [params, setParams] = useSearchParams();
+  const name = params.get("name") ?? "";
+  const decision = params.get("decision") ?? "";
+  const query = new URLSearchParams();
+  if (name) query.set("name", name);
+  if (decision) query.set("decision", decision);
+  query.set("limit", "300");
+  const tells = useLoad(() => api.get<Tell[]>(`tells?${query}`), [params.toString()]);
+  const names = useLoad(() => api.names().catch(() => undefined), []);
+  const pick = (key: string, value: string) => {
+    const next = new URLSearchParams(params);
+    if (value && value !== ANY) next.set(key, value);
+    else next.delete(key);
+    setParams(next);
+  };
+  return (
+    <Page title="Tells" hint="Every tell a player sent to one of this server's names, newest first: who sent it, the name it would go to, or why it was refused. A record: no name answers from this application yet.">
+      {names.data ? <p className="text-sm text-muted-foreground">{intakeText(names.data.intake)}</p> : null}
+      <div className="flex flex-wrap items-center gap-2">
+        <Select value={name || ANY} onValueChange={(v) => pick("name", v)}>
+          <SelectTrigger className="w-52" aria-label="Name">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={ANY}>Every name</SelectItem>
+            {(names.data?.names ?? []).map((n) => (
+              <SelectItem key={n.name} value={n.name}>
+                {n.name}
+              </SelectItem>
+            ))}
+            {name && !names.data?.names.some((n) => n.name.toLowerCase() === name.toLowerCase()) ? <SelectItem value={name}>{name}</SelectItem> : null}
+          </SelectContent>
+        </Select>
+        <Select value={decision || ANY} onValueChange={(v) => pick("decision", v)}>
+          <SelectTrigger className="w-52" aria-label="Decision">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={ANY}>Routed and refused</SelectItem>
+            <SelectItem value="routed">Routed to a name</SelectItem>
+            <SelectItem value="refused">Refused</SelectItem>
+          </SelectContent>
+        </Select>
+      </div>
+      <Loading of={tells}>
+        {(rows) =>
+          rows.length ? (
+            <div className="rounded-lg border">
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>When</TableHead>
+                    <TableHead>From</TableHead>
+                    <TableHead>To</TableHead>
+                    <TableHead className="w-1/3">What they wrote</TableHead>
+                    <TableHead className="w-1/3">Decision</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {rows.map((t) => (
+                    <TableRow key={t.n} className="align-top">
+                      <TableCell className="text-muted-foreground" title={t.ts}>
+                        {when(t.ts)}
+                      </TableCell>
+                      <TableCell>
+                        <PlayerLink player={t.from} />
+                        {t.where ? <div className="text-xs text-muted-foreground">{t.where}</div> : null}
+                      </TableCell>
+                      <TableCell>{t.name ?? t.to}</TableCell>
+                      <TableCell className="whitespace-normal break-words">{t.text || <span className="text-muted-foreground">(nothing)</span>}</TableCell>
+                      <TableCell className="whitespace-normal">
+                        <Badge variant={t.decision === "routed" ? "default" : "outline"}>{decisionText(t)}</Badge>
+                        <div className="pt-1 text-sm text-muted-foreground">
+                          {t.decision === "routed" ? "Recorded only: nothing answered." : `${t.note.charAt(0).toUpperCase()}${t.note.slice(1)}.`}
+                          {t.answered ? ` The sender was told why at ${when(t.answered)}.` : ""}
+                        </div>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+          ) : (
+            <Empty>{name || decision ? "No tells match." : "No tell has been taken in yet. A tell written before this service first started is not read."}</Empty>
+          )
+        }
+      </Loading>
+    </Page>
+  );
+}

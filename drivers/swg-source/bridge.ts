@@ -195,32 +195,8 @@ export function completeLines(body: string): { lines: string[]; bytes: number } 
 
 // ---------------------------------------------------------------- inbox (tells to the agent)
 
-export interface InboxTell {
-  ts: string;
-  from: string;
-  to: string;
-  text: string;
-}
-
-/** One line of agent-inbox.jsonl (§4): `{"ts","type":"tell","from","to","text"}`. */
-export function parseInboxLine(line: string): InboxTell | undefined {
-  const raw = line.trim();
-  if (!raw.startsWith("{")) return undefined;
-  let v: unknown;
-  try {
-    v = JSON.parse(raw);
-  } catch {
-    return undefined;
-  }
-  if (!isRecord(v) || v.type !== "tell") return undefined;
-  if (typeof v.from !== "string" || !v.from.trim() || typeof v.text !== "string") return undefined;
-  return {
-    ts: typeof v.ts === "string" ? v.ts : "",
-    from: v.from.trim(),
-    to: typeof v.to === "string" ? v.to : "",
-    text: v.text,
-  };
-}
+// One line of agent-inbox.jsonl (§4). Its reader is shared with the OpenClaw channel plugin: packages/core/tells.ts.
+export { parseInboxLine, type InboxTell } from "../../packages/core/tells.js";
 
 // ---------------------------------------------------------------- arguments
 
