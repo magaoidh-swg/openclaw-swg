@@ -21,6 +21,32 @@ const base: McpOptions = {
 /** Tools no role may hold: they give things, change characters, run code, or stop the server. */
 const GAME_MASTER_ONLY = ["nge_grant", "nge_player", "nge_quest", "nge_faction", "nge_badge", "nge_collection", "nge_objvar", "nge_lots", "nge_spawn", "nge_undo", "nge_eval", "nge_qatool", "nge_sql", "nge_console", "nge_backup", "nge_restart", "nge_broadcast", "nge_tell", "nge_activity"];
 
+describe("what a role may read", () => {
+  const text = async (r: Promise<{ content: Array<{ text: string }> }> | { content: Array<{ text: string }> }) => (await r).content[0]?.text ?? "";
+
+  it("refuses the server's configuration, and paths that climb out of the data", async () => {
+    for (const name of ["author", "director"]) {
+      const view = roleOptions(base, roleNamed(name)!);
+      const read = view.tools.find((t) => t.name === "nge_read")!;
+      const find = view.tools.find((t) => t.name === "nge_find")!;
+      expect(read.description).toContain("reads the game's data only: dsrc/, serverdata/");
+      expect(await text(read.execute("1", { path: "exe/linux/localOptions.cfg" }))).toMatch(/^error: this role reads the game's data only .* exe\/linux\/localOptions\.cfg is outside it$/);
+      expect(await text(read.execute("1", { path: "/exe/linux/localOptions.cfg" }))).toContain("is outside it");
+      expect(await text(read.execute("1", { path: "dsrc/../exe/linux/localOptions.cfg" }))).toContain("is outside it");
+      expect(await text(find.execute("1", { pattern: "password", path: "exe" }))).toContain("is outside it");
+      // inside the data the call goes on to the server (which is not there in this test)
+      expect(await text(read.execute("1", { path: "dsrc/sku.0/sys.server/compiled/game/datatables/mob/creatures.tab" }))).not.toContain("is outside it");
+      expect(await text(find.execute("1", { pattern: "tusken" }))).not.toContain("is outside it");
+    }
+  });
+
+  it("leaves the main token's tools as they are", async () => {
+    const read = base.tools.find((t) => t.name === "nge_read")!;
+    expect(read.description).not.toContain("In your role");
+    expect(await text(read.execute("1", { path: "exe/linux/localOptions.cfg" }))).not.toContain("is outside it");
+  });
+});
+
 describe("roles", () => {
   it("are director, author, stage, storyteller and companion", () => {
     expect(ROLES.map((r) => r.name)).toEqual(["director", "author", "stage", "storyteller", "companion"]);

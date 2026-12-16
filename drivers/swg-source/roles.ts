@@ -6,6 +6,7 @@
  * for it, whatever its prompt is talked into.
  */
 import type { McpOptions } from "../../packages/core/mcp.js";
+import { ERROR_PREFIX, textResult, type ToolDefinition } from "../../packages/core/tool.js";
 
 export interface Role {
   /** Lower-case; the token variable is SWG_MCP_TOKEN_<NAME in upper case>. */
@@ -104,13 +105,33 @@ export const OPERATOR_BLOCKED: Readonly<Record<string, string>> = {
 /** The role name the activity log gives the operator's own calls. */
 export const OPERATOR_ROLE = "operator";
 
+/** Where a role may read with nge_read and nge_find: the game's data. The server's runtime folder and its configuration stay with the main token. */
+export const ROLE_READ_ROOTS = ["dsrc", "serverdata"] as const;
+const READING_TOOLS = ["nge_read", "nge_find"];
+
+/** The same tool, refusing a path outside the game's data. */
+function dataOnly(tool: ToolDefinition): ToolDefinition {
+  const allowed = ROLE_READ_ROOTS.map((r) => `${r}/`).join(", ");
+  return {
+    ...tool,
+    description: `${tool.description}\nIn your role it reads the game's data only: ${allowed}. The server's configuration is not yours to read.`,
+    execute(id, params, signal) {
+      const path = typeof params.path === "string" ? params.path.trim().replace(/^\/+/, "") : undefined;
+      if (path !== undefined && (path.split("/").includes("..") || !ROLE_READ_ROOTS.some((r) => path === r || path.startsWith(`${r}/`)))) {
+        return textResult(`${ERROR_PREFIX}this role reads the game's data only (${allowed}); ${path} is outside it`);
+      }
+      return tool.execute(id, params, signal);
+    },
+  };
+}
+
 export function roleNamed(name: string): Role | undefined {
   return ROLES.find((r) => r.name === name);
 }
 
 /** The server as one role sees it: its tools, its prompt, and a first line saying what it is. */
 export function roleOptions(base: McpOptions, role: Role): McpOptions {
-  const tools = base.tools.filter((t) => role.tools.includes(t.name));
+  const tools = base.tools.filter((t) => role.tools.includes(t.name)).map((t) => (READING_TOOLS.includes(t.name) ? dataOnly(t) : t));
   const missing = role.tools.filter((n) => !base.tools.some((t) => t.name === n));
   if (missing.length) throw new Error(`role ${role.name} names tools this server does not have: ${missing.join(", ")}`);
   const prompt = { name: "system_prompt", description: `A starting system prompt for an agent in the ${role.name} role. Replace the <…> parts with your server's names.`, text: role.prompt };

@@ -3,6 +3,12 @@
 Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions are tags
 `<plugin id>-v<version>`.
 
+## Server 0.17.2
+
+- A role's `nge_read` and `nge_find` reach the game's data only (`dsrc/`, `serverdata/`).
+  The server's runtime folder, with its configuration, stays with the main token. An authoring
+  model had opened a configuration file while looking for a place name.
+
 ## Server 0.17.1
 
 Found by asking a local model for an arc on a live server.
