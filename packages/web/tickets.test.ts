@@ -8,8 +8,8 @@ import { CLOSED_AS as CLOSED, move, TICKET_STATES as STATES, TicketProblem } fro
 import { byState, callStandings, callText, CLOSED_AS, lastEntry, stateLabel, TICKET_STATES, type ClosedAs, type TicketState } from "../../apps/web/src/lib/tickets.ts";
 import { createWeb } from "./api.ts";
 
-const GRANT = { tool: "nge_grant", args: { player: "kira", kind: "static_item", name: "item_quest_datapad" } };
-const WARP = { tool: "nge_player", args: { player: "kira", action: "warp", x: 3500, z: -4800 } };
+const GRANT = { tool: "grant", args: { player: "kira", kind: "static_item", name: "item_quest_datapad" } };
+const WARP = { tool: "player", args: { player: "kira", action: "warp", x: 3500, z: -4800 } };
 interface Row {
   id: number;
   state: TicketState;
@@ -46,7 +46,7 @@ describe("the Tickets page", () => {
     // a failed try of an earlier plan says nothing about the plan that stands
     expect(callStandings(ticket({ state: "approved" }), calls, [plan, { kind: "call", data: { step: 1, ok: false } }, plan])).toEqual(["next", "not made yet"]);
     expect(callStandings(ticket({ state: "closed", step: 1 }), calls, [plan])).toEqual(["ran", "will not be made"]);
-    expect(callText(GRANT)).toBe("nge_grant · player kira · kind static_item · name item_quest_datapad");
+    expect(callText(GRANT)).toBe("grant · player kira · kind static_item · name item_quest_datapad");
     expect(lastEntry([{ kind: "plan", n: 1 }, { kind: "approved", n: 2 }, { kind: "plan", n: 3 }], "plan")).toEqual({ kind: "plan", n: 3 });
     expect(lastEntry([{ kind: "plan" }], "closed")).toBeUndefined();
   });
@@ -62,16 +62,16 @@ describe("tickets in the data API", () => {
   async function start(actions = true) {
     const store = await openStore({});
     // kira's ticket: verified with a read, a plan that waits; tobin's: closed
-    await store.recordCall({ ts: AT, role: "support", client: "openclaw", tool: "nge_inventory", args: '{"player":"kira"}', result: "no datapad", isError: false, ms: 3, player: "kira" });
+    await store.recordCall({ ts: AT, role: "support", client: "openclaw", tool: "inventory", args: '{"player":"kira"}', result: "no datapad", isError: false, ms: 3, player: "kira" });
     const read = (await store.calls({ limit: 1 }))[0];
     const t = await store.addTicket({ player: "kira", words: "I lost my quest datapad when I died.", role: "support", client: "openclaw" }, AT);
     await store.tagCalls([read?.n ?? 0], t.id);
     await store.addTicketEntry(t.id, { kind: "raised", who: "support", text: t.words }, AT);
-    await store.addTicketEntry(t.id, { kind: "verified", who: "support", text: "The quest is active; the inventory holds no datapad.", data: JSON.stringify({ calls: [{ n: read?.n, ts: AT, tool: "nge_inventory", args: '{"player":"kira"}', ok: true, result: "no datapad" }] }) }, AT);
-    const a = await store.addApproval({ role: "support", client: "openclaw", tool: "nge_ticket", args: JSON.stringify({ ticket: t.id, calls: [GRANT] }), reason: `the plan of support ticket ${t.id} for kira: Give the datapad back, once.`, expires: "2026-12-17T12:00:00.000Z" }, AT);
+    await store.addTicketEntry(t.id, { kind: "verified", who: "support", text: "The quest is active; the inventory holds no datapad.", data: JSON.stringify({ calls: [{ n: read?.n, ts: AT, tool: "inventory", args: '{"player":"kira"}', ok: true, result: "no datapad" }] }) }, AT);
+    const a = await store.addApproval({ role: "support", client: "openclaw", tool: "ticket", args: JSON.stringify({ ticket: t.id, calls: [GRANT] }), reason: `the plan of support ticket ${t.id} for kira: Give the datapad back, once.`, expires: "2026-12-17T12:00:00.000Z" }, AT);
     await store.addTicketEntry(t.id, { kind: "plan", who: "support", text: "Give the datapad back, once.", data: JSON.stringify({ calls: [GRANT], approval: a.id }) }, AT);
     await store.updateTicket(t.id, { state: "planned", verified: "yes", plan: JSON.stringify([GRANT]), approval: a.id }, AT);
-    await store.addApproval({ role: "developer", client: "", tool: "nge_grant", args: '{"player":"kira","kind":"credits","count":50000}', reason: "above the cap", expires: "2026-12-17T12:00:00.000Z" }, AT);
+    await store.addApproval({ role: "developer", client: "", tool: "grant", args: '{"player":"kira","kind":"credits","count":50000}', reason: "above the cap", expires: "2026-12-17T12:00:00.000Z" }, AT);
     const other = await store.addTicket({ player: "tobin", words: "My quest will not start.", role: "support", client: "openclaw" }, AT);
     await store.updateTicket(other.id, { state: "closed", closedAs: "not_a_fault", summary: "It needs level 10." }, AT);
     const said: string[] = [];
@@ -126,7 +126,7 @@ describe("tickets in the data API", () => {
     expect(one).toMatchObject({ actions: true, decide: true, ticket: { id, state: "planned" }, plan: [GRANT], approval: { id: approval, state: "waiting", ticket: id } });
     // each entry's data is read for the page: no JSON to parse there
     expect(one.entries.map((e) => [e.kind, Object.keys(e.data)])).toEqual([["raised", []], ["verified", ["calls"]], ["plan", ["calls", "approval"]]]);
-    expect(one.calls).toMatchObject([{ tool: "nge_inventory", ticket: id, player: "kira" }]);
+    expect(one.calls).toMatchObject([{ tool: "inventory", ticket: id, player: "kira" }]);
     expect((await get("tickets/4242")).status).toBe(404);
     expect((await get("tickets/abc")).status).toBe(404);
   });
@@ -135,11 +135,11 @@ describe("tickets in the data API", () => {
     const { get, id, approval } = await start();
     const waiting = ((await (await get("approvals?state=waiting")).json()) as { approvals: Array<Json & { plan?: { ticket: Json; verified: Array<Json & { data: { calls: Json[] } }>; text: string; calls: unknown[] } }> }).approvals;
     const plan = waiting.find((a) => a.id === approval);
-    expect(plan).toMatchObject({ ticket: id, tool: "nge_ticket", state: "waiting" });
+    expect(plan).toMatchObject({ ticket: id, tool: "ticket", state: "waiting" });
     expect(plan?.plan).toMatchObject({ ticket: { id, player: "kira", words: "I lost my quest datapad when I died.", state: "planned" }, text: "Give the datapad back, once.", calls: [GRANT] });
-    expect(plan?.plan?.verified.map((e) => [e.kind, e.text, e.data.calls.map((c) => c.tool)])).toEqual([["verified", "The quest is active; the inventory holds no datapad.", ["nge_inventory"]]]);
+    expect(plan?.plan?.verified.map((e) => [e.kind, e.text, e.data.calls.map((c) => c.tool)])).toEqual([["verified", "The quest is active; the inventory holds no datapad.", ["inventory"]]]);
     // an approval of one call has no plan
-    const single = waiting.find((a) => a.tool === "nge_grant");
+    const single = waiting.find((a) => a.tool === "grant");
     expect(single).toBeDefined();
     expect(single && "plan" in single).toBe(false);
   });

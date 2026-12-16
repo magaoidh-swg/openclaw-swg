@@ -10,6 +10,7 @@ notes) is kept only in [history/](history/README.md).
 | [mcp-server.md](mcp-server.md) | Running the server for either driver, every setting, connecting a client |
 | [tools/swg-source.md](tools/swg-source.md) | Every SWG Source tool as an agent reads it: description, use case, examples, parameters (generated) |
 | [tools/core3.md](tools/core3.md) | The same for Core3 (generated) |
+| [core3.md](core3.md) | The Core3 driver: every setting, what the game server's image must provide, how its tools work, and what the web application shows on a Core3 server |
 | [design/architecture.md](design/architecture.md) | The layers, what is shared and what belongs to a driver, how guidance reaches an agent |
 | [design/game-master.md](design/game-master.md) | How the storytelling side works on SWG Source: layers, technology choices, what the AI decides live and what it writes once, where every piece of state lives, flows and lifecycles as diagrams, and what happens across restarts and absences |
 | [design/gm-bridge-protocol.md](design/gm-bridge-protocol.md) | The SWG Source game-master endpoint: wire format, verbs, events, rules for adding a verb |

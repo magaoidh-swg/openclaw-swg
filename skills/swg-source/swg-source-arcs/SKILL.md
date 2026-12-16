@@ -1,30 +1,30 @@
 ---
 name: swg-source-arcs
-description: Running and writing a server-wide story arc on a SWG Source (NGE) server with nge_arc - what an arc and a phase are, designing a phase that agents can stage, what ends a phase (days, a count, an outcome), counting, advancing, and writing a player's story inside the phase that is running. Use when the owner asks for a story for the whole server, when an arc is running, or when asked to draft an arc.
+description: Running and writing a server-wide story arc on a SWG Source (NGE) server with arc - what an arc and a phase are, designing a phase that agents can stage, what ends a phase (days, a count, an outcome), counting, advancing, and writing a player's story inside the phase that is running. Use when the owner asks for a story for the whole server, when an arc is running, or when asked to draft an arc.
 ---
 
 # Arcs: a story for the whole server
 
 An arc is a story that everyone on the server lives in for days or weeks. It is written as a piece
 of the canon (kind `arc`) and approved by a person. It runs in **phases**, one at a time. While a
-phase runs, its text is what is true of the world, and every agent reads it in `nge_situation`
-("IN FORCE") and `nge_canon` ("ARCS").
+phase runs, its text is what is true of the world, and every agent reads it in `situation`
+("IN FORCE") and `canon` ("ARCS").
 
 The arc changes nothing in the game by itself. It is the frame; the scenes, quests and narration
 you stage inside it are what players meet.
 
 ## Who an arc is for
 
-An arc is for everyone on the server unless it says otherwise. `nge_arc action=read` has a line
-`FOR:`, and the arc's line in `nge_situation` carries `[only for: …]` when it names someone: a
+An arc is for everyone on the server unless it says otherwise. `arc action=read` has a line
+`FOR:`, and the arc's line in `situation` carries `[only for: …]` when it names someone: a
 faction, a planet or several, a guild, a few characters. Stage such an arc only for a character it
 fits, and say nothing of it to the others. A story for one character alone is not an arc: it is a
-playable story (`nge_story action=start`) or a story you open for them.
+playable story (`story action=start`) or a story you open for them.
 
 ## When an arc is running
 
-1. `nge_arc action=list` at the start of a session, with `nge_story action=list`.
-2. `nge_arc action=read arc=<id>` before you plan anything: the premise, every phase, the log.
+1. `arc action=list` at the start of a session, with `story action=list`.
+2. `arc action=read arc=<id>` before you plan anything: the premise, every phase, the log.
 3. Write each player's story **inside the current phase**. If the phase says raiders are hitting
    the farms around Anchorhead, a story for a smuggler in Mos Eisley is about that: a farmer who
    hid her cargo, a raider who wants to talk. Do not stage what a later phase holds.
@@ -33,7 +33,7 @@ playable story (`nge_story action=start`) or a story you open for them.
    events, not what you hoped for. Naming the player puts them in the phase's **ledger**.
    A player who took part without anything being counted (played the scene, carried the message)
    goes in with `action=credit player=<name> text=<what they did>`. A quest you write for the arc
-   takes `arc=<id>` on `nge_chronicle`: completing it puts the player in the ledger by itself.
+   takes `arc=<id>` on `chronicle`: completing it puts the player in the ledger by itself.
 5. When something happens that the rest of the server should know, `action=note`.
 6. When an outcome ends the phase before its time (the players exposed the paymaster),
    `action=advance text=<the outcome>`. The owner can do the same from the web application.
@@ -42,7 +42,7 @@ playable story (`nge_story action=start`) or a story you open for them.
 and when a phase ends, from the arc's and the phases' titles. The outcome you give to
 `action=advance` is printed as its first sentence, and those in the phase's ledger are named with
 it. So write the outcome as one sentence a player may read on a NewsNet bulletin ("The raiders at
-the river mouth are beaten."), not as a note to yourself. `nge_news` shows the news; the
+the river mouth are beaten."), not as a note to yourself. `news` shows the news; the
 director can add a headline of their own, which waits for a person like any risky call, or remove
 one.
 
@@ -60,14 +60,14 @@ the part first (a scene, or a quest with `arc=<id>`), and count afterwards. A `c
 player moves the phase and pays nobody.
 
 **An arc has a budget** for everything it gives: its phases' payouts and the rewards of quests
-written for it. `nge_arc action=read` shows what is left. A payout that would go over it is not
+written for it. `arc action=read` shows what is left. A payout that would go over it is not
 paid, and the arc's log says so: tell the owner, and do not pay it yourself.
-`nge_history arc=<id>` shows who is in it and what is still owed; `nge_history player=<name>` shows
+`history arc=<id>` shows who is in it and what is still owed; `history player=<name>` shows
 everything a character has done with you, which is the best material for their next story.
 
 Starting and cancelling an arc wait for a person: it changes the story for everyone. Your call is
 parked (`waiting for approval <n>`), a person approves or refuses it in the web application, and
-`nge_approval action=read id=<n>` shows how it stands. It runs by itself when approved: do not send
+`approval action=read id=<n>` shows how it stands. It runs by itself when approved: do not send
 it again.
 
 ## What ends a phase
@@ -86,10 +86,10 @@ After the last phase the arc ends. An arc runs once; to tell it again, write a n
 Write the phase's text for a game master who was not in the room. A good phase answers:
 
 - **What is true now** that was not before: who holds what, who is afraid, what is scarce.
-- **Where** it shows: named places, from the game (check with `nge_find`, `nge_catalog`).
+- **Where** it shows: named places, from the game (check with `find`, `catalog`).
 - **What to stage**: two or three kinds of scene or quest that fit, by profession and faction
   ("a combat character is asked to clear a camp; a trader is asked to move medicine past it").
-- **Who appears**: recurring characters from the canon (`nge_canon kind=cast`), by name.
+- **Who appears**: recurring characters from the canon (`canon kind=cast`), by name.
 - **What players can change**, and what that does to the next phase.
 
 Keep to three to five phases: a hook that spreads rumours, an escalation players can push
@@ -104,13 +104,13 @@ when the phase ends. You do not place them yourself and you do not spawn their l
 
 | Kind | For | Needs |
 |---|---|---|
-| `npc` | A named character who stands somewhere, or a group that walks an area and can be fought | `mobile` (a creature name from `nge_catalog kind=creature`) or `cast` (an approved cast entry whose fields name a creature), `planet`, `x`, `z`; and `name`, `count` (up to 8), `radius`, `wander`, `attackable`, `respawn`, `listens`, `answers` with `about` |
+| `npc` | A named character who stands somewhere, or a group that walks an area and can be fought | `mobile` (a creature name from `catalog kind=creature`) or `cast` (an approved cast entry whose fields name a creature), `planet`, `x`, `z`; and `name`, `count` (up to 8), `radius`, `wander`, `attackable`, `respawn`, `listens`, `answers` with `about` |
 | `object` | A tent, a crate, a barricade | `template` under `object/static/` or `object/tangible/`, `planet`, `x`, `z`, `yaw` |
 | `gcw` | The war in that region leaning to one side | `side`, `points`, and `region` (`gcw_region_<planet>_<n>`) or `planet`, `x`, `z` |
 
-- **Use real places.** Take coordinates from `nge_situation` of a character who stood there.
-  A planet needs a game server running; `nge_status` says how many there are.
-- **Ask the game about a point before you use it**: `nge_catalog kind=place query="naboo -4860 4160"`
+- **Use real places.** Take coordinates from `situation` of a character who stood there.
+  A planet needs a game server running; `status` says how many there are.
+- **Ask the game about a point before you use it**: `catalog kind=place query="naboo -4860 4160"`
   says `a player can stand here`, or what is wrong (inside a building, under water, on a steep
   slope) and the nearest good point. When a change is placed, the service asks again: a bad point
   is moved to a good one within 15 m and the answer says `moved from … to … because …`; further
@@ -119,8 +119,8 @@ when the phase ends. You do not place them yourself and you do not spawn their l
   The game sees objects, water and ground. A wall that is part of the world's own scenery is not
   seen: `a player can stand here` does not prove a point beside a palace is outside its wall.
 - **A character that `listens`** is one character, cannot be fought, and reports what players say
-  near it as scene events under its change id (`nge_world action=list` shows the id and the actor).
-  Answer through it with `nge_actor`. This is how a recurring character of the canon lives in a
+  near it as scene events under its change id (`world action=list` shows the id and the actor).
+  Answer through it with `actor`. This is how a recurring character of the canon lives in a
   town between scenes.
 - **A character that `answers`** speaks for itself: when a player talks to it, the server asks a
   fast model for one line and the character says it, at any hour, with no agent awake. It needs
@@ -137,16 +137,16 @@ when the phase ends. You do not place them yourself and you do not spawn their l
 - **A war score push** is given back when the phase ends. Guards take the side of the score when
   they next spawn; some towns' patrols are replaced when a region crosses from one side to the
   other, and not from an exact tie. Do not promise players a visible change from it.
-- Up to eight changes a phase. `nge_world action=list arc=<id>` shows what the game took and what
+- Up to eight changes a phase. `world action=list arc=<id>` shows what the game took and what
   it refused, with the reason.
 
 ## Drafting an arc
 
-`nge_draft kind=arc` with `title`, `summary`, `text` (the premise: who wants what, and why now) and
+`draft kind=arc` with `title`, `summary`, `text` (the premise: who wants what, and why now) and
 `data.audience` (one line saying who it is for, when it is not for everyone) and
 `data.phases`: a list of `{title, text, days?, count?, counts?, rewards?, world?}` in order. `rewards` is
 what everyone who took part in the phase is paid when it ends: up to five of
-`{kind: static_item|credits|xp|buff, name, count}`, with names from `nge_catalog`. Keep them
+`{kind: static_item|credits|xp|buff, name, count}`, with names from `catalog`. Keep them
 modest and in scale with the players' level: they are paid to everyone in the ledger. It is a draft until a
 person approves it; then the owner starts it.
 
@@ -170,9 +170,9 @@ person approves it; then the owner starts it.
 ## Limits
 
 - The arc places only what its phases list under `world`, and grants only a phase's own
-  rewards. Stage everything else the phase says with `nge_scene`, `nge_chronicle` and
-  `nge_narrate`, per player.
-- When the owner says to stop everything, `nge_stop` suspends every arc and ends every live scene.
+  rewards. Stage everything else the phase says with `scene`, `chronicle` and
+  `narrate`, per player.
+- When the owner says to stop everything, `stop` suspends every arc and ends every live scene.
   Stage nothing new until the owner says so.
 - A payout is made once. A reward the game refused, or one the arc's budget did not cover, is
   recorded as not paid and is not retried: tell the owner.

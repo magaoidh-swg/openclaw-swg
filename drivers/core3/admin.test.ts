@@ -3,11 +3,9 @@ import { readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import type { OpenClawPluginApi } from "openclaw/plugin-sdk/plugin-entry";
 import { createDockerClient } from "../../packages/docker-engine/docker.ts";
 import { logFrames, startFakeDocker, type ExecReply, type FakeContainer, type FakeDocker } from "../../packages/docker-engine/fake-docker.ts";
 import { CORE3_FAKE_DOCKER, TEST_CONFIG } from "./test-config.ts";
-import { registerDm as register } from "../../plugins/swg-emu-precu/register.ts";
 import { CLASSES, GLOBALS, INDEX } from "./lint.fixture.ts";
 import {
   BACKUP_MAX_AGE_MS,
@@ -174,7 +172,7 @@ describe("docker client additions", () => {
   });
 });
 
-describe("precu_console", () => {
+describe("console", () => {
   it("sends one line and returns every log line within 5 s", async () => {
     const { server, engine, clock } = await boot({
       server: running({ logs: logFrames([{ ts: T_AFTER, text: "Available commands:" }, { ts: T_AFTER, text: "save" }]) }),
@@ -188,20 +186,20 @@ describe("precu_console", () => {
   it("appends args with spaces and refuses whitespace, newlines, and shutdown before any call", async () => {
     const { server, engine } = await boot({ server: running({ logs: logFrames([]) }) });
     expect(await server.console("lookupcrc", ["0x12345678"])).toBe(
-      "(no output within 5 s — check: precu_logs since=1m)",
+      "(no output within 5 s — check: logs since=1m)",
     );
     expect(consoleLines(engine)).toEqual(["lookupcrc 0x12345678"]);
     const calls = engine.execs.length;
     await expect(server.console("say", ["two words"])).rejects.toThrow(/contains whitespace/);
     await expect(server.console("help\nsave", [])).rejects.toThrow("console commands are one line");
-    await expect(server.console("shutdown 0", [])).rejects.toThrow(/use precu_restart action=stop/);
+    await expect(server.console("shutdown 0", [])).rejects.toThrow(/use restart action=stop/);
     await expect(server.console("  SHUTDOWN", [])).rejects.toThrow(Refusal);
     await expect(server.console("", [])).rejects.toThrow(/usage: console/);
     expect(engine.execs.length).toBe(calls);
   });
 });
 
-describe("precu_logs", () => {
+describe("logs", () => {
   it("turns durations, Unix times and ISO times into an ISO since", () => {
     const now = Date.parse(CLOCK_START);
     expect(resolveSince("10m", now)).toBe("2026-12-10T23:50:00.000Z");
@@ -231,7 +229,7 @@ describe("precu_logs", () => {
   });
 });
 
-describe("precu_script", () => {
+describe("script", () => {
   async function withScripts(sources: Record<string, string>) {
     const dir = await mkdtemp(join(tmpdir(), "swg-emu-precu-scripts-"));
     closers.push(() => rm(dir, { recursive: true, force: true }));
@@ -342,7 +340,7 @@ describe("precu_script", () => {
     const fs = coreFs();
     const ref = withReference(fs);
     const { tools } = await boot({ server: running({ onExec: ref.onExec }), settings: { scriptsDir, luaApiDir: API_DIR } });
-    const text = await toolText(tools(), "precu_script", { action: "put", name: "Ev.lua" });
+    const text = await toolText(tools(), "script", { action: "put", name: "Ev.lua" });
     expect(text.split("\n").slice(0, 3)).toEqual([
       "Ev.lua:3: warning: spawnMobile() takes 8 or 9 arguments; this call passes 2 arguments",
       "Ev.lua:4: warning: helperFromElsewhere() is not a server global; fine if another screenplay defines it",
@@ -361,7 +359,7 @@ describe("precu_script", () => {
     expect((err as Refusal).message).toBe(
       'Wipe.lua: destroys database rows (line 3 :destroyObjectFromDatabase()), NOT installed. If that is intended, add the line "-- precu: allow-destructive" to the script and put it again.',
     );
-    expect(await toolText(tools(), "precu_script", { action: "put", name: "Wipe.lua" })).toMatch(/^error: Wipe.lua: destroys database rows/);
+    expect(await toolText(tools(), "script", { action: "put", name: "Wipe.lua" })).toMatch(/^error: Wipe.lua: destroys database rows/);
     expect(engine.execs).toEqual([]);
     expect(fs.files.size).toBe(0);
   });
@@ -445,7 +443,7 @@ describe("precu_script", () => {
   });
 });
 
-describe("precu_sql", () => {
+describe("sql", () => {
   it("runs mariadb inside the database container with the query on stdin", async () => {
     let seen: string[] = [];
     const db = running({
@@ -471,7 +469,7 @@ describe("precu_sql", () => {
   });
 });
 
-describe("precu_save", () => {
+describe("save", () => {
   it("stops at the backup-finished line and returns the ObjectManager lines", async () => {
     const { server, engine, clock } = await boot({
       server: running({
@@ -495,7 +493,7 @@ function dumpDb(reply: ExecReply = { code: 0, stdout: Buffer.from([0x2d, 0x2d, 0
   return running({ image: "mariadb:10.11", onExec: (cmd) => (cmd[2]?.startsWith("mariadb-dump") ? reply : undefined) });
 }
 
-describe("precu_backup", () => {
+describe("backup", () => {
   it("excludes __db.*, treats tar exit 1 as a warning when the archive reads back, and still dumps", async () => {
     const fs = coreFs({ tar: { code: 1, stderr: "tar: databases/x.db: file changed as we read it\n" } });
     const { server, engine } = await boot({ server: running({ onExec: fs.onExec, logs: SAVED }), db: dumpDb() });
@@ -545,14 +543,14 @@ describe("precu_backup", () => {
   it("refuses on a stopped server without creating a folder", async () => {
     const fs = coreFs();
     const { tools, engine } = await boot({ server: running({ status: "exited", onExec: fs.onExec }) });
-    expect(await toolText(tools(), "precu_backup", { label: "x" })).toBe(
-      "error: game is exited; start it first (precu_restart action=start)",
+    expect(await toolText(tools(), "backup", { label: "x" })).toBe(
+      "error: game is exited; start it first (restart action=start)",
     );
     expect(engine.execs).toEqual([]);
   });
 });
 
-describe("precu_restart", () => {
+describe("restart", () => {
   async function bootRestart(opts: { who?: string; status?: string } = {}) {
     const fs = coreFs();
     return boot({
@@ -585,7 +583,7 @@ describe("precu_restart", () => {
   it("refuses with no backup, an incomplete one, or one 15 minutes old", async () => {
     const none = await bootRestart();
     await expect(none.server.restart("stop")).rejects.toThrow(
-      "refused: no backup taken by precu_backup since this server started; run precu_backup first (it must be complete and under 15 min old)",
+      "refused: no backup taken by backup since this server started; run backup first (it must be complete and under 15 min old)",
     );
 
     const fs = coreFs({ tar: { code: 2, stderr: "boom" } });
@@ -625,7 +623,7 @@ describe("precu_restart", () => {
       }),
     });
     expect(await server.restart("start")).toBe(
-      "[entrypoint] waiting for TRE files: 3 of 51 missing\ngame did not report READY within 10 min — precu_logs since=15m",
+      "[entrypoint] waiting for TRE files: 3 of 51 missing\ngame did not report READY within 10 min — logs since=15m",
     );
     expect(engine.lifecycle).toEqual(["start game"]);
     expect(engine.execs).toEqual([]);
@@ -639,30 +637,10 @@ describe("precu_restart", () => {
   });
 });
 
-describe("manifest", () => {
-  it("lists exactly the registered tools", () => {
-    const manifest = JSON.parse(readFileSync(new URL("../../plugins/swg-emu-precu/openclaw.plugin.json", import.meta.url), "utf8")) as {
-      contracts: { tools: string[] };
-      configSchema: { properties: Record<string, unknown> };
-    };
-    const names: string[] = [];
-    const api: OpenClawPluginApi = { registerTool: (t) => names.push(t.name) };
-    register(api);
-    expect(manifest.contracts.tools).toEqual(names);
-    expect(Object.keys(manifest.configSchema.properties).sort()).toEqual(
-      Object.keys(resolveSettings({ ...TEST_CONFIG, luaApiDir: "/core3/bin/doc/lua-api" })).sort(),
-    );
-  });
-
-  it("ships the skills: one folder each, a SKILL.md whose name matches, a description, and only swg-emu-precu tools", () => {
-    const manifest = JSON.parse(readFileSync(new URL("../../plugins/swg-emu-precu/openclaw.plugin.json", import.meta.url), "utf8")) as {
-      skills: string[];
-      contracts: { tools: string[] };
-    };
-    expect(manifest.skills).toEqual(["./skills"]);
-    const pkg = JSON.parse(readFileSync(new URL("../../plugins/swg-emu-precu/package.json", import.meta.url), "utf8")) as { files: string[] };
-    expect(pkg.files).toContain("skills/");
-    const root = new URL("../../plugins/swg-emu-precu/skills/", import.meta.url);
+describe("guides", () => {
+  it("one folder each, a SKILL.md whose name matches, a description, and only this driver's tools", () => {
+    const tools = new Set(createTools(resolveSettings(TEST_CONFIG), createDockerClient({ socketPath: "/nonexistent.sock", timeoutMs: 1000 })).map((t) => t.name));
+    const root = new URL("../../skills/core3/", import.meta.url);
     const names = readdirSync(root).sort();
     expect(names).toEqual([
       "companions",
@@ -680,7 +658,9 @@ describe("manifest", () => {
       const front = /^---\n([\s\S]*?)\n---\n/.exec(text)?.[1] ?? "";
       expect(front, name).toMatch(new RegExp(`^name: ${name}$`, "m"));
       expect(front, name).toMatch(/^description: \S.{40,}$/m);
-      for (const tool of text.match(/\bprecu_[a-z]+\b/g) ?? []) expect(manifest.contracts.tools, `${name}: ${tool}`).toContain(tool);
+      // A call is written in a guide as a line of a text block: the tool, then its arguments.
+      const called = [...text.matchAll(/^([a-z_]+) [a-z_]+=/gm)].map((m) => m[1] ?? "");
+      for (const tool of called) expect([...tools], `${name}: ${tool}`).toContain(tool);
     }
   });
 });

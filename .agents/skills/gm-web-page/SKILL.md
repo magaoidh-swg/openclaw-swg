@@ -1,6 +1,6 @@
 ---
 name: gm-web-page
-description: Adding or changing a page of the swg-gamemaster web application - the navigation and the words in words.ts, the data API in packages/web/api.ts, the rule that no page asks for JSON, forms drawn from a tool's schema, the place picker, and trying the page in a headless browser against the service with no game. Use for any change under apps/web or packages/web.
+description: Adding or changing a page of the swg-gamemaster web application - the navigation in nav.ts with the feature a page needs, the words in words.ts, the data API in packages/web/api.ts, the rule that no page asks for JSON, forms drawn from a tool's schema, the place picker, and trying the page in a headless browser against the service with no game. Use for any change under apps/web or packages/web.
 ---
 
 # A page of the web application
@@ -24,8 +24,9 @@ service) and the Studio under `/studio`. Agents never use these pages; people do
 
 | # | Place | What to do |
 |---|---|---|
-| 1 | `apps/web/src/lib/words.ts`, `NAV` | The page's entry: its group (Write, In the game, Records, Setup), `to`, `label`, and `about`, one sentence a person reads in the menu and on the words page |
-| 2 | The same file, `WORDS` | Each new term: the word, what it means, an example. `KINDS` for a new kind of canon entry |
+| 1 | `apps/web/src/lib/nav.ts`, `NAV` | The page's entry: its group (Write, In the game, Records, Setup), `to`, `label`, `about` (one sentence a person reads in the menu and on the words page), and `needs`: the feature the page is for. A server without it does not show the page, and the page opened by its address says so. Leave `needs` out only for a page every server has |
+| 1a | `packages/web/features.ts` and `apps/web/src/lib/features.ts` | Only for a new feature: add it to `FEATURES` in both (a test holds them equal), derive it in `featuresOf` from the tools or the parts the service has, never from the driver's name, and give it its words in `FEATURE_WORDS`. A section of a page that needs a feature asks `useHas()` (`apps/web/src/lib/server.tsx`) |
+| 2 | `apps/web/src/lib/words.ts`, `WORDS` | Each new term: the word, what it means, an example. `KINDS` for a new kind of canon entry |
 | 3 | `apps/web/src/pages/<name>.tsx` | The page. Load with `useLoad` from `apps/web/src/lib/live.tsx`, so that it reads again when the live tick moves |
 | 4 | `apps/web/src/App.tsx` | The `<Route>` |
 | 5 | `apps/web/src/lib/api.ts` | The types of what the API returns, and a method on `api` |

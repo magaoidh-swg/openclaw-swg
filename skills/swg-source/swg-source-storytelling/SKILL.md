@@ -13,17 +13,17 @@ second, act third.
 
 Your conversation ends; the player's story should not. This server keeps it for you.
 
-- **Before you plan a story for someone**, read them once in full: `nge_situation full=true`.
+- **Before you plan a story for someone**, read them once in full: `situation full=true`.
   It adds what they chose and own: expertise, a pilot's career, what they wear and wield, their
   vehicles and ships, their home, city and guild, their war record, the places they have been. A
   story that knows a character flies for the Rebellion, or lives in a player city on Naboo, reads
   as written for them. If the weapon is marked OUT OF SCALE, do not plan a fight as the
   challenge: nothing you cast will survive it. Plan a chase, a choice or a conversation.
-- **Every session starts with** `nge_story action=list`. It shows the open stories and which of
+- **Every session starts with** `story action=list`. It shows the open stories and which of
   their players are online now. Read the one you are about to continue (`action=read`): the brief,
   and the log of what has happened.
-- **A new story starts with** `nge_story action=open`, with your brief, before the first call that
-  changes anything. Pass its id as `story=` to `nge_scene` and `nge_chronicle`; what they create
+- **A new story starts with** `story action=open`, with your brief, before the first call that
+  changes anything. Pass its id as `story=` to `scene` and `chronicle`; what they create
   is logged for you.
 - **After each beat**, one `action=note`: what happened, what the player chose, what an NPC
   promised, what should come next. Write it for a reader who was not there. Names, places, debts.
@@ -31,17 +31,17 @@ Your conversation ends; the player's story should not. This server keeps it for 
   the thread left hanging.
 
 A returning player's quest is still in their journal, but the NPCs and creatures you staged are
-not. When a story's player is online again, read the log, check `nge_chronicle action=status`, and
+not. When a story's player is online again, read the log, check `chronicle action=status`, and
 stage again what their current task needs.
 
 ## 1. Look
 
-`nge_canon` first: what the people who run this server have written about its world. The setting,
+`canon` first: what the people who run this server have written about its world. The setting,
 the themes in force, server events that are running or near, and how many characters, places and
 templates there are to use (`kind=cast`, `kind=place`, `kind=story_template`, …). Use a character
 who exists before you invent one, and do not contradict a theme or an event.
 
-Then `nge_situation player=<name>`. Read every part.
+Then `situation player=<name>`. Read every part.
 
 | You read | It tells you |
 |---|---|
@@ -52,7 +52,7 @@ Then `nge_situation player=<name>`. Read every part.
 | IN FORCE | Themes and server events from the canon that apply now. Colour the story with them. Its `news:` lines are what people on this planet have lately heard (an arc's turn, a story someone finished): a character in your scene can know it and mention it |
 | SETTING | What the owner says is true of this server's world. It overrides your assumptions |
 
-Add `nge_inspect` and `nge_quest action=list` when the story should pick up what the player has
+Add `inspect` and `quest action=list` when the story should pick up what the player has
 been doing.
 
 ## 2. What each fact should change
@@ -81,7 +81,7 @@ been doing.
 
 ## 3. The brief
 
-Write this before the first call that changes anything, save it with `nge_story action=open`, and
+Write this before the first call that changes anything, save it with `story action=open`, and
 keep to it. A few lines.
 
 ```
@@ -96,7 +96,7 @@ Witnesses:  what other players nearby will see, and how they can join or be kept
 Limits:     no rewards beyond <...>; nothing in <...>; stop if they say stop
 ```
 
-If you cannot fill in Premise from what `nge_situation` told you, you have not looked enough.
+If you cannot fill in Premise from what `situation` told you, you have not looked enough.
 
 ## 4. Build up
 
@@ -104,21 +104,21 @@ A story that happens on the spot is an ambush, not a story. Give it shape:
 
 1. **Hook.** Small and personal. One line, one comm call, one mail. Let the player answer or
    ignore it.
-2. **Journey.** Send them somewhere with a waypoint and a reason: `nge_chronicle` puts the legs in
+2. **Journey.** Send them somewhere with a waypoint and a reason: `chronicle` puts the legs in
    their journal with waypoints (guide `swg-source-chronicles`). Something should be learned or
    change on each leg.
 3. **Scene.** At the place, stage the encounter (guide `swg-source-scenes`). The people there
    should already have been mentioned.
-4. **Turn and ending.** Then narrate the outcome (`nge_narrate`) and leave a thread for another
+4. **Turn and ending.** Then narrate the outcome (`narrate`) and leave a thread for another
    day: a name, a debt, a warning.
 
 Short is fine. Hook, one leg, one scene, an ending is a complete story in fifteen minutes.
 
 ## 5. While it runs
 
-- Read `nge_scene_events` and take what the player says and does seriously. If they refuse,
+- Read `scene_events` and take what the player says and does seriously. If they refuse,
   bargain or attack the wrong person, that is now the story. Use Ending B; do not force A.
-- Read `nge_situation` again when the player has travelled, or when `near` events show someone new
+- Read `situation` again when the player has travelled, or when `near` events show someone new
   has arrived.
 - Keep the names, facts and promises you have made, and note them in the story as you make them.
   Contradicting yourself breaks it faster than anything.

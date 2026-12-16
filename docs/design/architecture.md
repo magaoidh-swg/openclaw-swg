@@ -47,7 +47,7 @@ Nothing in the shared core assumes any row of this table.
 | `core/guides.ts` | Serves a driver's skills and system prompt as a guide tool, MCP resources and an MCP prompt |
 | `core/tool-docs.ts` | A use case and examples per tool, appended to each description; the check that every example fits its schema; the generated reference page |
 | `core/approvals.ts` | A risky action waits for a person: who a call stops for, and parking, approving, refusing and expiring it ([design](game-master.md#an-approval)) |
-| `core/guards.ts` | Core3 only, which has no store: stopping or restarting a server needs the owner's confirmation as an argument |
+| `core/guards.ts` | Core3 only, which keeps no approvals: stopping or restarting a server needs the owner's confirmation as an argument |
 | `server-driver/` | The operations every driver offers: status, who is online, logs, find and read server files, SQL, save, backup, guarded restart |
 | `docker-engine/` | The Docker Engine socket client (inspect, exec, logs, lifecycle), and a fake engine for tests |
 
@@ -76,18 +76,18 @@ What the typed tools cover, against the game's own toolkit:
 
 | Domain | Tools |
 |---|---|
-| A character's state | `nge_inspect`, `nge_inventory` |
-| Items, credits, skills, experience, buffs | `nge_grant`, `nge_catalog`, `nge_undo` |
-| Health, movement, state | `nge_player` (heal, revive, warp, clear buffs, revoke skills, kill, freeze, invulnerable) |
-| Ground quests | `nge_quest` |
-| Faction and standing | `nge_faction` |
-| Badges and collections | `nge_badge`, `nge_collection` |
-| Script variables on a character | `nge_objvar` |
-| Housing lots | `nge_lots` |
-| Creatures and NPCs | `nge_spawn`, `nge_undo` |
-| Messages | `nge_tell`, `nge_broadcast` |
-| Anything else, as a last resort | `nge_eval` (the server must switch it on), `nge_qatool` |
-| Operations | `nge_status`, `nge_online`, `nge_logs`, `nge_console`, `nge_sql`, `nge_find`, `nge_read`, `nge_events`, `nge_journal`, `nge_backup`, `nge_restart` |
+| A character's state | `inspect`, `inventory` |
+| Items, credits, skills, experience, buffs | `grant`, `catalog`, `undo` |
+| Health, movement, state | `player` (heal, revive, warp, clear buffs, revoke skills, kill, freeze, invulnerable) |
+| Ground quests | `quest` |
+| Faction and standing | `faction` |
+| Badges and collections | `badge`, `collection` |
+| Script variables on a character | `objvar` |
+| Housing lots | `lots` |
+| Creatures and NPCs | `spawn`, `undo` |
+| Messages | `tell`, `broadcast` |
+| Anything else, as a last resort | `eval` (the server must switch it on), `qatool` |
+| Operations | `status`, `online`, `logs`, `console`, `sql`, `find`, `read`, `events`, `journal`, `backup`, `restart` |
 
 Not covered: space quests, GCW rank, character names and veteran rewards.
 
@@ -95,9 +95,33 @@ A CU-hybrid server on the SWG Source engine uses this driver with its own config
 
 ### `core3`
 
-Lua against Core3's object model (`precu_eval` for a snippet with its undo, `precu_lua` for a
-named function), its console, MariaDB, the agent's own Lua modules (`precu_script`) and lasting
-rule overrides (`precu_override`). It has no typed tool per job: on Core3, Lua is the tool.
+Lua against Core3's object model (`eval` for a snippet with its undo, `lua` for a
+named function), its console, MariaDB, the agent's own Lua modules (`script`) and lasting
+rule overrides (`override`). It has no typed tool per job: on Core3, Lua is the tool.
+
+## One instance, one driver, plain tool names
+
+An instance runs one driver and offers that driver's tools, so a tool's name carries nothing
+about the kind of server: both drivers have a `status`, a `find` and an `eval`, and no instance
+ever has two of them. Telling the tools of several servers apart is the host's work: it shows an
+agent `<server name>__<tool>`.
+
+The service's own parts are the same for every driver: the transport and the tokens, the activity
+log in the store, and the data API (`packages/web/api.ts`). The web application is one
+application. It asks `GET /api/tools` what this server has, and the answer is derived, not
+written per driver (`packages/web/features.ts`):
+
+| Feature | It is there when |
+|---|---|
+| `canon`, `arcs`, `world`, `news`, `stories`, `tickets`, `approvals`, `events` | The tool of that job exists (`canon`, `arc`, `world`, `news`, `story`, `ticket`, `approval`, `events`) |
+| `studio` | `canon` and `draft` exist: the authoring agent reads the one and saves the other |
+| `budgets` | `grant` exists: everything given is given by it |
+| `characters` | `story` or `inspect` exists |
+| `changes` | `undo` exists and the service can read the journal for the page |
+| `modes`, `agents`, `map` | The service was given that part (roles, agents with tokens, the planets' maps) |
+
+Each page of the navigation says which feature it needs (`apps/web/src/lib/nav.ts`); a page that
+needs nothing (Now, Agent activity, Tools, Settings, What the words mean) is on every server.
 
 ## Safety
 
@@ -107,8 +131,8 @@ rule overrides (`precu_override`). It has no typed tool per job: on Core3, Lua i
 - **Journal on disk**, with what each change did and how to undo it.
 - **Protected characters**, large grants, wide broadcasts, dangerous code, and stopping the server
   wait for a person. On `swg-source` the call is parked by the service and runs when a person
-  approves it in the web application; no tool takes anyone's yes as an argument. `core3` has no
-  store and still takes `confirmed_by_owner`.
+  approves it in the web application; no tool takes anyone's yes as an argument. `core3` keeps
+  no approvals and still takes `confirmed_by_owner`.
 - **Code that would stop a server is refused where it can be recognised**, for example a datatable
   call next to a file that is not a datatable.
 

@@ -1,12 +1,12 @@
 // Bake each driver's skills and system prompt into a TypeScript module, so the
-// MCP server bundle carries them (nge_guide, swg://skills/*, the system_prompt
+// MCP server bundle carries them (guide, swg://skills/*, the system_prompt
 // prompt) with no files beside it. Run after editing skills/ or prompts/:
 //   npm run gen
 // tests/generated.test.ts fails when the output is stale.
 import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 
-/** Where each driver's skills are kept. Core3's stay in its OpenClaw plugin, which ships them as native skills. */
-export const SKILL_DIRS = { "swg-source": "skills/swg-source", core3: "plugins/swg-emu-precu/skills" };
+/** Where each driver's skills are kept. */
+export const SKILL_DIRS = { "swg-source": "skills/swg-source", core3: "skills/core3" };
 
 export function guidesModule(driver) {
   const dir = SKILL_DIRS[driver];

@@ -25,8 +25,8 @@ Holocron tells you: Both rancors are on you.
 Holocron tells you: Swept event pit: two rancors despawned.
 ```
 
-*How:* `precu_online` for your position, the find-a-template skill for `rancor`,
-`DungeonMaster:spawn` / `attack` / `sweep` through `precu_lua`.
+*How:* `online` for your position, the find-a-template skill for `rancor`,
+`DungeonMaster:spawn` / `attack` / `sweep` through `lua`.
 
 ```text
 /tell Holocron put a stormtrooper patrol on the Bestine starport steps, 4 troopers, looping
@@ -43,7 +43,7 @@ Holocron tells you: Gave Kira a T-21 rifle (id 281474977812345) and 5000 credits
 Holocron tells you: Tobin now has combat_marksman_novice. He had 18 free skill points; 14 left.
 ```
 
-*How:* the gear-a-character and grant-skills skills; `precu_eval` with `giveItem`,
+*How:* the gear-a-character and grant-skills skills; `eval` with `giveItem`,
 `addCashCredits` and `awardSkill`, each with an undo snippet.
 
 Large grants (many items, a lot of credits) and anything on a protected character ask for
@@ -78,7 +78,7 @@ Holocron tells you: Revived Kira at full health. She had 3 wounds left on action
 Holocron tells you: He has no free skill points: 250 of 250 used. Surrendering a Brawler box would free 12.
 ```
 
-*How:* the teleport-and-locations skill, `precu_eval mode=read` to inspect the character
+*How:* the teleport-and-locations skill, `eval mode=read` to inspect the character
 (`inspect("Tobin")`, skills, wounds, position), then a change with its undo.
 
 ## Recovering items
@@ -91,8 +91,8 @@ Holocron tells you: Kira's bank has 0 pearls. Her house in Bestine has a crate w
 Holocron tells you: Gave Kira two Krayt dragon pearls. Journalled as a replacement; say undo to remove them.
 ```
 
-*How:* `precu_eval mode=read` with `inspect(..., depth)` over inventory, bank and structures;
-`precu_sql` for character and structure rows; `precu_journal` to see whether a past
+*How:* `eval mode=read` with `inspect(..., depth)` over inventory, bank and structures;
+`sql` for character and structure rows; `journal` to see whether a past
 game-master change took it. A replacement is a fresh item granted with the same template
 and, where the fork's setters allow, the same stats.
 
@@ -109,7 +109,7 @@ Holocron tells you: The krayt pearl loot group. Giant canyon krayts and ancient 
 Holocron tells you: It is random: a roll every hour. I can start one now if you want.
 ```
 
-*How:* `precu_online`, `precu_find` and `precu_read` over the Lua scripts and the server's docs.
+*How:* `online`, `find` and `read` over the Lua scripts and the server's docs.
 
 ## Messages and server care
 
@@ -127,8 +127,8 @@ Holocron tells you: Up 3 days, READY, 3 online, last save 6 minutes ago. No erro
 Holocron tells you: Wrote an XP override (2x) to config-gm.lua. It takes effect at the next restart, which needs nobody online and a fresh backup. Tell me when the server is empty.
 ```
 
-*How:* `precu_tell` (system message online, mail offline), `precu_status`, `precu_logs`,
-`precu_override` for lasting changes, `precu_backup` and `precu_restart`.
+*How:* `tell` (system message online, mail offline), `status`, `logs`,
+`override` for lasting changes, `backup` and `restart`.
 
 ## What it will not do on its own
 

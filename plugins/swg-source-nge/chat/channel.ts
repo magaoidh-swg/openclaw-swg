@@ -1,6 +1,6 @@
 // The swg-source-nge ChannelPlugin, built like swg-emu-precu/chat/channel.ts:
 // a direct-only chat channel with createChatChannelPlugin. No secrets: it
-// reaches the server through the Docker socket the nge_* tools use.
+// reaches the server through the Docker socket the game master's tools use.
 import { buildChannelOutboundSessionRoute, createChatChannelPlugin, type ChannelPlugin } from "openclaw/plugin-sdk/channel-core";
 import { createMessageReceiptFromOutboundResults, defineChannelMessageAdapter } from "openclaw/plugin-sdk/channel-outbound";
 import type { OpenClawConfig } from "openclaw/plugin-sdk/config-contracts";

@@ -52,7 +52,7 @@ export function byState<T extends Pick<Standing, "state">>(tickets: readonly T[]
   return TICKET_STATES.map((s) => ({ ...s, tickets: tickets.filter((t) => t.state === s.state) })).filter((g) => g.tickets.length);
 }
 
-/** A call on one line: `nge_grant · player kira · kind static_item`. */
+/** A call on one line: `grant · player kira · kind static_item`. */
 export function callText(c: PlannedCall): string {
   const parts = Object.entries(c.args ?? {}).map(([k, v]) => `${k.replace(/_/g, " ")} ${typeof v === "string" || typeof v === "number" || typeof v === "boolean" ? String(v) : JSON.stringify(v)}`);
   return [c.tool, ...parts].join(" · ");

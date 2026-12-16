@@ -1,6 +1,8 @@
 # Running the MCP server
 
-One instance serves one game server. The image holds both drivers; `SWG_MCP_DRIVER` picks one.
+One instance serves one game server: it runs one driver and offers that driver's tools and no
+others. A second game server gets a second instance. The image holds both drivers;
+`SWG_MCP_DRIVER` picks one.
 
 | Driver | For | Tool reference |
 |---|---|---|
@@ -15,7 +17,7 @@ One instance serves one game server. The image holds both drivers; `SWG_MCP_DRIV
 - **SWG Source only:** the GM bridge scripts on the game server
   ([protocol](design/gm-bridge-protocol.md)). Without them the read-only tools work and the
   game-master tools answer that the bridge is not deployed.
-- **Core3 only:** the game-master Lua modules installed on the server (`precu_script` installs them),
+- **Core3 only:** the game-master Lua modules installed on the server (`script` installs them),
   and a console command the server image provides.
 
 ## Run: SWG Source
@@ -62,7 +64,8 @@ it is set. `mcp.json`:
 }
 ```
 
-Use the paths and the console command of your own server image.
+Use the paths and the console command of your own server image. Every setting, and what the
+server image must provide: [core3.md](core3.md).
 
 ## Without a container
 
@@ -162,15 +165,15 @@ These are in the server's file until the Settings page holds them (issue #135).
 A value that is not valid is left out and the default applies. The operator in the web
 application is a person and is never parked. The file is read at start. A mode's policy can also
 be chosen on the Modes page of the web application: that is saved in the store, wins over the
-file, and holds from the next call on (`approvalHours` is in the file only). Core3 has no store
-and no approvals: its tools still take `confirmed_by_owner`.
+file, and holds from the next call on (`approvalHours` is in the file only). Core3 keeps no
+approvals: its tools still take `confirmed_by_owner`.
 
 Endpoints: `POST /mcp` (Streamable HTTP, stateless, `Authorization: Bearer <token>`) and
 `GET /healthz` (no token; says only that the process is up).
 
 ## The store
 
-Stories (`nge_story`) and the activity log (`nge_activity`: every tool call, with its arguments and
+Stories (`story`) and the activity log (`activity`: every tool call, with its arguments and
 result) are kept in the server's store.
 
 | Configuration | Store |
@@ -189,7 +192,11 @@ set: it copies stories, notes and calls and exits.
 ## The data API and the web application
 
 The web application ([apps/web](../apps/web)) is a separate image; it reads this server through a
-data API under `/api` on the same port as `/mcp`. `swg-source` driver only.
+data API under `/api` on the same port as `/mcp`. Both drivers serve it, and the web application
+shows what this server has: `GET /api/tools` answers with the driver's name and a list of features
+read from the tools and from the parts the service has (`packages/web/features.ts`), and a page
+whose feature is not in the list is not shown. On `core3` that leaves the Now page, the activity
+log, the Tools page, the settings and the words ([core3.md](core3.md#the-web-application-on-a-core3-server)).
 
 | Setting | |
 |---|---|
@@ -205,7 +212,7 @@ writes the canon: a draft, an edit, a change of state.
 
 With actions on, `POST /api/tools/<name>` runs a tool for a person in the web application. It is
 the same call an agent makes: the tool's guards apply, and the activity log records it under the
-role `operator`. `nge_eval`, `nge_qatool` and `nge_restart` are refused
+role `operator`. `eval`, `qatool` and `restart` are refused
 there. `POST /api/modes/<role>` saves a mode's approval policy (`{"policy": "none" | "risky" | "all"}`,
 or `null` to go back to the file's or the mode's own) and, for `qa`, the test characters
 (`{"testCharacters": ["<first name>"]}`, or `null` for the file's list); it is one of the
@@ -229,7 +236,7 @@ prompt was talked into and whatever a person approves. `swg-source` driver.
 |---|---|---|---|---|---|
 | `developer` | `SWG_MCP_TOKEN` (the main token) | Every tool | None | Nothing | Anyone |
 | `qa` | `SWG_MCP_TOKEN_QA` | Every read (status, online, logs, console, sql, find, read, catalog, inspect, inventory, journal, events, canon, activity, history, situation, scene_events, story, arc and world as reads, guide, approval); grant, player, quest, faction, badge, collection, objvar, lots, spawn, tell, chronicle, qatool, eval | A change must name a test character. `eval` in the `read` and `change` modes only. `qatool` as a test character that is also in `staffCharacters`. It reads the server's configuration too | Nothing | The characters on the test list. A change to anyone else is refused, not parked |
-| `support` | `SWG_MCP_TOKEN_SUPPORT` | ticket, inspect, inventory, situation, online, quest, chronicle, journal, logs, events, history, catalog, canon, news, player, grant, tell, guide, approval | `grant`: one quest item (a `static_item` or `template` the game's own quest tables name), never credits, skills, experience, buffs or a frog. `player`: `heal`, `revive`, `warp`, `unfreeze`. `chronicle`: `status`, `advance`. Refused outright, whatever is approved. A change is made only as a call of a ticket's approved plan (`nge_ticket`): made any other way it is refused, not parked | The plan of a ticket, as one approval for all its calls. `tell` to answer the player waits for nobody | Any player, through a ticket whose plan was approved |
+| `support` | `SWG_MCP_TOKEN_SUPPORT` | ticket, inspect, inventory, situation, online, quest, chronicle, journal, logs, events, history, catalog, canon, news, player, grant, tell, guide, approval | `grant`: one quest item (a `static_item` or `template` the game's own quest tables name), never credits, skills, experience, buffs or a frog. `player`: `heal`, `revive`, `warp`, `unfreeze`. `chronicle`: `status`, `advance`. Refused outright, whatever is approved. A change is made only as a call of a ticket's approved plan (`ticket`): made any other way it is refused, not parked | The plan of a ticket, as one approval for all its calls. `tell` to answer the player waits for nobody | Any player, through a ticket whose plan was approved |
 | `gamemaster` | `SWG_MCP_TOKEN_GAMEMASTER` | story, arc, world, chronicle, prop, narrate, scene, actor, scene_events, news (also writing a headline, which waits for a person), canon, catalog, find, read, history, events, journal, situation, inspect, online, guide, approval | No `grant`, `sql`, `eval`, `console`, `restart`, `backup`, `player`, `objvar`, `qatool`. A reward is only what a quest it writes pays; above the cap, the reward table or a budget it waits for a person | The risky actions | Any player, as story; a protected character waits |
 | `author` | `SWG_MCP_TOKEN_AUTHOR` | canon, draft, story, situation, inspect, online, catalog, find, read, guide, approval | Drafts only. Does not start a story | The risky actions (it has none) | Nobody |
 | `narrator` | `SWG_MCP_TOKEN_NARRATOR` | canon, catalog, history, events, story, narrate, situation, inspect, online, guide, approval | Words only: narration, a comm call, a mail. Does not start a story | The risky actions | Any player, with words |
@@ -239,7 +246,7 @@ mode's variable (or `<variable>_FILE`) in the server's configuration, where each
 own, at least 24 characters. The main token is always needed. An agent in a mode receives instructions that begin
 with what the mode is, which tools it has and what its limits are, and the MCP prompt
 `system_prompt` is a starting prompt written for it (`drivers/swg-source/roles.ts`). The modes
-share the story store. Every mode reads the news (`nge_news`); only the game master and the
+share the story store. Every mode reads the news (`news`); only the game master and the
 developer write a headline. `qa` and `developer` read the server's runtime folder with its
 configuration; the others read the game's data only (`dsrc/`, `serverdata/`).
 
@@ -270,7 +277,7 @@ parked under an old name still run. Note that the new role holds more than the o
 in the release after this one. Rows already in the activity log keep the name they were written
 with.
 
-What a mode does not limit: `nge_narrate` can message any online player, and `nge_story` in any
+What a mode does not limit: `narrate` can message any online player, and `story` in any
 mode that holds it can add a note to any story.
 
 ## Agents: a token for each
@@ -284,7 +291,7 @@ process: with the store in memory the agents are gone at the next start.
 |---|---|
 | The token | `swgm_` and 43 characters (32 random bytes). It cannot be read back: if it is lost, withdraw the agent and add it again |
 | What it opens | The agent's mode, exactly as that mode's variable would: its tools, its limits, its approval policy, who it may act on |
-| What it adds | Every call is recorded with the agent: the activity log (`nge_activity`, the Agent activity page), "who asked" of an approval, and what was given. The agent's budget for a day is counted by agent |
+| What it adds | Every call is recorded with the agent: the activity log (`activity`, the Agent activity page), "who asked" of an approval, and what was given. The agent's budget for a day is counted by agent |
 | Withdrawing | `POST /api/agents/<id>/withdraw`, or the page. The next request with that token gets `401`. No other agent is touched. What the agent asked for and still waits cannot be approved any more, only refused |
 | How a token is checked | The tokens of the configuration first, as before. Any other token that begins with `swgm_` is hashed and compared, in constant time, with every agent that is not withdrawn. The agents are remembered in memory and read again after one is added or withdrawn |
 | When the store cannot be read | An agent's token is refused. The tokens of the configuration still work |
@@ -306,6 +313,19 @@ filled in. A token of the server's configuration works here too.
 
 - **OpenClaw**: an entry under `mcp.servers` with `"transport": "streamable-http"`; allow the tools
   per agent as `<server name>__*`, and deny that pattern for every other agent.
+
+### How a tool is named
+
+A tool's name says what it does: `status`, `grant`, `story`. It carries nothing about the kind
+of server, because an instance offers one driver's tools only. A host that connects to more than
+one MCP server tells their tools apart itself: OpenClaw and Claude Code show an agent
+`<server name>__<tool>` (`mcp__<server name>__<tool>` in Claude Code), where the server's name is
+the one you gave it in the host's configuration. Write an agent's prompt with the names as that
+host shows them.
+
+A call by a name with the prefix tools once had (`nge_status`, `precu_status`) is still answered,
+as the tool of that name without it, and is recorded in the activity log under the name of today.
+New prompts should not rely on it.
 - **Claude Code**: `claude mcp add --transport http swg http://<host>:8080/mcp --header "Authorization: Bearer <token>"`.
 - **A client that only launches local commands**: run `node dist/<driver>-mcp.mjs --stdio` on a
   machine that can reach the Docker socket.
@@ -316,7 +336,7 @@ filled in. A token of the server's configuration works here too.
 |---|---|---|
 | Rules that hold for every agent on this server | Server instructions, sent on connect; clients put them in the system prompt | `drivers/<driver>/instructions.ts` |
 | What each tool does, when to use it, examples | The tool's description | `drivers/<driver>/tools.ts`, `tool-docs.ts`; printed in [tools/](tools/) |
-| How-to guides for multi-step work | The guide tool (`nge_guide`, `precu_guide`), MCP resources `swg://skills/<name>` | [`skills/`](../skills/README.md) |
+| How-to guides for multi-step work | The guide tool (`guide`), MCP resources `swg://skills/<name>` | [`skills/`](../skills/README.md) |
 | A starting system prompt | MCP prompt `system_prompt`, resource `swg://prompts/system` | [`prompts/`](../prompts/README.md) |
 
 The skills are standard agent skill folders, so a host with skill support can also install them
@@ -327,6 +347,6 @@ as they are. An agent on a client with none still reaches them through the guide
 - **Tells need a host that can be woken.** MCP is pull-only: a player's `/tell` reaches an agent
   only through a channel adapter. The OpenClaw plugins in `plugins/` provide one per server.
 - **A character must be online** for the tools that act on it.
-- **`nge_eval` is off unless the SWG Source server sets `[GameServer] gmBridgeEval=true`.**
+- **`eval` is off unless the SWG Source server sets `[GameServer] gmBridgeEval=true`.**
 - **Every holder of the token is trusted alike.** Guards apply to the character being changed, not
   to who is calling.

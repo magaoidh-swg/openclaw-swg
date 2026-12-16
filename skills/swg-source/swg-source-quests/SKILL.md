@@ -1,20 +1,20 @@
 ---
 name: swg-source-quests
-description: Ground quests on a SWG Source (NGE) server - how a quest chain is stored in the quest tables, how to read the next quest and its branches from disk, and how to move a character along a chain with nge_quest without skipping rewards. Use when asked to complete, skip, fix, reset or explain quests or a quest line such as Legacy.
+description: Ground quests on a SWG Source (NGE) server - how a quest chain is stored in the quest tables, how to read the next quest and its branches from disk, and how to move a character along a chain with quest without skipping rewards. Use when asked to complete, skip, fix, reset or explain quests or a quest line such as Legacy.
 ---
 
 # Ground quests
 
 ## What the game stores
 
-A character's journal holds **active** and **completed** ground quests. `nge_quest action=list`
+A character's journal holds **active** and **completed** ground quests. `quest action=list`
 reads it (`state=completed` for the finished ones, `match=<text>` to filter). It is not in the
-database tables you can query with `nge_sql`, and not in object variables.
+database tables you can query with `sql`, and not in object variables.
 
 ## Where a quest is defined
 
 Two tables per quest, both under
-`dsrc/sku.0/sys.shared/compiled/game/datatables/` (read with `nge_read`, search with `nge_find`):
+`dsrc/sku.0/sys.shared/compiled/game/datatables/` (read with `read`, search with `find`):
 
 | File | Useful columns |
 |---|---|
@@ -22,15 +22,15 @@ Two tables per quest, both under
 | `questtask/quest/<name>.tab` (one row per task) | `ATTACH_SCRIPT` (the task type), `TASKS_ON_COMPLETE`, `GRANT_QUEST_ON_COMPLETE` (the next quest) |
 
 Line 1 is the column names, line 2 the column types, data starts on line 3. The quest's name for
-`nge_quest` is the file name without `.tab`.
+`quest` is the file name without `.tab`.
 
 A chain is not one list. The next quest is started in one of three ways:
 
 1. **By a task**: `GRANT_QUEST_ON_COMPLETE` on one of the quest's tasks. The game starts it when
-   that task completes, and `nge_quest action=complete` completes the tasks, so it starts by itself.
+   that task completes, and `quest action=complete` completes the tasks, so it starts by itself.
 2. **By an NPC conversation**: nothing in the quest's tables names it. A conversation script grants
    it when the player talks to the NPC. Find it with
-   `nge_find pattern=<finished quest name> path=dsrc/sku.0/sys.server/compiled/game/script/conversation`
+   `find pattern=<finished quest name> path=dsrc/sku.0/sys.server/compiled/game/script/conversation`
    and read the hits: a condition that checks the finished quest, and an action with
    `grantQuest(... "<next quest>")`. One NPC often offers several (a faction or profession choice).
 3. **By a prerequisite**: another quest's `PREREQUISITE_QUESTS` names the finished one; an NPC or a
@@ -38,13 +38,13 @@ A chain is not one list. The next quest is started in one of three ways:
 
 ## Moving a character along a chain
 
-1. `nge_quest action=list match=<line>` to see what is active now.
-2. `nge_quest action=complete name=<active quest>`. The game gives that quest's rewards and its
+1. `quest action=list match=<line>` to see what is active now.
+2. `quest action=complete name=<active quest>`. The game gives that quest's rewards and its
    own scripts may start the next quest.
 3. List again. Take what the game started; do not guess a name.
 4. Nothing new is active: the game expects the player to talk to an NPC. Search the conversation
    scripts for the finished quest's name (way 2 above), or find the quest whose
-   `PREREQUISITE_QUESTS` names it (`nge_find pattern=<name> path=…/questlist/quest`). Say which NPC
+   `PREREQUISITE_QUESTS` names it (`find pattern=<name> path=…/questlist/quest`). Say which NPC
    it is and what they offer. `action=grant` the next quest only when asked to skip the
    conversation, and when the NPC offers a choice, ask which unless it was already given.
 5. Repeat, one quest at a time, reporting each. Stop at the number asked for.
@@ -68,6 +68,6 @@ it; when it was not and the branch matters, ask before choosing.
 
 ## Limits
 
-- Space quests are a different system and `nge_quest` does not cover them. Say so.
+- Space quests are a different system and `quest` does not cover them. Say so.
 - A grant the game refuses returns its result code: 1 already active, 4 already complete,
   5 prerequisites not met, 6 excluded by another quest.

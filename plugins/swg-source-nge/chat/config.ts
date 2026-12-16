@@ -2,7 +2,7 @@
 // imports, so the tests can load it without the gateway.
 //
 // The channel has no server address or token of its own: it reaches the cluster
-// container the way the nge_* tools do, so it reads the plugin's config
+// container the way the game master's tools do, so it reads the plugin's config
 // (plugins.entries.swg-source-nge.config: serverContainer, inboxFile,
 // agentChatName, ...) next to its own section.
 

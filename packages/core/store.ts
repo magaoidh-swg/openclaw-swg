@@ -274,7 +274,7 @@ export interface Approval {
    * Set when this is the approval of a support ticket's plan and not of one call: `args` then holds
    * the ticket's number and the plan's calls (it is read from them), and approving it runs nothing
    * by itself. The ticket's agent runs the calls, one at a time and exactly as they stand here
-   * (nge_ticket action=act).
+   * (ticket action=act).
    */
   ticket?: number;
 }
@@ -556,6 +556,26 @@ const MIGRATION_LOCK = 736_600_1;
  * add one can merge in either order, and a database that already has the later one still gets the
  * earlier.
  */
+/**
+ * The tools that carried the prefix `nge_` when migration 15 was written. The list is that
+ * migration's and is not added to: a tool made later never had a prefix.
+ */
+const PREFIXED_TOOLS =
+  "status online logs console sql find read guide catalog grant inspect quest faction badge collection objvar inventory lots broadcast player spawn undo journal tell events canon draft activity story arc stop world news history situation scene actor scene_events narrate chronicle prop qatool eval backup restart approval ticket".split(
+    " ",
+  );
+const WAS_PREFIXED = PREFIXED_TOOLS.map((t) => `'nge_${t}'`).join(", ");
+/** Migration 15, the same in both dialects: `substr` and `replace` are in SQLite and in PostgreSQL. */
+const UNPREFIX: string[] = [
+  // The plan of a ticket is JSON, written by JSON.stringify: each call is {"tool":"<name>","args":{…}}.
+  // A quote inside an argument's text is written \", so only a call's own name can match.
+  `update approval set args = replace(args, '"tool":"nge_', '"tool":"') where tool = 'nge_ticket' and args like '%"tool":"nge!_%' escape '!'`,
+  `update ticket set plan = replace(plan, '"tool":"nge_', '"tool":"') where plan like '%"tool":"nge!_%' escape '!'`,
+  `update ticket_entry set data = replace(data, '"tool":"nge_', '"tool":"') where data like '%"tool":"nge!_%' escape '!'`,
+  `update tool_call set tool = substr(tool, 5) where tool in (${WAS_PREFIXED})`,
+  `update approval set tool = substr(tool, 5) where tool in (${WAS_PREFIXED})`,
+];
+
 const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string[] }> = [
   {
     id: 1,
@@ -826,6 +846,10 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
       `alter table gift add column agent text`,
     ],
   },
+  // 15: tool names without a prefix. What was recorded as nge_grant is grant from here on, so a
+  // filter of the activity log, a waiting approval and a ticket's plan name the tools as they are
+  // named now. A call's own arguments and results keep the words they had.
+  { id: 15, sqlite: UNPREFIX, postgres: UNPREFIX },
 ];
 
 /** The numbers of every migration this build knows, lowest first. */

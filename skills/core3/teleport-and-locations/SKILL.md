@@ -29,8 +29,8 @@ loaded fails.
   `managers/planet/planet_manager.lua`, `planetTravelPoints` per planet.
 
   ```text
-  precu_find pattern="Starport" path="managers/planet/planet_manager.lua" max=80
-  precu_find pattern="Mos Eisley" path="managers/planet/planet_manager.lua"
+  find pattern="Starport" path="managers/planet/planet_manager.lua" max=80
+  find pattern="Mos Eisley" path="managers/planet/planet_manager.lua"
   ```
 
   Each line is `{name = "...", x = ..., z = ..., y = ...}`. These are the
@@ -42,8 +42,8 @@ loaded fails.
   the `CITY` flag.
 
   ```text
-  precu_find pattern="theed" path="managers/planet/naboo_regions.lua"
-  precu_find pattern="CITY" path="managers/planet/tatooine_regions.lua"
+  find pattern="theed" path="managers/planet/naboo_regions.lua"
+  find pattern="CITY" path="managers/planet/tatooine_regions.lua"
   ```
 
 - **Height** for a region point: Core3's `getWorldFloor(x, y, zoneName)`
@@ -78,21 +78,21 @@ end
 ```
 
 ```text
-precu_lua name="MyGm:go" args=["Han","tatooine","3599.9","5","-4780.4"]
+lua name="MyGm:go" args=["Han","tatooine","3599.9","5","-4780.4"]
 ```
 
 - Print the old position first, so the move can be undone.
 - Use the height from a travel point or `getWorldFloor`, not a guess: too low
   and the character falls through the ground; too high and they drop.
 - Check it worked a few seconds later with a second call that prints
-  `getZoneName()` and the position, or with `precu_online`, which lists each
+  `getZoneName()` and the position, or with `online`, which lists each
   player's zone and x/y.
 - `getPlayerByName` also finds offline characters. Do not move an offline
   character unless asked; the move happens when they next log in, if at all.
 
 On servers with the `DungeonMaster` module, `DungeonMaster:move` moves a tagged
 object, an object id or a player on the same planet, with a dry run and undo:
-`precu_lua name="DungeonMaster:move" args=["player=Han","30","4","40","0"]`.
+`lua name="DungeonMaster:move" args=["player=Han","30","4","40","0"]`.
 
 ## Indoors (cells)
 
@@ -104,7 +104,7 @@ between servers and are not in the scripts in general.
   permission) in the room, then print `SceneObject(p):getParentID()` and the
   position. Core3's own screenplays hard-code cell ids for their static
   buildings, which hold on servers built from the same world data:
-  `precu_find pattern="switchZone\(|teleport\(" regex=true path="screenplays/dungeon"`.
+  `find pattern="switchZone\(|teleport\(" regex=true path="screenplays/dungeon"`.
 - **Use it**: `switchZone(zone, x, z, y, cellId)` with the in-cell position.
 - `CreatureObject(p):getInCellNumber()` gives the cell's number within its
   building, and `getBuildingParentID()` the building, for describing where

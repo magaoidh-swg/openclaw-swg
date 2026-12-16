@@ -1,12 +1,12 @@
 ---
 name: find-a-template
-description: Use when you need the exact name of an object, item, weapon, armour, deed, creature or NPC template on a SWGEmu (Core3) server, or must check a name exists before giving, spawning or granting it. Searches the server's own scripts with precu_find.
+description: Use when you need the exact name of an object, item, weapon, armour, deed, creature or NPC template on a SWGEmu (Core3) server, or must check a name exists before giving, spawning or granting it. Searches the server's own scripts with find.
 ---
 
 # Find a template
 
 Core3 defines every server object and every creature in Lua under
-`<coreDir>/scripts` (`bin/scripts` in the source tree). `precu_find` searches
+`<coreDir>/scripts` (`bin/scripts` in the source tree). `find` searches
 that tree read-only. Never guess a template: a wrong name makes `giveItem`
 return nil and `spawnMobile` spawn nothing.
 
@@ -46,8 +46,8 @@ Object paths:
 1. Search by a word from the item or creature, narrowed to its folder:
 
    ```text
-   precu_find pattern="t21" path="object/weapon"
-   precu_find pattern="addCreatureTemplate(rancor" path="mobile"
+   find pattern="t21" path="object/weapon"
+   find pattern="addCreatureTemplate(rancor" path="mobile"
    ```
 
    Each line is `<file under scripts/>:<line>: <text>`. At most `max` lines
@@ -57,7 +57,7 @@ Object paths:
    line, not from `clientTemplateFileName`:
 
    ```text
-   precu_find pattern="addTemplate(object_weapon_ranged_rifle_rifle_t21," path="object/weapon/ranged/rifle"
+   find pattern="addTemplate(object_weapon_ranged_rifle_rifle_t21," path="object/weapon/ranged/rifle"
    ```
 
 3. For a creature, the name is the second argument of
@@ -67,13 +67,13 @@ Object paths:
 4. Use `regex=true` for an extended regular expression:
 
    ```text
-   precu_find pattern="addTemplate\(.*(composite|bone)_chest" regex=true path="object/tangible/wearables/armor"
+   find pattern="addTemplate\(.*(composite|bone)_chest" regex=true path="object/tangible/wearables/armor"
    ```
 
 ## Checking a name before you use it
 
 - An object path is real when exactly one `ObjectTemplates:addTemplate(...)`
-  line names it. `precu_find pattern="\"object/.../name.iff\""` should return that
+  line names it. `find pattern="\"object/.../name.iff\""` should return that
   line.
 - A creature name can also be checked live, from your own Lua module (see
   scripts-and-safety): Core3's `creatureTemplateExists("rancor")` returns

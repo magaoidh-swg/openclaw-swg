@@ -73,7 +73,7 @@ export interface StoryRunDeps {
   openStory: (player: string, title: string, brief: string) => Promise<string>;
   closeStory: (story: string, result: "done" | "abandoned", text: string) => Promise<void>;
   note: (story: string, kind: string, text: string) => Promise<void>;
-  /** nge_chronicle, nge_prop and nge_scene as the service calls them; each answers the tool's text. */
+  /** chronicle, prop and scene as the service calls them; each answers the tool's text. */
   chronicle: (p: Record<string, unknown>) => Promise<string>;
   prop: (p: Record<string, unknown>) => Promise<string>;
   scene: (p: Record<string, unknown>) => Promise<string>;
@@ -102,7 +102,7 @@ const ACTIVE = "runs:active";
 const oidsIn = (text: string): string[] => /objects=([0-9,]+)/.exec(text)?.[1]?.split(",").filter(Boolean) ?? [];
 const says = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-/** The journal tasks of one quest, as nge_chronicle takes them. A scene is two: the way there, and the scene. */
+/** The journal tasks of one quest, as chronicle takes them. A scene is two: the way there, and the scene. */
 export function questTasks(quest: PlanQuest): Record<string, unknown>[] {
   const tasks: Record<string, unknown>[] = [];
   for (const step of quest.steps) {
@@ -125,14 +125,14 @@ export function questTasks(quest: PlanQuest): Record<string, unknown>[] {
 
 /** What the in-game agent is told about a story the service runs: its part is small and exact. */
 const REST =
-  "Stage nothing, grant nothing, complete nothing, and do not start another quest for this story. If the player is stuck, say so to the owner; nge_story action=restage places the open step again.";
+  "Stage nothing, grant nothing, complete nothing, and do not start another quest for this story. If the player is stuck, say so to the owner; story action=restage places the open step again.";
 
 export function runBrief(title: string, player: string, plan: Plan, voiced = false): string {
   const head = [
     `THIS STORY IS RUN BY THE SERVER for ${player}: "${title}". Its quests, creatures, things to find and scenes are placed and completed by rule as the player goes.`,
     voiced
       ? `Its characters answer the player by themselves, in their own voice: you are not told what they hear, and you do not speak through them. ${REST}`
-      : `Your part: when the player speaks to one of its characters, answer in that character's voice with nge_actor, in keeping with what follows. ${REST}`,
+      : `Your part: when the player speaks to one of its characters, answer in that character's voice with actor, in keeping with what follows. ${REST}`,
     "",
   ].join("\n");
   const outline = planOutline(plan);
@@ -282,7 +282,7 @@ export function createStoryRunner(d: StoryRunDeps) {
       await d.note(story, "run", `scene "${step.title}" played${scene.fighters.length ? `; ${scene.fighters.length} to defeat` : ""}`);
       if (!scene.fighters.length) await advance(run, task);
     } catch (e) {
-      await d.note(story, "run", `scene "${step.title}" could not be played: ${says(e)}. nge_story action=restage story=${story} tries again.`);
+      await d.note(story, "run", `scene "${step.title}" could not be played: ${says(e)}. story action=restage story=${story} tries again.`);
     }
   }
 
@@ -292,7 +292,7 @@ export function createStoryRunner(d: StoryRunDeps) {
     try {
       await d.chronicle({ player: run.player, action: "advance", chronicle: run.chronicle, task });
     } catch (e) {
-      await d.note(run.story, "run", `task ${task} could not be completed for the player: ${says(e)}. nge_story action=restage story=${run.story} tries again.`);
+      await d.note(run.story, "run", `task ${task} could not be completed for the player: ${says(e)}. story action=restage story=${run.story} tries again.`);
     }
   }
 
@@ -323,7 +323,7 @@ export function createStoryRunner(d: StoryRunDeps) {
         void playScene(run.story, task);
       }
     } catch (e) {
-      await d.note(run.story, "run", `step "${step.title}" could not be set up: ${says(e)}. nge_story action=restage story=${run.story} tries again.`);
+      await d.note(run.story, "run", `step "${step.title}" could not be set up: ${says(e)}. story action=restage story=${run.story} tries again.`);
     }
   }
 
@@ -399,7 +399,7 @@ export function createStoryRunner(d: StoryRunDeps) {
       try {
         await startQuest(run);
       } catch (e) {
-        await d.note(run.story, "run", `the next quest could not be started: ${says(e)}. nge_story action=restage story=${run.story} tries again.`);
+        await d.note(run.story, "run", `the next quest could not be started: ${says(e)}. story action=restage story=${run.story} tries again.`);
       }
       return;
     }
@@ -410,7 +410,7 @@ export function createStoryRunner(d: StoryRunDeps) {
   async function begin(contentId: string, player: string): Promise<string> {
     const store = await d.store();
     const content = await store.getContent(contentId);
-    if (!content || content.kind !== "story") throw new Refusal(`no story ${contentId} in the canon (nge_canon kind=story)`);
+    if (!content || content.kind !== "story") throw new Refusal(`no story ${contentId} in the canon (canon kind=story)`);
     if (content.state !== "approved" && content.state !== "active") throw new Refusal(`${contentId} is ${content.state}: a person approves a story on the Canon page before it can be started`);
     const plan = JSON.parse(content.data) as Plan;
     const problems = await d.verify(plan);
@@ -430,11 +430,11 @@ export function createStoryRunner(d: StoryRunDeps) {
   }
 
   return {
-    /** nge_story action=start: start an approved story for a character; at their next login when they are offline. */
+    /** story action=start: start an approved story for a character; at their next login when they are offline. */
     async start(contentId: string, wanted: string | undefined): Promise<string> {
       const store = await d.store();
       const content = await store.getContent(contentId);
-      if (!content || content.kind !== "story") throw new Refusal(`no story ${contentId} in the canon (nge_canon kind=story)`);
+      if (!content || content.kind !== "story") throw new Refusal(`no story ${contentId} in the canon (canon kind=story)`);
       if (content.state !== "approved" && content.state !== "active") throw new Refusal(`${contentId} is ${content.state}: a person approves a story on the Canon page before it can be started`);
       const plan = JSON.parse(content.data) as Plan;
       const player = wanted ?? plan.for;
@@ -453,10 +453,10 @@ export function createStoryRunner(d: StoryRunDeps) {
         return `${player} is not online: "${content.title}" starts when they next log in.`;
       }
       const story = await begin(contentId, player);
-      return `"${content.title}" started for ${player} as story ${story}: the first quest is in their journal. The server runs it from here; nge_story action=read story=${story} shows how far they are.`;
+      return `"${content.title}" started for ${player} as story ${story}: the first quest is in their journal. The server runs it from here; story action=read story=${story} shows how far they are.`;
     },
 
-    /** nge_story action=restage: put the open step of a story into the game again. */
+    /** story action=restage: put the open step of a story into the game again. */
     async restage(story: string): Promise<string> {
       return inTurn(story, async () => {
         const run = await load(story);

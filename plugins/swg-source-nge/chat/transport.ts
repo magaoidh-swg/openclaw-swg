@@ -1,4 +1,4 @@
-// The channel's way into the cluster: the same driver the nge_* tools use.
+// The channel's way into the cluster: the same driver the game master's tools use.
 // Inbound tells are tailed from inboxFile, and what scene actors sense from
 // eventsFile; replies go out as the bridge's `tell` verb, from agentChatName.
 import { createDockerClient, type DockerClient } from "../../../packages/docker-engine/docker.js";

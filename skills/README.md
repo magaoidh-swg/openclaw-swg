@@ -4,7 +4,7 @@ How-to guides for agents using this MCP server. Each is a standard agent skill (
 `name` and `description` front matter), so a host that supports skills can install the folder as it
 is.
 
-They are also **built into the server**: each driver's guide tool (`nge_guide`, `precu_guide`)
+They are also **built into the server**: each driver's guide tool (`guide`)
 lists and returns them, and they are MCP resources (`swg://skills/<name>`). An agent on a client
 with no skill support still reaches them, and the server's instructions name them.
 
@@ -26,10 +26,7 @@ game's data is laid out, and what to do when things go wrong.
 | `swg-source-chronicles` | Writing a quest into the journal: relics, waypoints on every step, pairing tasks with scenes |
 | `swg-source-scenes` | Directing a role-play scene: casting actors, instant reactions, following events, speaking for NPCs, narration, cleanup |
 
-## Core3 (`plugins/swg-emu-precu/skills/`)
-
-Core3's skills live with its OpenClaw plugin, which ships them as native skills; the Core3 driver
-serves the same files.
+## Core3 (`skills/core3/`)
 
 | Skill | Covers |
 |---|---|

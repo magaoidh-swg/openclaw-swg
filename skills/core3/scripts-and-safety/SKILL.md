@@ -1,25 +1,25 @@
 ---
 name: scripts-and-safety
-description: Use before writing, installing or calling your own Lua on a SWGEmu (Core3) server, and before anything destructive, wide or that touches players - backups, restarts, and acting on characters. Covers precu_script, precu_lua, precu_logs, precu_sql, precu_backup and precu_restart.
+description: Use before writing, installing or calling your own Lua on a SWGEmu (Core3) server, and before anything destructive, wide or that touches players - backups, restarts, and acting on characters. Covers script, lua, logs, sql, backup and restart.
 ---
 
 # Your own Lua, and staying safe
 
-For a one-off lookup or change, use `precu_eval` (see game-master): it returns
+For a one-off lookup or change, use `eval` (see game-master): it returns
 real results and is journalled with an undo. Write a module only for something
 you will call again, or that registers events or observers. You write it in your
-workspace, install it with `precu_script`, call it with `precu_lua`, and read what it
-printed with `precu_lua`'s output or `precu_logs`.
+workspace, install it with `script`, call it with `lua`, and read what it
+printed with `lua`'s output or `logs`.
 
 ## Rules first
 
 - **Never act on a player or character nobody asked you to act on.** Not to
   test, not to check something works. Ask the operator for a character to test
   on, or use a test character they name.
-- **Check who is online** with `precu_online` before anything players would notice
+- **Check who is online** with `online` before anything players would notice
   (spawns near them, teleports, weather, restarts), and say who is on.
 - **Back up before anything destructive or wide:** deleting objects, changing
-  many characters, SQL `UPDATE`/`DELETE`, a restart. `precu_backup label="before-<what>"`.
+  many characters, SQL `UPDATE`/`DELETE`, a restart. `backup label="before-<what>"`.
 - **Look before you change.** Read the value (`hasSkill`, `getCashCredits`,
   position, a `SELECT`) first, and print it, so the change can be undone.
 
@@ -81,7 +81,7 @@ one.
 ## Install, call, read
 
 1. Write `scripts/MyGm.lua` in your workspace.
-2. `precu_script action=put name=MyGm.lua`. A pre-install check runs first,
+2. `script action=put name=MyGm.lua`. A pre-install check runs first,
    then a syntax check inside the server (a syntax error installs nothing),
    then `init.lua` is regenerated and the console runs `reloadscreenplays`. No
    restart.
@@ -96,28 +96,28 @@ one.
      as `giveItem` that delete rows only to clean up a failure. The module
      is still installed. A function another screenplay defines is a known
      false positive; anything else, fix before you call it.
-3. `precu_lua name="MyGm:skill" args=["Han","combat_brawler_novice"]`.
+3. `lua name="MyGm:skill" args=["Han","combat_brawler_novice"]`.
    With `defaultLuaModule` set to `MyGm`, `name="skill"` is enough.
-4. Read the output. `precu_lua` returns the `[MyGm]` lines when `MyGm` is the
+4. Read the output. `lua` returns the `[MyGm]` lines when `MyGm` is the
    `defaultLuaModule`. Otherwise it returns only lines with `Lua`, `lua`,
    `ERROR`, `error` or `runLuaFunction`, so read your own lines with
-   `precu_logs since=2m grep="\[MyGm\]"`.
+   `logs since=2m grep="\[MyGm\]"`.
 5. `Failed to runLuaFunction` or `Exception in runLuaFunction` in the output
    means the call failed: a Lua error, a module that is not loaded, or a
-   function that is not defined. `precu_logs since=5m grep="MyGm|lua"` shows the
+   function that is not defined. `logs since=5m grep="MyGm|lua"` shows the
    error from the reload or the call.
 
-Other `precu_script` actions: `list` (installed modules), `cat <name.lua>`,
+Other `script` actions: `list` (installed modules), `cat <name.lua>`,
 `sync` (make the server match `scripts/`, after a rebuild or restore) and
 `rm <name.lua>` (also delete it from `scripts/`, or `sync` reinstalls it).
 
 ## Looking things up
 
-- `precu_find` searches the server's scripts (templates, mobiles, skills,
+- `find` searches the server's scripts (templates, mobiles, skills,
   planets); see find-a-template.
-- `precu_read` reads any script, the Lua API reference (`doc/lua-api/index.md`)
+- `read` reads any script, the Lua API reference (`doc/lua-api/index.md`)
   and this server's docs (`docs/`).
-- `precu_sql` queries the Core3 MariaDB database. It is read-only unless you pass
+- `sql` queries the Core3 MariaDB database. It is read-only unless you pass
   `write` and `confirmed_by_owner`. Accounts and the
   character list live there; skills, items and positions do not (they are in
   the object database, read them from Lua). Useful reads:
@@ -129,16 +129,16 @@ Other `precu_script` actions: `list` (installed modules), `cat <name.lua>`,
 
   A write needs the owner's yes; it takes a backup first and is journalled.
   Writes take effect at once; `admin_level` changes apply at next login.
-- `precu_console help` lists the console commands.
+- `console help` lists the console commands.
 
 ## Diagnosing a player's problem
 
-- Read `precu_logs` for the minutes around the problem before you name a cause.
+- Read `logs` for the minutes around the problem before you name a cause.
   Quote the lines you rely on.
 - A character's object being loaded proves nothing: the server keeps every
   character it has loaded in memory, online or not. Being in a zone, having a
   client, or being link dead are the facts that matter.
-- Install a probe with `precu_script put` before you call it with `precu_lua`. A
+- Install a probe with `script put` before you call it with `lua`. A
   result of `Failed to runLuaFunction ...: not defined`, `Exception in
   runLuaFunction` or a Lua error means the probe did not run: say so, and do
   not report what it would have found.
@@ -149,16 +149,16 @@ Other `precu_script` actions: `list` (installed modules), `cat <name.lua>`,
 
 ## Backups and restarts
 
-- `precu_backup` saves the world, tars the object databases and dumps MariaDB into
+- `backup` saves the world, tars the object databases and dumps MariaDB into
   a timestamped folder, keeping the newest 10. A part marked `FAILED` makes the
   backup incomplete. Read the report.
-- `precu_save` only writes the world to disk; it is not a backup.
-- `precu_restart` `stop` or `restart` on a running server is refused unless
-  nobody is online and a complete `precu_backup` was taken less than 15 minutes
-  ago in this gateway session. That is deliberate: a restart kicks everyone and
+- `save` only writes the world to disk; it is not a backup.
+- `restart` `stop` or `restart` on a running server is refused unless
+  nobody is online and a complete `backup` was taken less than 15 minutes
+  ago, since the game master service started. That is deliberate: a restart kicks everyone and
   loses anything since the last save. Do not try to work around it. If it
   refuses, say why (who is online, or no fresh backup) and ask the operator.
-- Script changes do not need a restart: `precu_script put` reloads screenplays.
+- Script changes do not need a restart: `script put` reloads screenplays.
   Changes to the server binary, `config.lua` or object templates do.
 - Spawned creatures and objects (`spawnMobile`, `spawnSceneObject`) are gone after
   a restart. Items given into an inventory, skills and credits persist.

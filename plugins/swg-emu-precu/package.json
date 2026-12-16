@@ -1,8 +1,8 @@
 {
   "name": "openclaw-swg-emu-precu",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "type": "module",
-  "description": "OpenClaw plugin for a SWGEmu (Core3) Pre-CU Star Wars Galaxies server run in Docker: game-master tools and skills (status, script search, who is online, Lua, console, logs, scripts, SQL, save, backup, guarded restart, game master) and the in-game /tell channel",
+  "description": "OpenClaw channel plugin for a SWGEmu (Core3) Pre-CU Star Wars Galaxies server: the in-game /tell channel. The tools come from the swg-gamemaster MCP server.",
   "license": "MIT",
   "author": "Patrick Magee",
   "repository": {
@@ -12,13 +12,11 @@
   },
   "files": [
     "index.ts",
-    "register.ts",
     "secret-contract-api.ts",
     "chat/",
     "!chat/**/*.test.ts",
     "dist/",
     "openclaw.plugin.json",
-    "skills/",
     "README.md",
     "CHAT.md"
   ],

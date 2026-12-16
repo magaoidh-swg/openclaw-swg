@@ -142,9 +142,22 @@ export function callerOf(userAgent: string | string[] | undefined): string {
  * Run one tool of a view and tell `onCall` about it. Every caller comes through here: an agent
  * over MCP, and the operator in the web application, so both are guarded and recorded alike.
  */
+/**
+ * The prefixes tool names once carried (`nge_status`, `precu_status`). A caller that still sends
+ * one is answered: the name is read without it when no tool has the name as sent.
+ */
+const OLD_PREFIX = /^(?:nge|precu)_/;
+
+/** The name a tool has now, for a name a caller sent: an old prefixed name is read without its prefix. */
+export function toolName(tools: readonly { name: string }[], sent: string): string {
+  if (tools.some((t) => t.name === sent)) return sent;
+  const bare = sent.replace(OLD_PREFIX, "");
+  return bare !== sent && tools.some((t) => t.name === bare) ? bare : sent;
+}
+
 export async function runTool(
   o: McpOptions,
-  name: string,
+  sent: string,
   args: Record<string, unknown>,
   by: {
     id: string;
@@ -162,6 +175,8 @@ export async function runTool(
   },
 ): Promise<{ content: Array<{ type: "text"; text: string }>; text: string; isError: boolean }> {
   const started = Date.now();
+  // Everything below, the log included, knows the call by the tool's name of today.
+  const name = toolName(o.tools, sent);
   const tool = o.tools.find((t) => t.name === name);
   const role = by.role ?? o.role ?? "gm";
   const gate = o.approvals;

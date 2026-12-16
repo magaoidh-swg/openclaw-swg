@@ -168,7 +168,7 @@ export function parkedText(a: Approval): string {
     `waiting for approval ${a.id}: a person has to approve this in the web application (Approvals). Nothing was done and nothing was sent to the game.`,
     `Why: ${ended(a.reason)}`,
     `Tell the player that a person is being asked; do not promise that it will happen. Do not send this call again: it runs by itself, with exactly these arguments, when a person approves it.`,
-    `Read its state with nge_approval action=read id=${a.id}. It waits until ${a.expires}.`,
+    `Read its state with approval action=read id=${a.id}. It waits until ${a.expires}.`,
   ].join("\n");
 }
 
@@ -208,7 +208,7 @@ export function createApprovals(o: ApprovalsOptions): Approvals {
     const same = waiting.find((a) => a.tool === call.tool && a.args === args && a.agent === call.agent?.id);
     if (same) return same;
     if (waiting.length >= APPROVALS_WAITING_MAX) {
-      throw new ApprovalProblem(`this needs a person's approval (${reason}), and ${waiting.length} approvals of yours are waiting already: no more are kept until a person has decided some (nge_approval action=list)`);
+      throw new ApprovalProblem(`this needs a person's approval (${reason}), and ${waiting.length} approvals of yours are waiting already: no more are kept until a person has decided some (approval action=list)`);
     }
     const hours = o.hours(call.role);
     const expires = new Date(now() + hours * 60 * 60 * 1000).toISOString();

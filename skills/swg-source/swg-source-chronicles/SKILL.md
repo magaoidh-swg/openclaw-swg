@@ -1,6 +1,6 @@
 ---
 name: swg-source-chronicles
-description: Writing a quest into a player's journal on a SWG Source (NGE) server with the game's Chronicles system through nge_chronicle - choosing relics, the kinds of task, putting a waypoint on every step, pairing a task with a scene, and managing a running quest. Use when a story needs a journey, objectives the player can see, or the game's own quest rewards.
+description: Writing a quest into a player's journal on a SWG Source (NGE) server with the game's Chronicles system through chronicle - choosing relics, the kinds of task, putting a waypoint on every step, pairing a task with a scene, and managing a running quest. Use when a story needs a journey, objectives the player can see, or the game's own quest rewards.
 ---
 
 # Writing a chronicle
@@ -13,7 +13,7 @@ when you resolve one of several open objectives yourself.
 
 **Things to find.** A task with `find: true` (no relic; planet, x, z and place required) is an
 objective the game cannot complete by itself. Start the quest, then place the thing with
-`nge_prop`: `chronicle` is the quest's id from the result, `task` is the find task's number,
+`prop`: `chronicle` is the quest's id from the result, `task` is the find task's number,
 and `x`, `z` put it at the waypoint. It completes when the player opens or uses the object, and
 not before, and they are shown the `text` you gave it. Use it for a cache at the end of a
 journey, a datapad a courier dropped, proof left at a camp.
@@ -40,7 +40,7 @@ it is not the story.
 
 ## Finding relics
 
-`nge_catalog kind=relic query=<words>`. Each row shows the relic, its kind and its data.
+`catalog kind=relic query=<words>`. Each row shows the relic, its kind and its data.
 
 | UIType in the row | Task | What the data says |
 |---|---|---|
@@ -61,12 +61,12 @@ Perform and retrieve relics do not work; the tool refuses them.
    craft task give `planet`, `x`, `z` and `place`, and say in the task text what is there. A
    player who does not know where to go has been given a chore, not a quest.
 2. **A hunt needs something to hunt.** Either the creature lives at the waypoint already (check
-   with `nge_find` in the spawn data, or send the player to a place you know), or you put it
-   there: when the travel task before it completes, cast them with `nge_scene` (`hold=false`) or
-   `nge_spawn` at the player, and set the task's `target` to that same creature name so the kills
+   with `find` in the spawn data, or send the player to a place you know), or you put it
+   there: when the travel task before it completes, cast them with `scene` (`hold=false`) or
+   `spawn` at the player, and set the task's `target` to that same creature name so the kills
    count.
 3. **Balance to the player.** A relic's level and the creatures it names should suit the
-   character's level from `nge_situation`. For creatures you spawn, the scenes guide has the rule.
+   character's level from `situation`. For creatures you spawn, the scenes guide has the rule.
 4. **Open with a voice.** A Message task first, from someone with a reason to ask. Close with one
    too, so the ending is told and not just a counter reaching its number.
 5. **Short.** Three to six tasks. Twelve is the limit, not the target. A player can hold four
@@ -78,9 +78,9 @@ Perform and retrieve relics do not work; the tool refuses them.
 
 A travel task brings the player to the place. Watch for it:
 
-1. `nge_chronicle action=status` shows which task each chronicle is on. Poll it while the player
+1. `chronicle action=status` shows which task each chronicle is on. Poll it while the player
    travels (every 20 to 30 seconds is enough).
-2. When the travel task is done, stage the scene there (`nge_scene`).
+2. When the travel task is done, stage the scene there (`scene`).
 3. If the scene itself is the objective (a conversation, a choice), add a task for it that only
    you can complete, and call `action=advance` when the scene resolves. A Message task right
    after it carries the outcome.
@@ -99,7 +99,7 @@ A travel task brings the player to the place. Watch for it:
 - There is no "talk to this NPC" task. A conversation is a scene.
 - Titles are at most 60 characters, the description 500, a task text 300, a message 500.
 - The game pays quest experience for a completed chronicle, and nothing else: no tokens and no
-  rating. A reward of your own is a separate, deliberate `nge_grant` when `status` shows the
+  rating. A reward of your own is a separate, deliberate `grant` when `status` shows the
   chronicle gone from the active list, with the usual rules. Say in the quest text what is
   promised, and keep the promise.
 - A Message task on `relic_comm_message_box` waits for the player to press OK. If they log out

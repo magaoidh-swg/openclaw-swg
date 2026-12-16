@@ -4,7 +4,7 @@
 //   - after ackAfterMs with nothing sent to that player yet, send ackText once;
 //   - then every stillWorkingMs without any tell to that player, send stillWorkingText (capped).
 // "Sent" means any tell to that character from agentChatName: the channel's replies and the
-// agent's own nge_tell progress lines both go through gm.sendTell, which records it here.
+// agent's own tell progress lines both go through gm.sendTell, which records it here.
 
 const lastSent = new Map<string, number>();
 

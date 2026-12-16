@@ -22,7 +22,7 @@ export const READ_MAX_LINES = 400;
 export const EVAL_RESULT_MAX = 8000;
 export const OVERRIDE_PATH = /^(managers\/(?:[a-z_]+\/)?[a-z_]+\.lua|config\/config-gm\.lua)$/;
 
-// ── precu_read ──────────────────────────────────────────────────────────────────
+// ── read ──────────────────────────────────────────────────────────────────
 
 /** Files that hold secrets (database password, REST token, TLS key) are never read. */
 const SECRET = [/(^|\/)config-local\.lua$/, /(^|\/)rest(\/|$)/, /\.(key|pem|crt)$/i, /(^|\/)\.env$/];
@@ -59,7 +59,7 @@ export function numberLines(text: string, from: number, max: number): string {
   return out.join("\n");
 }
 
-// ── precu_sql ───────────────────────────────────────────────────────────────────
+// ── sql ───────────────────────────────────────────────────────────────────
 
 /** One read-only statement: SELECT, SHOW, DESCRIBE, EXPLAIN or WITH ... SELECT, no second statement. */
 export function isReadOnlySql(query: string): boolean {
@@ -71,7 +71,7 @@ export function isReadOnlySql(query: string): boolean {
   );
 }
 
-// ── precu_eval ──────────────────────────────────────────────────────────────────
+// ── eval ──────────────────────────────────────────────────────────────────
 
 export function evalId(now: number, random: number): string {
   return `e${now.toString(36)}${Math.floor(random * 1e6).toString(36)}`;
@@ -221,7 +221,7 @@ export function createGm(d: GmDeps) {
     await d.exec(["rm", "-f", src, out], { allowFail: true, signal });
     if (r.code !== 0) {
       throw new GmRefusal(
-        `no result for eval ${id}: the server did not write ${out}. Is DungeonMaster:eval loaded (magaoidh-swg Core3 fork)? Check precu_logs.`,
+        `no result for eval ${id}: the server did not write ${out}. Is DungeonMaster:eval loaded (magaoidh-swg Core3 fork)? Check logs.`,
       );
     }
     let ok = false;
@@ -269,7 +269,7 @@ export function createGm(d: GmDeps) {
       const undo = typeof p.undo === "string" && p.undo.trim() ? p.undo : undefined;
       if (mode === "change" && !undo) {
         throw new GmRefusal(
-          "mode=change needs `undo`: a Lua snippet that reverses this change (precu_undo runs it). For a lookup use mode=read.",
+          "mode=change needs `undo`: a Lua snippet that reverses this change (undo runs it). For a lookup use mode=read.",
         );
       }
       const confirmed = p.confirmed_by_owner === true;

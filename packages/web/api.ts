@@ -21,6 +21,7 @@ import { AGENT_ID, APPROVAL_STATES, CONTENT_ID, CONTENT_KINDS, CONTENT_STATES, S
 import { ApprovalProblem } from "../core/approvals.js";
 import { AgentProblem } from "../core/agents.js";
 import { entryData, planOf, TICKET_STATES, TicketProblem, type Ticket, type TicketEntry, type TicketState } from "../core/ticket.js";
+import { featuresOf } from "./features.js";
 import { arcCost, BUDGET_DEFAULTS, dayStart, fmt, givenTotals, left, type Budgets } from "../core/budget.js";
 
 /** The phases of an arc's data; none when they cannot be read (the content check says what is wrong with them). */
@@ -122,6 +123,21 @@ async function planView(store: Store, a: Approval): Promise<Record<string, unkno
 
 /** Shortest operator password the web application accepts. */
 export const WEB_PASSWORD_MIN = 12;
+
+/**
+ * How the web application is switched on, from the service's environment, the same for every
+ * driver: SWG_MCP_WEB_PASSWORD (or _FILE) for the operator's sign-in, SWG_MCP_WEB=open for none,
+ * SWG_MCP_WEB_ACTIONS=on|off for running tools from the pages (on with a password unless set).
+ * `on` false: the data API is not served. Throws with what is wrong.
+ */
+export function webEnv(env: NodeJS.ProcessEnv, readFile: (path: string) => string): { on: boolean; password?: string; actions: boolean } {
+  const password = env.SWG_MCP_WEB_PASSWORD?.trim() || (env.SWG_MCP_WEB_PASSWORD_FILE ? readFile(env.SWG_MCP_WEB_PASSWORD_FILE).trim() : undefined);
+  if (password !== undefined && password.length < WEB_PASSWORD_MIN) throw new Error(`SWG_MCP_WEB_PASSWORD must be at least ${WEB_PASSWORD_MIN} characters`);
+  const open = env.SWG_MCP_WEB?.trim().toLowerCase() === "open";
+  const setting = env.SWG_MCP_WEB_ACTIONS?.trim().toLowerCase();
+  if (setting && setting !== "on" && setting !== "off") throw new Error("SWG_MCP_WEB_ACTIONS must be on or off");
+  return { on: !!password || open, ...(password ? { password } : {}), actions: setting ? setting === "on" : !!password };
+}
 const SESSION_COOKIE = "gm_session";
 const SESSION_MS = 12 * 60 * 60 * 1000;
 const BODY_MAX = 4096;
@@ -212,7 +228,9 @@ export interface WebOptions {
   store: () => Promise<Store>;
   /** What the overview shows about this server besides the store: version, world, who is online. */
   info: () => Promise<Record<string, unknown>>;
-  /** Every tool of the server, for the pages that explain them. */
+  /** The driver this instance runs: which kind of game server it serves. Shown, never asked about: what a page needs is in the features. */
+  driver?: string;
+  /** Every tool of the server, for the pages that explain them. What this server has is read from their names (features.ts). */
   tools?: () => WebTool[];
   /** Run a tool as the operator. Undefined: the web application only reads and writes content. */
   runTool?: (name: string, args: Record<string, unknown>, signal?: AbortSignal) => Promise<{ text: string; isError: boolean }>;
@@ -594,7 +612,12 @@ export function createWeb(o: WebOptions): WebHandler {
       });
     }
 
-    if (path === "/api/tools") return json(res, 200, { actions: o.runTool !== undefined, tools: o.tools?.() ?? [] });
+    if (path === "/api/tools") {
+      const tools = o.tools?.() ?? [];
+      // What this server has: the web application shows the pages for these and no others.
+      const features = featuresOf({ tools: tools.map((t) => t.name), modes: o.modes !== undefined, agents: o.agents !== undefined, maps: o.maps !== undefined, changes: o.changes !== undefined });
+      return json(res, 200, { ...(o.driver ? { driver: o.driver } : {}), features, actions: o.runTool !== undefined, tools });
+    }
     if (path === "/api/changes") {
       const all = o.changes?.() ?? [];
       const undone = new Set(all.filter((e) => e.tool === "undo" && e.ok !== false && e.undoes).map((e) => e.undoes));

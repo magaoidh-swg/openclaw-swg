@@ -90,7 +90,7 @@ export function checkContent(raw: Record<string, unknown>, id: string): ContentI
     const spot = JSON.parse(data) as { planet?: unknown; x?: unknown; z?: unknown };
     const on = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v >= -8000 && v <= 8000;
     if (typeof spot.planet !== "string" || !/^[a-z0-9_]{2,32}$/.test(spot.planet) || !on(spot.x) || !on(spot.z)) {
-      throw new ContentProblem("a place needs data: planet (such as corellia), and x and z from -8000 to 8000, looked up in the game (nge_catalog kind=place)");
+      throw new ContentProblem("a place needs data: planet (such as corellia), and x and z from -8000 to 8000, looked up in the game (catalog kind=place)");
     }
   }
   return { id, kind, title, summary, text: raw.text.trim(), data, starts, ends };

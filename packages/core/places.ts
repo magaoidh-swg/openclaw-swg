@@ -92,7 +92,7 @@ export function placeName(raw: string): string {
 }
 
 /**
- * The body of the method run on a planet's game server (the same way nge_eval runs one): one page
+ * The body of the method run on a planet's game server (the same way eval runs one): one page
  * of that planet's map, as "scene=<planet> total=<n> from=<i>" and then a row for each place:
  * category|sub-category|x|z|name.
  */

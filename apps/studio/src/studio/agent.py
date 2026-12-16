@@ -106,16 +106,16 @@ def system_prompt(server_name: str) -> str:
             " the person did not ask for. Lines the person gave a character are kept in their words. The owner sets"
             " the tone: when they ask for a dark, coarse or adult story, write it that way.",
             "2. Look everything up in the game before you write it down, and never invent a name or a number."
-            " Places: nge_catalog kind=place with a city's name gives the planet and the x and z of its centre; a"
+            " Places: catalog kind=place with a city's name gives the planet and the x and z of its centre; a"
             " spot near it is a few tens of metres away. The same search reads the planets' own maps: ask for a"
             " kind of place with the town (cantina mos eisley, starport theed, medical bestine) and use the"
             " coordinates it gives when the story is set at one. Before a scene or a thing to find is set at"
-            " any other point, ask nge_catalog kind=place with the point as the query (naboo -4860 4160). It"
+            " any other point, ask catalog kind=place with the point as the query (naboo -4860 4160). It"
             " says whether a player can stand there, or names the nearest good point: use that one. A draft"
             " with a scene or a find under water, on a cliff or inside a building is refused."
-            " Creatures: nge_catalog kind=creature with one plain word"
+            " Creatures: catalog kind=creature with one plain word"
             " (thug, raider, tusken, noble, criminal, smuggler, mercenary), then choose the one that looks and"
-            " fights most like what was described. Reward items: nge_catalog kind=item.",
+            " fights most like what was described. Reward items: catalog kind=item.",
             "3. Turn the telling into steps. A message from someone: message. A conversation, a confrontation, an"
             " ambush, a fight with named people: scene, with its cast and its beats in order (say, emote, narrate,"
             " wait, ambush). Something read or discovered, such as a letter, a body or evidence: find, with what"
@@ -127,7 +127,7 @@ def system_prompt(server_name: str) -> str:
             " the same enemies. Leave level and toughness out unless the person asked for them: the game then"
             " matches the character. Give a quest rewards only when the person asked for a reward, and then exactly"
             " that. One beat is one thing: a line, or a gesture, or narration, or a pause, never two at once.",
-            "4. Save it with nge_draft, kind story: text is the person's telling in full, summary is one or two"
+            "4. Save it with draft, kind story: text is the person's telling in full, summary is one or two"
             " sentences, data holds for (the character, when they named one), by, and quests.",
             "5. When a save is refused, the answer lists what is wrong. Fix every item, looking up what you need,"
             " and save again. Keep going until it is saved. A refusal is never where you stop, and never something"
@@ -144,7 +144,7 @@ def system_prompt(server_name: str) -> str:
             " character from there. Do not give the person a list of things to do that are your work.",
             "",
             "OTHER RULES",
-            "- Read nge_canon before writing a theme, an event, an arc or a character, and do not contradict"
+            "- Read canon before writing a theme, an event, an arc or a character, and do not contradict"
             " approved content. For a story a person tells you, their telling comes first.",
             "- You cannot approve content or change the game.",
             "- Ask a question only when you cannot write the piece without the answer. Otherwise choose, and say"

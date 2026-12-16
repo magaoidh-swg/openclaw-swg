@@ -124,14 +124,14 @@ function luaDescription(s: SwgSettings): string {
     `- waits up to ${Math.round(s.luaWaitMs / 1000)} seconds, polling container logs every ${s.pollIntervalMs}ms, and stops early when a line matches \`runLuaFunction ... result=\`, \`Failed to runLuaFunction\`, \`Exception in runLuaFunction\`, or \`Usage: runLuaFunction\``,
     `- returns lines matching ${mod ? `[${mod}], ` : ""}runLuaFunction, Lua, lua, ERROR, or error; if none match, returns every log line since the call; if nothing arrived, says so`,
     `- lines containing Failed to runLuaFunction, Exception in runLuaFunction${mod ? `, or [${mod}] ERROR` : ", or ERROR"} mean the call failed`,
-    "Does not install scripts, run SQL, save, back up, or start/stop/restart the server; those are separate precu_* tools.",
+    "Does not install scripts, run SQL, save, back up, or start/stop/restart the server; those are separate tools.",
   ].join("\n");
 }
 
 const CONSOLE_DESCRIPTION = [
   "Send one raw line to the SWGEmu server console and return every log line it printed within 5 seconds. Try command `help` for the list.",
   "`command` is the line (it may contain spaces). Optional `args` are appended with spaces; an argument containing whitespace is rejected, because the console splits on spaces.",
-  "Limits: one line, newlines are rejected. `shutdown` is refused: stop the server with precu_restart, which checks nobody is online and a backup is fresh. For Lua use precu_lua.",
+  "Limits: one line, newlines are rejected. `shutdown` is refused: stop the server with restart, which checks nobody is online and a backup is fresh. For Lua use lua.",
 ].join("\n");
 
 function scriptDescription(s: SwgSettings): string {
@@ -149,8 +149,8 @@ function scriptDescription(s: SwgSettings): string {
 
 function backupDescription(s: SwgSettings): string {
   return [
-    `Back up the world: console \`save\` (waits for it), then tar the Berkeley DB object databases into ${s.backupsDir ?? "<backupsDir>"}/<time>-<label>/world.tgz, then dump MariaDB ${s.databaseName} into ${s.databaseName}.sql in the same folder. Keeps the newest ${KEEP_BACKUPS}. Take one before anything destructive or wide, and before precu_restart.`,
-    "Works with the server running: the Berkeley DB region files (__db.*) are left out, and tar's 'file changed as we read it' (exit 1) is a warning as long as the archive reads back. The database dump is always taken. Each part is reported separately; a FAILED part makes the backup incomplete, and an incomplete backup does not prune older ones or satisfy precu_restart.",
+    `Back up the world: console \`save\` (waits for it), then tar the Berkeley DB object databases into ${s.backupsDir ?? "<backupsDir>"}/<time>-<label>/world.tgz, then dump MariaDB ${s.databaseName} into ${s.databaseName}.sql in the same folder. Keeps the newest ${KEEP_BACKUPS}. Take one before anything destructive or wide, and before restart.`,
+    "Works with the server running: the Berkeley DB region files (__db.*) are left out, and tar's 'file changed as we read it' (exit 1) is a warning as long as the archive reads back. The database dump is always taken. Each part is reported separately; a FAILED part makes the backup incomplete, and an incomplete backup does not prune older ones or satisfy restart.",
     "Can take several minutes.",
   ].join("\n");
 }
@@ -159,7 +159,7 @@ function restartDescription(s: SwgSettings): string {
   return [
     "Stop, start, or restart the SWGEmu game server container. Stop is graceful: Docker sends the stop signal and allows 300 s before killing; the server image's stop handling is expected to save the world.",
     "start and restart wait up to 10 minutes for the READY line.",
-    `Stopping or restarting a RUNNING server is refused unless nobody is online (${s.onlineFile ?? "config onlineFile"}) AND precu_backup completed less than 15 minutes ago since this server started. Restarts kick everyone; run precu_online first and say who is on.`,
+    `Stopping or restarting a RUNNING server is refused unless nobody is online (${s.onlineFile ?? "config onlineFile"}) AND backup completed less than 15 minutes ago since this server started. Restarts kick everyone; run online first and say who is on.`,
     "start, and any action on a server that is not running, has no guard.",
     OWNER_STOP_NOTE,
   ].join("\n");
@@ -184,6 +184,20 @@ function tool(
   });
 }
 
+/**
+ * What the operator cannot run from the web application, and why. The web application is behind a
+ * password at most; these run code on the game server, change what it loads, or stop it, and stay
+ * with an agent that holds the token.
+ */
+export const OPERATOR_BLOCKED: Readonly<Record<string, string>> = {
+  eval: "it runs code inside the game server; an agent with the token does that",
+  lua: "it runs a Lua function inside the game server; an agent with the token does that",
+  console: "it sends a line to the game server's console; an agent with the token does that",
+  script: "it installs Lua the game server loads; an agent with the token does that",
+  override: "it changes what the game server loads at its next start; an agent with the token does that",
+  restart: "it stops or restarts the game server; an agent with the token asks for that",
+};
+
 /** Append the tool's use case and examples (tool-docs.ts) to its description. */
 export function withDocs(def: ToolDefinition): ToolDefinition {
   return { ...def, description: [def.description, ...docLines(def.name)].join("\n") };
@@ -200,7 +214,7 @@ export function createTools(
     tool(
       server,
       {
-        name: "precu_status",
+        name: "status",
         label: "Server status",
         description:
           "Read-only. Report the SWGEmu game server and database containers: status, image, restart count, whether the console has printed READY, and how many players are online. Does not start, stop, or change the server.",
@@ -211,7 +225,7 @@ export function createTools(
     tool(
       server,
       {
-        name: "precu_find",
+        name: "find",
         label: "Search server scripts",
         description: [
           `Read-only. Search the server's Lua scripts under ${settings.coreDir}/scripts (object templates, mobiles, loot, skills, planets, screenplays) and return matching lines as \`<file>:<line>: <text>\`, file relative to scripts/.`,
@@ -239,7 +253,7 @@ export function createTools(
     tool(
       server,
       {
-        name: "precu_online",
+        name: "online",
         label: "Who is online",
         description:
           `Read-only. List who is online on the SWGEmu server, one player per line: first name, account id, admin level, zone, x/y, ip, session seconds. An empty server returns "nobody online". Reads ${settings.onlineFile ?? "config onlineFile"}; fails if it is not readable yet (the server writes it periodically once it is up).`,
@@ -250,7 +264,7 @@ export function createTools(
     tool(
       server,
       {
-        name: "precu_lua",
+        name: "lua",
         label: "Run Lua function",
         description: luaDescription(settings),
         parameters: {
@@ -278,7 +292,7 @@ export function createTools(
     tool(
       server,
       {
-        name: "precu_console",
+        name: "console",
         label: "Server console",
         description: CONSOLE_DESCRIPTION,
         parameters: {
@@ -300,7 +314,7 @@ export function createTools(
     tool(
       server,
       {
-        name: "precu_logs",
+        name: "logs",
         label: "Server log",
         description:
           "Read-only. The game server's container log. Defaults: since 10m, last 200 lines. Returns \"(nothing)\" when no line matches.",
@@ -322,7 +336,7 @@ export function createTools(
     tool(
       server,
       {
-        name: "precu_script",
+        name: "script",
         label: "Agent Lua scripts",
         description: scriptDescription(settings),
         parameters: {
@@ -340,7 +354,7 @@ export function createTools(
     tool(
       server,
       {
-        name: "precu_sql",
+        name: "sql",
         label: "SQL query",
         description: [
           `Run one SQL query against the MariaDB database ${settings.databaseName} (accounts, galaxy, characters) and return the table output. Runs inside the database container with its own root password; the plugin never sees it.`,
@@ -362,12 +376,12 @@ export function createTools(
     tool(
       server,
       {
-        name: "precu_read",
+        name: "read",
         label: "Read a server file",
         description: [
           `Read-only. Read a whole file, with line numbers, or list a folder, from the game server: scripts/... (every Lua script: screenplays, mobiles, objects, loot, managers, custom_scripts, your own modules in custom_scripts/agent), doc/... (the Lua API reference: doc/lua-api/index.md, globals, classes), conf/... (config.lua and friends), docs/... (what this server adds: docs/README.md, docs/systems/*).`,
           "Files that hold secrets (config-local.lua, rest/, keys) are refused.",
-          `Returns up to ${400} lines from from_line; read on with a larger from_line. Use precu_find to locate, precu_read to understand.`,
+          `Returns up to ${400} lines from from_line; read on with a larger from_line. Use find to locate, read to understand.`,
         ].join("\n"),
         parameters: {
           type: "object",
@@ -385,14 +399,14 @@ export function createTools(
     tool(
       server,
       {
-        name: "precu_eval",
+        name: "eval",
         label: "Run Lua",
         description: [
           "Run a Lua snippet on the live server now and get its return values back as JSON (pointers come back as object descriptions), plus anything it print()s. No module, no reload, real types.",
           "Runs in the DungeonMaster sandbox: spawn and item budgets, an instruction budget, checked object wrappers, no os, io or debug. Helpers inside the snippet: inspect(target, depth) — a character, NPC or item as a table (target: a pointer, an object id, or a player name); find(target) — a pointer; datatable(path, first, count) — a client datatable, e.g. datatables/skill/skills.iff; str('@skl_n:combat_marksman') — a client string.",
           "Modes:",
           "- read: any state-changing method or global is refused. Use it for every lookup.",
-          "- change (default): changes the world. `undo` is required: a snippet that reverses it (precu_undo runs it). Journalled.",
+          "- change (default): changes the world. `undo` is required: a snippet that reverses it (undo runs it). Journalled.",
           "- dangerous / destructive: os and io, and database deletes. Need confirmed_by_owner=true; a full backup is taken first. Journalled.",
           `Protected characters${settings.protectedCharacters.length ? ` (${settings.protectedCharacters.join(", ")})` : " (none configured)"} can only be read unless allow_protected and confirmed_by_owner are set.`,
           "Examples: `return inspect('Dele', 1)` (read); `local p = find('Dele'); CreatureObject(p):addCashCredits(1000, true); return 'ok'` with undo `CreatureObject(find('Dele')):subtractCashCredits(1000)` (change).",
@@ -418,10 +432,10 @@ export function createTools(
     tool(
       server,
       {
-        name: "precu_undo",
+        name: "undo",
         label: "Undo a change",
         description:
-          "Run the undo snippet of the newest journalled precu_eval change that has not been undone yet (or of the change with `id`), and journal it. Say what it reverses before you run it.",
+          "Run the undo snippet of the newest journalled eval change that has not been undone yet (or of the change with `id`), and journal it. Say what it reverses before you run it.",
         parameters: {
           type: "object",
           additionalProperties: false,
@@ -433,7 +447,7 @@ export function createTools(
     tool(
       server,
       {
-        name: "precu_journal",
+        name: "journal",
         label: "Change journal",
         description: "Read-only. The newest entries of the game master's journal: every change, undo, override, SQL write and tell, with its code. Use it to answer 'what did you change?'.",
         parameters: {
@@ -447,13 +461,13 @@ export function createTools(
     tool(
       server,
       {
-        name: "precu_override",
+        name: "override",
         label: "Lasting server overrides",
         description: [
-          "Lasting changes to how the server plays, kept on your volume so they survive image rebuilds. They apply at the next restart (precu_restart, with nobody online and a fresh backup).",
-          "- managers/<file>.lua: Lua globals of a manager config, loaded after the stock file and the server profile, e.g. managers/loot_manager.lua with `yellowChance = 1`. Wired managers: player_manager, loot_manager, resource_manager, mission/mission_manager, player_creation_manager, planet/planet_manager, jedi/frs_manager. Read the stock file first with precu_read scripts/managers/<file>.",
+          "Lasting changes to how the server plays, kept on your volume so they survive image rebuilds. They apply at the next restart (restart, with nobody online and a fresh backup).",
+          "- managers/<file>.lua: Lua globals of a manager config, loaded after the stock file and the server profile, e.g. managers/loot_manager.lua with `yellowChance = 1`. Wired managers: player_manager, loot_manager, resource_manager, mission/mission_manager, player_creation_manager, planet/planet_manager, jedi/frs_manager. Read the stock file first with read scripts/managers/<file>.",
           "- config/config-gm.lua: Core3 config lines appended to config-local.lua at start, e.g. `Core3.Rates = Core3.Rates or {}` then `Core3.Rates.LootCredits = 20`. It must run on an empty Core3 table (create every table you index); it is tested before install. Keys: docs/systems/server-rates.md.",
-          "Actions: list, cat, put (content = the whole file), rm. put and rm need confirmed_by_owner=true and are journalled. For a change that applies now, use precu_eval.",
+          "Actions: list, cat, put (content = the whole file), rm. put and rm need confirmed_by_owner=true and are journalled. For a change that applies now, use eval.",
         ].join("\n"),
         parameters: {
           type: "object",
@@ -472,7 +486,7 @@ export function createTools(
     tool(
       server,
       {
-        name: "precu_tell",
+        name: "tell",
         label: "Message a player",
         description:
           "Send a player a message on your own initiative: a system message if they are online, mail if not. For greetings, announcing an event, or a follow-up. Journalled. Keep it short and in character; do not spam.",
@@ -491,7 +505,7 @@ export function createTools(
     tool(
       server,
       {
-        name: "precu_save",
+        name: "save",
         label: "World save",
         description:
           "Console `save`: write the world to the object databases, and wait up to 120 s for the backup-finished line. Returns the last ObjectManager lines, or says no completion line arrived.",
@@ -502,7 +516,7 @@ export function createTools(
     tool(
       server,
       {
-        name: "precu_backup",
+        name: "backup",
         label: "World backup",
         description: backupDescription(settings),
         parameters: {
@@ -521,7 +535,7 @@ export function createTools(
     tool(
       server,
       {
-        name: "precu_restart",
+        name: "restart",
         label: "Stop, start, restart",
         description: restartDescription(settings),
         parameters: {

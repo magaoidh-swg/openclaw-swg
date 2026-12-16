@@ -1,15 +1,12 @@
 {
   "id": "swg-emu-precu",
   "name": "SWGEmu Pre-CU",
-  "version": "0.7.0",
-  "description": "Everything one agent needs for a SWGEmu (Core3) Pre-CU server run in Docker. Dungeon-master tools precu_* and skills over the Docker Engine socket: status, script search, who is online, Lua and console calls, logs, the agent's own Lua scripts, SQL, save, backup, a guarded stop/start/restart, and the game-master tools. Plus the channel swg-emu-precu: staff talk to the agent with an in-game /tell through the Core3 REST API. Every deployment value is config.",
+  "version": "0.8.0",
+  "description": "The in-game /tell channel for a SWGEmu (Core3) Pre-CU server: staff send /tell to the agent and it answers in tells, through the Core3 REST API. It registers no tools; the agent's tools come from the swg-gamemaster MCP server run with the core3 driver.",
   "enabledByDefault": false,
   "activation": {
     "onStartup": true
   },
-  "skills": [
-    "./skills"
-  ],
   "channels": [
     "swg-emu-precu"
   ],
@@ -100,122 +97,11 @@
   },
   "configSchema": {
     "type": "object",
-    "additionalProperties": false,
-    "properties": {
-      "serverContainer": {
-        "type": "string",
-        "description": "Docker container name of the Core3 game server. No default; every tool except precu_status and precu_sql needs it."
-      },
-      "databaseContainer": {
-        "type": "string",
-        "description": "Docker container name of the MariaDB container. No default; precu_sql and precu_backup need it. They run mariadb and mariadb-dump inside it with the container's own root password (see dbPasswordEnv); the plugin never holds the password."
-      },
-      "consoleCommand": {
-        "type": [
-          "string",
-          "array"
-        ],
-        "items": {
-          "type": "string"
-        },
-        "description": "Command run inside the server container (docker exec) to send one line to the Core3 console. A string is one executable; an array is an argv. The console line is appended as the last argument. No default; precu_lua, precu_console, precu_save, precu_backup and precu_script put/sync/rm need it."
-      },
-      "onlineFile": {
-        "type": "string",
-        "description": "The online-players JSON file the server writes (Core3 writes log/who.json), relative to coreDir unless absolute. No default; precu_online needs it, and precu_restart will not stop a running server without it."
-      },
-      "agentScriptsDir": {
-        "type": "string",
-        "description": "Directory inside the server container that precu_script installs the agent's Lua modules into, with a generated init.lua. The server's screenplays must include that init.lua. No default."
-      },
-      "backupsDir": {
-        "type": "string",
-        "description": "Directory inside the server container that precu_backup writes into (a volume, so backups outlive the container). No default."
-      },
-      "scriptsDir": {
-        "type": "string",
-        "description": "Directory the gateway process reads the agent's Lua modules from for precu_script put and sync (usually scripts/ in the agent's workspace). No default."
-      },
-      "defaultLuaModule": {
-        "type": "string",
-        "description": "Optional. Lua module precu_lua prefixes a bare function name with (name becomes Module:name), and whose [Module] log lines precu_lua returns. When unset, precu_lua requires Module:function."
-      },
-      "coreDir": {
-        "type": "string",
-        "description": "Core3 bin directory inside the server container: the working directory with databases/ and scripts/ (default /core3/bin)."
-      },
-      "databaseName": {
-        "type": "string",
-        "description": "MariaDB database Core3 uses (default swgemu)."
-      },
-      "dbPasswordEnv": {
-        "type": "string",
-        "description": "Environment variable inside the database container that holds the root password (default MARIADB_ROOT_PASSWORD, the official mariadb image's)."
-      },
-      "luaCheck": {
-        "type": "string",
-        "description": "Lua compiler inside the server container, run with -p to syntax-check a module before precu_script installs it (default luac5.3)."
-      },
-      "luaApiDir": {
-        "type": "string",
-        "description": "Optional. Directory of a generated Lua API reference inside the server container (globals.json, index.json, classes/*.json; the magaoidh-swg Core3 image has one at /core3/bin/doc/lua-api). precu_script put and sync then warn about calls to names that are not server globals and impossible argument counts, and refuse every call the reference marks destroys_database_rows. Read with docker exec cat and cached for 10 minutes. Without it only the destructive-method scan runs."
-      },
-      "docsDir": {
-        "type": "string",
-        "description": "Directory of the server's documentation inside the server container, read by precu_read docs/... Default /core3/docs (the magaoidh-swg Core3 image copies the fork's docs/ there)."
-      },
-      "evalDir": {
-        "type": "string",
-        "description": "Scratch directory inside the server container for precu_eval snippets and their JSON results. Default /tmp/gm-eval."
-      },
-      "protectedCharacters": {
-        "type": "array",
-        "items": {
-          "type": "string"
-        },
-        "description": "Character first names the game master may only read: precu_eval refuses any state-changing method on them unless allow_protected and confirmed_by_owner are set. Default none."
-      },
-      "luaInterpreter": {
-        "type": "string",
-        "description": "Lua interpreter inside the server container, used by precu_override to test config-gm.lua on an empty Core3 table. Default lua5.3."
-      },
-      "socketPath": {
-        "type": "string",
-        "description": "Docker Engine unix socket the gateway process can open (default /var/run/docker.sock). No credentials; the socket is the same one the docker CLI uses."
-      },
-      "requestTimeoutMs": {
-        "type": "number",
-        "description": "Timeout for one Docker API call, in milliseconds (default 120000)."
-      },
-      "luaWaitMs": {
-        "type": "number",
-        "description": "How long precu_lua waits for a result line in the server log, in milliseconds (default 15000)."
-      },
-      "pollIntervalMs": {
-        "type": "number",
-        "description": "Pause between log polls while waiting for console output, in milliseconds (default 500)."
-      }
-    }
+    "description": "The plugin has no settings of its own. The channel is set under channels.swg-emu-precu; the game server's containers and paths are settings of the swg-gamemaster server (SWG_MCP_CONFIG). Keys kept here from a version that registered tools are ignored.",
+    "additionalProperties": true,
+    "properties": {}
   },
   "contracts": {
-    "tools": [
-      "precu_status",
-      "precu_find",
-      "precu_online",
-      "precu_lua",
-      "precu_console",
-      "precu_logs",
-      "precu_script",
-      "precu_sql",
-      "precu_read",
-      "precu_eval",
-      "precu_undo",
-      "precu_journal",
-      "precu_override",
-      "precu_tell",
-      "precu_save",
-      "precu_backup",
-      "precu_restart"
-    ]
+    "tools": []
   }
 }

@@ -2,53 +2,8 @@
 // page that explains them all use it.
 import type { ContentKind } from "@/lib/api";
 
-/** The pages, grouped by what they are for. */
-export const NAV: Array<{ group: string; about: string; items: Array<{ to: string; label: string; about: string }> }> = [
-  {
-    group: "Write",
-    about: "What is written for this server's world, by you and by the authoring AI.",
-    items: [
-      { to: "/author", label: "Studio", about: "Tell the authoring AI what you want written. It saves drafts for you to approve." },
-      { to: "/canon", label: "Canon", about: "Everything written about this server's world: its setting, characters, places, stories and arcs. Not a record of what happened." },
-      { to: "/arcs", label: "Arcs", about: "Stories for many players at once, in phases. Start one, watch it, steer it." },
-    ],
-  },
-  {
-    group: "In the game",
-    about: "What is in the game now, and who is playing what.",
-    items: [
-      { to: "/", label: "Now", about: "Who is online, which stories are open, what just happened." },
-      { to: "/approvals", label: "Approvals", about: "What an agent asked for that waits for a person: approve it and it runs, refuse it and it never does." },
-      { to: "/tickets", label: "Tickets", about: "Players' problems, each from the first message to \"is it fixed?\": what was checked, the fix that was proposed, who approved it, what was done." },
-      { to: "/world", label: "World", about: "What the game master has put into the world for everyone: characters, objects, pushes on the war." },
-      { to: "/news", label: "News", about: "What the server's NewsNet says: each planet's edition, every headline and where it came from. Write, change or remove one." },
-      { to: "/stories", label: "Stories in play", about: "One character's story as it is being played: the plan for them and what has happened so far." },
-      { to: "/characters", label: "Characters", about: "The players' characters the game master has dealt with." },
-    ],
-  },
-  {
-    group: "Records",
-    about: "Who did what, for looking back. Nothing here is written by a person.",
-    items: [
-      { to: "/activity", label: "Agent activity", about: "Every tool call an AI agent or an operator made, with what was asked and what came back." },
-      { to: "/events", label: "Game log", about: "What the game server reported: logins, finished quests, what a scene's characters heard." },
-      { to: "/changes", label: "Changes", about: "What the game master changed in the game, with undo where there is one." },
-      { to: "/given", label: "Given", about: "Everything the game master gave or promised: by day, by agent and by character, with the budgets and what is left of each." },
-      { to: "/usage", label: "Model use", about: "What this application's own model calls used in the last 7 or 30 days: by job and by model, with tokens, failures and an estimated cost." },
-    ],
-  },
-  {
-    group: "Setup",
-    about: "How this application is set up.",
-    items: [
-      { to: "/modes", label: "Modes", about: "What each kind of agent may do: its tools, its limits, what waits for your approval, and who it may act on." },
-      { to: "/agents", label: "Agents", about: "Who holds a token: add an agent and see its token once, see when each was last used, withdraw one." },
-      { to: "/tools", label: "Tools", about: "Everything an agent can do on this server. Any of it can be run from here." },
-      { to: "/settings", label: "Settings", about: "Which AI model does which job, and the keys for them." },
-      { to: "/words", label: "What the words mean", about: "This application's words, each explained with an example." },
-    ],
-  },
-];
+// The navigation is in nav.ts, which has no imports of the application's, so its rule is tested as it is.
+export { NAV } from "@/lib/nav";
 
 /** The planets a headline can be news on, as the game names them. */
 export const NEWS_PLANETS = ["tatooine", "naboo", "corellia", "rori", "talus", "dantooine", "lok", "yavin4", "endor", "dathomir", "kashyyyk_main", "mustafar"];

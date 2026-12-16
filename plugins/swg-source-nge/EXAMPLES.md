@@ -9,7 +9,7 @@ refers to what you asked last.
 On an NGE server the agent works through the **agent bridge**, a Java script in the server's
 dsrc that takes a fixed set of verbs: grant, player fixes, spawn, undo, tell. It looks things up
 in the server's datatables, Java scripts and Oracle database. When no verb fits, it writes a
-short Java method, which the server compiles and runs live (`nge_eval`), with a second method
+short Java method, which the server compiles and runs live (`eval`), with a second method
 that reverses it. On Pre-CU the agent writes Lua for almost everything; here it reaches for a
 verb first and Java only when it has to. The replies are illustrative: names, numbers and
 object ids come from your server.
@@ -29,8 +29,8 @@ Holocron tells you: Removed the five womp rats.
 Holocron tells you: One greater krayt dragon (level 90) within 40 m of Kira. She is level 34; it will kill her. Still want it?
 ```
 
-*How:* `nge_catalog kind=creature` for the name in `creatures.tab`, `nge_spawn` (1 to 20
-creatures around a character, optional level and radius), `nge_undo` to despawn.
+*How:* `catalog kind=creature` for the name in `creatures.tab`, `spawn` (1 to 20
+creatures around a character, optional level and radius), `undo` to despawn.
 
 ## Granting items, credits, skills and XP
 
@@ -48,8 +48,8 @@ Holocron tells you: Gave Tobin expertise_me_heal_1 (Improved Healing). He has 2 
 Holocron tells you: A character builder terminal is in your inventory.
 ```
 
-*How:* `nge_catalog` to find the right name in `master_item.tab`, `skills.tab` or
-`buff.tab`, then `nge_grant` with kind `static_item`, `template`, `credits`, `xp`, `skill`,
+*How:* `catalog` to find the right name in `master_item.tab`, `skills.tab` or
+`buff.tab`, then `grant` with kind `static_item`, `template`, `credits`, `xp`, `skill`,
 `buff` or `frog`.
 
 More than 10 objects at once, more than a million credits, or anything for a protected
@@ -65,7 +65,7 @@ Holocron tells you: Eight Tusken raiders (level 20) around Kira, and I sent Kira
 Holocron tells you: There is no buff by that name in buff.tab. The closest are holocron_heal and event_crafting_bonus. Which one?
 ```
 
-*How:* `nge_spawn`, `nge_tell`, `nge_grant kind=buff`, and `nge_qatool` for anything the
+*How:* `spawn`, `tell`, `grant kind=buff`, and `qatool` for anything the
 game's own QA tool does. Scenes are simpler than on Pre-CU for now: spawns around a
 character and tells, without patrols, speech or timed steps.
 
@@ -88,9 +88,9 @@ Holocron tells you: Removed 14 skills starting with class_smuggler from Kira. Th
 Holocron tells you: His quest state has task 6 active but task 7 complete. I can mark task 6 complete; the undo would set it active again. Go ahead?
 ```
 
-*How:* `nge_player` with `warp` (scene and coordinates), `revive`, `heal`, `clearbuffs` or
-`revoke_skills` (by prefix); `nge_find` and `nge_read` for where a place is or how a quest
-works; `nge_eval mode=read` to look at the character, then `nge_eval` with an undo body to
+*How:* `player` with `warp` (scene and coordinates), `revive`, `heal`, `clearbuffs` or
+`revoke_skills` (by prefix); `find` and `read` for where a place is or how a quest
+works; `eval mode=read` to look at the character, then `eval` with an undo body to
 fix it.
 
 ## Changes no verb covers
@@ -103,9 +103,9 @@ Holocron tells you: Set magaoidh.event.holocron = 2 on Kira and Tobin. Say undo 
 Holocron tells you: Ann uses 7 of 10 lots: a large house (5) and a harvester (2).
 ```
 
-*How:* `nge_eval`, which compiles a Java method and runs it on the player's game server
+*How:* `eval`, which compiles a Java method and runs it on the player's game server
 (`self` is the player), or in console context when no player is named. `read` mode is
-checked to change nothing. `change` mode needs an undo body, which `nge_undo` runs. Anything
+checked to change nothing. `change` mode needs an undo body, which `undo` runs. Anything
 touching files, processes or deleting objects waits for a person's approval and takes a
 backup first.
 
@@ -119,8 +119,8 @@ Holocron tells you: The world database still lists the necklace and bracelet in 
 Holocron tells you: Gave Kira both rings again. Both are journalled; say undo to remove them.
 ```
 
-*How:* `nge_sql` (read-only) against the Oracle world database to find the character's
-objects and their containers, `nge_catalog` for the item, `nge_grant` for a replacement.
+*How:* `sql` (read-only) against the Oracle world database to find the character's
+objects and their containers, `catalog` for the item, `grant` for a replacement.
 The agent never edits Oracle directly.
 
 ## Looking things up
@@ -139,8 +139,8 @@ Holocron tells you: rancor is level 59 in creatures.tab; bull_rancor 72, mutant_
 Holocron tells you: Since 18:00: Kira (18:42), Tobin (19:10), Ann (19:55, logged out 20:30).
 ```
 
-*How:* `nge_online`, `nge_status`, `nge_catalog`, `nge_find`, `nge_read`, `nge_events`
-(logins and logouts), `nge_console` for CentralServer state.
+*How:* `online`, `status`, `catalog`, `find`, `read`, `events`
+(logins and logouts), `console` for CentralServer state.
 
 ## Server care
 
@@ -152,12 +152,12 @@ Holocron tells you: Data Pump backup done: swgnge-20261214-2210-before-patch.dmp
 Holocron tells you: Not yet: Tobin is online. I restart only with nobody online and a backup from the last 15 minutes.
 ```
 
-*How:* `nge_backup` (Oracle Data Pump), `nge_restart` with its guard.
+*How:* `backup` (Oracle Data Pump), `restart` with its guard.
 
 ## What it will not do on its own
 
 - Change a **protected character** (the owner's own) before a person approved it.
 - Grant more than 10 objects or a million credits at once before a person approved it.
-- Write to the database: `nge_sql` is read-only.
+- Write to the database: `sql` is read-only.
 - Restart while anyone is online, or without a backup from the last 15 minutes.
 - Run `/qatool` as anyone but the configured staff characters.

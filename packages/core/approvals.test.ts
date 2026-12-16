@@ -27,13 +27,13 @@ function kept(name: string, open: () => Promise<Store>, reopen?: () => Promise<S
     });
     // a role of this run's own, so a database that is reused does not mix runs
     const role = `gm${run}`;
-    const ask = (s: Store, args: string, expires = at(24 * 60)) => s.addApproval({ role, client: "test-client", tool: "nge_grant", args, reason: "5000000 credits is above the cap", expires }, at(0));
+    const ask = (s: Store, args: string, expires = at(24 * 60)) => s.addApproval({ role, client: "test-client", tool: "grant", args, reason: "5000000 credits is above the cap", expires }, at(0));
 
     it("keeps a waiting call with a number, who asked, and its arguments as they were sent", async () => {
       const s = await get();
       const args = JSON.stringify({ player: "kira", kind: "credits", count: 5_000_000, note: "x".repeat(6000) });
       const a = await ask(s, args);
-      expect(a).toMatchObject({ role, client: "test-client", tool: "nge_grant", args, reason: "5000000 credits is above the cap", state: "waiting", created: at(0), expires: at(24 * 60) });
+      expect(a).toMatchObject({ role, client: "test-client", tool: "grant", args, reason: "5000000 credits is above the cap", state: "waiting", created: at(0), expires: at(24 * 60) });
       expect(Number.isInteger(a.id) && a.id > 0).toBe(true);
       expect(a.decidedBy).toBeUndefined();
       const b = await ask(s, "{}");
@@ -82,7 +82,7 @@ function kept(name: string, open: () => Promise<Store>, reopen?: () => Promise<S
       expect(await s.failInterruptedApprovals(at(63), "the service stopped")).toBeGreaterThanOrEqual(1);
       expect(await s.getApproval(long.id)).toMatchObject({ state: "failed", result: "the service stopped" });
 
-      const own = await s.addApproval({ role: "operator", client: "web", tool: "nge_stop", args: "{}", reason: "the stop switch", expires: at(0) }, at(0), { state: "done", by: "operator", result: "stopped" });
+      const own = await s.addApproval({ role: "operator", client: "web", tool: "stop", args: "{}", reason: "the stop switch", expires: at(0) }, at(0), { state: "done", by: "operator", result: "stopped" });
       expect(own).toMatchObject({ state: "done", decidedBy: "operator", decidedAt: at(0), result: "stopped" });
     });
 
@@ -177,7 +177,7 @@ describe("from parked to done, refused or expired", () => {
     expect(parked.text).toMatch(/^waiting for approval \d+: a person has to approve this in the web application \(Approvals\)/);
     expect(parked.text).toContain("Why: 5000 credits is above the cap of 100.");
     expect(parked.text).toContain("Tell the player that a person is being asked");
-    expect(parked.text).toContain(`nge_approval action=read id=${id(parked.text)}`);
+    expect(parked.text).toContain(`approval action=read id=${id(parked.text)}`);
     expect(reached).toEqual([{ count: 50 }]);
     expect(await store.getApproval(id(parked.text))).toMatchObject({ state: "waiting", role: "gm", client: "an-agent", tool: "give", args: '{"count":5000,"player":"kira"}', expires: at(24 * 60) });
     // the ask is in the activity log like any call

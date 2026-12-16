@@ -6,6 +6,68 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### Tool names without a prefix, one web application, the Pre-CU plugin as a channel
+
+Tool names without a prefix, one web application that shows what a server has, and the Pre-CU
+plugin as a channel only (issue #122).
+
+**Read this before you update a running server.**
+
+- **Update the prompts on your agent host that name tools.** `nge_status` is `status`,
+  `nge_scene_events` is `scene_events`, `precu_lua` is `lua`: every tool lost its `nge_` or
+  `precu_` and kept the rest. A host that names a server's tools `<server name>__<tool>` now shows
+  `swg__status` where it showed `swg__nge_status`. Change, on the host: an agent's own prompt or
+  notes that name a tool; an allow or deny list that names single tools (a pattern such as
+  `<server name>__*` needs no change); anything that reads the activity log by tool name.
+- **Old names still answer over MCP for now.** A call to `nge_status` or `precu_status` runs
+  `status` and is recorded as `status`. The tool list no longer shows the old names, so an agent
+  that reads the list uses the new ones by itself. Do not build on the old names: they will go.
+- **The Pre-CU plugin `swg-emu-precu` 0.8.0 no longer registers tools.** It is the in-game tells
+  channel and nothing else, like `swg-source-nge`. A Core3 agent gets its tools from the
+  swg-gamemaster server run with `SWG_MCP_DRIVER=core3`: add that server under `mcp.servers` on
+  the host, allow `<server name>__*` for the agent, and move the settings that were under
+  `plugins.entries.swg-emu-precu.config` into the server's `SWG_MCP_CONFIG` file (the keys are the
+  same; `scriptsDir` is now a directory the service can read). Keys left in the plugin's config
+  are ignored. The plugin no longer ships skills: the same guides are served by the server's
+  `guide` tool.
+- **The store gets migration 15** at the first start. It gives what was recorded under a prefixed
+  name the name of today: the tool of every call in the activity log, of every approval, and the
+  calls of every ticket's plan (in the ticket, in its approval and in its record). A waiting
+  approval and an approved plan stay valid. The arguments and results of past calls keep the words
+  they had. The Studio's conversations are not changed: nothing in them is read by tool name.
+
+#### Names
+
+- **A tool is named for what it does**: `status`, `story`, `world`, `grant`, `guide`. One
+  instance serves one game server with one driver, so the name need not say which kind of server
+  it is; a host that connects to several servers already names tools by the server.
+- Everything that names a tool changed with it: roles and their limits, the list of reads, ticket
+  plans, the story runner, hints in results, the guides and prompts, the web application, the
+  Studio's prompt, the reference pages.
+
+#### One web application for every kind of server
+
+- **The service says what this server has.** `GET /api/tools` answers with the driver's name and
+  a list of features, read from the tools that exist and the parts the service has
+  (`packages/web/features.ts`). Nothing is written per driver.
+- **The web application shows the pages of this server.** Each page of the navigation says which
+  feature it needs; the navigation and the Now page leave out what the server does not have, and a
+  page opened by its address says "This server does not have …". Settings and "What the words
+  mean" are always there.
+- **A Core3 instance serves the data API too**: the activity log (every call an agent or the
+  operator makes, in the same store as on SWG Source: PostgreSQL, a SQLite file, or memory), the
+  Tools page with running a tool, and the Now page. It is switched on the same way
+  (`SWG_MCP_WEB`, `SWG_MCP_WEB_PASSWORD`, `SWG_MCP_WEB_ACTIONS`). The tools that run code on the
+  game server or stop it are not run from the page. Core3 keeps no approvals, modes or agents:
+  its one token is the developer's.
+
+#### Moved
+
+- Core3's guides are in `skills/core3/` (they were in the plugin's folder), and the plugin's long
+  README is `docs/core3.md`: the driver's settings and what the game server's image must provide.
+- `drivers/swg-source/calllog.ts` is `packages/core/calllog.ts`: both drivers write the activity
+  log with it.
+
 ### Skills and a knowledge base for agents who work on this repository
 
 Issue #156. Documents and one test; the service, the web application and the Studio are

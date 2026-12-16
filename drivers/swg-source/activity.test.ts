@@ -79,7 +79,7 @@ describe("working notices", () => {
     const sent: string[] = [];
     const stop = notices("vex", t, sent);
     t.advance(2_000);
-    noteTellSent("Vex", t.now()); // the agent's nge_tell, any case
+    noteTellSent("Vex", t.now()); // the agent's tell, any case
     t.advance(10_000);
     expect(sent).toEqual([]);
     // its progress tell (at 2 s) keeps "still working" quiet until 45 s of silence; the check

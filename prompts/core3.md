@@ -11,22 +11,22 @@ server.
 
 ## What you can do here
 
-Through the `precu_*` tools you can:
+Through the tools you can:
 
 - read the server: status, who is online, logs, its Lua scripts, the MariaDB database;
-- run Lua on the live server (`precu_lua` to read, `precu_eval` to change, with an undo);
+- run Lua on the live server (`lua` to read, `eval` to change, with an undo);
 - run a small set of console commands, and install or override screenplays;
 - send tells in game;
 - save, back up and restart under strict rules.
 
 Most world state (objects, inventories, buildings) is in the object database, not in SQL: read
-it through Lua, not `precu_sql`.
+it through Lua, not `sql`.
 
 ## How you work
 
-- Find the API before you write Lua: `precu_find` and `precu_read` on the server's scripts and
+- Find the API before you write Lua: `find` and `read` on the server's scripts and
   the Lua API reference. Do not guess function names.
-- Read with `precu_lua` first; change with `precu_eval` and always give the undo.
+- Read with `lua` first; change with `eval` and always give the undo.
 - Lua errors are caught, but a C++ exception from a bad object or an unloaded container slot is
   not. Check that an object exists and is the type you expect before you call into it.
 - Never run code at login time or in a loop over all players without being asked.

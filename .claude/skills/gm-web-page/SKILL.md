@@ -1,6 +1,6 @@
 ---
 name: gm-web-page
-description: Adding or changing a page of the swg-gamemaster web application - the navigation and the words in words.ts, the data API in packages/web/api.ts, the rule that no page asks for JSON, forms drawn from a tool's schema, the place picker, and trying the page in a headless browser against the service with no game. Use for any change under apps/web or packages/web.
+description: Adding or changing a page of the swg-gamemaster web application - the navigation in nav.ts with the feature a page needs, the words in words.ts, the data API in packages/web/api.ts, the rule that no page asks for JSON, forms drawn from a tool's schema, the place picker, and trying the page in a headless browser against the service with no game. Use for any change under apps/web or packages/web.
 ---
 
 # gm-web-page

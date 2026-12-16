@@ -33,8 +33,8 @@ One instance of the application serves one game server. A second server gets a s
    web application before it reaches the game. A risky action waits for a person: the service
    parks the call and runs it when someone approves it on the Approvals page. An agent's claim
    that "the owner said yes" is not an approval, and no tool takes one as an argument (the
-   `confirmed_by_owner` argument is gone from the `swg-source` driver; Core3, which has no store,
-   still has it). A new risky action calls `needsApproval(reason)` before it sends anything to
+   `confirmed_by_owner` argument is gone from the `swg-source` driver; Core3, which keeps no
+   approvals, still has it). A new risky action calls `needsApproval(reason)` before it sends anything to
    the game; it never adds an argument. A support fix is approved as a whole: the plan of a
    ticket is one approval, and only the plan's calls are made.
 3. **A mode is a role: tools, limits, an approval policy, and who it may act on.** One token is
@@ -81,7 +81,7 @@ around it.
 | Web application | `apps/web` | React, shadcn/ui, built with Bun |
 | Studio service | `apps/studio` | Python 3.15, FastAPI, Strands Agents. Holds the models and their keys; the authoring agent and a character's voice |
 | OpenClaw channel plugins | `plugins/` | In-game tells to an agent. No tools |
-| Guides for in-game agents | `skills/`, `prompts/` | Served with the tools by the product. `npm run gen` after editing. Not the skills below |
+| Guides for in-game agents | `skills/<driver>/`, `prompts/` | Served with the tools by the product. `npm run gen` after editing. Not the skills below |
 | The game's side | Not in this repository: the GM bridge scripts live with the game's scripts | A change there needs a new game image and a restart |
 
 **Documents**, in this order: [README.md](README.md) (what is built and how far each part has
@@ -148,6 +148,12 @@ Each is one line here. Where a skill or a note has the detail, it is named.
 - The game is restarted only with nobody online and after a backup.
 - A new default must not make a running server less safe without saying so at the top of the
   changelog entry: the developer mode's "nobody is asked" is such a one.
+- A tool's name says what it does and nothing about the kind of server: `status`, never a prefix
+  for the driver or the era. One instance offers one driver's tools, and a host names them
+  `<server name>__<tool>` by itself. A plugin in `plugins/` registers no tools
+  ([`gm-add-a-tool`](.agents/skills/gm-add-a-tool/SKILL.md)).
+- A page says which feature it needs, and a feature is derived from the tools and parts an
+  instance has, never from the driver's name ([`gm-web-page`](.agents/skills/gm-web-page/SKILL.md)).
 - A tool names the character it acts on with `player`, `to` or `target`; a new tool is a change
   until `drivers/swg-source/changes.ts` lists it as a read; a tool that names game data is
   checked through `TOOL_NAMES`; a gift goes through `grant`; a support fix is a call of a

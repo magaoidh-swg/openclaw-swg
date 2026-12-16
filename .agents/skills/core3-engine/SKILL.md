@@ -41,16 +41,19 @@ repeat them.
 - **`read` reaches four roots** in the container: `scripts/`, `doc/` (the Lua API reference),
   `conf/`, and `docs/` (the fork's documentation). Files that hold secrets are refused
   (`resolveReadPath`).
-- **No store.** So no approvals page, no roles beyond the main token, no budgets, no canon, no
-  stories, no web application. A risky call takes `confirmed_by_owner` as an argument. That is
-  weaker than the `swg-source` driver's approvals ([AGENTS.md](../../../AGENTS.md), principle 2),
-  and it is known.
+- **The store holds the activity log and nothing else of this driver's.** No approvals, no roles
+  beyond the main token, no budgets, no canon, no stories. The web application shows what the
+  tools make possible: the Now page, the activity log, the Tools page
+  ([core3.md](../../../docs/core3.md#the-web-application-on-a-core3-server)). A risky call takes
+  `confirmed_by_owner` as an argument. That is weaker than the `swg-source` driver's approvals
+  ([AGENTS.md](../../../AGENTS.md), principle 2), and it is known.
 - **Nothing in the configuration has a default that names a deployment**: `consoleCommand`,
   `scriptsDir`, `agentScriptsDir`, `evalDir` and the others are settings
   ([mcp-server.md](../../../docs/mcp-server.md)); a tool that needs one refuses until it is set.
-- **The in-game channel and the Core3 guides** are in `plugins/swg-emu-precu` (an OpenClaw
-  plugin); its `skills/` are served to in-game agents by `guide`, and `npm run gen` bakes them
-  into `drivers/core3/guides.generated.ts`.
+- **The in-game channel** is `plugins/swg-emu-precu` (an OpenClaw plugin: a channel, no tools).
+  **The Core3 guides** are in `skills/core3/`: they are served to in-game agents by `guide`, and
+  `npm run gen` bakes them into `drivers/core3/guides.generated.ts`. The driver's settings and
+  what the server image must provide are in [core3.md](../../../docs/core3.md).
 
 ## What Core3 does not have
 

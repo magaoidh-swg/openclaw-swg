@@ -1,0 +1,71 @@
+// What this server has, and which pages that leaves. One instance of the application serves one
+// game server, and the service says what that server can do (`/api/tools`: the driver's name and a
+// list of features). No imports, so it is tested as it is (packages/web/features.test.ts).
+
+/** Every feature a page can need: the list the service answers from (packages/web/features.ts). */
+export const FEATURES = ["studio", "canon", "arcs", "approvals", "tickets", "world", "news", "stories", "characters", "events", "changes", "budgets", "modes", "agents", "map"] as const;
+export type Feature = (typeof FEATURES)[number];
+
+/** What a feature is called in a sentence: "This server does not have <words>." */
+export const FEATURE_WORDS: Record<Feature, string> = {
+  studio: "the Studio",
+  canon: "a canon",
+  arcs: "arcs",
+  approvals: "approvals",
+  tickets: "support tickets",
+  world: "changes to the world",
+  news: "news",
+  stories: "stories in play",
+  characters: "a record of characters",
+  events: "a game log",
+  changes: "a journal of changes the application can read",
+  budgets: "a record of what was given",
+  modes: "modes",
+  agents: "agents with a token of their own",
+  map: "maps of the planets",
+};
+
+/** What the service said about this server. `features` undefined: it did not say (an older service), and nothing is hidden. */
+export interface ServerHas {
+  driver?: string;
+  features?: readonly string[];
+}
+
+/** Does this server have what a page or a section needs? Something that needs nothing is always there. */
+export function has(server: ServerHas | undefined, needs: Feature | undefined): boolean {
+  if (needs === undefined) return true;
+  // Not known yet: nothing that needs a feature is shown until the service has answered.
+  if (server === undefined) return false;
+  return server.features === undefined || server.features.includes(needs);
+}
+
+interface Group<Item> {
+  group: string;
+  items: Item[];
+}
+
+/** The navigation for this server: the pages it has, and no group that is left empty. */
+export function navFor<Item extends { needs?: Feature }, G extends Group<Item>>(nav: readonly G[], server: ServerHas | undefined): G[] {
+  return nav.map((g) => ({ ...g, items: g.items.filter((item) => has(server, item.needs)) })).filter((g) => g.items.length > 0);
+}
+
+/** The feature the page at an address needs: that of the navigation's entry it belongs to (`/arcs/some-arc` belongs to `/arcs`). */
+export function needOf<Item extends { to: string; needs?: Feature }>(nav: ReadonlyArray<Group<Item>>, path: string): Feature | undefined {
+  const items = nav.flatMap((g) => g.items).filter((item) => (item.to === "/" ? path === "/" : path === item.to || path.startsWith(`${item.to}/`)));
+  return items.sort((a, b) => b.to.length - a.to.length)[0]?.needs;
+}
+
+/** What a page says when it is opened by its address on a server that does not have it. */
+export function missingText(needs: Feature, server: ServerHas | undefined): string {
+  return `This server does not have ${FEATURE_WORDS[needs]}${server?.driver ? `: its driver (${server.driver}) has no tools for it` : ""}.`;
+}
+
+/** How the Tools page groups the tools, in this order. */
+export const TOOL_GROUPS = ["Tell a story", "See the server", "Look things up", "Everything else"] as const;
+const GROUPED: Record<string, (typeof TOOL_GROUPS)[number]> = {};
+for (const name of ["story", "chronicle", "scene", "actor", "scene_events", "narrate", "situation", "canon", "draft"]) GROUPED[name] = "Tell a story";
+for (const name of ["status", "online", "logs", "console", "sql", "events", "activity", "journal"]) GROUPED[name] = "See the server";
+for (const name of ["catalog", "find", "read", "guide"]) GROUPED[name] = "Look things up";
+
+/** The group a tool is listed under: by its whole name. */
+export const toolGroup = (name: string): (typeof TOOL_GROUPS)[number] => GROUPED[name] ?? "Everything else";

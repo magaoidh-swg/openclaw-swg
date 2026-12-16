@@ -194,7 +194,7 @@ describe("bridge calls", () => {
     const id = calls[0]?.params.id ?? "";
     expect(text).toContain(`grant ${id} accepted: static_item weapon_rifle_dlt20_x x2 to kira`);
     expect(text).toContain("objects=9001,9002");
-    expect(text).toContain(`nge_undo id=${id}`);
+    expect(text).toContain(`undo id=${id}`);
     // The console line travels as one argument, never through the shell.
     const exec = engine.execs.find((e) => e.cmd[2]?.includes("ServerConsole"));
     expect(exec?.cmd[5]).toMatch(/^game any runScript gm\.gm_bridge grant id=/);
@@ -421,7 +421,7 @@ describe("guards", () => {
     await server.gm.qatool({ player: "Kira", command: "/qatool frog" });
     expect(calls[0]).toMatchObject({ method: "qatool", params: { player: "kira", command: "frog" } });
     const off = await boot({ settings: { staffCharacters: [] } });
-    await expect(off.server.gm.qatool({ player: "kira", command: "heal" })).rejects.toThrow(/nge_qatool is off/);
+    await expect(off.server.gm.qatool({ player: "kira", command: "heal" })).rejects.toThrow(/qatool is off/);
   });
 
   it("long tells are split at 512 characters", async () => {
@@ -432,7 +432,7 @@ describe("guards", () => {
 });
 
 describe("events and catalog", () => {
-  it("nge_events filters by type and since", async () => {
+  it("events filters by type and since", async () => {
     const { server, events } = await boot();
     events.append('{"ts":"2026-12-14T20:00:00Z","type":"login","player":"kira","oid":"1","scene":"tatooine"}');
     events.append("{torn");
@@ -442,16 +442,16 @@ describe("events and catalog", () => {
     await expect(server.events({ since: "yesterday" })).rejects.toThrow(/not a duration/);
   });
 
-  it("nge_events with no file yet", async () => {
+  it("events with no file yet", async () => {
     const { server, events } = await boot();
     events.data = undefined;
     expect(await server.events({})).toMatch(/no events yet/);
   });
 
-  it("nge_catalog returns names usable by nge_grant", async () => {
+  it("catalog returns names usable by grant", async () => {
     const { server } = await boot();
     const text = await server.catalog("dlt20", undefined, undefined);
-    expect(text).toBe("[item] 1 match(es); use as nge_grant kind=static_item name=<name>\n  weapon_rifle_dlt20_x  | DLT-20 | weapon");
+    expect(text).toBe("[item] 1 match(es); use as grant kind=static_item name=<name>\n  weapon_rifle_dlt20_x  | DLT-20 | weapon");
     await expect(server.catalog("x", "ship", undefined)).rejects.toThrow(/kind must be one of/);
   });
 });
@@ -543,7 +543,7 @@ describe("restart guards", () => {
 
   it("refuses without a fresh backup, and with a failed or stale one", async () => {
     const { server, engine, advance } = await boot();
-    await expect(server.restart("stop")).rejects.toThrow(/no backup taken by nge_backup/);
+    await expect(server.restart("stop")).rejects.toThrow(/no backup taken by backup/);
     await server.backup("x");
     advance(16 * 60_000);
     await expect(server.restart("stop")).rejects.toThrow(/is 16 min old/);
@@ -567,7 +567,7 @@ describe("restart guards", () => {
   });
 });
 
-// ---------------------------------------------------------------- nge_eval
+// ---------------------------------------------------------------- eval
 
 const SRC = "/swg-main/dsrc/sku.0/sys.server/compiled/game";
 const DATA = "/swg-main/data/sku.0/sys.server/compiled/game";
@@ -585,7 +585,7 @@ function evalScript(run: (c: BridgeCall) => { ok: boolean; text: string }): Scri
   };
 }
 
-describe("nge_eval", () => {
+describe("eval", () => {
   it("wraps the body in a fresh class, compiles it, runs it in console context and unescapes the reply", async () => {
     const { server, calls, files, javac, prunes, engine } = await boot({ script: evalScript(() => ({ ok: true, text: "a\\b\nsecond" })) });
     const text = await server.gm.eval({ mode: "read", code: 'return "x";' });
@@ -596,7 +596,7 @@ describe("nge_eval", () => {
     expect(call).toMatchObject({ method: "eval", params: { class: cls } });
     expect(call.params.player).toBeUndefined();
     const file = `${SRC}/script/gm/eval/${cls}.java`;
-    expect(files.get(file)).toBe(evalSource(cls, 'return "x";', `nge_eval ${id} mode=read console context`));
+    expect(files.get(file)).toBe(evalSource(cls, 'return "x";', `eval ${id} mode=read console context`));
     expect(files.get(file)).toContain(`public class ${cls} extends script.base_script`);
     // the code went in on stdin, never in the shell string
     const write = engine.execs.find((e) => e.cmd[2] === WRITE_SH);
@@ -644,7 +644,7 @@ describe("nge_eval", () => {
     expect(await server.gm.undo(undefined)).toMatch(/nothing to undo/);
   });
 
-  it("change journals the undo body; nge_undo runs it with the same player and args", async () => {
+  it("change journals the undo body; undo runs it with the same player and args", async () => {
     const { server, calls, files } = await boot({ script: evalScript((c) => ({ ok: true, text: `ran ${c.params.class}` })) });
     const text = await server.gm.eval({
       player: "kira",
@@ -654,7 +654,7 @@ describe("nge_eval", () => {
       summary: "set x on kira",
     });
     const id = calls[0]?.params.id ?? "";
-    expect(text).toContain(`journalled; undo with nge_undo id=${id}`);
+    expect(text).toContain(`journalled; undo with undo id=${id}`);
     expect(await server.gm.history(5)).toMatch(new RegExp(`${id} eval ok player=kira mode=change set x on kira \\(undoable\\)`));
     const undo = await server.gm.undo(undefined);
     expect(calls).toHaveLength(2);
@@ -708,7 +708,7 @@ describe("nge_eval", () => {
 });
 
 describe("0.3.0 extras", () => {
-  it("nge_player revoke_skills sends the prefixes; short prefixes are refused", async () => {
+  it("player revoke_skills sends the prefixes; short prefixes are refused", async () => {
     const { server, calls } = await boot();
     await expect(server.gm.player({ player: "kira", action: "revoke_skills" })).rejects.toThrow(/needs prefixes/);
     await expect(server.gm.player({ player: "kira", action: "revoke_skills", prefixes: "combat" })).resolves.toBeTypeOf("string");
@@ -718,10 +718,10 @@ describe("0.3.0 extras", () => {
     expect(text).toContain("revoke_skills kira prefixes combat_marksman,outdoors_scout");
   });
 
-  it("nge_catalog retries without spaces", async () => {
+  it("catalog retries without spaces", async () => {
     const { server } = await boot();
     const text = await server.catalog("dlt 20", "item", undefined);
-    expect(text).toBe('(no match for "dlt 20"; showing matches for "dlt20")\n[item] 1 match(es); use as nge_grant kind=static_item name=<name>\n  weapon_rifle_dlt20_x  | DLT-20 | weapon');
+    expect(text).toBe('(no match for "dlt 20"; showing matches for "dlt20")\n[item] 1 match(es); use as grant kind=static_item name=<name>\n  weapon_rifle_dlt20_x  | DLT-20 | weapon');
     expect(await server.catalog("womp rat", "item", undefined)).toBe('(no item matches "womp rat" or "womprat")');
   });
 });

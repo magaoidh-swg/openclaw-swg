@@ -29,7 +29,7 @@ describe("scene messages", () => {
     const fight = Array.from({ length: 9 }, () => scene("attacked", "kira"));
     const out = sceneMessages([...fight, scene("heard", "tobin", { text: "hello" }), JSON.stringify({ ts: "t", type: "scene", scene: "gate", actor: "9", kind: "defeated", who: "kira" })], "Holocron", () => false).map((l) => parseInboxLine(l));
     expect(out.map((t) => t?.from)).toEqual(["kira", "tobin", "kira"]);
-    expect(out[0]?.text).toContain("and 3 more (nge_scene_events)");
+    expect(out[0]?.text).toContain("and 3 more (scene_events)");
     expect(out[2]?.text).toContain("(scene gate)");
     expect(out[2]?.text).toContain("actor 9 was defeated by kira");
   });

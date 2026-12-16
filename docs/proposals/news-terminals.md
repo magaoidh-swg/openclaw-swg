@@ -155,7 +155,7 @@ Step 1 is built (issue #131): the news is kept by the service, written by rule, 
 page, told to characters that answer and to agents. It is described in
 `docs/design/game-master.md`, "The news". Two things differ from section 3:
 
-- The tool is `nge_news` with `read`, `add` and `remove`. There is no `publish`: a headline an
+- The tool is `news` with `read`, `add` and `remove`. There is no `publish`: a headline an
   agent adds waits for a person as any risky call does (the Approvals page), and is published
   when it is approved.
 - The service's half of step 2 is built too. It sends each running planet its edition with the

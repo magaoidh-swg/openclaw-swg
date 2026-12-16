@@ -41,17 +41,17 @@ class ScriptedRunner:
         self.fail = False
 
     def info(self, choice: ModelChoice) -> RunnerInfo:
-        return RunnerInfo(provider=choice.provider, model=choice.model, tools=["nge_canon", "nge_draft"], ready=True)
+        return RunnerInfo(provider=choice.provider, model=choice.model, tools=["canon", "draft"], ready=True)
 
     async def run(self, history: Sequence[Turn], prompt: str, choice: ModelChoice) -> AsyncIterator[ChatEvent]:
         self.seen.append((list(history), prompt))
         self.models.append((choice.job, choice.provider, choice.model, choice.effort))
         yield TextDelta("Looking at the canon. ")
-        yield ToolStarted("call-1", "nge_canon", {})
+        yield ToolStarted("call-1", "canon", {})
         yield ToolFinished("call-1", "SETTING\n(nothing written yet)", False)
         if self.fail:
             raise RuntimeError("the model went away")
-        yield ToolStarted("call-2", "nge_draft", {"kind": "theme", "title": "The Spice Shortage"})
+        yield ToolStarted("call-2", "draft", {"kind": "theme", "title": "The Spice Shortage"})
         yield ToolFinished("call-2", "draft the-spice-shortage-k3f9 saved", False)
         yield TextDelta("Saved a draft theme: The Spice Shortage.")
 
@@ -105,7 +105,7 @@ async def test_everything_else_needs_a_session(stack: tuple[httpx.AsyncClient, S
 async def test_a_conversation_is_kept_with_what_the_agent_did(stack: tuple[httpx.AsyncClient, ScriptedRunner]) -> None:
     client, runner = stack
     signed_in(client)
-    assert (await client.get("/studio/info")).json()["tools"] == ["nge_canon", "nge_draft"]
+    assert (await client.get("/studio/info")).json()["tools"] == ["canon", "draft"]
     conversation = (await client.post("/studio/conversations", json={})).json()
     assert conversation["title"] == "New conversation"
 
@@ -120,7 +120,7 @@ async def test_a_conversation_is_kept_with_what_the_agent_did(stack: tuple[httpx
     stream = response.text
     # assistant-ui's data stream: text deltas, tool calls with their arguments, tool results
     assert '0:"Looking at the canon. "' in stream
-    assert '"toolName":"nge_draft"' in stream.replace(" ", "")
+    assert '"toolName":"draft"' in stream.replace(" ", "")
     assert "draft the-spice-shortage-k3f9 saved" in stream
     assert "Saved a draft theme" in stream
 
@@ -257,7 +257,7 @@ def test_a_model_failure_is_explained_for_a_person() -> None:
 def test_a_turn_is_remembered_with_the_drafts_it_saved() -> None:
     saved = 'draft what-pell-owes-k3f9 saved (story, version 2): "What Pell Owes". Every creature was checked.'
     parts: list[JsonValue] = [
-        {"type": "tool-call", "id": "a", "name": "nge_draft", "args": {}},
+        {"type": "tool-call", "id": "a", "name": "draft", "args": {}},
         {"type": "tool-result", "id": "a", "result": "error: the story is not complete", "isError": True},
         {"type": "tool-result", "id": "b", "result": saved, "isError": False},
     ]

@@ -12,11 +12,11 @@ ready: **make no more changes**. Do not retry the call that preceded it.
 
 ## Find out what happened
 
-1. `nge_status`: are the containers up, is the cluster ready, when did it last save.
-2. `nge_logs since=15m grep="FATAL|SIGSEGV|not ready|ready for players"`: a stopped game server
+1. `status`: are the containers up, is the cluster ready, when did it last save.
+2. `logs since=15m grep="FATAL|SIGSEGV|not ready|ready for players"`: a stopped game server
    leaves a `FATAL` line with the reason, then the cluster restarts that planet by itself.
-3. `nge_console command="game enumerate"`: which scenes have a game server now.
-4. `nge_journal`: your own last changes, with ids and times, to match against the log.
+3. `console command="game enumerate"`: which scenes have a game server now.
+4. `journal`: your own last changes, with ids and times, to match against the log.
 
 ## Tell people
 
@@ -36,6 +36,6 @@ ready: **make no more changes**. Do not retry the call that preceded it.
 ## What not to do
 
 - Do not restart the server to fix one character or one planet. The cluster restarts a stopped
-  planet itself; `nge_restart` stops the whole galaxy and has its own rules (skill
+  planet itself; `restart` stops the whole galaxy and has its own rules (skill
   `swg-source-operations`).
-- Do not use `nge_eval` to investigate a crash.
+- Do not use `eval` to investigate a crash.

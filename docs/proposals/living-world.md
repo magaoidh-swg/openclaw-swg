@@ -1,13 +1,13 @@
 # Living world: AI-directed scenes, quests and story arcs
 
-**Status: proposal, partly built.** Built: scenes and narration (section 5.1: `nge_scene`,
-`nge_actor`, `nge_scene_events`, `nge_narrate`), the situation report (section 5.0:
-`nge_situation`), AI-written chronicles (section 5.2: `nge_chronicle`) and the first part of the
-store (section 4: `nge_story`, the brief and log of a story); see the
+**Status: proposal, partly built.** Built: scenes and narration (section 5.1: `scene`,
+`actor`, `scene_events`, `narrate`), the situation report (section 5.0:
+`situation`), AI-written chronicles (section 5.2: `chronicle`) and the first part of the
+store (section 4: `story`, the brief and log of a story); see the
 [tool reference](../tools/swg-source.md) and [how it fits together](../design/game-master.md).
 Roles (section 5.6) are built as scoped tokens; see [the server page](../mcp-server.md).
 Arcs and phases (section 5.1), the ledger with its payouts (section 5.5) and towns that change
-with an arc (section 5.3, as `nge_world`) are built. Not built from section 5.3: changing the
+with an arc (section 5.3, as `world`) are built. Not built from section 5.3: changing the
 game's own spawners, named regions and weather. It
 records what the game already offers, what that makes possible, and a design to build on it. It
 covers SWG Source (NGE) first; Core3 differences are in the last section.
@@ -244,7 +244,7 @@ next arc ("the smugglers you drove out of Anchorhead have regrouped").
 ### 5.0 Eyes and ears
 
 Nothing above is worth much if the game master stages it blind. Before a scene or a quest it
-reads the situation of the player it is for, in one call (`nge_situation`, built):
+reads the situation of the player it is for, in one call (`situation`, built):
 
 | Part | Holds | Why a story needs it |
 |---|---|---|
@@ -288,7 +288,7 @@ The director writes a chronicle as part of a phase; the server creates and start
 - a personal hook for one player, built from their history;
 - a wrapper around a scene: go to the place, the scene plays, the task completes.
 
-Built as `nge_chronicle`. Two things learned by playing one:
+Built as `chronicle`. Two things learned by playing one:
 
 - The game shows a waypoint only for travel tasks. A hunt with no directions is a chore, so the
   tool puts a waypoint on any task, and the skill makes one mandatory on every step.
@@ -447,10 +447,10 @@ been tried.
 3. **Arc store and director.** Arcs, phases, cast, the clock, reapply on restart. Result: a
    multi-day arc with phases.
 4. **Towns.** World changes with undo. Result: a town that visibly changes with the arc.
-   **Built** as `nge_world` and a phase's `world` list.
+   **Built** as `world` and a phase's `world` list.
 5. **Ledger, rewards and history.** Result: participation is remembered and paid; arcs can be
    archived and replayed. **Built**: a phase's rewards, payouts held until the next login,
-   `nge_history`, and an ended arc written again as a new draft.
+   `history`, and an ended arc written again as a new draft.
 6. **Roles.** Scoped tokens, per-role prompts and skills.
 
 Each step is usable without the next.

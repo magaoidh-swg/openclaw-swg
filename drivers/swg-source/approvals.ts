@@ -35,10 +35,10 @@ const store = (settings: ApprovalSettings): Promise<Store> => sharedStore({ data
 
 const line = (a: Approval) => `${a.id} ${a.state}${a.ticket !== undefined ? ` (the plan of ticket ${a.ticket})` : ""}${a.decidedBy ? ` by ${a.decidedBy}` : ""}${a.agentName ? ` (asked by ${a.agentName})` : ""}: ${a.tool} ${a.args.length > 200 ? `${a.args.slice(0, 200)}…` : a.args} (${a.reason})`;
 
-/** nge_approval: an agent reads how its parked calls stand. It cannot decide one. */
+/** approval: an agent reads how its parked calls stand. It cannot decide one. */
 export function approvalTool(settings: ApprovalSettings, now: () => number = Date.now): ToolDefinition {
   return {
-    name: "nge_approval",
+    name: "approval",
     label: "Approvals",
     description: [
       "Read-only. How the calls of yours that wait for a person stand. A risky call (a large grant, a change to a protected character, a broadcast to a planet, starting an arc, a change to the world, a dangerous eval, stopping the server) is not run when you make it: this server keeps it, you read `waiting for approval <n>`, and a person approves or refuses it on the Approvals page of the web application.",
@@ -68,7 +68,7 @@ export function approvalTool(settings: ApprovalSettings, now: () => number = Dat
           const id = typeof p.id === "number" ? p.id : Number(p.id);
           const a = Number.isInteger(id) && id > 0 ? await s.getApproval(id) : undefined;
           if (!a || !mine.includes(a.role)) return textResult(`${ERROR_PREFIX}no approval ${String(p.id ?? "")} of yours (action=list)`);
-          return textResult(a.ticket !== undefined ? `${approvalText(a)}\nThis is the plan of ticket ${a.ticket}, not one call: when it is approved, nge_ticket action=act ticket=${a.ticket} makes its calls.` : approvalText(a));
+          return textResult(a.ticket !== undefined ? `${approvalText(a)}\nThis is the plan of ticket ${a.ticket}, not one call: when it is approved, ticket action=act ticket=${a.ticket} makes its calls.` : approvalText(a));
         }
         if (p.action !== "list") return textResult(`${ERROR_PREFIX}action: read or list`);
         const waiting = await own({ states: ["waiting"], limit: 100 });

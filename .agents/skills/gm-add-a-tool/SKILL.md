@@ -6,7 +6,14 @@ description: Every place a new MCP tool, a new action or a new argument of the s
 # Adding a tool, an action or an argument
 
 A tool that is only defined is not finished: the roles, the approvals and the pages all read it.
-Go down this list in order. The examples name tools without a prefix (`grant`, `world`).
+Go down this list in order.
+
+A tool's name says what it does (`grant`, `world`, `scene_events`) and carries no prefix for the
+driver or the era: one instance offers one driver's tools, and an MCP host names them
+`<server name>__<tool>` by itself. Both drivers may have a tool of the same name (`status`,
+`eval`). A name is in prompts, roles, ticket plans and the activity log, so renaming one later
+needs a store migration and an alias in `runTool` (`packages/core/mcp.ts`, `toolName`): choose it
+once. `tests/eras.test.ts` refuses a prefixed name, and a plugin that registers tools.
 
 ## 1. Ask first
 

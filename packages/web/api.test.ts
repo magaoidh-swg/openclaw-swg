@@ -22,8 +22,8 @@ async function start(): Promise<{ base: string; store: Store }> {
   const store = await openStore({});
   await store.openStory({ id: "the-well-0000", player: "kira", title: "The Well", brief: "A farmer <b>needs</b> help." }, "2026-12-16T12:00:00.000Z");
   await store.addNote("the-well-0000", "note", "She spared the raider.", "2026-12-16T12:05:00.000Z");
-  await store.recordCall({ ts: "2026-12-16T12:06:00.000Z", role: "stage", client: "c", tool: "nge_actor", args: '{"do":"say"}', result: "said", isError: false, ms: 20, story: "the-well-0000", player: "kira" });
-  await store.recordCall({ ts: "2026-12-16T12:07:00.000Z", role: "companion", client: "", tool: "nge_grant", args: "{}", result: "error: unknown tool nge_grant", isError: true, ms: 1 });
+  await store.recordCall({ ts: "2026-12-16T12:06:00.000Z", role: "stage", client: "c", tool: "actor", args: '{"do":"say"}', result: "said", isError: false, ms: 20, story: "the-well-0000", player: "kira" });
+  await store.recordCall({ ts: "2026-12-16T12:07:00.000Z", role: "companion", client: "", tool: "grant", args: "{}", result: "error: unknown tool grant", isError: true, ms: 1 });
   await store.addEvents([
     { ts: "2026-12-16T12:06:30.000Z", type: "scene", player: "kira", scene: "gate", actor: "501", kind: "heard", raw: '{"type":"scene","scene":"gate","kind":"heard","who":"Kira","text":"who sent you?"}' },
     { ts: "2026-12-16T12:08:00.000Z", type: "login", player: "tobin", raw: '{"type":"login","player":"tobin"}' },
@@ -168,10 +168,10 @@ describe("web application", () => {
     const story = await get("stories/the-well-0000");
     expect(story.story.brief).toBe("A farmer <b>needs</b> help.");
     expect(story.notes).toHaveLength(1);
-    expect(story.calls.map((c: { tool: string }) => c.tool)).toEqual(["nge_actor"]);
+    expect(story.calls.map((c: { tool: string }) => c.tool)).toEqual(["actor"]);
     expect(story.events.map((e: { kind: string }) => e.kind)).toEqual(["heard"]);
-    expect((await get("calls?errors=1")).map((c: { tool: string }) => c.tool)).toEqual(["nge_grant"]);
-    expect(await get("calls?role=stage&player=Kira&tool=nge_actor")).toHaveLength(1);
+    expect((await get("calls?errors=1")).map((c: { tool: string }) => c.tool)).toEqual(["grant"]);
+    expect(await get("calls?role=stage&player=Kira&tool=actor")).toHaveLength(1);
     expect((await get("events?type=login")).map((e: { player: string }) => e.player)).toEqual(["tobin"]);
     expect(await get("events?scene=gate")).toHaveLength(1);
     const characters = await get("characters");
@@ -199,7 +199,7 @@ describe("web application", () => {
     const reader = (r.body as ReadableStream<Uint8Array>).getReader();
     const first = new TextDecoder().decode((await reader.read()).value);
     expect(first).toMatch(/^event: heads\ndata: \{"call":2,"event":2,/);
-    await store.recordCall({ ts: "2026-12-16T12:59:00.000Z", role: "gm", client: "", tool: "nge_status", args: "{}", result: "ok", isError: false, ms: 5 });
+    await store.recordCall({ ts: "2026-12-16T12:59:00.000Z", role: "gm", client: "", tool: "status", args: "{}", result: "ok", isError: false, ms: 5 });
     const second = new TextDecoder().decode((await reader.read()).value);
     expect(second).toContain('"call":3');
     controller.abort();
@@ -251,6 +251,30 @@ describe("the operator's actions", () => {
     const listed: any = await (await fetch(`${base}/api/tools`)).json();
     expect(listed.actions).toBe(true);
     expect(listed.tools).toMatchObject([{ name: "echo", roles: ["stage"] }, { name: "danger", blocked: "it stops the game" }]);
+    // what this server has: nothing of these tools makes a page, and the journal was given without an undo tool
+    expect(listed.features).toEqual([]);
+    expect(listed.driver).toBeUndefined();
+  });
+
+  it("says what this server has: the driver, and the features its tools and its parts make", async () => {
+    const store = await openStore({});
+    closers.push(() => store.close());
+    const tool = (name: string) => ({ name, description: "", parameters: {}, roles: [] });
+    const web = createWeb({
+      driver: "test-driver",
+      store: async () => store,
+      info: async () => ({}),
+      tools: () => ["status", "canon", "draft", "story", "undo"].map(tool),
+      changes: () => [],
+      modes: { list: async () => [] },
+    });
+    const http = await serveHttp(OPTIONS, { port: 0, host: "127.0.0.1", token: TOKEN, web });
+    closers.push(() => new Promise((r) => http.close(r)));
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const said: any = await (await fetch(`http://127.0.0.1:${(http.address() as AddressInfo).port}/api/tools`)).json();
+    expect(said.driver).toBe("test-driver");
+    expect(said.features).toEqual(["studio", "canon", "stories", "characters", "changes", "modes"]);
+    expect(said.actions).toBe(false);
   });
 
   it("runs a tool through the same path as an agent's call, recorded as the operator's", async () => {
@@ -627,8 +651,8 @@ describe("agents in the data API", () => {
     expect(body.agent).toMatchObject({ name: "Holocron for players", role: "support" });
     expect(body.token).toMatch(/^swgm_[A-Za-z0-9_-]{43}$/);
     expect(JSON.stringify(body.agent)).not.toContain(body.token);
-    await store.recordCall({ ts: "2026-12-16T12:10:00.000Z", role: "support", client: "c", tool: "nge_inspect", args: "{}", result: "ok", isError: false, ms: 3, agent: body.agent.id });
-    await store.addApproval({ role: "support", client: "c", agent: body.agent.id, tool: "nge_grant", args: "{}", reason: "every change waits", expires: "2999-01-01T00:00:00.000Z" }, "2026-12-16T12:11:00.000Z");
+    await store.recordCall({ ts: "2026-12-16T12:10:00.000Z", role: "support", client: "c", tool: "inspect", args: "{}", result: "ok", isError: false, ms: 3, agent: body.agent.id });
+    await store.addApproval({ role: "support", client: "c", agent: body.agent.id, tool: "grant", args: "{}", reason: "every change waits", expires: "2999-01-01T00:00:00.000Z" }, "2026-12-16T12:11:00.000Z");
 
     // every page that could show it: the list, the calls, the approvals, the overview
     const pages = await Promise.all(["agents", "calls", `calls?agent=${body.agent.id}`, "approvals", "overview", "given", "modes"].map(async (p) => (await get(p)).text()));
@@ -643,7 +667,7 @@ describe("agents in the data API", () => {
     expect(listed.fixed).toEqual([{ role: "developer", variable: "SWG_MCP_TOKEN" }]);
     expect(pages[0]).not.toContain(TOKEN);
     // the log and the approvals name the agent
-    expect(JSON.parse(pages[2] ?? "[]")).toMatchObject([{ tool: "nge_inspect", agent: body.agent.id, agentName: "Holocron for players" }]);
+    expect(JSON.parse(pages[2] ?? "[]")).toMatchObject([{ tool: "inspect", agent: body.agent.id, agentName: "Holocron for players" }]);
     expect((JSON.parse(pages[3] ?? "{}") as { approvals: unknown[] }).approvals).toMatchObject([{ agent: body.agent.id, agentName: "Holocron for players", state: "waiting" }]);
     expect(JSON.parse(await (await get("calls?agent=a-99999999")).text())).toEqual([]);
     // a filter that is not an agent's id is ignored, not passed to the database

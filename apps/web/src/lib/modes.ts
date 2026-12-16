@@ -40,7 +40,7 @@ export function parseNames(text: string): { names: string[]; bad: string[] } {
   return { names: [...names.values()], bad };
 }
 
-/** A tool's plain label for a mode's card: the label the Tools page uses, or the name without its prefix. */
+/** A tool's plain label for a mode's card: the label the Tools page uses, or the name in words. */
 export function toolLabel(name: string, labels: ReadonlyMap<string, string | undefined>): string {
-  return labels.get(name) ?? name.replace(/^[a-z0-9]+_/, "").replace(/_/g, " ");
+  return labels.get(name) ?? name.replace(/_/g, " ");
 }

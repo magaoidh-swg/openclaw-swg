@@ -22,8 +22,8 @@ it. The driver does not use Core3's REST API.
 **What it means for us.**
 
 - On Core3, Lua is the tool. There is one typed tool for each way in (`lua`, `eval`, `console`,
-  `script`, `override`, `sql`), not one for each job, and no store: no approvals page, no budgets,
-  no canon. A risky call still takes `confirmed_by_owner`.
+  `script`, `override`, `sql`), not one for each job, and the store holds only the activity log: no
+  approvals page, no budgets, no canon. A risky call still takes `confirmed_by_owner`.
 - A snippet is linted before it is sent (`drivers/core3/lint.ts`), against the fork's Lua API
   reference when the server has one. A C++ exception can escape `pcall` in Core3, so "wrap it in
   pcall" is not a guard.

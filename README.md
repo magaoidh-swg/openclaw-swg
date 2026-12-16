@@ -35,13 +35,24 @@ the game's database. Quests the AI writes are ordinary quests the game runs and 
 
 | Server | Driver | What is supported |
 |---|---|---|
-| **SWG Source** (NGE; C++ engine, Java scripts, Oracle) | `swg-source` | Everything: 46 `nge_*` tools ([reference](docs/tools/swg-source.md)), storytelling, the web application and the studio |
-| **Core3** (SWGEmu Pre-CU; C++ engine, Lua scripts, MariaDB) | `core3` | Game-master support: 18 `precu_*` tools ([reference](docs/tools/core3.md)) that read the server and run Lua on it, each change with its undo |
+| **SWG Source** (NGE; C++ engine, Java scripts, Oracle) | `swg-source` | Everything: 46 tools ([reference](docs/tools/swg-source.md)), storytelling, the web application and the studio |
+| **Core3** (SWGEmu Pre-CU; C++ engine, Lua scripts, MariaDB) | `core3` | Game-master support: 18 tools ([reference](docs/tools/core3.md)) that read the server and run Lua on it, each change with its undo; the web application with the activity log and the Tools page ([the driver](docs/core3.md)) |
 
 Core3 is an emulator of an earlier version of the game, and several systems the storytelling side
 builds on are not in it: the Chronicles quest builder, collections, and regional war scores. The
 Core3 driver therefore covers support and events run by Lua, not the journal quests, the canon or
 the studio. A CU-hybrid server built on the SWG Source engine uses the `swg-source` driver.
+
+**One instance of the application serves one game server.** It runs one driver and offers that
+driver's tools and no others; a second game server gets a second instance. So a tool's name says
+what it does and nothing about the server: `status`, `story`, `world`, `grant`, `guide`. An MCP
+host that connects to several servers tells their tools apart by itself: it shows an agent each
+tool as `<server name>__<tool>` (or in its own way), with the name the server was given in the
+host's configuration. That part of the name is the host's, not this server's.
+
+There is one web application for every kind of server. It asks the service what this server has
+(the driver, and a list of features read from its tools) and shows the pages for that: all of
+them on a SWG Source server; the activity log, the Tools page and the settings on a Core3 server.
 
 ## What the game already had, and what is used
 
@@ -84,16 +95,16 @@ and never to one a player's message can reach.
 
 | | Tools |
 |---|---|
-| See the server | `nge_status`, `nge_online`, `nge_logs`, `nge_console`, `nge_sql`, `nge_events` |
-| Look things up | `nge_catalog`, `nge_find`, `nge_read`, `nge_guide` |
-| Help a character | `nge_inspect`, `nge_inventory`, `nge_grant`, `nge_player`, `nge_quest`, `nge_faction`, `nge_badge`, `nge_collection`, `nge_lots`, `nge_objvar`, `nge_tell`, `nge_broadcast`, `nge_spawn` |
-| Know the world | `nge_canon` (what the owner wrote and approved), `nge_situation` (place, war standing, the character, who is near), `nge_history` (what a character has done with the game master; who took part in an arc), `nge_news` (the server's news: each planet's edition, and a headline of your own) |
-| Tell a story | `nge_chronicle` (a quest in the journal, with objectives in order or open together, rewards, and the quest that follows), `nge_prop` (something to find), `nge_scene`, `nge_actor`, `nge_scene_events` (NPCs it directs), `nge_narrate`, `nge_story` (the plan and the log, kept between sessions; starts an approved story of the canon for a character, which the server then runs step by step), `nge_arc` (a story for the whole server, in phases, with a ledger of who took part and what each phase pays them) |
-| Change the world | `nge_world` (characters kept at a place, objects, a push on a region's war score: for everyone, put back after a restart, taken out when their phase ends) |
-| Write the world | `nge_draft` (a draft for the canon; a person approves it) |
-| Support a player | `nge_ticket` (a player's problem from the first message to "is it fixed?": verify by reading, a plan of exact calls, a person's approval, the calls made, the player's answer, a summary) |
-| Keep it safe | `nge_approval` (how a call that waits for a person stands), `nge_stop` (the stop switch: every arc suspended, every live scene ended), `nge_journal`, `nge_undo`, `nge_activity` (every call an agent made), `nge_backup`, `nge_restart` |
-| Last resort | `nge_eval`, `nge_qatool` |
+| See the server | `status`, `online`, `logs`, `console`, `sql`, `events` |
+| Look things up | `catalog`, `find`, `read`, `guide` |
+| Help a character | `inspect`, `inventory`, `grant`, `player`, `quest`, `faction`, `badge`, `collection`, `lots`, `objvar`, `tell`, `broadcast`, `spawn` |
+| Know the world | `canon` (what the owner wrote and approved), `situation` (place, war standing, the character, who is near), `history` (what a character has done with the game master; who took part in an arc), `news` (the server's news: each planet's edition, and a headline of your own) |
+| Tell a story | `chronicle` (a quest in the journal, with objectives in order or open together, rewards, and the quest that follows), `prop` (something to find), `scene`, `actor`, `scene_events` (NPCs it directs), `narrate`, `story` (the plan and the log, kept between sessions; starts an approved story of the canon for a character, which the server then runs step by step), `arc` (a story for the whole server, in phases, with a ledger of who took part and what each phase pays them) |
+| Change the world | `world` (characters kept at a place, objects, a push on a region's war score: for everyone, put back after a restart, taken out when their phase ends) |
+| Write the world | `draft` (a draft for the canon; a person approves it) |
+| Support a player | `ticket` (a player's problem from the first message to "is it fixed?": verify by reading, a plan of exact calls, a person's approval, the calls made, the player's answer, a summary) |
+| Keep it safe | `approval` (how a call that waits for a person stands), `stop` (the stop switch: every arc suspended, every live scene ended), `journal`, `undo`, `activity` (every call an agent made), `backup`, `restart` |
+| Last resort | `eval`, `qatool` |
 
 ## Modes
 
@@ -113,7 +124,7 @@ they name a mode and no agent.
 |---|---|---|---|---|
 | `developer` (the main token) | The owner alone | Every tool | Nothing | Anyone |
 | `qa` | Developers and testers | Every read; the tools that change a character; `qatool`; `eval` in read and change modes | Nothing | Test characters only |
-| `support` | A player with a problem | The ticket (`nge_ticket`); reads of a player's state; move, heal, revive, unfreeze; quest fixes; one quest item; `tell`. Never credits, skills or experience, and no change outside a ticket's approved plan | A ticket's plan, as a whole | Any player, through a ticket whose plan was approved |
+| `support` | A player with a problem | The ticket (`ticket`); reads of a player's state; move, heal, revive, unfreeze; quest fixes; one quest item; `tell`. Never credits, skills or experience, and no change outside a ticket's approved plan | A ticket's plan, as a whole | Any player, through a ticket whose plan was approved |
 | `gamemaster` | Every player, as story | Stories, scenes, actors, chronicles, props, narration, arcs, the world, the canon, a headline for the news (with a person's approval) | The risky actions | Any player |
 | `author` | The studio's authoring agent | Reads, the canon, drafts | Nothing it can do | Nobody |
 | `narrator` | Recaps, and a player's questions about their own story | Reads, the canon, the story memory, narration | The risky actions | Any player, with words |
@@ -134,7 +145,7 @@ A person in the web application acts through the same tools, recorded as `operat
 | NPCs of a scene | In the game's memory only; they expire |
 | Stories, arcs and the phase each is in, the news, the activity log, the agents (never their tokens), the game's events as reported, the canon, the studio's conversations, what the application's own model calls used | The game master's PostgreSQL (a SQLite file when the service runs alone) |
 | The change journal, for undo | A file in the state folder |
-| The game's database | Read on request (`nge_sql`); never written |
+| The game's database | Read on request (`sql`); never written |
 
 ## Safety
 
@@ -148,7 +159,7 @@ A person in the web application acts through the same tools, recorded as `operat
   changes can be undone.
 - **Everything is logged.** Every tool call, an agent's or a person's, with its arguments and result, is in the activity log.
 - **Validated before the game sees it.** Tools check names and values first; a typed tool cannot
-  stop the game server. Running agent-written code in the game (`nge_eval`, `precu_eval`) can, so
+  stop the game server. Running agent-written code in the game (`eval`) can, so
   it is a last resort, and on SWG Source the server must switch it on.
 - **The authoring agent cannot publish.** Its drafts become canon only when a person approves.
 - **No secrets in this repository.** Every deployment value is configuration.
@@ -193,7 +204,7 @@ plugins in `plugins/` add that as a channel, so players talk to the agent with `
 | Plugin | Server | |
 |---|---|---|
 | [`swg-source-nge`](plugins/swg-source-nge) | SWG Source | The tells channel. Tools come from the MCP server |
-| [`swg-emu-precu`](plugins/swg-emu-precu) | Core3 | The tells channel, and the Core3 tools registered directly in OpenClaw |
+| [`swg-emu-precu`](plugins/swg-emu-precu) | Core3 | The tells channel. Tools come from the MCP server |
 
 ## Layout
 

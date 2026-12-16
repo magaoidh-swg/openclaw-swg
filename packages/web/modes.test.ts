@@ -25,9 +25,9 @@ describe("the Modes page", () => {
     expect(parseNames("  ")).toEqual({ names: [], bad: [] });
   });
 
-  it("names a tool by its label, or by its name without the prefix", () => {
-    const labels = new Map<string, string | undefined>([["nge_grant", "Grant to a player"], ["nge_scene_events", undefined]]);
-    expect(toolLabel("nge_grant", labels)).toBe("Grant to a player");
-    expect(toolLabel("nge_scene_events", labels)).toBe("scene events");
+  it("names a tool by its label, or by its name in words", () => {
+    const labels = new Map<string, string | undefined>([["grant", "Grant to a player"], ["scene_events", undefined]]);
+    expect(toolLabel("grant", labels)).toBe("Grant to a player");
+    expect(toolLabel("scene_events", labels)).toBe("scene events");
   });
 });

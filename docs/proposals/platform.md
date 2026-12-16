@@ -122,12 +122,12 @@ erDiagram
 |---|---|---|
 | World | One game server: its name, engine, containers, the setting note | Configuration |
 | Character | A character the game master has dealt with: name, object id, first and last seen, last situation | The first tool call that names them; login and logout events |
-| Situation | A snapshot of `nge_situation`: place, war, character, nearby | Each call |
-| Story | Player, title, brief, state (open, closed, archived, failed), dates | `nge_story` |
-| Story note | One log line: a beat, a promise, an outcome | `nge_story`, and the tools that log for it |
-| Chronicle | A quest the game master wrote: its full definition (texts, tasks, waypoints, targets), the game object id, last known task, state (active, complete, abandoned, lost) | `nge_chronicle`; refreshed from the game when asked and on login |
-| Scene | A scene id, its player, when it started and ended, how | `nge_scene`, scene events |
-| Actor | One NPC of a scene: object id, creature, name, toughness, how it ended | `nge_scene`, scene events |
+| Situation | A snapshot of `situation`: place, war, character, nearby | Each call |
+| Story | Player, title, brief, state (open, closed, archived, failed), dates | `story` |
+| Story note | One log line: a beat, a promise, an outcome | `story`, and the tools that log for it |
+| Chronicle | A quest the game master wrote: its full definition (texts, tasks, waypoints, targets), the game object id, last known task, state (active, complete, abandoned, lost) | `chronicle`; refreshed from the game when asked and on login |
+| Scene | A scene id, its player, when it started and ended, how | `scene`, scene events |
+| Actor | One NPC of a scene: object id, creature, name, toughness, how it ended | `scene`, scene events |
 | Game event | Every line of the bridge's event file: logins, logouts, results, what actors sensed | The event file, read with a saved position |
 | Agent session | One agent connection: role, client name, first and last call | The MCP endpoint |
 | Tool call | Every call: time, session, role, tool, arguments, result text, error or not, duration, the story it belonged to | The MCP endpoint |
@@ -140,9 +140,9 @@ States a story can be in, and what moves it:
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Open: nge_story open
+    [*] --> Open: story open
     Open --> Open: note, scene, chronicle
-    Open --> Closed: nge_story close (an outcome)
+    Open --> Closed: story close (an outcome)
     Open --> Failed: the agent or the owner marks it (what went wrong)
     Open --> Stale: no activity for a set time
     Stale --> Open: picked up again
@@ -221,7 +221,7 @@ sequenceDiagram
 
 **Events from the game.** The core tails the bridge's event file and stores each line with its
 position. On a `login`, it looks for open stories of that character and marks them "player is
-back"; the Now page shows it, and an agent that asks `nge_story list` sees it first. Waking an
+back"; the Now page shows it, and an agent that asks `story list` sees it first. Waking an
 agent by itself is the host's job (a scheduled check, or the tells channel plugin), and the
 platform gives it what it needs: one call that answers "which open stories have their player
 online and nothing staged".
