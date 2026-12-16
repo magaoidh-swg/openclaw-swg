@@ -104,8 +104,12 @@ that fix it). History is only in `docs/history/`; every other file describes the
   when to use it, one example. The Tools page draws its form from that description.
 - A coordinate a few metres off can be inside a wall. Place things relative to something known
   to be good, and look. The service asks the game before it places (`packages/core/placecheck.ts`),
-  but "inside a building" is an estimate: a native that sounds like the answer may be a stub, so
-  read its C++ (SWG-Source `src`, `ScriptMethods*.cpp`) before you trust it.
+  but "inside a building" is an estimate, and scenery that is not an object is not seen at all:
+  on a live game two points believed to be in a palace wall read like the open plaza. A native
+  that sounds like the answer may be a stub, so read its C++ (SWG-Source `src`,
+  `ScriptMethods*.cpp`) before you trust it, and run it against a live game before you claim it.
+- The game starts some planets at boot and the others when a player first travels there. A
+  planet that has not started has no game server: no map to read, nothing to check or place.
 - The game's tables have Windows line endings.
 
 ## 5. Done means

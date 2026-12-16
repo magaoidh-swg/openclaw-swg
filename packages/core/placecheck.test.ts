@@ -83,6 +83,50 @@ describe("what the facts mean", () => {
   });
 });
 
+describe("replies of a live game (Naboo, Theed; the depth was still '?' for a point not under water)", () => {
+  const LIVE = [
+    "scene=naboo n=6",
+    "p|-4894.0|4110.0|h=6.0|w=0|d=?|r=0.0|c=0|n=0|b=",
+    "p|-4888.0|4108.0|h=6.0|w=0|d=?|r=0.0|c=0|n=0|b=",
+    "p|-4884.0|4112.0|h=6.0|w=0|d=?|r=0.0|c=0|n=0|b=",
+    "p|-5152.0|4293.0|h=6.0|w=0|d=?|r=0.0|c=316|n=2|b=naboo/cantina_naboo:51.6:73.4",
+    "p|-4898.0|4101.0|h=6.0|w=0|d=?|r=0.0|c=0|n=0|b=",
+    "p|-4700.0|4300.0|h=-32.2|w=0|d=?|r=14.5|c=0|n=3|b=naboo/hangar_naboo_theed:113.2:149.3",
+    "s|-4711.0|4289.0|h=6.0|w=0|d=?|r=1.3|c=28|n=1|b=naboo/hangar_naboo_theed:98.1:149.3",
+    "",
+  ].join("\n");
+  const live = parsePlaceReply(LIVE).answers.map(judgePlace);
+
+  it("the open plaza, and where the test character stood, are places to stand", () => {
+    expect(live[0]).toEqual({ state: "ok", x: -4894, z: 4110, height: 6, unknown: [] });
+    expect(live[4]).toMatchObject({ state: "ok", x: -4898, z: 4101 });
+  });
+
+  it("the two points believed to be inside the palace wall read like the plaza: this check does not catch them", () => {
+    // no collision and no building in reach: the wall there is not an object the game can be asked about, or the
+    // points were never in it. Kept as a test so nobody claims the case is covered.
+    expect(live[1]).toEqual({ state: "ok", x: -4888, z: 4108, height: 6, unknown: [] });
+    expect(live[2]).toEqual({ state: "ok", x: -4884, z: 4112, height: 6, unknown: [] });
+  });
+
+  it("a building's own point on the planet's map, where players are sent, passes", () => {
+    // 51.6 m from the cantina's centre with bounds of 73.4 m, and solid on five of nine samples: beside it, not in it
+    expect(live[3]).toEqual({ state: "ok", x: -5152, z: 4293, height: 6, unknown: [] });
+    expect(placeSentence(live[3]!)).toBe("a player can stand here");
+  });
+
+  it("a point below the edge of the city's platform is too steep, and the good point 16 m away is offered, not taken", () => {
+    expect(live[5]).toMatchObject({ state: "bad", reasons: ["on a steep slope (the ground changes by 14.5 m within 3 m)"], near: { x: -4711, z: 4289, metres: 16, direction: "south-west" } });
+    const decided = decidePlace(live[5]!, "naboo");
+    expect(decided.action).toBe("refused");
+    expect(decided.text).toContain("The nearest good point the game found is 16 m south-west, further than the 15 m a place is moved by itself: use x -4711, z 4289");
+  });
+
+  it("a depth that was not asked for reads the same as one the game could not give", () => {
+    expect(parsePlaceReply("scene=naboo n=1\np|1.0|2.0|h=6.0|w=0|d=-|r=0.0|c=0|n=0|b=\n").answers[0]).toEqual({ facts: { x: 1, z: 2, height: 6, water: false, rise: 0, cover: 0, objects: 0 } });
+  });
+});
+
 describe("what is done with a point", () => {
   it("a good point is used, and one that could not be checked is used with a note", () => {
     expect(decidePlace(verdict(OPEN), "naboo")).toEqual({ action: "ok", x: -4895, z: 4106, text: "" });

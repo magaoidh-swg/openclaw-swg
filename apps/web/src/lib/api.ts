@@ -197,6 +197,8 @@ export interface PlaceCheck {
 export interface Places {
   planets: Array<{ planet: string; read: string; places: MapPlace[] }>;
   categories: Array<{ id: string; label: string; count: number }>;
+  /** The game's planets that have no map yet: the game starts them when a player first travels there. */
+  notStarted?: string[];
   problem?: string;
 }
 

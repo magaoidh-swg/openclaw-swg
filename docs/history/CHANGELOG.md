@@ -5,8 +5,8 @@ Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions ar
 
 ## Unreleased: places checked against the game
 
-A point is asked about on its planet's game server before anything is put there (issue #138).
-Needs no change to the game.
+A point is asked about on its planet's game server before anything is put there (part of issue
+#138, which stays open). Needs no change to the game.
 
 - **Before a world change, a prop, or the waypoint of a find task or a story's scene is placed**,
   the game says whether a player can stand at the point: not under water, not on a steep slope,
@@ -27,6 +27,15 @@ Needs no change to the game.
   8 m can read as walled in. The design document says what each question rests on. The natives
   `isValidLocation` and `getCollidesWithObject` are not used: in the game's source the first
   always answers yes and the second always no.
+- **Tried once against a live game** (six points in Theed, read-only). It tells a building from
+  open ground, passes a cantina's own point on the map, and refuses a point below the edge of the
+  city's platform. **It does not detect the case that began this**: the two points believed to
+  be inside the palace wall read exactly like the open plaza. World geometry that is not an
+  object is not seen. Issue #138 stays open until that wall is detected, or shown in game not to
+  have been one.
+- **The place picker says which planets have not started.** The game starts some planets at boot
+  and the others when a player first travels there, and a map can only be read from a planet that
+  runs. `GET /api/places` lists them as `notStarted`, and the picker shows them, not selectable.
 - The map reader and the place checker share one way of compiling a reading method once and
   running it on a planet's game server.
 - Left out: a list of spots that were used and seen to work.

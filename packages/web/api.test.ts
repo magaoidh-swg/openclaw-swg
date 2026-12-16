@@ -52,6 +52,7 @@ describe("web application", () => {
     const web = createWeb({
       store: async () => store,
       info: async () => ({ version: "9.9.9" }),
+      groundPlanets: ["tatooine", "naboo", "dantooine"],
       maps: async (refresh) => {
         asked += refresh ? 10 : 1;
         return [{ planet: "tatooine", read: "2026-12-16T12:00:00.000Z", places: [{ name: "Mos Eisley", category: "trainer", sub: "trainer_medic", x: 3340, z: -4700 }, { name: "Lucky Despot", category: "cantina", x: 3363, z: -4586 }] }];
@@ -69,6 +70,8 @@ describe("web application", () => {
     ]);
     await fetch(`${base}/api/places?refresh=1`);
     expect(asked).toBe(11);
+    // the planets of the game that have no map: not started yet, so there was no game server to read one from
+    expect((places as { notStarted?: string[] }).notStarted).toEqual(["dantooine", "naboo"]);
 
     // a server with no game to ask
     const bare = createWeb({ store: async () => store, info: async () => ({ version: "9.9.9" }) });

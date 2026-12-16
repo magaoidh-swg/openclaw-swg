@@ -123,6 +123,11 @@ export function PlacePicker({ onPick, planet: startPlanet, label = "Pick from th
                   {title(p.planet)} ({p.places.length})
                 </SelectItem>
               ))}
+              {(places.notStarted ?? []).map((p) => (
+                <SelectItem key={p} value={p} disabled>
+                  {title(p)} (not started: its map is read when someone first travels there)
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
           <Select
@@ -171,6 +176,11 @@ export function PlacePicker({ onPick, planet: startPlanet, label = "Pick from th
           </Button>
         </div>
       )}
+      {places?.notStarted?.length ? (
+        <p className="text-xs text-muted-foreground">
+          The game starts some planets when it boots and the others when a player first travels there. A planet that has not started has no map to read yet: {places.notStarted.map(title).join(", ")}.
+        </p>
+      ) : null}
       <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
         <span>{map ? `The map of ${title(map.planet)} was read ${ago(map.read)}.` : "What a player sees on the map in game: banks, cantinas, starports, trainers, points of interest, player cities."}</span>
         <Button type="button" variant="link" size="sm" className="h-auto p-0 text-xs" disabled={busy} onClick={() => read(true)}>

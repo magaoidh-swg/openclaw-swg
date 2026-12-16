@@ -139,6 +139,8 @@ export interface WebOptions {
   verifyArc?: (phases: ArcPhase[]) => Promise<string[]>;
   /** The planets' maps as the game has them. Unset: this server has none (another driver, or no game). */
   maps?: (refresh: boolean) => Promise<PlanetMap[]>;
+  /** The game's planets with ground to stand on. Those with no remembered map are reported as not started. */
+  groundPlanets?: readonly string[];
   /** Whether a player can stand at a point, as the planet's game server says now. Unset: this server cannot ask. */
   checkPlace?: (planet: string, x: number, z: number) => Promise<PlaceVerdict>;
   now?: () => number;
@@ -349,6 +351,8 @@ export function createWeb(o: WebOptions): WebHandler {
         return json(res, 200, {
           planets: maps.map((m) => ({ planet: m.planet, read: m.read, places: m.places.map((p) => ({ ...p, label: categoryLabel(p.sub ?? p.category) })) })).sort((a, b) => a.planet.localeCompare(b.planet)),
           categories: categoriesOf(maps),
+          // The game starts some planets at boot and the others when a player first travels there; a map can only be read from a planet that runs.
+          notStarted: (o.groundPlanets ?? []).filter((planet) => !maps.some((m) => m.planet === planet)).sort(),
         });
       } catch (e) {
         return json(res, 200, { planets: [], categories: [], problem: e instanceof Error ? e.message : String(e) });

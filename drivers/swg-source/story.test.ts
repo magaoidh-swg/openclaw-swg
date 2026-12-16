@@ -28,9 +28,10 @@ const UNKNOWN = ["no_such_creature", "crime_lord", "item_made_up"];
  * offers instead. Every other point is open ground.
  */
 const BAD_PLACES: Record<string, [string, string?]> = {
-  // in the palace wall, a few metres from the plaza: open ground 3 m west
+  // against a wall that is an object, solid on every side: open ground 3 m west. Made up: on a live game the palace
+  // wall of the review was not seen at all (packages/core/placecheck.test.ts has those replies)
   "naboo -4900 4100": ["h=12.0|w=0|d=?|r=0.2|c=511|n=2|b=naboo/palace_theed:40.5:60.0", "s|-4903.0|4100.0|h=12.0|w=0|d=?|r=0.2|c=14|n=0|b="],
-  // the middle of the cantina, as the planet's map gives it: the nearest open ground is 27 m away
+  // the middle of a cantina: the nearest open ground is 27 m away
   "naboo -5200 4150": ["h=9.0|w=0|d=?|r=0.1|c=448|n=3|b=naboo/cantina_naboo:0.0:18.0", "s|-5219.0|4169.0|h=9.0|w=0|d=?|r=0.1|c=0|n=0|b="],
   // a lake, with nothing good in reach
   "tatooine 100 100": ["h=-3.0|w=1|d=1.4|r=0.6|c=0|n=0|b=", "s|none"],
@@ -1045,7 +1046,7 @@ describe("places checked against the game", () => {
 
   it("a world change at a bad point is moved to the good point nearby, or refused with the reason", async () => {
     const { server, calls } = await boot();
-    // the placement of the review: a tent a few metres to the side of the plaza, in the palace wall
+    // a tent at a point the game calls solid on every side
     const moved = await server.gm.world(tent(-4900, 4100));
     expect(moved).toContain("in the game now (moved from -4900, 4100 to -4903, 4100 (3 m west) because -4900, 4100 on naboo is inside or against something solid (at naboo/palace_theed;");
     expect(placedAt(calls)).toEqual(["-4903 4100"]);

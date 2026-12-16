@@ -432,13 +432,13 @@ sequenceDiagram
 | Does the game need a change for this? | No. The reader is a method body compiled in the game's script folder and run through the bridge's `eval`, the way `nge_eval` runs one. It only reads |
 | Where is a map kept? | In the service's database, one entry for each planet. A restart of the service or of the game loses nothing |
 | How fresh is it? | As of when it was read; the picker says when. It is read again after a day, and at once with "Read the map again" |
-| What if a planet has no game server running? | It is not asked, and keeps the map it had |
+| What if a planet has no game server running? | It is not asked, and keeps the map it had. The game starts some planets at boot and the others when a player first travels there. `GET /api/places` lists the game's ground planets that have no map as `notStarted`, and the picker shows them as "not started", not selectable |
 | Who uses it? | A person, through the picker in every form that asks for a planet, an x and a z. An agent, through `nge_catalog kind=place`, which searches the maps along with the game's region tables |
 
 ### A place is checked before anything is put there
 
-A coordinate that is on the planet can still be inside a wall: the game accepts it and nobody sees
-what was placed. So the planet's game server is asked about a point before it is used, the same
+A coordinate that is on the planet can still be somewhere nobody can stand or see: under water,
+on a cliff, inside a building. So the planet's game server is asked about a point before it is used, the same
 way its map is read: a method body (`PLACE_EVAL_BODY` in `packages/core/placecheck.ts`) is
 compiled once in the game's script folder and run through the bridge's `eval`. It only reads. The
 game answers with facts; the service decides what they mean, so the rule can change without the
@@ -487,14 +487,40 @@ radius, the centre is checked.
 So "inside a building" is said in two cases, and the message says which and that it is an
 estimate:
 
-1. The point is in the inner half of a building's bounds (nearer to its centre than half its
-   bounding radius): "inside a building (name: n m from its centre …)".
+1. The point is in the inner quarter of a building's bounds (nearer to its centre than a quarter
+   of its bounding radius): "inside a building (name: n m from its centre …)".
 2. All nine collision samples hit, and at least one object's bounds reach the point: "inside or
    against something solid". With open ground on any side within 3 m the point passes.
 
-What this gets wrong: a point in a street narrower than about 8 m between two buildings reads as
-solid on every side, and is moved to open ground or refused; a point deep inside a hall wider
-than its building's inner half, far from every wall and floor, passes. The numbers are constants
+**What was tried against a live game, and what it does not catch.** The checker was run once,
+read-only, on a live game: six points in Theed on Naboo, 0.7 s for the call. The replies are
+fixtures in `packages/core/placecheck.test.ts`.
+
+| Point | The game said | Verdict |
+|---|---|---|
+| The open plaza, and where the test character stood | No collision, no building in reach | A player can stand here |
+| The two points of the test that began this (a character and a tent believed to be inside the palace wall) | The same as the open plaza: no collision, no building in reach | A player can stand here. **The check does not detect this case** |
+| A cantina's own point on the planet's map | Solid on five of nine samples; the cantina's centre 51.6 m away, its bounds 73.4 m | A player can stand here: it is the point players are sent to, beside the building |
+| A point below the edge of the city's platform (height -32 m) | The ground changes by 14.5 m within 3 m | Too steep; the nearest good point is 16 m away, so it is refused with that point |
+
+So the game does hold collision shapes for buildings (the cantina), and the checker tells a
+building from open ground. It does not see the palace wall. Either that wall is part of the
+world's own geometry (terrain or scenery that is no object, which none of these natives can be
+asked about), or the two points were never inside it: the test was at night and nobody proved
+it. Issue #138 stays open until one of the two is shown in game.
+
+Known gaps:
+
+- **World geometry that is not an object** is not seen: no collision, no bounds. A point inside
+  it passes.
+- A point in a street narrower than about 8 m between two buildings reads as solid on every
+  side, and is moved to open ground or refused.
+- A point inside a building but outside the inner quarter of its bounds, and with one sample of
+  nine clear, passes. The bounds the game reports are far wider than the walls (73 m for a
+  cantina, 149 m for a hangar), which is why only the inner quarter counts.
+- The rule for buildings rests on two buildings read live. It is not calibrated.
+
+The numbers are constants
 in `packages/core/placecheck.ts` (`PLACE_INSIDE`, `PLACE_PROBE`, `PLACE_RISE_MAX`,
 `PLACE_WATER_DEPTH`, `PLACE_MOVE_MAX`) and are compiled into the body, which uses them only to
 look for a good point; the service judges that point again by the same rule.

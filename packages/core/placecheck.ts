@@ -10,9 +10,13 @@
  *   isValidLocation always says yes, getCollidesWithObject always says no. What is left is
  *   (a) which buildings' bounds reach the point, with the distance to each one's centre and its
  *   bounding radius, and (b) getCoverAtLocation, the one native that runs a real collision query,
- *   with a fixed sphere of 4 m. So a point is called bad when it is in the inner half of a
+ *   with a fixed sphere of 4 m. So a point is called bad when it is in the inner quarter of a
  *   building's bounds, or when something solid is within 4 m on every side of it and an object's
  *   bounds reach it. A narrow street can be called bad; the middle of a very large hall can pass.
+ * - What is not an object is not seen at all. Tried against a live game: two points on a palace
+ *   plaza that were believed to be inside the palace wall read exactly like the open plaza beside
+ *   them (no collision, no building in reach). Either that wall is part of the world's own
+ *   geometry, or the points were never in it. The check does not catch that case.
  */
 
 /** Points asked in one call: the game cuts a reply at 1500 characters, and each point is two lines. */
@@ -27,8 +31,13 @@ export const PLACE_WATER_DEPTH = 0.5;
 export const PLACE_RISE_MAX = 2.5;
 /** How far from the point the ground and the collision are sampled, in metres (eight directions). */
 export const PLACE_PROBE = 3;
-/** A point nearer to a building's centre than this share of its bounding radius is inside it. */
-export const PLACE_INSIDE = 0.5;
+/**
+ * A point nearer to a building's centre than this share of its bounding radius is inside it.
+ * A quarter, because the bounds the live game reports are far wider than the walls: 73 m for a
+ * cantina, 149 m for a hangar, and a cantina's own point on the planet's map, where players are
+ * sent, is 52 m from its centre. A map point must pass.
+ */
+export const PLACE_INSIDE = 0.25;
 /** The game may spend this long looking for good points near bad ones in one call, in milliseconds. */
 export const PLACE_SEARCH_MS = 400;
 /** Every one of the nine collision samples hit something: the centre and eight around it. */
@@ -40,6 +49,8 @@ export const PLACE_COVER_ALL = 511;
  *   p|x|z|h=<terrain height>|w=<1 below water, 0 not>|d=<water depth>|r=<largest height difference PLACE_PROBE m away>|c=<collision samples that hit, bits 0-8>|n=<objects whose bounds reach the point>|b=<building>:<metres to its centre>:<its bounding radius>
  * and, when the point is bad, the nearest good point it found in the same form starting with
  * "s|", or "s|none", or "s|late" when it ran out of time. A question the game could not answer is "?".
+ * The depth is asked only of a point below water: for any other it is "-" (it was "?" until the
+ * first run against a live game, where it read as a question that had failed).
  */
 export const PLACE_EVAL_BODY = `
 String scene = getCurrentSceneName();
@@ -128,7 +139,7 @@ for (int i = 0; i < pts.length && count < ${PLACE_BATCH}; i++) {
         String line = (Math.round(px * 10f) / 10f) + "|" + (Math.round(pz * 10f) / 10f)
             + "|h=" + (Float.isNaN(h) ? "?" : String.valueOf(Math.round(h * 10f) / 10f))
             + "|w=" + (w < 0 ? "?" : String.valueOf(w))
-            + "|d=" + (Float.isNaN(d) ? "?" : String.valueOf(Math.round(d * 10f) / 10f))
+            + "|d=" + (w == 0 ? "-" : Float.isNaN(d) ? "?" : String.valueOf(Math.round(d * 10f) / 10f))
             + "|r=" + (Float.isNaN(rise) ? "?" : String.valueOf(Math.round(rise * 10f) / 10f))
             + "|c=" + (c < 0 ? "?" : String.valueOf(c))
             + "|n=" + (n < 0 ? "?" : String.valueOf(n))
