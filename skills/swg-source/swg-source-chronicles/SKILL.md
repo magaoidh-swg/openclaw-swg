@@ -5,6 +5,13 @@ description: Writing a quest into a player's journal on a SWG Source (NGE) serve
 
 # Writing a chronicle
 
+**Things to find.** A task with `find: true` (no relic; planet, x, z and place required) is an
+objective the game cannot complete by itself. Start the quest, then place the thing with
+`nge_prop`: `chronicle` is the quest's id from the result, `task` is the find task's number,
+and `x`, `z` put it at the waypoint. It completes when the player opens or uses the object, and
+not before, and they are shown the `text` you gave it. Use it for a cache at the end of a
+journey, a datapad a courier dropped, proof left at a camp.
+
 **Quests that pay and continue by themselves.** Give `rewards` (items, credits, xp, a buff) and
 the server grants them the moment the game reports the quest complete, once, with no agent
 connected. Give `then` (a whole quest: title, text, by, tasks, its own rewards and then) and it

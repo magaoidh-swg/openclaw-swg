@@ -44,6 +44,11 @@ import {
   CHRONICLE_CHAIN_MAX,
   CHRONICLE_REWARD_KINDS,
   CHRONICLE_REWARDS_MAX,
+  FIND_TARGET,
+  PROP_MINUTES_MAX,
+  PROP_TEMPLATE,
+  PROP_TEMPLATE_PATTERN,
+  RELIC_FIND,
   ARC_ACTIONS,
   ARC_NOTE_MAX,
   CHRONICLE_PLANETS,
@@ -304,8 +309,16 @@ export function createGm(d: GmDeps) {
     const tasks = p.tasks.map((raw, i) => {
       const n = `${where}task ${i + 1}`;
       if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new Refusal(`${n}: an object with relic, title and text`);
-      const t = raw as Record<string, unknown>;
-      const relic = nameArg(t.relic, RELIC_NAME, `${n} relic: a relic name (nge_catalog kind=relic)`);
+      const t = { ...(raw as Record<string, unknown>) };
+      if (t.find === true) {
+        // something to find: a task the game cannot complete, until a prop of yours is used
+        if (t.relic !== undefined && t.relic !== null) throw new Refusal(`${n}: a find task takes no relic`);
+        if (![t.planet, t.x, t.z, t.place].every((v) => v !== undefined && v !== null)) throw new Refusal(`${n}: a find task needs planet, x, z and place, so the player has a waypoint to search at`);
+        t.relic = RELIC_FIND;
+        t.count = 1;
+        t.target = FIND_TARGET;
+      }
+      const relic = nameArg(t.relic, RELIC_NAME, `${n} relic: a relic name (nge_catalog kind=relic), or find=true for something to find`);
       const out: Record<string, string | number | undefined> = {
         relic,
         title: oneLine(t.title, `${n} title`, 60),
@@ -1157,6 +1170,43 @@ export function createGm(d: GmDeps) {
       return `${started}${promised}`;
     },
 
+    /** nge_prop: place an object for one player to find. Journalled; undo removes it. */
+    async prop(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
+      const player = playerArg(p.player);
+      const name = oneLine(p.name, "name (what the object is called, e.g. A dusty crate)", 40);
+      const text = p.text === undefined || p.text === null || p.text === "" ? "" : block(p.text, "text (what the finder is told)", 300);
+      const template = p.template === undefined || p.template === null || p.template === "" ? PROP_TEMPLATE : nameArg(p.template, PROP_TEMPLATE_PATTERN, "template: a server object template, object/….iff");
+      const minutes = wholeIn(p.minutes, "minutes", 1, PROP_MINUTES_MAX, 60);
+      const params: Record<string, string | number | undefined> = { player, template, name, text, minutes };
+      const placed = [p.x, p.z].filter((v) => v !== undefined && v !== null).length;
+      if (placed === 1) throw new Refusal("give both x and z (a place on the character's planet), or neither (a few metres from the character)");
+      if (placed === 2) {
+        params.x = wholeIn(p.x, "x", -8000, 8000);
+        params.z = wholeIn(p.z, "z", -8000, 8000);
+      }
+      const quest = p.chronicle !== undefined && p.chronicle !== null && p.chronicle !== "";
+      if (quest) {
+        params.chronicle = nameArg(p.chronicle, OBJECT_ID, "chronicle: the quest's object id, from nge_chronicle");
+        params.task = wholeIn(p.task, "task (the number of the find task in that quest)", 1, CHRONICLE_TASKS_MAX);
+      } else if (p.task !== undefined && p.task !== null) {
+        throw new Refusal("task needs chronicle: the quest whose task this object completes");
+      }
+      const story = p.story === undefined || p.story === null || p.story === "" ? undefined : (await openStory(p.story)).id;
+      guardProtected(player, p.confirmed_by_owner, `an object placed for ${player}`);
+      const detail = `prop "${name}" for ${player}${placed === 2 ? ` at ${params.x} ${params.z}` : " next to them"}${quest ? `, completing task ${params.task} of chronicle ${params.chronicle}` : ""}, ${minutes} min`;
+      const out = await asyncVerb("prop", params, { tool: "prop", player, detail, undoable: true }, signal);
+      const oid = /objects=(\d+)/.exec(out)?.[1];
+      if (oid && story) {
+        try {
+          await (await stories()).kvSet(`prop:${oid}`, JSON.stringify({ story, name, player }));
+        } catch {
+          // the find is still reported as an event; it just will not reach the story's log
+        }
+      }
+      await logToStory(story, "prop", `placed ${detail}`);
+      return out;
+    },
+
     /**
      * What the game reports about chronicles this server wrote (the bridge's "chronicle" events):
      * progress goes into the story's log, and a completed chronicle pays its rewards and starts the
@@ -1164,6 +1214,16 @@ export function createGm(d: GmDeps) {
      */
     async gameEvents(events: readonly AgentEvent[], signal?: AbortSignal): Promise<void> {
       for (const ev of events) {
+        if (ev.type === "prop" && ev.oid && (ev.kind === "found" || ev.kind === "expired")) {
+          try {
+            const saved = await (await stories()).kvGet(`prop:${ev.oid}`);
+            const prop = saved ? (JSON.parse(saved) as { story?: string; name?: string; player?: string }) : undefined;
+            if (prop?.story) await logToStory(prop.story, "prop", ev.kind === "found" ? `${prop.player} found "${prop.name}"` : `"${prop.name}" was never found and is gone`);
+          } catch (e) {
+            console.error(`[swg-gamemaster] a prop event was not handled: ${e instanceof Error ? e.message : String(e)}`);
+          }
+          continue;
+        }
         if (ev.type !== "chronicle" || !ev.oid || !ev.kind) continue;
         try {
           const store = await stories();

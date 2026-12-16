@@ -49,6 +49,13 @@ describe("scene messages", () => {
     expect(parseInboxLine(sceneMessages([quest("abandoned")], "Holocron", () => false)[0] ?? "")?.text).toContain("abandoned this quest");
   });
 
+  it("tells the agent when something it placed was found, and not when it expired", () => {
+    const prop = (kind: string) => JSON.stringify({ ts: "2026-12-16T07:17:56Z", type: "prop", player: "aibrolk", oid: "117672586", kind, name: "A dusty crate", who: "aibrolk" });
+    const out = sceneMessages([prop("found"), prop("expired")], "Holocron", () => true).map((l) => parseInboxLine(l));
+    expect(out).toHaveLength(1);
+    expect(out[0]?.text).toContain("(quest found: A dusty crate) This is not a tell. The game reports that aibrolk found what you placed for them");
+  });
+
   it("knows its own messages from a player's tell", () => {
     expect(isSceneMessage("(scene dunes) This is not a tell.")).toBe(true);
     expect(isSceneMessage("a bounty hunter is after me")).toBe(false);

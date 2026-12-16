@@ -268,6 +268,16 @@ export const TOOL_DOCS: ToolDocs = {
       { ask: "The players exposed Dravis: the raids phase is over.", args: { action: "advance", arc: "the-smuggler-war-k3f9", text: "Dravis was named in the cantina in front of a dozen players." } },
     ],
   },
+  nge_prop: {
+    when: "When a story has something to find: a cache at the end of a journey, a datapad on a body, a crate a smuggler hid. With a find task in a chronicle it gives the player an objective that completes when they open it, and not before. For a creature use nge_scene or nge_spawn; for an item straight into the inventory use nge_grant.",
+    examples: [
+      { ask: "Leave a crate next to kira with a clue in it.", args: { player: "kira", name: "A dusty crate", text: "Inside: a datapad with one name on it. Pell." } },
+      {
+        ask: "The cache at the old well completes task 2 of her quest.",
+        args: { player: "kira", name: "A buried cache", text: "Stims, still sealed. Someone meant to come back for these.", x: 3900, z: -4600, chronicle: "4398046511200", task: 2, minutes: 180, story: "the-well-at-dusk-k3f9" },
+      },
+    ],
+  },
   nge_chronicle: {
     when: "To give a player a quest of your own writing that shows in their journal with tasks, waypoints and the game's chronicle rewards: a journey, a hunt, a message from a character. Pair it with a scene: a travel task brings the player to the place, your scene plays there, and advance completes the task.",
     examples: [
@@ -288,6 +298,19 @@ export const TOOL_DOCS: ToolDocs = {
       },
       { ask: "Which chronicles does kira have running?", args: { player: "kira", action: "status" } },
       { ask: "The scene at the well is over: complete that task.", args: { player: "kira", action: "advance", chronicle: "4398046511200" } },
+      {
+        ask: "A quest for kira: go to the old well, then find the cache hidden there.",
+        args: {
+          player: "kira",
+          action: "create",
+          title: "What the Well Hides",
+          text: "A farmer swears something is buried at the old well.",
+          tasks: [
+            { relic: "relic_goto_global_generic", title: "The old well", text: "Travel to the well east of Mos Eisley.", planet: "tatooine", x: 3900, z: -4600, place: "The Old Well" },
+            { find: true, title: "Find the cache", text: "Search around the well.", planet: "tatooine", x: 3900, z: -4600, place: "The cache" },
+          ],
+        },
+      },
       {
         ask: "A two-part job for kira that pays by itself: scout the camp for 500 credits, then a second quest to clear it.",
         args: {

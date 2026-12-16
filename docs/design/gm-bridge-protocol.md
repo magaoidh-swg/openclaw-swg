@@ -33,6 +33,7 @@ game any runScript gm.gm_bridge <method> <query>
 {"ts":"...","type":"logout","player":"name","oid":"123"}
 {"ts":"...","type":"scene","scene":"alley-ambush","actor":"456","kind":"heard","who":"Name","who_oid":"123","text":"who sent you?"}
 {"ts":"...","type":"chronicle","player":"name","oid":"789","kind":"task","title":"The Owed Crate","task":2,"tasks":3}
+{"ts":"...","type":"prop","player":"name","oid":"790","kind":"found","name":"A dusty crate","who":"Name","chronicle":"789"}
 ```
 
 `detail` is at most 3,000 characters. `gm.gm_bridge_player` is attached to every player at login
@@ -124,6 +125,14 @@ A quest is too long for one console line, so it is built in steps kept on the pl
 | `status` | | Active chronicles: object id, title, chronicler, current task |
 | `advance` | `oid` | Completes the current task of that chronicle |
 | `abandon` | `oid` | Abandons it and destroys the holocron |
+
+**Props.** The `prop` verb (`player`, `template`, `name`, `text`, `minutes`, and optionally
+`x` and `z`, `chronicle` and `task`) places an existing object for one player, a few metres
+from them or at a place on their planet, and attaches `gm.gm_prop`. The result carries the
+object's id. When that player uses it, or opens it when it is a container, the script shows the
+text and writes a `prop` event with kind `found`; if it belongs to a chronicle and the player is
+on that task, the task is completed first, and otherwise the player is told "not yet" and nothing
+changes. It removes itself after being found, or when its minutes are over (`expired`).
 
 **The fuller picture.** `situation` with `full=1` adds, after the nearby list: `CAREERS`
 (expertise boxes, pilot, beast master, chronicler), `GEAR` (the wielded weapon with its damage

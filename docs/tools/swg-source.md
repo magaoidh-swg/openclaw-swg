@@ -40,6 +40,7 @@ exactly what an agent reads: each tool's description, with its use case and exam
 | [`nge_scene_events`](#nge_scene_events) | While a scene is live, to learn what the player said to an actor, who came near, and how a fight is going. Not for the result of your own calls (they answer directly). |
 | [`nge_narrate`](#nge_narrate) | To tell one player a piece of story: a line of narration, a pop-up, a comm call from a character, or a mail they keep. For a plain message from you as game master, use nge_tell. |
 | [`nge_chronicle`](#nge_chronicle) | To give a player a quest of your own writing that shows in their journal with tasks, waypoints and the game's chronicle rewards: a journey, a hunt, a message from a character. Pair it with a scene: a travel task brings the player to the place, your scene plays there, and advance completes the task. |
+| [`nge_prop`](#nge_prop) | When a story has something to find: a cache at the end of a journey, a datapad on a body, a crate a smuggler hid. With a find task in a chronicle it gives the player an objective that completes when they open it, and not before. For a creature use nge_scene or nge_spawn; for an item straight into the inventory use nge_grant. |
 | [`nge_qatool`](#nge_qatool) | Only when a staff character with god mode on asks for a QA tool function on their look-at target that no typed tool covers. |
 | [`nge_eval`](#nge_eval) | Last resort, when no typed tool can do the job. Never to look things up, never in a loop. Say what you are about to run first. The server must have eval switched on. |
 | [`nge_backup`](#nge_backup) | Before anything risky (the tools that require one take it themselves), before a restart, and when the owner asks for one. |
@@ -531,7 +532,7 @@ Examples:
 **Bridge events**
 
 ```text
-Read-only. Recent events the bridge wrote to exe/linux/logs/gm-bridge-events.jsonl: result (outcome of a grant/act/spawn/destroy/qatool, with object ids), login, logout, scene (what a scene's actors sensed; nge_scene_events is the way to follow a live scene).
+Read-only. Recent events the bridge wrote to exe/linux/logs/gm-bridge-events.jsonl: result (outcome of a grant/act/spawn/destroy/qatool, with object ids), login, logout, chronicle (a quest of yours activated, a task done, complete, abandoned), prop (something you placed was found, or expired), scene (what a scene's actors sensed; nge_scene_events is the way to follow a live scene).
 Use when: To see logins and logouts, or to find the result of a call that answered "no result within N s".
 Examples:
 - "Who logged in during the last hour?" → {"since":"1h","types":["login","logout"]}
@@ -845,6 +846,7 @@ Each task is built on a relic (nge_catalog kind=relic); its UIType is the kind o
 - Kill: defeat count of the relic's creature, or of target if you name one. With message and drop, each kill has that percent chance to count.
 - Location: travel to the relic's place; relic_goto_global_generic goes to the planet, x, z, place you give.
 - Message: a comm call from the relic's speaker saying message; completes by itself. Craft: craft count of the relic's item. PvP: count kills.
+- Find: a task with find=true and no relic, for something to find at its waypoint. The game cannot complete it: place the thing with nge_prop (chronicle=<this quest's id>, task=<the task's number>) and it completes when the player opens or uses it.
 Give planet, x, z and place on every hunt and craft task: without them the player gets no waypoint.
 Texts pass the game's text filter. Progress needs the player online. Read the swg-source-chronicles guide first.
 Characters in config protectedCharacters are refused unless confirmed_by_owner=true. Journalled. Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
@@ -853,6 +855,7 @@ Examples:
 - "A short quest for kira: a comm call, a trip to an old well, then clear out some Tuskens." → {"player":"kira","action":"create","title":"The Well at Dusk","text":"A moisture farmer swears something has been taking water from the old well east of Mos Eisley. He is afraid to go himself.","by":"Vess Tarkin","tasks":[{"relic":"relic_comm_message_box","title":"A plea for help","text":"Read the farmer's message.","message":"They come at dusk. I can hear them from the house. Please, go and look. I will pay what I can."},{"relic":"relic_goto_global_generic","title":"Find the old well","text":"Travel to the well east of Mos Eisley.","planet":"tatooine","x":3900,"z":-4600,"place":"The Old Well"},{"relic":"relic_destroy_tusken_raider","title":"Drive them off","text":"Defeat the raiders camped at the well.","count":5,"target":"tusken_raider","planet":"tatooine","x":3910,"z":-4600,"place":"Raider Camp"}]}
 - "Which chronicles does kira have running?" → {"player":"kira","action":"status"}
 - "The scene at the well is over: complete that task." → {"player":"kira","action":"advance","chronicle":"4398046511200"}
+- "A quest for kira: go to the old well, then find the cache hidden there." → {"player":"kira","action":"create","title":"What the Well Hides","text":"A farmer swears something is buried at the old well.","tasks":[{"relic":"relic_goto_global_generic","title":"The old well","text":"Travel to the well east of Mos Eisley.","planet":"tatooine","x":3900,"z":-4600,"place":"The Old Well"},{"find":true,"title":"Find the cache","text":"Search around the well.","planet":"tatooine","x":3900,"z":-4600,"place":"The cache"}]}
 - "A two-part job for kira that pays by itself: scout the camp for 500 credits, then a second quest to clear it." → {"player":"kira","action":"create","title":"Eyes on the Camp","text":"Find the raider camp north of Anchorhead. Dravis pays 500 credits for its position.","by":"Dravis","tasks":[{"relic":"relic_goto_global_generic","title":"Find the camp","text":"Get close enough to count them.","planet":"tatooine","x":120,"z":-5200,"place":"Raider camp"}],"rewards":[{"kind":"credits","count":500}],"then":{"title":"Break the Camp","text":"Dravis wants the raiders gone. Five of them, and the job is done.","by":"Dravis","tasks":[{"relic":"relic_destroy_tusken_raider","title":"Drive them off","text":"Defeat the raiders at the camp.","count":5,"target":"tusken_raider","planet":"tatooine","x":120,"z":-5200,"place":"Raider camp"}],"rewards":[{"kind":"xp","name":"quest_combat","count":2000}]}}
 ```
 
@@ -868,6 +871,37 @@ Examples:
 | `tasks` | array |  | create: the tasks, in the order the player does them. |
 | `chronicle` | string |  | advance, abandon: the chronicle's object id, from action=status. |
 | `story` | string |  | create: a story id from nge_story: the quest is logged there. |
+| `confirmed_by_owner` | boolean |  | true only when the owner asked for exactly this in this conversation. Needed for protected characters and bulk grants. |
+
+## nge_prop
+
+**Place something to find**
+
+```text
+Place an object in the world for one online character to find: a crate, a datapad, wreckage. When they open or use it they are shown your text, the game reports it (a prop event, logged in the story you give), and the quest task it belongs to completes.
+- By default it appears a few metres from the character. Give x and z to put it at a place on their planet: the destination of a journey, placed before they set out.
+- template is any object the game has (nge_find under object/tangible); the default is a small crate (object/tangible/container/loot/loot_crate.iff).
+- For a quest: write a task with find=true in nge_chronicle, then place the prop with chronicle=<the quest's id> and task=<the find task's number>. Used before that task is the current one, it tells the player "not yet".
+- Only the character it was placed for can find it. It removes itself once found, or after minutes (default 60, up to 720).
+Characters in config protectedCharacters are refused unless confirmed_by_owner=true. Journalled; nge_undo removes it. Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
+Use when: When a story has something to find: a cache at the end of a journey, a datapad on a body, a crate a smuggler hid. With a find task in a chronicle it gives the player an objective that completes when they open it, and not before. For a creature use nge_scene or nge_spawn; for an item straight into the inventory use nge_grant.
+Examples:
+- "Leave a crate next to kira with a clue in it." → {"player":"kira","name":"A dusty crate","text":"Inside: a datapad with one name on it. Pell."}
+- "The cache at the old well completes task 2 of her quest." → {"player":"kira","name":"A buried cache","text":"Stims, still sealed. Someone meant to come back for these.","x":3900,"z":-4600,"chronicle":"4398046511200","task":2,"minutes":180,"story":"the-well-at-dusk-k3f9"}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `player` | string | yes | The character's first name (as in game; case does not matter). |
+| `name` | string | yes | What the object is called in the world, up to 40 characters: A dusty crate. |
+| `text` | string |  | What the finder is told when they open or use it, up to 300 characters. |
+| `template` | string |  | An object template, object/….iff. Default object/tangible/container/loot/loot_crate.iff. |
+| `x` | integer |  | World x on the character's planet. With z. Leave both out to place it next to the character. |
+| `z` | integer |  | World z on the character's planet. |
+| `chronicle` | string |  | The object id of the quest (nge_chronicle) whose find task this completes. |
+| `task` | integer |  | With chronicle: the number of the find task, counting from 1. |
+| `minutes` | integer |  | How long it waits to be found. Default 60. |
+| `story` | string |  | A story id: the placing and the find are logged in it. |
 | `confirmed_by_owner` | boolean |  | true only when the owner asked for exactly this in this conversation. Needed for protected characters and bulk grants. |
 
 ## nge_qatool
