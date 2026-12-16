@@ -10,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-import { api, CONTENT_KINDS, REWARD_KINDS, type ArcPhase, type ArcReward, type Content, type ContentHistory, type ContentKind, type ContentState } from "@/lib/api";
+import { api, CONTENT_KINDS, REWARD_KINDS, WORLD_KINDS, type ArcPhase, type ArcReward, type Content, type ContentHistory, type ContentKind, type ContentState, type WorldSpec } from "@/lib/api";
 import { ago, kindLabel, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
 
@@ -141,10 +141,24 @@ function PhasesEditor({ data, onChange }: { data: string; onChange: (data: strin
           delete merged.counts;
         }
         if (!merged.rewards?.length) delete merged.rewards;
+        if (!merged.world?.length) delete merged.world;
         return merged;
       }),
     );
   const number = (value: string) => (value === "" || Number.isNaN(Number(value)) ? undefined : Number(value));
+  // One world change of a phase. Changing its kind starts it again: the kinds share few fields.
+  const world = (i: number, w: number, patch: Partial<WorldSpec>) =>
+    change(i, {
+      world: (phases[i]?.world ?? []).map((old, n) => {
+        if (n !== w) return old;
+        if (patch.kind && patch.kind !== old.kind) return patch.kind === "gcw" ? { kind: "gcw", side: "imperial" } : { kind: patch.kind, planet: old.planet, x: old.x, z: old.z };
+        const merged: WorldSpec = { ...old, ...patch };
+        for (const key of Object.keys(merged) as Array<keyof WorldSpec>) {
+          if (merged[key] === undefined || merged[key] === "" || merged[key] === false) delete merged[key];
+        }
+        return merged;
+      }),
+    });
   const reward = (i: number, r: number, patch: Partial<ArcReward>) =>
     change(i, {
       rewards: (phases[i]?.rewards ?? []).map((old, n) => {
@@ -218,6 +232,83 @@ function PhasesEditor({ data, onChange }: { data: string; onChange: (data: strin
             <div>
               <Button type="button" variant="outline" size="sm" disabled={(p.rewards?.length ?? 0) >= 5} onClick={() => change(i, { rewards: [...(p.rewards ?? []), { kind: "credits" }] })}>
                 Add a reward
+              </Button>
+            </div>
+          </div>
+          <div className="flex flex-col gap-2 text-sm">
+            <span className="text-muted-foreground">{p.world?.length ? "While it runs, the world holds (placed when the phase begins, taken out when it ends):" : "While it runs, nothing is put into the world."}</span>
+            {(p.world ?? []).map((w, n) => {
+              const label = (what: string) => `Phase ${i + 1} world ${n + 1} ${what}`;
+              const text = (key: "planet" | "name" | "mobile" | "cast" | "template" | "region", placeholder: string, className: string) => (
+                <Input aria-label={label(key)} className={className} placeholder={placeholder} value={w[key] ?? ""} onChange={(e) => world(i, n, { [key]: e.target.value })} />
+              );
+              const num = (key: "x" | "z" | "count" | "radius" | "points" | "yaw", placeholder: string) => (
+                <Input aria-label={label(key)} className="w-24" type="number" step={1} placeholder={placeholder} value={w[key] ?? ""} onChange={(e) => world(i, n, { [key]: number(e.target.value) })} />
+              );
+              const tick = (key: "attackable" | "wander" | "listens", words: string) => (
+                <label className="flex items-center gap-1">
+                  <input type="checkbox" aria-label={label(key)} checked={w[key] === true} onChange={(e) => world(i, n, { [key]: e.target.checked })} />
+                  {words}
+                </label>
+              );
+              return (
+                <div key={n} className="flex flex-wrap items-center gap-2 rounded-md border p-2">
+                  <Select value={w.kind} onValueChange={(v) => world(i, n, { kind: v as WorldSpec["kind"] })}>
+                    <SelectTrigger className="w-36" aria-label={label("kind")}>
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {WORLD_KINDS.map((k) => (
+                        <SelectItem key={k} value={k}>
+                          {k === "npc" ? "characters" : k === "object" ? "an object" : "war score"}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {w.kind === "gcw" ? (
+                    <>
+                      <Select value={w.side ?? "imperial"} onValueChange={(v) => world(i, n, { side: v as "imperial" | "rebel" })}>
+                        <SelectTrigger className="w-32" aria-label={label("side")}>
+                          <SelectValue />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="imperial">Empire</SelectItem>
+                          <SelectItem value="rebel">Rebellion</SelectItem>
+                        </SelectContent>
+                      </Select>
+                      {num("points", "points")}
+                      {text("region", "gcw_region_tatooine_9", "w-56")}
+                    </>
+                  ) : (
+                    <>
+                      {w.kind === "npc" ? text("mobile", "creature, e.g. tusken_raider", "w-52") : text("template", "object/static/….iff", "w-80")}
+                      {w.kind === "npc" ? text("cast", "or a cast id", "w-40") : null}
+                      {text("name", "name shown", "w-40")}
+                      {text("planet", "planet", "w-28")}
+                      {num("x", "x")}
+                      {num("z", "z")}
+                      {w.kind === "npc" ? (
+                        <>
+                          {num("count", "how many")}
+                          {num("radius", "spread, m")}
+                          {tick("wander", "walk around")}
+                          {tick("attackable", "can be fought")}
+                          {tick("listens", "listens")}
+                        </>
+                      ) : (
+                        num("yaw", "facing")
+                      )}
+                    </>
+                  )}
+                  <Button type="button" variant="ghost" size="sm" onClick={() => change(i, { world: (p.world ?? []).filter((_, x) => x !== n) })}>
+                    Remove
+                  </Button>
+                </div>
+              );
+            })}
+            <div>
+              <Button type="button" variant="outline" size="sm" disabled={(p.world?.length ?? 0) >= 8} onClick={() => change(i, { world: [...(p.world ?? []), { kind: "npc" }] })}>
+                Add a world change
               </Button>
             </div>
           </div>

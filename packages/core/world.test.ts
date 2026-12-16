@@ -1,0 +1,60 @@
+// World changes: what one may say, and how it reads.
+import { describe, expect, it } from "vitest";
+import { checkWorld, checkWorldSpec, worldId, worldText, WorldProblem } from "./world.ts";
+
+describe("a world change", () => {
+  it("is a character kept at a place, an object, or a push on a war score", () => {
+    expect(checkWorldSpec({ kind: "npc", mobile: "tusken_raider", name: " a sand raider ", count: "6", radius: 25, wander: true, attackable: true, respawn: 600, planet: "Tatooine", x: "60.4", z: -5100 })).toEqual({
+      kind: "npc",
+      planet: "tatooine",
+      x: 60,
+      z: -5100,
+      name: "a sand raider",
+      mobile: "tusken_raider",
+      count: 6,
+      radius: 25,
+      attackable: true,
+      wander: true,
+      respawn: 600,
+    });
+    expect(checkWorldSpec({ kind: "npc", cast: "vess-tarkin-k3f9", planet: "naboo", x: -4895, z: 4106, yaw: 180, listens: true })).toMatchObject({ cast: "vess-tarkin-k3f9", listens: true, yaw: 180 });
+    expect(checkWorldSpec({ kind: "object", template: "object/static/structure/general/camp_tent_s01.iff", planet: "naboo", x: 1, z: 2 })).toEqual({ kind: "object", template: "object/static/structure/general/camp_tent_s01.iff", planet: "naboo", x: 1, z: 2 });
+    expect(checkWorldSpec({ kind: "gcw", region: "gcw_region_tatooine_9", side: "rebel", points: 5000 })).toEqual({ kind: "gcw", region: "gcw_region_tatooine_9", side: "rebel", points: 5000 });
+    expect(checkWorldSpec({ kind: "gcw", planet: "naboo", x: -4900, z: 4101, side: "imperial", points: 1000 })).toEqual({ kind: "gcw", planet: "naboo", x: -4900, z: 4101, side: "imperial", points: 1000 });
+  });
+
+  it("is refused with what is wrong", () => {
+    const bad = (raw: unknown) => () => checkWorldSpec(raw, "change");
+    expect(bad("x")).toThrow(WorldProblem);
+    expect(bad({ kind: "weather" })).toThrow(/kind must be one of npc, object, gcw/);
+    expect(bad({ kind: "npc", mobile: "noble", x: 1, z: 2 })).toThrow(/planet/);
+    expect(bad({ kind: "npc", mobile: "noble", planet: "naboo", x: 9000, z: 2 })).toThrow(/x: a number from -8000 to 8000/);
+    expect(bad({ kind: "npc", planet: "naboo", x: 1, z: 2 })).toThrow(/give mobile .* or cast/);
+    expect(bad({ kind: "npc", mobile: "noble", cast: "a-cast-0000", planet: "naboo", x: 1, z: 2 })).toThrow(/one of them/);
+    expect(bad({ kind: "npc", mobile: "Noble!", planet: "naboo", x: 1, z: 2 })).toThrow(/mobile/);
+    expect(bad({ kind: "npc", mobile: "noble", count: 9, planet: "naboo", x: 1, z: 2 })).toThrow(/count: a whole number from 1 to 8/);
+    expect(bad({ kind: "npc", mobile: "noble", listens: true, attackable: true, planet: "naboo", x: 1, z: 2 })).toThrow(/listens cannot also be attackable/);
+    expect(bad({ kind: "npc", mobile: "noble", listens: true, count: 2, planet: "naboo", x: 1, z: 2 })).toThrow(/is one character/);
+    expect(bad({ kind: "npc", mobile: "noble", template: "object/static/x.iff", planet: "naboo", x: 1, z: 2 })).toThrow(/template is for kind object/);
+    // never a building, a creature or a player
+    expect(bad({ kind: "object", template: "object/building/player/player_house_generic_small_style_01.iff", planet: "naboo", x: 1, z: 2 })).toThrow(/under object\/static\/ or object\/tangible\//);
+    expect(bad({ kind: "object", template: "object/static/x.iff", count: 2, planet: "naboo", x: 1, z: 2 })).toThrow(/count is for kind npc/);
+    expect(bad({ kind: "gcw", side: "hutt", points: 10, region: "gcw_region_naboo_1" })).toThrow(/side: imperial or rebel/);
+    expect(bad({ kind: "gcw", side: "rebel", points: 20001, region: "gcw_region_naboo_1" })).toThrow(/points/);
+    expect(bad({ kind: "gcw", side: "rebel", points: 10 })).toThrow(/give region .* or planet, x and z/);
+    expect(bad({ kind: "gcw", side: "rebel", points: 10, region: "gcw_region_naboo_1", name: "x" })).toThrow(/name is not for kind gcw/);
+    expect(() => checkWorld(new Array(9).fill({ kind: "gcw", side: "rebel", points: 1, region: "naboo_pve" }), "phase 1 world")).toThrow(/a list of up to 8 changes/);
+    expect(() => checkWorld([{ kind: "npc" }], "phase 1 world")).toThrow(/phase 1 world 1 planet/);
+  });
+
+  it("reads as one line, and has a short id", () => {
+    expect(worldText(checkWorldSpec({ kind: "npc", mobile: "tusken_raider", name: "a sand raider", count: 6, radius: 25, wander: true, attackable: true, planet: "tatooine", x: 60, z: -5100 }))).toBe(
+      '6 x tusken_raider "a sand raider" on tatooine at 60 -5100 (can be fought, back 300 s after a defeat, walking 25 m around)',
+    );
+    expect(worldText(checkWorldSpec({ kind: "npc", cast: "vess-tarkin-k3f9", listens: true, planet: "naboo", x: -4895, z: 4106 }))).toBe("cast vess-tarkin-k3f9 on naboo at -4895 4106 (cannot be attacked, standing, listens)");
+    expect(worldText(checkWorldSpec({ kind: "object", template: "object/static/x.iff", name: "A tent", planet: "naboo", x: 1, z: 2 }))).toBe('object/static/x.iff "A tent" on naboo at 1 2');
+    expect(worldText(checkWorldSpec({ kind: "gcw", region: "gcw_region_tatooine_9", side: "rebel", points: 5000 }))).toBe("5000 war points for the Rebellion in gcw_region_tatooine_9");
+    expect(worldText(checkWorldSpec({ kind: "gcw", planet: "naboo", x: 1, z: 2, side: "imperial", points: 100 }))).toBe("100 war points for the Empire in the war region on naboo at 1 2");
+    expect(worldId()).toMatch(/^w-[a-z0-9]{8}$/);
+  });
+});

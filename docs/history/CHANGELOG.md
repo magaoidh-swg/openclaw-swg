@@ -3,6 +3,27 @@
 Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions are tags
 `<plugin id>-v<version>`.
 
+## Server 0.23.0, plugin `swg-source-nge` 0.9.0
+
+A world that changes with an arc. Store migration 8. Needs the GM bridge at swgsource-dsrc with
+the `world` and `wake` verbs.
+
+- **`nge_world`** (director): what the game master has put into the world for everyone.
+  Characters kept at a place (standing or walking, named, attackable with a respawn, or listening
+  for an agent), objects, and pushes on a region's war score. `list`, `place` and `remove` (with
+  the owner's yes), `sync`.
+- **A phase's `world` list.** Placed when the phase begins, taken out when it ends or the arc is
+  cancelled. A cast entry of the canon can be placed by its id.
+- **Put back by rule.** The game saves none of it. Every minute the service asks the game what is
+  still there, and places again what a restart of the game or of one planet took.
+- **`nge_stop`**, the stop switch: every running arc suspended and every live scene ended, with
+  the owner's yes. Also a button on the first page of the web application.
+- **A returning player's open story wakes the agent.** On a login the service has the game write
+  a `story` event; plugin 0.9.0 turns it into a message naming the story.
+- **Web application:** a World page; the arc's page shows each phase's changes and whether the
+  game took them; the phase editor writes them.
+- `/api/world`; `/api/arcs/<id>` returns `world`.
+
 ## Server 0.22.0
 
 Who took part in an arc, and what they are paid for it. Store migration 7.

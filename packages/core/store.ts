@@ -141,6 +141,35 @@ export interface ArcRun {
   ended?: string;
 }
 
+/** wanted: to be put in the game; applied: it is there; failed: the game refused it; removed: taken out again. */
+export type WorldState = "wanted" | "applied" | "failed" | "removed";
+
+/**
+ * Something the game master put into the world for everyone: a character who stands in a town, an
+ * object, a push on a region's war score. The game keeps none of them over a restart; this row is
+ * the memory they are put back from.
+ */
+export interface WorldChange {
+  id: string;
+  /** Unique: an arc's change is `<arc>:<phase>:<n>`, one placed by hand is its own id. */
+  key: string;
+  /** The arc and phase (from 0) it belongs to. Neither: placed by hand, and it stays until removed. */
+  arc?: string;
+  phase?: number;
+  kind: string;
+  /** What to place and where (JSON). */
+  spec: string;
+  state: WorldState;
+  /** The game's object ids for it (JSON list). They are only good for the game start in `boot`. */
+  objects: string;
+  /** Which start of the game the objects belong to. */
+  boot?: string;
+  /** What the game said the last time it was applied or removed. */
+  result?: string;
+  created: string;
+  updated: string;
+}
+
 /** One line of the ledger: a player took part in a phase of an arc. */
 export interface Participation {
   ts: string;
@@ -236,6 +265,12 @@ export interface Store {
   addArcLog(arc: string, kind: string, text: string, now: string): Promise<void>;
   /** The newest `last` entries, oldest first. */
   arcLog(arc: string, last: number): Promise<ArcLogEntry[]>;
+  /** Add a world change. False when one with its key is already there (and not removed). */
+  addWorldChange(c: Pick<WorldChange, "id" | "key" | "arc" | "phase" | "kind" | "spec">, now: string): Promise<boolean>;
+  getWorldChange(id: string): Promise<WorldChange | undefined>;
+  /** Oldest first. Without states: every change that is not removed. */
+  worldChanges(filter?: { arc?: string; states?: readonly WorldState[]; limit?: number }): Promise<WorldChange[]>;
+  updateWorldChange(id: string, change: { state?: WorldState; objects?: string; boot?: string | null; result?: string }, now: string): Promise<void>;
   addParticipation(p: Participation): Promise<void>;
   /** Newest first. */
   participation(filter: { arc?: string; phase?: number; player?: string; limit?: number }): Promise<Participation[]>;
@@ -252,7 +287,7 @@ export interface Store {
   kvSet(key: string, value: string): Promise<void>;
   characters(): Promise<CharacterSummary[]>;
   /** The newest call and event numbers and the latest story and arc change: what a live view compares to know something happened. */
-  heads(): Promise<{ call: number; event: number; story: string; arc: string }>;
+  heads(): Promise<{ call: number; event: number; story: string; arc: string; world: string }>;
   /** Stories, calls and events counted, for an overview. `since` bounds the calls and events. */
   counts(since: string): Promise<{ openStories: number; closedStories: number; calls: number; failedCalls: number; events: number }>;
   /** Everything, oldest first: for moving to another store. */
@@ -406,6 +441,23 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
       `create table payout (n bigserial primary key, player text not null, arc text not null, phase integer not null, rewards text not null, created text not null, paid text, result text, unique (player, arc, phase))`,
     ],
   },
+  {
+    id: 8,
+    sqlite: [
+      `create table world_change (
+         id text primary key, key text not null, arc text, phase integer, kind text not null, spec text not null,
+         state text not null, objects text not null, boot text, result text, created text not null, updated text not null)`,
+      `create index world_change_state on world_change (state)`,
+      `create index world_change_key on world_change (key)`,
+    ],
+    postgres: [
+      `create table world_change (
+         id text primary key, key text not null, arc text, phase integer, kind text not null, spec text not null,
+         state text not null, objects text not null, boot text, result text, created text not null, updated text not null)`,
+      `create index world_change_state on world_change (state)`,
+      `create index world_change_key on world_change (key)`,
+    ],
+  },
 ];
 
 async function migrate(whole: Db, dialect: "sqlite" | "postgres"): Promise<void> {
@@ -423,6 +475,26 @@ async function migrate(whole: Db, dialect: "sqlite" | "postgres"): Promise<void>
 
 /** The newest migration: the schema version a running server reports. */
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]?.id ?? 0;
+
+const WORLD_COLUMNS = "id, key, arc, phase, kind, spec, state, objects, boot, result, created, updated";
+type WorldRow = { id: string; key: string; arc: string | null; phase: number | string | null; kind: string; spec: string; state: string; objects: string; boot: string | null; result: string | null; created: string; updated: string };
+
+function toWorld(r: WorldRow): WorldChange {
+  return {
+    id: r.id,
+    key: r.key,
+    ...(r.arc ? { arc: r.arc } : {}),
+    ...(r.phase !== null && r.phase !== undefined ? { phase: Number(r.phase) } : {}),
+    kind: r.kind,
+    spec: r.spec,
+    state: r.state as WorldState,
+    objects: r.objects,
+    ...(r.boot ? { boot: r.boot } : {}),
+    ...(r.result ? { result: r.result } : {}),
+    created: r.created,
+    updated: r.updated,
+  };
+}
 
 const STORY_COLUMNS = "s.id, s.player, s.title, s.status, s.result, s.archived, s.brief, s.created, s.updated";
 type StoryRow = Omit<Story, "result" | "archived"> & { result: string | null; archived: number | string };
@@ -738,6 +810,65 @@ function build(db: Db, kind: string, where: string): Store {
       return rows.reverse();
     },
 
+    async addWorldChange(c, now) {
+      if ((await db.all("select id from world_change where key = ? and state <> 'removed'", [c.key])).length) return false;
+      await db.run("insert into world_change (id, key, arc, phase, kind, spec, state, objects, created, updated) values (?, ?, ?, ?, ?, ?, 'wanted', '[]', ?, ?)", [
+        c.id,
+        c.key,
+        c.arc ?? null,
+        c.phase ?? null,
+        c.kind,
+        c.spec,
+        now,
+        now,
+      ]);
+      return true;
+    },
+
+    async getWorldChange(id) {
+      return (await db.all<WorldRow>(`select ${WORLD_COLUMNS} from world_change where id = ?`, [id])).map(toWorld)[0];
+    },
+
+    async worldChanges(f = {}) {
+      const where: string[] = [];
+      const args: unknown[] = [];
+      if (f.arc) {
+        where.push("arc = ?");
+        args.push(f.arc);
+      }
+      if (f.states?.length) {
+        where.push(`state in (${f.states.map(() => "?").join(", ")})`);
+        args.push(...f.states);
+      } else if (!f.states) {
+        where.push("state <> 'removed'");
+      }
+      args.push(Math.max(1, Math.min(2000, f.limit ?? 500)));
+      return (await db.all<WorldRow>(`select ${WORLD_COLUMNS} from world_change${where.length ? ` where ${where.join(" and ")}` : ""} order by created, key limit ?`, args)).map(toWorld);
+    },
+
+    async updateWorldChange(id, change, now) {
+      const sets = ["updated = ?"];
+      const args: unknown[] = [now];
+      if (change.state !== undefined) {
+        sets.push("state = ?");
+        args.push(change.state);
+      }
+      if (change.objects !== undefined) {
+        sets.push("objects = ?");
+        args.push(change.objects);
+      }
+      if (change.boot !== undefined) {
+        sets.push("boot = ?");
+        args.push(change.boot);
+      }
+      if (change.result !== undefined) {
+        sets.push("result = ?");
+        args.push(change.result);
+      }
+      args.push(id);
+      await db.run(`update world_change set ${sets.join(", ")} where id = ?`, args);
+    },
+
     async addParticipation(p) {
       await db.run("insert into participation (ts, player, arc, phase, what, amount, text) values (?, ?, ?, ?, ?, ?, ?)", [p.ts, p.player, p.arc, p.phase, p.what, p.amount, p.text]);
     },
@@ -865,6 +996,7 @@ function build(db: Db, kind: string, where: string): Store {
         event: Number((await one("select max(n) as v from game_event")) ?? 0),
         story: String((await one("select max(updated) as v from story")) ?? ""),
         arc: String((await one("select max(updated) as v from arc_run")) ?? ""),
+        world: String((await one("select max(updated) as v from world_change")) ?? ""),
       };
     },
 

@@ -6,8 +6,9 @@
 store (section 4: `nge_story`, the brief and log of a story); see the
 [tool reference](../tools/swg-source.md) and [how it fits together](../design/game-master.md).
 Roles (section 5.6) are built as scoped tokens; see [the server page](../mcp-server.md).
-Arcs and phases (section 5.1) and the ledger with its payouts (section 5.5) are built as `nge_arc`
-and `nge_history`. Not built: town changes. It
+Arcs and phases (section 5.1), the ledger with its payouts (section 5.5) and towns that change
+with an arc (section 5.3, as `nge_world`) are built. Not built from section 5.3: changing the
+game's own spawners, named regions and weather. It
 records what the game already offers, what that makes possible, and a design to build on it. It
 covers SWG Source (NGE) first; Core3 differences are in the last section.
 
@@ -310,6 +311,14 @@ A phase can list world changes for a place. Available today:
 
 The arc master reapplies the current phase's changes whenever the game comes back up.
 
+**As built (0.23.0).** There is no arc master object in the game. The game master service is the
+memory and the one that reapplies: nothing it places is saved by the game, so a restart always
+returns a town to how the game built it, and the service places the current phase's changes again
+within a minute. Built: characters kept at a place by our own keeper (the "our own spawners" row),
+named characters, objects, and war score pushes. Not built: changing the game's own spawners,
+named regions, weather (the game's weather script overrides a set weather within minutes), and
+dressed areas. How it works: [the design](../design/game-master.md), section 7.
+
 ### 5.4 Slow-burn arcs
 
 A phase begins on a time, on a count ("thirty raiders defeated by anyone"), or on an outcome. The
@@ -438,6 +447,7 @@ been tried.
 3. **Arc store and director.** Arcs, phases, cast, the clock, reapply on restart. Result: a
    multi-day arc with phases.
 4. **Towns.** World changes with undo. Result: a town that visibly changes with the arc.
+   **Built** as `nge_world` and a phase's `world` list.
 5. **Ledger, rewards and history.** Result: participation is remembered and paid; arcs can be
    archived and replayed. **Built**: a phase's rewards, payouts held until the next login,
    `nge_history`, and an ended arc written again as a new draft.

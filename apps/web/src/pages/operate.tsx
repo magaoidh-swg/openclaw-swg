@@ -167,6 +167,45 @@ const ASK = [
 ] as const;
 
 /** Ask the game about a character, and abandon a chronicle the game master wrote. The character must be online. */
+/** The stop switch: every arc suspended, every live scene ended. One click after the owner's yes. */
+export function StopSwitch() {
+  const tools = useTools();
+  const [owner, setOwner] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState<string>();
+  if (!tools?.actions || !tools.tools.some((t) => t.name === "nge_stop")) return null;
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">Stop everything</CardTitle>
+        <CardDescription>Suspends every running arc and ends every live scene. World changes, quests in journals and every story&apos;s memory stay. An arc continues from its page.</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={owner} onChange={(e) => setOwner(e.target.checked)} />I am the owner and I want everything stopped now
+          </label>
+          <Button
+            variant="destructive"
+            size="sm"
+            disabled={busy || !owner}
+            onClick={async () => {
+              setBusy(true);
+              const r = await act("nge_stop", { confirmed_by_owner: true, text: "stopped from the web application" }, "Stopped");
+              setBusy(false);
+              setOwner(false);
+              if (r && !r.isError) setDone(r.text);
+            }}
+          >
+            Stop everything
+          </Button>
+        </div>
+        {done ? <p className="text-sm whitespace-pre-wrap text-muted-foreground">{done}</p> : null}
+      </CardContent>
+    </Card>
+  );
+}
+
 export function CharacterActions({ player }: { player: string }) {
   const tools = useTools();
   const [answer, setAnswer] = useState<{ label: string; text: string; isError: boolean }>();

@@ -1,0 +1,181 @@
+// World changes: what the game master puts into the world for everyone, not for one player's
+// scene. A character who stands in a town, a patrol that walks its streets and comes back when
+// defeated, a tent, a barricade, a push on a region's war score that its guards follow. The game
+// keeps the characters and objects of none of them over a restart, so this side remembers each
+// change and puts it back; ending an arc takes its changes out again.
+//
+// This file is the part that knows no game: what a change may say, and how it reads. A driver
+// places it (drivers/swg-source: the bridge's "world" verb).
+
+export const WORLD_KINDS = ["npc", "object", "gcw"] as const;
+export const WORLD_SIDES = ["imperial", "rebel"] as const;
+/** Most war points one change adds. 5,000 moved a quiet region to 100% for a side in a test. */
+export const WORLD_POINTS_MAX = 20000;
+export type WorldKind = (typeof WORLD_KINDS)[number];
+
+/** Most changes one phase of an arc may list. */
+export const WORLD_CHANGES_MAX = 8;
+/** Most characters one change keeps. */
+export const WORLD_COUNT_MAX = 8;
+export const WORLD_RADIUS_MAX = 60;
+export const WORLD_NAME_MAX = 40;
+/** Seconds before a defeated character is put back: the least, the most, and when none is given. */
+export const WORLD_RESPAWN_MIN = 30;
+export const WORLD_RESPAWN_MAX = 3600;
+export const WORLD_RESPAWN_DEFAULT = 300;
+
+const PLANET = /^[a-z0-9_]{2,32}$/;
+const MOBILE = /^[a-z0-9_]{1,64}$/;
+const MOOD = /^[a-z0-9_]{1,40}$/;
+const CAST = /^[a-z0-9-]{3,60}$/;
+/** What may be placed as an object: scenery and things, never a building, a creature or a player. */
+export const WORLD_TEMPLATE = /^object\/(static|tangible)\/[a-z0-9_/]{1,140}\.iff$/;
+
+export interface WorldSpec {
+  kind: WorldKind;
+  /** Where. A gcw change may name its region instead. */
+  planet?: string;
+  x?: number;
+  z?: number;
+  /** gcw: the war score category, such as gcw_region_tatooine_9; or give planet, x and z for the war region at that point. */
+  region?: string;
+  /** gcw: who gains, and how many points. Taken back by the same points for the other side. */
+  side?: (typeof WORLD_SIDES)[number];
+  points?: number;
+  /** Which way it faces, in degrees. */
+  yaw?: number;
+  /** The name shown over it. */
+  name?: string;
+  /** npc: the creature (the game's creature table), or a cast entry of the canon that names one. */
+  mobile?: string;
+  cast?: string;
+  /** npc: how many, spread over `radius` metres around the place. */
+  count?: number;
+  radius?: number;
+  /** npc: its level. Without one, the creature's own. */
+  level?: number;
+  /** npc: can be fought. A defeated one is put back after `respawn` seconds. */
+  attackable?: boolean;
+  respawn?: number;
+  /** npc: walks around its place instead of standing. */
+  wander?: boolean;
+  /** npc: reports what players say near it as scene events, so an agent can answer through it. */
+  listens?: boolean;
+  /** npc: an animation mood, such as npc_sitting_chair. */
+  mood?: string;
+  /** object: the server object template. */
+  template?: string;
+}
+
+export class WorldProblem extends Error {}
+
+function whole(value: unknown, what: string, min: number, max: number): number {
+  const n = typeof value === "string" && /^-?[0-9]+$/.test(value.trim()) ? Number(value) : value;
+  if (typeof n !== "number" || !Number.isInteger(n) || n < min || n > max) throw new WorldProblem(`${what}: a whole number from ${min} to ${max}`);
+  return n;
+}
+
+function coordinate(value: unknown, what: string): number {
+  const n = typeof value === "string" && /^-?[0-9]+([.][0-9]+)?$/.test(value.trim()) ? Number(value) : value;
+  if (typeof n !== "number" || !Number.isFinite(n) || n < -8000 || n > 8000) throw new WorldProblem(`${what}: a number from -8000 to 8000`);
+  return Math.round(n);
+}
+
+const flag = (value: unknown, what: string): boolean => {
+  if (value === true || value === false) return value;
+  throw new WorldProblem(`${what}: true or false`);
+};
+
+/** One change, checked. Throws WorldProblem naming what is wrong. */
+export function checkWorldSpec(raw: unknown, what = "change"): WorldSpec {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new WorldProblem(`${what}: an object with kind, planet, x and z`);
+  const r = raw as Record<string, unknown>;
+  const given = (key: string) => r[key] !== undefined && r[key] !== null && r[key] !== "";
+  if (typeof r.kind !== "string" || !(WORLD_KINDS as readonly string[]).includes(r.kind)) throw new WorldProblem(`${what} kind must be one of ${WORLD_KINDS.join(", ")}`);
+  const kind = r.kind as WorldKind;
+  if (kind === "gcw") {
+    if (typeof r.side !== "string" || !(WORLD_SIDES as readonly string[]).includes(r.side)) throw new WorldProblem(`${what} side: imperial or rebel`);
+    const out: WorldSpec = { kind, side: r.side as (typeof WORLD_SIDES)[number], points: whole(r.points, `${what} points`, 1, WORLD_POINTS_MAX) };
+    if (given("region")) {
+      if (typeof r.region !== "string" || !/^[a-z0-9_]{3,64}$/.test(r.region.trim())) throw new WorldProblem(`${what} region: a war score category, such as gcw_region_tatooine_9`);
+      out.region = r.region.trim();
+    } else {
+      if (typeof r.planet !== "string" || !PLANET.test(r.planet.trim().toLowerCase())) throw new WorldProblem(`${what}: give region (a war score category), or planet, x and z for the war region at that point`);
+      out.planet = r.planet.trim().toLowerCase();
+      out.x = coordinate(r.x, `${what} x`);
+      out.z = coordinate(r.z, `${what} z`);
+    }
+    for (const key of ["template", "mobile", "cast", "count", "radius", "level", "attackable", "respawn", "wander", "listens", "mood", "name", "yaw"]) {
+      if (given(key)) throw new WorldProblem(`${what}: ${key} is not for kind gcw`);
+    }
+    return out;
+  }
+  for (const key of ["region", "side", "points"]) {
+    if (given(key)) throw new WorldProblem(`${what}: ${key} is for kind gcw`);
+  }
+  if (typeof r.planet !== "string" || !PLANET.test(r.planet.trim().toLowerCase())) throw new WorldProblem(`${what} planet: the planet's name, such as tatooine`);
+  const spec: WorldSpec = { kind, planet: r.planet.trim().toLowerCase(), x: coordinate(r.x, `${what} x`), z: coordinate(r.z, `${what} z`) };
+  if (given("yaw")) spec.yaw = whole(r.yaw, `${what} yaw`, -180, 360);
+  if (given("name")) {
+    if (typeof r.name !== "string" || r.name.trim().length > WORLD_NAME_MAX || /[\r\n]/.test(r.name)) throw new WorldProblem(`${what} name: one line of up to ${WORLD_NAME_MAX} characters`);
+    spec.name = r.name.trim();
+  }
+  if (kind === "object") {
+    if (typeof r.template !== "string" || !WORLD_TEMPLATE.test(r.template.trim())) throw new WorldProblem(`${what} template: a server object template under object/static/ or object/tangible/, ending in .iff`);
+    spec.template = r.template.trim();
+    for (const key of ["mobile", "cast", "count", "radius", "level", "attackable", "respawn", "wander", "listens", "mood"]) {
+      if (given(key)) throw new WorldProblem(`${what}: ${key} is for kind npc`);
+    }
+    return spec;
+  }
+  if (given("template")) throw new WorldProblem(`${what}: template is for kind object`);
+  if (given("mobile") === given("cast")) throw new WorldProblem(`${what}: give mobile (a creature name) or cast (the id of a cast entry in the canon), one of them`);
+  if (given("mobile")) {
+    if (typeof r.mobile !== "string" || !MOBILE.test(r.mobile.trim())) throw new WorldProblem(`${what} mobile: a creature name of lower-case letters, digits and _`);
+    spec.mobile = r.mobile.trim();
+  } else {
+    if (typeof r.cast !== "string" || !CAST.test(r.cast.trim())) throw new WorldProblem(`${what} cast: the id of a cast entry in the canon`);
+    spec.cast = r.cast.trim();
+  }
+  if (given("count")) spec.count = whole(r.count, `${what} count`, 1, WORLD_COUNT_MAX);
+  if (given("radius")) spec.radius = whole(r.radius, `${what} radius`, 0, WORLD_RADIUS_MAX);
+  if (given("level")) spec.level = whole(r.level, `${what} level`, 1, 90);
+  if (given("attackable")) spec.attackable = flag(r.attackable, `${what} attackable`);
+  if (given("wander")) spec.wander = flag(r.wander, `${what} wander`);
+  if (given("listens")) spec.listens = flag(r.listens, `${what} listens`);
+  if (given("respawn")) spec.respawn = whole(r.respawn, `${what} respawn`, WORLD_RESPAWN_MIN, WORLD_RESPAWN_MAX);
+  if (given("mood")) {
+    if (typeof r.mood !== "string" || !MOOD.test(r.mood.trim())) throw new WorldProblem(`${what} mood: lower-case letters, digits and _`);
+    spec.mood = r.mood.trim();
+  }
+  if (spec.listens && spec.attackable) throw new WorldProblem(`${what}: a character that listens cannot also be attackable (a defeated one comes back as another object, and the agent would lose it)`);
+  if (spec.listens && (spec.count ?? 1) > 1) throw new WorldProblem(`${what}: a character that listens is one character (count 1)`);
+  return spec;
+}
+
+/** A list of changes, checked: what a phase of an arc carries. */
+export function checkWorld(value: unknown, what: string, max = WORLD_CHANGES_MAX): WorldSpec[] {
+  if (!Array.isArray(value) || value.length > max) throw new WorldProblem(`${what}: a list of up to ${max} changes, each {kind, planet, x, z, …}`);
+  return value.map((raw, i) => checkWorldSpec(raw, `${what} ${i + 1}`));
+}
+
+/** One line a person can read: `3 x tusken_raider "Sand raiders" on tatooine at -1300 -3600 (can be fought, walking 12 m around)`. */
+export function worldText(spec: WorldSpec): string {
+  const where = `on ${spec.planet} at ${spec.x} ${spec.z}`;
+  if (spec.kind === "gcw") return `${spec.points} war points for the ${spec.side === "imperial" ? "Empire" : "Rebellion"} in ${spec.region ?? `the war region ${where}`}`;
+  if (spec.kind === "object") return `${spec.template}${spec.name ? ` "${spec.name}"` : ""} ${where}`;
+  const notes = [
+    spec.attackable ? `can be fought, back ${spec.respawn ?? WORLD_RESPAWN_DEFAULT} s after a defeat` : "cannot be attacked",
+    spec.wander ? `walking${spec.radius ? ` ${spec.radius} m around` : ""}` : "standing",
+    spec.listens ? "listens" : "",
+    spec.level ? `level ${spec.level}` : "",
+  ].filter(Boolean);
+  return `${(spec.count ?? 1) > 1 ? `${spec.count} x ` : ""}${spec.mobile ?? `cast ${spec.cast}`}${spec.name ? ` "${spec.name}"` : ""} ${where} (${notes.join(", ")})`;
+}
+
+/** A short id for a change; it is also the name of the scene a listening character reports under. */
+export function worldId(random: () => number = Math.random): string {
+  let out = "w-";
+  for (let i = 0; i < 8; i++) out += "abcdefghijklmnopqrstuvwxyz0123456789"[Math.floor(random() * 36)];
+  return out;
+}

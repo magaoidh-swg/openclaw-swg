@@ -56,6 +56,17 @@ describe("scene messages", () => {
     expect(out[0]?.text).toContain("(quest found: A dusty crate) This is not a tell. The game reports that aibrolk found what you placed for them");
   });
 
+  it("wakes the agent when a player with an open story is back", () => {
+    const back = JSON.stringify({ ts: "2026-12-16T08:44:52Z", type: "story", kind: "returned", player: "aibrolk", story: "the-well-at-dusk-k3f9", title: "The Well at Dusk" });
+    const out = sceneMessages([back], "Holocron", () => true).map((l) => parseInboxLine(l));
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ from: "aibrolk", to: "Holocron" });
+    expect(out[0]?.text).toContain("(story The Well at Dusk) This is not a tell. aibrolk is back in the game and has an open story of yours: the-well-at-dusk-k3f9.");
+    expect(isSceneMessage(out[0]?.text ?? "")).toBe(true);
+    // without a story id there is nothing to read
+    expect(sceneMessages([JSON.stringify({ ts: "t", type: "story", kind: "returned", player: "aibrolk", story: "NOT AN ID" })], "Holocron", () => false)).toEqual([]);
+  });
+
   it("knows its own messages from a player's tell", () => {
     expect(isSceneMessage("(scene dunes) This is not a tell.")).toBe(true);
     expect(isSceneMessage("a bounty hunter is after me")).toBe(false);

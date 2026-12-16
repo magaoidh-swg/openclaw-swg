@@ -48,6 +48,11 @@ the agent gets one message that starts with `(quest <title>)`, so the story can 
 pays the quest's rewards and starts the quest that follows by itself; the message is for whatever
 else should happen.
 
+And for a player who comes back: when the game master service sees the login of a player who has
+an open story, it has the game write a `story` event, and the agent gets one message that starts
+with `(story <title>)` and names the story's id. The agent can then stage what the player's next
+step needs without being asked. At most once per player in half an hour.
+
 ## Channel settings
 
 `channels.swg-source-nge` in `openclaw.json`:

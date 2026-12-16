@@ -66,10 +66,37 @@ Keep to three to five phases: a hook that spreads rumours, an escalation players
 against, a turn, an ending with consequences. Put a count on the phase that players should feel
 they are winning together, and days on the phases that are mood.
 
+## What a phase puts into the world
+
+A phase can list **world changes**: things that are there for every player while the phase runs.
+The service places them when the phase begins, puts them back after a restart, and takes them out
+when the phase ends. You do not place them yourself and you do not spawn their like by hand.
+
+| Kind | For | Needs |
+|---|---|---|
+| `npc` | A named character who stands somewhere, or a group that walks an area and can be fought | `mobile` (a creature name from `nge_catalog kind=creature`) or `cast` (an approved cast entry whose fields name a creature), `planet`, `x`, `z`; and `name`, `count` (up to 8), `radius`, `wander`, `attackable`, `respawn`, `listens` |
+| `object` | A tent, a crate, a barricade | `template` under `object/static/` or `object/tangible/`, `planet`, `x`, `z`, `yaw` |
+| `gcw` | The war in that region leaning to one side | `side`, `points`, and `region` (`gcw_region_<planet>_<n>`) or `planet`, `x`, `z` |
+
+- **Use real places.** Take coordinates from `nge_situation` of a character who stood there.
+  A planet needs a game server running; `nge_status` says how many there are.
+- **A character that `listens`** is one character, cannot be fought, and reports what players say
+  near it as scene events under its change id (`nge_world action=list` shows the id and the actor).
+  Answer through it with `nge_actor`. This is how a recurring character of the canon lives in a
+  town between scenes.
+- **A group that can be fought** comes back after its respawn time for as long as the phase runs.
+  Players cannot clear it for good: say so in the phase text, and end the phase by a count if
+  clearing it is the point.
+- **A war score push** is given back when the phase ends. Guards take the side of the score when
+  they next spawn; some towns' patrols are replaced when a region crosses from one side to the
+  other, and not from an exact tie. Do not promise players a visible change from it.
+- Up to eight changes a phase. `nge_world action=list arc=<id>` shows what the game took and what
+  it refused, with the reason.
+
 ## Drafting an arc
 
 `nge_draft kind=arc` with `title`, `summary`, `text` (the premise: who wants what, and why now) and
-`data.phases`: a list of `{title, text, days?, count?, counts?, rewards?}` in order. `rewards` is
+`data.phases`: a list of `{title, text, days?, count?, counts?, rewards?, world?}` in order. `rewards` is
 what everyone who took part in the phase is paid when it ends: up to five of
 `{kind: static_item|credits|xp|buff, name, count}`, with names from `nge_catalog`. Keep them
 modest and in scale with the players' level: they are paid to everyone in the ledger. It is a draft until a
@@ -94,8 +121,11 @@ person approves it; then the owner starts it.
 
 ## Limits
 
-- The arc does not spawn or change towns, and it grants only a phase's own rewards. Stage what
-  the phase says with `nge_scene`, `nge_chronicle` and `nge_narrate`, per player.
+- The arc places only what its phases list under `world`, and grants only a phase's own
+  rewards. Stage everything else the phase says with `nge_scene`, `nge_chronicle` and
+  `nge_narrate`, per player.
+- When the owner says to stop everything, `nge_stop` suspends every arc and ends every live scene.
+  Stage nothing new until the owner says so.
 - A payout is made once. A reward the game refused is recorded as not paid and is not retried:
   tell the owner.
 - The game does not report kills to the arc. A count moves only when an agent or the owner counts.

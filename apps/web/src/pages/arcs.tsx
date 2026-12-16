@@ -14,6 +14,7 @@ import { ago, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
 import { cn } from "@/lib/utils";
 import { ActionsOff, act, useTools } from "@/pages/operate";
+import { WorldBadge } from "@/pages/world";
 
 const stateOf = (a: ArcView) => (a.run ? a.run.state : a.arc.state === "approved" ? "ready to start" : a.arc.state);
 
@@ -52,6 +53,12 @@ export function ArcsPage() {
     </Page>
   );
 }
+
+/** A world change of a phase that has not begun, in a few words. The service's own line replaces it once it has. */
+const worldLine = (w: NonNullable<ArcView["phases"][number]["world"]>[number]) =>
+  w.kind === "gcw"
+    ? `${w.points} war points for the ${w.side === "imperial" ? "Empire" : "Rebellion"} in ${w.region ?? `the war region on ${w.planet} at ${w.x} ${w.z}`}`
+    : `${w.kind === "object" ? w.template : `${(w.count ?? 1) > 1 ? `${w.count} x ` : ""}${w.mobile ?? `cast ${w.cast}`}`}${w.name ? ` "${w.name}"` : ""} on ${w.planet} at ${w.x} ${w.z}`;
 
 /** "ends after 7 day(s), or at 30 raiders defeated", or "ends when it is advanced". */
 const endsBy = (p: ArcView["phases"][number]) => {
@@ -147,6 +154,23 @@ export function ArcPage() {
                       </div>
                       <p className="mt-1 text-sm whitespace-pre-wrap">{p.text}</p>
                       {p.rewards?.length ? <p className="mt-1 text-sm text-muted-foreground">Pays everyone who took part: {p.rewards.map(rewardText).join(", ")}</p> : null}
+                      {p.world?.length ? (
+                        <div className="mt-2 text-sm">
+                          <p className="text-muted-foreground">While it runs, the world holds:</p>
+                          <ul className="mt-1 flex flex-col gap-1">
+                            {p.world.map((w, n) => {
+                              const row = (a.world ?? []).filter((c) => c.phase === i && c.key.endsWith(`:${n}`)).at(-1);
+                              return (
+                                <li key={n} className="flex flex-wrap items-baseline gap-2">
+                                  {row ? <WorldBadge state={row.state} /> : <Badge variant="outline">when it begins</Badge>}
+                                  <span>{row?.text ?? worldLine(w)}</span>
+                                  {row?.state === "failed" && row.result ? <span className="text-destructive">{row.result}</span> : null}
+                                </li>
+                              );
+                            })}
+                          </ul>
+                        </div>
+                      ) : null}
                       {now && p.count ? (
                         <div className="mt-2">
                           <div className="h-2 overflow-hidden rounded-full bg-muted">

@@ -34,6 +34,8 @@ exactly what an agent reads: each tool's description, with its use case and exam
 | [`nge_activity`](#nge_activity) | To see what agents did and why something went wrong: which calls were made for a story, what a tool answered, what was refused. Not for changes to the game that can be undone (nge_journal), and not for what the game reported (nge_events). |
 | [`nge_story`](#nge_story) | At the start of every storytelling session (list), before the first change of a new story (open, with your brief), after each beat (note), and when it ends (close). It is how a story survives your conversation ending, a server restart, or the player being away for a week. |
 | [`nge_arc`](#nge_arc) | At the start of a storytelling session (list), before writing a story while an arc runs (read: your story belongs inside its current phase), when something the phase counts just happened (count), when an outcome ends a phase early (advance), and when the owner asks to start or stop an arc. |
+| [`nge_stop`](#nge_stop) | Only when the owner says to stop everything: a scene that got out of hand, an arc that misleads players, an agent that keeps staging things. It is the one call that quiets all of it at once. For one scene use nge_undo; for one arc, nge_arc action=suspend. |
+| [`nge_world`](#nge_world) | When the owner wants something to be in the world for everyone and to stay: a character standing in a town, a patrol on a road, a camp. Also to see what an arc has changed, and why a change is not in the game. For one player's encounter use nge_scene; for something one player should find, nge_prop. |
 | [`nge_history`](#nge_history) | Before you write for a player you have met before: what they have already done with you is the best material for what comes next. Also when a player asks what they did, and when the owner asks who took part in an arc. |
 | [`nge_situation`](#nge_situation) | Before you stage a scene or write a quest for someone, and whenever you need to know what is around them: the place, who holds it in the war, who the character is, and who else is there. A story that ignores these reads as tone deaf. For a character's inventory or exact skills use nge_inspect and nge_inventory. |
 | [`nge_scene`](#nge_scene) | To stage an encounter you will direct: NPCs that talk, react and fight on your cue, and that tell you what the player says and does. For creatures that should just be there, use nge_spawn. |
@@ -576,6 +578,7 @@ Examples:
 ```text
 Write a piece of content for the canon as a draft, or a new version of a draft (pass its id). It changes nothing in the game, and in-game agents do not see it until a person approves it in the web application.
 Give title, a summary an agent can skim (one or two sentences), and text: the content itself, written for a game master who has not met you. data takes structured fields for the kind, as an object (a place: planet, x, z; a cast member: creature, home, faction; a template: its tasks or lines).
+A phase of an arc can change the world while it runs: world, a list of up to eight changes (characters kept at a place, objects, a push on a region's war score). Use real places: coordinates from nge_situation of a character who stood there, creature names from nge_catalog.
 A phase of an arc can pay those who took part in it: rewards, a list of up to five {kind, name, count} (static_item, credits, xp, buff), given to everyone in the phase's ledger when it ends.
 An arc needs data.phases: a list of phases in order, each {title, text, days?, count?, counts?}. text says what is true in that phase and what the game master should stage; days ends the phase by the clock; count with counts ("raiders defeated by anyone") ends it when that many are counted; with neither, it ends when someone advances it.
 A server event needs starts (and ends when known). Approved content cannot be rewritten by a draft: write a new one and say what it replaces.
@@ -694,6 +697,75 @@ Examples:
 | `text` | string |  | note: what happened. advance: the outcome that ends the phase. count, suspend, cancel: an optional reason. Up to 600 characters. |
 | `all` | boolean |  | list: include ended and cancelled arcs. |
 | `confirmed_by_owner` | boolean |  | start, cancel: true only when the owner asked for exactly this in this conversation. |
+
+## nge_stop
+
+**Stop everything**
+
+```text
+The stop switch, for when something the game master is doing has gone wrong and the owner wants it quiet now. It suspends every running arc (their clocks stand still and agents are told so) and ends every live scene (its actors are removed).
+It leaves what arcs put into the world (see nge_world), quests already in players' journals, and every story's memory. Nothing is lost: nge_arc action=resume continues an arc.
+Needs confirmed_by_owner=true. Stage nothing new until the owner says so.
+Use when: Only when the owner says to stop everything: a scene that got out of hand, an arc that misleads players, an agent that keeps staging things. It is the one call that quiets all of it at once. For one scene use nge_undo; for one arc, nge_arc action=suspend.
+Examples:
+- "Stop everything, now." → {"confirmed_by_owner":true,"text":"the owner asked for quiet"}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `confirmed_by_owner` | boolean | yes | true only when the owner asked for the stop in this conversation. |
+| `text` | string |  | Why, in a few words. Written to each arc's log. |
+
+## nge_world
+
+**Change the world for everyone**
+
+```text
+What this game master has put into the world for every player, not for one player's scene: characters who stand or walk at a place, objects, and pushes on a region's war score. The game keeps none of the characters and objects over a restart: this server remembers each change, puts it back when the game is up again, and puts a keeper's defeated characters back by itself.
+- list: what is in the world now, with each change's id, its arc and phase, and whether the game took it. all=true includes what was taken out again. arc=<id> lists one arc's.
+- place: add a change by hand. It stays until removed. Needs confirmed_by_owner=true.
+- remove: take a hand-placed change out again (change=<id>). Needs confirmed_by_owner=true. An arc's changes leave when their phase ends.
+- sync: look now, instead of at the next minute: place what is wanted, put back what is missing, take out what is over.
+An arc's phase can list world changes (nge_draft, data.phases[].world): they are placed when the phase begins and taken out when it ends, with no call to this tool.
+A listening character is an actor of the scene named after its change id: nge_scene_events scene=<change id> shows what it heard, and nge_actor directs it by the actor id shown in the list.
+Kinds of war region and what follows a score: the guards of a town are chosen by the score at their next spawn, patrols of some towns flip within a few minutes of the region passing 50%, banners within the hour. The game lets the score decay over time.
+Use when: When the owner wants something to be in the world for everyone and to stay: a character standing in a town, a patrol on a road, a camp. Also to see what an arc has changed, and why a change is not in the game. For one player's encounter use nge_scene; for something one player should find, nge_prop.
+Examples:
+- "What have we changed in the world?" → {"action":"list"}
+- "Put Vess Tarkin by the fountain in Theed; she should hear people who talk to her." → {"action":"place","kind":"npc","cast":"vess-tarkin-k3f9","planet":"naboo","x":-4895,"z":4106,"yaw":180,"listens":true,"confirmed_by_owner":true}
+- "Raiders on the road north of Anchorhead, six of them, until I say otherwise." → {"action":"place","kind":"npc","mobile":"tusken_raider","name":"a sand raider","count":6,"radius":25,"wander":true,"attackable":true,"respawn":600,"planet":"tatooine","x":60,"z":-5100,"confirmed_by_owner":true}
+- "A tent beside them." → {"action":"place","kind":"object","template":"object/static/structure/general/camp_tent_s01.iff","planet":"tatooine","x":64,"z":-5104,"confirmed_by_owner":true}
+- "Make Bestine lean Rebel." → {"action":"place","kind":"gcw","region":"gcw_region_tatooine_9","side":"rebel","points":5000,"confirmed_by_owner":true}
+- "Take the raiders away again." → {"action":"remove","change":"w-k3f9a2bc","confirmed_by_owner":true}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `action` | `list` / `place` / `remove` / `sync` |  | Default list. |
+| `change` | string |  | remove: the change's id. |
+| `arc` | string |  | list: only this arc's changes. |
+| `all` | boolean |  | list: include what was taken out again. |
+| `confirmed_by_owner` | boolean |  | place, remove: true only when the owner asked for exactly this in this conversation. |
+| `kind` | `npc` / `object` / `gcw` |  | npc: characters kept at a place. object: one object. gcw: a push on a region's war score, which its guards, patrols and banners follow. |
+| `planet` | string |  | The planet, such as tatooine. It must have a game server running. |
+| `x` | number |  | East-west position on the planet's ground. |
+| `z` | number |  | North-south position on the planet's ground. |
+| `yaw` | integer |  | npc, object: which way it faces, in degrees. |
+| `name` | string |  | npc, object: the name shown over it, up to 40 characters. |
+| `mobile` | string |  | npc: the creature (nge_catalog kind=creature). Or give cast. |
+| `cast` | string |  | npc: the id of an approved cast entry of the canon whose structured fields name a creature (mobile). Its title is the name. |
+| `count` | integer |  | npc: how many. Default 1. |
+| `radius` | integer |  | npc: metres around the place they are spread over. Default 0. |
+| `level` | integer |  | npc: their level. Default: the creature's own. |
+| `attackable` | boolean |  | npc: true makes them fightable; a defeated one is put back after respawn seconds. Default false: they cannot be attacked. |
+| `respawn` | integer |  | npc: seconds before a defeated one is put back. Default 300. |
+| `wander` | boolean |  | npc: true makes them walk around the place. Default false: they stand. |
+| `listens` | boolean |  | npc: true makes the one character report what players say near it (scene events under the change's id), so you can answer through it with nge_actor. Not with attackable. |
+| `mood` | string |  | npc: an animation mood, such as npc_sitting_chair. |
+| `template` | string |  | object: a server object template under object/static/ or object/tangible/ (nge_find). |
+| `region` | string |  | gcw: the war score category, such as gcw_region_tatooine_9. Or give planet, x and z for the war region at that point. |
+| `side` | `imperial` / `rebel` |  | gcw: who gains. |
+| `points` | integer |  | gcw: how many points. 5,000 moved a quiet region to 100% for a side. |
 
 ## nge_history
 

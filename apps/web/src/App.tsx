@@ -9,6 +9,7 @@ import { api } from "@/lib/api";
 import { LiveProvider, useLive } from "@/lib/live";
 import { cn } from "@/lib/utils";
 import { ArcPage, ArcsPage } from "@/pages/arcs";
+import { WorldPage } from "@/pages/world";
 import { CanonItemPage, CanonNewPage, CanonPage } from "@/pages/canon";
 import { ActivityPage, CharacterPage, CharactersPage, EventsPage, NowPage, StoriesPage, StoryPage } from "@/pages/records";
 import { ChangesPage, ToolPage, ToolsPage } from "@/pages/operate";
@@ -19,6 +20,7 @@ const NAV = [
   { to: "/author", label: "Studio" },
   { to: "/canon", label: "Canon" },
   { to: "/arcs", label: "Arcs" },
+  { to: "/world", label: "World" },
   { to: "/stories", label: "Stories" },
   { to: "/characters", label: "Characters" },
   { to: "/activity", label: "Activity" },
@@ -94,6 +96,7 @@ function Shell({ onSignOut }: { onSignOut?: () => void }) {
           <Route path="/canon/:id" element={<CanonItemPage />} />
           <Route path="/arcs" element={<ArcsPage />} />
           <Route path="/arcs/:id" element={<ArcPage />} />
+          <Route path="/world" element={<WorldPage />} />
           <Route path="/stories" element={<StoriesPage />} />
           <Route path="/stories/:id" element={<StoryPage />} />
           <Route path="/characters" element={<CharactersPage />} />

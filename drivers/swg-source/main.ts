@@ -28,7 +28,7 @@ import { REQUIRED_KEYS, type NgeServer } from "./server.js";
 import { createTools, resolveSettings } from "./tools.js";
 
 /** The repository's version (package.json); tests/version.test.ts holds them together. */
-export const VERSION = "0.22.0";
+export const VERSION = "0.23.0";
 
 function fail(message: string): never {
   console.error(`[swg-gamemaster] ${message}`);
@@ -186,6 +186,9 @@ async function main(): Promise<void> {
         // A phase that just ended owes its rewards to whoever took part and is online now. Every ten
         // minutes the rest are looked at again: a login event that was missed must not cost a player.
         if (moves.length || ++ticks % 10 === 0) void game?.gm.payPending();
+        // What the world should hold is looked at every minute: a phase that just began or ended,
+        // a game that came back up, a patrol's keeper that a planet's restart took.
+        void game?.gm.syncWorld();
       })
       .catch((e) => {
         if (!clockWarned) console.error(`[swg-gamemaster] the arcs' clock cannot run: ${e instanceof Error ? e.message : String(e)}`);

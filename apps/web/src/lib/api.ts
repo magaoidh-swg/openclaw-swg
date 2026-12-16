@@ -122,6 +122,49 @@ export interface ArcReward {
 /** "500 credits", "item_x x2", "2000 quest_combat xp", "buff burstRun". */
 export const rewardText = (r: ArcReward) => (r.kind === "credits" ? `${r.count ?? "?"} credits` : r.kind === "xp" ? `${r.count ?? "?"} ${r.name ?? "?"} xp` : `${r.kind === "buff" ? "buff " : ""}${r.name ?? "?"}${r.count && r.count > 1 ? ` x${r.count}` : ""}`);
 
+export const WORLD_KINDS = ["npc", "object", "gcw"] as const;
+
+/** Something a phase puts into the world while it runs. Fields by kind: see nge_world. */
+export interface WorldSpec {
+  kind: (typeof WORLD_KINDS)[number];
+  planet?: string;
+  x?: number;
+  z?: number;
+  yaw?: number;
+  name?: string;
+  mobile?: string;
+  cast?: string;
+  count?: number;
+  radius?: number;
+  level?: number;
+  attackable?: boolean;
+  respawn?: number;
+  wander?: boolean;
+  listens?: boolean;
+  mood?: string;
+  template?: string;
+  region?: string;
+  side?: "imperial" | "rebel";
+  points?: number;
+}
+
+/** A world change as the service remembers it, with one line that says what it is. */
+export interface WorldChange {
+  id: string;
+  key: string;
+  arc?: string;
+  phase?: number;
+  kind: string;
+  spec: string;
+  state: "wanted" | "applied" | "failed" | "removed";
+  objects: string;
+  boot?: string;
+  result?: string;
+  created: string;
+  updated: string;
+  text: string;
+}
+
 /** One phase of an arc: what is true while it runs, and what ends it. */
 export interface ArcPhase {
   title: string;
@@ -130,6 +173,7 @@ export interface ArcPhase {
   count?: number;
   counts?: string;
   rewards?: ArcReward[];
+  world?: WorldSpec[];
 }
 
 /** One line of an arc's ledger: a player took part in a phase. */
@@ -177,6 +221,7 @@ export interface ArcView {
   log?: Array<{ ts: string; kind: string; text: string }>;
   ledger?: Participation[];
   payouts?: Payout[];
+  world?: WorldChange[];
 }
 
 /** One tool of the game master service. */

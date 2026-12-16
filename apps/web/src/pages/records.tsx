@@ -10,7 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { api, type Character, type GameEvent, type Overview, type Participation, type Payout, type Story, type StoryNote, type ToolCall } from "@/lib/api";
 import { ago, eventText, pretty, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
-import { CharacterActions, StoryActions } from "@/pages/operate";
+import { CharacterActions, StopSwitch, StoryActions } from "@/pages/operate";
 
 const Stat = ({ value, label }: { value: number; label: string }) => (
   <Card>
@@ -56,6 +56,7 @@ export function NowPage() {
       <Section title="Open stories">
         <Loading of={stories}>{(s) => <StoriesTable stories={s} empty="No open stories." />}</Loading>
       </Section>
+      <StopSwitch />
       <Section title="Latest tool calls">
         <Loading of={calls}>{(c) => <CallsTable calls={c} />}</Loading>
       </Section>

@@ -46,6 +46,10 @@ describe("an arc's phases", () => {
     expect(bad([{ title: "A", text: "x", rewards: [{ kind: "xp", name: "quest_combat" }] }])).toThrow(/xp needs count/);
     expect(bad([{ title: "A", text: "x", rewards: [{ kind: "static_item" }] }])).toThrow(/reward 1 name/);
     expect(bad([{ title: "A", text: "x", rewards: new Array(6).fill({ kind: "credits", count: 1 }) }])).toThrow(/up to 5 rewards/);
+    // what a phase puts into the world while it runs
+    expect(checkPhases({ phases: [{ title: "A", text: "x", world: [{ kind: "npc", mobile: "tusken_raider", planet: "tatooine", x: 60, z: -5100, count: 3 }] }] })[0]?.world).toEqual([{ kind: "npc", mobile: "tusken_raider", planet: "tatooine", x: 60, z: -5100, count: 3 }]);
+    expect(checkPhases({ phases: [{ title: "A", text: "x", world: [] }] })[0]?.world).toBeUndefined();
+    expect(bad([{ title: "A", text: "x", world: [{ kind: "npc", planet: "tatooine", x: 1, z: 2 }] }])).toThrow(/phase 1 world 1: give mobile/);
     // other kinds are not asked for phases
     expect(checkContent({ kind: "theme", title: "T", summary: "S", text: "X" }, "a-theme-0000").data).toBe("{}");
   });
@@ -158,6 +162,27 @@ function behaves(name: string, open: () => Promise<Store>) {
       await advanceArc(s, arc, now, phases, "done", iso(T0 + 3 * DAY));
       expect((await s.arcLog(paid, 10)).map((l) => l.text)).toContain("phase 2: 1 took part (kira); the phase pays nothing");
       expect(await s.payouts({ arc: paid })).toHaveLength(2);
+    });
+
+    it("remembers what was put into the world, one row for each thing wanted", async () => {
+      const s = await get();
+      const key = `an-arc-${run}:0:0`;
+      const id = `w-${run}`.slice(0, 10).padEnd(10, "0");
+      expect(await s.addWorldChange({ id, key, arc: `an-arc-${run}`, phase: 0, kind: "npc", spec: '{"kind":"npc"}' }, iso(T0))).toBe(true);
+      // wanted again while it is there: not added twice
+      expect(await s.addWorldChange({ id: `${id}x`, key, arc: `an-arc-${run}`, phase: 0, kind: "npc", spec: "{}" }, iso(T0))).toBe(false);
+      expect(await s.getWorldChange(id)).toMatchObject({ id, key, arc: `an-arc-${run}`, phase: 0, kind: "npc", state: "wanted", objects: "[]", created: iso(T0) });
+      await s.updateWorldChange(id, { state: "applied", objects: '["9001"]', boot: "boot-1", result: "placed" }, iso(T0 + 1000));
+      expect(await s.getWorldChange(id)).toMatchObject({ state: "applied", objects: '["9001"]', boot: "boot-1", result: "placed", updated: iso(T0 + 1000) });
+      expect((await s.worldChanges({ arc: `an-arc-${run}` })).map((c) => c.id)).toEqual([id]);
+      expect((await s.worldChanges({ states: ["wanted"] })).map((c) => c.id)).not.toContain(id);
+      expect((await s.heads()).world).not.toBe("");
+      await s.updateWorldChange(id, { state: "removed", objects: "[]" }, iso(T0 + 2000));
+      expect((await s.worldChanges({ arc: `an-arc-${run}` })).map((c) => c.id)).toEqual([]);
+      expect((await s.worldChanges({ arc: `an-arc-${run}`, states: ["removed"] })).map((c) => c.id)).toEqual([id]);
+      // removed: the same thing can be wanted again (a phase run again after a cancel is a new arc, but a retry is not refused)
+      expect(await s.addWorldChange({ id: `${id}y`, key, arc: `an-arc-${run}`, phase: 0, kind: "npc", spec: "{}" }, iso(T0 + 3000))).toBe(true);
+      await s.updateWorldChange(`${id}y`, { state: "removed" }, iso(T0 + 4000));
     });
 
     it("does not move a suspended run", async () => {

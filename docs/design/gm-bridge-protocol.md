@@ -66,6 +66,8 @@ and writes the `login` and `logout` events.
 | `situation` | `player`, `range` (16–128 m) | event: lines under WHERE, WAR, CHARACTER and NEARBY. Read-only; each part is gathered separately, so one that fails is reported in place |
 | `chronicle` | `player`, `action`; see below | event; `start` and `status` with `objects` (the chronicles) |
 | `narrate` | `player`, `how` (`message`, `box`, `comm`, `mail`), `text`, and `title`, `portrait`, `seconds`, `from` | event |
+| `world` | `action` (`place`, `check`, `remove`, `gcw`); see below. No player | reply: `objects=`, `alive=`, `removed=`, or `region= imperial=` |
+| `wake` | `player`, `story` (a story id), `title` | `OK <id> written`; writes a `story` event with `kind` `returned` |
 
 Player verbs answer `ERROR <id> no such player` or `ERROR <id> player offline` when they cannot be
 delivered.
@@ -159,6 +161,37 @@ one second later, and changes nothing.
 The quest shows `by` as its chronicler and carries the player's own station id, so the game treats
 it as self-made: no rating window (its chronicler payout would go to the player), no chronicle
 tokens, half the quest experience. Rewards beyond that are the game master's to grant.
+
+### `world` (things placed for everyone)
+
+`world` has no player. It runs on the game server the console line is sent to, so the caller
+sends it to the process that runs the planet (`game <pid> runScript …`, with the pid from
+`game enumerate`); a server that does not run the `scene` refuses. It answers in the reply line,
+not with an event. Nothing it makes is saved to the database: the caller remembers what it placed
+and places it again after a restart.
+
+| `action` | Params | Reply |
+|---|---|---|
+| `place`, `kind=object` | `change` (`[a-z0-9_-]{1,32}`), `scene`, `x`, `z`, `template` (under `object/static/` or `object/tangible/`), `name`, `yaw` | `objects=<oid>` |
+| `place`, `kind=npc` | `change`, `scene`, `x`, `z`, `mobile`, `name`, `count` (1–8), `radius` (0–60), `level` (0 = the creature's own), `yaw`, `mood`, `attackable`, `wander`, `listens` (0/1), `respawn` (30–3600 s) | `objects=<keeper oid> actors=<oid>,…` |
+| `check` | `oids` | `alive=<oid>,…`: those that are still there |
+| `remove` | `oids` | `removed=<oid>,…` |
+| `gcw` | `side` (`imperial`, `rebel`), `points` (1–50000), and `region` (a row of `gcw_score_category`) or `scene`, `x`, `z` (the `gcw_region…` at that point) | `region=<name> imperial=<percent>` |
+
+A creature cannot be created from a console handler, which has no script context. So an `npc`
+change places an unseen **keeper** (`object/tangible/ground_spawning/patrol_waypoint.iff` with
+the script `gm.gm_world`), and the keeper's own script spawns the characters. Every thirty seconds
+it looks at them and puts back one that was defeated, once the respawn time has passed. Removing
+the keeper removes its characters. A character is invulnerable unless `attackable=1`, stands
+unless `wander=1`, and with `listens=1` gets `gm.gm_actor` and the scene name of its `change`,
+so it reports what players say near it and can be directed with `actor`.
+
+Everything the verb makes carries the objvar `gm_world` with the change's id; `check` and
+`remove` touch nothing else.
+
+`gcw` adds points with the engine's own `adjustGcwImperialScore` / `adjustGcwRebelScore`. The
+percentile in the reply is the one before the game's next recalculation. There is no undo in the
+game: the caller adds the same points for the other side.
 
 ### `eval`
 

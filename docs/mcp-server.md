@@ -141,7 +141,7 @@ any other tool does not exist for it, whatever its prompt is talked into.
 | Role | Token variable | Its tools | For |
 |---|---|---|---|
 | `author` | `SWG_MCP_TOKEN_AUTHOR` | canon, draft, story, situation, inspect, online, catalog, find, read, guide | The authoring agent of the studio: reads the game and the canon, writes drafts. Cannot change the game or approve |
-| `director` | `SWG_MCP_TOKEN_DIRECTOR` | canon, arc, history, story, situation, inspect, online, chronicle, prop, narrate, catalog, find, read, events, journal, guide | Planning stories and writing quests. Cannot grant, change characters or direct NPCs |
+| `director` | `SWG_MCP_TOKEN_DIRECTOR` | canon, arc, world, history, story, situation, inspect, online, chronicle, prop, narrate, catalog, find, read, events, journal, guide | Planning stories and writing quests. Cannot grant, change characters or direct NPCs |
 | `stage` | `SWG_MCP_TOKEN_STAGE` | story, situation, scene, actor, scene_events, narrate, guide | Playing the NPCs of a scene from a director's plan. A small, fast model fits |
 | `storyteller` | `SWG_MCP_TOKEN_STORYTELLER` | canon, history, story, situation, inspect, online, narrate, events, guide | Recaps and narration. Can message a player, nothing more |
 | `companion` | `SWG_MCP_TOKEN_COMPANION` | canon, history, story, situation, inspect, online, narrate, catalog, guide | Answering a player's questions about their own character and stories |
