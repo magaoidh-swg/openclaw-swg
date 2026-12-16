@@ -12,9 +12,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import { Group } from "@/components/schema-form";
-import { api, type Change, type Story, type Tool, type ToolRun } from "@/lib/api";
+import { api, type Change, type Mode, type Story, type Tool, type ToolRun } from "@/lib/api";
 import { isRecord, tidy, type FieldSpec } from "@/lib/schema";
 import { when } from "@/lib/format";
+import { heldBy, modeTitle } from "@/lib/modes";
 import { useLoad } from "@/lib/live";
 import { toolGroup, TOOL_GROUPS } from "@/lib/features";
 import { useHas } from "@/lib/server";
@@ -33,6 +34,33 @@ export function useTools(): { actions: boolean; tools: Tool[] } | undefined {
     };
   }, []);
   return value;
+}
+
+/** The server's modes, for their titles. Loaded once; nothing on a server without modes. */
+function useModeList(): Mode[] | undefined {
+  const [value, setValue] = useState<Mode[]>();
+  useEffect(() => {
+    let current = true;
+    api.modes().then(
+      (v) => current && setValue(v.modes),
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, []);
+  return value;
+}
+
+/** A mode a tool is marked with: its title, opening the mode on the Modes page. */
+function ModeBadge({ name, modes }: { name: string; modes: Mode[] | undefined }) {
+  return (
+    <Badge asChild variant="outline">
+      <Link to={`/modes#${name}`} className="relative z-10" title="What this mode may do, on the Modes page">
+        {modeTitle(name, modes)}
+      </Link>
+    </Badge>
+  );
 }
 
 /** Run a tool and say how it went. The text is returned for the caller to show. */
@@ -356,37 +384,44 @@ export function ToolsPage() {
     return TOOL_GROUPS.map((title) => ({ title, tools: left.filter((t) => toolGroup(t.name) === title) })).filter((g) => g.tools.length);
   }, [tools, search]);
   const there = useHas();
+  const modes = useModeList();
   if (!tools) return null;
   return (
     <Page
       title="Tools"
       hint={
         there("modes")
-          ? "Everything an agent can do on this server. Each role's token opens the tools marked with it; the developer (the main token) holds them all. What each role may do with them is on the Modes page. You can run a tool here: it is guarded and recorded exactly as an agent's call."
+          ? "Everything an agent can do on this server. Each agent works in one mode, and its connection key can use only that mode's tools; what each mode may do with them is on the Modes page. You can run a tool here: it is guarded and recorded exactly as an agent's call."
           : "Everything an agent can do on this server. You can run a tool here: it is guarded and recorded exactly as an agent's call."
       }
       actions={<Input className="w-56" placeholder="Search tools" value={search} onChange={(e) => setSearch(e.target.value)} />}
     >
       {tools.actions ? null : <ActionsOff />}
+      {there("modes") ? (
+        <p className="mb-4 text-sm text-muted-foreground">
+          The badges on a tool are the modes whose key can use it. The Developer&apos;s key can use every tool, so it has no badge. A badge opens its mode on the <Link className="underline underline-offset-4" to="/modes">Modes page</Link>.
+        </p>
+      ) : null}
       {groups.map((g) => (
         <Section key={g.title} title={g.title}>
           <div className="grid gap-3 md:grid-cols-2">
             {g.tools.map((t) => (
-              <Link key={t.name} to={`/tools/${t.name}`} className="rounded-lg border p-3 transition-colors hover:bg-muted/50">
+              <div key={t.name} className="relative rounded-lg border p-3 transition-colors hover:bg-muted/50">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="font-medium">{t.label ?? t.name}</span>
+                  {/* the title's link covers the card, so the whole card opens the tool; the badges sit above it */}
+                  <Link to={`/tools/${t.name}`} className="font-medium after:absolute after:inset-0 after:rounded-lg">
+                    {t.label ?? t.name}
+                  </Link>
                   <span className="font-mono text-xs text-muted-foreground">{t.name}</span>
                 </div>
                 <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{t.description.split("\n")[0]}</p>
                 <div className="mt-2 flex flex-wrap gap-1">
                   {t.roles.map((r) => (
-                    <Badge key={r} variant="outline">
-                      {r}
-                    </Badge>
+                    <ModeBadge key={r} name={r} modes={modes} />
                   ))}
                   {t.blocked ? <Badge variant="secondary">agents only</Badge> : null}
                 </div>
-              </Link>
+              </div>
             ))}
           </div>
         </Section>
@@ -417,6 +452,7 @@ export function ToolPage() {
   const [run, setRun] = useState<ToolRun & { ms: number }>();
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
+  const modes = useModeList();
   useEffect(() => {
     setValues({});
     setRun(undefined);
@@ -455,7 +491,7 @@ export function ToolPage() {
       }
       hint={
         <>
-          <Link to="/tools">All tools</Link> · held by: developer (the main token){tool.roles.length ? `, ${tool.roles.join(", ")}` : ""}
+          <Link to="/tools">All tools</Link> · modes whose key can use it: {heldBy(tool.roles, modes)} (<Link to="/modes">Modes page</Link>)
         </>
       }
     >

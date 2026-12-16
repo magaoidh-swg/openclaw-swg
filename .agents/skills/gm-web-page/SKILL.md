@@ -35,6 +35,10 @@ service) and the Studio under `/studio`. Agents never use these pages; people do
 | 8 | `apps/web/src/lib/<rule>.ts` and `packages/web/<rule>.test.ts` | Any rule the page uses (what to show, how to word it), in a file without React, with a test. `tickets.ts`, `modes.ts`, `agents.ts` are examples |
 | 9 | `docs/stack.md`, "The pages" | One line for the page; the README's status table when it is a new feature |
 
+- **A card that opens a page and holds links of its own** (the Tools page) is not one `<Link>`:
+  a link inside a link is not valid HTML. The title is the link and covers the card
+  (`after:absolute after:inset-0`), and the inner links sit above it (`relative z-10`).
+
 ## Forms from schemas
 
 - A form for a tool is drawn from the tool's JSON schema by
@@ -64,7 +68,8 @@ game:
    It listens on port 8080 (`SWG_MCP_PORT`) and keeps its store as a SQLite file in that
    folder. `SWG_MCP_WEB=open` is for a machine nobody else reaches. With it, running tools from
    the pages is off: add `SWG_MCP_WEB_ACTIONS=on` to try a form that runs one.
-2. `cd apps/web && bun install && bun dev`: the pages on port 5173, with `/api` proxied to
+2. `cd apps/web && bun install && bun dev`: the pages on port 5173 (on Windows it may answer on
+   `localhost` and not on `127.0.0.1`), with `/api` proxied to
    `GM_CORE_URL` (default `http://127.0.0.1:8080`) and `/studio` to `GM_STUDIO_URL`.
 3. Put made-up records in through the API or the tools; a call that needs the game fails, and the
    page must say so in a sentence.

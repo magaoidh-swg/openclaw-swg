@@ -44,3 +44,14 @@ export function parseNames(text: string): { names: string[]; bad: string[] } {
 export function toolLabel(name: string, labels: ReadonlyMap<string, string | undefined>): string {
   return labels.get(name) ?? name.replace(/_/g, " ");
 }
+
+/** A mode's title (Game master) from its id (gamemaster), as the Modes page names it; the id when the server did not say. */
+export function modeTitle(name: string, modes: ReadonlyArray<{ name: string; title: string }> | undefined): string {
+  return modes?.find((m) => m.name === name)?.title ?? name;
+}
+
+/** Who can use a tool, in words for a tool's page: the Developer always, then the modes it is marked with, by title. */
+export function heldBy(roles: readonly string[], modes: ReadonlyArray<{ name: string; title: string; everyTool?: boolean }> | undefined): string {
+  const every = modes?.find((m) => m.everyTool)?.title ?? "Developer";
+  return [`${every} (every tool)`, ...roles.map((r) => modeTitle(r, modes))].join(", ");
+}
