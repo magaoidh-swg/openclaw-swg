@@ -26,6 +26,11 @@ import {
   REACT_WHEN,
   SCENE_ACTORS_MAX,
   SCENE_EVENT_KINDS,
+  CHRONICLE_ACTIONS,
+  CHRONICLE_ACTIVE_MAX,
+  CHRONICLE_PLANETS,
+  CHRONICLE_TASKS_MAX,
+  RELIC_GOTO_ANYWHERE,
   TOUGHNESS,
   SPAWN_MAX,
   TELL_MAX,
@@ -65,6 +70,7 @@ type PluginCfg = {
   eventsFile?: unknown;
   inboxFile?: unknown;
   agentChatName?: unknown;
+  setting?: unknown;
   protectedCharacters?: unknown;
   staffCharacters?: unknown;
   bulkCount?: unknown;
@@ -128,6 +134,7 @@ export function resolveSettings(raw: unknown): NgeSettings {
     eventsFile: str(cfg.eventsFile, "exe/linux/logs/gm-bridge-events.jsonl"),
     inboxFile: str(cfg.inboxFile, "exe/linux/logs/agent-inbox.jsonl"),
     agentChatName: str(cfg.agentChatName, "Holocron"),
+    setting: str(cfg.setting, "").slice(0, 2000),
     protectedCharacters: names(cfg.protectedCharacters),
     staffCharacters: names(cfg.staffCharacters),
     bulkCount: num(cfg.bulkCount, 10),
@@ -345,7 +352,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           required: ["query"],
           properties: {
             query: { type: "string", description: "Text to find, e.g. rifle, krayt, medic, stimpack." },
-            kind: { type: "string", enum: Object.keys(CATALOG_KINDS), description: "Which table. Omit for all four." },
+            kind: { type: "string", enum: Object.keys(CATALOG_KINDS), description: "Which table. Omit to search items, creatures, skills and buffs; relic (chronicle relics for nge_chronicle) is searched only when named." },
             max: { type: "integer", minimum: 1, maximum: 200, description: `Most rows to return. Default ${CATALOG_DEFAULT}.` },
           },
         },
@@ -723,6 +730,33 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
     tool(
       server,
       {
+        name: "nge_situation",
+        label: "Situation around a character",
+        description: [
+          "Read-only. What a storyteller needs to know before staging anything for an online character, in one call:",
+          "- WHERE: planet, position, the city or the nearest one, a player city, indoors or out, day or night.",
+          "- WAR: how the Galactic Civil War stands in this region, on this planet and in the galaxy (which side holds it, or contested). City guards follow the region.",
+          "- CHARACTER: profession and level, species, faction and standing, whether a Jedi, guild, group, what they are doing now, weapon, how long they have played.",
+          "- NEARBY: other players in range (profession, level, faction) and the kinds of NPCs around, hostile ones first. Game masters in god mode and hidden players are left out.",
+          "- SETTING: what the owner says is particular about this server's world, when configured.",
+          "Read it before nge_scene or nge_chronicle, and again when a scene moves or others arrive.",
+          BRIDGE_NOTE,
+        ].join("\n"),
+        parameters: {
+          type: "object",
+          additionalProperties: false,
+          required: ["player"],
+          properties: {
+            player: PLAYER,
+            range: { type: "integer", minimum: 16, maximum: 128, description: "Metres searched for players and NPCs. Default 64." },
+          },
+        },
+      },
+      (s, p, signal) => s.gm.situation(p, signal),
+    ),
+    tool(
+      server,
+      {
         name: "nge_scene",
         label: "Start a scene",
         description: [
@@ -841,6 +875,68 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
         },
       },
       (s, p, signal) => s.gm.narrate(p, signal),
+    ),
+    tool(
+      server,
+      {
+        name: "nge_chronicle",
+        label: "Chronicle quest",
+        description: [
+          "Write a quest into an online character's journal with the game's own Chronicles system (the player-made quests), or manage one you wrote. Actions:",
+          `- create: title, text (the description), by (the chronicler named in the journal) and 1-${CHRONICLE_TASKS_MAX} tasks, done strictly in order. The quest starts at once. A player can have ${CHRONICLE_ACTIVE_MAX} chronicles active.`,
+          "- status: the character's active chronicles, with their object ids and the task each is on.",
+          "- advance: complete the current task of one chronicle (for a task your own scene resolves). abandon: remove one.",
+          "Each task is built on a relic (nge_catalog kind=relic), which fixes what the player must do. The relic's UIType says the kind:",
+          "- Kill: defeat count of the relic's creature or group (count, 1-50).",
+          "- Kill with a message field: the same, each kill has drop percent chance to count, and message is shown on a find.",
+          `- Location: travel to the relic's place. The relic ${RELIC_GOTO_ANYWHERE} goes anywhere: give planet, x, z and place (the waypoint's name).`,
+          "- Message: a comm call from the relic's speaker saying message; it completes by itself. relic_comm_message_box shows a plain window.",
+          "- Craft: craft count of the relic's item. PvP: count kills in the war.",
+          "A task shows the player a waypoint only if its relic has one or you give planet, x, z and place: always give them for a hunt or a craft, or the player does not know where to go.",
+          "A Kill task counts the relic's creature; target makes it count a creature you name instead, such as the one your scene spawns at the waypoint.",
+          "Titles and texts are yours to write; they pass the game's text filter. The player progresses only while online. Completing a chronicle pays the game's normal chronicle rewards.",
+          `${protectedNote} Journalled. ${BRIDGE_NOTE}`,
+        ].join("\n"),
+        parameters: {
+          type: "object",
+          additionalProperties: false,
+          required: ["player", "action"],
+          properties: {
+            player: PLAYER,
+            action: { type: "string", enum: [...CHRONICLE_ACTIONS] },
+            title: { type: "string", description: "create: the quest's name, up to 60 characters." },
+            text: { type: "string", description: "create: the quest description shown in the journal, up to 500 characters." },
+            by: { type: "string", description: `create: the chronicler's name shown in the journal. Default ${settings.agentChatName}.` },
+            tasks: {
+              type: "array",
+              minItems: 1,
+              maxItems: CHRONICLE_TASKS_MAX,
+              description: "create: the tasks, in the order the player does them.",
+              items: {
+                type: "object",
+                additionalProperties: false,
+                required: ["relic", "title", "text"],
+                properties: {
+                  relic: { type: "string", description: "Relic name from nge_catalog kind=relic." },
+                  title: { type: "string", description: "Task name, up to 60 characters." },
+                  text: { type: "string", description: "Task description, up to 300 characters." },
+                  count: { type: "integer", minimum: 1, maximum: 50, description: "Kill, craft and PvP tasks: how many. Default 1." },
+                  message: { type: "string", description: "Message tasks: what the speaker says (up to 500). Kill-with-message tasks: the text shown on a find (up to 200)." },
+                  drop: { type: "integer", minimum: 1, maximum: 100, description: "Kill-with-message tasks: percent chance a kill counts. Default 50." },
+                  planet: { type: "string", enum: [...CHRONICLE_PLANETS], description: `The task's waypoint: planet. Required for ${RELIC_GOTO_ANYWHERE}; give it with x, z and place on any other task to show the player where to go.` },
+                  x: { type: "integer", minimum: -8000, maximum: 8000, description: "The waypoint: world x." },
+                  z: { type: "integer", minimum: -8000, maximum: 8000, description: "The waypoint: world z." },
+                  place: { type: "string", description: "The waypoint's name, up to 40 characters." },
+                  target: { type: "string", description: "Kill tasks: a creature name (nge_catalog kind=creature) to count instead of the relic's own." },
+                },
+              },
+            },
+            chronicle: { type: "string", description: "advance, abandon: the chronicle's object id, from action=status." },
+            confirmed_by_owner: CONFIRM,
+          },
+        },
+      },
+      (s, p, signal) => s.gm.chronicle(p, signal),
     ),
     tool(
       server,

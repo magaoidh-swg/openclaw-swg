@@ -10,7 +10,7 @@
 import { Refusal } from "./parse.js";
 
 export const BRIDGE_SCRIPT = "gm.gm_bridge";
-export const BRIDGE_METHODS = ["ping", "whois", "inspect", "quest", "faction", "badge", "collection", "objvar", "inventory", "lots", "broadcast", "grant", "act", "spawn", "destroy", "tell", "qatool", "eval", "scene", "actor", "narrate"] as const;
+export const BRIDGE_METHODS = ["ping", "whois", "inspect", "quest", "faction", "badge", "collection", "objvar", "inventory", "lots", "broadcast", "grant", "act", "spawn", "destroy", "tell", "qatool", "eval", "scene", "actor", "narrate", "chronicle", "situation"] as const;
 export type BridgeMethod = (typeof BRIDGE_METHODS)[number];
 
 /** §1: the query string is one line of at most 2000 bytes. */
@@ -291,6 +291,16 @@ export const OBJECT_ID = /^[1-9][0-9]{0,18}$/;
 /** What an actor reports, for the tool descriptions. */
 export const SCENE_EVENT_KINDS = "heard (a player spoke nearby; text is what they said), near and left (a player came within 16 m or went), attacked, half and low (first hit, half health, a quarter; text gives the hit's damage and the actor's health, and says lethal when that hit killed it: no reaction runs then), defeated, gift, emote, reacted (a pre-loaded reaction ran; text is the line it said and what it did), expired, left_scene";
 
+export const CHRONICLE_ACTIONS = ["create", "status", "advance", "abandon"] as const;
+/** Most tasks the game allows in one chronicle, and most chronicles a player can have active. */
+export const CHRONICLE_TASKS_MAX = 12;
+export const CHRONICLE_ACTIVE_MAX = 4;
+/** A relic: a slot of saga_relic_book in collection.tab. */
+export const RELIC_NAME = /^[a-z0-9_]{1,80}$/;
+export const CHRONICLE_PLANETS = ["tatooine", "naboo", "corellia", "rori", "talus", "dantooine", "lok", "yavin4", "endor", "dathomir", "kashyyyk_main", "mustafar"] as const;
+/** The relic that takes any coordinates. */
+export const RELIC_GOTO_ANYWHERE = "relic_goto_global_generic";
+
 /** §2: spawn count 1–20. */
 export const SPAWN_MAX = 20;
 /** Most objects one grant may make, whatever the confirmation (Java caps too). */
@@ -321,7 +331,7 @@ export interface JournalEntry {
   t: string;
   /** The bridge request id. */
   id: string;
-  tool: "grant" | "spawn" | "player" | "quest" | "faction" | "badge" | "collection" | "objvar" | "lots" | "broadcast" | "qatool" | "tell" | "undo" | "eval" | "scene" | "narrate";
+  tool: "grant" | "spawn" | "player" | "quest" | "faction" | "badge" | "collection" | "objvar" | "lots" | "broadcast" | "qatool" | "tell" | "undo" | "eval" | "scene" | "narrate" | "chronicle";
   player?: string;
   detail: string;
   /** true/false from the result event; undefined while no result has arrived. */
@@ -378,6 +388,13 @@ export const CATALOG_KINDS = {
     path: "dsrc/sku.0/sys.shared/compiled/game/datatables/buff/buff.tab",
     use: "nge_grant kind=buff name=<name>",
   },
+  relic: {
+    path: "dsrc/sku.0/sys.shared/compiled/game/datatables/collection/collection.tab",
+    use: "nge_chronicle tasks[].relic=<name> (UIType says the kind of task; the first relic_data number is its level)",
+    nameColumn: 3,
+    namePrefix: "relic_",
+    explicitOnly: true,
+  },
 } as const;
 export type CatalogKind = keyof typeof CATALOG_KINDS;
 
@@ -385,16 +402,16 @@ export type CatalogKind = keyof typeof CATALOG_KINDS;
  * grep -n output of one .tab file as `<name>  <next columns…>`. Lines 1 and 2
  * are the column names and types, not rows.
  */
-export function formatCatalogRows(stdout: string, columns = 4): Array<{ name: string; text: string }> {
+export function formatCatalogRows(stdout: string, columns = 4, nameColumn = 0, namePrefix = ""): Array<{ name: string; text: string }> {
   const rows: Array<{ name: string; text: string }> = [];
   for (const line of stdout.split("\n")) {
     const raw = line.replace(/\r$/, ""); // CRLF tables
     const m = /^(\d+):(.*)$/.exec(raw);
     if (!m || Number(m[1]) <= 2) continue;
     const cells = (m[2] ?? "").split("\t").map((c) => c.trim());
-    const name = cells[0] ?? "";
-    if (!name) continue;
-    const rest = cells.slice(1, columns).filter(Boolean).join(" | ");
+    const name = cells[nameColumn] ?? "";
+    if (!name || !name.startsWith(namePrefix)) continue;
+    const rest = cells.slice(nameColumn + 1).filter(Boolean).slice(0, columns - 1).join(" | ");
     rows.push({ name, text: rest.length > 160 ? `${rest.slice(0, 160)}…` : rest });
   }
   return rows;

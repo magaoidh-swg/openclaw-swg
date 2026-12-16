@@ -29,10 +29,12 @@ exactly what an agent reads: each tool's description, with its use case and exam
 | [`nge_journal`](#nge_journal) | To see what has been changed through this server, by whom it was asked and whether it can be undone. Use it before nge_undo with an id, and when reporting what you did. |
 | [`nge_tell`](#nge_tell) | To say something to a character in game as the game master. In a host that already delivers your replies as tells, use this only to message someone else. |
 | [`nge_events`](#nge_events) | To see logins and logouts, or to find the result of a call that answered "no result within N s". |
+| [`nge_situation`](#nge_situation) | Before you stage a scene or write a quest for someone, and whenever you need to know what is around them: the place, who holds it in the war, who the character is, and who else is there. A story that ignores these reads as tone deaf. For a character's inventory or exact skills use nge_inspect and nge_inventory. |
 | [`nge_scene`](#nge_scene) | To stage an encounter you will direct: NPCs that talk, react and fight on your cue, and that tell you what the player says and does. For creatures that should just be there, use nge_spawn. |
 | [`nge_actor`](#nge_actor) | During a scene, for every line an actor speaks and every move it makes. Load reactions (do=react) right after nge_scene for anything that must happen at once, such as what an actor shouts at half health. |
 | [`nge_scene_events`](#nge_scene_events) | While a scene is live, to learn what the player said to an actor, who came near, and how a fight is going. Not for the result of your own calls (they answer directly). |
 | [`nge_narrate`](#nge_narrate) | To tell one player a piece of story: a line of narration, a pop-up, a comm call from a character, or a mail they keep. For a plain message from you as game master, use nge_tell. |
+| [`nge_chronicle`](#nge_chronicle) | To give a player a quest of your own writing that shows in their journal with tasks, waypoints and the game's chronicle rewards: a journey, a hunt, a message from a character. Pair it with a scene: a travel task brings the player to the place, your scene plays there, and advance completes the task. |
 | [`nge_qatool`](#nge_qatool) | Only when a staff character with god mode on asks for a QA tool function on their look-at target that no typed tool covers. |
 | [`nge_eval`](#nge_eval) | Last resort, when no typed tool can do the job. Never to look things up, never in a loop. Say what you are about to run first. The server must have eval switched on. |
 | [`nge_backup`](#nge_backup) | Before anything risky (the tools that require one take it themselves), before a restart, and when the owner asks for one. |
@@ -175,17 +177,19 @@ Read-only. Search the game's datatables for names to use with nge_grant and nge_
 - creature: creatures.tab → nge_spawn mobile=<name>
 - skill: skills.tab → nge_grant kind=skill name=<name>
 - buff: buff.tab → nge_grant kind=buff name=<name>
+- relic: collection.tab → nge_chronicle tasks[].relic=<name> (UIType says the kind of task; the first relic_data number is its level)
 Object templates (kind=template) are paths like object/tangible/…/x.iff; search them with nge_find.
 Use when: To turn what a player asked for ("a good rifle", "a krayt") into the exact name nge_grant or nge_spawn needs. Always look the name up; do not guess it.
 Examples:
 - "What rifles can I hand out?" → {"query":"rifle","kind":"item"}
 - "What is the creature name for a krayt dragon?" → {"query":"krayt","kind":"creature","max":20}
+- "Which chronicle relics send a comm call from a bounty hunter?" → {"query":"relic_comm","kind":"relic","max":60}
 ```
 
 | Parameter | Type | Required | |
 |---|---|---|---|
 | `query` | string | yes | Text to find, e.g. rifle, krayt, medic, stimpack. |
-| `kind` | `item` / `creature` / `skill` / `buff` |  | Which table. Omit for all four. |
+| `kind` | `item` / `creature` / `skill` / `buff` / `relic` |  | Which table. Omit to search items, creatures, skills and buffs; relic (chronicle relics for nge_chronicle) is searched only when named. |
 | `max` | integer |  | Most rows to return. Default 30. |
 
 ## nge_grant
@@ -535,6 +539,30 @@ Examples:
 | `types` | array |  | Keep only these types, e.g. ["login", "logout"]. |
 | `tail` | integer |  | Last N events. Default 50. |
 
+## nge_situation
+
+**Situation around a character**
+
+```text
+Read-only. What a storyteller needs to know before staging anything for an online character, in one call:
+- WHERE: planet, position, the city or the nearest one, a player city, indoors or out, day or night.
+- WAR: how the Galactic Civil War stands in this region, on this planet and in the galaxy (which side holds it, or contested). City guards follow the region.
+- CHARACTER: profession and level, species, faction and standing, whether a Jedi, guild, group, what they are doing now, weapon, how long they have played.
+- NEARBY: other players in range (profession, level, faction) and the kinds of NPCs around, hostile ones first. Game masters in god mode and hidden players are left out.
+- SETTING: what the owner says is particular about this server's world, when configured.
+Read it before nge_scene or nge_chronicle, and again when a scene moves or others arrive.
+Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
+Use when: Before you stage a scene or write a quest for someone, and whenever you need to know what is around them: the place, who holds it in the war, who the character is, and who else is there. A story that ignores these reads as tone deaf. For a character's inventory or exact skills use nge_inspect and nge_inventory.
+Examples:
+- "What is going on around kira right now?" → {"player":"kira"}
+- "Who and what is within earshot of kira?" → {"player":"kira","range":24}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `player` | string | yes | The character's first name (as in game; case does not matter). |
+| `range` | integer |  | Metres searched for players and NPCs. Default 64. |
+
 ## nge_scene
 
 **Start a scene**
@@ -649,6 +677,43 @@ Examples:
 | `seconds` | integer |  | comm: how long the call stays up. Default 12. |
 | `from` | string |  | mail: the sender name shown. Default Holocron. |
 
+## nge_chronicle
+
+**Chronicle quest**
+
+```text
+Write a quest into an online character's journal with the game's own Chronicles system (the player-made quests), or manage one you wrote. Actions:
+- create: title, text (the description), by (the chronicler named in the journal) and 1-12 tasks, done strictly in order. The quest starts at once. A player can have 4 chronicles active.
+- status: the character's active chronicles, with their object ids and the task each is on.
+- advance: complete the current task of one chronicle (for a task your own scene resolves). abandon: remove one.
+Each task is built on a relic (nge_catalog kind=relic), which fixes what the player must do. The relic's UIType says the kind:
+- Kill: defeat count of the relic's creature or group (count, 1-50).
+- Kill with a message field: the same, each kill has drop percent chance to count, and message is shown on a find.
+- Location: travel to the relic's place. The relic relic_goto_global_generic goes anywhere: give planet, x, z and place (the waypoint's name).
+- Message: a comm call from the relic's speaker saying message; it completes by itself. relic_comm_message_box shows a plain window.
+- Craft: craft count of the relic's item. PvP: count kills in the war.
+A task shows the player a waypoint only if its relic has one or you give planet, x, z and place: always give them for a hunt or a craft, or the player does not know where to go.
+A Kill task counts the relic's creature; target makes it count a creature you name instead, such as the one your scene spawns at the waypoint.
+Titles and texts are yours to write; they pass the game's text filter. The player progresses only while online. Completing a chronicle pays the game's normal chronicle rewards.
+Characters in config protectedCharacters are refused unless confirmed_by_owner=true. Journalled. Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
+Use when: To give a player a quest of your own writing that shows in their journal with tasks, waypoints and the game's chronicle rewards: a journey, a hunt, a message from a character. Pair it with a scene: a travel task brings the player to the place, your scene plays there, and advance completes the task.
+Examples:
+- "A short quest for kira: a comm call, a trip to an old well, then clear out some Tuskens." → {"player":"kira","action":"create","title":"The Well at Dusk","text":"A moisture farmer swears something has been taking water from the old well east of Mos Eisley. He is afraid to go himself.","by":"Vess Tarkin","tasks":[{"relic":"relic_comm_message_box","title":"A plea for help","text":"Read the farmer's message.","message":"They come at dusk. I can hear them from the house. Please, go and look. I will pay what I can."},{"relic":"relic_goto_global_generic","title":"Find the old well","text":"Travel to the well east of Mos Eisley.","planet":"tatooine","x":3900,"z":-4600,"place":"The Old Well"},{"relic":"relic_destroy_tusken_raider","title":"Drive them off","text":"Defeat the raiders camped at the well.","count":5,"target":"tusken_raider","planet":"tatooine","x":3910,"z":-4600,"place":"Raider Camp"}]}
+- "Which chronicles does kira have running?" → {"player":"kira","action":"status"}
+- "The scene at the well is over: complete that task." → {"player":"kira","action":"advance","chronicle":"4398046511200"}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `player` | string | yes | The character's first name (as in game; case does not matter). |
+| `action` | `create` / `status` / `advance` / `abandon` | yes |  |
+| `title` | string |  | create: the quest's name, up to 60 characters. |
+| `text` | string |  | create: the quest description shown in the journal, up to 500 characters. |
+| `by` | string |  | create: the chronicler's name shown in the journal. Default Holocron. |
+| `tasks` | array |  | create: the tasks, in the order the player does them. |
+| `chronicle` | string |  | advance, abandon: the chronicle's object id, from action=status. |
+| `confirmed_by_owner` | boolean |  | true only when the owner asked for exactly this in this conversation. Needed for protected characters and bulk grants. |
+
 ## nge_qatool
 
 **QA tool as staff**
@@ -742,12 +807,14 @@ Examples:
 Read-only. Return a how-to guide for multi-step work on this server. The tools describe themselves; a guide covers what no single tool can: the order of work across tools, how the game's data is laid out, what to do when things go wrong.
 Without `topic`: the list of guides. With `topic`: that guide in full.
 Guides:
+- swg-source-chronicles: Writing a quest into a player's journal on a SWG Source (NGE) server with the game's Chronicles system through nge_chronicle - choosing relics, the kinds of task, putting a waypoint on every step, pairing a task with a scene, and managing a running quest. Use when a story needs a journey, objectives the player can see, or the game's own quest rewards.
 - swg-source-explore: Where things live in a SWG Source (NGE) server's files and how to look them up safely with nge_find, nge_read, nge_catalog and nge_sql - items, creatures, skills, buffs, quests, script functions, configs, stored character data. Use whenever you need a name, an id, a table or a function, and before considering nge_eval.
 - swg-source-game-master: The working loop for acting as a game master on a SWG Source (NGE) server through the swg-mcp tools - look first, pick the typed tool, verify, report - plus the guards, confirmation rules and undo. Use at the start of any request to help, fix, equip, move or change a character.
 - swg-source-incident: What to do on a SWG Source (NGE) server when a game server stops, the GM bridge stops answering, a tool reports no result, or a character is stuck after a crash. Use when a tool fails in a way that suggests the server itself is in trouble, or a player reports being stuck, frozen or disconnected.
 - swg-source-operations: Running a SWG Source (NGE) server through the swg-mcp tools - reading status, taking Oracle backups, and the rules for stopping, starting and restarting the galaxy. Use when asked about server health, backups, saves, or a restart.
 - swg-source-quests: Ground quests on a SWG Source (NGE) server - how a quest chain is stored in the quest tables, how to read the next quest and its branches from disk, and how to move a character along a chain with nge_quest without skipping rewards. Use when asked to complete, skip, fix, reset or explain quests or a quest line such as Legacy.
 - swg-source-scenes: Running a directed role-play scene on a SWG Source (NGE) server through the swg-mcp tools - spawn actors, load instant reactions, follow what the player says and does, speak and act for the NPCs, start and stop a fight on cue, narrate the ending, clean up. Use when asked to stage an encounter, play an NPC, or tell a player a piece of story.
+- swg-source-storytelling: Planning a story for a player on a SWG Source (NGE) server so that it fits the world and the character - reading the situation (place, who holds it in the war, the character's profession and faction, who else is around), writing a short brief before any tool call, building up with a journey and waypoints, and adapting when others arrive. Use before staging a scene or writing a chronicle, and whenever asked for role-play, a story, an encounter or an event.
 Use when: Before multi-step work you have not done in this conversation: a quest chain, looking something up, a server that misbehaves, a restart. Call it with no topic to see what guides exist.
 Examples:
 - "What guides are there?" → {}
@@ -756,4 +823,4 @@ Examples:
 
 | Parameter | Type | Required | |
 |---|---|---|---|
-| `topic` | `swg-source-explore` / `swg-source-game-master` / `swg-source-incident` / `swg-source-operations` / `swg-source-quests` / `swg-source-scenes` |  | The guide to read. Omit to list them. |
+| `topic` | `swg-source-chronicles` / `swg-source-explore` / `swg-source-game-master` / `swg-source-incident` / `swg-source-operations` / `swg-source-quests` / `swg-source-scenes` / `swg-source-storytelling` |  | The guide to read. Omit to list them. |

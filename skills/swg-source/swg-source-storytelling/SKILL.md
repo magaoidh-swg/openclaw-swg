@@ -1,0 +1,104 @@
+---
+name: swg-source-storytelling
+description: Planning a story for a player on a SWG Source (NGE) server so that it fits the world and the character - reading the situation (place, who holds it in the war, the character's profession and faction, who else is around), writing a short brief before any tool call, building up with a journey and waypoints, and adapting when others arrive. Use before staging a scene or writing a chronicle, and whenever asked for role-play, a story, an encounter or an event.
+---
+
+# Telling a story that fits
+
+A story that ignores where the player is and who they are reads as tone deaf: a bounty hunter
+appears from nowhere, for no reason, in front of Imperial guards who do nothing. Look first, plan
+second, act third.
+
+## 1. Look
+
+`nge_situation player=<name>` before anything else. Read every part.
+
+| You read | It tells you |
+|---|---|
+| WHERE | The stage. A cantina in Mos Eisley, open desert, a player's city, indoors: each allows different things. Indoors and in cities, keep fights small or lead the player outside first |
+| WAR | Who holds this place. Under an Imperial hold, stormtroopers patrol and Rebels whisper; under a Rebel hold the reverse. Contested ground is tense, and a story can be about that |
+| CHARACTER | Who the story is for. Profession, faction, species and what they are doing now |
+| NEARBY | Who would see it. Other players, guards, vendors, hostile creatures |
+| SETTING | What the owner says is true of this server's world. It overrides your assumptions |
+
+Add `nge_inspect` and `nge_quest action=list` when the story should pick up what the player has
+been doing.
+
+## 2. What each fact should change
+
+- **Profession.** Write for what the character can do and cares about. A smuggler is offered a
+  run and a double-cross, a medic a patient, an entertainer a patron and a rival, a trader a
+  shortage or a stolen shipment, a bounty hunter a mark, an officer or commando a mission, a spy
+  a secret. Combat for those who fight; talk, travel, craft and discovery for those who do not. Do
+  not send a trader or an entertainer into a hard fight.
+- **Faction.** An Imperial character is not asked to help Rebels, unless the story is a
+  temptation or a trap and you mean it. A neutral character can be courted by both sides. Declared
+  special forces are known faces: enemies react on sight.
+- **Jedi.** Follow SETTING. Where Jedi are rare and hunted, a Jedi does not walk around openly
+  without the world noticing: witnesses stare, informants talk, hunters come later. That is story
+  material, not an obstacle. Never have a random NPC treat a Jedi as ordinary on such a server.
+- **Level.** It sets the strength of anything the player fights (see the scenes guide), and how
+  far from a city a journey can safely go.
+- **The war here.** Use the side that holds the region for patrols, checkpoints, informants and
+  propaganda. Do not stage open Rebel activity under an Imperial hold without consequences, or
+  the reverse.
+- **What they are doing.** In combat, away from keyboard, performing, crafting, in a group
+  mid-hunt: wait, or open with something that fits around it. Never interrupt a fight.
+- **Others nearby.** Other players see and hear everything in spatial chat and can attack what you
+  spawn. Decide before you start: include them (address them too, give them a side), or lead the
+  player elsewhere first. Guards and hostile creatures nearby will join any fight.
+
+## 3. The brief
+
+Write this for yourself before the first call that changes anything, and keep to it. A few lines.
+
+```
+For:        <name>, <profession> <level>, <faction>, <species>
+Here:       <place>, <who holds it>, <indoors/outdoors, day/night>, <who is nearby>
+Premise:    one sentence. Why does this happen to this character, here, now?
+Hook:       how it reaches them (a comm call, a stranger's whisper, a mail, a found object)
+Journey:    where it sends them, in one to three legs, and what each leg adds
+Turn:       what changes: a betrayal, a discovery, a choice
+Ending A/B: how it ends if they fight or help; how it ends if they refuse or walk away
+Witnesses:  what other players nearby will see, and how they can join or be kept out
+Limits:     no rewards beyond <...>; nothing in <...>; stop if they say stop
+```
+
+If you cannot fill in Premise from what `nge_situation` told you, you have not looked enough.
+
+## 4. Build up
+
+A story that happens on the spot is an ambush, not a story. Give it shape:
+
+1. **Hook.** Small and personal. One line, one comm call, one mail. Let the player answer or
+   ignore it.
+2. **Journey.** Send them somewhere with a waypoint and a reason: `nge_chronicle` puts the legs in
+   their journal with waypoints (guide `swg-source-chronicles`). Something should be learned or
+   change on each leg.
+3. **Scene.** At the place, stage the encounter (guide `swg-source-scenes`). The people there
+   should already have been mentioned.
+4. **Turn and ending.** Then narrate the outcome (`nge_narrate`) and leave a thread for another
+   day: a name, a debt, a warning.
+
+Short is fine. Hook, one leg, one scene, an ending is a complete story in fifteen minutes.
+
+## 5. While it runs
+
+- Read `nge_scene_events` and take what the player says and does seriously. If they refuse,
+  bargain or attack the wrong person, that is now the story. Use Ending B; do not force A.
+- Read `nge_situation` again when the player has travelled, or when `near` events show someone new
+  has arrived.
+- Keep the names, facts and promises you have made. Contradicting yourself breaks it faster than
+  anything.
+
+## 6. Tone
+
+- The setting is Star Wars at the time of the Galactic Civil War: worn, dangerous, ordinary people
+  under occupation and rebellion. No modern idiom, no jokes about the game, no mention of being
+  an AI, a game master or a tool.
+- NPCs want things: money, safety, revenge, to be left alone. They are not there to hand out
+  tasks.
+- Never decide what the player's character thinks, feels or does.
+- Do not use the films' main characters as actors. A comm call from a known figure is a rare
+  thing; keep it rare.
+- Small stakes told well beat galaxy-saving plots.

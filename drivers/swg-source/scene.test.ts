@@ -186,3 +186,78 @@ describe("nge_actor on an actor that is gone", () => {
     await expect(server.gm.actor({ actor: "999", do: "say", text: "Hello?" })).rejects.toThrow(/did not answer: it no longer exists/);
   });
 });
+
+describe("nge_chronicle", () => {
+  const quest = {
+    player: "kira",
+    action: "create",
+    title: "The Well at Dusk",
+    text: "Something has been taking water\nfrom the old well.",
+    by: "Vess Tarkin",
+    tasks: [
+      { relic: "relic_comm_message_box", title: "A plea", text: "Read it.", message: "They come at dusk." },
+      { relic: "relic_goto_global_generic", title: "Find the well", text: "Go east.", planet: "tatooine", x: 3900, z: -4600, place: "The Old Well" },
+      { relic: "relic_destroy_tusken_raider", title: "Drive them off", text: "Defeat them.", count: 5 },
+    ],
+  };
+
+  it("sends a draft, each task, then the start, and journals the quest once", async () => {
+    const { server, calls } = await boot((c) => ({ ok: true, detail: `${c.params.action} done`, objects: c.params.action === "start" ? ["700"] : undefined }));
+    const text = await server.gm.chronicle(quest);
+    expect(calls.map((c) => c.params.action)).toEqual(["draft", "task", "task", "task", "start"]);
+    expect(calls[0]?.params).toMatchObject({ title: "The Well at Dusk", by: "Vess Tarkin", text: "Something has been taking water from the old well." });
+    expect(calls[2]?.params).toMatchObject({ relic: "relic_goto_global_generic", planet: "tatooine", x: "3900", z: "-4600", place: "The Old Well" });
+    expect(calls[3]?.params).toMatchObject({ relic: "relic_destroy_tusken_raider", count: "5" });
+    expect(text).toContain("objects=700");
+    expect(server.gm.journalEntries().map((e) => e.tool)).toEqual(["chronicle"]);
+  });
+
+  it("stops at the task the game refuses and never starts", async () => {
+    const { server, calls } = await boot((c) => (c.params.relic === "relic_goto_global_generic" ? { ok: false, detail: "relic: not a chronicle relic" } : { ok: true, detail: "ok" }));
+    await expect(server.gm.chronicle(quest)).rejects.toThrow(/task 2 \(relic_goto_global_generic\) was refused, so nothing was created/);
+    expect(calls.map((c) => c.params.action)).toEqual(["draft", "task", "task"]);
+  });
+
+  it("validates before sending anything", async () => {
+    const { server, calls } = await boot();
+    await expect(server.gm.chronicle({ ...quest, tasks: [] })).rejects.toThrow(/1 to 12 tasks/);
+    await expect(server.gm.chronicle({ ...quest, title: "x".repeat(61) })).rejects.toThrow(/title/);
+    await expect(server.gm.chronicle({ ...quest, tasks: [{ relic: "relic_goto_global_generic", title: "a", text: "b" }] })).rejects.toThrow(/task 1 planet/);
+    await expect(server.gm.chronicle({ ...quest, tasks: [{ relic: "Bad Relic", title: "a", text: "b" }] })).rejects.toThrow(/task 1 relic/);
+    await expect(server.gm.chronicle({ ...quest, player: "tobin" })).rejects.toThrow(/protected/);
+    await expect(server.gm.chronicle({ player: "kira", action: "advance", chronicle: "abc" })).rejects.toThrow(/object id/);
+    expect(calls).toHaveLength(0);
+  });
+
+  it("reads status, and advances or abandons one chronicle", async () => {
+    const { server, calls } = await boot((c) => ({ ok: true, detail: `${c.params.action} done` }));
+    expect(await server.gm.chronicle({ player: "kira", action: "status" })).toBe("status done");
+    await server.gm.chronicle({ player: "kira", action: "advance", chronicle: "700" });
+    await server.gm.chronicle({ player: "kira", action: "abandon", chronicle: "700" });
+    expect(calls.map((c) => `${c.params.action} ${c.params.oid ?? ""}`.trim())).toEqual(["status", "advance 700", "abandon 700"]);
+  });
+});
+
+describe("nge_situation", () => {
+  it("returns the game's report, with the server's setting note when one is configured", async () => {
+    const { server, calls } = await boot(() => ({ ok: true, detail: "WHERE\nplanet: tatooine\ncity: Mos Eisley" }));
+    const text = await server.gm.situation({ player: "Kira", range: 32 });
+    expect(calls[0]).toMatchObject({ method: "situation", params: { player: "kira", range: "32" } });
+    expect(text).toBe("WHERE\nplanet: tatooine\ncity: Mos Eisley");
+    expect(server.gm.journalEntries()).toHaveLength(0);
+    await expect(server.gm.situation({ player: "kira", range: 500 })).rejects.toThrow(/16 to 128/);
+  });
+});
+
+describe("nge_chronicle waypoints and targets", () => {
+  it("puts a waypoint and a chosen creature on a kill task, and wants the whole waypoint", async () => {
+    const { server, calls } = await boot((c) => ({ ok: true, detail: "ok", objects: c.params.action === "start" ? ["700"] : undefined }));
+    const base = { player: "kira", action: "create", title: "Raiders", text: "They are near.", by: "Vess Tarkin" };
+    await server.gm.chronicle({ ...base, tasks: [{ relic: "relic_destroy_tusken_raider", title: "Drive them off", text: "At the gate.", count: 3, target: "tusken_raider", planet: "tatooine", x: 3620, z: -4790, place: "Raider Sighting" }] });
+    expect(calls[1]?.params).toMatchObject({ action: "task", target: "tusken_raider", planet: "tatooine", x: "3620", z: "-4790", place: "Raider Sighting", count: "3" });
+    const sent = calls.length;
+    await expect(server.gm.chronicle({ ...base, tasks: [{ relic: "relic_destroy_tusken_raider", title: "a", text: "b", planet: "tatooine" }] })).rejects.toThrow(/task 1 x/);
+    await expect(server.gm.chronicle({ ...base, tasks: [{ relic: "relic_destroy_tusken_raider", title: "a", text: "b", target: "Tusken Raider" }] })).rejects.toThrow(/task 1 target/);
+    expect(calls).toHaveLength(sent);
+  });
+});

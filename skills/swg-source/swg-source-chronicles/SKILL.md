@@ -1,0 +1,77 @@
+---
+name: swg-source-chronicles
+description: Writing a quest into a player's journal on a SWG Source (NGE) server with the game's Chronicles system through nge_chronicle - choosing relics, the kinds of task, putting a waypoint on every step, pairing a task with a scene, and managing a running quest. Use when a story needs a journey, objectives the player can see, or the game's own quest rewards.
+---
+
+# Writing a chronicle
+
+Chronicles is the game's player-made quest system. A chronicle shows in the player's journal with
+your title and text, runs its tasks strictly in order, and pays the game's normal chronicle
+rewards when it completes. Each task is built on a **relic**, which fixes what the player has to
+do. You write everything the player reads.
+
+Plan the story first (guide `swg-source-storytelling`). A chronicle is the skeleton of the journey;
+it is not the story.
+
+## Finding relics
+
+`nge_catalog kind=relic query=<words>`. Each row shows the relic, its kind and its data.
+
+| UIType in the row | Task | What the data says |
+|---|---|---|
+| `Kill` | Defeat `count` creatures | `creature_name:` one creature, or `social_group:` a whole group (any Tusken, any Nightsister) |
+| `Kill` with a message | The same, each kill has `drop` percent chance to count | Use for "search the bodies" |
+| `Location` | Travel to a place | `waypoint:planet,x,y,z,…,Name`. `relic_goto_global_generic` goes anywhere you say |
+| `Message` | A comm call that completes by itself | `appearance:` the speaker's portrait, `display:` their name. `relic_comm_message_box` is a plain window |
+| `Craft` | Craft `count` of an item | `template:` the item |
+
+The first number of `relic_data` is the relic's level. Search by what you need: `relic_comm` for
+speakers, `relic_goto_tato` for places on Tatooine, `relic_destroy_tusken` for a creature.
+
+Perform and retrieve relics do not work; the tool refuses them.
+
+## Rules that make a chronicle playable
+
+1. **Every step says where.** The game shows a waypoint only for travel relics. On every hunt and
+   craft task give `planet`, `x`, `z` and `place`, and say in the task text what is there. A
+   player who does not know where to go has been given a chore, not a quest.
+2. **A hunt needs something to hunt.** Either the creature lives at the waypoint already (check
+   with `nge_find` in the spawn data, or send the player to a place you know), or you put it
+   there: when the travel task before it completes, cast them with `nge_scene` (`hold=false`) or
+   `nge_spawn` at the player, and set the task's `target` to that same creature name so the kills
+   count.
+3. **Balance to the player.** A relic's level and the creatures it names should suit the
+   character's level from `nge_situation`. For creatures you spawn, the scenes guide has the rule.
+4. **Open with a voice.** A Message task first, from someone with a reason to ask. Close with one
+   too, so the ending is told and not just a counter reaching its number.
+5. **Short.** Three to six tasks. Twelve is the limit, not the target. A player can hold four
+   chronicles at once; check `action=status` before adding one.
+6. **Travel is part of it.** One to three legs, each with a reason. Do not send a low-level
+   character across hostile country.
+
+## Pairing with a scene
+
+A travel task brings the player to the place. Watch for it:
+
+1. `nge_chronicle action=status` shows which task each chronicle is on. Poll it while the player
+   travels (every 20 to 30 seconds is enough).
+2. When the travel task is done, stage the scene there (`nge_scene`).
+3. If the scene itself is the objective (a conversation, a choice), add a task for it that only
+   you can complete, and call `action=advance` when the scene resolves. A Message task right
+   after it carries the outcome.
+
+## Managing
+
+- `action=status`: the active chronicles and their current task.
+- `action=advance`: completes the current task. Use it for tasks your scene resolves, or to free a
+  player from a task that cannot be done. Say what you did.
+- `action=abandon`: removes a chronicle you wrote that went wrong. Never abandon a chronicle the
+  player made or received from another player: check the chronicler's name in `status`.
+
+## Limits
+
+- The player progresses only while online.
+- There is no "talk to this NPC" task. A conversation is a scene.
+- Titles are at most 60 characters, the description 500, a task text 300, a message 500.
+- Rewards are the game's own for a completed chronicle. Anything more is a separate, deliberate
+  `nge_grant`, with the usual rules.

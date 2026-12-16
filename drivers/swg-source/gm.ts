@@ -39,6 +39,11 @@ import {
   SCENE,
   SCENE_ID,
   SCENE_ACTORS_MAX,
+  CHRONICLE_ACTIONS,
+  CHRONICLE_PLANETS,
+  CHRONICLE_TASKS_MAX,
+  RELIC_GOTO_ANYWHERE,
+  RELIC_NAME,
   TOUGHNESS,
   ACTOR_ACTIONS,
   ACTOR_NEEDS_TARGET,
@@ -89,6 +94,7 @@ export interface GmSettings {
   protectedCharacters: readonly string[];
   staffCharacters: readonly string[];
   agentChatName: string;
+  setting: string;
   /** Item grants above this count need confirmed_by_owner. */
   bulkCount: number;
   /** Credit grants above this amount need confirmed_by_owner. */
@@ -163,6 +169,12 @@ function oneLine(value: unknown, what: string, max: number): string {
     throw new Refusal(`${what}: one line of 1 to ${max} characters`);
   }
   return value.trim();
+}
+
+/** Text of 1 to max characters; line breaks become spaces. */
+function block(value: unknown, what: string, max: number): string {
+  if (typeof value !== "string" || !value.trim() || value.trim().length > max) throw new Refusal(`${what}: 1 to ${max} characters`);
+  return value.trim().replace(/\s*[\r\n]+\s*/g, " ");
 }
 
 function nameArg(value: unknown, pattern: RegExp, what: string): string {
@@ -609,6 +621,14 @@ export function createGm(d: GmDeps) {
       return asyncVerb("qatool", { player, command }, { tool: "qatool", player, detail: `/qatool ${command}`, undoable: false }, signal);
     },
 
+    /** nge_situation: where a player is, the war there, who they are and who is near, with the server's setting note. */
+    async situation(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
+      const player = playerArg(p.player);
+      const range = p.range === undefined || p.range === null ? undefined : wholeIn(p.range, "range (m)", 16, 128);
+      const report = await readVerb("situation", { player, range }, signal);
+      return s.setting ? `${report}\nSETTING\n${s.setting}` : report;
+    },
+
     /** nge_scene: spawn the actors of a scene next to a player. Journalled; undo removes them. */
     async scene(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
       const player = playerArg(p.player);
@@ -680,6 +700,62 @@ export function createGm(d: GmDeps) {
       }
       if (how === "mail") params.from = nameArg(p.from ?? s.agentChatName, /^[A-Za-z][A-Za-z '-]{1,30}$/, "from: a sender name of letters, 2 to 31 characters");
       return asyncVerb("narrate", params, { tool: "narrate", player, detail: `${how} to ${player}: ${text.length > 120 ? `${text.slice(0, 120)}…` : text}`, undoable: false }, signal);
+    },
+
+    /**
+     * nge_chronicle: a Chronicles quest written from outside. create sends the draft, each task and
+     * the start as separate bridge calls (one console line cannot hold a whole quest); the game checks
+     * every relic before anything is created.
+     */
+    async chronicle(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
+      const player = playerArg(p.player);
+      const action = oneOf(p.action, CHRONICLE_ACTIONS, "action");
+      if (action === "status") return readVerb("chronicle", { player, action }, signal);
+      if (action === "advance" || action === "abandon") {
+        const oid = nameArg(p.chronicle, OBJECT_ID, "chronicle: the chronicle's object id, from action=status");
+        guardProtected(player, p.confirmed_by_owner, `${action === "advance" ? "completing a chronicle task" : "abandoning a chronicle"} for ${player}`);
+        return asyncVerb("chronicle", { player, action, oid }, { tool: "chronicle", player, detail: `chronicle ${action} ${oid} for ${player}`, undoable: false }, signal);
+      }
+      const title = oneLine(p.title, "title", 60);
+      const text = block(p.text, "text (the quest description)", 500);
+      const by = nameArg(p.by ?? s.agentChatName, /^[A-Za-z][A-Za-z '-]{1,30}$/, "by: the chronicler's name shown in the journal, letters, 2 to 31 characters");
+      if (!Array.isArray(p.tasks) || p.tasks.length < 1 || p.tasks.length > CHRONICLE_TASKS_MAX) {
+        throw new Refusal(`tasks: a list of 1 to ${CHRONICLE_TASKS_MAX} tasks, done in order`);
+      }
+      const tasks = p.tasks.map((raw, i) => {
+        const n = i + 1;
+        if (typeof raw !== "object" || raw === null || Array.isArray(raw)) throw new Refusal(`task ${n}: an object with relic, title and text`);
+        const t = raw as Record<string, unknown>;
+        const relic = nameArg(t.relic, RELIC_NAME, `task ${n} relic: a relic name (nge_catalog kind=relic)`);
+        const out: Record<string, string | number | undefined> = {
+          relic,
+          title: oneLine(t.title, `task ${n} title`, 60),
+          text: block(t.text, `task ${n} text`, 300),
+        };
+        if (t.count !== undefined && t.count !== null) out.count = wholeIn(t.count, `task ${n} count`, 1, 50);
+        if (t.message !== undefined && t.message !== null) out.message = block(t.message, `task ${n} message`, 500);
+        if (t.drop !== undefined && t.drop !== null) out.drop = wholeIn(t.drop, `task ${n} drop (percent)`, 1, 100);
+        const waypoint = [t.planet, t.x, t.z, t.place].some((v) => v !== undefined && v !== null);
+        if (relic === RELIC_GOTO_ANYWHERE || waypoint) {
+          out.planet = oneOf(t.planet, CHRONICLE_PLANETS, `task ${n} planet (a waypoint needs planet, x, z and place)`);
+          out.x = wholeIn(t.x, `task ${n} x`, -8000, 8000);
+          out.z = wholeIn(t.z, `task ${n} z`, -8000, 8000);
+          out.place = oneLine(t.place, `task ${n} place (the waypoint's name)`, 40);
+        }
+        if (t.target !== undefined && t.target !== null) out.target = nameArg(t.target, RELIC_NAME, `task ${n} target: a creature name (nge_catalog kind=creature)`);
+        return out;
+      });
+      guardProtected(player, p.confirmed_by_owner, `a chronicle for ${player}`);
+      await readVerb("chronicle", { player, action: "draft", title, text, by }, signal);
+      for (const [i, t] of tasks.entries()) {
+        try {
+          await readVerb("chronicle", { player, action: "task", ...t }, signal);
+        } catch (e) {
+          throw new Refusal(`task ${i + 1} (${t.relic}) was refused, so nothing was created: ${e instanceof Error ? e.message : String(e)}`, 4);
+        }
+      }
+      const detail = `chronicle "${title}" by ${by} for ${player}, ${tasks.length} task(s)`;
+      return asyncVerb("chronicle", { player, action: "start" }, { tool: "chronicle", player, detail, undoable: false }, signal);
     },
 
     /**
