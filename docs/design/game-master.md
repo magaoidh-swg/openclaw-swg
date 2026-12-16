@@ -324,6 +324,7 @@ stateDiagram-v2
 | What was given: every grant, quest reward and arc payout, and the rewards promised by quests not finished yet | The store (table `gift`) | Yes | Yes: the budgets count from it again at once | Yes: a promise waits with the quest |
 | The canon: content, its versions and its state | The store | Yes | Yes | Yes |
 | Conversations with the authoring agent | The store (the studio's own schema) | Yes | Yes | Yes |
+| Feedback on tickets, stories, calls and Studio replies, with its copy of each | The store (table `feedback`) | Yes | Yes | Yes |
 | The versions of each Studio job's prompt, and which is live | The store (table `prompt_version`; the live one is `setting` `prompt.live.<slot>`) | Yes | Yes | Yes |
 | Which prompt each run of a job used | The store (the studio's schema, `model_call.prompt`) | Yes | Yes | Yes |
 | What the AI did not write down | The agent's conversation on the host | Yes | Yes | Only if the host keeps that conversation |
@@ -2349,6 +2350,42 @@ stateDiagram-v2
 In-game agents see content that is approved or active. A server event is announced from two weeks
 before it starts until it ends. The authoring agent can read the game and write drafts; its role
 holds no tool that changes the game, and it cannot rewrite approved content.
+
+### Feedback
+
+A person says what they think of finished work (issue #144): a support ticket, a story, a call an
+agent made (decided by a person, or run without asking), and a reply of the Studio. One row in the
+game master's store, table `feedback` (migration 25), for one person and one subject: saying it
+again replaces the verdict and the words and keeps the number. The verdict is **good**, **not good**
+or, on a call that ran without asking only, **should have asked**; anything but good needs a
+sentence (up to 1,000 characters).
+
+- **A copy of the subject** is made by the service when the row is written (`packages/core/feedback.ts`),
+  up to 8,000 characters: a ticket's player's words, plan, the player's answer and summary; a
+  story's brief and last notes; a call's tool, its arguments in words, why it would have waited and
+  what it answered. A Studio reply's question and answer are given by the page, which read them
+  from the Studio. So the feedback outlives its subject.
+- **Should have asked** pauses that mode's autonomy (`autonomy.paused.<mode>`), with the feedback as
+  the reason; the Now page and the Modes page show it beside Resume.
+- **No agent writes, edits or reads feedback** in this slice: no tool does. A person dismisses one
+  (a later review leaves it out), reopens it, or deletes it, on the Feedback page.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Open: a person writes it
+    Open --> Open: written again (same number)
+    Open --> Used: a proposal resting on it is approved (a later slice)
+    Open --> Dismissed: a person dismisses it
+    Dismissed --> Open: a person reopens it
+    Open --> [*]: a person deletes it
+    Dismissed --> [*]: a person deletes it
+```
+
+| Question | Answer |
+|---|---|
+| What survives a restart? | Everything: the rows and the pause are in the store |
+| The subject is gone (a turn kept 30 days, a Studio conversation deleted)? | The copy in the row stays |
+| Who may write one? | Whoever is signed in to the web application, recorded as the operator; also with `SWG_MCP_WEB_ACTIONS` off, since it changes nothing in the game. "Should have asked" pauses a mode, the safe direction |
 
 ### The prompts of the Studio's jobs
 

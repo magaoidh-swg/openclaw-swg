@@ -19,6 +19,7 @@ import { stepWaits } from "@/lib/zones";
 import { useHas } from "@/lib/server";
 import { CharacterActions, StopSwitch, StoryActions } from "@/pages/operate";
 import { ScheduleLine } from "@/components/arc-schedule";
+import { FeedbackBox } from "@/components/feedback";
 import { BudgetCard, GiftsTable } from "@/pages/given";
 import type { BudgetLeft, Gift } from "@/lib/api";
 
@@ -317,6 +318,9 @@ export function StoryPage() {
             </Section>
             <Section title="What you can do">
               <StoryActions story={d.story} onChanged={detail.reload} />
+            </Section>
+            <Section title="Your feedback">
+              <FeedbackBox kind="story" subject={d.story.id} />
             </Section>
             <Section title={`Timeline (${items.length})`}>
               {items.length ? (

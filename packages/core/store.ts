@@ -247,6 +247,8 @@ export interface ArcRun {
   suspendedBy?: string;
 }
 
+import type { Feedback, FeedbackState } from "./feedback.js";
+
 /** One version of an editable prompt (migration 24, issue #144). */
 export interface PromptVersion {
   slot: string;
@@ -638,6 +640,14 @@ export interface Store {
   getPromptVersion(slot: string, version: number): Promise<PromptVersion | undefined>;
   /** Keep a new version of a slot's prompt, numbered after its newest. */
   addPromptVersion(v: Omit<PromptVersion, "version" | "created">, now: string): Promise<PromptVersion>;
+  /** One person's feedback on one subject: written again, it keeps its number and its state. */
+  saveFeedback(f: Omit<Feedback, "n" | "ts" | "updated" | "state">, now: string): Promise<Feedback>;
+  getFeedback(n: number): Promise<Feedback | undefined>;
+  /** Newest first. */
+  listFeedback(filter?: { states?: readonly FeedbackState[]; kind?: string; subject?: string; limit?: number }): Promise<Feedback[]>;
+  setFeedbackState(n: number, state: FeedbackState, now: string): Promise<void>;
+  /** A person removes it; false when there was none. */
+  deleteFeedback(n: number): Promise<boolean>;
   addArcLog(arc: string, kind: string, text: string, now: string): Promise<void>;
   /** The newest `last` entries, oldest first. */
   arcLog(arc: string, last: number): Promise<ArcLogEntry[]>;
@@ -1227,6 +1237,21 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
       `create table prompt_version (slot text not null, version integer not null, text text not null, base_hash text not null, by text not null, created text not null, why text, proposal bigint, primary key (slot, version))`,
     ],
   },
+  // 25: feedback (issue #144): a person's comment on a ticket, a story, a call or a Studio reply, with a copy of
+  // what it is about. One row for one person and one subject.
+  {
+    id: 25,
+    sqlite: [
+      `create table feedback (n integer primary key autoincrement, kind text not null, subject text not null, name text, mode text, verdict text not null, text text not null, context text not null, prompt_version text, lessons text, by text not null, ts text not null, updated text not null, state text not null, proposal integer)`,
+      `create unique index feedback_one on feedback (kind, subject, by)`,
+      `create index feedback_state on feedback (state, updated)`,
+    ],
+    postgres: [
+      `create table feedback (n bigserial primary key, kind text not null, subject text not null, name text, mode text, verdict text not null, text text not null, context text not null, prompt_version text, lessons text, by text not null, ts text not null, updated text not null, state text not null, proposal bigint)`,
+      `create unique index feedback_one on feedback (kind, subject, by)`,
+      `create index feedback_state on feedback (state, updated)`,
+    ],
+  },
   // 21: the turns of this application's runner (packages/core/turns.ts): each an answer of a name to
   // one player, with its state, its token's hash while it runs, and what it used. A name gains
   // whether this application answers it and its limits (table of 16); a tool call, the turn it was
@@ -1470,6 +1495,44 @@ interface ArcRunRow {
   end_cause?: string | null;
   outcome?: string | null;
   suspended_by?: string | null;
+}
+
+interface FeedbackRow {
+  n: number | string;
+  kind: string;
+  subject: string;
+  name: string | null;
+  mode: string | null;
+  verdict: string;
+  text: string;
+  context: string;
+  prompt_version: string | null;
+  lessons: string | null;
+  by: string;
+  ts: string;
+  updated: string;
+  state: string;
+  proposal: number | string | null;
+}
+
+function toFeedback(r: FeedbackRow): Feedback {
+  return {
+    n: Number(r.n),
+    kind: r.kind as Feedback["kind"],
+    subject: r.subject,
+    ...(r.name ? { name: r.name } : {}),
+    ...(r.mode ? { mode: r.mode } : {}),
+    verdict: r.verdict as Feedback["verdict"],
+    text: r.text,
+    context: r.context,
+    ...(r.prompt_version ? { promptVersion: r.prompt_version } : {}),
+    ...(r.lessons ? { lessons: r.lessons } : {}),
+    by: r.by,
+    ts: r.ts,
+    updated: r.updated,
+    state: r.state as FeedbackState,
+    ...(r.proposal !== null && r.proposal !== undefined ? { proposal: Number(r.proposal) } : {}),
+  };
 }
 
 interface PromptRow {
@@ -1924,6 +1987,51 @@ function build(db: Db, kind: string, where: string): Store {
         "insert into arc_schedule (arc, state, armed_by, armed_at, armed_version, status, met_since, updated) values (?, ?, ?, ?, ?, ?, ?, ?) on conflict (arc) do update set state = excluded.state, armed_by = excluded.armed_by, armed_at = excluded.armed_at, armed_version = excluded.armed_version, status = excluded.status, met_since = excluded.met_since, updated = excluded.updated",
         [r.arc, r.state, r.armedBy ?? null, r.armedAt ?? null, r.armedVersion ?? null, r.status, r.metSince, r.updated],
       );
+    },
+
+    async saveFeedback(f, now) {
+      const old = (await db.all<FeedbackRow>("select * from feedback where kind = ? and subject = ? and by = ?", [f.kind, f.subject, f.by]))[0];
+      if (old) {
+        await db.run("update feedback set verdict = ?, text = ?, context = ?, name = ?, mode = ?, prompt_version = ?, lessons = ?, updated = ? where n = ?", [f.verdict, f.text, f.context, f.name ?? null, f.mode ?? null, f.promptVersion ?? null, f.lessons ?? null, now, old.n]);
+        return (await this.getFeedback(Number(old.n))) as Feedback;
+      }
+      const rows = await db.all<{ n: number | string }>(
+        "insert into feedback (kind, subject, name, mode, verdict, text, context, prompt_version, lessons, by, ts, updated, state) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open') returning n",
+        [f.kind, f.subject, f.name ?? null, f.mode ?? null, f.verdict, f.text, f.context, f.promptVersion ?? null, f.lessons ?? null, f.by, now, now],
+      );
+      return (await this.getFeedback(Number(rows[0]?.n))) as Feedback;
+    },
+
+    async getFeedback(n) {
+      const row = (await db.all<FeedbackRow>("select * from feedback where n = ?", [n]))[0];
+      return row ? toFeedback(row) : undefined;
+    },
+
+    async listFeedback(f = {}) {
+      const where: string[] = [];
+      const args: unknown[] = [];
+      if (f.states?.length) {
+        where.push(`state in (${f.states.map(() => "?").join(", ")})`);
+        args.push(...f.states);
+      }
+      if (f.kind) {
+        where.push("kind = ?");
+        args.push(f.kind);
+      }
+      if (f.subject) {
+        where.push("subject = ?");
+        args.push(f.subject);
+      }
+      const rows = await db.all<FeedbackRow>(`select * from feedback${where.length ? ` where ${where.join(" and ")}` : ""} order by updated desc, n desc limit ?`, [...args, Math.max(1, Math.min(500, f.limit ?? 200))]);
+      return rows.map(toFeedback);
+    },
+
+    async setFeedbackState(n, state, now) {
+      await db.run("update feedback set state = ?, updated = ? where n = ?", [state, now, n]);
+    },
+
+    async deleteFeedback(n) {
+      return (await db.all("delete from feedback where n = ? returning n", [n])).length > 0;
     },
 
     async promptVersions(slot) {

@@ -379,6 +379,46 @@ describe("the operator's actions", () => {
     expect((await one()).place).toBeUndefined();
   });
 
+  it("keeps a person's feedback with a copy of what it is about, and 'should have asked' pauses the mode that ran without asking", async () => {
+    const { base, store } = await startWith(true);
+    const send = async (body: unknown) => fetch(`${base}/api/feedback`, { method: "POST", body: JSON.stringify(body) });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const got = async (r: Response): Promise<any> => r.json();
+    const ticket = await store.addTicket({ player: "kira", words: "I lost the datapad.", role: "support", client: "test" }, "2026-12-16T12:00:00.000Z");
+    const t = await got(await send({ kind: "ticket", subject: ticket.id, verdict: "not_good", text: "It asked her three times." }));
+    expect(t.feedback).toMatchObject({ kind: "ticket", subject: String(ticket.id), mode: "support", verdict: "not_good", state: "open", by: "operator" });
+    expect(t.feedback.context).toContain("THE PLAYER'S WORDS\nI lost the datapad.");
+    expect((await send({ kind: "ticket", subject: 999, verdict: "good" })).status).toBe(404);
+    await store.openStory({ id: "the-well-0000", player: "kira", title: "The Well", brief: "Find the well." }, "2026-12-16T12:00:00.000Z");
+    expect((await got(await send({ kind: "story", subject: "the-well-0000", verdict: "good" }))).feedback.context).toContain("BRIEF\nFind the well.");
+    // a call that ran without asking: "should have asked" pauses its mode, saying why
+    const base1 = { role: "gamemaster", client: "test", tool: "world", args: JSON.stringify({ action: "place", planet: "tatooine" }), reason: "a world change", expires: "2026-12-17T12:00:00.000Z" };
+    const unasked = await store.addApproval(base1, "2026-12-16T12:00:00.000Z", { state: "done", by: "the gamemaster mode's autonomy", result: "placed", how: "autonomy" });
+    const decided = await store.addApproval(base1, "2026-12-16T12:01:00.000Z", { state: "done", by: "operator", result: "placed" });
+    const waiting = await store.addApproval(base1, "2026-12-16T12:02:00.000Z");
+    expect(((await got(await send({ kind: "approval", subject: decided.id, verdict: "should_have_asked", text: "x" }))) as { error: string }).error).toContain("did not run without asking");
+    expect((await send({ kind: "approval", subject: waiting.id, verdict: "good" })).status).toBe(400);
+    const sha = await got(await send({ kind: "approval", subject: unasked.id, verdict: "should_have_asked", text: "A camp on the road to the starport." }));
+    expect(sha).toMatchObject({ paused: "gamemaster", feedback: { mode: "gamemaster", verdict: "should_have_asked" } });
+    expect(sha.feedback.context).toContain("ran without asking");
+    expect(JSON.parse((await store.settings())["autonomy.paused.gamemaster"]?.value ?? "{}")).toEqual({ why: `should have asked: feedback ${sha.feedback.n} on call ${unasked.id} (world): A camp on the road to the starport` });
+    // a Studio reply: the page gives what was asked and answered
+    expect((await send({ kind: "studio_turn", subject: `${"a".repeat(32)}:4`, verdict: "good" })).status).toBe(400);
+    expect((await got(await send({ kind: "studio_turn", subject: `${"a".repeat(32)}:4`, verdict: "not_good", text: "It invented a creature.", asked: "A story.", answered: "Saved." }))).feedback).toMatchObject({ mode: "author", context: "WHAT WAS ASKED\nA story.\n\nWHAT THE STUDIO ANSWERED\nSaved." });
+    // listed, dismissed, reopened, deleted
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const list = async (q = ""): Promise<any[]> => (await fetch(`${base}/api/feedback${q}`)).json() as Promise<any[]>;
+    expect((await list()).map((f) => f.kind)).toEqual(["studio_turn", "approval", "story", "ticket"]);
+    expect((await list(`?kind=approval&subject=${unasked.id}`)).map((f) => f.verdict)).toEqual(["should_have_asked"]);
+    const act = (n: number, what: string) => fetch(`${base}/api/feedback/${n}/${what}`, { method: "POST", body: "{}" });
+    expect((await got(await act(t.feedback.n, "dismiss"))).feedback.state).toBe("dismissed");
+    expect((await list()).map((f) => f.kind)).not.toContain("ticket");
+    expect((await list("?state=dismissed")).map((f) => f.kind)).toEqual(["ticket"]);
+    expect((await got(await act(t.feedback.n, "reopen"))).feedback.state).toBe("open");
+    expect(await got(await act(t.feedback.n, "delete"))).toEqual({ deleted: true });
+    expect((await act(t.feedback.n, "delete")).status).toBe(404);
+  });
+
   it("keeps the versions of a job's prompt, makes one live, and goes back to the built-in one, while actions are on", async () => {
     const { base, store } = await startWith(true);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any

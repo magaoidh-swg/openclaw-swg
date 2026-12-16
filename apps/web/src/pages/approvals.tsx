@@ -18,6 +18,7 @@ import { ago, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
 import { argSummary } from "@/lib/readable";
 import { ActionsOff, useTools } from "@/pages/operate";
+import { FeedbackBox } from "@/components/feedback";
 
 const STATE: Record<Approval["state"], { label: string; variant: "default" | "secondary" | "destructive" | "outline" }> = {
   waiting: { label: "waiting", variant: "secondary" },
@@ -200,6 +201,7 @@ function Decided({ rows, labels, unasked = false }: { rows: Approval[]; labels: 
                     <Arguments args={a.args} />
                   )}
                   {a.result ? <Code>{a.result}</Code> : null}
+                  <FeedbackBox kind="approval" subject={String(a.id)} unasked={a.how === "autonomy"} />
                 </Expand>
               </TableCell>
             </TableRow>

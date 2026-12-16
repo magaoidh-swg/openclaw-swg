@@ -40,6 +40,7 @@ export const NAV: Array<{ group: string; about: string; items: Array<{ to: strin
       { to: "/tells", needs: "tells", label: "Tells", about: "Every tell a player sent to one of this server's names: who sent it, which name it went or would go to, or why it was refused." },
       { to: "/turns", needs: "turns", label: "Turns", about: "Every answer this application's own agent gave to a player: who asked, how it ended, what it used and the tool calls it made. Stop one that runs." },
       { to: "/changes", needs: "changes", label: "Changes", about: "What the game master changed in the game, with undo where there is one." },
+      { to: "/feedback", needs: "approvals", label: "Feedback", about: "What people said about finished work: tickets, stories, calls agents made, the Studio's replies, each with a copy of what it was about." },
       { to: "/given", needs: "budgets", label: "Given", about: "Everything the game master gave or promised: by day, by agent and by character, with the budgets and what is left of each." },
       { to: "/usage", needs: "studio", label: "Model use", about: "What this application's own model calls used in the last 7 or 30 days: by job and by model, with tokens, failures and an estimated cost." },
     ],
