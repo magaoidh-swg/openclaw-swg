@@ -3,6 +3,7 @@ import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { Empty, Loading, Page, Section, StateBadge } from "@/components/rows";
+import { PlacePicker } from "@/components/place-picker";
 import { Group, Pairs } from "@/components/schema-form";
 import { KindsTable } from "@/pages/words";
 import { KINDS } from "@/lib/words";
@@ -304,6 +305,11 @@ function PhasesEditor({ data, onChange }: { data: string; onChange: (data: strin
                   <Button type="button" variant="ghost" size="sm" onClick={() => change(i, { world: (p.world ?? []).filter((_, x) => x !== n) })}>
                     Remove
                   </Button>
+                  {w.kind === "gcw" ? null : (
+                    <div className="basis-full">
+                      <PlacePicker label="Pick the place from the game's map" planet={w.planet} onPick={(place) => world(i, n, { planet: place.planet, x: place.x, z: place.z })} />
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -363,6 +369,7 @@ function DetailsEditor({ kind, data, onChange }: { kind: ContentKind; data: stri
   const others = Object.fromEntries(Object.entries(held).filter(([key]) => !known.some((k) => k.key === key)));
   return (
     <div className="flex flex-col gap-4">
+      {kind === "place" ? <PlacePicker planet={typeof held.planet === "string" ? held.planet : undefined} onPick={(p) => write({ ...held, planet: p.planet, x: p.x, z: p.z })} /> : null}
       {known.length ? (
         <div className="flex flex-wrap gap-4">
           {known.map((field) => (

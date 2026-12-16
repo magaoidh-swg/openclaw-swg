@@ -13,6 +13,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { audienceOf, phasesOf, standing } from "../core/arc.js";
 import { checkContent, ContentProblem } from "../core/content.js";
 import { ANSWERS_ID, checkWorldSpec, worldText } from "../core/world.js";
+import { categoriesOf, categoryLabel, type PlanetMap } from "../core/places.js";
 import { checkPlan, planOutline, stepOfTask, type Plan } from "../core/plan.js";
 import { CONTENT_ID, CONTENT_KINDS, CONTENT_STATES, SCHEMA_VERSION, storyId, type ContentKind, type ContentState, type Store, type WorldChange } from "../core/store.js";
 
@@ -124,6 +125,8 @@ export interface WebOptions {
   changes?: () => readonly WebChange[];
   /** What is wrong with a story's plan against the game as it is now; none when the game cannot be asked. */
   verifyStory?: (plan: Plan) => Promise<string[]>;
+  /** The planets' maps as the game has them. Unset: this server has none (another driver, or no game). */
+  maps?: (refresh: boolean) => Promise<PlanetMap[]>;
   now?: () => number;
 }
 
@@ -313,6 +316,19 @@ export function createWeb(o: WebOptions): WebHandler {
         if (run) out.push({ story: id, ...run, outline: undefined });
       }
       return json(res, 200, out);
+    }
+    if (path === "/api/places") {
+      // every planet's map, for a place picker: asked of the game the first time, then remembered
+      if (!o.maps) return json(res, 200, { planets: [], categories: [], problem: "this server has no map to read" });
+      try {
+        const maps = await o.maps(q.get("refresh") === "1");
+        return json(res, 200, {
+          planets: maps.map((m) => ({ planet: m.planet, read: m.read, places: m.places.map((p) => ({ ...p, label: categoryLabel(p.sub ?? p.category) })) })).sort((a, b) => a.planet.localeCompare(b.planet)),
+          categories: categoriesOf(maps),
+        });
+      } catch (e) {
+        return json(res, 200, { planets: [], categories: [], problem: e instanceof Error ? e.message : String(e) });
+      }
     }
     if (path === "/api/world") {
       const all = q.get("all") === "1";

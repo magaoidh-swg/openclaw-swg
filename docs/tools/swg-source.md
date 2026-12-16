@@ -188,6 +188,7 @@ Read-only. Search the game's datatables for names to use with nge_grant and nge_
 - buff: buff.tab → nge_grant kind=buff name=<name>
 - place: region → a story step's or a world change's planet, x and z: the centre, or any point within the radius
 - relic: collection.tab → nge_chronicle tasks[].relic=<name> (UIType says the kind of task; the first relic_data number is its level)
+kind=place also searches the planets' own maps, as a player sees them in game: banks, cantinas, cloning and medical centers, starports, shuttleports, trainers, points of interest, player cities. Ask by a kind of place (cantina), a name (mos eisley), or both (cantina mos eisley).
 Object templates (kind=template) are paths like object/tangible/…/x.iff; search them with nge_find.
 Use when: To turn what a player asked for ("a good rifle", "a krayt") into the exact name nge_grant or nge_spawn needs. Always look the name up; do not guess it.
 Examples:

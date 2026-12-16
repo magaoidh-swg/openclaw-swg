@@ -46,6 +46,37 @@ describe("web application", () => {
     expect((await fetch(`${base}/app.js`)).status).toBe(404);
   });
 
+  it("serves the planets' maps for a place picker, and says so when there are none", async () => {
+    const store = await openStore({});
+    let asked = 0;
+    const web = createWeb({
+      store: async () => store,
+      info: async () => ({ version: "9.9.9" }),
+      maps: async (refresh) => {
+        asked += refresh ? 10 : 1;
+        return [{ planet: "tatooine", read: "2026-12-16T12:00:00.000Z", places: [{ name: "Mos Eisley", category: "trainer", sub: "trainer_medic", x: 3340, z: -4700 }, { name: "Lucky Despot", category: "cantina", x: 3363, z: -4586 }] }];
+      },
+    });
+    const http = await serveHttp(OPTIONS, { port: 0, host: "127.0.0.1", token: TOKEN, web });
+    closers.push(() => new Promise((r) => http.close(r)));
+    closers.push(() => store.close());
+    const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+    const places = (await (await fetch(`${base}/api/places`)).json()) as { planets: Array<{ planet: string; places: Array<{ name: string; label: string }> }>; categories: Array<{ id: string; label: string; count: number }> };
+    expect(places.planets[0]?.places.map((p) => `${p.label}: ${p.name}`)).toEqual(["Trainer medic: Mos Eisley", "Cantina: Lucky Despot"]);
+    expect(places.categories).toEqual([
+      { id: "cantina", label: "Cantina", count: 1 },
+      { id: "trainer", label: "Trainer", count: 1 },
+    ]);
+    await fetch(`${base}/api/places?refresh=1`);
+    expect(asked).toBe(11);
+
+    // a server with no game to ask
+    const bare = createWeb({ store: async () => store, info: async () => ({ version: "9.9.9" }) });
+    const other = await serveHttp(OPTIONS, { port: 0, host: "127.0.0.1", token: TOKEN, web: bare });
+    closers.push(() => new Promise((r) => other.close(r)));
+    expect(await (await fetch(`http://127.0.0.1:${(other.address() as AddressInfo).port}/api/places`)).json()).toEqual({ planets: [], categories: [], problem: "this server has no map to read" });
+  });
+
   it("with no password, everyone who can reach it is the operator", async () => {
     const store = await openStore({});
     const web = createWeb({ store: async () => store, info: async () => ({ version: "9.9.9" }) });

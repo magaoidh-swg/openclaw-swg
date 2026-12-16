@@ -54,6 +54,13 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
           const made = ++world.next;
           return { code: 0, stdout: `OK ${params.id} objects=${made}${params.kind === "npc" ? ` actors=${++world.next}` : ""}\n` };
         }
+        if (m[1] === "eval" && params.from !== undefined) {
+          // a page of the planet's own map, from that planet's game server
+          const planet = line[1] === "10" ? "naboo" : line[1] === "13" ? "tatooine" : "?";
+          const rows = planet === "naboo" ? ["cantina||-5200|4150|Theed", "starport||-4860|4160|Theed", "trainer|trainer_medic|-5000|4100|@naboo_region_names:theed"] : ["cantina||3468|-4855|Mos Eisley", "bank||3499|-4944|Mos Eisley"];
+          const from = Number(params.from);
+          return { code: 0, stdout: `OK ${params.id} scene=${planet} total=${rows.length} from=${from}\\n${rows.slice(from, from + 18).join("\\n")}\\n\n` };
+        }
         if (m[1] === "whois") return { code: 0, stdout: `OK ${params.id} oid=1 online=${online.includes(params.player ?? "") ? 1 : 0}\n` };
         // a story the server runs names its scenes st-…: each of its actors gets an id of its own
         const cast = m[1] === "scene" && (params.scene ?? "").startsWith("st-") ? Array.from({ length: Number(params.count ?? 1) }, () => String(++world.next)) : undefined;
@@ -61,6 +68,8 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
         file = Buffer.concat([file, Buffer.from(`${JSON.stringify({ ts: new Date(NOW).toISOString(), type: "result", id: params.id, ok: true, detail: "done", objects })}\n`)]);
         return { code: 0, stdout: `OK ${params.id} accepted\n` };
       }
+      // a script written, compiled and tidied away in the container (nge_eval, and the reader of the planets' maps)
+      if (cmd[0] === "sh" && /cat > |javac|keep=/.test(cmd[2] ?? "")) return { code: 0, stdout: "" };
       if (cmd[0] === "awk") {
         // a lookup in one of the game's tables: is the name there, or which names are like it
         const name = cmd.find((c) => c.startsWith("n="))?.slice(2);
@@ -564,6 +573,36 @@ describe("the stop switch, and a returning player's story", () => {
     expect(wakes()).toHaveLength(1);
     await server.gm.story({ action: "close", story, text: "She found the well.", result: "done" });
     expect(await server.gm.wakeFor("kira")).toBe(false);
+  });
+});
+
+describe("the planets' own maps", () => {
+  it("are read from each planet's game server, remembered, and searched by nge_catalog kind=place", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-map-")), "stories.db");
+    const { server, calls } = await boot(file);
+    const maps = await server.gm.maps();
+    expect(maps.map((m) => `${m.planet} ${m.places.length}`).sort()).toEqual(["naboo 3", "tatooine 2"]);
+    // each planet was asked on its own game server, and not the database process
+    expect([...new Set(calls.filter((c) => c.method === "eval").map((c) => c.target))].sort()).toEqual(["10", "13"]);
+    // a second look uses what is remembered
+    const asked = calls.filter((c) => c.method === "eval").length;
+    await server.gm.maps();
+    expect(calls.filter((c) => c.method === "eval").length).toBe(asked);
+    // asked again on request
+    await server.gm.maps(true);
+    expect(calls.filter((c) => c.method === "eval").length).toBe(asked * 2);
+
+    const found = await server.gm.mapSearch("cantina", 10);
+    expect(found[0]).toMatch(/^\[map\] 2 place\(s\) on the planets' own maps/);
+    expect(found).toContain('  Cantina "Theed"  | planet naboo, x -5200, z 4150');
+    expect(found).toContain('  Cantina "Mos Eisley"  | planet tatooine, x 3468, z -4855');
+    expect(await server.gm.mapSearch("medic theed", 10)).toContain('  Trainer, Trainer medic "Theed"  | planet naboo, x -5000, z 4100');
+    expect(await server.gm.mapSearch("moisture farm", 10)).toEqual([]);
+
+    // after a restart of this server the maps are still there
+    const again = await boot(file);
+    expect((await again.server.gm.maps()).length).toBe(2);
+    expect(again.calls.filter((c) => c.method === "eval").length).toBe(0);
   });
 });
 

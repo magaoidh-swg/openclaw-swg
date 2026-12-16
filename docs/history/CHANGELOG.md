@@ -3,6 +3,20 @@
 Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions are tags
 `<plugin id>-v<version>`.
 
+## Server 0.29.0
+
+The planets' own maps. Needs no change to the game.
+
+- **The map a player sees in game is read from the game**: banks, cantinas, cloning and medical
+  centers, starports, shuttleports, trainers, points of interest, player cities, with their
+  coordinates. Each planet's game server is asked, and the answer is remembered.
+- **"Pick from the game's map"** in the web application, wherever a planet, an x and a z are asked
+  for: a place in the canon, a step of a story, a quest's task, a world change, a tool's
+  arguments. Choose the planet, the kind of place and the place.
+- **`nge_catalog kind=place`** also searches the maps: by a kind of place (`cantina`), a name
+  (`mos eisley`) or both. The Studio is told to use it.
+- `GET /api/places` serves the maps; `?refresh=1` reads them from the game again.
+
 ## Server 0.28.0
 
 The web application's pages in groups, with names that say what they hold. No tool changed.

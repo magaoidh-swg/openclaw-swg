@@ -170,6 +170,24 @@ export interface WorldSpec {
   points?: number;
 }
 
+/** A place on a planet's own map, as a player sees it in game. */
+export interface MapPlace {
+  name: string;
+  category: string;
+  sub?: string;
+  /** What kind of place it is, for a person: "Cantina", "Trainer medic". */
+  label: string;
+  x: number;
+  z: number;
+}
+
+/** Every planet's map, as this server read it from the game. */
+export interface Places {
+  planets: Array<{ planet: string; read: string; places: MapPlace[] }>;
+  categories: Array<{ id: string; label: string; count: number }>;
+  problem?: string;
+}
+
 /** A world change as the service remembers it, with one line that says what it is. */
 export interface WorldChange {
   id: string;
@@ -299,6 +317,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 const post = <T>(path: string, body: unknown) => request<T>(path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
 
 export const api = {
+  places: (refresh = false) => request<Places>(`/api/places${refresh ? "?refresh=1" : ""}`),
   get: <T>(path: string) => request<T>(`/api/${path}`),
   me: () => request<{ signedIn: boolean; auth?: boolean }>("/api/me"),
   login: (password: string) => post<{ signedIn: boolean }>("/api/login", { password }),

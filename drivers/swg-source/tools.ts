@@ -369,6 +369,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
         description: [
           "Read-only. Search the game's datatables for names to use with nge_grant and nge_spawn (case-insensitive text match on the whole row).",
           ...Object.entries(CATALOG_KINDS).map(([k, v]) => `- ${k}: ${v.path.split("/").slice(-1)[0]} → ${v.use}`),
+          "kind=place also searches the planets' own maps, as a player sees them in game: banks, cantinas, cloning and medical centers, starports, shuttleports, trainers, points of interest, player cities. Ask by a kind of place (cantina), a name (mos eisley), or both (cantina mos eisley).",
           "Object templates (kind=template) are paths like object/tangible/…/x.iff; search them with nge_find.",
         ].join("\n"),
         parameters: {
@@ -382,7 +383,14 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           },
         },
       },
-      (s, p, signal) => s.catalog(p.query, p.kind, p.max, signal),
+      async (s, p, signal) => {
+        const tables = await s.catalog(p.query, p.kind, p.max, signal);
+        if (p.kind !== "place" || typeof p.query !== "string") return tables;
+        // a place is also looked for on the planets' own maps: banks, cantinas, starports, trainers, points of interest
+        const onMap = await s.gm.mapSearch(p.query, typeof p.max === "number" ? p.max : CATALOG_DEFAULT, signal);
+        if (!onMap.length) return tables;
+        return [...(tables.startsWith("(no ") ? [] : [tables]), ...onMap].join("\n");
+      },
     ),
     tool(
       server,
