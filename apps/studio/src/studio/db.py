@@ -31,6 +31,16 @@ MIGRATIONS: tuple[tuple[int, tuple[LiteralString, ...]], ...] = (
             "create index message_conversation on studio.message (conversation, n)",
         ),
     ),
+    (
+        2,
+        (
+            # A provider's key is stored encrypted (studio.models.Vault).
+            "create table studio.provider (id text primary key, base_url text, key text, updated timestamptz not null)",
+            "create table studio.job ("
+            " job text primary key, provider text not null, model text not null, effort text not null,"
+            " updated timestamptz not null)",
+        ),
+    ),
 )
 
 
@@ -105,6 +115,40 @@ class Database:
         async with self._pool.connection() as conn:
             row = await (await conn.execute("select 1 as ok")).fetchone()
             return row is not None
+
+    async def providers(self) -> dict[str, tuple[str | None, str | None]]:
+        """Each stored provider: its address and its encrypted key."""
+        async with self._pool.connection() as conn:
+            rows = await (await conn.execute("select id, base_url, key from studio.provider")).fetchall()
+        return {str(row["id"]): (row["base_url"], row["key"]) for row in rows}
+
+    async def save_provider(self, provider: str, base_url: str | None, key: str | None) -> None:
+        async with self._pool.connection() as conn:
+            await conn.execute(
+                "insert into studio.provider (id, base_url, key, updated) values (%s, %s, %s, %s)"
+                " on conflict (id) do update set base_url = excluded.base_url, key = excluded.key,"
+                " updated = excluded.updated",
+                (provider, base_url, key, now()),
+            )
+
+    async def jobs(self) -> dict[str, tuple[str, str, str]]:
+        """Each job that has a model chosen: provider, model, effort."""
+        async with self._pool.connection() as conn:
+            rows = await (await conn.execute("select job, provider, model, effort from studio.job")).fetchall()
+        return {str(row["job"]): (str(row["provider"]), str(row["model"]), str(row["effort"])) for row in rows}
+
+    async def save_job(self, job: str, provider: str, model: str, effort: str) -> None:
+        async with self._pool.connection() as conn:
+            await conn.execute(
+                "insert into studio.job (job, provider, model, effort, updated) values (%s, %s, %s, %s, %s)"
+                " on conflict (job) do update set provider = excluded.provider, model = excluded.model,"
+                " effort = excluded.effort, updated = excluded.updated",
+                (job, provider, model, effort, now()),
+            )
+
+    async def clear_job(self, job: str) -> None:
+        async with self._pool.connection() as conn:
+            await conn.execute("delete from studio.job where job = %s", (job,))
 
     async def create_conversation(self, title: str) -> Conversation:
         at = now()

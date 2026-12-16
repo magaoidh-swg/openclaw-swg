@@ -1016,10 +1016,11 @@ openai = [
 
 [[package]]
 name = "swg-gamemaster-studio"
-version = "0.24.1"
+version = "0.25.0"
 source = { editable = "." }
 dependencies = [
     { name = "assistant-stream" },
+    { name = "cryptography" },
     { name = "fastapi" },
     { name = "httpx" },
     { name = "psycopg", extra = ["binary", "pool"] },
@@ -1039,6 +1040,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "assistant-stream", specifier = ">=0.0.41" },
+    { name = "cryptography", specifier = ">=45.0.0" },
     { name = "fastapi", specifier = ">=0.168.1" },
     { name = "httpx", specifier = ">=0.29.0" },
     { name = "psycopg", extras = ["binary", "pool"], specifier = ">=3.3.10" },

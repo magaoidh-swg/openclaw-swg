@@ -310,7 +310,53 @@ export const api = {
   runTool: (name: string, args: Record<string, unknown>) => post<ToolRun>(`/api/tools/${name}`, { args }),
 };
 
+export type ProviderId = "anthropic" | "openai" | "xai" | "compatible" | "ollama";
+export type JobId = "chat" | "story" | "arc";
+export type Effort = "default" | "low" | "medium" | "high" | "xhigh" | "max";
+
+/** A provider as the Settings page shows it. Its key is never sent to the browser. */
+export interface ProviderSetting {
+  id: ProviderId;
+  label: string;
+  help: string;
+  needs_key: boolean;
+  needs_url: boolean;
+  base_url: string | null;
+  default_url: string | null;
+  has_key: boolean;
+  key_hint: string | null;
+  /** A key saved on the page, or one the server was started with (the page cannot remove that one). */
+  key_source: "settings" | "environment" | null;
+  efforts: Effort[];
+}
+
+export interface JobSetting {
+  job: JobId;
+  label: string;
+  help: string;
+  provider: ProviderId;
+  model: string;
+  effort: Effort;
+  source: "settings" | "inherited" | "environment";
+  ready: boolean;
+  problem: string | null;
+}
+
+export interface StudioSettings {
+  providers: ProviderSetting[];
+  jobs: JobSetting[];
+  elsewhere: Array<[string, string]>;
+}
+
+const send = <T>(method: string, path: string, body?: unknown) => request<T>(path, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+
 export const studio = {
+  settings: () => request<StudioSettings>("/studio/settings"),
+  saveProvider: (id: ProviderId, change: { api_key?: string; base_url?: string; clear_key?: boolean }) => send<StudioSettings>("PUT", `/studio/settings/providers/${id}`, change),
+  models: (id: ProviderId) => request<{ models: string[]; problem: string | null }>(`/studio/settings/providers/${id}/models`),
+  saveJob: (job: JobId, choice: { provider: ProviderId; model: string; effort: Effort }) => send<StudioSettings>("PUT", `/studio/settings/jobs/${job}`, choice),
+  clearJob: (job: JobId) => send<StudioSettings>("DELETE", `/studio/settings/jobs/${job}`),
+  tryJob: (job: JobId) => send<{ ok: boolean; seconds: number; text: string }>("POST", `/studio/settings/jobs/${job}/try`),
   info: () => request<StudioInfo>("/studio/info"),
   conversations: () => request<Conversation[]>("/studio/conversations"),
   create: (title: string) => post<Conversation>("/studio/conversations", { title }),

@@ -10,6 +10,7 @@ import { LiveProvider, useLive } from "@/lib/live";
 import { cn } from "@/lib/utils";
 import { ArcPage, ArcsPage } from "@/pages/arcs";
 import { WorldPage } from "@/pages/world";
+import { SettingsPage } from "@/pages/settings";
 import { CanonItemPage, CanonNewPage, CanonPage } from "@/pages/canon";
 import { ActivityPage, CharacterPage, CharactersPage, EventsPage, NowPage, StoriesPage, StoryPage } from "@/pages/records";
 import { ChangesPage, ToolPage, ToolsPage } from "@/pages/operate";
@@ -27,6 +28,7 @@ const NAV = [
   { to: "/events", label: "Events" },
   { to: "/changes", label: "Changes" },
   { to: "/tools", label: "Tools" },
+  { to: "/settings", label: "Settings" },
 ];
 
 function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
@@ -105,6 +107,7 @@ function Shell({ onSignOut }: { onSignOut?: () => void }) {
           <Route path="/events" element={<EventsPage />} />
           <Route path="/changes" element={<ChangesPage />} />
           <Route path="/tools" element={<ToolsPage />} />
+          <Route path="/settings" element={<SettingsPage />} />
           <Route path="/tools/:name" element={<ToolPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

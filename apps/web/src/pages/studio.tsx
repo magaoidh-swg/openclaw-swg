@@ -1,14 +1,14 @@
 // The studio: a chat with the authoring agent, which drafts content for the canon.
 import { AssistantRuntimeProvider, type ThreadMessageLike } from "@assistant-ui/react";
 import { useDataStreamRuntime } from "@assistant-ui/react-data-stream";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { toast } from "sonner";
 import { Thread } from "@/components/thread.aui";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { studio, type Conversation, type StudioInfo } from "@/lib/api";
+import { studio, type Conversation, type JobId, type JobSetting, type StudioInfo } from "@/lib/api";
 import { ago } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -49,18 +49,59 @@ function toThread(messages: StoredMessage[]): ThreadMessageLike[] {
   });
 }
 
-function Chat({ conversation, initial, onTurn }: { conversation: string; initial: ThreadMessageLike[]; onTurn: () => void }) {
+/** What the person is making. It chooses the model (Settings): a story wants the strongest one. */
+const MAKING: Array<{ job: JobId; label: string; hint: string }> = [
+  { job: "chat", label: "Anything", hint: "Questions, themes, events, characters, places." },
+  { job: "story", label: "A story", hint: "Tell it from start to end, in one message. It comes back complete and playable." },
+  { job: "arc", label: "An arc", hint: "A story for the whole server, in phases over days or weeks." },
+];
+
+function Chat({ conversation, initial, onTurn, jobs }: { conversation: string; initial: ThreadMessageLike[]; onTurn: () => void; jobs: JobSetting[] }) {
+  const [job, setJob] = useState<JobId>("chat");
+  // Read when a message is sent, so changing it does not start the thread again.
+  const making = useRef<JobId>(job);
+  making.current = job;
+  const body = useMemo(
+    () => ({
+      conversation,
+      get job() {
+        return making.current;
+      },
+    }),
+    [conversation],
+  );
+  const model = jobs.find((j) => j.job === job);
   const runtime = useDataStreamRuntime({
     api: "/studio/chat",
     protocol: "data-stream",
     credentials: "same-origin",
-    body: { conversation },
+    body,
     initialMessages: initial,
     onFinish: onTurn,
     onError: (e) => toast.error(e instanceof Error ? e.message : String(e)),
   });
   return (
     <AssistantRuntimeProvider runtime={runtime}>
+      <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2 text-sm">
+        <span className="text-muted-foreground">I am making</span>
+        <div className="inline-flex overflow-hidden rounded-md border" role="radiogroup" aria-label="What you are making">
+          {MAKING.map((m) => (
+            <button key={m.job} role="radio" aria-checked={job === m.job} title={m.hint} className={cn("px-3 py-1", job === m.job ? "bg-primary text-primary-foreground" : "hover:bg-muted")} onClick={() => setJob(m.job)}>
+              {m.label}
+            </button>
+          ))}
+        </div>
+        <span className="text-xs text-muted-foreground">
+          {MAKING.find((m) => m.job === job)?.hint}
+          {model ? (
+            <>
+              {" "}
+              Model: {model.model}
+              {model.effort !== "default" ? `, effort ${model.effort}` : ""} (<Link className="underline" to="/settings">change</Link>)
+            </>
+          ) : null}
+        </span>
+      </div>
       <Thread />
     </AssistantRuntimeProvider>
   );
@@ -75,6 +116,13 @@ export function StudioPage() {
   const [initial, setInitial] = useState<{ id: string; messages: ThreadMessageLike[] }>();
 
   const refresh = () => studio.conversations().then(setList, (e: unknown) => setProblem(e instanceof Error ? e.message : String(e)));
+  const [jobs, setJobs] = useState<JobSetting[]>([]);
+  useEffect(() => {
+    studio.settings().then(
+      (s) => setJobs(s.jobs),
+      () => setJobs([]),
+    );
+  }, []);
 
   useEffect(() => {
     studio.info().then(setInfo, (e: unknown) => setProblem(e instanceof Error ? e.message : String(e)));
@@ -156,7 +204,7 @@ export function StudioPage() {
       <section className="flex min-h-[70svh] min-w-0 flex-col md:h-[calc(100svh-3.25rem)]">
         {conversation ? (
           ready ? (
-            <Chat key={initial.id} conversation={initial.id} initial={initial.messages} onTurn={() => void refresh()} />
+            <Chat key={initial.id} conversation={initial.id} initial={initial.messages} onTurn={() => void refresh()} jobs={jobs} />
           ) : (
             <p className="p-6 text-sm text-muted-foreground">Loading…</p>
           )
@@ -164,7 +212,7 @@ export function StudioPage() {
           <div className="m-auto flex max-w-md flex-col items-center gap-3 p-6 text-center">
             <h1 className="text-xl font-semibold tracking-tight">Write the world with the authoring AI</h1>
             <p className="text-sm text-muted-foreground">
-              Ask for a theme, a server-wide event, a recurring character, a place, or a template for a story, a scene or a quest. It checks the game for what exists, saves what it writes as a draft, and you approve it.
+              Tell it a story from start to end and it writes a complete, playable one: real places, real creatures, every line of every scene. Or ask for a theme, a server-wide event, an arc, a recurring character or a place. It checks the game for what exists, saves what it writes as a draft, and you approve it.
             </p>
             <Button onClick={start}>Start a conversation</Button>
           </div>

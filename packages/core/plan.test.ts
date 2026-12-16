@@ -97,6 +97,10 @@ describe("a playable story", () => {
     ]);
     expect(() => checkPlan({})).toThrow(/quests: a list of 1 to 5 quests/);
     expect(() => checkPlan("a story")).toThrow(/a story needs data/);
+    // a beat that is two things, or nothing, says what it has
+    const beats = (list: unknown[]) => () => checkPlan({ quests: [{ title: "T", text: "x", steps: [{ kind: "scene", title: "S", text: "x", planet: "naboo", x: 1, z: 2, place: "P", cast: [{ id: "a", creature: "noble" }], beats: list }] }] });
+    expect(beats([{ actor: "a", say: "Hello.", emote: "laugh" }])).toThrow(/beat 1: it has say and emote together\. A beat is one thing: make them 2 beats/);
+    expect(beats([{ actor: "a", text: "Hello." }])).toThrow(/beat 1: it has none of say, emote, narrate, wait, ambush \(it has: actor, text\)/);
     // twelve journal tasks, and a scene takes two
     const scene = PLAN.quests[0]?.steps[1];
     expect(() => checkPlan({ quests: [{ title: "T", text: "x", steps: new Array(7).fill(scene) }] })).toThrow(/need 14 journal tasks and the game allows 12/);
