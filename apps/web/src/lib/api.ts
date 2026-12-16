@@ -310,6 +310,35 @@ export interface Change {
   undone: boolean;
 }
 
+/** A tool call that waits, or waited, for a person. */
+export interface Approval {
+  id: number;
+  created: string;
+  /** Who asked: the role, and the client's own name. */
+  role: string;
+  client: string;
+  tool: string;
+  /** The arguments as they were sent (JSON). */
+  args: string;
+  /** Why it needs a person. */
+  reason: string;
+  /** waiting; approved while it runs; done or failed once it ran; refused and expired never ran. */
+  state: "waiting" | "approved" | "refused" | "expired" | "done" | "failed";
+  decidedBy?: string;
+  decidedAt?: string;
+  /** What the call answered, or why it was refused. */
+  result?: string;
+  expires: string;
+  updated: string;
+}
+
+export interface ApprovalList {
+  /** Whether this server lets the web application decide. */
+  actions: boolean;
+  /** Newest first. */
+  approvals: Approval[];
+}
+
 export interface ToolRun {
   text: string;
   isError: boolean;
@@ -344,6 +373,12 @@ export const api = {
   tools: () => request<{ actions: boolean; tools: Tool[] }>("/api/tools"),
   /** Run a tool as the operator: the same guards and the same activity log as an agent's call. */
   runTool: (name: string, args: Record<string, unknown>) => post<ToolRun>(`/api/tools/${name}`, { args }),
+  /** The calls that wait for a person ("waiting"), or the ones already decided ("decided"). */
+  approvals: (state: "waiting" | "decided") => request<ApprovalList>(`/api/approvals?state=${state}`),
+  /** Say yes: the parked call runs now, with the arguments it was parked with. Returns how it ended. */
+  approve: (id: number) => post<Approval>(`/api/approvals/${id}/approve`, {}),
+  /** Say no: it never runs. */
+  refuse: (id: number, why?: string) => post<Approval>(`/api/approvals/${id}/refuse`, why ? { why } : {}),
 };
 
 export type ProviderId = "anthropic" | "openai" | "xai" | "compatible" | "ollama";

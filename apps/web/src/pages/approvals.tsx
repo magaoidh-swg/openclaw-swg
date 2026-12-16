@@ -1,0 +1,217 @@
+// Approvals: the calls of agents that wait for a person. A risky action (a large grant, a change to a
+// protected character, a broadcast to a planet, starting an arc, a change to the world, stopping the
+// server) is not run when an agent asks for it: the service keeps it, and it runs when someone here
+// says yes, with exactly the arguments shown.
+import { useState } from "react";
+import { Link } from "react-router";
+import { toast } from "sonner";
+import { Code, Empty, Expand, Loading, Page, PlayerLink, Section } from "@/components/rows";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { api, type Approval, type ApprovalList } from "@/lib/api";
+import { ago, when } from "@/lib/format";
+import { useLoad } from "@/lib/live";
+import { argLines, argSummary } from "@/lib/readable";
+import { ActionsOff, useTools } from "@/pages/operate";
+
+const STATE: Record<Approval["state"], { label: string; variant: "default" | "secondary" | "destructive" | "outline" }> = {
+  waiting: { label: "waiting", variant: "secondary" },
+  approved: { label: "running", variant: "secondary" },
+  done: { label: "approved, done", variant: "default" },
+  failed: { label: "approved, failed", variant: "destructive" },
+  refused: { label: "refused", variant: "outline" },
+  expired: { label: "expired", variant: "outline" },
+};
+
+/** How many calls wait for a person: the number beside the page's name. */
+export function useWaitingApprovals(): number {
+  return useLoad(() => api.approvals("waiting"), []).data?.approvals.length ?? 0;
+}
+
+/** A sentence's end, when the text has none. */
+const ended = (text: string) => (/[.!?]$/.test(text.trim()) ? text.trim() : `${text.trim()}.`);
+
+/** Who asked: the role, and the client's name when it gave one. */
+const Asker = ({ a }: { a: Approval }) => (
+  <span className="inline-flex items-center gap-1">
+    <Badge variant="outline">{a.role}</Badge>
+    {a.client ? <span className="text-muted-foreground">{a.client}</span> : null}
+  </span>
+);
+
+/** The call's arguments as lines to read. */
+function Arguments({ args }: { args: string }) {
+  const lines = argLines(args);
+  const player = lines.find((l) => l.depth === 0 && l.label === "player")?.value;
+  return (
+    <dl className="grid grid-cols-[max-content_1fr] gap-x-4 gap-y-1 text-sm">
+      {lines.map((l, i) => (
+        <div key={i} className="contents">
+          <dt className="text-muted-foreground" style={{ paddingLeft: `${l.depth * 1.25}rem` }}>
+            {l.label}
+          </dt>
+          <dd className="break-words whitespace-pre-wrap">{l.depth === 0 && l.label === "player" && player ? <PlayerLink player={player} /> : (l.value ?? "")}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function Waiting({ a, label, actions, onDecided }: { a: Approval; label?: string; actions: boolean; onDecided: () => void }) {
+  const [busy, setBusy] = useState<"approve" | "refuse">();
+  const [why, setWhy] = useState("");
+  const decide = async (what: "approve" | "refuse") => {
+    setBusy(what);
+    try {
+      const done = what === "approve" ? await api.approve(a.id) : await api.refuse(a.id, why.trim() || undefined);
+      if (done.state === "done") toast.success(`Approval ${a.id} ran: ${(done.result ?? "").split("\n")[0]}`);
+      else if (done.state === "failed") toast.error(`Approval ${a.id} was run, and the call failed: ${(done.result ?? "").replace(/^error: /, "").split("\n")[0]}`);
+      else toast.success(`Approval ${a.id} refused. It will not run.`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    }
+    setBusy(undefined);
+    onDecided();
+  };
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex flex-wrap items-center gap-2 text-base">
+          <span className="tabular-nums">Approval {a.id}</span>
+          <Link className="font-normal underline-offset-4 hover:underline" to={`/tools/${a.tool}`} title={a.tool}>
+            {label ?? a.tool}
+          </Link>
+          <span className="font-mono text-xs font-normal text-muted-foreground">{a.tool}</span>
+        </CardTitle>
+        <CardDescription className="flex flex-wrap items-center gap-x-3 gap-y-1">
+          <span className="inline-flex items-center gap-1">
+            Asked by <Asker a={a} />
+          </span>
+          <span title={a.created}>{ago(a.created)}</span>
+          <span title={a.expires}>waits until {when(a.expires)}</span>
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <p className="text-sm">
+          <span className="font-medium">Why it needs you:</span> {ended(a.reason)}
+        </p>
+        <Arguments args={a.args} />
+        {actions ? (
+          <div className="flex flex-wrap items-center gap-2 border-t pt-3">
+            <Button size="sm" disabled={busy !== undefined} onClick={() => decide("approve")}>
+              {busy === "approve" ? "Running…" : "Approve and run it"}
+            </Button>
+            <Button size="sm" variant="outline" disabled={busy !== undefined} onClick={() => decide("refuse")}>
+              Refuse
+            </Button>
+            <Input className="w-full md:w-80" aria-label="Why it is refused" placeholder="Why it is refused (the agent reads this)" maxLength={500} value={why} onChange={(e) => setWhy(e.target.value)} />
+          </div>
+        ) : null}
+      </CardContent>
+    </Card>
+  );
+}
+
+function Decided({ rows, labels }: { rows: Approval[]; labels: Map<string, string | undefined> }) {
+  if (!rows.length) return <Empty>Nothing has been decided yet.</Empty>;
+  return (
+    <div className="rounded-lg border">
+      <Table>
+        <TableHeader>
+          <TableRow>
+            <TableHead>No.</TableHead>
+            <TableHead>How it ended</TableHead>
+            <TableHead>Asked by</TableHead>
+            <TableHead>Decided by</TableHead>
+            <TableHead>When</TableHead>
+            <TableHead className="w-1/2">What</TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {rows.map((a) => (
+            <TableRow key={a.id} className="align-top">
+              <TableCell className="tabular-nums">{a.id}</TableCell>
+              <TableCell>
+                <Badge variant={STATE[a.state].variant}>{STATE[a.state].label}</Badge>
+              </TableCell>
+              <TableCell>
+                <Asker a={a} />
+              </TableCell>
+              <TableCell>{a.decidedBy ?? <span className="text-muted-foreground">nobody</span>}</TableCell>
+              <TableCell className="text-muted-foreground tabular-nums whitespace-nowrap" title={a.decidedAt ?? a.updated}>
+                {when(a.decidedAt ?? a.updated)}
+              </TableCell>
+              <TableCell className="whitespace-normal">
+                <Expand
+                  summary={
+                    <span>
+                      <span className="text-foreground">{labels.get(a.tool) ?? a.tool}</span> <span className="break-all">{argSummary(a.args)}</span>
+                    </span>
+                  }
+                >
+                  <p className="text-sm">
+                    <span className="font-medium">Why it needed a person:</span> {ended(a.reason)}
+                  </p>
+                  <Arguments args={a.args} />
+                  {a.result ? <Code>{a.result}</Code> : null}
+                </Expand>
+              </TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+    </div>
+  );
+}
+
+export function ApprovalsPage() {
+  const waiting = useLoad(() => api.approvals("waiting"), []);
+  const decided = useLoad(() => api.approvals("decided"), []);
+  const tools = useTools();
+  const labels = new Map((tools?.tools ?? []).map((t) => [t.name, t.label]));
+  const reload = () => {
+    waiting.reload();
+    decided.reload();
+  };
+  return (
+    <Page
+      title="Approvals"
+      hint="What an agent asked for that waits for a person. Nothing here has been done: an approved call runs at once with exactly the arguments shown, a refused one never runs, and one nobody decides expires."
+    >
+      <Section title="Waiting for you">
+        <Loading of={waiting}>
+          {(list: ApprovalList) =>
+            list.approvals.length ? (
+              <div className="flex flex-col gap-3">
+                {/* the oldest first: it has waited longest */}
+                {[...list.approvals].reverse().map((a) => (
+                  <Waiting key={a.id} a={a} label={labels.get(a.tool)} actions={list.actions} onDecided={reload} />
+                ))}
+                {list.actions ? null : <ActionsOff />}
+              </div>
+            ) : (
+              <Empty>Nothing is waiting. When an agent asks for something risky, it shows here and the agent is told to wait.</Empty>
+            )
+          }
+        </Loading>
+      </Section>
+      <Section title="How it works">
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">An agent cannot say yes for you</CardTitle>
+            <CardDescription>
+              A large grant, a change to a protected character, a broadcast to a planet or the galaxy, starting or cancelling an arc, a change to the world, the stop switch, a dangerous eval, and stopping or restarting the server wait here when an agent asks for
+              them. The agent is told the approval&apos;s number and tells the player a person is being asked. What you do yourself in this application runs at once and is listed below as approved by you.
+            </CardDescription>
+          </CardHeader>
+        </Card>
+      </Section>
+      <Section title="Decided">
+        <Loading of={decided}>{(list: ApprovalList) => <Decided rows={list.approvals} labels={labels} />}</Loading>
+      </Section>
+    </Page>
+  );
+}

@@ -1,6 +1,7 @@
 // World: what the game master has put into the world for everyone. Characters kept at a place,
 // objects, pushes on a region's war score. An arc's phase lists them; one can be placed by hand
-// from the Tools page (nge_world). Here they are watched, looked at again, and taken out.
+// from the Tools page (nge_world). Here they are watched, looked at again, and taken out. What you do
+// here runs at once: you are the person an agent's same call would wait for (Approvals).
 import { useState } from "react";
 import { Link } from "react-router";
 import { Empty, Loading, Page, Section } from "@/components/rows";
@@ -89,12 +90,10 @@ export function WorldPage() {
   const past = useLoad(() => api.get<WorldChange[]>("world?all=1"), []);
   const tools = useTools();
   const [busy, setBusy] = useState(false);
-  const [owner, setOwner] = useState(false);
   const run = async (args: Record<string, unknown>, done: string) => {
     setBusy(true);
     const r = await act("nge_world", args, done);
     setBusy(false);
-    setOwner(false);
     if (r && !r.isError) {
       now.reload();
       past.reload();
@@ -118,12 +117,7 @@ export function WorldPage() {
             rows.length ? (
               <Card>
                 <CardContent className="flex flex-col gap-3">
-                  <WorldTable rows={rows} busy={busy || !owner} onRemove={tools?.actions ? (c) => run({ action: "remove", change: c.id, confirmed_by_owner: true }, "Taken out") : undefined} />
-                  {tools?.actions && rows.some((c) => !c.arc) ? (
-                    <label className="flex items-center gap-2 text-sm">
-                      <input type="checkbox" checked={owner} onChange={(e) => setOwner(e.target.checked)} />I am the owner and I want a hand-placed change taken out
-                    </label>
-                  ) : null}
+                  <WorldTable rows={rows} busy={busy} onRemove={tools?.actions ? (c) => run({ action: "remove", change: c.id }, "Taken out") : undefined} />
                 </CardContent>
               </Card>
             ) : (

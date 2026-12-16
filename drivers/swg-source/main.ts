@@ -13,6 +13,7 @@
  * sign-in; SWG_MCP_WEB=open switches it on with none, for a server on a trusted network only.
  * SWG_MCP_WEB_ACTIONS: whether the web application may run tools as the operator (on, off). Default: on behind
  * a password, off when open.
+ * Approvals: approvalPolicy and approvalHours in the settings file (docs/mcp-server.md).
  * Roles (roles.ts): SWG_MCP_TOKEN_<ROLE> or SWG_MCP_TOKEN_<ROLE>_FILE gives that role its own token.
  */
 import { readFileSync } from "node:fs";
@@ -27,9 +28,11 @@ import { createWeb, WEB_PASSWORD_MIN } from "../../packages/web/api.js";
 import { OPERATOR_BLOCKED, OPERATOR_ROLE, roleOptions, ROLES } from "./roles.js";
 import { REQUIRED_KEYS, type NgeServer } from "./server.js";
 import { createTools, resolveSettings } from "./tools.js";
+import { withApprovals } from "./approvals.js";
+import { callLog } from "./calllog.js";
 
 /** The repository's version (package.json); tests/version.test.ts holds them together. */
-export const VERSION = "0.30.0";
+export const VERSION = "0.31.0";
 
 function fail(message: string): never {
   console.error(`[swg-gamemaster] ${message}`);
@@ -92,7 +95,7 @@ async function main(): Promise<void> {
   const unset = Object.keys(REQUIRED_KEYS).filter((key) => settings[key as keyof typeof REQUIRED_KEYS] === undefined);
   const docker = createDockerClient({ socketPath: settings.socketPath, timeoutMs: settings.requestTimeoutMs });
   let game: NgeServer | undefined;
-  const options: McpOptions = {
+  const plain: McpOptions = {
     name: "swg-gamemaster (swg-source)",
     version: VERSION,
     instructions: instructions(settings),
@@ -100,16 +103,10 @@ async function main(): Promise<void> {
     resources: guideResources(),
     prompts: guidePrompts(),
     // The activity log: every call an agent makes, in the same store as the stories.
-    onCall: (call) => {
-      const args = call.args;
-      const named = (key: string) => (typeof args[key] === "string" && /^[A-Za-z0-9'-]{1,48}$/.test(args[key] as string) ? (args[key] as string).toLowerCase() : undefined);
-      sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings)
-        .then((store) =>
-          store.recordCall({ ts: new Date().toISOString(), role: call.role, client: call.client, tool: call.tool, args: JSON.stringify(args), result: call.result, isError: call.isError, ms: call.ms, story: named("story"), player: named("player") }),
-        )
-        .catch((e) => console.error(`[swg-gamemaster] cannot record the call to ${call.tool}: ${e instanceof Error ? e.message : String(e)}`));
-    },
+    onCall: callLog(settings),
   };
+  // A call that needs a person is parked in the store, and run when a person approves it.
+  const { options, approvals } = withApprovals(plain, settings);
   const importAt = process.argv.indexOf("--import-store");
   if (importAt >= 0) {
     const file = process.argv[importAt + 1];
@@ -127,6 +124,9 @@ async function main(): Promise<void> {
   try {
     const store = await sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings);
     console.error(`[swg-gamemaster] store: ${store.kind} (${store.where})`);
+    // A call a person approved that was still running when the service stopped: it is not run again.
+    const interrupted = await approvals.recover();
+    if (interrupted) console.error(`[swg-gamemaster] approvals: ${interrupted} approved call(s) were running when the service stopped; they are marked failed and are not run again`);
   } catch (e) {
     console.error(`[swg-gamemaster] the store cannot be opened; stories and the activity log are unavailable until it can: ${e instanceof Error ? e.message : String(e)}`);
   }
@@ -174,7 +174,9 @@ async function main(): Promise<void> {
             roles: ROLES.filter((r) => r.tools.includes(t.name)).map((r) => r.name),
             blocked: OPERATOR_BLOCKED[t.name],
           })),
-        runTool: webActions ? (name, args, signal) => runTool(options, name, args, { id: `web-${++runs}`, client: "web", role: OPERATOR_ROLE, signal }) : undefined,
+        // The operator is a person: what would wait for one runs at once, recorded as approved by them.
+        runTool: webActions ? (name, args, signal) => runTool(options, name, args, { id: `web-${++runs}`, client: "web", role: OPERATOR_ROLE, person: OPERATOR_ROLE, signal }) : undefined,
+        approvals: webActions ? { approve: (id) => approvals.approve(id, OPERATOR_ROLE), refuse: (id, why) => approvals.refuse(id, OPERATOR_ROLE, why) } : undefined,
         changes: () => game?.gm.journalEntries() ?? [],
         verifyStory: async (plan) => (await game?.gm.checkStory(plan)) ?? [],
         verifyArc: async (phases) => (await game?.gm.checkArc(phases)) ?? [],
@@ -191,7 +193,11 @@ async function main(): Promise<void> {
   let ticks = 0;
   const tick = () =>
     sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings)
-      .then((store) => tickArcs(store, Date.now()))
+      .then(async (store) => {
+        // An approval nobody decided in time is over, whether or not anyone looks.
+        await approvals.sweep();
+        return tickArcs(store, Date.now());
+      })
       .then((moves) => {
         clockWarned = false;
         for (const m of moves) console.error(`[swg-gamemaster] arc: ${m.text}`);

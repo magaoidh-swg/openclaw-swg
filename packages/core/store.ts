@@ -203,6 +203,36 @@ export interface ArcLogEntry {
   text: string;
 }
 
+/**
+ * waiting: a person has not decided. approved: a person said yes and the call is running.
+ * done, failed: it ran, and that is how it ended. refused, expired: it never ran.
+ */
+export const APPROVAL_STATES = ["waiting", "approved", "refused", "expired", "done", "failed"] as const;
+export type ApprovalState = (typeof APPROVAL_STATES)[number];
+
+/** A tool call that waits, or waited, for a person: the service keeps it and runs it only after their yes. */
+export interface Approval {
+  /** A small number, counted up: what an agent and a person call it by. */
+  id: number;
+  created: string;
+  /** Who asked: the role the connection held and the client's own name. */
+  role: string;
+  client: string;
+  tool: string;
+  /** The arguments exactly as they were sent (JSON). An approved call runs with these and no others. */
+  args: string;
+  /** Why it needs a person. */
+  reason: string;
+  state: ApprovalState;
+  decidedBy?: string;
+  decidedAt?: string;
+  /** What the call answered when it ran, or why it was refused. */
+  result?: string;
+  /** A waiting approval is not run after this time (ISO). */
+  expires: string;
+  updated: string;
+}
+
 export const STORY_OPEN_MAX = 5;
 export const STORY_BRIEF_MAX = 4000;
 export const STORY_NOTE_MAX = 1000;
@@ -283,11 +313,27 @@ export interface Store {
   markPayoutPaid(n: number, result: string, now: string): Promise<void>;
   addEvents(events: ReadonlyArray<Omit<GameEvent, "n">>): Promise<void>;
   events(filter: EventFilter): Promise<GameEvent[]>;
+  /**
+   * Keep a call that needs a person. It is `waiting`, unless `decided` says a person already stood
+   * behind it (the operator's own call): then it is recorded as it ended.
+   */
+  addApproval(a: Pick<Approval, "role" | "client" | "tool" | "args" | "reason" | "expires">, now: string, decided?: { state: "done" | "failed"; by: string; result: string }): Promise<Approval>;
+  getApproval(id: number): Promise<Approval | undefined>;
+  /** Newest first. */
+  approvals(filter?: { states?: readonly ApprovalState[]; role?: string; limit?: number }): Promise<Approval[]>;
+  /** A person's decision on a waiting approval. False when it was not waiting any more: then nothing changed. */
+  decideApproval(id: number, state: "approved" | "refused", by: string, now: string, result?: string): Promise<boolean>;
+  /** How an approved call ended. */
+  finishApproval(id: number, state: "done" | "failed", result: string, now: string): Promise<void>;
+  /** Waiting approvals whose time is over become `expired`. Returns how many. */
+  expireApprovals(now: string): Promise<number>;
+  /** Approved calls that never reported an end (the service stopped while one ran) become `failed`. Returns how many. */
+  failInterruptedApprovals(now: string, result: string): Promise<number>;
   kvGet(key: string): Promise<string | undefined>;
   kvSet(key: string, value: string): Promise<void>;
   characters(): Promise<CharacterSummary[]>;
   /** The newest call and event numbers and the latest story and arc change: what a live view compares to know something happened. */
-  heads(): Promise<{ call: number; event: number; story: string; arc: string; world: string }>;
+  heads(): Promise<{ call: number; event: number; story: string; arc: string; world: string; approval: string }>;
   /** Stories, calls and events counted, for an overview. `since` bounds the calls and events. */
   counts(since: string): Promise<{ openStories: number; closedStories: number; calls: number; failedCalls: number; events: number }>;
   /** Everything, oldest first: for moving to another store. */
@@ -458,6 +504,23 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
       `create index world_change_key on world_change (key)`,
     ],
   },
+  {
+    id: 9,
+    sqlite: [
+      `create table approval (
+         n integer primary key autoincrement, created text not null, role text not null, client text not null,
+         tool text not null, args text not null, reason text not null, state text not null,
+         decided_by text, decided_at text, result text, expires text not null, updated text not null)`,
+      `create index approval_state on approval (state, n)`,
+    ],
+    postgres: [
+      `create table approval (
+         n bigserial primary key, created text not null, role text not null, client text not null,
+         tool text not null, args text not null, reason text not null, state text not null,
+         decided_by text, decided_at text, result text, expires text not null, updated text not null)`,
+      `create index approval_state on approval (state, n)`,
+    ],
+  },
 ];
 
 async function migrate(whole: Db, dialect: "sqlite" | "postgres"): Promise<void> {
@@ -492,6 +555,27 @@ function toWorld(r: WorldRow): WorldChange {
     ...(r.boot ? { boot: r.boot } : {}),
     ...(r.result ? { result: r.result } : {}),
     created: r.created,
+    updated: r.updated,
+  };
+}
+
+const APPROVAL_COLUMNS = "n, created, role, client, tool, args, reason, state, decided_by, decided_at, result, expires, updated";
+type ApprovalRow = { n: number | string; created: string; role: string; client: string; tool: string; args: string; reason: string; state: string; decided_by: string | null; decided_at: string | null; result: string | null; expires: string; updated: string };
+
+function toApproval(r: ApprovalRow): Approval {
+  return {
+    id: Number(r.n),
+    created: r.created,
+    role: r.role,
+    client: r.client,
+    tool: r.tool,
+    args: r.args,
+    reason: r.reason,
+    state: r.state as ApprovalState,
+    ...(r.decided_by ? { decidedBy: r.decided_by } : {}),
+    ...(r.decided_at ? { decidedAt: r.decided_at } : {}),
+    ...(r.result !== null && r.result !== undefined ? { result: r.result } : {}),
+    expires: r.expires,
     updated: r.updated,
   };
 }
@@ -962,6 +1046,53 @@ function build(db: Db, kind: string, where: string): Store {
       return rows.map((r) => ({ n: Number(r.n), ts: r.ts, type: r.type, player: r.player ?? undefined, scene: r.scene ?? undefined, actor: r.actor ?? undefined, kind: r.kind ?? undefined, raw: r.raw }));
     },
 
+    async addApproval(a, now, decided) {
+      // The arguments are kept whole: an approved call must run with exactly what was asked.
+      const rows = await db.all<{ n: number | string }>(
+        "insert into approval (created, role, client, tool, args, reason, state, decided_by, decided_at, result, expires, updated) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) returning n",
+        [now, a.role, a.client, a.tool, a.args, a.reason, decided ? decided.state : "waiting", decided ? decided.by : null, decided ? now : null, decided ? clip(decided.result) : null, a.expires, now],
+      );
+      return (await this.getApproval(Number(rows[0]?.n))) as Approval;
+    },
+
+    async getApproval(id) {
+      if (!Number.isInteger(id)) return undefined;
+      return (await db.all<ApprovalRow>(`select ${APPROVAL_COLUMNS} from approval where n = ?`, [id])).map(toApproval)[0];
+    },
+
+    async approvals(f = {}) {
+      const where: string[] = [];
+      const args: unknown[] = [];
+      if (f.states?.length) {
+        where.push(`state in (${f.states.map(() => "?").join(", ")})`);
+        args.push(...f.states);
+      }
+      if (f.role) {
+        where.push("role = ?");
+        args.push(f.role);
+      }
+      args.push(Math.max(1, Math.min(500, f.limit ?? 100)));
+      return (await db.all<ApprovalRow>(`select ${APPROVAL_COLUMNS} from approval${where.length ? ` where ${where.join(" and ")}` : ""} order by n desc limit ?`, args)).map(toApproval);
+    },
+
+    async decideApproval(id, state, by, now, result) {
+      // One statement decides: of two people who click at the same moment, one wins.
+      const rows = await db.all<{ n: number | string }>("update approval set state = ?, decided_by = ?, decided_at = ?, result = ?, updated = ? where n = ? and state = 'waiting' returning n", [state, by, now, result === undefined ? null : clip(result), now, id]);
+      return rows.length === 1;
+    },
+
+    async finishApproval(id, state, result, now) {
+      await db.run("update approval set state = ?, result = ?, updated = ? where n = ? and state = 'approved'", [state, clip(result), now, id]);
+    },
+
+    async expireApprovals(now) {
+      return (await db.all("update approval set state = 'expired', updated = ? where state = 'waiting' and expires <= ? returning n", [now, now])).length;
+    },
+
+    async failInterruptedApprovals(now, result) {
+      return (await db.all("update approval set state = 'failed', result = ?, updated = ? where state = 'approved' returning n", [result, now])).length;
+    },
+
     async kvGet(key) {
       return (await db.all<{ v: string }>("select v from kv where k = ?", [key]))[0]?.v;
     },
@@ -997,6 +1128,7 @@ function build(db: Db, kind: string, where: string): Store {
         story: String((await one("select max(updated) as v from story")) ?? ""),
         arc: String((await one("select max(updated) as v from arc_run")) ?? ""),
         world: String((await one("select max(updated) as v from world_change")) ?? ""),
+        approval: String((await one("select max(updated) as v from approval")) ?? ""),
       };
     },
 

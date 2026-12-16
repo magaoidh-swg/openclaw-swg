@@ -35,7 +35,7 @@ the game's database. Quests the AI writes are ordinary quests the game runs and 
 
 | Server | Driver | What is supported |
 |---|---|---|
-| **SWG Source** (NGE; C++ engine, Java scripts, Oracle) | `swg-source` | Everything: 44 `nge_*` tools ([reference](docs/tools/swg-source.md)), storytelling, the web application and the studio |
+| **SWG Source** (NGE; C++ engine, Java scripts, Oracle) | `swg-source` | Everything: 45 `nge_*` tools ([reference](docs/tools/swg-source.md)), storytelling, the web application and the studio |
 | **Core3** (SWGEmu Pre-CU; C++ engine, Lua scripts, MariaDB) | `core3` | Game-master support: 18 `precu_*` tools ([reference](docs/tools/core3.md)) that read the server and run Lua on it, each change with its undo |
 
 Core3 is an emulator of an earlier version of the game, and several systems the storytelling side
@@ -89,7 +89,7 @@ access: give the main token only to an agent you would give a shell on that host
 | Tell a story | `nge_chronicle` (a quest in the journal, with objectives in order or open together, rewards, and the quest that follows), `nge_prop` (something to find), `nge_scene`, `nge_actor`, `nge_scene_events` (NPCs it directs), `nge_narrate`, `nge_story` (the plan and the log, kept between sessions; starts an approved story of the canon for a character, which the server then runs step by step), `nge_arc` (a story for the whole server, in phases, with a ledger of who took part and what each phase pays them) |
 | Change the world | `nge_world` (characters kept at a place, objects, a push on a region's war score: for everyone, put back after a restart, taken out when their phase ends) |
 | Write the world | `nge_draft` (a draft for the canon; a person approves it) |
-| Keep it safe | `nge_stop` (the stop switch: every arc suspended, every live scene ended), `nge_journal`, `nge_undo`, `nge_activity` (every call an agent made), `nge_backup`, `nge_restart` |
+| Keep it safe | `nge_approval` (how a call that waits for a person stands), `nge_stop` (the stop switch: every arc suspended, every live scene ended), `nge_journal`, `nge_undo`, `nge_activity` (every call an agent made), `nge_backup`, `nge_restart` |
 | Last resort | `nge_eval`, `nge_qatool` |
 
 ## Roles
@@ -121,12 +121,15 @@ A person in the web application acts through the same tools, recorded as `operat
 
 ## Safety
 
-- **Protected characters** can be read, but changing them needs the owner's confirmation.
+- **A risky action waits for a person.** A large grant, a change to a protected character, a
+  broadcast to a planet or the galaxy, starting an arc, a change to the world, dangerous code,
+  and stopping or restarting the server are not run when an agent asks: the service parks the
+  call, tells the agent its number, and runs it when a person approves it on the Approvals page.
+  No tool takes anyone's yes as an argument (`swg-source`; Core3 still takes
+  `confirmed_by_owner`). A restart also needs nobody online and a fresh backup.
 - **Journal and undo.** Every change is recorded. Granted objects, spawned creatures and scripted
   changes can be undone.
 - **Everything is logged.** Every tool call, an agent's or a person's, with its arguments and result, is in the activity log.
-- **Owner confirmation** for large grants, wide broadcasts, dangerous code, and stopping or
-  restarting the server. A restart also needs nobody online and a fresh backup.
 - **Validated before the game sees it.** Tools check names and values first; a typed tool cannot
   stop the game server. Running agent-written code in the game (`nge_eval`, `precu_eval`) can, so
   it is a last resort, and on SWG Source the server must switch it on.
@@ -147,6 +150,7 @@ A working first version, run on one private server.
 | Acting from the web application; arcs with phases, a clock, a ledger of who took part and payouts held until a player's next login | Built as a first version; tested, not yet run over days with players |
 | A complete, playable story from one description: written by the Studio, checked against the game, approved by a person, started for a character and run by the server with no model | Built as a first version; see the changelog for how far it has been played |
 | Towns that change with an arc: characters, patrols, objects and war score pushes that a phase places and takes out again; the stop switch; an agent woken when a player with an open story returns | Built as a first version; placed, lost, put back and removed in game with a test character, and put back after a restart of the whole game |
+| Approvals: a risky action an agent asks for is parked, shown on a page with who asked and why, and runs only after a person's click; a policy for each role (nothing, risky actions, everything) | Built as a first version; tested, not yet used in a browser or in game |
 | Settings: API keys for Anthropic, OpenAI, xAI, a compatible server or a local Ollama, and a model with an effort for each job | Built as a first version; tried in a browser against a local model |
 | Places picked from the planets' own maps (banks, cantinas, starports, trainers, points of interest), read from the running game | Built as a first version; read from a live game (four zones in 11 seconds) and used in a browser |
 | Places checked against the game before anything is put there: a world change, a prop, the waypoint of a find or a scene; a bad point moved to the good one within 15 m or refused with the reason; a draft story or arc with a bad place refused; the picker says whether a player can stand at a point | Built as a first version; the checker was run once against a live game (six points in Theed). It tells a building from open ground and refuses a cliff edge. It does **not** detect the case it was written for: two points believed to be inside a palace wall read like the open plaza, because world geometry that is not an object is not seen (issue #138 stays open). Placing through it, and the page, have not been tried live |

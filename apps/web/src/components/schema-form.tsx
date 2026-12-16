@@ -26,11 +26,11 @@ interface ControlProps {
 
 /** One value: a box, a choice, a tick, a list with rows, or a group with its own fields. */
 function Control({ id, name, spec, required, value, onChange }: ControlProps): ReactNode {
-  if (name === "confirmed_by_owner" || spec.type === "boolean") {
+  if (spec.type === "boolean") {
     return (
       <label className="flex items-center gap-2 text-sm">
         <input id={id} type="checkbox" checked={value === true} onChange={(e) => onChange(e.target.checked ? true : undefined)} />
-        {name === "confirmed_by_owner" ? "I am the owner and I confirm exactly this" : "yes"}
+        yes
       </label>
     );
   }

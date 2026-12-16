@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { runTool, serveHttp, type McpOptions } from "../core/mcp.ts";
 import { ERROR_PREFIX, textResult } from "../core/tool.ts";
 import { openStore, type Store } from "../core/store.ts";
+import { createApprovals, needsApproval, type Approvals } from "../core/approvals.ts";
 import { createWeb } from "./api.ts";
 
 const TOKEN = "t".repeat(32);
@@ -357,5 +358,132 @@ describe("content in the web API", () => {
     // an agent's draft edited by a person is by both
     await store.saveContent({ id: "ai-made-0000", kind: "cast", title: "Dravis", summary: "A smuggler.", text: "Pays raiders.", data: "{}", author: "ai" }, "agent", "2026-12-16T12:00:00.000Z");
     expect(await (await post("content", { id: "ai-made-0000", title: "Dravis", summary: "A smuggler.", text: "Pays raiders well." })).json()).toMatchObject({ author: "both" });
+  });
+});
+
+describe("approvals in the data API", () => {
+  // a server with one risky tool; the agent's call is parked, and the operator decides here
+  async function startWith(actions: boolean) {
+    const store = await openStore({});
+    const given: number[] = [];
+    let approvals: Approvals | undefined;
+    const view: McpOptions = {
+      name: "test",
+      version: "0.0.0",
+      instructions: "",
+      tools: [
+        {
+          name: "give",
+          description: "Gives credits.",
+          parameters: { type: "object", properties: {} },
+          execute: (_id, p) => {
+            if (Number(p.count) > 100) needsApproval(`${String(p.count)} credits is above the cap of 100`);
+            given.push(Number(p.count));
+            return textResult(`gave ${String(p.count)}`);
+          },
+        },
+      ],
+      approvals: { policy: () => "risky", park: (call, reason) => (approvals as Approvals).park(call, reason), ranByPerson: (call, person, reasons, result) => (approvals as Approvals).ranByPerson(call, person, reasons, result) },
+    };
+    approvals = createApprovals({
+      store: async () => store,
+      policy: () => "risky",
+      hours: () => 24,
+      now: () => Date.parse("2026-12-16T13:00:00.000Z"),
+      run: (a, by) => runTool(view, a.tool, JSON.parse(a.args) as Record<string, unknown>, { id: `approval-${a.id}`, client: a.client, role: a.role, person: by, approval: a.id }),
+    });
+    const decide = approvals;
+    const web = createWeb({
+      password: PASSWORD,
+      store: async () => store,
+      info: async () => ({}),
+      tools: () => view.tools.map((t) => ({ name: t.name, description: t.description, parameters: t.parameters, roles: [] })),
+      runTool: actions ? (name, args, signal) => runTool(view, name, args, { id: "web-1", client: "web", role: "operator", person: "operator", signal }) : undefined,
+      approvals: actions ? { approve: (id) => decide.approve(id, "operator"), refuse: (id, why) => decide.refuse(id, "operator", why) } : undefined,
+      now: () => Date.parse("2026-12-16T13:00:00.000Z"),
+    });
+    const http = await serveHttp(OPTIONS, { port: 0, host: "127.0.0.1", token: TOKEN, web });
+    closers.push(() => new Promise((r) => http.close(r)));
+    closers.push(() => store.close());
+    const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+    const cookie = await signIn(base);
+    const get = async (path: string) => (await fetch(`${base}/api/${path}`, { headers: { cookie } })).json() as Promise<{ actions: boolean; approvals: Array<Record<string, unknown>> }>;
+    const post = (path: string, body: unknown = {}) => fetch(`${base}/api/${path}`, { method: "POST", headers: { cookie }, body: JSON.stringify(body) });
+    // an agent's call, as it arrives over MCP
+    const ask = async (count: number) => Number(/waiting for approval (\d+)/.exec((await runTool(view, "give", { count, player: "kira" }, { id: "1", client: "openclaw" })).text)?.[1]);
+    return { base, cookie, get, post, ask, given, store };
+  }
+
+  it("needs a signed-in operator, to read and to decide", async () => {
+    const { base, ask, given } = await startWith(true);
+    const id = await ask(5000);
+    expect((await fetch(`${base}/api/approvals`)).status).toBe(401);
+    expect((await fetch(`${base}/api/approvals/${id}/approve`, { method: "POST", body: "{}" })).status).toBe(401);
+    expect((await fetch(`${base}/api/approvals/${id}/refuse`, { method: "POST", body: "{}" })).status).toBe(401);
+    expect(given).toEqual([]);
+  });
+
+  it("lists what is waiting, runs an approved call once, and never runs a refused one", async () => {
+    const { get, post, ask, given } = await startWith(true);
+    const first = await ask(5000);
+    const second = await ask(7000);
+    const waiting = await get("approvals?state=waiting");
+    expect(waiting.actions).toBe(true);
+    expect(waiting.approvals).toMatchObject([
+      { id: second, state: "waiting", role: "gm", client: "openclaw", tool: "give", args: '{"count":7000,"player":"kira"}', reason: "7000 credits is above the cap of 100" },
+      { id: first, state: "waiting", args: '{"count":5000,"player":"kira"}' },
+    ]);
+    expect((await get("approvals?state=decided")).approvals).toEqual([]);
+    expect(given).toEqual([]);
+
+    const approved = await post(`approvals/${first}/approve`);
+    expect(approved.status).toBe(200);
+    expect(await approved.json()).toMatchObject({ id: first, state: "done", decidedBy: "operator", result: "gave 5000" });
+    expect(given).toEqual([5000]);
+    const again = await post(`approvals/${first}/approve`);
+    expect(again.status).toBe(409);
+    expect(((await again.json()) as { error: string }).error).toMatch(/is done, not waiting/);
+
+    const refused = await post(`approvals/${second}/refuse`, { why: "nobody asked me" });
+    expect(await refused.json()).toMatchObject({ id: second, state: "refused", decidedBy: "operator", result: "nobody asked me" });
+    expect((await post(`approvals/${second}/approve`)).status).toBe(409);
+    expect(given).toEqual([5000]);
+
+    expect((await post("approvals/4242/approve")).status).toBe(404);
+    expect((await post("approvals/abc/approve")).status).toBe(405);
+    expect((await get("approvals?state=waiting")).approvals).toEqual([]);
+    expect((await get("approvals?state=decided")).approvals.map((a) => [a.id, a.state])).toEqual([[second, "refused"], [first, "done"]]);
+    expect((await get("approvals?state=done")).approvals).toHaveLength(1);
+    expect((await get("approvals")).approvals).toHaveLength(2);
+  });
+
+  it("the operator's own risky call is not parked: it runs, and is listed as approved by them", async () => {
+    const { get, post, given } = await startWith(true);
+    const run = await post("tools/give", { args: { count: 9000 } });
+    expect(await run.json()).toEqual({ text: "gave 9000", isError: false });
+    expect(given).toEqual([9000]);
+    expect((await get("approvals?state=decided")).approvals).toMatchObject([{ state: "done", role: "operator", decidedBy: "operator", reason: "9000 credits is above the cap of 100" }]);
+  });
+
+  it("with the operator's actions off it shows the approvals and decides none", async () => {
+    const { get, post, ask, given } = await startWith(false);
+    const id = await ask(5000);
+    const waiting = await get("approvals?state=waiting");
+    expect(waiting.actions).toBe(false);
+    expect(waiting.approvals).toHaveLength(1);
+    for (const what of ["approve", "refuse"]) {
+      const r = await post(`approvals/${id}/${what}`);
+      expect(r.status).toBe(403);
+      expect(((await r.json()) as { error: string }).error).toContain("SWG_MCP_WEB_ACTIONS");
+    }
+    expect(given).toEqual([]);
+    expect((await get("approvals?state=waiting")).approvals).toHaveLength(1);
+  });
+
+  it("an approval nobody decided is shown as expired", async () => {
+    const { get, store } = await startWith(true);
+    await store.addApproval({ role: "gm", client: "", tool: "give", args: "{}", reason: "old", expires: "2026-12-16T12:59:59.000Z" }, "2026-12-15T12:59:59.000Z");
+    expect((await get("approvals?state=waiting")).approvals).toEqual([]);
+    expect((await get("approvals?state=expired")).approvals).toMatchObject([{ state: "expired", reason: "old" }]);
   });
 });

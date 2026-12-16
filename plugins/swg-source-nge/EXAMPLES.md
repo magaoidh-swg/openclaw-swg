@@ -53,7 +53,7 @@ Holocron tells you: A character builder terminal is in your inventory.
 `buff` or `frog`.
 
 More than 10 objects at once, more than a million credits, or anything for a protected
-character asks for the server owner's confirmation first.
+character waits for a person to approve it in the web application.
 
 ## Events and scenes
 
@@ -106,7 +106,7 @@ Holocron tells you: Ann uses 7 of 10 lots: a large house (5) and a harvester (2)
 *How:* `nge_eval`, which compiles a Java method and runs it on the player's game server
 (`self` is the player), or in console context when no player is named. `read` mode is
 checked to change nothing. `change` mode needs an undo body, which `nge_undo` runs. Anything
-touching files, processes or deleting objects needs the owner's confirmation and takes a
+touching files, processes or deleting objects waits for a person's approval and takes a
 backup first.
 
 ## Recovering items
@@ -156,8 +156,8 @@ Holocron tells you: Not yet: Tobin is online. I restart only with nobody online 
 
 ## What it will not do on its own
 
-- Change a **protected character** (the owner's own) without the owner's confirmation.
-- Grant more than 10 objects or a million credits at once without confirmation.
+- Change a **protected character** (the owner's own) before a person approved it.
+- Grant more than 10 objects or a million credits at once before a person approved it.
 - Write to the database: `nge_sql` is read-only.
 - Restart while anyone is online, or without a backup from the last 15 minutes.
 - Run `/qatool` as anyone but the configured staff characters.

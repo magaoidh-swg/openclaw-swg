@@ -146,12 +146,12 @@ export function checkEvalCode(code: string, mode: EvalMode, what: "code" | "undo
   const bare = stripJava(code);
   const danger = DANGEROUS.exec(bare);
   if (danger && mode !== "dangerous" && mode !== "destructive") {
-    throw new Refusal(`${what} uses ${danger[1]} (process, file, network, threads, reflection or the script loader): that needs mode=dangerous and confirmed_by_owner`);
+    throw new Refusal(`${what} uses ${danger[1]} (process, file, network, threads, reflection or the script loader): that needs mode=dangerous, which waits for a person's approval`);
   }
   if (what === "code") {
     const destroy = DESTRUCTIVE.exec(bare);
     if (destroy && mode !== "destructive") {
-      throw new Refusal(`code calls ${destroy[1]}(: deleting objects needs mode=destructive and confirmed_by_owner`);
+      throw new Refusal(`code calls ${destroy[1]}(: deleting objects needs mode=destructive, which waits for a person's approval`);
     }
     if (mode === "read") {
       const write = WRITE_CALL.exec(bare);

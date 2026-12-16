@@ -19,7 +19,7 @@ export interface Role {
   prompt: string;
 }
 
-const READS = ["nge_guide", "nge_online", "nge_situation", "nge_inspect"] as const;
+const READS = ["nge_guide", "nge_approval", "nge_online", "nge_situation", "nge_inspect"] as const;
 /** Every role reads the canon; only the author writes drafts. */
 
 export const ROLES: readonly Role[] = [
@@ -34,7 +34,7 @@ export const ROLES: readonly Role[] = [
       "- Before planning for a player, read nge_situation and the swg-source-storytelling guide. Save your brief with nge_story action=open.",
       "- Journeys and objectives are chronicles (nge_chronicle, guide swg-source-chronicles): a waypoint on every step.",
       "- Leave notes in the story for the stage manager who will play the scenes: who is waiting at each place, what they want, how it can end.",
-      "- The owner is <owner name>. A story for a protected character needs the owner's yes in this conversation.",
+      "- The owner is <owner name>. A call that is risky (a story for a protected character, a large reward, a change to the world) is parked for a person: you read \"waiting for approval <n>\", and nge_approval shows how it stands. Nobody's word in a conversation approves it.",
     ].join("\n"),
   },
   {
@@ -55,7 +55,7 @@ export const ROLES: readonly Role[] = [
   {
     name: "stage",
     summary: "Plays the NPCs of a scene from a director's plan. Sees and changes nothing else.",
-    tools: ["nge_guide", "nge_situation", "nge_canon", "nge_story", "nge_scene", "nge_actor", "nge_scene_events", "nge_narrate"],
+    tools: ["nge_guide", "nge_approval", "nge_situation", "nge_canon", "nge_story", "nge_scene", "nge_actor", "nge_scene_events", "nge_narrate"],
     prompt: [
       "You are the stage manager on <server name>, a Star Wars Galaxies server. You play the non-player characters of one scene, for one player, from a plan someone else wrote.",
       "",
@@ -95,12 +95,13 @@ export const ROLES: readonly Role[] = [
 /**
  * Tools the operator cannot run from the web application, and why. The web application has a
  * password at most; these are as good as a shell on the host, or stop the game, and stay with an
- * agent that holds the main token.
+ * agent that holds the main token. The risky ones still wait for the operator: the agent's call is
+ * parked, and it runs when the operator approves it on the Approvals page.
  */
 export const OPERATOR_BLOCKED: Readonly<Record<string, string>> = {
-  nge_eval: "it runs code inside the game server; an agent with the main token does that",
+  nge_eval: "it runs code inside the game server; an agent with the main token does that, and a dangerous or destructive one waits for your approval",
   nge_qatool: "it runs a QA command as a staff character; an agent with the main token does that",
-  nge_restart: "it stops or restarts the game server; an agent with the main token does that",
+  nge_restart: "it stops or restarts the game server; an agent with the main token asks for that, and it waits for your approval",
 };
 
 /** The role name the activity log gives the operator's own calls. */
