@@ -1,0 +1,273 @@
+/**
+ * Budgets: what the game master may give, counted over time.
+ *
+ * A cap for one call is not a budget: ten calls under the cap are ten times the cap. The service
+ * keeps a record of everything it gives (the store's `gift` table) and holds every gift against
+ * three budgets and one table:
+ *
+ *   - a character in a day, an agent (role and client) in a day, an arc in all;
+ *   - the reward table: the most credits and experience one quest should pay a character of a
+ *     level, taken from what the game's own quests pay.
+ *
+ * This file is the rules alone: no store, no game. Who is asked when a rule says no is decided
+ * where the gift is made (drivers/swg-source/gm.ts): an agent's call waits for a person, a
+ * person's own call goes on and is recorded, the service's own payout from an arc is not paid.
+ */
+
+/** The three budgets, each in credits' worth (see `creditValue`). */
+export interface Budgets {
+  /** One character, in one day (UTC). */
+  characterDay: number;
+  /** One arc, from its start to its end: its phases' payouts and the rewards of quests written for it. */
+  arc: number;
+  /** One agent (a role and a client name), in one day (UTC). */
+  agentDay: number;
+}
+
+/**
+ * The defaults, set against the reward table below. The most the table allows one quest at level
+ * 90 is worth about 45,000 (30,579 credits, and 142,005 experience counted as 14,201). A
+ * character's day is two of those; an agent's day is three characters' days; an arc is five
+ * characters' days in all. For scale: the best-paid quest the game ships pays 169,946 credits,
+ * and two of its quests in three pay none.
+ */
+export const BUDGET_DEFAULTS: Budgets = { characterDay: 100_000, agentDay: 300_000, arc: 500_000 };
+
+/**
+ * The most credits one call gives before a person is asked: what one mission from a terminal pays
+ * a character of level 90 (10,193). The table still says less for a character of a lower level.
+ * It was one million, about a hundred such missions.
+ */
+export const CREDITS_CAP_DEFAULT = 10_000;
+/** The most objects one call gives before a person is asked. A quest table of the game holds up to three reward items. */
+export const BULK_COUNT_DEFAULT = 5;
+
+/** The highest level a character reaches. */
+export const LEVEL_MAX = 90;
+
+/**
+ * Credits by level, 1 to 90: the most one destroy mission from a terminal pays a character of
+ * that level (sku.0 sys.server datatables/missions/destroy/destroy_rewards.tab, intMaxReward).
+ * One quest should pay at most `MISSIONS_PER_QUEST` of these.
+ *
+ * Why the missions and not the quests: a quest's credits follow no rule in the game. Each quest
+ * table names its own QUEST_REWARD_BANK_CREDITS, about one in three pays any, and the middle of
+ * what they pay goes up and down with level (half of the paying quests of levels 21 to 30 pay
+ * under 9,878, of levels 61 to 70 under 2,000). The mission table rises steadily with level.
+ * Three missions is inside what the game's paying quests give at most levels (levels 31 to 40:
+ * half pay under 14,898; this table says 10,137 at level 34).
+ */
+const MISSION_CREDITS: readonly number[] = [
+  320, 344, 372, 406, 445, 488, 536, 589, 647, 710, 777, 848, 924, 1005, 1089, 1178, 1271, 1368, 1469, 1574, 1683, 1795, 1911, 2030, 2152, 2278, 2406, 2538, 2672, 2809,
+  2948, 3089, 3233, 3379, 3527, 3677, 3828, 3980, 4134, 4289, 4446, 4602, 4760, 4918, 5077, 5235, 5394, 5553, 5711, 5869, 6026, 6183, 6338, 6493, 6646, 6798, 6948, 7097, 7244, 7389,
+  7532, 7672, 7810, 7946, 8079, 8209, 8336, 8460, 8580, 8698, 8812, 8922, 9029, 9132, 9231, 9326, 9417, 9504, 9586, 9664, 9738, 9808, 9872, 9932, 9988, 10038, 10084, 10125, 10161, 10193,
+];
+/** A quest of the game master's pays at most what this many missions of the character's level pay. */
+export const MISSIONS_PER_QUEST = 3;
+
+/**
+ * Experience by level, 1 to 90: the game's own table of what a quest pays
+ * (sku.0 sys.shared datatables/quest/quest_experience.tab), its column TIER_3_EXPERIENCE. Tier 3
+ * is the tier most of the game's quests use (331 of the 788 that name a tier from 1 to 6). The
+ * dip at level 20 is the game's.
+ */
+const XP_BY_LEVEL: readonly number[] = [
+  127, 303, 534, 787, 1040, 1315, 1617, 1947, 2305, 2684, 3086, 3493, 3922, 4378, 4857, 5363, 5896, 6452, 7035, 5979, 6474, 6991, 7524, 8080, 8652, 9246, 9862, 10494, 11149, 11842,
+  12551, 13288, 14058, 14850, 15681, 16533, 17424, 18337, 19283, 20257, 21263, 22314, 23403, 24530, 25702, 26906, 28155, 29442, 30767, 32137, 33561, 35024, 36531, 38093, 39721, 41382,
+  43104, 44886, 46728, 48631, 50589, 52630, 54725, 56903, 59142, 61457, 63855, 66330, 68882, 71517, 74250, 77061, 79970, 82984, 86092, 89298, 92604, 96030, 99572, 103219, 106997,
+  110902, 114917, 119075, 123376, 127809, 132385, 137115, 142005, 142005,
+];
+
+export interface RewardLimit {
+  /** The level the limit is for. */
+  level: number;
+  /** False when the character's level could not be read: the limit is then the one for level 1. */
+  known: boolean;
+  /** The most credits one quest should pay. */
+  credits: number;
+  /** The most experience one quest should pay. */
+  xp: number;
+}
+
+/**
+ * The reward table: the most credits and experience one quest should pay a character of this
+ * level. A level that is not known (the character is offline, the game did not answer) is taken
+ * as level 1: when in doubt, the smallest reward.
+ */
+export function rewardTable(level: number | undefined): RewardLimit {
+  const known = typeof level === "number" && Number.isFinite(level) && level >= 1;
+  const l = known ? Math.min(LEVEL_MAX, Math.floor(level)) : 1;
+  return { level: l, known, credits: MISSIONS_PER_QUEST * (MISSION_CREDITS[l - 1] ?? 0), xp: XP_BY_LEVEL[l - 1] ?? 0 };
+}
+
+/** What every level may be paid without asking for the level: the table's first line. */
+export const TABLE_FLOOR: RewardLimit = rewardTable(1);
+
+/** Something given: a kind, a name where the kind has one, and how much (credits, experience, or a number of objects). */
+export interface GiftItem {
+  kind: string;
+  name?: string;
+  amount: number;
+}
+
+/** What one object is counted as. The service cannot see what an item sells for, so every object counts the same. */
+export const ITEM_VALUE = 1_000;
+/** Experience is counted at one credit for every ten points. */
+export const XP_PER_CREDIT = 10;
+/** A skill is counted as five objects: it is permanent. */
+export const SKILL_VALUE = 5_000;
+/** A buff wears off; it is counted so that many of them still show. */
+export const BUFF_VALUE = 100;
+
+/**
+ * A gift in credits' worth, which is what the budgets count. Credits are their amount; experience
+ * is a tenth of its amount, rounded up; an object (an item, a template, the builder terminal) is
+ * 1,000 each; a skill is 5,000; a buff is 100.
+ */
+export function creditValue(kind: string, amount: number): number {
+  const n = Number.isFinite(amount) && amount > 0 ? amount : 1;
+  switch (kind) {
+    case "credits":
+      return Math.round(n);
+    case "xp":
+      return Math.ceil(n / XP_PER_CREDIT);
+    case "skill":
+      return SKILL_VALUE;
+    case "buff":
+      return BUFF_VALUE;
+    default:
+      return ITEM_VALUE * Math.round(n);
+  }
+}
+
+/** A list of rewards as a quest, a story or a phase writes them ({kind, name, count}) as gifts. */
+export function rewardGifts(rewards: ReadonlyArray<{ kind: string; name?: string; count?: number }> | undefined): GiftItem[] {
+  return (rewards ?? []).map((r) => ({ kind: r.kind, ...(r.name ? { name: r.name } : {}), amount: r.count ?? 1 }));
+}
+
+export const totalValue = (gifts: readonly GiftItem[]): number => gifts.reduce((sum, g) => sum + creditValue(g.kind, g.amount), 0);
+
+const sumOf = (gifts: readonly GiftItem[], kind: string) => gifts.filter((g) => g.kind === kind).reduce((sum, g) => sum + g.amount, 0);
+
+/** A number as a person reads it: 12,000. */
+export const fmt = (n: number): string => Math.round(n).toLocaleString("en-US");
+
+/** Whether these gifts are inside the table for every level, so the level need not be asked for. */
+export function insideFloor(gifts: readonly GiftItem[]): boolean {
+  return sumOf(gifts, "credits") <= TABLE_FLOOR.credits && sumOf(gifts, "xp") <= TABLE_FLOOR.xp;
+}
+
+/**
+ * Inside the table or above it: what one quest (or one grant) pays in credits and in experience,
+ * against the table for the character's level. Returns one sentence for each that is above; none
+ * when it is inside.
+ */
+export function aboveTable(what: string, player: string, gifts: readonly GiftItem[], limit: RewardLimit): string[] {
+  const at = limit.known ? `level ${limit.level}` : "whose level could not be read, so the table for level 1 applies";
+  const out: string[] = [];
+  const credits = sumOf(gifts, "credits");
+  const xp = sumOf(gifts, "xp");
+  if (credits > limit.credits) out.push(`${what} pays ${fmt(credits)} credits to ${player} (${at}): the game's own quests pay at most ${fmt(limit.credits)} there`);
+  if (xp > limit.xp) out.push(`${what} pays ${fmt(xp)} experience to ${player} (${at}): the game's own quests pay at most ${fmt(limit.xp)} there`);
+  return out;
+}
+
+/** What is left of a budget; never below nothing. */
+export const left = (budget: number, spent: number): number => Math.max(0, Math.round(budget - spent));
+
+export interface BudgetQuestion {
+  budgets: Budgets;
+  /** What is about to be given, in credits' worth. */
+  value: number;
+  player: string;
+  /** Given to this character today, promised rewards of open quests included. */
+  characterToday: number;
+  /** The agent that asks, as "role" or "role (client)", and what it gave today. Left out for a person's own action. */
+  agent?: { name: string; today: number };
+  /** The arc this is given for, and what the arc has given so far. */
+  arc?: { id: string; spent: number };
+}
+
+/** The budgets this gift would go over, each as one sentence with the numbers. None: it fits. */
+export function overBudget(q: BudgetQuestion): string[] {
+  const out: string[] = [];
+  if (q.characterToday + q.value > q.budgets.characterDay) {
+    out.push(`this would bring ${q.player} to ${fmt(q.characterToday + q.value)} of ${fmt(q.budgets.characterDay)} credits today (the budget for one character in a day)`);
+  }
+  if (q.agent && q.agent.today + q.value > q.budgets.agentDay) {
+    out.push(`this would bring what ${q.agent.name} gave today to ${fmt(q.agent.today + q.value)} of ${fmt(q.budgets.agentDay)} credits (the budget for one agent in a day)`);
+  }
+  if (q.arc && q.arc.spent + q.value > q.budgets.arc) {
+    out.push(`this would bring the arc ${q.arc.id} to ${fmt(q.arc.spent + q.value)} of ${fmt(q.budgets.arc)} credits (the budget for one arc in all)`);
+  }
+  return out;
+}
+
+/** The start of the day `nowMs` is in (UTC), as the store's timestamps are written: budgets for a day count from here. */
+export function dayStart(nowMs: number): string {
+  const d = new Date(nowMs);
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate())).toISOString();
+}
+
+/** What one character who takes part in every phase of an arc is paid, in credits' worth. */
+export function arcCost(phases: ReadonlyArray<{ rewards?: ReadonlyArray<{ kind: string; name?: string; count?: number }> }>): number {
+  return phases.reduce((sum, ph) => sum + totalValue(rewardGifts(ph.rewards)), 0);
+}
+
+/** How an arc's rewards stand against its budget, in one sentence; undefined when it pays nothing. */
+export function arcBudgetLine(phases: Parameters<typeof arcCost>[0], budget: number): string | undefined {
+  const cost = arcCost(phases);
+  if (!cost) return undefined;
+  return `Its phases pay ${fmt(cost)} credits' worth to a character who takes part in all of them; the budget of an arc (${fmt(budget)}) covers ${Math.floor(budget / cost)} such character(s). A payout beyond it is not paid.`;
+}
+
+/** A recorded gift, as far as the totals need it. */
+export interface GivenRow {
+  ts: string;
+  role: string;
+  client: string;
+  player: string;
+  value: number;
+}
+
+export interface GivenTotals {
+  total: number;
+  count: number;
+  /** Oldest day first; every day of the span is there, also the ones with nothing. */
+  byDay: Array<{ day: string; value: number; count: number }>;
+  /** Largest first. */
+  byAgent: Array<{ role: string; client: string; value: number; count: number }>;
+  byCharacter: Array<{ player: string; value: number; count: number }>;
+}
+
+/** Totals by day, by agent and by character of the gifts of the last `days` days, today included. */
+export function givenTotals(rows: readonly GivenRow[], nowMs: number, days: number): GivenTotals {
+  const byDay = new Map<string, { day: string; value: number; count: number }>();
+  const first = Date.parse(dayStart(nowMs)) - (days - 1) * 86_400_000;
+  for (let i = 0; i < days; i++) {
+    const day = new Date(first + i * 86_400_000).toISOString().slice(0, 10);
+    byDay.set(day, { day, value: 0, count: 0 });
+  }
+  const agents = new Map<string, { role: string; client: string; value: number; count: number }>();
+  const characters = new Map<string, { player: string; value: number; count: number }>();
+  let total = 0;
+  let count = 0;
+  for (const r of rows) {
+    const day = byDay.get(r.ts.slice(0, 10));
+    if (!day) continue;
+    day.value += r.value;
+    day.count += 1;
+    total += r.value;
+    count += 1;
+    const a = agents.get(`${r.role}\n${r.client}`) ?? { role: r.role, client: r.client, value: 0, count: 0 };
+    a.value += r.value;
+    a.count += 1;
+    agents.set(`${r.role}\n${r.client}`, a);
+    const c = characters.get(r.player) ?? { player: r.player, value: 0, count: 0 };
+    c.value += r.value;
+    c.count += 1;
+    characters.set(r.player, c);
+  }
+  const largest = <T extends { value: number }>(m: Map<string, T>) => [...m.values()].sort((a, b) => b.value - a.value);
+  return { total, count, byDay: [...byDay.values()], byAgent: largest(agents), byCharacter: largest(characters) };
+}

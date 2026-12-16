@@ -586,7 +586,7 @@ def create_app(
 
     app = FastAPI(
         title="swg-gamemaster studio",
-        version="0.32.0",
+        version="0.33.0",
         lifespan=lifespan,
         docs_url="/studio/docs",
         openapi_url="/studio/openapi.json",

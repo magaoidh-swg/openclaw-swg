@@ -67,7 +67,7 @@ application uses, with an example for each.
 |---|---|---|
 | Studio | A chat with the authoring agent: it looks things up in the game and saves drafts | Tell it a story, or ask for a theme, a server event, an arc, a character, a place |
 | Canon | Everything written about the world, by kind and state. It is the script, not a record of what happened | Write, edit (each save is a version), approve, switch on, end, archive. Each kind has its own fields: a place its planet and coordinates, a character the creature it appears as and what it knows (short facts, a row each), an arc who it is for and its phases, a playable story its quests and steps |
-| Arcs, and one arc | Stories for many players at once: who each is for, its phases, which one runs, its count, who took part, the log | Start, count, advance, suspend, resume, cancel |
+| Arcs, and one arc | Stories for many players at once: who each is for, its phases, which one runs, its count, who took part, the arc's budget with what it has given, the log | Start, count, advance, suspend, resume, cancel |
 
 **In the game**: what is in the game now, and who is playing what.
 
@@ -78,7 +78,7 @@ application uses, with an example for each.
 | World | What the game master has put into the world for everyone, and what was last said with a character that answers by itself | Look now; take a hand-placed change out |
 | News | Each planet's edition as a player reads it, every headline with the arc or story it came from, and whether characters are named | Write a headline (its words, a planet or everywhere, for how many days); change or remove any; switch names on or off |
 | Stories in play, and one of them | One character's story as it is played: the brief and one timeline of its notes, the tool calls made for it and what the game reported | Add a note for the agent, rewrite the brief, close it as done, failed or abandoned, archive it |
-| Characters, and one character | Every player's character the game master has dealt with | Ask the game for the character's situation, sheet and journal quests; abandon a quest the game master wrote |
+| Characters, and one character | Every player's character the game master has dealt with; for one character, what they were given and what is left of their budget for today | Ask the game for the character's situation, sheet and journal quests; abandon a quest the game master wrote |
 
 **Records**: who did what, for looking back. Nothing here is written by a person.
 
@@ -87,11 +87,13 @@ application uses, with an example for each.
 | Agent activity | Every tool call an agent or an operator made, with arguments and result | Filter by tool, role, character, story, failed |
 | Game log | What the game server reported: logins, finished quests, what a scene's characters heard and said | Filter |
 | Changes | What the game master changed in the game: scenes, quests, grants, spawns | End a scene, undo a change |
+| Given | Everything the game master gave or promised: totals by day, by agent and by character, the largest receivers, each gift with what it is worth and a link to its story, arc and approval, and today's budgets with what is left of each | Choose today, 7, 30 or 90 days |
 
 **Setup**
 
 | Page | Shows | Can do |
 |---|---|---|
+| Modes | Each mode as a card: what it is for, its tools, its limits, what waits for a person, who it may act on, and whether a token is set for it | Choose a mode's approval policy; set the test characters QA may change. Saved in the database; used from the agent's next call on |
 | Tools, and one tool | Every tool, what an agent is told about it, and which roles hold it | Run it with a form drawn from the tool's own description of its arguments: a list is rows, a group is its fields, and only the fields of the chosen action show |
 | Settings | Where models come from, and which model does which job | Save a provider's API key or address; choose a provider, a model and an effort for each job; try it |
 | What the words mean | Every term, and the ten kinds of canon entry, each with an example | |
@@ -205,7 +207,9 @@ starting an arc, a change to the world, stopping the server) waits for a person 
 for it: it is parked and shows on the Approvals page. A person acting here **is** that person:
 their own risky action runs at once, and is listed under "Decided" as approved by the operator.
 With the actions off, the Approvals page shows what waits and decides nothing. What waits for a
-person is a setting for each role (`approvalPolicy`, in [mcp-server.md](mcp-server.md#approvals)).
+person is a setting for each mode: chosen on the Modes page, with `approvalPolicy` in the settings
+file as the default ([mcp-server.md](mcp-server.md#approvals)). Changing a mode is one of the
+operator's actions: with the actions off, the Modes page only shows.
 
 | `GM_WEB_ACTIONS` | |
 |---|---|
@@ -214,12 +218,64 @@ person is a setting for each role (`approvalPolicy`, in [mcp-server.md](mcp-serv
 
 Three tools are never run from the web application, whatever the setting: running code in the game
 (`nge_eval`), QA commands (`nge_qatool`), and stopping or restarting the game server (`nge_restart`).
-Those stay with an agent that holds the main token; the risky ones (a dangerous or destructive
-eval, a stop or a restart) are parked when the agent asks, and are approved here.
+Those stay with an agent in developer mode (QA also has the first two, for test characters). When
+that mode's policy is "risky", a dangerous or destructive eval, a stop or a restart is parked when
+the agent asks, and is approved here.
 
 `core` holds the Docker socket: it is how the game master reaches the game server, and it is
-host-level access. Give the main token only to an agent you would give a shell on that host; the
-studio is given the `author` role's token, which cannot change the game.
+host-level access. Give the main token (developer mode) only to an agent you would give a shell on
+that host, and never to one a player's message can reach; the studio is given the `author` mode's
+token, which cannot change the game.
+
+## Modes, and which message reaches which
+
+An agent connects with one token, and the token is its mode: developer (the main token, every
+tool), QA, support, game master, author or narrator. What each may do is on the **Modes** page and
+in [mcp-server.md](mcp-server.md#modes). A mode is switched on by setting its token in `.env`:
+
+| `.env` | Mode | Give it to |
+|---|---|---|
+| `GM_TOKEN` | developer | The owner's own agent. Never an agent a player's message can reach |
+| `GM_TOKEN_GAMEMASTER` | game master | The agent that answers players in game with stories |
+| `GM_TOKEN_SUPPORT` | support | An agent that answers players with a problem. Every change it asks for shows on the Approvals page |
+| `GM_TOKEN_QA` | QA | A developer's or tester's agent. Set the test characters on the Modes page first: until then it can change nobody |
+| `GM_TOKEN_AUTHOR` | author | The Studio (the compose file does this) |
+| `GM_TOKEN_NARRATOR` | narrator | An agent that recaps and narrates |
+
+Each token is its own, at least 24 characters (`openssl rand -hex 32`). A mode with no token is
+off.
+
+Which mode a message reaches is decided by which agent it reaches:
+
+| A message from | Reaches | In mode |
+|---|---|---|
+| The owner's character, in game | The owner's agent | developer |
+| Any other character, in game | The players' agent | game master, or support |
+| A person in the Studio | The authoring agent | author |
+| A person on a page of the web application | No agent: the tool runs for them | operator (a person; nothing waits) |
+| A player speaking to a placed character | A model with no tools | none |
+
+For the in-game channel that takes two agents on the agent host and three settings that have to
+agree. The complete example is in the channel's
+[README](../plugins/swg-source-nge/README.md#two-agents-the-owners-and-everyone-elses); in short:
+
+1. Two entries under `mcp.servers`, the same URL, one with `GM_TOKEN` and one with
+   `GM_TOKEN_GAMEMASTER` (or `GM_TOKEN_SUPPORT`).
+2. Two agents. Each allows only its own server's tools (`<server name>__*`), and every other
+   agent on the host denies the developer server's.
+3. `bindings`: one entry with `match.peer` for each of the owner's characters to the owner's
+   agent, and one for the channel to the players' agent.
+4. In `channels.swg-source-nge`: `agentId` (the players' agent), `ownerAgentId` and `owners`
+   (the owner's characters). The channel then refuses to hand a tell from anyone else to the
+   owner's agent, even when a binding says so. `allowFrom` and `access` decide, as before, who may
+   write at all.
+
+**When you update a server that has one in-game agent with the main token:** that agent is now in
+developer mode, and developer mode asks nobody. Before you update, either set up the second agent,
+or keep the old behaviour by adding `"approvalPolicy": { "developer": "risky" }` to the settings
+file (or choosing "Risky actions wait" for Developer on the Modes page straight after). Tokens set
+as `SWG_MCP_TOKEN_DIRECTOR`, `_STAGE`, `_STORYTELLER` or `_COMPANION` keep working for one release
+as the game master's and the narrator's; the log says so at start.
 
 ## Backup
 

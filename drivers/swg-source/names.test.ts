@@ -199,3 +199,20 @@ describe("what the tools say about the check", () => {
     expect(said.sort()).toEqual(Object.keys(TOOL_NAMES).sort());
   });
 });
+
+describe("a guarded function that takes more than its arguments", () => {
+  it("is handed everything it was called with: who gives, what it counts against", async () => {
+    const { exec } = container(["item_a"]);
+    const seen: unknown[][] = [];
+    const api = {
+      async grant(...all: unknown[]) {
+        seen.push(all);
+        return "granted";
+      },
+    };
+    guardNames(api, createNames({ exec, mainPath: at }));
+    const signal = new AbortController().signal;
+    await (api.grant as (...all: unknown[]) => Promise<string>)({ kind: "static_item", name: "item_a" }, signal, { source: "arc" });
+    expect(seen).toEqual([[{ kind: "static_item", name: "item_a" }, signal, { source: "arc" }]]);
+  });
+});

@@ -32,12 +32,14 @@ export const NAV: Array<{ group: string; about: string; items: Array<{ to: strin
       { to: "/activity", label: "Agent activity", about: "Every tool call an AI agent or an operator made, with what was asked and what came back." },
       { to: "/events", label: "Game log", about: "What the game server reported: logins, finished quests, what a scene's characters heard." },
       { to: "/changes", label: "Changes", about: "What the game master changed in the game, with undo where there is one." },
+      { to: "/given", label: "Given", about: "Everything the game master gave or promised: by day, by agent and by character, with the budgets and what is left of each." },
     ],
   },
   {
     group: "Setup",
     about: "How this application is set up.",
     items: [
+      { to: "/modes", label: "Modes", about: "What each kind of agent may do: its tools, its limits, what waits for your approval, and who it may act on." },
       { to: "/tools", label: "Tools", about: "Everything an agent can do on this server. Any of it can be run from here." },
       { to: "/settings", label: "Settings", about: "Which AI model does which job, and the keys for them." },
       { to: "/words", label: "What the words mean", about: "This application's words, each explained with an example." },
@@ -133,7 +135,14 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
         means:
           "A risky action an agent asked for, kept until a person decides: a grant of five million credits, a broadcast to the whole galaxy, starting an arc, a change to a protected character. The agent is told its number and that it must wait. On the Approvals page you approve it (it runs at once, with exactly the arguments shown) or refuse it (it never runs). One that nobody decides expires after a day. What you do yourself in this application does not wait: you are the person.",
       },
-      { word: "Role", means: "What an agent is allowed: an author can read the game and save drafts, a storyteller can stage scenes but not grant credits." },
+      {
+        word: "Mode",
+        means:
+          "What one kind of agent may do, as four things the service enforces: its tools, its limits, what of its calls waits for a person, and who it may act on. There are six. Developer: everything, for the owner alone. QA: reads everything and changes only the test characters. Support: reads a player's state and proposes a fix, such as restoring a quest step, and every change waits for you; it can never give credits. Game master: stories, quests and scenes for every player. Author: drafts only. Narrator: words only. A player's message must never reach an agent in developer mode.",
+      },
+      { word: "Role", means: "The same thing as a mode, as the log names it: developer, qa, support, gamemaster, author, narrator. An agent holds one token for one role and is never told about tools outside it." },
+      { word: "Approval policy", means: "What of a mode's calls waits for a person: nothing, the risky ones, or every change. Chosen for each mode on the Modes page, and used from the next call on." },
+      { word: "Test character", means: "A character the QA mode may change, such as one made for trying a new quest. The list is on the Modes page. A change to anyone else is refused, not kept for approval, and a protected character cannot be on it." },
     ],
   },
   {
@@ -158,7 +167,22 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       { word: "What a character knows", means: "Short facts a character that answers by itself is given: the rows under What it knows of its entry in the canon, or the lines after the first of a world change's description. It is told that it knows nothing else of the world, and asked for more it says so. For example: The well went dry nine days ago." },
       { word: "Six questions", means: "What Try it does for the job A character answering a player on the Settings page. A made-up character with five facts is asked six questions, three it can answer and three it cannot. A reply passes when it gives the fact, or says it does not know without making up a name, a number or a place." },
       { word: "Ledger", means: "Who took part in each phase of an arc. Everyone in it is paid the phase's rewards when the phase ends." },
-      { word: "Payout", means: "A phase's rewards for one character. A character who is offline is paid at their next login." },
+      { word: "Payout", means: "A phase's rewards for one character. A character who is offline is paid at their next login. A payout that would take the arc over its budget is not paid, and the arc's log says so." },
+      {
+        word: "Budget",
+        means:
+          "The most the game master may give, counted over time: for one character in a day, for one agent in a day, and for one arc from start to end. Example: with 100,000 for a character's day, an agent that has given kira 95,000 today and asks for 9,000 more is not refused and not obeyed: the call waits on the Approvals page, saying \"this would bring kira to 104,000 of 100,000 credits today\". What you give yourself in this application runs and is counted.",
+      },
+      {
+        word: "Credits' worth",
+        means: "What a budget counts. Credits count as they are, 10 experience as 1, an object as 1,000, a skill as 5,000, a buff as 100. Example: 500 credits and one stimpack are worth 1,500.",
+      },
+      {
+        word: "Reward table",
+        means:
+          "The most one quest should pay a character of a level, from the game's own tables: in credits, what three missions from a terminal pay at that level; in experience, what one of the game's quests pays. Example: at level 34 that is 10,137 credits and 14,850 experience. A reward above it waits for an approval.",
+      },
+      { word: "Promised", means: "The reward of a quest that is in a character's journal and not finished yet. It counts against the budgets from the moment the quest is written, and is dropped if the quest is abandoned." },
       { word: "Headline", means: "One or two sentences of news about what happened in an arc or a story, for one planet or for everywhere. For example: The raiders at the river mouth are beaten. Kira and Tobin took part. It is news for seven days unless you say otherwise." },
       { word: "Edition", means: "What a player on one planet reads: the newest six headlines for that planet and for everywhere. Characters that answer know it, agents read it, and a NewsNet terminal in a starport shows it." },
     ],
@@ -169,6 +193,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       { word: "Agent activity", means: "Every tool call, with who made it, what was asked and what came back. Written by this application, never by a person." },
       { word: "Game log", means: "What the game server reported: a login, a finished quest, what a scene's character heard. Not the same as a server event, which is something you plan and write in the canon." },
       { word: "Changes", means: "The things the game master changed in the game: scenes cast, quests written, items granted. Many can be undone." },
+      { word: "Given", means: "Every grant, quest reward and arc payout, with who gave it, to whom, what it is worth and where it came from. Example: \"9,000 credits to kira, by gm (openclaw), released by approval 12\"." },
     ],
   },
 ];

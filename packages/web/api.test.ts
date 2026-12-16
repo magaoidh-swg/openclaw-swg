@@ -6,7 +6,7 @@ import { runTool, serveHttp, type McpOptions } from "../core/mcp.ts";
 import { ERROR_PREFIX, textResult } from "../core/tool.ts";
 import { openStore, type Store } from "../core/store.ts";
 import { createApprovals, needsApproval, type Approvals } from "../core/approvals.ts";
-import { createWeb } from "./api.ts";
+import { createWeb, ModeProblem, type WebMode } from "./api.ts";
 
 const TOKEN = "t".repeat(32);
 const PASSWORD = "correct horse battery";
@@ -331,6 +331,52 @@ describe("arcs in the web API", () => {
     expect(copy.data).toBe((await get(`content/${made.id}`)).content?.data ?? copy.data);
     expect((await post("content/missing-0000/copy", {})).status).toBe(404);
   });
+
+  it("shows what was given by day, by agent and by character, each budget with what is left, and refuses an arc no budget could pay", async () => {
+    const { base, store } = await start();
+    const cookie = await signIn(base);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const get = async (path: string): Promise<any> => (await fetch(`${base}/api/${path}`, { headers: { cookie } })).json();
+    const post = async (path: string, data: unknown) => fetch(`${base}/api/${path}`, { method: "POST", headers: { cookie }, body: JSON.stringify(data) });
+    expect((await fetch(`${base}/api/given`)).status).toBe(401);
+    expect(await get("given")).toMatchObject({ days: 7, totals: { total: 0, count: 0 }, gifts: [], budgets: { characterDay: 100_000, agentDay: 300_000, arc: 500_000 }, today: { characters: [], agents: [], arcs: [] } });
+
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const arc: any = await (await post("content", { kind: "arc", title: "The Smuggler War", summary: "S", text: "X", data: { phases: [{ title: "The raids", text: "Camps.", rewards: [{ kind: "credits", count: 500 }] }] } })).json();
+    await store.startArcRun(arc.id, "2026-12-16T12:00:00.000Z");
+    const gift = { role: "gm", client: "openclaw", player: "kira", kind: "credits", source: "tool" as const, state: "given" as const, text: "" };
+    await store.addGift({ ...gift, ts: "2026-12-16T12:10:00.000Z", amount: 9000, value: 9000, approval: 3, person: "operator" });
+    await store.addGift({ ...gift, ts: "2026-12-16T12:20:00.000Z", role: "service", client: "", player: "tobin", amount: 500, value: 500, source: "arc", arc: arc.id, phase: 0, text: "phase 1" });
+    await store.addGift({ ...gift, ts: "2026-12-14T08:00:00.000Z", kind: "static_item", name: "item_x", amount: 2, value: 2000, source: "quest", story: "the-well-0000", state: "promised", text: "The Well" });
+    await store.addGift({ ...gift, ts: "2026-12-01T08:00:00.000Z", amount: 77_000, value: 77_000 });
+
+    const week = await get("given?days=7");
+    expect(week.totals).toMatchObject({ total: 11_500, count: 3, byAgent: [{ role: "gm", client: "openclaw", value: 11_000, count: 2 }, { role: "service", value: 500 }], byCharacter: [{ player: "kira", value: 11_000 }, { player: "tobin", value: 500 }] });
+    expect(week.totals.byDay).toHaveLength(7);
+    expect(week.totals.byDay.at(-1)).toEqual({ day: "2026-12-16", value: 9500, count: 2 });
+    expect(week.gifts.map((g: { source: string }) => g.source)).toEqual(["arc", "tool", "quest"]);
+    expect(week.gifts[1]).toMatchObject({ approval: 3, person: "operator" });
+    expect(week.gifts[2]).toMatchObject({ story: "the-well-0000", state: "promised" });
+    expect(week.today).toEqual({
+      characters: [{ player: "kira", spent: 9000, left: 91_000 }, { player: "tobin", spent: 500, left: 99_500 }],
+      agents: [{ role: "gm", client: "openclaw", spent: 9000, left: 291_000 }, { role: "service", client: "", spent: 500, left: 299_500 }],
+      arcs: [{ arc: arc.id, title: "The Smuggler War", state: "running", spent: 500, left: 499_500 }],
+    });
+    expect((await get("given?days=30")).totals.total).toBe(88_500);
+    expect((await get("given?days=nonsense")).days).toBe(7);
+
+    // the character's page and the arc's page carry their own budget
+    expect(await get("characters/kira")).toMatchObject({ budget: { budget: 100_000, spent: 9000, left: 91_000 }, given: [{ amount: 9000 }, { kind: "static_item" }, { amount: 77_000 }] });
+    expect(await get(`arcs/${arc.id}`)).toMatchObject({ budget: { budget: 500_000, spent: 500, left: 499_500, cost: 500 }, given: [{ player: "tobin", source: "arc" }] });
+
+    // an arc that would pay one character more than an arc's whole budget cannot be approved
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const dear: any = await (await post("content", { kind: "arc", title: "Too Rich", summary: "S", text: "X", data: { phases: [{ title: "Gold", text: "Gold.", rewards: [{ kind: "credits", count: 600_000 }] }] } })).json();
+    const refused = await post(`content/${dear.id}/state`, { state: "approved" });
+    expect(refused.status).toBe(400);
+    expect(((await refused.json()) as { error: string }).error).toContain("pay 600,000 credits' worth to one character who takes part in all of them. That is more than the budget of an arc on this server (500,000)");
+    expect((await post(`content/${arc.id}/state`, { state: "approved" })).status).toBe(200);
+  });
 });
 
 describe("content in the web API", () => {
@@ -485,6 +531,70 @@ describe("approvals in the data API", () => {
     await store.addApproval({ role: "gm", client: "", tool: "give", args: "{}", reason: "old", expires: "2026-12-16T12:59:59.000Z" }, "2026-12-15T12:59:59.000Z");
     expect((await get("approvals?state=waiting")).approvals).toEqual([]);
     expect((await get("approvals?state=expired")).approvals).toMatchObject([{ state: "expired", reason: "old" }]);
+  });
+});
+
+describe("modes", () => {
+  const MODE: WebMode = {
+    name: "support", title: "Support", summary: "Fixes.", purpose: "Players with a problem.", tools: ["read", "fix"], everyTool: false, only: [], limits: ["No credits."], acts: "anyone", actsText: "Any player.",
+    policy: "all", policyFrom: "built in", policyBuiltIn: "all", free: [], token: true, tokenVariable: "SWG_MCP_TOKEN_SUPPORT", was: [],
+  };
+
+  async function startWith(actions: boolean) {
+    const store = await openStore({});
+    const saved: Array<[string, unknown]> = [];
+    let policy = "all";
+    const web = createWeb({
+      store: async () => store,
+      info: async () => ({}),
+      modes: {
+        list: async () => [{ ...MODE, policy, policyFrom: policy === "all" ? "built in" : "saved" }],
+        save: actions
+          ? async (role, change) => {
+              if (role !== "support") throw new ModeProblem(`no mode ${role}`, 404);
+              if (change.policy !== "none" && change.policy !== "risky" && change.policy !== "all") throw new ModeProblem("policy must be one of none, risky, all");
+              saved.push([role, change]);
+              policy = change.policy;
+            }
+          : undefined,
+      },
+    });
+    const http = await serveHttp(OPTIONS, { port: 0, host: "127.0.0.1", token: TOKEN, web });
+    closers.push(() => new Promise((r) => http.close(r)));
+    closers.push(() => store.close());
+    const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+    const post = (role: string, body: unknown) => fetch(`${base}/api/modes/${role}`, { method: "POST", body: JSON.stringify(body) });
+    return { base, post, saved };
+  }
+
+  it("lists each mode with its tools, limits, policy and token, and saves a person's choice", async () => {
+    const { base, post, saved } = await startWith(true);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const listed: any = await (await fetch(`${base}/api/modes`)).json();
+    expect(listed).toMatchObject({ actions: true, modes: [{ name: "support", policy: "all", policyFrom: "built in", limits: ["No credits."], token: true, tools: ["read", "fix"] }] });
+    const done = await post("support", { policy: "risky", other: "ignored" });
+    expect(done.status).toBe(200);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect(((await done.json()) as any).modes[0]).toMatchObject({ policy: "risky", policyFrom: "saved" });
+    expect(saved).toEqual([["support", { policy: "risky", testCharacters: undefined }]]);
+    const bad = await post("support", { policy: "sometimes" });
+    expect([bad.status, await bad.json()]).toEqual([400, { error: "policy must be one of none, risky, all" }]);
+    expect((await post("nobody", { policy: "all" })).status).toBe(404);
+    expect((await post("Not A Role", { policy: "all" })).status).toBe(405);
+  });
+
+  it("only shows them when the operator's actions are off, and needs a sign-in like every page", async () => {
+    const { base, post, saved } = await startWith(false);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect(((await (await fetch(`${base}/api/modes`)).json()) as any).actions).toBe(false);
+    const refused = await post("support", { policy: "none" });
+    expect(refused.status).toBe(403);
+    expect(saved).toEqual([]);
+    const locked = await start();
+    expect((await fetch(`${locked.base}/api/modes`)).status).toBe(401);
+    expect((await fetch(`${locked.base}/api/modes/support`, { method: "POST", body: "{}" })).status).toBe(401);
+    // a server whose driver has no modes says so with an empty list
+    expect(await (await fetch(`${locked.base}/api/modes`, { headers: { cookie: await signIn(locked.base) } })).json()).toEqual({ actions: false, modes: [] });
   });
 });
 

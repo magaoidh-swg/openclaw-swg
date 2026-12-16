@@ -76,7 +76,8 @@ The game master service alone, without the web application (either driver):
 [docs/mcp-server.md](docs/mcp-server.md).
 
 The game master service reaches the game through the host's Docker socket. That is host-level
-access: give the main token only to an agent you would give a shell on that host.
+access: give the main token (developer mode) only to an agent you would give a shell on that host,
+and never to one a player's message can reach.
 
 ## What the SWG Source driver can do
 
@@ -92,19 +93,26 @@ access: give the main token only to an agent you would give a shell on that host
 | Keep it safe | `nge_approval` (how a call that waits for a person stands), `nge_stop` (the stop switch: every arc suspended, every live scene ended), `nge_journal`, `nge_undo`, `nge_activity` (every call an agent made), `nge_backup`, `nge_restart` |
 | Last resort | `nge_eval`, `nge_qatool` |
 
-## Roles
+## Modes
 
-The main token opens every tool. A role's token opens fewer, for an agent that should hold less:
+An agent connects with one token, and the token is its mode. A mode is a role: its tools, its
+limits, what of its calls waits for a person, and who it may act on. The service enforces all
+four ([docs/mcp-server.md](docs/mcp-server.md#modes)), and the Modes page of the web application
+shows them and lets a person choose each mode's approval policy and the test characters.
 
-| Role | For | Holds |
-|---|---|---|
-| `author` | The studio's authoring agent | Reads, the canon, drafts |
-| `director` | Planning stories, writing quests, running arcs | Reads, the canon, arcs, the story memory, chronicles, narration, a headline for the news (with a person's approval) |
-| `stage` | Playing a scene's NPCs from a director's plan | The canon, scenes, actors, narration, the story memory |
-| `storyteller` | Recaps and narration to players | Reads, the canon, the story memory, narration |
-| `companion` | Answering a player about their own character and stories | Reads, the canon, the story memory, narration |
+| Mode | For | Holds | Waits for a person | Acts on |
+|---|---|---|---|---|
+| `developer` (the main token) | The owner alone | Every tool | Nothing | Anyone |
+| `qa` | Developers and testers | Every read; the tools that change a character; `qatool`; `eval` in read and change modes | Nothing | Test characters only |
+| `support` | A player with a problem | Reads of a player's state; move, heal, revive, unfreeze; quest fixes; one quest item; `tell`. Never credits, skills or experience | Every change | Any player, after approval |
+| `gamemaster` | Every player, as story | Stories, scenes, actors, chronicles, props, narration, arcs, the world, the canon, a headline for the news (with a person's approval) | The risky actions | Any player |
+| `author` | The studio's authoring agent | Reads, the canon, drafts | Nothing it can do | Nobody |
+| `narrator` | Recaps, and a player's questions about their own story | Reads, the canon, the story memory, narration | The risky actions | Any player, with words |
 
-No role can grant, change a character, run code or stop the server.
+Only the developer and QA can run code in the game or read the database; only the developer can
+stop the server. A player's message must never reach an agent in developer mode: in game, the
+owner's characters are bound to one agent and everyone else to another
+([the set-up](plugins/swg-source-nge/README.md#two-agents-the-owners-and-everyone-elses)).
 
 A person in the web application acts through the same tools, recorded as `operator`
 ([docs/stack.md](docs/stack.md#acting-from-the-web-application)).
@@ -144,13 +152,15 @@ A working first version, run on one private server.
 |---|---|
 | Game-master support tools, both drivers | In use |
 | Scenes, the situation report, journal quests | Built; played in game |
-| Story memory, activity log, event intake, roles | Built; tested |
+| Story memory, activity log, event intake | Built; tested |
+| Modes (developer, QA, support, game master, author, narrator) with limits, an approval policy and a target rule; the Modes page | Built; tested. Not yet run with two agents on a live server |
 | The canon, the web application, the studio | Built as a first version; not yet used by people other than its author |
 | An agent running a whole story by itself from a plain request; quest events, rewards, chains, things to find and objectives open together; a scene that wakes the agent | Built; played in game with a test character |
 | Acting from the web application; arcs with phases, a clock, a ledger of who took part and payouts held until a player's next login | Built as a first version; tested, not yet run over days with players |
 | A complete, playable story from one description: written by the Studio, checked against the game, approved by a person, started for a character and run by the server with no model | Built as a first version; see the changelog for how far it has been played |
 | Towns that change with an arc: characters, patrols, objects and war score pushes that a phase places and takes out again; the stop switch; an agent woken when a player with an open story returns | Built as a first version; placed, lost, put back and removed in game with a test character, and put back after a restart of the whole game |
 | Approvals: a risky action an agent asks for is parked, shown on a page with who asked and why, and runs only after a person's click; a policy for each role (nothing, risky actions, everything) | Built as a first version; tested, not yet used in a browser or in game |
+| Budgets: everything given is recorded and counted against a reward table by level (from the game's own mission and quest tables) and budgets for a character's day, an agent's day and an arc; over one, an agent's call waits for a person with the numbers; an arc's payout stops at the arc's budget; a ledger line needs a reason the service can see; the Given page | Built as a first version; tested, and the pages looked at in a browser with made-up records; not yet used in game |
 | Settings: API keys for Anthropic, OpenAI, xAI, a compatible server or a local Ollama, and a model with an effort for each job | Built as a first version; tried in a browser against a local model |
 | Places picked from the planets' own maps (banks, cantinas, starports, trainers, points of interest), read from the running game | Built as a first version; read from a live game (four zones in 11 seconds) and used in a browser |
 | Places checked against the game before anything is put there: a world change, a prop, the waypoint of a find or a scene; a bad point moved to the good one within 15 m or refused with the reason; a draft story or arc with a bad place refused; the picker says whether a player can stand at a point | Built as a first version; the checker was run once against a live game (six points in Theed). It tells a building from open ground and refuses a cliff edge. It does **not** detect the case it was written for: two points believed to be inside a palace wall read like the open plaza, because world geometry that is not an object is not seen (issue #138 stays open). Placing through it, and the page, have not been tried live |
@@ -173,7 +183,7 @@ plugins in `plugins/` add that as a channel, so players talk to the agent with `
 ## Layout
 
 ```text
-drivers/swg-source/      the game master service for SWG Source: tools, roles, instructions
+drivers/swg-source/      the game master service for SWG Source: tools, modes (roles), instructions
 drivers/core3/           the game master service for Core3
 packages/core/           MCP server, the store, content checks, guides, guards
 packages/web/            the data API for the web application

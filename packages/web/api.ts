@@ -19,6 +19,7 @@ import { categoriesOf, categoryLabel, type PlanetMap } from "../core/places.js";
 import { checkPlan, planOutline, stepOfTask, type Plan } from "../core/plan.js";
 import { APPROVAL_STATES, CONTENT_ID, CONTENT_KINDS, CONTENT_STATES, SCHEMA_VERSION, storyId, type Approval, type ApprovalState, type ContentKind, type ContentState, type Store, type WorldChange } from "../core/store.js";
 import { ApprovalProblem } from "../core/approvals.js";
+import { arcCost, BUDGET_DEFAULTS, dayStart, fmt, givenTotals, left, type Budgets } from "../core/budget.js";
 
 /** The phases of an arc's data; none when they cannot be read (the content check says what is wrong with them). */
 function arcPhases(data: string): ArcPhase[] {
@@ -104,10 +105,58 @@ export interface WebTool {
   label?: string;
   description: string;
   parameters: Record<string, unknown>;
-  /** Roles that hold it, besides the main token. */
+  /** Roles that hold it, besides the developer (the main token), who holds every tool. */
   roles: string[];
   /** Why the operator cannot run it from the web application; undefined when they can. */
   blocked?: string;
+}
+
+/** One mode (a role) as the Modes page shows it: what it is for, what it may do, and what waits for a person. */
+export interface WebMode {
+  name: string;
+  title: string;
+  summary: string;
+  /** Who it is for, and what for. */
+  purpose: string;
+  tools: string[];
+  /** It holds every tool of the server. */
+  everyTool: boolean;
+  /** Of a tool, the values of one argument it may use. */
+  only: Array<{ tool: string; arg: string; values: string[] }>;
+  /** Its limits, in words. The service enforces each. */
+  limits: string[];
+  /** Who it may act on: anyone, test (the test characters only) or nobody. */
+  acts: string;
+  actsText: string;
+  /** What of its calls waits for a person now: none, risky or all. */
+  policy: string;
+  /** Where that policy comes from: saved on the page, the settings file, or built in. */
+  policyFrom: "saved" | "file" | "built in";
+  policyBuiltIn: string;
+  policySavedBy?: string;
+  policySavedAt?: string;
+  /** Tools of its that are never kept for approval for being a change. */
+  free: string[];
+  /** A token is set for it, so an agent can connect in this mode. */
+  token: boolean;
+  /** The old variable the token was set under, when it was. */
+  tokenAs?: string;
+  /** The environment variable its token is set with. */
+  tokenVariable: string;
+  /** Names it had before. */
+  was: string[];
+  /** The characters it may change, for a mode that acts on test characters only. */
+  testCharacters?: { names: string[]; from: "saved" | "file" | "none" };
+}
+
+/** What a person asked to save for a mode cannot be saved; `status` is the HTTP status the page gets. */
+export class ModeProblem extends Error {
+  constructor(
+    message: string,
+    readonly status: 400 | 404 = 400,
+  ) {
+    super(message);
+  }
 }
 
 /** One entry of the change journal. */
@@ -138,6 +187,11 @@ export interface WebOptions {
    * application only shows the approvals (its actions are off).
    */
   approvals?: { approve: (id: number) => Promise<Approval>; refuse: (id: number, why?: string) => Promise<Approval> };
+  /**
+   * The modes of this server. `save` keeps a person's choice for one mode (its approval policy,
+   * the test characters); undefined: the page only shows them (the operator's actions are off).
+   */
+  modes?: { list: () => Promise<WebMode[]>; save?: (role: string, change: { policy?: unknown; testCharacters?: unknown }) => Promise<void> };
   /** The change journal, oldest first. */
   changes?: () => readonly WebChange[];
   /** What is wrong with a story's plan against the game as it is now; none when the game cannot be asked. */
@@ -146,6 +200,8 @@ export interface WebOptions {
   verifyArc?: (phases: ArcPhase[]) => Promise<string[]>;
   /** The planets' maps as the game has them. Unset: this server has none (another driver, or no game). */
   maps?: (refresh: boolean) => Promise<PlanetMap[]>;
+  /** This server's budgets (its settings). Unset: the defaults. */
+  budgets?: () => Budgets;
   /** The game's planets with ground to stand on. Those with no remembered map are reported as not started. */
   groundPlanets?: readonly string[];
   /** Whether a player can stand at a point, as the planet's game server says now. Unset: this server cannot ask. */
@@ -199,6 +255,7 @@ export function createWeb(o: WebOptions): WebHandler {
   const password = o.password;
   const now = o.now ?? Date.now;
   const sessions = new Map<string, number>();
+  const budgets = (): Budgets => o.budgets?.() ?? BUDGET_DEFAULTS;
 
   const signedIn = (req: IncomingMessage): boolean => {
     if (password === undefined) return true;
@@ -292,6 +349,10 @@ export function createWeb(o: WebOptions): WebHandler {
         const problems = await o.verifyArc(arcPhases(held.data));
         if (problems.length) return json(res, 400, { error: `The arc names something this game does not have, or puts something where no player can stand, so it was not approved. ${problems.map((p, i) => `${i + 1}. ${p}`).join(" ")}` });
       }
+      // An arc that could not pay even one character all it promises is not approved: it could never run as written.
+      if (held.kind === "arc" && body.state === "approved" && arcCost(phasesOf(held)) > budgets().arc) {
+        return json(res, 400, { error: `This arc's phases pay ${fmt(arcCost(phasesOf(held)))} credits' worth to one character who takes part in all of them. That is more than the budget of an arc on this server (${fmt(budgets().arc)}). Lower its rewards, or raise the setting budgetArc.` });
+      }
       await store.setContentState(stateOf[1] ?? "", body.state as ContentState, "operator", new Date(now()).toISOString());
       return json(res, 200, await store.getContent(stateOf[1] ?? ""));
     }
@@ -364,7 +425,24 @@ export function createWeb(o: WebOptions): WebHandler {
         throw e;
       }
     }
+    // A person's choice for one mode: its approval policy, and for QA the test characters.
+    const mode = /^\/api\/modes\/([a-z]{1,20})$/.exec(path);
+    if (mode && req.method === "POST") {
+      if (!o.modes) return json(res, 404, { error: "this server has no modes" });
+      if (!o.modes.save) return json(res, 403, { error: "this server does not let the web application change a mode (SWG_MCP_WEB_ACTIONS)" });
+      const body = await readBody(req).catch(() => undefined);
+      if (!body) return json(res, 400, { error: "the list is too long" });
+      try {
+        await o.modes.save(mode[1] ?? "", { policy: body.policy, testCharacters: body.testCharacters });
+        return json(res, 200, { actions: true, modes: await o.modes.list() });
+      } catch (e) {
+        if (e instanceof ModeProblem) return json(res, e.status, { error: e.message });
+        throw e;
+      }
+    }
     if (req.method !== "GET") return json(res, 405, { error: "read only" });
+
+    if (path === "/api/modes") return json(res, 200, { actions: o.modes?.save !== undefined, modes: (await o.modes?.list()) ?? [] });
 
     if (path === "/api/approvals") {
       // What waits for a person (state=waiting), what was decided (state=decided), one state, or all.
@@ -372,6 +450,35 @@ export function createWeb(o: WebOptions): WebHandler {
       const state = q.get("state");
       const states = state === "decided" ? APPROVAL_STATES.filter((s) => s !== "waiting") : state && (APPROVAL_STATES as readonly string[]).includes(state) ? [state as ApprovalState] : undefined;
       return json(res, 200, { actions: o.approvals !== undefined, approvals: await store.approvals({ states, limit: limit(q, 100, 500) }) });
+    }
+
+    if (path === "/api/given") {
+      // What was given in the last days (today included), with totals, and how today's budgets stand.
+      const asked = Number(q.get("days"));
+      const days = Number.isInteger(asked) && asked >= 1 && asked <= 90 ? asked : 7;
+      const b = budgets();
+      const today = dayStart(now());
+      const since = new Date(Date.parse(today) - (days - 1) * 86_400_000).toISOString();
+      const gifts = await store.gifts({ since, limit: 5000 });
+      const day = givenTotals(gifts, now(), 1);
+      const arcs: Array<{ arc: string; title: string; state: string; spent: number; left: number }> = [];
+      for (const run of await store.listArcRuns()) {
+        const spent = await store.giftSum({ arc: run.arc });
+        if (run.state !== "running" && run.state !== "suspended" && !spent) continue;
+        arcs.push({ arc: run.arc, title: (await store.getContent(run.arc))?.title ?? run.arc, state: run.state, spent, left: left(b.arc, spent) });
+      }
+      return json(res, 200, {
+        days,
+        since,
+        totals: givenTotals(gifts, now(), days),
+        gifts: gifts.slice(0, limit(q, 300, 2000)),
+        budgets: b,
+        today: {
+          characters: day.byCharacter.map((c) => ({ player: c.player, spent: c.value, left: left(b.characterDay, c.value) })),
+          agents: day.byAgent.map((a) => ({ role: a.role, client: a.client, spent: a.value, left: left(b.agentDay, a.value) })),
+          arcs,
+        },
+      });
     }
 
     if (path === "/api/tools") return json(res, 200, { actions: o.runTool !== undefined, tools: o.tools?.() ?? [] });
@@ -500,6 +607,11 @@ export function createWeb(o: WebOptions): WebHandler {
         log: run ? await store.arcLog(id, 200) : [],
         ledger: await store.participation({ arc: id, limit: 1000 }),
         payouts: await store.payouts({ arc: id }),
+        budget: await (async () => {
+          const spent = await store.giftSum({ arc: id });
+          return { budget: budgets().arc, spent, left: left(budgets().arc, spent), cost: arcCost(phases) };
+        })(),
+        given: await store.gifts({ arc: id, states: ["promised", "given", "dropped"], limit: 500 }),
         world: (await store.worldChanges({ arc: id, states: ["wanted", "applied", "failed", "removed"] })).map(worldRow),
       });
     }
@@ -564,6 +676,11 @@ export function createWeb(o: WebOptions): WebHandler {
         events: await store.events({ player: name, limit: 300 }),
         ledger: await store.participation({ player: name, limit: 500 }),
         payouts: await store.payouts({ player: name }),
+        given: await store.gifts({ player: name, states: ["promised", "given", "dropped"], limit: 100 }),
+        budget: await (async () => {
+          const spent = await store.giftSum({ player: name, since: dayStart(now()) });
+          return { budget: budgets().characterDay, spent, left: left(budgets().characterDay, spent) };
+        })(),
       });
     }
     if (path === "/api/stream") {

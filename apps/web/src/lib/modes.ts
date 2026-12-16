@@ -1,0 +1,46 @@
+// The Modes page's rules, without React: what each approval policy means in plain words, where a
+// policy comes from, and how a typed list of names is read. No imports, so it is tested as it is
+// (packages/web/modes.test.ts).
+
+export const POLICIES = ["none", "risky", "all"] as const;
+export type Policy = (typeof POLICIES)[number];
+
+/** Each policy as a person chooses it. */
+export const POLICY_WORDS: Record<Policy, { label: string; means: string }> = {
+  none: { label: "Nothing waits", means: "Every call runs at once. Nobody is asked." },
+  risky: { label: "Risky actions wait", means: "A large grant, a change to a protected character, a broadcast, an arc, a change to the world wait for you. The rest runs at once." },
+  all: { label: "Every change waits", means: "Reading runs at once. Anything that changes the game waits for you on the Approvals page." },
+};
+
+export const policyWords = (policy: string) => POLICY_WORDS[(POLICIES as readonly string[]).includes(policy) ? (policy as Policy) : "risky"];
+
+/** Where the policy in force comes from, as a sentence. */
+export function policySource(mode: { policyFrom: string; policySavedBy?: string; policySavedAt?: string }, when: (iso: string) => string): string {
+  if (mode.policyFrom === "saved") return `Chosen here${mode.policySavedBy ? ` by ${mode.policySavedBy}` : ""}${mode.policySavedAt ? `, ${when(mode.policySavedAt)}` : ""}.`;
+  if (mode.policyFrom === "file") return "From this server's settings file. Choosing one here replaces it.";
+  return "The mode's own. Choosing one here replaces it.";
+}
+
+/** Who a mode may act on, in one word for a badge. */
+export const ACTS_WORDS: Record<string, string> = { anyone: "anyone", test: "test characters only", nobody: "nobody" };
+
+/**
+ * A typed list of first names (commas, spaces or new lines between them) as names, with the ones
+ * that cannot be a character's first name set apart. Repeats are dropped, whatever their case.
+ */
+export function parseNames(text: string): { names: string[]; bad: string[] } {
+  const names = new Map<string, string>();
+  const bad: string[] = [];
+  for (const raw of text.split(/[\s,;]+/)) {
+    const name = raw.trim();
+    if (!name) continue;
+    if (/^[A-Za-z][A-Za-z'-]{0,39}$/.test(name)) names.set(name.toLowerCase(), names.get(name.toLowerCase()) ?? name);
+    else bad.push(name);
+  }
+  return { names: [...names.values()], bad };
+}
+
+/** A tool's plain label for a mode's card: the label the Tools page uses, or the name without its prefix. */
+export function toolLabel(name: string, labels: ReadonlyMap<string, string | undefined>): string {
+  return labels.get(name) ?? name.replace(/^[a-z0-9]+_/, "").replace(/_/g, " ");
+}

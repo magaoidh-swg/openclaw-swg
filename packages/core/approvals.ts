@@ -48,6 +48,8 @@ export interface Caller {
   policy: ApprovalPolicy;
   /** A person stands behind this run: the operator acting themselves, or whoever approved the parked call. */
   person?: string;
+  /** The parked call this is the run of, when a person approved one. */
+  approval?: number;
   /** The reasons that would have parked this call, had a person not stood behind it. */
   passed: string[];
 }
@@ -78,6 +80,11 @@ export function callerNow(): Caller | undefined {
   return c === "service" ? undefined : c;
 }
 
+/** Whether the running work is the service's own (inside `asService`): nobody is asked about it. */
+export function isService(): boolean {
+  return current.getStore() === "service";
+}
+
 /**
  * This action is risky: it goes on only with a person behind it. Call it before anything is sent
  * to the game. `reason` is read by the person who decides: say what is risky about it.
@@ -104,8 +111,8 @@ export interface ApprovalCall {
 
 export interface ApprovalsOptions {
   store: () => Promise<Store>;
-  /** A role's policy. */
-  policy: (role: string) => ApprovalPolicy;
+  /** A role's policy, as it stands now. */
+  policy: (role: string) => ApprovalPolicy | Promise<ApprovalPolicy>;
   /** How many hours a role's waiting approval can still be approved. */
   hours: (role: string) => number;
   /**
@@ -117,7 +124,7 @@ export interface ApprovalsOptions {
 }
 
 export interface Approvals {
-  policy(role: string): ApprovalPolicy;
+  policy(role: string): ApprovalPolicy | Promise<ApprovalPolicy>;
   /** Keep a call for a person. Returns what the agent reads. */
   park(call: ApprovalCall, reason: string): Promise<string>;
   /** Record a risky call a person made themselves: it ran at once. */

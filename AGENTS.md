@@ -19,7 +19,7 @@ trust.
 | What an agent does | Looks things up, tests, fixes, supports | Tells stories: quests, scenes, arcs, characters who answer, a town that changes |
 | Succeeds when | The problem is verified, fixed exactly, and recorded | Players have something to do that feels written for them, and the world's economy and rules are as they were |
 | Fails when | It gives a player more than they lost, or changes something nobody approved | It hands out wealth, places something broken, or says something the world does not hold |
-| Its modes | **Developer** (everything, for the owner alone), **QA** (test characters only), **Support** (read, propose, fix after approval) | **Game master** (stories inside what is approved and inside a budget), **Author** (drafts only), **a character's voice** (words only) |
+| Its modes | **Developer** (everything, for the owner alone), **QA** (test characters only), **Support** (read, propose, fix after approval) | **Game master** (stories inside what is approved and inside a budget), **Author** (drafts only), **Narrator** (words only), and **a character's voice** (words only, and no token: it is not a mode) |
 
 One instance of the application serves one game server. A second server gets a second instance.
 
@@ -37,7 +37,9 @@ One instance of the application serves one game server. A second server gets a s
    the game; it never adds an argument.
 3. **A mode is a role: tools, limits, an approval policy, and who it may act on.** An agent holds
    one token for one role and is never told about tools outside it. Text from a player must
-   never reach an agent that holds administrator tools.
+   never reach an agent that holds administrator tools. The roles are in
+   `drivers/swg-source/roles.ts`: what a role may never do goes into `refusal` there (it is asked
+   before the approval policy, so it is refused and not parked), never into the role's prompt.
 4. **Use the game's own systems.** Quests are the game's Chronicles. Places come from the game's
    map. A reward is the game's item, a creature the game's creature. Before building something
    new, find what the game already has (section 6) and drive that. Nothing is added to the
@@ -45,7 +47,12 @@ One instance of the application serves one game server. A second server gets a s
 5. **Nothing is invented.** A name, an item, a creature, a coordinate is checked against the
    running game before it is saved or used. A place must be somewhere a player can stand.
 6. **The economy is not ours to spend.** A reward is small, fits the character's level, and is
-   counted against a budget. When in doubt the answer is no reward.
+   counted against a budget. When in doubt the answer is no reward. The service holds this, not
+   the prompt (`packages/core/budget.ts`): everything given is recorded, a gift above the reward
+   table for the character's level or over a budget (a character's day, an agent's day, an arc)
+   waits for a person, and an arc's payout stops at the arc's budget. A new way of giving
+   something goes through `grant` in `drivers/swg-source/gm.ts`, so that it is checked and
+   recorded; it never sends its own grant to the game.
 7. **Everything is recorded, and what can be undone has an undo.** Every tool call is in the
    activity log with who made it. A change to the game is in the journal.
 8. **Features are settings.** What a server uses (which models, which modes, what needs approval,
@@ -103,7 +110,15 @@ that fix it). History is only in `docs/history/`; every other file describes the
 - Never ask a live agent to call a destructive tool to see it refuse. Test guards in code.
 - The game is restarted only with nobody online and after a backup.
 - A store migration has a number. Two branches must not take the same one: say in the issue
-  which number a change takes.
+  which number a change takes. Migrations are applied by number, each when its number is missing,
+  so branches can merge in any order; never renumber one that has merged.
+- A tool names the character it acts on with `player`, `to` or `target`. A role's target rule
+  reads those three; an argument with another name would slip past it (a test fails on one that
+  looks like it).
+- A new tool is a change until `drivers/swg-source/changes.ts` lists it as a read: under the
+  policy "all" it is parked, and QA may use it on test characters only.
+- A new default must not make a running server less safe without saying so at the top of the
+  changelog entry: the developer mode's "nobody is asked" is such a one.
 - The service's own work (a story's steps, a phase's rewards) calls a guarded tool inside
   `asService`. A call with nobody known behind it stops at `needsApproval`: that is the safe
   default, and a test that calls a guarded function directly wraps it in `asPerson`.
@@ -136,29 +151,44 @@ that fix it). History is only in `docs/history/`; every other file describes the
 ## 6. The game's systems, and what uses them
 
 Before adding a feature, look here for the system the game already has. When you find and use a
-new one, add a row.
+new one, add a row. This table is the index. Where each system is in the game's files, what it
+would need, the numbers the game pays by level, and where the product built its own are in
+`docs/proposals/game-systems.md`: change that document in the same pull request.
 
 | In the game | Used for | Not used yet |
 |---|---|---|
-| Chronicles (player-made quests): tasks, waypoints, relics, the journal | Quests the game master writes; the steps of a playable story | |
+| Chronicles (player-made quests): tasks, waypoints, relics, the journal | Quests the game master writes; the steps of a playable story | A perform task |
+| Ground quests the game ships (1,699), space quests | Support: list, grant, complete, clear a ground quest | Restoring one step; a shipped quest as a step of a story; space quests |
+| What the game pays: quest experience by level and tier, mission pay by level, each quest's own credits | A chronicle's experience | The reward table a budget needs (issue #137) |
+| Named money accounts (48: `customerService`, `groundQuest`, ...) | Every credit is paid from `betaTest` | The account that fits the use (issue #137) |
 | Comm messages with a speaker's face | A story's calls | |
 | Spatial chat, speech bubbles, moods, animations | Scenes; characters who answer | |
-| Creature and NPC spawning, the game's own combat AI | Scenes, hunts, patrols of an arc | |
-| The planetary map (banks, cantinas, starports, trainers, points of interest, player cities) | Picking a place; `catalog kind=place` | Registering the game master's own places on a player's map |
-| Regions and cities | Names of places | |
+| Creature and NPC spawning, the game's own combat AI | Scenes, hunts, patrols of an arc | Theaters (a camp from one table), lairs and spawners that respawn by themselves |
+| The planetary map (banks, cantinas, starports, trainers, points of interest, player cities) | Picking a place; `catalog kind=place` | Registering the game master's own places on a player's map (`addPlanetaryMapLocation`) |
+| A player's waypoints (`createWaypointInDatapad`) | A chronicle task's waypoint | A waypoint without a quest |
+| Regions and cities | Names of places | A timed region that spawns from a table (`createCircleRegionWithSpawn`); news of player cities |
 | Terrain: `getHeightAtLocation`, `isBelowWater`, `getWaterTableHeight` (exact) | Checking a place: height, water, slope (heights 3 m around) | |
 | Collision: `getCoverAtLocation` is the only script native that runs a real collision query (a 4 m sphere at ground level; 100 when it hits). `isValidLocation` always answers true and `getCollidesWithObject` always false: do not use them | Checking a place: is something solid on every side | A query with a radius of our choosing needs a change to the game |
 | Objects near a point: `getNonCreaturesInRange` (by bounding sphere), `getObjectCollisionRadius`, `getGameObjectType` with `GOT_building` | Checking a place: which building's bounds reach it, and how near its centre | |
 | `getGoodLocation`, `getGoodLocationAvoidCollidables`, `locations.getGoodLocationAroundLocation` (no water, no slope, a free building lot; a random cell of a rectangle) | | Not for towns: they also refuse every point inside a building's no-build radius (`noBuildRadius` in its shared template, 64 m and more for some), so a plaza beside a palace fails. Good for the wilderness (camps, treasure) |
-| The Galactic Civil War score by region | An arc's push on the war | Bases, invasions |
-| Collections, badges, factions, experience, buffs, static items | Rewards; support fixes | Collections as a story's progress |
-| Message windows (SUI) | A letter that is found | Choices a player makes in a window |
+| The Galactic Civil War score by region | An arc's push on the war | Bases; the schedule of city invasions |
+| Shipped events: four holidays, city raids, city invasions | | Switching them on for an event of the canon. Each needs its key in the game's configuration at start |
+| Event perks (lottery, scavenger hunt, race, flag game), Storyteller props and effects | | A fair's games; effects for a scene |
+| Collections, badges, factions, experience, buffs, static items | Rewards (items, credits, experience, buffs); support fixes | A badge or standing as a story's reward; collections as a story's progress |
+| The game's reward tables: what a mission pays by level (`missions/destroy/destroy_rewards.tab`), what a quest pays in experience by level and tier (`quest/quest_experience.tab`), what each quest pays in credits (`QUEST_REWARD_BANK_CREDITS` in `questlist/quest/`) | The reward table by level that every gift is held to; the defaults of the caps and budgets | The game's money accounts (every credit is paid from `betaTest`: a story reward and a support compensation look the same in the game's economy log) |
+| Loot tables (`loot.makeLootInContainer`) | | A cache filled by the game at the character's level |
+| Message windows (SUI): OK, yes/no, a list, text input, a transfer box | A letter that is found (OK only; the answer is not heard) | A choice in a story; "is it fixed?" on a ticket; a player's yes before a story |
 | NewsNet terminals in starports | | The server's own news. The service keeps it and sends each planet its edition (`nge_news`, the News page); the game's side, a script on the terminal and a bridge verb, is step 2 of issue #131 |
-| Mail | Narration worth keeping | |
+| Mail | Narration worth keeping | A ticket's outcome for an offline player; a waypoint in a mail |
+| The galaxy's login message (`cmdSetGalaxyMessage`) | | Restart notices; an arc's current phase |
 | Mission terminals, bounty and delivery missions | | Missions that belong to an arc |
-| Player cities, structures, vendors, the bazaar | | Read-only awareness of the economy for budgets |
+| Player cities, structures, vendors, the bazaar; credits held (the game's database) | By hand, with `nge_sql` | A daily reading of the economy for budgets (issue #137) |
+| Groups, instances | A group's kill counts for a quest | A story for a group; a private place for a last act |
 | Space zones | | Everything |
-| Holocron (in-game knowledge base), tickets (the game's CS system) | | Support tickets (issue #136) could surface in the game's own ticket window |
+| The client's ticket and knowledge base window | | Not possible: it needs an external service the game does not ship |
+| `/report` (raises `OnPlayerReportedChat` with the chat log; no script handles it) | | A report opens a support ticket (issue #136) |
+| The game's GM commands (`gm/cmd.java`), the QA tool | Kill, freeze, invulnerable, faction, lots, as the bridge's own verbs; `nge_qatool` | Regrant a quest, lift a city ban, clear an instance lockout |
+| The customer service log (`CustomerServiceLog`) | | A line for each change the bridge makes |
 
 ## 7. Open questions for the owner
 

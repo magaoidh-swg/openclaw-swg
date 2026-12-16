@@ -105,10 +105,18 @@ export interface NgeSettings {
   protectedCharacters: string[];
   /** Characters nge_qatool may run /qatool as. Empty: nge_qatool is off. */
   staffCharacters: string[];
+  /** Characters the QA mode may change, until a list is saved on the Modes page. */
+  testCharacters: string[];
   /** Item grants above this count wait for a person's approval. */
   bulkCount: number;
   /** Credit grants above this wait for a person's approval. */
   creditsCap: number;
+  /** The most one character is given in a day, in credits' worth (packages/core/budget.ts). */
+  budgetCharacterDay: number;
+  /** The most one arc gives from its start to its end. */
+  budgetArc: number;
+  /** The most one agent (a role and a client) gives in a day. */
+  budgetAgentDay: number;
   /** How long an async verb waits for its result event. */
   resultWaitMs: number;
   /** Pause between reads of the events file while waiting. */
@@ -121,7 +129,7 @@ export interface NgeSettings {
   backupSchema: string;
   /** nge_eval sources (and their classes) kept in the cluster container; older ones are deleted. */
   evalKeep: number;
-  /** What of a role's calls waits for a person: none, risky (the default) or all. By role name, with `default` for the rest. */
+  /** What of a role's calls waits for a person: none, risky or all. By role name, with `default` for the rest; a role with neither keeps its built-in policy (roles.ts). A policy saved on the Modes page wins over both. */
   approvalPolicy: Record<string, ApprovalPolicy>;
   /** How many hours a role's waiting approval can still be approved. By role name, with `default` for the rest. */
   approvalHours: Record<string, number>;

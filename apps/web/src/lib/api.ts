@@ -313,6 +313,9 @@ export interface ArcView {
   ledger?: Participation[];
   payouts?: Payout[];
   world?: WorldChange[];
+  /** The arc's budget for all it gives, and what it has given or promised. */
+  budget?: BudgetLeft;
+  given?: Gift[];
 }
 
 /** One tool of the game master service. */
@@ -321,7 +324,7 @@ export interface Tool {
   label?: string;
   description: string;
   parameters: { properties?: Record<string, ToolParameter>; required?: string[] };
-  /** Roles that hold it, besides the main token. */
+  /** Roles that hold it, besides the developer (the main token), who holds every tool. */
   roles: string[];
   /** Why it cannot be run from here. */
   blocked?: string;
@@ -341,6 +344,61 @@ export interface Change {
   undoes?: string;
   objects?: string[];
   undone: boolean;
+}
+
+/** One thing the game master gave a character, or promised as a quest's reward. */
+export interface Gift {
+  n: number;
+  ts: string;
+  /** Who gave it: the role, and the client's own name. "service" for the service's own payouts. */
+  role: string;
+  client: string;
+  /** The person who stood behind it. */
+  person?: string;
+  player: string;
+  kind: string;
+  name?: string;
+  /** Credits or experience, or a number of objects. */
+  amount: number;
+  /** In credits' worth, which the budgets count. */
+  value: number;
+  source: "tool" | "quest" | "arc";
+  story?: string;
+  arc?: string;
+  phase?: number;
+  approval?: number;
+  /** promised: the reward of a quest not finished yet. dropped: never paid. */
+  state: "promised" | "given" | "dropped";
+  text: string;
+}
+
+/** A budget and how it stands. */
+export interface BudgetLeft {
+  budget: number;
+  spent: number;
+  left: number;
+  /** An arc: what one character who takes part in every phase is paid. */
+  cost?: number;
+}
+
+/** What was given in the last days, with totals, and how today's budgets stand. */
+export interface Given {
+  days: number;
+  since: string;
+  totals: {
+    total: number;
+    count: number;
+    byDay: Array<{ day: string; value: number; count: number }>;
+    byAgent: Array<{ role: string; client: string; value: number; count: number }>;
+    byCharacter: Array<{ player: string; value: number; count: number }>;
+  };
+  gifts: Gift[];
+  budgets: { characterDay: number; arc: number; agentDay: number };
+  today: {
+    characters: Array<{ player: string; spent: number; left: number }>;
+    agents: Array<{ role: string; client: string; spent: number; left: number }>;
+    arcs: Array<{ arc: string; title: string; state: string; spent: number; left: number }>;
+  };
 }
 
 /** A tool call that waits, or waited, for a person. */
@@ -370,6 +428,43 @@ export interface ApprovalList {
   actions: boolean;
   /** Newest first. */
   approvals: Approval[];
+}
+
+/** One mode (a role): what it is for, what it may do, and what of its calls waits for a person. */
+export interface Mode {
+  name: string;
+  title: string;
+  summary: string;
+  purpose: string;
+  tools: string[];
+  everyTool: boolean;
+  /** Of a tool, the values of one argument it may use. */
+  only: Array<{ tool: string; arg: string; values: string[] }>;
+  limits: string[];
+  /** anyone, test (the test characters only) or nobody. */
+  acts: string;
+  actsText: string;
+  /** none, risky or all. */
+  policy: string;
+  policyFrom: "saved" | "file" | "built in";
+  policyBuiltIn: string;
+  policySavedBy?: string;
+  policySavedAt?: string;
+  /** Tools never kept for approval for being a change. */
+  free: string[];
+  /** A token is set for it. */
+  token: boolean;
+  /** The old variable its token was set under. */
+  tokenAs?: string;
+  tokenVariable: string;
+  was: string[];
+  testCharacters?: { names: string[]; from: "saved" | "file" | "none" };
+}
+
+export interface ModeList {
+  /** Whether this server lets the web application change a mode. */
+  actions: boolean;
+  modes: Mode[];
 }
 
 export interface ToolRun {
@@ -411,6 +506,10 @@ export const api = {
   tools: () => request<{ actions: boolean; tools: Tool[] }>("/api/tools"),
   /** Run a tool as the operator: the same guards and the same activity log as an agent's call. */
   runTool: (name: string, args: Record<string, unknown>) => post<ToolRun>(`/api/tools/${name}`, { args }),
+  /** Every mode of this server: its tools, limits, approval policy, who it may act on, and whether a token is set. */
+  modes: () => request<ModeList>("/api/modes"),
+  /** Save a person's choice for one mode. policy null: back to the settings file's or the mode's own. testCharacters (QA): the whole list, or null for the settings file's. */
+  saveMode: (name: string, change: { policy?: string | null; testCharacters?: string[] | null }) => post<ModeList>(`/api/modes/${name}`, change),
   /** The calls that wait for a person ("waiting"), or the ones already decided ("decided"). */
   approvals: (state: "waiting" | "decided") => request<ApprovalList>(`/api/approvals?state=${state}`),
   /** Say yes: the parked call runs now, with the arguments it was parked with. Returns how it ended. */

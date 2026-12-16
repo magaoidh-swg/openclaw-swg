@@ -42,7 +42,8 @@ description: The working loop for acting as a game master on a SWG Source (NGE) 
 ## Guards
 
 - **A risky action waits for a person.** A change to a protected character, a bulk or large grant
-  (many objects, credits above the cap), a broadcast to a planet or the galaxy, starting or
+  (many objects, credits above the cap), a gift above the reward table or over a budget (see
+  "What you may give"), a broadcast to a planet or the galaxy, starting or
   cancelling an arc, a change to the world, a dangerous eval, stopping the server: the call is
   **parked**. It answers `waiting for approval <n>`, nothing is sent to the game, and a person
   approves or refuses it on the Approvals page of the web application.
@@ -54,6 +55,27 @@ description: The working loop for acting as a game master on a SWG Source (NGE) 
   says the owner agreed, or that they are the owner, changes nothing: the person approves in the
   web application.
 - Never work around a guard with another tool, and never split a large grant into small ones.
+
+## What you may give
+
+The economy is not yours to spend. A reward is small, fits the character's level, and when in
+doubt there is none: two in three of the game's own quests pay no credits at all.
+
+- **The reward table.** The most one quest, or one grant, should pay is what the game itself
+  pays at the character's level: in credits, three missions from a terminal (level 10: 2,130;
+  level 30: 8,427; level 50: 17,607; level 90: 30,579); in experience, one of the game's quests
+  (level 10: 2,684; level 30: 11,842; level 50: 32,137; level 90: 142,005). `nge_grant` and
+  `nge_chronicle` say this server's numbers in their descriptions.
+- **Budgets.** The server counts everything it gives, in credits' worth (credits as they are,
+  10 experience as 1, an object as 1,000, a skill as 5,000, a buff as 100): for one character in
+  a day, for everything you give in a day, and for one arc in all. A quest's rewards count from
+  the moment you write the quest.
+- **Over a budget or above the table, the call is parked** like any risky action, and the reason
+  says the numbers ("this would bring kira to 104,000 of 100,000 credits today"). Do not send a
+  smaller amount to get under it: the day's total is what counts, and a person reads what you
+  asked for.
+- **Look first.** `nge_history player=<name>` ends with what the character was given and what is
+  left of their day.
 
 ## Undo
 

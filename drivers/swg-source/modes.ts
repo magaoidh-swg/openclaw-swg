@@ -1,0 +1,147 @@
+/**
+ * The settings of the modes that a person changes on the Modes page: each role's approval policy
+ * and the list of test characters. They are kept in the store (table `setting`), so they survive
+ * a restart; until something is saved, the settings file's value stands, and after it the role's
+ * built-in one. They are read from the store for every call, so what is saved holds from the
+ * next call on, in every process that shares the store.
+ */
+import { APPROVAL_POLICIES, type ApprovalPolicy } from "../../packages/core/approvals.js";
+import { sharedStore, type Store, type StoredSetting } from "../../packages/core/store.js";
+import { ModeProblem, type WebMode } from "../../packages/web/api.js";
+import { MODES, roleNamed, tokenVariable, type Role, type RoleContext } from "./roles.js";
+import type { NgeSettings } from "./server.js";
+
+export type ModeSettings = Pick<NgeSettings, "approvalPolicy" | "testCharacters" | "protectedCharacters" | "databaseUrl" | "storyFile">;
+
+const policyKey = (role: string) => `mode.policy.${role}`;
+const TEST_KEY = "mode.testCharacters";
+/** A character's first name, as the settings file takes it. */
+const CHARACTER = /^[A-Za-z][A-Za-z'-]{0,39}$/;
+export const TEST_CHARACTERS_MAX = 50;
+
+const isPolicy = (v: unknown): v is ApprovalPolicy => typeof v === "string" && (APPROVAL_POLICIES as readonly string[]).includes(v);
+
+const store = (settings: ModeSettings): Promise<Store> => sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings);
+
+/**
+ * A role's policy and where it comes from: what a person saved, else the settings file (the
+ * role's own entry, under its name or one it had before, else the file's `default`), else the
+ * role's built-in policy.
+ */
+export function policyFrom(settings: Pick<NgeSettings, "approvalPolicy">, name: string, saved: Record<string, StoredSetting> = {}): { policy: ApprovalPolicy; from: WebMode["policyFrom"] } {
+  const role = roleNamed(name);
+  const names = role ? [role.name, ...(role.was ?? [])] : [name];
+  const kept = saved[policyKey(role?.name ?? name)]?.value;
+  if (isPolicy(kept)) return { policy: kept, from: "saved" };
+  for (const n of names) {
+    const own = settings.approvalPolicy[n];
+    if (own) return { policy: own, from: "file" };
+  }
+  if (settings.approvalPolicy.default) return { policy: settings.approvalPolicy.default, from: "file" };
+  return { policy: role?.policy ?? "risky", from: "built in" };
+}
+
+/**
+ * A role's policy as it stands now. When the store cannot be read, the strictest stands: nothing
+ * that changes something runs on a guess.
+ */
+export async function policyNow(settings: ModeSettings, role: string): Promise<ApprovalPolicy> {
+  try {
+    return policyFrom(settings, role, await (await store(settings)).settings()).policy;
+  } catch {
+    return "all";
+  }
+}
+
+function savedNames(saved: Record<string, StoredSetting>): string[] | undefined {
+  const raw = saved[TEST_KEY]?.value;
+  if (raw === undefined) return undefined;
+  try {
+    const v: unknown = JSON.parse(raw);
+    return Array.isArray(v) ? v.filter((n): n is string => typeof n === "string" && CHARACTER.test(n)) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** A protected character is never a test character, whatever a list says. */
+const unprotected = (settings: ModeSettings, names: readonly string[]) => names.filter((n) => !settings.protectedCharacters.some((p) => p.toLowerCase() === n.toLowerCase()));
+
+/** The test characters as they stand now: what was saved, else the settings file's list. When the store cannot be read: none. */
+export async function testCharactersNow(settings: ModeSettings): Promise<string[]> {
+  try {
+    return unprotected(settings, savedNames(await (await store(settings)).settings()) ?? settings.testCharacters);
+  } catch {
+    return [];
+  }
+}
+
+/** What the roles' limits ask of this server. */
+export function roleContext(settings: ModeSettings, questItem?: RoleContext["questItem"]): RoleContext {
+  return { testCharacters: () => testCharactersNow(settings), questItem };
+}
+
+/** Every mode as the Modes page shows it. `tokens`: the roles a token is set for, with the old name it was set under, if it was. */
+export async function modesView(settings: ModeSettings, tokens: Readonly<Record<string, { as?: string }>>, allTools: readonly string[]): Promise<WebMode[]> {
+  const saved = await (await store(settings)).settings();
+  const test = savedNames(saved);
+  return MODES.map((role: Role) => {
+    const { policy, from } = policyFrom(settings, role.name, saved);
+    const kept = saved[policyKey(role.name)];
+    return {
+      name: role.name,
+      title: role.title,
+      summary: role.summary,
+      purpose: role.purpose,
+      tools: role.tools === "all" ? [...allTools] : [...role.tools],
+      everyTool: role.tools === "all",
+      only: Object.entries(role.only ?? {}).map(([tool, o]) => ({ tool, arg: o.arg, values: [...o.values] })),
+      limits: [...role.limits],
+      acts: role.acts,
+      actsText: role.actsText,
+      policy,
+      policyFrom: from,
+      policyBuiltIn: role.policy,
+      ...(from === "saved" && kept ? { policySavedBy: kept.by, policySavedAt: kept.updated } : {}),
+      free: [...(role.free ?? [])],
+      token: role.name in tokens,
+      ...(tokens[role.name]?.as ? { tokenAs: tokens[role.name]?.as } : {}),
+      tokenVariable: tokenVariable(role.name),
+      was: [...(role.was ?? [])],
+      ...(role.acts === "test" ? { testCharacters: { names: unprotected(settings, test ?? settings.testCharacters), from: test ? ("saved" as const) : settings.testCharacters.length ? ("file" as const) : ("none" as const) } } : {}),
+    };
+  });
+}
+
+/**
+ * Save what a person chose for one mode. `policy`: one of the policies, or null to go back to the
+ * settings file's or the built-in one. `testCharacters` (the QA mode's): the whole list, or null
+ * to go back to the settings file's.
+ */
+export async function saveMode(settings: ModeSettings, name: string, change: { policy?: unknown; testCharacters?: unknown }, by: string, now: string): Promise<void> {
+  const role = MODES.find((r) => r.name === name);
+  if (!role) throw new ModeProblem(`no mode ${name}`, 404);
+  const writes: Array<[string, string | undefined]> = [];
+  if (change.policy !== undefined) {
+    if (change.policy !== null && !isPolicy(change.policy)) throw new ModeProblem(`policy must be one of ${APPROVAL_POLICIES.join(", ")}`);
+    writes.push([policyKey(role.name), change.policy === null ? undefined : change.policy]);
+  }
+  if (change.testCharacters !== undefined) {
+    if (role.acts !== "test") throw new ModeProblem(`the ${role.name} mode has no test characters: the list belongs to the qa mode`);
+    if (change.testCharacters === null) writes.push([TEST_KEY, undefined]);
+    else {
+      if (!Array.isArray(change.testCharacters)) throw new ModeProblem("testCharacters must be a list of first names");
+      const names = change.testCharacters.map((n) => (typeof n === "string" ? n.trim() : ""));
+      const bad = names.find((n) => !CHARACTER.test(n));
+      if (bad !== undefined) throw new ModeProblem(`"${bad}" is not a character's first name: letters, ' and - only`);
+      const guarded = names.find((n) => unprotected(settings, [n]).length === 0);
+      if (guarded !== undefined) throw new ModeProblem(`${guarded} is a protected character and cannot be a test character`);
+      const unique = [...new Map(names.map((n) => [n.toLowerCase(), n])).values()];
+      if (unique.length > TEST_CHARACTERS_MAX) throw new ModeProblem(`at most ${TEST_CHARACTERS_MAX} test characters`);
+      writes.push([TEST_KEY, JSON.stringify(unique)]);
+    }
+  }
+  if (!writes.length) throw new ModeProblem("nothing to save: give policy or testCharacters");
+  const s = await store(settings);
+  for (const [key, value] of writes) await s.setSetting(key, value, by, now);
+}

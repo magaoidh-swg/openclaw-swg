@@ -22,7 +22,11 @@ journey, a datapad a courier dropped, proof left at a camp.
 the server grants them the moment the game reports the quest complete, once, with no agent
 connected. Give `then` (a whole quest: title, text, by, tasks, its own rewards and then) and it
 starts when this one completes, up to five in a chain. Promise in a quest's text only what its
-rewards hold. An abandoned quest pays nothing and ends the chain. With `story=<id>`, each task
+rewards hold. An abandoned quest pays nothing and ends the chain. Keep rewards small: what a quest
+pays is held to the reward table for the character's level and to the day's budgets when you write
+it (every quest of a chain), and a quest above them is parked for a person before anything is
+written (skill `swg-source-game-master`, "What you may give"). A quest with no credits is the
+common case in the game itself. With `story=<id>`, each task
 done, the payment and the next quest are logged in the story, so you can read later how far the
 player got.
 

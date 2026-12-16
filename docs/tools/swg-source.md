@@ -13,7 +13,7 @@ exactly what an agent reads: each tool's description, with its use case and exam
 | [`nge_find`](#nge_find) | To explore what the game contains: quest tables, item and creature names, script functions, config keys. This is how you look things up; never run code in the game to explore. |
 | [`nge_read`](#nge_read) | To read a file nge_find pointed at: a quest table, a script, a config file. |
 | [`nge_catalog`](#nge_catalog) | To turn what a player asked for ("a good rifle", "a krayt") into the exact name nge_grant or nge_spawn needs. Always look the name up; do not guess it. |
-| [`nge_grant`](#nge_grant) | To give an online character an item, credits, a skill, experience, a buff, or the character-builder terminal. Look the name up with nge_catalog first. |
+| [`nge_grant`](#nge_grant) | To give an online character an item, credits, a skill, experience, a buff, or the character-builder terminal. Look the name up with nge_catalog first. Give little: a gift above what the game's own quests pay at the character's level, or over the day's budget, waits for a person (nge_history shows what is left of a character's day). |
 | [`nge_inspect`](#nge_inspect) | First, whenever asked to help a character: it tells you they are online, where they are, their level, profession, faction and credits. Read-only. |
 | [`nge_quest`](#nge_quest) | For anything about a character's ground quests: what they have, whether one is done, starting, finishing or resetting one. Do not use nge_eval for quests. |
 | [`nge_faction`](#nge_faction) | For a character's faction or faction standing: reading it, switching side, going declared or on leave, fixing standing. Not for GCW rank. |
@@ -37,7 +37,7 @@ exactly what an agent reads: each tool's description, with its use case and exam
 | [`nge_stop`](#nge_stop) | Only when the owner says to stop everything: a scene that got out of hand, an arc that misleads players, an agent that keeps staging things. It is the one call that quiets all of it at once. For one scene use nge_undo; for one arc, nge_arc action=suspend. |
 | [`nge_world`](#nge_world) | When the owner wants something to be in the world for everyone and to stay: a character standing in a town, a patrol on a road, a camp. Also to see what an arc has changed, and why a change is not in the game. For one player's encounter use nge_scene; for something one player should find, nge_prop. |
 | [`nge_news`](#nge_news) | Before a scene or a conversation, to know what people in town are talking about. When the owner asks what the news says, or to take a headline out. To report something that happened in a story and that the rules did not catch: such a headline waits for a person's approval. The news of an arc's phases and of finished stories is written without you. |
-| [`nge_history`](#nge_history) | Before you write for a player you have met before: what they have already done with you is the best material for what comes next. Also when a player asks what they did, and when the owner asks who took part in an arc. |
+| [`nge_history`](#nge_history) | Before you write for a player you have met before: what they have already done with you is the best material for what comes next. Before you plan a reward: it ends with what the character was given and what is left of their budget for today. Also when a player asks what they did, and when the owner asks who took part in an arc. |
 | [`nge_situation`](#nge_situation) | Before you stage a scene or write a quest for someone, and whenever you need to know what is around them: the place, who holds it in the war, who the character is, and who else is there. A story that ignores these reads as tone deaf. For a character's inventory or exact skills use nge_inspect and nge_inventory. |
 | [`nge_scene`](#nge_scene) | To stage an encounter you will direct: NPCs that talk, react and fight on your cue, and that tell you what the player says and does. For creatures that should just be there, use nge_spawn. |
 | [`nge_actor`](#nge_actor) | During a scene, for every line an actor speaks and every move it makes. Load reactions (do=react) right after nge_scene for anything that must happen at once, such as what an actor shouts at half health. |
@@ -219,14 +219,15 @@ Give a character something, like the blue frog or QA tool would. Kinds:
 - xp: name = the xp type; count = the amount.
 - buff: name = buff name (nge_catalog kind=buff).
 - frog: a blue frog (character builder terminal) in the inventory. name not used.
-Guards: at most 100 objects per call. More than 10 objects, or more than 1000000 credits, waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and nge_approval shows how it stands. Tell the player a person is being asked. A change to a character in config protectedCharacters waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and nge_approval shows how it stands.
+Guards: at most 100 objects per call. More than 5 objects, or more than 10000 credits, waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and nge_approval shows how it stands. Tell the player a person is being asked. A change to a character in config protectedCharacters waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and nge_approval shows how it stands.
+Rewards are small and fit the character's level. This server holds every gift to the reward table (the most the game's own quests pay at that level: level 10: 2,130 credits and 2,684 xp; level 30: 8,427 credits and 11,842 xp; level 50: 17,607 credits and 32,137 xp; level 90: 30,579 credits and 142,005 xp) and to budgets counted in credits' worth (credits as they are, 10 xp = 1, an object = 1,000, a skill = 5,000, a buff = 100): 100,000 for one character in a day, 300,000 for all you give in a day. Above the table or over a budget, the call waits for a person's approval and the reason says the numbers. nge_history player=<name> shows what a character was given and what is left of their day. Never split a gift to get under a limit: the day's total is what counts.
 Journalled. Objects (static_item, template, frog) can be removed with nge_undo; credits, skills, xp and buffs are NOT undoable.
 Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it. Waits up to 15 s.
 Names are checked against the game before anything is sent (the item, object template, skill, xp type or buff). One the game does not have is refused with close names to choose from, such as `the game has no creature named "crime_lord". Names with "crime": criminal, crimelord_guard.`: pick one and call again. When the game's tables cannot be read the call goes on, and its result says `name not checked`.
-Use when: To give an online character an item, credits, a skill, experience, a buff, or the character-builder terminal. Look the name up with nge_catalog first.
+Use when: To give an online character an item, credits, a skill, experience, a buff, or the character-builder terminal. Look the name up with nge_catalog first. Give little: a gift above what the game's own quests pay at the character's level, or over the day's budget, waits for a person (nge_history shows what is left of a character's day).
 Examples:
 - "Give kira a DLT-20 rifle." → {"player":"kira","kind":"static_item","name":"weapon_rifle_02_01"}
-- "Give kira 50,000 credits." → {"player":"kira","kind":"credits","count":50000}
+- "Give kira 2,000 credits for the delivery." → {"player":"kira","kind":"credits","count":2000}
 - "Give kira the blue frog." → {"player":"kira","kind":"frog"}
 ```
 
@@ -620,13 +621,13 @@ Use when: To see what agents did and why something went wrong: which calls were 
 Examples:
 - "What went wrong in the last hour?" → {"errors_only":true,"since":"1h"}
 - "Everything that was done for this story." → {"story":"the-well-at-dusk-k3f9","limit":100}
-- "What did the stage manager tell that actor to say?" → {"tool":"nge_actor","role":"stage","full":true,"limit":10}
+- "What did the game master tell that actor to say?" → {"tool":"nge_actor","role":"gamemaster","full":true,"limit":10}
 ```
 
 | Parameter | Type | Required | |
 |---|---|---|---|
 | `tool` | string |  | Only this tool, e.g. nge_actor. |
-| `role` | string |  | Only this role: gm (the main token), operator (a person in the web application), author, director, stage, storyteller, companion. |
+| `role` | string |  | Only this role: developer (the main token), operator (a person in the web application), qa, support, gamemaster, author, narrator. Rows from before the modes carry the old names: gm, director, stage, storyteller, companion. |
 | `story` | string |  | Only calls that named this story id. |
 | `player` | string |  | Only calls that named this character. |
 | `errors_only` | boolean |  | Only calls that failed or were refused. |
@@ -685,7 +686,8 @@ An arc is a story for the whole server in phases, over days or weeks. A person w
 - start: begin an approved arc at its first phase. An arc runs once. It waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and nge_approval shows how it stands.
 - count: add to what the current phase counts (n, default 1), when you saw it happen. Name the player who did it: that puts them in the ledger. The phase ends by itself when its count is reached.
 - credit: put a player in the ledger for the current phase without counting anything: they took part (played the scene, carried the message).
-When a phase ends, everyone in its ledger is paid the phase's rewards, if the arc gives it any: at once when they are online, otherwise at their next login. nge_history shows the ledger.
+A line in the ledger is a payout later, so it needs a reason this server can see for itself: something the game reported that the character did since the phase began (an event of a scene you cast for them, a task of a quest, a find), or a quest written for the arc (nge_chronicle arc=<id>) that they completed. That last one puts them in the ledger by itself. A count or credit that names a character this server knows nothing of waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and nge_approval shows how it stands. A count with no player moves the phase and pays nobody.
+When a phase ends, everyone in its ledger is paid the phase's rewards, if the arc gives it any: at once when they are online, otherwise at their next login. nge_history shows the ledger. An arc has a budget for all it gives (500,000 credits' worth; action=read shows what is left): a payout that would go over it is not paid, and the arc's log says so.
 - note: one line in the arc's log: what happened in the world, for whoever continues.
 - advance: end the current phase now because of an outcome, with the reason in text. After the last phase the arc ends.
 - suspend / resume: stop and continue the arc's clock.
@@ -697,7 +699,7 @@ Examples:
 - "What does the smuggler war arc say right now?" → {"action":"read","arc":"the-smuggler-war-k3f9"}
 - "Start the smuggler war tonight. (It is parked until a person approves it.)" → {"action":"start","arc":"the-smuggler-war-k3f9"}
 - "Kira just cleared a raider camp of six." → {"action":"count","arc":"the-smuggler-war-k3f9","n":6,"player":"kira","text":"the camp north of Anchorhead"}
-- "Tobin carried the warning to the farmers: he took part." → {"action":"credit","arc":"the-smuggler-war-k3f9","player":"tobin","text":"carried the warning to the farms"}
+- "Tobin carried the warning to the farmers in a scene of yours: he took part. (Parked for a person when the game reported nothing he did in this phase.)" → {"action":"credit","arc":"the-smuggler-war-k3f9","player":"tobin","text":"carried the warning to the farms"}
 - "The players exposed Dravis: the raids phase is over." → {"action":"advance","arc":"the-smuggler-war-k3f9","text":"Dravis was named in the cantina in front of a dozen players."}
 ```
 
@@ -791,7 +793,7 @@ Most headlines are written by the service, by rule, from what the author wrote: 
 - read (the default): with planet, the edition a player there reads: the newest six of that planet's and of those for everywhere. Without planet: every headline that is news now, by planet, each with its id and where it came from.
 - add: a headline of your own: text (one or two sentences, up to 200 characters, written as news and true of what happened), planet (leave out for everywhere), days. Every player can come to read it, so it waits for a person's approval and is published when they approve (nge_approval shows how it stands). Report what happened in a story or an arc, name a character only for what they did in one, and never write a rumour that the canon does not hold.
 - remove: take a headline out (id). For one that is wrong or unkind, whoever wrote it.
-In a role other than the director's this tool only reads.
+In a role other than the game master's and the developer's this tool only reads.
 Use when: Before a scene or a conversation, to know what people in town are talking about. When the owner asks what the news says, or to take a headline out. To report something that happened in a story and that the rules did not catch: such a headline waits for a person's approval. The news of an arc's phases and of finished stories is written without you.
 Examples:
 - "What is the news on Naboo?" → {"action":"read","planet":"naboo"}
@@ -814,9 +816,10 @@ Examples:
 
 ```text
 Read-only. What this game master knows a character has done, from its own records: their stories and how each ended, the quests of yours they finished or abandoned, what they found, the planets the game reported them arriving on, the arc phases they took part in, and what they were paid. The character need not be online.
+It ends with what they were GIVEN (each grant, quest reward and arc payout, with what it is worth in credits and where it came from; promised = the reward of a quest still in their journal) and BUDGET TODAY: how much of the character's budget for the day is used and how much is left. Read it before you plan a reward: one that goes over what is left waits for a person.
 With arc=<id> instead: who took part in each phase of that arc, with what each counted, and how many payouts are paid or waiting.
 It knows only what passed through this game master. For the character as the game has them now (level, gear, quests of the game's own) use nge_situation full=true and nge_inspect.
-Use when: Before you write for a player you have met before: what they have already done with you is the best material for what comes next. Also when a player asks what they did, and when the owner asks who took part in an arc.
+Use when: Before you write for a player you have met before: what they have already done with you is the best material for what comes next. Before you plan a reward: it ends with what the character was given and what is left of their budget for today. Also when a player asks what they did, and when the owner asks who took part in an arc.
 Examples:
 - "What has kira done with us so far?" → {"player":"kira"}
 - "Who took part in the smuggler war?" → {"arc":"the-smuggler-war-k3f9"}
@@ -979,6 +982,7 @@ Write a quest into an online character's journal with the game's own Chronicles 
 - status: the character's active chronicles, with their object ids and the task each is on.
 - advance: complete a task of one chronicle that is open now (for a task your own scene resolves): the first open one, or the one whose number you give in task. abandon: remove one.
 Tasks run in order, one at a time, unless a task has with_previous=true: then it is open together with the task before it, and the player does them in either order (up to 4 together, one travel task among them). The tasks after them open when all of them are done.
+Rewards are small and fit the character's level. This server holds every gift to the reward table (the most the game's own quests pay at that level: level 10: 2,130 credits and 2,684 xp; level 30: 8,427 credits and 11,842 xp; level 50: 17,607 credits and 32,137 xp; level 90: 30,579 credits and 142,005 xp) and to budgets counted in credits' worth (credits as they are, 10 xp = 1, an object = 1,000, a skill = 5,000, a buff = 100): 100,000 for one character in a day, 300,000 for all you give in a day. Above the table or over a budget, the call waits for a person's approval and the reason says the numbers. nge_history player=<name> shows what a character was given and what is left of their day. Never split a gift to get under a limit: the day's total is what counts. A quest's rewards are held to the same table and budgets when the quest is written (for a chain: every quest of it), and count from then on.
 A chronicle can pay and continue by itself. rewards (up to 5: items, credits, xp, a buff) are granted by this server the moment the game reports the quest complete, once, under nge_grant's rules. then is the quest that follows, with the same fields: it starts when this one completes. Up to 5 quests in a chain. No agent has to be connected for either. Promise in a quest's text only what its rewards hold. An abandoned quest pays nothing and ends the chain.
 The game reports a quest's progress as chronicle events (nge_events types=chronicle: activated, task, complete, abandoned); with story=<id> each is logged in the story.
 Each task is built on a relic (nge_catalog kind=relic); its UIType is the kind of task:

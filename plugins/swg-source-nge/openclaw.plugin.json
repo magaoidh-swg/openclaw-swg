@@ -1,7 +1,7 @@
 {
   "id": "swg-source-nge",
   "name": "SWG Source NGE",
-  "version": "0.11.0",
+  "version": "0.12.0",
   "description": "The in-game /tell channel for a SWG Source NGE server (swg-main, Java scripts, Oracle) run in Docker: players and staff send /tell to the agent and it answers in tells, through the GM bridge (script.gm.gm_bridge) and the chat server inbox. It registers no tools; the nge_* tools come from the swg-gamemaster MCP server.",
   "enabledByDefault": false,
   "activation": {
@@ -52,7 +52,18 @@
           },
           "agentId": {
             "type": "string",
-            "description": "The one agent this channel belongs to. Tells are dispatched only to it, and sends from any other agent's session are refused. Unset: no lock."
+            "description": "The agent players reach: the one with the game master's or the support token. Tells are dispatched only to it (and, from an owner, to ownerAgentId), and sends from any other agent's session are refused. Unset: no lock."
+          },
+          "ownerAgentId": {
+            "type": "string",
+            "description": "The agent that holds the developer's tools. A tell is given to it only when its sender is in owners; a tell from anyone else that the host's bindings route to it is not dispatched. Must differ from agentId."
+          },
+          "owners": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Character first names of the server's owner (case-insensitive): the only senders whose tells may reach ownerAgentId. \"*\" is not accepted. Bind them to that agent in the host's bindings (match.peer)."
           },
           "ackAfterMs": {
             "type": "number",
@@ -83,7 +94,13 @@
           "advanced": true
         },
         "agentId": {
-          "label": "Owning agent"
+          "label": "Players' agent"
+        },
+        "ownerAgentId": {
+          "label": "Owner's agent (developer tools)"
+        },
+        "owners": {
+          "label": "Owner's characters"
         }
       }
     }

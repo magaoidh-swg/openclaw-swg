@@ -16,6 +16,18 @@ export function ago(ts: string | undefined): string {
   return `${Math.round(s / 86400)} d ago`;
 }
 
+/** A number as a person reads it: 12,000. */
+export const num = (n: number): string => Math.round(n).toLocaleString("en-US");
+
+/** What a gift is, in a few words: "9,000 credits", "2,000 quest_combat xp", "item_x x2", "buff burstRun". */
+export function giftText(g: { kind: string; name?: string; amount: number }): string {
+  if (g.kind === "credits") return `${num(g.amount)} credits`;
+  if (g.kind === "xp") return `${num(g.amount)} ${g.name ?? ""} xp`.replace(/  +/g, " ");
+  if (g.kind === "frog") return "the builder terminal";
+  const what = g.kind === "static_item" || g.kind === "template" ? (g.name ?? g.kind) : `${g.kind} ${g.name ?? ""}`.trim();
+  return g.amount > 1 ? `${what} x${num(g.amount)}` : what;
+}
+
 export function pretty(json: string): string {
   try {
     return JSON.stringify(JSON.parse(json), null, 2);

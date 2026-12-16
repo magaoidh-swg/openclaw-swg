@@ -204,7 +204,8 @@ export const TOOL_NAMES: Record<string, (p: Record<string, unknown>) => NameRef[
   narrate: (p) => (p.how === "comm" ? one("template", text(p.portrait)) : []),
 };
 
-type ToolFn = (p: Record<string, unknown>, signal?: AbortSignal) => Promise<string>;
+/** A function of the game master: its arguments and an abort signal, and whatever else it takes (who gives, what it counts against). */
+type ToolFn = (p: Record<string, unknown>, signal?: AbortSignal, ...more: unknown[]) => Promise<string>;
 
 /**
  * Puts the check in front of every function of the game master that names game data: the names
@@ -219,9 +220,9 @@ export function guardNames(api: object, names: Names): void {
     const inner = fns[fn];
     if (typeof inner !== "function") continue;
     const run = inner as ToolFn;
-    const guarded: ToolFn = async (p, signal) => {
+    const guarded: ToolFn = async (p, signal, ...more) => {
       const note = await names.need(refsOf(p), signal);
-      const out = await run.call(api, p, signal);
+      const out = await run.call(api, p, signal, ...more);
       return note ? `${out}\n${note}` : out;
     };
     fns[fn] = guarded;

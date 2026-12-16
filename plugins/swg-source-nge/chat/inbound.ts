@@ -8,7 +8,7 @@ import { isHostNoticePayload } from "openclaw/plugin-sdk/reply-payload";
 import { resolveAgentRoute } from "openclaw/plugin-sdk/routing";
 import type { PluginLogger, PluginRuntimeChannel } from "openclaw/plugin-sdk/runtime-store";
 import type { InboxTell } from "../../../drivers/swg-source/bridge.js";
-import { NGE_CHANNEL_ID, normalizeCharacterName, tellEventId, type ResolvedNgeAccount } from "./config.js";
+import { checkRoute, NGE_CHANNEL_ID, normalizeCharacterName, tellEventId, type ResolvedNgeAccount } from "./config.js";
 import { isSceneMessage } from "./scene.js";
 import { sendTells, type NgeTransport } from "./transport.js";
 import { startWorkingNotices } from "../../../drivers/swg-source/activity.js";
@@ -36,8 +36,10 @@ export async function dispatchNgeTell(params: {
     dmScope: "per-account-channel-peer",
   });
 
-  if (account.agentId && route.agentId?.toLowerCase() !== account.agentId) {
-    log.warn(`tell from=${name} routed to agent ${route.agentId}, not ${account.agentId}; not dispatched. Check the binding for channel ${NGE_CHANNEL_ID}.`);
+  // The host's bindings chose the agent. A player's tell is never given to the owner's agent.
+  const misrouted = checkRoute(account, name, route.agentId);
+  if (misrouted) {
+    log.warn(`tell from=${name} ${misrouted}; not dispatched.`);
     await sendTells(transport, name, "The agent is not available on this channel right now. Your tell was not passed on.", lifecycle.abortSignal).catch(
       () => undefined,
     );

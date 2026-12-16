@@ -17,7 +17,8 @@ and tells the sender it was delivered. The channel:
 1. follows that file through the Docker socket, every `pollIntervalMs` (on start it also reads the
    last 64 KB; tells it has already handled are dropped);
 2. admits tells from characters `allowFrom` and `access` let through into OpenClaw's durable
-   ingress queue, one session per character;
+   ingress queue, one session per character; the host's bindings choose the agent, and the
+   channel checks the choice (see [two agents](#two-agents-the-owners-and-everyone-elses));
 3. sends the agent's reply back with the GM bridge's `tell` verb, from `agentChatName`, split at
    512 characters. Text only.
 
@@ -67,6 +68,7 @@ step needs without being asked. At most once per player in half an hour.
       allowFrom: ["*"],         // character first names, or "*"; empty drops every tell
       access: "all",            // all | admins | godmode
       agentId: "swgnge",        // optional: only this agent gets and sends tells
+      // ownerAgentId, owners: a second agent for the owner alone, see "Two agents" below
       pollIntervalMs: 2000,
     },
   },
@@ -78,7 +80,9 @@ step needs without being asked. At most once per player in half an hour.
 | `allowFrom` | none | Character first names allowed to talk to the agent (case-insensitive), or `"*"` for anyone. Empty drops every tell |
 | `access` | `all` | Who may talk to the agent, on top of `allowFrom`: `all`, `admins` (the account is in the server's admin table) or `godmode` (god mode is on now). The channel asks the game through the GM bridge and remembers the answer for a minute; what it cannot confirm is refused |
 | `accessDeniedText` | `I only answer staff on this server.` | Sent to a refused sender, at most once every five minutes |
-| `agentId` | none | The one agent this channel belongs to. Tells go only to it, and sends from another agent's session are refused |
+| `agentId` | none | The agent players reach. Tells go only to it (and, from an owner, to `ownerAgentId`), and sends from another agent's session are refused |
+| `ownerAgentId` | none | The agent that holds the developer's tools. A tell is given to it only when its sender is in `owners`. Must differ from `agentId` |
+| `owners` | none | The owner's characters, by first name: the only senders whose tells may reach `ownerAgentId`. `"*"` is not accepted |
 | `pollIntervalMs` | `2000` | How often the inbox file is read (minimum 500) |
 | `ackAfterMs` | `6000` | After this long with nothing sent to the player yet, send `ackText` once. `0` = off |
 | `ackText` | `On it, give me a moment...` | |
@@ -89,6 +93,77 @@ The agent's reply only goes out when its run ends, which can take a minute or mo
 sends the short notices above while it works. Any tell to that character counts, including the
 agent's own `nge_tell` progress lines, so an agent that keeps the player informed never triggers
 the automatic ones.
+
+## Two agents: the owner's, and everyone else's
+
+One in-game name, two agents behind it. The owner's characters reach an agent that holds the
+developer's token; every other character reaches an agent that holds the game master's or the
+support token, which has no tool that gives credits, runs code, reads the database or stops the
+server. A player's tell must never reach the first one.
+
+Three places decide it, and each is needed:
+
+| Where | What it decides | How |
+|---|---|---|
+| The game master service | What each token may do | `SWG_MCP_TOKEN` is the developer's; `SWG_MCP_TOKEN_GAMEMASTER` (or `_SUPPORT`) the other's. [Modes](../../docs/mcp-server.md#modes) |
+| The agent host (`openclaw.json`) | Which agent holds which token, and which agent a tell is routed to | Two `mcp.servers` entries with the two tokens; each agent allows only its own server's tools; `bindings` send the owner's characters to one agent and the channel to the other |
+| This channel | That a mistake in the bindings cannot hand a player's tell to the owner's agent | `ownerAgentId` and `owners`: a tell routed to `ownerAgentId` from a character not in `owners` is not dispatched |
+
+The channel cannot choose an agent's token: that is the host's configuration. What it can do, and
+does, is refuse to pass a tell to the wrong agent.
+
+```json5
+{
+  // 1. The same service twice, once for each token.
+  mcp: {
+    servers: {
+      swgdev: { transport: "streamable-http", url: "http://<host>:8080/mcp", headers: { Authorization: "Bearer <the developer's token: SWG_MCP_TOKEN>" } },
+      swggm:  { transport: "streamable-http", url: "http://<host>:8080/mcp", headers: { Authorization: "Bearer <SWG_MCP_TOKEN_GAMEMASTER, or _SUPPORT>" } },
+    },
+  },
+  // 2. Two agents (where your host's version keeps its agents). Each is allowed its own server's
+  //    tools and denied the other's:
+  //      swgdev: tools: { allow: [..., "swgdev__*"], deny: [..., "swggm__*"] }
+  //      swggm:  tools: { allow: [..., "swggm__*"],  deny: [..., "swgdev__*"] }
+  // 3. Which agent a tell reaches. A binding with a peer wins over the channel's.
+  bindings: [
+    { type: "route", agentId: "swgdev", match: { channel: "swg-source-nge", peer: { kind: "direct", id: "<owner's character, lower case>" } } },
+    { type: "route", agentId: "swggm",  match: { channel: "swg-source-nge" } },
+  ],
+  // 4. The channel: everyone may write, and only the owner's characters reach the owner's agent.
+  channels: {
+    "swg-source-nge": {
+      allowFrom: ["*"],
+      access: "all",
+      agentId: "swggm",
+      ownerAgentId: "swgdev",
+      owners: ["<owner's character>"],
+    },
+  },
+}
+```
+
+- One `bindings` entry with `peer` for each of the owner's characters, and the same names in
+  `owners`. The peer id is the character's first name in lower case.
+- Deny `swgdev__*` for **every** other agent on the host, not only `swggm`.
+- `agentId` is the agent players reach. With it set, a tell that the host routes anywhere else
+  (other than an owner's to `ownerAgentId`) is not dispatched, and the sender is told the agent is
+  not available.
+- `allowFrom` and `access` still decide who may write at all. To let only staff reach support,
+  keep `access: "admins"`; a character that is refused never reaches either agent.
+- Give each agent its mode's prompt: the MCP prompt `system_prompt` of its server is written for
+  its role.
+- A support agent instead of a game master: use `SWG_MCP_TOKEN_SUPPORT` for `swggm`. Both at once
+  need a third agent and a way to choose between them; the channel has none yet, so pick one for
+  the in-game name (support tickets are issue #136).
+- What an actor of a scene senses, a finished quest and a login with an open story reach the
+  agent as messages from that player, so they go where that player's tells go.
+
+Check it after a change, without asking an agent to try a dangerous tool: read each agent's tool
+list on the host; send a tell from a character that is not the owner's and look for it in the
+activity log under the role `gamemaster` (never `developer`); and look for
+`not in channels.swg-source-nge.owners` in the gateway log, which is the channel refusing a
+misrouted tell.
 
 ## Plugin config
 

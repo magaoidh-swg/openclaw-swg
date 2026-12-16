@@ -33,6 +33,118 @@ Finding F6 of the design review (issue #139). Needs no change to the game and no
 - The message for an arc that cannot be saved now reads "names something this game does not
   have, or puts something where no player can stand".
 
+## Server 0.33.0, plugin `swg-source-nge` 0.12.0
+
+### Modes
+
+Developer, QA, support and game master as roles with limits and an approval policy (issue #135).
+Not released yet: no version, no tag.
+
+**Read this before you update a running server.**
+
+- **The main token is the developer mode, and it asks nobody.** Its risky calls used to wait for
+  a person; now they run. Developer mode is for the owner alone: a player's message must never
+  reach an agent that holds the main token. If your in-game agent holds it and players can write
+  to it, either set up a second agent for them first (below), or keep the old behaviour with
+  `"approvalPolicy": { "developer": "risky" }` in the settings file, or by choosing "Risky actions
+  wait" for Developer on the Modes page.
+- **Old role names work for this release only.** `director` and `stage` are now `gamemaster`;
+  `storyteller` and `companion` are now `narrator`. A token set as `SWG_MCP_TOKEN_DIRECTOR`,
+  `_STAGE`, `_STORYTELLER` or `_COMPANION` opens the new role, and the server says so in its log
+  at start and on the Modes page. A `stage` token therefore opens more than it did (the game
+  master's tools). `approvalPolicy` and `approvalHours` entries under an old name apply to the new
+  role, and a call parked under an old name still runs. Rename the variables to
+  `SWG_MCP_TOKEN_GAMEMASTER` and `SWG_MCP_TOKEN_NARRATOR`: the old names stop working in the
+  release after this one.
+- **The log says `developer`, not `gm`**, for the main token's calls and approvals. Rows written
+  before keep `gm`; `nge_approval` and the run of an approval read both.
+
+What is new:
+
+- **A role is four things the service enforces**: its tools, its limits, its approval policy, and
+  who it may act on. A call outside a role's limits is refused before the tool runs. It is not
+  parked, and a person's approval cannot get it through: an approved call is checked again when
+  it runs.
+- **Six modes**, each with a token of its own: `developer` (the main token: everything, nobody
+  asked), `qa`, `support`, `gamemaster`, `author`, `narrator`.
+- **QA** (`SWG_MCP_TOKEN_QA`) reads everything and changes only the characters on a test list.
+  A change to anyone else, or one that names no character, is refused. `nge_eval` in the read and
+  change modes only. A protected character cannot be a test character.
+- **Support** (`SWG_MCP_TOKEN_SUPPORT`) reads a player's state and has a short list of fixes:
+  move, heal, revive or unfreeze a character; grant, complete or clear a quest; advance a step of
+  a game master's quest; give back one quest item (an item the game's own quest tables name).
+  Every change waits for a person; its `nge_tell` to the player does not. It can never give
+  credits, skills, experience, buffs or any other item.
+- **Game master** (`SWG_MCP_TOKEN_GAMEMASTER`) is the director and the stage manager as one, for
+  a single in-game agent: stories, scenes, actors, chronicles, props, narration, arcs, the world.
+  No `grant`, `sql`, `eval`, `console`, `restart`, `backup`, `player`, `objvar` or `qatool`.
+- **Who a role may act on is one rule**, checked for every call before the tool runs, from the
+  arguments that name a character (`player`, `to`, `target`): anyone, the test characters only,
+  or nobody.
+- **Each mode has a prompt written for its job**, served as `system_prompt` to an agent that
+  connects with its token. `prompts/swg-source.md` is now the developer mode's.
+- **The Modes page** of the web application (Setup): each mode as a card, with what it is for,
+  its tools, its limits, what waits for a person, who it may act on, and whether a token is set.
+  The approval policy of each mode and the test characters are chosen there, kept in the
+  database, used from the agent's next call on, and kept across a restart. The settings file's
+  values (`approvalPolicy`, and the new `testCharacters`) are the defaults until something is
+  saved. Saving is one of the operator's actions (`SWG_MCP_WEB_ACTIONS`).
+- A mode's own policy applies when the settings file gives none for it: developer and QA `none`,
+  support `all`, the others `risky`. A `default` in the file still wins over a mode's own.
+- Data API: `GET /api/modes`, `POST /api/modes/:role`.
+- Store migration 12 (table `setting`). Numbers 10 and 11 are taken by other branches; migrations
+  are now applied by number, each when its number is missing, so the order in which the branches
+  merge does not matter.
+- **Plugin `swg-source-nge` 0.12.0: two agents behind one in-game name.** New channel settings
+  `ownerAgentId` and `owners`: a tell that the host routes to the owner's agent is dispatched only
+  when its sender is one of the owner's characters. The plugin cannot choose an agent's token;
+  the host's bindings choose the agent, and the channel refuses a wrong choice. The set-up, with
+  the host's `mcp.servers`, tool allow lists and `bindings`, is in the plugin's README ("Two
+  agents") and in docs/stack.md ("Modes, and which message reaches which").
+
+Left for later: support tickets (issue #136), a token for each agent (issue #141), an undo for QA.
+The day's budget of an agent is counted under its role's name, so on the day of the update what
+the main token gave as `gm` is not counted against `developer`.
+
+
+### Budgets
+
+What the game master may give is counted over time (issue #137).
+
+- **Everything given is recorded**: each grant, quest reward and arc payout, with when, who gave
+  it (role and client, and the person behind it), to whom, what, what it is worth in credits,
+  where it came from (a tool call, a quest, an arc and phase) and the approval that released it.
+  A quest's rewards are recorded as promised when the quest is written and count from then; the
+  promise becomes the gift when the quest completes and is dropped when it is abandoned.
+- **A reward table by level**, from the game's own data: in credits, three times what a destroy
+  mission from a terminal pays at the character's level; in experience, what a tier 3 quest pays.
+  At level 34 that is 10,137 credits and 14,850 experience. A grant, a quest's rewards or a
+  playable story started for a character that is above it waits for a person.
+- **Three budgets**, in credits' worth (credits as they are, 10 experience as 1, an object as
+  1,000, a skill as 5,000, a buff as 100): `budgetCharacterDay` (100,000), `budgetAgentDay`
+  (300,000) and `budgetArc` (500,000). An agent's call that would go over one is parked with the
+  numbers as the reason ("this would bring kira to 104,000 of 100,000 credits today"). A person's
+  own action runs and is recorded.
+- **An arc's payout stops at the arc's budget**: a payout that would go over it pays nothing, is
+  settled as not paid, and the arc's log says so. An arc whose phases pay one character more than
+  the whole budget cannot be approved or started.
+- **A line in an arc's ledger needs a reason**: `nge_arc action=credit`, or `count` with a
+  player, by an agent is parked unless the game reported something that character did since the
+  phase began, or they completed a quest written for the arc.
+- **Lower defaults**: `creditsCap` is 10,000 (it was 1,000,000) and `bulkCount` is 5 (it was 10).
+  **A server that relied on the old defaults sets them in its settings file.**
+- **The Given page** (Records): totals by day, by agent and by character, the largest receivers,
+  each gift with its story, arc and approval, and today's budgets. A character's page shows what
+  is left of their day, an arc's page its budget.
+- `nge_history player=…` ends with what the character was given and what is left of their day;
+  `nge_arc action=read` shows what is left of the arc's budget.
+- Data API: `GET /api/given?days=`; `budget` and `given` in `/api/characters/:name` and
+  `/api/arcs/:id`.
+- Store migration 11 (table `gift`). Migration 10 is the news' (issue #131); the two apply in
+  either order.
+- Not changed: every credit is still paid from the game's `betaTest` money account. Paying story
+  rewards and support compensation from accounts of their own is a change to the bridge script in
+  the game's scripts.
 ## Server 0.32.0
 
 ### The news
