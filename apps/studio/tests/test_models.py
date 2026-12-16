@@ -9,6 +9,7 @@ from studio.config import Settings
 from studio.models import (
     JOBS,
     PROVIDERS,
+    ChatChoice,
     JobId,
     JobSaved,
     ModelChoice,
@@ -20,6 +21,7 @@ from studio.models import (
     from_environment,
     hint,
     list_models,
+    picked,
 )
 
 SETTINGS = Settings(
@@ -141,3 +143,52 @@ def test_claude_caches_the_instructions_and_tools_of_a_long_turn_and_not_a_singl
     assert cache_of("story") is not None
     assert cache_of("chat") is not None
     assert cache_of("voice") is None
+
+
+def test_thinking_reaches_claude_as_its_own_switch() -> None:
+    def sent(thinking: Any) -> dict[str, Any]:
+        model = build_model(
+            ModelChoice(
+                job="chat",
+                provider="anthropic",
+                model="claude-opus-5-5",
+                thinking=thinking,
+                api_key=SecretStr("k" * 20),
+            )
+        )
+        return cast("Any", model).format_request([{"role": "user", "content": [{"text": "hi"}]}], None, "sys")
+
+    assert sent("on")["thinking"] == {"type": "adaptive"}
+    assert sent("off")["thinking"] == {"type": "disabled"}
+    assert "thinking" not in sent("default")
+
+
+def test_a_choice_made_in_the_chat_is_checked_against_the_provider() -> None:
+    vault = Vault(SecretStr("s" * 32))
+    providers: dict[ProviderId, ProviderSaved] = {
+        "anthropic": ProviderSaved(id="anthropic", key=vault.seal("sk-ant-" + "k" * 20)),
+    }
+    made = picked(
+        SETTINGS,
+        vault,
+        ChatChoice(job="arc", provider="anthropic", model=" claude-opus-5-5 ", effort="xhigh", thinking="off"),
+        providers,
+    )
+    assert (made.job, made.model, made.effort, made.thinking, made.source) == (
+        "arc",
+        "claude-opus-5-5",
+        "xhigh",
+        "off",
+        "chat",
+    )
+    assert made.max_tokens == JOBS["arc"].max_tokens
+    assert made.api_key is not None
+    # the server's own Ollama is reached at the address its variables give
+    local = picked(SETTINGS, vault, ChatChoice(provider="ollama", model="qwen3:14b"), providers)
+    assert local.base_url == "http://ollama:11434"
+    with pytest.raises(ValueError, match="takes effort"):
+        picked(SETTINGS, vault, ChatChoice(provider="ollama", model="qwen3:14b", effort="high"), providers)
+    with pytest.raises(ValueError, match="no switch for thinking"):
+        picked(SETTINGS, vault, ChatChoice(provider="ollama", model="qwen3:14b", thinking="on"), providers)
+    with pytest.raises(ValueError, match="no API key"):
+        picked(SETTINGS, vault, ChatChoice(provider="openai", model="gpt-5"), providers)

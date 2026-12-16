@@ -24,7 +24,7 @@ records the story so another agent can continue it next week.
 |---|---|---|
 | **Game master service** | The MCP endpoint agents connect to: typed tools with guards, an activity log, a data API | TypeScript, Node, the official MCP SDK |
 | **Web application** | See what the AI is doing; write and approve the canon; chat with an authoring AI; step in: add a note to a story, end a scene, undo a change | React, shadcn/ui, assistant-ui, Bun |
-| **Studio service** | The authoring agent behind the chat: turns a story you tell it into a complete, playable one, and drafts themes, server events, arcs and characters. Its models are chosen on the Settings page: a provider, a model and an effort for each job | Python 3.15, FastAPI, Strands Agents |
+| **Studio service** | The authoring agent behind the chat: turns a story you tell it into a complete, playable one, and drafts themes, server events, arcs and characters. Its models are chosen in the chat, for each conversation, from the providers set up on the Settings page, which also holds what each job starts with | Python 3.15, FastAPI, Strands Agents |
 | **Database** | Everything the game master knows that the game does not | PostgreSQL |
 | **GM bridge** | The small endpoint inside the game that the tools call | The game's own scripts (kept with the game, not here) |
 
@@ -192,6 +192,7 @@ is, and the detail of how far it was tried:
 | A token for each agent: shown once, kept as a hash, named in every record, withdrawn alone | Built; tested over HTTP, and driven in a browser with no game. Not yet used by an agent on a live server |
 | What the models cost: the Model use page, and warnings on the Now page | Built as a first version; tested with a scripted model. Prices are listed for Anthropic's models only; no real provider's usage has been recorded yet |
 | Settings: API keys for Anthropic, OpenAI, xAI, a compatible server or a local Ollama, and a model with an effort for each job | Built as a first version; tried in a browser against a local model |
+| The Studio chat chooses its own provider, model, effort and thinking, kept with each conversation | Built; tried in a browser against a stack with no game, with a made-up key (the provider was called with the chosen model and refused the key). No real model turn yet |
 | Places picked from the planets' own maps, read from the running game | Built as a first version; read from a live game (four zones in 11 seconds) and used in a browser |
 | Places checked against the game before anything is put there; a bad point moved within 15 m or refused | Built as a first version; the checker was run once against a live game (six points in Theed). It tells a building from open ground and refuses a cliff edge. It does **not** detect the case it was written for: two points believed to be inside a palace wall read like the open plaza, because world geometry that is not an object is not seen (issue #138 stays open). Placing through it, and the page, have not been tried live |
 | Names checked before a tool sends anything: one the game does not have is refused with close names | Built; tested against a made-up game, not yet run against a live one |

@@ -6,6 +6,19 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### The Studio chat chooses its model (issue #190)
+
+**Read this before you update a running server.** **Studio migration 4**: a column `choice` on
+`studio.conversation`; applied at the first start. No setting changes.
+
+- Above each conversation in the Studio: what you are making, the provider, the model, the effort,
+  and for Anthropic thinking on, off or the model's default. Only providers whose key or address
+  is set are offered; keys stay on the Settings page.
+- The choice is sent with each turn, checked by the Studio (an effort or a thinking switch the
+  provider does not take is refused in a sentence), and kept with the conversation.
+- A new conversation starts from the job's model on the Settings page, which now says so.
+- The model's thinking, when it streams any, is shown in the chat as it happens. It is not stored.
+
 ## Server 0.36.0, plugin `swg-source-nge` 0.13.0
 
 ### The bridge says what it is, and five of its new verbs are used

@@ -33,6 +33,13 @@ class TextDelta:
 
 
 @dataclass(frozen=True, slots=True)
+class Thought:
+    """A piece of the model's thinking, when the model streams it: shown to the person, never stored."""
+
+    text: str
+
+
+@dataclass(frozen=True, slots=True)
 class ToolStarted:
     """The agent called a tool."""
 
@@ -57,7 +64,7 @@ class Used:
     tokens: Tokens
 
 
-type ChatEvent = TextDelta | ToolStarted | ToolFinished | Used
+type ChatEvent = TextDelta | Thought | ToolStarted | ToolFinished | Used
 
 
 class Turn(BaseModel):
@@ -319,6 +326,9 @@ class StrandsRunner:
                     if event["data"].strip():
                         closed = True
                     yield TextDelta(event["data"])
+                    continue
+                if event.get("reasoning") and isinstance(event.get("reasoningText"), str):
+                    yield Thought(event["reasoningText"])
                     continue
                 message = event.get("message")
                 if not isinstance(message, dict):

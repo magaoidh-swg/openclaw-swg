@@ -54,7 +54,9 @@ service) and the Studio under `/studio`. Agents never use these pages; people do
 ## Trying it in a browser
 
 The repository has no browser test runner. A page is tried by hand or with a headless browser
-kept outside the repository (Playwright with a browser the machine already has works). Without a
+kept outside the repository (Playwright with a browser the machine already has works; use a current
+`playwright-core`: an older one starts the installed Edge or Chrome and loses it at once, with
+"Target page, context or browser has been closed"). Without a
 game:
 
 1. `npm run build`, then start the service with a state folder and the data API open:

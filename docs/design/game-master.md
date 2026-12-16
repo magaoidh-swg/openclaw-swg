@@ -1752,12 +1752,19 @@ holds no tool that changes the game, and it cannot rewrite approved content.
 ### Which model does which job
 
 The Studio service does three jobs with a model: the chat, writing a story, writing an arc. The
-Settings page stores, for each job, a provider, one of its models and an effort. The person says
-in the Studio what they are making, and that names the job.
+Settings page stores, for each job, a provider, one of its models and an effort: what a new
+conversation starts with. The person says in the Studio what they are making, and that names the
+job. Above the conversation they may then choose another provider, model, effort, and for
+Anthropic thinking on or off; that choice is sent with every turn and kept with the conversation.
 
 ```mermaid
 flowchart TD
-    turn["A chat turn, with the job the person chose"] --> own{"Is a model chosen<br/>for this job?"}
+    turn["A chat turn, with the job the person chose"] --> picked{"Did the chat send<br/>a choice of its own?"}
+    picked -- yes --> check{"Is the provider set up,<br/>and does it take this effort<br/>and thinking?"}
+    check -- no --> refuse["Refused with a sentence (422);<br/>nothing runs"]
+    check -- yes --> keep["Kept with the conversation<br/>(studio.conversation.choice)"]
+    keep --> reach
+    picked -- no --> own{"Is a model chosen<br/>for this job?"}
     own -- yes --> use["That provider, model and effort"]
     own -- no --> chat{"Is one chosen<br/>for Studio chat?"}
     chat -- yes --> use
@@ -1769,12 +1776,14 @@ flowchart TD
 
 | Question | Answer |
 |---|---|
-| Where are the choices kept? | In the stack's database, schema `studio`: one row for each provider, one for each job |
+| Where are the choices kept? | In the stack's database, schema `studio`: one row for each provider, one for each job, and the chat's own choice in its conversation's row (column `choice`, Studio migration 4) |
 | Where are the keys kept? | In the same row, encrypted (Fernet) with a key derived from the author token. The service decrypts one only to call the provider. The API never returns a key: only whether one is set and its last four characters |
 | What happens on a restart? | Nothing is lost and nothing has to be set again. The model is built for each turn from what is stored |
 | What happens when the author token changes? | The stored keys can no longer be read. The page shows them as not set, and they are entered again |
 | Can a person sign in with a subscription? | No. The providers allow other applications an API key only |
 | What is effort? | Anthropic: `output_config.effort`. OpenAI, xAI and compatible servers: `reasoning_effort`. Ollama has none. "The provider's default" sends nothing |
+| What is thinking? | Anthropic only: on sends `thinking: {type: adaptive}` (the model decides how long, guided by the effort), off sends `{type: disabled}`, the model's default sends nothing. The others have no switch: their effort decides. What the model thinks is streamed to the chat as it happens and is not stored |
+| What survives a restart? | Every conversation's choice, with the conversation. A chat that is open in a browser keeps its choice too, because it sends it with each turn |
 
 A turn stops when the same tool call is refused three times in a row for the same reason. The
 person is told what was refused and that nothing more was saved.

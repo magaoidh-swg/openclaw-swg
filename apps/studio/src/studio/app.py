@@ -21,7 +21,17 @@ from fastapi import APIRouter, Body, FastAPI, HTTPException, Query, Request, sta
 from pydantic import BaseModel, Field, JsonValue
 from strands import Agent
 
-from studio.agent import ChatRunner, RunnerInfo, StrandsRunner, TextDelta, ToolFinished, ToolStarted, Turn, Used
+from studio.agent import (
+    ChatRunner,
+    RunnerInfo,
+    StrandsRunner,
+    TextDelta,
+    Thought,
+    ToolFinished,
+    ToolStarted,
+    Turn,
+    Used,
+)
 from studio.auth import Operator, Service, SessionChecker
 from studio.config import Settings
 from studio.db import Conversation, Database, Message
@@ -30,6 +40,7 @@ from studio.models import (
     ELSEWHERE,
     JOBS,
     PROVIDERS,
+    ChatChoice,
     Effort,
     JobId,
     JobSaved,
@@ -42,6 +53,7 @@ from studio.models import (
     from_environment,
     hint,
     list_models,
+    picked,
     reach,
 )
 from studio.usage import Failing, ModelCall, Tokens, Usage, failing_jobs, summarise, tokens_from
@@ -111,6 +123,10 @@ class ChatRequest(BaseModel):
     messages: list[ChatMessage]
     conversation: str = Field(description="The conversation this turn belongs to.")
     job: JobId = Field(default="chat", description="What the person is making: it chooses the model.")
+    choice: ChatChoice | None = Field(
+        default=None,
+        description="The model chosen in the chat for this conversation. Without it, the job's model from Settings.",
+    )
 
 
 class ProviderView(BaseModel):
@@ -127,6 +143,8 @@ class ProviderView(BaseModel):
     key_hint: str | None
     key_source: Literal["settings", "environment"] | None
     efforts: list[Effort]
+    # Whether it has a switch for thinking apart from the effort (the chat offers on, off and the model's default).
+    thinking: bool
 
 
 class JobView(BaseModel):
@@ -238,6 +256,7 @@ def settings_routes(api: APIRouter, settings: Settings) -> None:
                         else "environment"
                     ),
                     efforts=list(kind.efforts),
+                    thinking=kind.thinking,
                 )
             )
         rows: list[JobView] = []
@@ -556,6 +575,9 @@ async def stream_turn(  # noqa: PLR0913, PLR0917 - one turn needs each of these
                 case TextDelta():
                     text.append(event.text)
                     controller.append_text(event.text)
+                case Thought():
+                    # shown as it happens, not kept: the stored turn is what the agent said and did
+                    controller.append_reasoning(event.text)
                 case ToolStarted():
                     call = await controller.add_tool_call(event.name, event.call_id)
                     call.append_args_text(json.dumps(event.args, ensure_ascii=False))
@@ -596,6 +618,15 @@ def chat_routes(api: APIRouter, settings: Settings) -> None:
         prompt = last_user_text(body.messages)
         if not prompt:
             raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "the message is empty")
+        if body.choice is None:
+            choice = await choice_for(request, settings, body.job)
+        else:
+            vault: Vault = request.app.state.vault
+            try:
+                choice = picked(settings, vault, body.choice, (await stored(db))[1])
+            except ValueError as error:
+                raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, str(error)) from error
+            await db.choose_for_conversation(conversation.id, body.choice.model_dump(mode="json"))
         # The stored conversation is the history the agent reads, not what the browser sent.
         earlier = await db.messages(conversation.id, settings.history_limit)
         history = [
@@ -608,8 +639,6 @@ def chat_routes(api: APIRouter, settings: Settings) -> None:
         await db.add_message(conversation.id, "user", prompt, [])
         if not earlier:
             await db.rename_conversation(conversation.id, prompt[:TITLE_FROM_FIRST_MESSAGE])
-
-        choice = await choice_for(request, settings, body.job)
 
         async def run(controller: RunController) -> None:
             await stream_turn(controller, runner, db, conversation.id, history, prompt, choice)

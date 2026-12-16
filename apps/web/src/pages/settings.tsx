@@ -301,6 +301,9 @@ export function SettingsPage() {
       {settings ? (
         <>
           <Section title="A model for each job">
+            <p className="text-sm text-muted-foreground">
+              For the Studio's jobs (Studio chat, a story, an arc) this is what a new conversation starts with: the chat itself can change the provider, the model, the effort and thinking for each conversation. A character answering a player always uses the model chosen here.
+            </p>
             <div className="flex flex-col gap-3">
               {settings.jobs.map((job) => (
                 // remount when what is stored changes, so the fields show it

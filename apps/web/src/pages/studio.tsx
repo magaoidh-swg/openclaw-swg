@@ -1,4 +1,5 @@
-// The studio: a chat with the authoring agent, which drafts content for the canon.
+// The studio: a chat with the authoring agent, which drafts content for the canon. The model, its effort and
+// thinking are chosen in the chat, for each conversation; Settings holds the keys and what a new one starts with.
 import { AssistantRuntimeProvider, type ThreadMessageLike } from "@assistant-ui/react";
 import { useDataStreamRuntime } from "@assistant-ui/react-data-stream";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -7,8 +8,11 @@ import { toast } from "sonner";
 import { Thread } from "@/components/thread.aui";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
-import { studio, type Conversation, type JobId, type JobSetting, type StudioInfo } from "@/lib/api";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { studio, type Conversation, type StudioInfo, type StudioSettings } from "@/lib/api";
+import { EFFORT_WORDS, MAKING, THINKING_WORDS, missing, starting, switchJob, switchProvider, usable, type ChatChoice, type Thinking } from "@/lib/chat-choice";
 import { ago } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
@@ -49,28 +53,144 @@ function toThread(messages: StoredMessage[]): ThreadMessageLike[] {
   });
 }
 
-/** What the person is making. It chooses the model (Settings): a story wants the strongest one. */
-const MAKING: Array<{ job: JobId; label: string; hint: string }> = [
-  { job: "chat", label: "Anything", hint: "Questions, themes, events, characters, places." },
-  { job: "story", label: "A story", hint: "Tell it from start to end, in one message. It comes back complete and playable." },
-  { job: "arc", label: "An arc", hint: "A story for the whole server, in phases over days or weeks." },
-];
+/** The model's list from its provider; a box to type an id in when the provider cannot list them. */
+function ModelPicker({ provider, value, onChange }: { provider: string; value: string; onChange: (model: string) => void }) {
+  const [models, setModels] = useState<string[]>();
+  useEffect(() => {
+    let current = true;
+    setModels(undefined);
+    studio.models(provider as never).then(
+      (list) => current && setModels(list.models),
+      () => current && setModels([]),
+    );
+    return () => {
+      current = false;
+    };
+  }, [provider]);
+  if (models === undefined) return <span className="text-xs text-muted-foreground">Listing its models…</span>;
+  if (!models.length) return <Input className="h-8 w-56" aria-label="Model" placeholder="The model's id" value={value} onChange={(e) => onChange(e.target.value)} />;
+  const list = value && !models.includes(value) ? [value, ...models] : models;
+  return (
+    <Select value={value} onValueChange={onChange}>
+      <SelectTrigger size="sm" className="max-w-64" aria-label="Model">
+        <SelectValue placeholder="Choose a model" />
+      </SelectTrigger>
+      <SelectContent>
+        {list.map((m) => (
+          <SelectItem key={m} value={m}>
+            {m}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
+  );
+}
 
-function Chat({ conversation, initial, onTurn, jobs }: { conversation: string; initial: ThreadMessageLike[]; onTurn: () => void; jobs: JobSetting[] }) {
-  const [job, setJob] = useState<JobId>("chat");
+/** What the person is making, and the provider, model, effort and thinking of this conversation. */
+function ChoiceBar({ choice, onChange, settings }: { choice: ChatChoice | undefined; onChange: (c: ChatChoice) => void; settings: StudioSettings | undefined }) {
+  const providers = settings?.providers ?? [];
+  const jobs = settings?.jobs ?? [];
+  const job = choice?.job ?? "chat";
+  const kind = providers.find((p) => p.id === choice?.provider);
+  const offered = providers.filter((p) => usable(p) || p.id === choice?.provider);
+  const problem = settings ? missing(choice, providers) : undefined;
+  return (
+    <div className="flex flex-col gap-1 border-b px-4 py-2 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="text-muted-foreground">I am making</span>
+        <div className="inline-flex overflow-hidden rounded-md border" role="radiogroup" aria-label="What you are making">
+          {MAKING.map((m) => (
+            <button
+              key={m.job}
+              role="radio"
+              aria-checked={job === m.job}
+              title={m.hint}
+              className={cn("px-3 py-1", job === m.job ? "bg-primary text-primary-foreground" : "hover:bg-muted")}
+              onClick={() => choice && onChange(switchJob(choice, m.job, jobs, providers))}
+            >
+              {m.label}
+            </button>
+          ))}
+        </div>
+        {choice ? (
+          <>
+            <Select value={choice.provider} onValueChange={(v) => onChange(switchProvider(choice, v, providers))}>
+              <SelectTrigger size="sm" aria-label="Provider">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {offered.map((p) => (
+                  <SelectItem key={p.id} value={p.id}>
+                    {p.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <ModelPicker provider={choice.provider} value={choice.model} onChange={(model) => onChange({ ...choice, model })} />
+            {kind && kind.efforts.length > 1 ? (
+              <Select value={choice.effort} onValueChange={(effort) => onChange({ ...choice, effort })}>
+                <SelectTrigger size="sm" aria-label="Effort">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {kind.efforts.map((e) => (
+                    <SelectItem key={e} value={e}>
+                      {EFFORT_WORDS[e] ?? e}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            ) : null}
+            {kind?.thinking ? (
+              <Select value={choice.thinking} onValueChange={(t) => onChange({ ...choice, thinking: t as Thinking })}>
+                <SelectTrigger size="sm" aria-label="Thinking">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {(Object.keys(THINKING_WORDS) as Thinking[]).map((t) => (
+                    <SelectItem key={t} value={t}>
+                      {THINKING_WORDS[t]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            ) : null}
+          </>
+        ) : null}
+      </div>
+      <span className="text-xs text-muted-foreground">
+        {problem ? <span className="text-destructive">{problem} </span> : null}
+        {MAKING.find((m) => m.job === job)?.hint} Chosen for this conversation; new ones start from the models on the{" "}
+        <Link className="underline" to="/settings">
+          Settings
+        </Link>{" "}
+        page, where the keys are.
+      </span>
+    </div>
+  );
+}
+
+function Chat({ conversation, initial, stored, onTurn, settings }: { conversation: string; initial: ThreadMessageLike[]; stored: unknown; onTurn: () => void; settings: StudioSettings | undefined }) {
+  const [choice, setChoice] = useState<ChatChoice | undefined>(() => (settings ? starting(stored, settings.jobs, settings.providers) : undefined));
+  useEffect(() => {
+    if (settings && !choice) setChoice(starting(stored, settings.jobs, settings.providers));
+  }, [settings, stored, choice]);
   // Read when a message is sent, so changing it does not start the thread again.
-  const making = useRef<JobId>(job);
-  making.current = job;
+  const chosen = useRef<ChatChoice | undefined>(choice);
+  chosen.current = choice;
   const body = useMemo(
     () => ({
       conversation,
       get job() {
-        return making.current;
+        return chosen.current?.job ?? "chat";
+      },
+      // without a choice (the Settings could not be read) the Studio uses the job's model from Settings
+      get choice() {
+        return chosen.current && chosen.current.model.trim() ? { ...chosen.current, model: chosen.current.model.trim() } : undefined;
       },
     }),
     [conversation],
   );
-  const model = jobs.find((j) => j.job === job);
   const runtime = useDataStreamRuntime({
     api: "/studio/chat",
     protocol: "data-stream",
@@ -82,26 +202,7 @@ function Chat({ conversation, initial, onTurn, jobs }: { conversation: string; i
   });
   return (
     <AssistantRuntimeProvider runtime={runtime}>
-      <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2 text-sm">
-        <span className="text-muted-foreground">I am making</span>
-        <div className="inline-flex overflow-hidden rounded-md border" role="radiogroup" aria-label="What you are making">
-          {MAKING.map((m) => (
-            <button key={m.job} role="radio" aria-checked={job === m.job} title={m.hint} className={cn("px-3 py-1", job === m.job ? "bg-primary text-primary-foreground" : "hover:bg-muted")} onClick={() => setJob(m.job)}>
-              {m.label}
-            </button>
-          ))}
-        </div>
-        <span className="text-xs text-muted-foreground">
-          {MAKING.find((m) => m.job === job)?.hint}
-          {model ? (
-            <>
-              {" "}
-              Model: {model.model}
-              {model.effort !== "default" ? `, effort ${model.effort}` : ""} (<Link className="underline" to="/settings">change</Link>)
-            </>
-          ) : null}
-        </span>
-      </div>
+      <ChoiceBar choice={choice} onChange={setChoice} settings={settings} />
       <Thread />
     </AssistantRuntimeProvider>
   );
@@ -113,15 +214,12 @@ export function StudioPage() {
   const [info, setInfo] = useState<StudioInfo>();
   const [problem, setProblem] = useState<string>();
   const [list, setList] = useState<Conversation[]>([]);
-  const [initial, setInitial] = useState<{ id: string; messages: ThreadMessageLike[] }>();
+  const [initial, setInitial] = useState<{ id: string; messages: ThreadMessageLike[]; choice: unknown }>();
 
   const refresh = () => studio.conversations().then(setList, (e: unknown) => setProblem(e instanceof Error ? e.message : String(e)));
-  const [jobs, setJobs] = useState<JobSetting[]>([]);
+  const [settings, setSettings] = useState<StudioSettings>();
   useEffect(() => {
-    studio.settings().then(
-      (s) => setJobs(s.jobs),
-      () => setJobs([]),
-    );
+    studio.settings().then(setSettings, () => setSettings(undefined));
   }, []);
 
   useEffect(() => {
@@ -134,7 +232,7 @@ export function StudioPage() {
     let current = true;
     fetch(`/studio/conversations/${conversation}`, { credentials: "same-origin" })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error("That conversation no longer exists."))))
-      .then((d: { messages: StoredMessage[] }) => current && setInitial({ id: conversation, messages: toThread(d.messages) }))
+      .then((d: { conversation: Conversation; messages: StoredMessage[] }) => current && setInitial({ id: conversation, messages: toThread(d.messages), choice: d.conversation.choice }))
       .catch((e: unknown) => {
         toast.error(e instanceof Error ? e.message : String(e));
         navigate("/author", { replace: true });
@@ -169,7 +267,7 @@ export function StudioPage() {
           {info ? (
             <>
               <Badge variant={info.ready ? "secondary" : "destructive"}>{info.ready ? "agent ready" : "agent not ready"}</Badge>{" "}
-              {info.provider} · {info.model} · {info.tools.length} tools
+              {info.tools.length} tools
               {info.problem ? <div className="mt-1 text-destructive">{info.problem}</div> : null}
             </>
           ) : problem ? (
@@ -204,7 +302,7 @@ export function StudioPage() {
       <section className="flex min-h-[70svh] min-w-0 flex-col md:h-svh">
         {conversation ? (
           ready ? (
-            <Chat key={initial.id} conversation={initial.id} initial={initial.messages} onTurn={() => void refresh()} jobs={jobs} />
+            <Chat key={initial.id} conversation={initial.id} initial={initial.messages} stored={initial.choice} onTurn={() => void refresh()} settings={settings} />
           ) : (
             <p className="p-6 text-sm text-muted-foreground">Loading…</p>
           )

@@ -229,6 +229,14 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
           "What the application's own model calls used: each run of a job in the Studio and each line a character says by itself, with the model, the tokens in and out, the time and whether it worked. Never what was asked or answered. Example: 12 runs of Writing a story on claude-opus-5-5, 1.2 million tokens in, about $6.10.",
       },
       {
+        word: "Effort",
+        means: "How hard a model works at a request: more effort is slower and costs more, and is worth it for a whole story. Each provider has its own steps; default leaves it to the provider. Chosen for each job on the Settings page, and for each conversation in the Studio's chat. Example: a story on high effort, a quick question on low.",
+      },
+      {
+        word: "Thinking",
+        means: "Whether a model reasons to itself before it answers. Where a provider has a switch for it (Anthropic), the Studio's chat offers on, off, or the model's default; with the others the effort decides. What it thinks is shown in the chat as it happens, and not kept. Example: thinking on for a long story, off for a short question.",
+      },
+      {
         word: "Tokens in, tokens out",
         means: "How a model's work is counted and billed: the pieces of text it was sent (in) and the pieces it wrote (out). A token is a word or a piece of one. Not the same thing as an agent's token, which is a secret.",
       },

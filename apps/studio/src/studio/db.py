@@ -59,6 +59,14 @@ MIGRATIONS: tuple[tuple[int, tuple[LiteralString, ...]], ...] = (
             "create index model_call_job on studio.model_call (job, n)",
         ),
     ),
+    (
+        4,
+        (
+            # The model the person chose in the chat for this conversation (studio.models.ChatChoice); null until
+            # they choose, and a new conversation starts from the job's model on the Settings page.
+            "alter table studio.conversation add column choice jsonb",
+        ),
+    ),
 )
 
 # How many of a job's newest runs are read to see whether it keeps failing.
@@ -72,6 +80,8 @@ class Conversation(BaseModel):
     title: str
     created: datetime
     updated: datetime
+    # The model chosen in the chat for it, as studio.models.ChatChoice reads it; None until one is chosen.
+    choice: dict[str, JsonValue] | None = None
 
 
 class Message(BaseModel):
@@ -243,7 +253,8 @@ class Database:
         async with self._pool.connection() as conn:
             rows = await (
                 await conn.execute(
-                    "select id, title, created, updated from studio.conversation order by updated desc limit %s",
+                    "select id, title, created, updated, choice from studio.conversation"
+                    " order by updated desc limit %s",
                     (limit,),
                 )
             ).fetchall()
@@ -253,10 +264,18 @@ class Database:
         async with self._pool.connection() as conn:
             row = await (
                 await conn.execute(
-                    "select id, title, created, updated from studio.conversation where id = %s", (conversation_id,)
+                    "select id, title, created, updated, choice from studio.conversation where id = %s",
+                    (conversation_id,),
                 )
             ).fetchone()
         return Conversation.model_validate(row) if row else None
+
+    async def choose_for_conversation(self, conversation_id: str, choice: dict[str, JsonValue]) -> None:
+        """Keep the model the person chose in the chat with the conversation."""
+        async with self._pool.connection() as conn:
+            await conn.execute(
+                "update studio.conversation set choice = %s where id = %s", (Jsonb(choice), conversation_id)
+            )
 
     async def rename_conversation(self, conversation_id: str, title: str) -> None:
         async with self._pool.connection() as conn:

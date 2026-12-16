@@ -20,6 +20,8 @@ error above its last line has failed.
   `postgres://postgres:test@127.0.0.1:5432/gm`, a throwaway container of `postgres:17-alpine`).
   Without it the store's PostgreSQL tests are skipped and every Studio test of the API is skipped:
   a green run without it has not checked them.
+- **A PostgreSQL test that times out at 5000 ms** on a busy machine is the machine, not the change:
+  run that file alone before you look further. CI is the judge.
 - **The Docker tests need a Unix socket**: run on Linux, macOS or WSL, not in a Windows shell.
 - One test file: `npx vitest run drivers/swg-source/roles.test.ts`. One test: add `-t "<name>"`.
 

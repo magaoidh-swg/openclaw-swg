@@ -16,7 +16,7 @@ import httpx
 from anthropic import AsyncAnthropic
 from cryptography.fernet import Fernet, InvalidToken
 from openai import AsyncOpenAI
-from pydantic import BaseModel, SecretStr
+from pydantic import BaseModel, Field, SecretStr
 from strands.models import CacheConfig, Model
 from strands.models.anthropic import AnthropicModel
 from strands.models.ollama import OllamaModel
@@ -27,6 +27,8 @@ from studio.config import Settings
 type ProviderId = Literal["anthropic", "openai", "xai", "compatible", "ollama"]
 type JobId = Literal["chat", "story", "arc", "voice"]
 type Effort = Literal["default", "low", "medium", "high", "xhigh", "max"]
+# Whether the model thinks before it answers: on, off, or what the model does when it is not told.
+type Thinking = Literal["default", "on", "off"]
 
 
 class ProviderKind(BaseModel):
@@ -38,6 +40,8 @@ class ProviderKind(BaseModel):
     needs_url: bool
     default_url: str | None = None
     efforts: tuple[Effort, ...]
+    # Whether the provider has a switch for thinking of its own, apart from the effort.
+    thinking: bool = False
 
 
 PROVIDERS: dict[ProviderId, ProviderKind] = {
@@ -47,6 +51,7 @@ PROVIDERS: dict[ProviderId, ProviderKind] = {
         needs_key=True,
         needs_url=False,
         efforts=("default", "low", "medium", "high", "xhigh", "max"),
+        thinking=True,
     ),
     "openai": ProviderKind(
         label="OpenAI",
@@ -152,8 +157,20 @@ class ModelChoice(BaseModel):
     base_url: str | None = None
     api_key: SecretStr | None = None
     max_tokens: int = 16000
-    # Where the choice came from: "settings" (the page) or "environment" (the server's variables).
-    source: Literal["settings", "environment"] = "settings"
+    thinking: Thinking = "default"
+    # Where the choice came from: "settings" (the page), "environment" (the server's variables), or "chat" (the
+    # person chose it in the Studio's chat, for one conversation).
+    source: Literal["settings", "environment", "chat"] = "settings"
+
+
+class ChatChoice(BaseModel):
+    """The model a person chose in the Studio's chat for one conversation. Stored with the conversation."""
+
+    job: JobId = "chat"
+    provider: ProviderId
+    model: str = Field(min_length=1, max_length=200)
+    effort: Effort = "default"
+    thinking: Thinking = "default"
 
 
 class Vault:
@@ -222,6 +239,37 @@ def choose(
     )
 
 
+def picked(
+    settings: Settings, vault: Vault, chosen: ChatChoice, providers: dict[ProviderId, ProviderSaved]
+) -> ModelChoice:
+    """The model a person chose in the chat. Raises ``ValueError`` with a sentence when it cannot be used.
+
+    The provider must be set up here (a key is never typed in the chat), and the effort and the thinking must be
+    ones the provider takes.
+    """
+    kind = PROVIDERS[chosen.provider]
+    if chosen.effort not in kind.efforts:
+        raise ValueError(f"{kind.label} takes effort {', '.join(kind.efforts)}")
+    if chosen.thinking != "default" and not kind.thinking:
+        raise ValueError(f"{kind.label} has no switch for thinking: its effort decides how much it thinks")
+    base_url, api_key = reach(settings, vault, chosen.provider, providers)
+    if kind.needs_key and api_key is None:
+        raise ValueError(f"{kind.label} has no API key: add one on the Settings page")
+    if kind.needs_url and not base_url:
+        raise ValueError(f"{kind.label} has no address: add one on the Settings page")
+    return ModelChoice(
+        job=chosen.job,
+        provider=chosen.provider,
+        model=chosen.model.strip(),
+        effort=chosen.effort,
+        thinking=chosen.thinking,
+        base_url=base_url,
+        api_key=api_key,
+        max_tokens=JOBS[chosen.job].max_tokens,
+        source="chat",
+    )
+
+
 def has_value(secret: SecretStr | None) -> bool:
     """An empty variable is no key."""
     return secret is not None and bool(secret.get_secret_value().strip())
@@ -256,6 +304,9 @@ def build_model(choice: ModelChoice) -> Model:
             params: dict[str, Any] = {}
             if choice.effort != "default":
                 params["output_config"] = {"effort": choice.effort}
+            if choice.thinking != "default":
+                # adaptive: the model decides how long to think, guided by the effort
+                params["thinking"] = {"type": "adaptive" if choice.thinking == "on" else "disabled"}
             # A turn of the authoring agent is many requests with the same long instructions and tool
             # definitions in front: cached, each request after the first pays a tenth for them. A character's
             # one line is a single short request, below what the provider caches.

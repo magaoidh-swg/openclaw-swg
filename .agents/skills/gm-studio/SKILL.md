@@ -24,6 +24,14 @@ source for how Strands is used, and this skill does not repeat it.
 - **Four jobs**, each with its own model and effort (`JOBS` in `models.py`): `chat`, `story`,
   `arc`, `voice`. A new use of a model is a new job there, so that it has a row on the Settings
   page and a line on the Model use page.
+- **The chat chooses its own model.** A chat turn may carry a `choice` (`ChatChoice`: job,
+  provider, model, effort, thinking); `picked` in `models.py` checks it against the provider and
+  the keys the Settings page holds, and it is kept in `studio.conversation.choice`. Without one the
+  job's model from Settings is used (`choose`). The page's rule is `apps/web/src/lib/chat-choice.ts`.
+- **Thinking** is a provider's own switch apart from the effort (`ProviderKind.thinking`): only
+  Anthropic has one, sent as `thinking: {type: adaptive | disabled}`. Strands streams the thinking
+  as `reasoningText` events; the runner yields them as `Thought` and the chat shows them through
+  `controller.append_reasoning`. They are never stored.
 - **Settings are rows, not files.** Providers and keys are entered on the Settings page
   (`settings_routes` in `app.py`); a key is encrypted at rest (`Vault`) and only its last four
   characters are ever shown (`hint`). The `STUDIO_MODEL_*` variables are the fallback
