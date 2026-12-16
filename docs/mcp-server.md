@@ -119,10 +119,15 @@ data API under `/api` on the same port as `/mcp`. `swg-source` driver only.
 | `SWG_MCP_WEB=open` | The data API is on with no sign-in. For a server reachable only on a trusted network |
 | `SWG_MCP_WEB_PASSWORD` (or `_FILE`), at least 12 characters | The data API is on behind one operator password; the session is a cookie that lasts twelve hours |
 | Neither | The data API is off |
+| `SWG_MCP_WEB_ACTIONS=on` or `off` | Whether the web application may run tools as the operator. Default: on behind a password, off when open |
 
-It answers what the store holds: an overview, stories, tool calls, events, characters, and the
-canon. The one thing it writes is the canon: a draft, an edit, a change of state. It never changes
-the game. `/mcp` keeps its bearer tokens whatever this is set to.
+It answers what the store holds: an overview, stories, tool calls, events, characters, the canon,
+the tools, and the change journal. It writes the canon: a draft, an edit, a change of state.
+
+With actions on, `POST /api/tools/<name>` runs a tool for a person in the web application. It is
+the same call an agent makes: the tool's guards apply, and the activity log records it under the
+role `operator`. `nge_eval`, `nge_qatool`, `nge_console` and `nge_restart` are refused
+there. `/mcp` keeps its bearer tokens whatever these are set to.
 
 Running the web application, the studio and their database with this server:
 [stack.md](stack.md).

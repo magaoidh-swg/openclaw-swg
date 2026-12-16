@@ -11,21 +11,23 @@
  *   node swg-source-mcp.mjs --import-store <stories.db>   copy a SQLite store into the configured store, then exit
  * Data API for the web application, under /api: SWG_MCP_WEB_PASSWORD (or _FILE) switches it on behind a
  * sign-in; SWG_MCP_WEB=open switches it on with none, for a server on a trusted network only.
+ * SWG_MCP_WEB_ACTIONS: whether the web application may run tools as the operator (on, off). Default: on behind
+ * a password, off when open.
  * Roles (roles.ts): SWG_MCP_TOKEN_<ROLE> or SWG_MCP_TOKEN_<ROLE>_FILE gives that role its own token.
  */
 import { readFileSync } from "node:fs";
-import { serveHttp, serveStdio, type McpOptions } from "../../packages/core/mcp.js";
+import { runTool, serveHttp, serveStdio, type McpOptions } from "../../packages/core/mcp.js";
 import { openStore, sharedStore } from "../../packages/core/store.js";
 import { createDockerClient } from "../../packages/docker-engine/docker.js";
 import { guidePrompts, guideResources } from "./guides.js";
 import { instructions } from "./instructions.js";
 import { createWeb, WEB_PASSWORD_MIN } from "../../packages/web/api.js";
-import { roleOptions, ROLES } from "./roles.js";
+import { OPERATOR_BLOCKED, OPERATOR_ROLE, roleOptions, ROLES } from "./roles.js";
 import { REQUIRED_KEYS, type NgeServer } from "./server.js";
 import { createTools, resolveSettings } from "./tools.js";
 
 /** The repository's version (package.json); tests/version.test.ts holds them together. */
-export const VERSION = "0.15.0";
+export const VERSION = "0.16.0";
 
 function fail(message: string): never {
   console.error(`[swg-gamemaster] ${message}`);
@@ -139,6 +141,10 @@ async function main(): Promise<void> {
   const webPassword = env.SWG_MCP_WEB_PASSWORD?.trim() || (env.SWG_MCP_WEB_PASSWORD_FILE ? readFileSync(env.SWG_MCP_WEB_PASSWORD_FILE, "utf8").trim() : undefined);
   if (webPassword !== undefined && webPassword.length < WEB_PASSWORD_MIN) fail(`SWG_MCP_WEB_PASSWORD must be at least ${WEB_PASSWORD_MIN} characters`);
   const webOpen = env.SWG_MCP_WEB?.trim().toLowerCase() === "open";
+  const actionsSetting = env.SWG_MCP_WEB_ACTIONS?.trim().toLowerCase();
+  if (actionsSetting && actionsSetting !== "on" && actionsSetting !== "off") fail("SWG_MCP_WEB_ACTIONS must be on or off");
+  const webActions = actionsSetting ? actionsSetting === "on" : !!webPassword;
+  let runs = 0;
   const web = webPassword || webOpen
     ? createWeb({
         password: webPassword || undefined,
@@ -151,12 +157,25 @@ async function main(): Promise<void> {
           setting: settings.setting,
           online: game ? await game.online().catch((e: unknown) => `unavailable: ${e instanceof Error ? e.message : String(e)}`) : undefined,
         }),
+        tools: () =>
+          options.tools.map((t) => ({
+            name: t.name,
+            label: t.label,
+            description: t.description,
+            parameters: t.parameters,
+            roles: ROLES.filter((r) => r.tools.includes(t.name)).map((r) => r.name),
+            blocked: OPERATOR_BLOCKED[t.name],
+          })),
+        runTool: webActions ? (name, args, signal) => runTool(options, name, args, { id: `web-${++runs}`, client: "web", role: OPERATOR_ROLE, signal }) : undefined,
+        changes: () => game?.gm.journalEntries() ?? [],
       })
     : undefined;
   const http = await serveHttp(options, { port, host: env.SWG_MCP_HOST, token: readToken(env), roles, web });
   // Read the game's events into the store whether or not an agent is waiting for them.
   game?.startIntake(3000);
-  console.error(`[swg-gamemaster] data API (/api): ${web ? (webPassword ? "on, behind the operator password" : "on, OPEN: no sign-in") : "off (set SWG_MCP_WEB_PASSWORD, or SWG_MCP_WEB=open on a trusted network)"}`);
+  console.error(
+    `[swg-gamemaster] data API (/api): ${web ? `${webPassword ? "on, behind the operator password" : "on, OPEN: no sign-in"}; the operator's actions (running tools from the web application): ${webActions ? "on" : "off"}` : "off (set SWG_MCP_WEB_PASSWORD, or SWG_MCP_WEB=open on a trusted network)"}`,
+  );
   console.error(`[swg-gamemaster] listening on ${env.SWG_MCP_HOST ?? "0.0.0.0"}:${port}/mcp${roles.length ? `; roles with a token: ${roles.map((r) => `${r.name} (${r.options.tools.length} tools)`).join(", ")}` : ""}`);
   for (const sig of ["SIGTERM", "SIGINT"] as const) process.on(sig, () => http.close(() => process.exit(0)));
 }

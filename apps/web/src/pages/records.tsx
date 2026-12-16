@@ -1,7 +1,7 @@
 // The read pages: Now, Stories, one story, Characters, one character, Activity, Events.
 import { useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
-import { CallsTable, Empty, EventsTable, Expand, Code, Loading, Page, PlayerLink, Section, StateBadge, StoriesTable } from "@/components/rows";
+import { CallsTable, Empty, EventsTable, Expand, Code, Loading, Page, PlayerLink, Section, StateBadge, StoriesTable, storyState } from "@/components/rows";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -10,6 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { api, type Character, type GameEvent, type Overview, type Story, type StoryNote, type ToolCall } from "@/lib/api";
 import { ago, eventText, pretty, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
+import { CharacterActions, StoryActions } from "@/pages/operate";
 
 const Stat = ({ value, label }: { value: number; label: string }) => (
   <Card>
@@ -68,7 +69,7 @@ export function NowPage() {
 export function StoriesPage() {
   const [params, setParams] = useSearchParams();
   const status = params.get("status") ?? "open";
-  const stories = useLoad(() => api.get<Story[]>(`stories?status=${status}`), [status]);
+  const stories = useLoad(() => api.get<Story[]>(status === "archived" ? "stories?archived=only" : `stories?status=${status}`), [status]);
   return (
     <Page
       title="Stories"
@@ -82,6 +83,7 @@ export function StoriesPage() {
             <SelectItem value="open">Open</SelectItem>
             <SelectItem value="closed">Closed</SelectItem>
             <SelectItem value="all">All</SelectItem>
+            <SelectItem value="archived">Archived</SelectItem>
           </SelectContent>
         </Select>
       }
@@ -130,7 +132,8 @@ export function StoryPage() {
           <Page
             title={
               <span className="inline-flex items-center gap-2">
-                {d.story.title} <StateBadge state={d.story.status} />
+                {d.story.title} <StateBadge state={storyState(d.story)} />
+                {d.story.archived ? <Badge variant="outline">archived</Badge> : null}
               </span>
             }
             hint={
@@ -143,6 +146,9 @@ export function StoryPage() {
               <Card>
                 <CardContent className="text-sm whitespace-pre-wrap">{d.story.brief}</CardContent>
               </Card>
+            </Section>
+            <Section title="What you can do">
+              <StoryActions story={d.story} onChanged={detail.reload} />
             </Section>
             <Section title={`Timeline (${items.length})`}>
               {items.length ? (
@@ -226,6 +232,9 @@ export function CharacterPage() {
     <Loading of={detail}>
       {(d) => (
         <Page title={d.player} hint={<Link to="/characters">All characters</Link>}>
+          <Section title="Ask the game">
+            <CharacterActions player={d.player} />
+          </Section>
           <Section title="Stories">
             <StoriesTable stories={d.stories} />
           </Section>

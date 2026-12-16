@@ -69,10 +69,25 @@ describe("nge_story", () => {
     expect(await server.gm.story({ action: "list" })).toMatch(new RegExp(`^${id}  open  kira \\(online now\\)  "The Well at Dusk"  1 note\\(s\\)`));
     await server.gm.story({ action: "brief", story: id, brief: "A new plan." });
     expect(await server.gm.story({ action: "read", story: id })).toContain("A new plan.");
-    expect(await server.gm.story({ action: "close", story: id, text: "The farmer is safe; Dravis is named." })).toBe(`story ${id} closed`);
+    expect(await server.gm.story({ action: "close", story: id, text: "The farmer is safe; Dravis is named." })).toBe(`story ${id} closed (done)`);
     expect(await server.gm.story({ action: "list" })).toBe("(no open stories)");
-    expect(await server.gm.story({ action: "list", status: "all" })).toContain("closed");
+    expect(await server.gm.story({ action: "list", status: "all" })).toContain("closed (done)");
     await expect(server.gm.story({ action: "note", story: id, text: "late" })).rejects.toThrow(/is closed/);
+  });
+
+  it("closes a story as failed or abandoned, and archives a closed one out of the lists", async () => {
+    const { server } = await boot();
+    const id = /story (\S+) opened/.exec(await server.gm.story({ action: "open", player: "Kira", title: "The Long Way", brief: BRIEF }))?.[1] ?? "";
+    await expect(server.gm.story({ action: "archive", story: id })).rejects.toThrow(/is open: close it first/);
+    await expect(server.gm.story({ action: "close", story: id, text: "x", result: "lost" })).rejects.toThrow(/result must be one of done, failed, abandoned/);
+    expect(await server.gm.story({ action: "close", story: id, text: "She never came back to the well.", result: "abandoned" })).toBe(`story ${id} closed (abandoned)`);
+    expect(await server.gm.story({ action: "read", story: id })).toContain(`story ${id} (closed, abandoned) for kira`);
+    expect(await server.gm.story({ action: "archive", story: id })).toContain("archived");
+    expect(await server.gm.story({ action: "list", status: "all" })).toBe("(no stories)");
+    expect(await server.gm.story({ action: "list", status: "archived" })).toContain(`${id}  closed (abandoned)`);
+    expect(await server.gm.story({ action: "read", story: id })).toContain("(closed, abandoned, archived)");
+    expect(await server.gm.story({ action: "archive", story: id, restore: true })).toBe(`story ${id} is back in the lists`);
+    expect(await server.gm.story({ action: "list", status: "closed" })).toContain(id);
   });
 
   it("refuses bad input and a sixth open story", async () => {

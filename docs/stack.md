@@ -45,6 +45,17 @@ what each value is.
 | `http://<host>:8080/` | People: the web application |
 | `http://<host>:8080/mcp` | Agents, with `Authorization: Bearer <a token>` |
 
+### A name on your network
+
+The stack listens on one port of the host. To reach it by a name such as
+`http://swg-gamemaster.local:8080/`, publish that name on the network for the host's address: with
+mDNS, `avahi-publish -a -R swg-gamemaster.local <host address>` kept running on the host, or a
+record in your router's DNS.
+
+For the name without a port, put the host's reverse proxy in front: route the name to the `web`
+container's port 8080 and leave responses unbuffered (the live feed, the chat and MCP all stream).
+One stack serves one game server; a second game server gets a second stack and its own name.
+
 ## The pages
 
 | Page | Shows | Can do |
@@ -52,8 +63,10 @@ what each value is.
 | Now | Open stories, who is online, the latest tool calls and game events, live | |
 | Studio | A chat with the authoring agent: it looks things up in the game and saves drafts | Ask for a theme, a server event, a character, a place, a template |
 | Canon | Everything written about the world, by kind and state | Write, edit (each save is a version), approve, switch on, end, archive |
-| Stories, and one story | Each in-game story's brief and one timeline of its notes, the tool calls made for it and what the game reported | |
-| Characters, and one character | Everyone the game master has dealt with | |
+| Stories, and one story | Each in-game story's brief and one timeline of its notes, the tool calls made for it and what the game reported | Add a note for the agent, rewrite the brief, close it as done, failed or abandoned, archive it |
+| Characters, and one character | Everyone the game master has dealt with | Ask the game for the character's situation, sheet and journal quests; abandon a quest the game master wrote |
+| Changes | What the game master changed in the game: scenes, quests, grants, spawns | End a scene, undo a change |
+| Tools, and one tool | Every tool, what an agent is told about it, and which roles hold it | Run it with a form |
 | Activity | Every tool call an agent made, with arguments and result | Filter by tool, role, character, story, failed |
 | Events | The game's events as stored | Filter |
 
@@ -73,6 +86,21 @@ The compose file runs the data API open (`GM_WEB=open`): anyone who can reach th
 the activity and write the canon. That is for a home network. To require a password, set
 `SWG_MCP_WEB_PASSWORD` on `core` in place of `SWG_MCP_WEB`; the web application then asks for it,
 and the studio accepts whoever `core` accepts. Agents always need a token for `/mcp`.
+
+### Acting from the web application
+
+The actions in the table above are tool calls. A person's action goes through the same tool as an
+agent's, with the same guards, and is in the activity log under the role `operator`. Where a
+tool needs the owner's confirmation, the page asks for it.
+
+| `GM_WEB_ACTIONS` | |
+|---|---|
+| `off` (the default in the compose file) | The pages only read, and write the canon |
+| `on` | People can act. With no sign-in, that is everyone who can reach the port |
+
+Four tools are never run from the web application, whatever the setting: running code in the game
+(`nge_eval`), QA commands, raw console commands, and stopping or restarting the game server.
+Those stay with an agent that holds the main token.
 
 `core` holds the Docker socket: it is how the game master reaches the game server, and it is
 host-level access. Give the main token only to an agent you would give a shell on that host; the
