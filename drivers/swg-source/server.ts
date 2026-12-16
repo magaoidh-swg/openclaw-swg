@@ -364,6 +364,10 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
       }
       if (!events.length) return;
       for (const ev of events) remember(ev);
+      // Rewards and the next quest of a chain: started here, not awaited. They send bridge calls of
+      // their own, whose results this same reader delivers.
+      const quests = events.filter((ev) => ev.type === "chronicle");
+      if (quests.length) void gm().gameEvents(quests);
       try {
         const s = await store();
         await s.addEvents(

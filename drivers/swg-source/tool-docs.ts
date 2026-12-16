@@ -286,6 +286,25 @@ export const TOOL_DOCS: ToolDocs = {
       },
       { ask: "Which chronicles does kira have running?", args: { player: "kira", action: "status" } },
       { ask: "The scene at the well is over: complete that task.", args: { player: "kira", action: "advance", chronicle: "4398046511200" } },
+      {
+        ask: "A two-part job for kira that pays by itself: scout the camp for 500 credits, then a second quest to clear it.",
+        args: {
+          player: "kira",
+          action: "create",
+          title: "Eyes on the Camp",
+          text: "Find the raider camp north of Anchorhead. Dravis pays 500 credits for its position.",
+          by: "Dravis",
+          tasks: [{ relic: "relic_goto_global_generic", title: "Find the camp", text: "Get close enough to count them.", planet: "tatooine", x: 120, z: -5200, place: "Raider camp" }],
+          rewards: [{ kind: "credits", count: 500 }],
+          then: {
+            title: "Break the Camp",
+            text: "Dravis wants the raiders gone. Five of them, and the job is done.",
+            by: "Dravis",
+            tasks: [{ relic: "relic_destroy_tusken_raider", title: "Drive them off", text: "Defeat the raiders at the camp.", count: 5, target: "tusken_raider", planet: "tatooine", x: 120, z: -5200, place: "Raider camp" }],
+            rewards: [{ kind: "xp", name: "quest_combat", count: 2000 }],
+          },
+        },
+      },
     ],
   },
   nge_qatool: {

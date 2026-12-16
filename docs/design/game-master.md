@@ -250,6 +250,35 @@ stateDiagram-v2
     end note
 ```
 
+What the game reports about a chronicle, and what the game master does with it:
+
+```mermaid
+sequenceDiagram
+    participant G as Game (the quest and its watcher)
+    participant S as Game master service
+    participant D as Its database
+    participant A as Agent (through the tells channel)
+    G->>S: chronicle event: activated
+    G->>S: chronicle event: task 1 of 3
+    S->>D: note in the story's log
+    G->>S: chronicle event: complete
+    S->>D: mark it ended (so it is never paid twice)
+    S->>G: grant each reward (the usual grant rules)
+    S->>G: start the quest that follows, if one was written
+    S->>D: note in the story's log: what was paid, what was started
+    G-->>A: one message: the quest is complete
+    Note over A: optional: the agent decides whether anything else should happen
+```
+
+| Question | Answer |
+|---|---|
+| Who writes the rewards and the chain? | Whoever writes the quest: an agent with `nge_chronicle`, or a person from the Tools page |
+| Who pays, and when? | The service, when the game's event arrives. No agent has to be connected |
+| Where is the promise kept? | In the game master's database, under the quest's object id. Not in the game |
+| What if the service is down when the quest completes? | The event waits in the game's events file. The service reads on from where it stopped, and pays then, if the player is still online |
+| What if the player has logged off by then? | The grant is refused and the story's log says so. Paying a player at their next login is not built |
+| Can it pay twice? | No. The quest is marked ended before the first grant is sent |
+
 ### A scene actor
 
 ```mermaid
@@ -391,7 +420,8 @@ holds no tool that changes the game, and it cannot rewrite approved content.
 | Web application | Builds; its API is tested; the pages have not had a person's review |
 | The operator's actions in the web application | Automated tests; driven in a real browser against the three images, and read-only against a live server |
 | Arcs | Automated tests of the clock, counts, suspension and a long stop, on SQLite and PostgreSQL; driven in a real browser. Not yet run over days with players |
-| An in-game agent running a whole story from a plain request | Not yet |
+| An in-game agent running a whole story from a plain request | Done in game with a test character: situation, brief, a quest with a journey, an actor that heard the player and answered, an ending with a thread left open |
+| A live scene waking the agent; chronicle events; rewards and chains | Played in game with a test character |
 
 ## 11. What is still open
 

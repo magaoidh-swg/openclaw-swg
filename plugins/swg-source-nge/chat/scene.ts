@@ -8,6 +8,8 @@ import { parseEventLine } from "../../../drivers/swg-source/bridge.js";
 
 /** How a scene message starts. The channel sends no automatic reply and no notices for these. */
 export const SCENE_MESSAGE_PREFIX = "(scene ";
+/** How the message about a finished quest starts. Handled like a scene message. */
+export const QUEST_MESSAGE_PREFIX = "(quest ";
 
 /** The moments worth waking an agent for. Arrivals, departures and expiries are not. */
 const WAKING_KINDS = new Set(["heard", "attacked", "half", "low", "defeated", "gift"]);
@@ -18,7 +20,28 @@ const SPOKEN_MAX = 300;
 const MOMENTS_MAX = 6;
 
 export function isSceneMessage(text: string): boolean {
-  return text.startsWith(SCENE_MESSAGE_PREFIX);
+  return text.startsWith(SCENE_MESSAGE_PREFIX) || text.startsWith(QUEST_MESSAGE_PREFIX);
+}
+
+/** A quest the game master wrote has ended: worth one message, so the story can go on. */
+function questMessage(line: string, agentName: string): string | undefined {
+  const ev = parseEventLine(line);
+  if (!ev || ev.type !== "chronicle" || !ev.player || (ev.kind !== "complete" && ev.kind !== "abandoned")) return undefined;
+  let title = "";
+  try {
+    title = String((JSON.parse(ev.raw) as { title?: unknown }).title ?? "");
+  } catch {
+    // the kind and the player are enough
+  }
+  return JSON.stringify({
+    ts: ev.ts,
+    type: "tell",
+    from: ev.player.trim().toLowerCase(),
+    to: agentName,
+    text:
+      `${QUEST_MESSAGE_PREFIX}${title.replace(/\s+/g, " ").slice(0, 60)}) This is not a tell. The game reports that ${ev.player} ${ev.kind === "complete" ? "completed" : "abandoned"} this quest of yours. ` +
+      `Its rewards and the quest that follows it, if it had any, are handled by the server. Read the story (nge_story) and decide whether anything should happen now. What you write as your answer is not shown to the player.`,
+  });
 }
 
 function moment(kind: string, who: string, actor: string, text: string | undefined): string {
@@ -45,7 +68,13 @@ function moment(kind: string, who: string, actor: string, text: string | undefin
  */
 export function sceneMessages(lines: readonly string[], agentName: string, busy: (player: string) => boolean): string[] {
   const groups = new Map<string, { who: string; scene: string; ts: string; moments: string[]; more: number }>();
+  const quests: string[] = [];
   for (const line of lines) {
+    const quest = questMessage(line, agentName);
+    if (quest) {
+      quests.push(quest);
+      continue;
+    }
     const ev = parseEventLine(line);
     if (!ev || ev.type !== "scene" || !ev.scene || !ev.actor || !ev.who || !ev.kind || !WAKING_KINDS.has(ev.kind)) continue;
     const who = ev.who.trim().toLowerCase();
@@ -57,7 +86,7 @@ export function sceneMessages(lines: readonly string[], agentName: string, busy:
     else group.more += 1;
     groups.set(key, group);
   }
-  return [...groups.values()].map((g) =>
+  return [...quests, ...[...groups.values()].map((g) =>
     JSON.stringify({
       ts: g.ts,
       type: "tell",
@@ -67,5 +96,5 @@ export function sceneMessages(lines: readonly string[], agentName: string, busy:
         `${SCENE_MESSAGE_PREFIX}${g.scene}) This is not a tell. While you were away your actors sensed: ${g.moments.join("; ")}` +
         `${g.more ? `; and ${g.more} more (nge_scene_events)` : ""}. Carry the scene on through nge_actor and nge_scene_events. What you write as your answer is not shown to the player.`,
     }),
-  );
+  )];
 }

@@ -3,6 +3,22 @@
 Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions are tags
 `<plugin id>-v<version>`.
 
+## Server 0.18.0, plugin `swg-source-nge` 0.7.0
+
+The game reports how a quest moves on, and a quest can pay and continue by itself. Needs the GM
+bridge with chronicle events (swgsource-dsrc at 155e04a).
+
+- **Chronicle events.** The bridge's watcher on each quest the game master wrote reports
+  activated, each task, complete and abandoned. The service stores them, and logs each in the
+  story the quest belongs to.
+- **Rewards.** `nge_chronicle` takes `rewards`: items, credits, xp, a buff. The service grants
+  them when the game reports the quest complete, once, under the grant rules, with no agent
+  connected.
+- **Chains.** `then` is the quest that follows, with the same fields; it starts when this one
+  completes. Up to five in a chain. An abandoned quest pays nothing and ends the chain.
+- **Plugin 0.7.0.** A quest of the agent's own that is completed or abandoned sends it one
+  message, so the story can go on.
+
 ## Server 0.17.3, plugin `swg-source-nge` 0.6.0
 
 Found in the first story an agent ran end to end in game: the player answered the actor aloud, and

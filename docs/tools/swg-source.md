@@ -836,6 +836,8 @@ Write a quest into an online character's journal with the game's own Chronicles 
 - create: title, text (the description), by (the chronicler named in the journal) and 1-12 tasks, done strictly in order. The quest starts at once. A player can have 4 chronicles active.
 - status: the character's active chronicles, with their object ids and the task each is on.
 - advance: complete the current task of one chronicle (for a task your own scene resolves). abandon: remove one.
+A chronicle can pay and continue by itself. rewards (up to 5: items, credits, xp, a buff) are granted by this server the moment the game reports the quest complete, once, under nge_grant's rules. then is the quest that follows, with the same fields: it starts when this one completes. Up to 5 quests in a chain. No agent has to be connected for either. Promise in a quest's text only what its rewards hold. An abandoned quest pays nothing and ends the chain.
+The game reports a quest's progress as chronicle events (nge_events types=chronicle: activated, task, complete, abandoned); with story=<id> each is logged in the story.
 Each task is built on a relic (nge_catalog kind=relic); its UIType is the kind of task:
 - Kill: defeat count of the relic's creature, or of target if you name one. With message and drop, each kill has that percent chance to count.
 - Location: travel to the relic's place; relic_goto_global_generic goes to the planet, x, z, place you give.
@@ -848,6 +850,7 @@ Examples:
 - "A short quest for kira: a comm call, a trip to an old well, then clear out some Tuskens." → {"player":"kira","action":"create","title":"The Well at Dusk","text":"A moisture farmer swears something has been taking water from the old well east of Mos Eisley. He is afraid to go himself.","by":"Vess Tarkin","tasks":[{"relic":"relic_comm_message_box","title":"A plea for help","text":"Read the farmer's message.","message":"They come at dusk. I can hear them from the house. Please, go and look. I will pay what I can."},{"relic":"relic_goto_global_generic","title":"Find the old well","text":"Travel to the well east of Mos Eisley.","planet":"tatooine","x":3900,"z":-4600,"place":"The Old Well"},{"relic":"relic_destroy_tusken_raider","title":"Drive them off","text":"Defeat the raiders camped at the well.","count":5,"target":"tusken_raider","planet":"tatooine","x":3910,"z":-4600,"place":"Raider Camp"}]}
 - "Which chronicles does kira have running?" → {"player":"kira","action":"status"}
 - "The scene at the well is over: complete that task." → {"player":"kira","action":"advance","chronicle":"4398046511200"}
+- "A two-part job for kira that pays by itself: scout the camp for 500 credits, then a second quest to clear it." → {"player":"kira","action":"create","title":"Eyes on the Camp","text":"Find the raider camp north of Anchorhead. Dravis pays 500 credits for its position.","by":"Dravis","tasks":[{"relic":"relic_goto_global_generic","title":"Find the camp","text":"Get close enough to count them.","planet":"tatooine","x":120,"z":-5200,"place":"Raider camp"}],"rewards":[{"kind":"credits","count":500}],"then":{"title":"Break the Camp","text":"Dravis wants the raiders gone. Five of them, and the job is done.","by":"Dravis","tasks":[{"relic":"relic_destroy_tusken_raider","title":"Drive them off","text":"Defeat the raiders at the camp.","count":5,"target":"tusken_raider","planet":"tatooine","x":120,"z":-5200,"place":"Raider camp"}],"rewards":[{"kind":"xp","name":"quest_combat","count":2000}]}}
 ```
 
 | Parameter | Type | Required | |
@@ -857,6 +860,8 @@ Examples:
 | `title` | string |  | create: the quest's name, up to 60 characters. |
 | `text` | string |  | create: the quest description shown in the journal, up to 500 characters. |
 | `by` | string |  | create: the chronicler's name shown in the journal. Default Holocron. |
+| `rewards` | array |  | create: what completing the quest pays, granted by this server when the game reports it complete. |
+| `then` | object |  | create: the quest that follows this one: title, text, by, tasks, and its own rewards and then. It starts by itself when this one completes. |
 | `tasks` | array |  | create: the tasks, in the order the player does them. |
 | `chronicle` | string |  | advance, abandon: the chronicle's object id, from action=status. |
 | `story` | string |  | create: a story id from nge_story: the quest is logged there. |
