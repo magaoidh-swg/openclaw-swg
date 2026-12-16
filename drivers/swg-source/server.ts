@@ -9,6 +9,8 @@ import {
   CATALOG_KINDS,
   encodeQuery,
   formatCatalogRows,
+  formatPlaceRows,
+  byNameFirst,
   formatEvent,
   ORACLE_NAME,
   parseBridgeReply,
@@ -927,19 +929,10 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
           if (k === "place") {
             // one table per planet; a row is: name, circle or rectangle, centre x, centre z, radius
             const found = await run(name, ["grep", "-r", "-i", "-F", "--include=region_*.tab", "-e", text, "--", inMain(table.path)], { signal, allowFail: true });
-            const rows: string[] = [];
-            for (const line of found.stdout.split("\n")) {
-              const m = /region_([a-z0-9_]+)\.tab:(.*)$/.exec(line);
-              const cells = m?.[2]?.split("\t") ?? [];
-              const [region, shape, x, z, radius] = cells;
-              if (!m || !region || shape !== "circle" || !x || !z || Number.isNaN(Number(x)) || Number.isNaN(Number(z))) continue;
-              rows.push(`${region.replace(/^@[a-z0-9_]+:/, "")}  | planet ${m[1]}, x ${Math.round(Number(x))}, z ${Math.round(Number(z))}, radius ${Math.round(Number(radius ?? 0))} m`);
-            }
+            const rows = formatPlaceRows(found.stdout);
             if (!rows.length) continue;
             hits += rows.length;
             const room = Math.max(0, limit - total);
-            // the big named areas first: a city's centre is more use than one of its delivery spots
-            rows.sort((a, b) => Number(/radius (\d+)/.exec(b)?.[1] ?? 0) - Number(/radius (\d+)/.exec(a)?.[1] ?? 0));
             out.push(`[place] ${rows.length} match(es); use as ${table.use}`);
             for (const row of rows.slice(0, room)) out.push(`  ${row}`);
             if (rows.length > room) out.push(`  (${rows.length - room} more not shown; narrow the query or raise max)`);
@@ -951,7 +944,8 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
             out.push(`[${k}] cannot read ${table.path}: ${clip(r.stderr, 200)}`);
             continue;
           }
-          const rows = "nameColumn" in table ? formatCatalogRows(r.stdout, 7, table.nameColumn, table.namePrefix) : formatCatalogRows(r.stdout);
+          // the row is matched whole (a creature's group, an item's script), so the names that match come first
+          const rows = byNameFirst("nameColumn" in table ? formatCatalogRows(r.stdout, 7, table.nameColumn, table.namePrefix) : formatCatalogRows(r.stdout), text);
           if (!rows.length) continue;
           hits += rows.length;
           const room = Math.max(0, limit - total);

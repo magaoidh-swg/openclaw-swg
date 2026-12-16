@@ -6,6 +6,8 @@ import {
   completeLines,
   encodeQuery,
   formatCatalogRows,
+  formatPlaceRows,
+  byNameFirst,
   parseBridgeReply,
   parseEventLine,
   parseInboxLine,
@@ -103,6 +105,27 @@ describe("journal", () => {
     expect(undoTarget(j)?.id).toBe("a");
     expect(undoTarget(j, "b")).toBeUndefined();
     expect(undoTarget(j, "a")?.id).toBe("a");
+  });
+});
+
+describe("places and name matches", () => {
+  it("reads the planets' region tables, with their Windows line endings, biggest first", () => {
+    const grep = [
+      '/x/region/region_corellia.tab:regionName\tgeometry\tminX_or_centerX\r',
+      '/x/region/region_corellia.tab:s\t"e(rectangle=0,circle=1)[rectangle]"\tf\tf\r',
+      "/x/region/region_corellia.tab:coronet_deliver_3\tcircle\t-120.4\t-4610.9\t5\t\tnormal\r",
+      "/x/region/region_corellia.tab:coronet_nobuild_1\tcircle\t-178\t-4504\t1000\t\tnormal\r",
+      "/x/region/region_corellia.tab:@corellia_region_names:coronet_hills\trectangle\t0\t0\t10\t10\r",
+      "",
+    ].join("\n");
+    expect(formatPlaceRows(grep)).toEqual(["coronet_nobuild_1  | planet corellia, x -178, z -4504, radius 1000 m", "coronet_deliver_3  | planet corellia, x -120, z -4611, radius 5 m"]);
+    expect(formatPlaceRows("")).toEqual([]);
+  });
+
+  it("puts the rows whose name is asked for before the rows that only mention it", () => {
+    const rows = [{ name: "afarathu_cult_brute" }, { name: "thug_leader" }, { name: "street_thug" }, { name: "thug" }, { name: "gang_thug_boss" }];
+    expect(byNameFirst(rows, "thug").map((r) => r.name)).toEqual(["thug", "thug_leader", "street_thug", "gang_thug_boss", "afarathu_cult_brute"]);
+    expect(byNameFirst([{ name: "womp_rat" }, { name: "a" }], "womp rat").map((r) => r.name)).toEqual(["womp_rat", "a"]);
   });
 });
 
