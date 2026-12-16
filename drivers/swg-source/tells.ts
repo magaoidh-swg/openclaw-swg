@@ -16,6 +16,7 @@ import { findName, needsSender, refusalAnswer, REFUSAL_ANSWER_MS, routeTell, SEN
 import type { Store } from "../../packages/core/store.js";
 import { characterKey, parseInboxLine, parseStaffFlags, tellKey, type InboxTell } from "../../packages/core/tells.js";
 import { createTailer, type TailExec } from "./tail.js";
+import type { TurnDesk } from "./turns.js";
 
 /** off: the inbox is not read. record: tells are kept and routed, nothing is said. answer-refusals: a refused sender is also told why. */
 export const TELL_INTAKE = ["off", "record", "answer-refusals"] as const;
@@ -33,8 +34,13 @@ export interface TellIntakeDeps {
   exec: TailExec;
   /** What the game says of a character (the bridge's `inspect`): `admin=true` when its account is in the game's admin table. */
   inspect: (name: string, signal?: AbortSignal) => Promise<string>;
-  /** Send a tell to a character, from the game's agent name. */
-  sendTell: (to: string, text: string, signal?: AbortSignal) => Promise<unknown>;
+  /** Send a tell to a character, from a name (the game's agent name when none is given). */
+  sendTell: (to: string, text: string, signal?: AbortSignal, from?: string) => Promise<unknown>;
+  /**
+   * The turns of this application's runner (turns.ts): a routed tell to a name that this
+   * application answers is handed here. Unset: tells are recorded only.
+   */
+  turns?: Pick<TurnDesk, "take">;
   now?: () => number;
   log?: (message: string) => void;
 }
@@ -91,7 +97,7 @@ export function createTellIntake(deps: TellIntakeDeps): TellIntake {
     const asked = { from: tell.from, to, text: tell.text };
     const routing = routeTell(asked, names, needsSender(asked, names) ? await senderOf(tell, signal) : {});
     const at = new Date(now()).toISOString();
-    const n = await store.addTell({
+    const kept = {
       // one tell, to one name: the same words sent to two names in one second are two tells
       key: `${tellKey(tell)}:${characterKey(to)}`,
       ts: tell.ts && !Number.isNaN(Date.parse(tell.ts)) ? tell.ts : at,
@@ -103,19 +109,33 @@ export function createTellIntake(deps: TellIntakeDeps): TellIntake {
       decision: routing.decision,
       reason: routing.reason,
       note: routing.note,
-    });
+    };
+    const n = await store.addTell(kept);
     // Read before (the file was replaced, or the place could not be saved last time): nothing more is done with it.
     if (n === undefined) return false;
-    const answer = settings.tellIntake === "answer-refusals" ? refusalAnswer(routing, findName(names, to)) : undefined;
-    if (!answer) return true;
-    // Someone who wrote long ago has moved on, and a sender who was told lately is not told again.
+    // Someone who wrote long ago has moved on: the tell is kept, and nothing answers it.
     const written = Date.parse(tell.ts);
     if (!Number.isNaN(written) && now() - written > TELL_FRESH_MS) return true;
+    const name = findName(names, to);
+    // A name this application answers: the tell becomes a turn of the runner, or the player hears why not.
+    const answered = name?.answers === true && deps.turns !== undefined;
+    let answer: string | undefined;
+    if (answered && routing.decision === "routed") {
+      const taken = await deps.turns!.take({ ...kept, n, from: characterKey(tell.from) }, name).catch((e: unknown) => {
+        deps.log?.(`the tell of ${tell.from} to ${to} could not be queued: ${e instanceof Error ? e.message : String(e)}`);
+        return { refused: undefined };
+      });
+      answer = taken.refused;
+    } else if (answered || settings.tellIntake === "answer-refusals") {
+      answer = refusalAnswer(routing, name);
+    }
+    if (!answer) return true;
+    // A sender who was told lately is not told again.
     const last = Date.parse((await store.lastTellAnswer(tell.from)) ?? "");
     if (!Number.isNaN(last) && now() - last < REFUSAL_ANSWER_MS) return true;
     // Marked first: a tell that cannot be sent is not tried again, and never sent twice.
     await store.markTellAnswered(n, at);
-    await deps.sendTell(tell.from, answer, signal).catch((e: unknown) => deps.log?.(`could not tell ${tell.from} why their tell was refused: ${e instanceof Error ? e.message : String(e)}`));
+    await deps.sendTell(tell.from, answer, signal, name?.name).catch((e: unknown) => deps.log?.(`could not tell ${tell.from} why their tell was refused: ${e instanceof Error ? e.message : String(e)}`));
     return true;
   }
 

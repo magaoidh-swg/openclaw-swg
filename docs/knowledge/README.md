@@ -50,6 +50,7 @@ in `swgsource-src`.
 | [A zone's restart is told by its process number](a-zones-restart-is-a-new-process-number.md) | `game enumerate` lists a number the central server never gives twice; there is no start time |
 | [Nothing the bridge places is saved](nothing-placed-is-saved.md) | Actors, world changes, a place on the map and a planet's news are gone with a restart; the service places them again. A waypoint and the login message are the game's own, and are saved |
 | [A verb the game does not have answers nothing](a-missing-verb-answers-nothing.md) | Ask the bridge what it is (`hello`) and never guess from silence; a window says nothing when its player logs out |
+| [The bridge's tell answers "sent" to a player who is offline](a-tell-to-an-offline-player-is-sent.md) | "Sent" is not "delivered": ask who is online before an answer that matters; a tell can come from any name |
 
 ## SWG Source: data
 

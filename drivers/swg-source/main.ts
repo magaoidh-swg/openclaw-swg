@@ -33,7 +33,7 @@ import { CHRONICLE_PLANETS } from "./bridge.js";
 import { guidePrompts, guideResources } from "./guides.js";
 import { instructions } from "./instructions.js";
 import { createWeb, webEnv } from "../../packages/web/api.js";
-import { DEVELOPER, holds, MODES, OPERATOR_BLOCKED, OPERATOR_ROLE, roleOptions, ROLES, roleTokens, tokenVariable } from "./roles.js";
+import { DEVELOPER, holds, INSIDE_MODES, MODES, OPERATOR_BLOCKED, OPERATOR_ROLE, roleNamed, roleOptions, ROLES, roleTokens, tokenVariable } from "./roles.js";
 import { modesView, roleContext, saveMode } from "./modes.js";
 import { REQUIRED_KEYS, type NgeServer } from "./server.js";
 import { createTools, resolveSettings } from "./tools.js";
@@ -41,6 +41,7 @@ import { withApprovals } from "./approvals.js";
 import { voiceCeilings } from "./voice.js";
 import { callLog } from "../../packages/core/calllog.js";
 import { createTellIntake } from "./tells.js";
+import { createTurnDesk, runnerRoutes, type TurnDesk } from "./turns.js";
 
 /** The repository's version (package.json); tests/version.test.ts holds them together. */
 export const VERSION = "0.36.0";
@@ -106,6 +107,9 @@ async function main(): Promise<void> {
   const unset = Object.keys(REQUIRED_KEYS).filter((key) => settings[key as keyof typeof REQUIRED_KEYS] === undefined);
   const docker = createDockerClient({ socketPath: settings.socketPath, timeoutMs: settings.requestTimeoutMs });
   let game: NgeServer | undefined;
+  // The turns of this application's runner (turns.ts); made below, once the agents are known.
+  let turnDesk: TurnDesk | undefined;
+  const logCall = callLog(settings);
   const plain: McpOptions = {
     name: "swg-gamemaster (swg-source)",
     version: VERSION,
@@ -116,7 +120,11 @@ async function main(): Promise<void> {
     resources: guideResources(),
     prompts: guidePrompts(),
     // The activity log: every call an agent makes, in the same store as the stories.
-    onCall: callLog(settings),
+    onCall: (call) => {
+      logCall(call);
+      // The stop switch also ends every turn of the runner, and those that wait.
+      if (call.tool === "stop" && !call.isError) void turnDesk?.stopAll(call.person ?? call.agent?.name ?? call.role, "the stop switch").catch(() => undefined);
+    },
   };
   // A call that needs a person is parked in the store, and run when a person approves it.
   // What the roles' limits ask of this server: the test list as it stands, and the game's quest tables.
@@ -184,6 +192,26 @@ async function main(): Promise<void> {
     if (!agent) return undefined;
     return agent.off ? { refused: offText(agent.name) } : { agent: { id: agent.id, name: agent.name } };
   };
+  // The runner's turns: queued from tells, opened to /mcp by a token made for each, ended by the runner, a person or a limit.
+  const desk = createTurnDesk({
+    store: () => sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings),
+    agentOf: (mode) => agents.ofMode(mode),
+    view: (mode) => (INSIDE_MODES.includes(mode) ? viewOf(mode) : undefined),
+    prompt: (mode) => roleNamed(mode)?.prompt ?? "",
+    sendTell: (from, to, text) => (game ? game.gm.sendTell(to, text, undefined, from) : Promise.reject(new Error("no game"))),
+    online: async (player) => (game ? (await game.onlineNames()).includes(player.toLowerCase()) : undefined),
+    log: (message) => console.error(`[swg-gamemaster] turns: ${message}`),
+  });
+  turnDesk = desk;
+  const turns = await desk.recover().catch(() => 0);
+  if (turns) console.error(`[swg-gamemaster] turns: ${turns} turn(s) were running when the service stopped; they are marked interrupted and are not run again`);
+  const runner = runnerRoutes(desk, readRoleToken(env, "author"));
+  // Switching an agent off also ends the turns it runs, and those that wait for it.
+  const setAgentOn = async (id: string, on: boolean) => {
+    const agent = await agents.setOn(id, on, OPERATOR_ROLE);
+    if (!on && agent.defined) await desk.stopAll(OPERATOR_ROLE, `its agent ${agent.name} was switched off`, agent.role).catch(() => 0);
+    return agent;
+  };
   // Made at the start, so the Agents page and the log have them from the first request.
   void agents.define().catch((e: unknown) => console.error(`[swg-gamemaster] the defined agents were not made yet: ${e instanceof Error ? e.message : String(e)}`));
   // The web application: the same store, read by a signed-in operator.
@@ -231,7 +259,7 @@ async function main(): Promise<void> {
         agents: {
           list: agents.list,
           fixed: () => Object.entries(tokens).map(([role, t]) => ({ role, variable: t.as ?? tokenVariable(role) })),
-          ...(webActions ? { connect: agents.connect, disconnect: agents.disconnect, setOn: (id: string, on: boolean) => agents.setOn(id, on, OPERATOR_ROLE), withdraw: agents.withdraw } : {}),
+          ...(webActions ? { connect: agents.connect, disconnect: agents.disconnect, setOn: setAgentOn, withdraw: agents.withdraw } : {}),
         },
         changes: () => game?.gm.journalEntries() ?? [],
         verifyStory: async (plan) => (await game?.gm.checkStory(plan)) ?? [],
@@ -264,10 +292,14 @@ async function main(): Promise<void> {
         names:
           settings.tellIntake === "off"
             ? undefined
-            : { intake: settings.tellIntake, chatName: settings.agentChatName, actions: webActions, modes: MODES.map((r) => ({ name: r.name, title: r.title, everyTool: r.tools === "all" })) },
+            : { intake: settings.tellIntake, chatName: settings.agentChatName, actions: webActions, modes: MODES.map((r) => ({ name: r.name, title: r.title, everyTool: r.tools === "all", inside: r.inside === true })) },
+        // The Turns page: there with the Names page. Stopping one is the operator's action.
+        turns: settings.tellIntake === "off" ? undefined : { stop: webActions ? (n: number) => desk.stop(n, OPERATOR_ROLE) : undefined },
       })
     : undefined;
-  const http = await serveHttp(options, { port, host: env.SWG_MCP_HOST, token: readToken(env), roles, agent: agentOf, roleAgent, web });
+  // The runner's routes (/runner) come first; everything else is the web application's.
+  const routes = async (req: Parameters<typeof runner>[0], res: Parameters<typeof runner>[1], path: string) => (await runner(req, res, path)) || (web ? web(req, res, path) : false);
+  const http = await serveHttp(options, { port, host: env.SWG_MCP_HOST, token: readToken(env), roles, agent: agentOf, roleAgent, turn: (token) => desk.open(token), web: routes });
   // Read the game's events into the store whether or not an agent is waiting for them.
   game?.startIntake(3000);
   // The tells players send to a name in game: kept and routed by the names table, whether or not an external host reads them too.
@@ -279,7 +311,8 @@ async function main(): Promise<void> {
       return docker.exec(settings.serverContainer, cmd, signal ? { signal } : undefined);
     },
     inspect: (name, signal) => (game ? game.gm.inspect({ player: name }, signal) : Promise.reject(new Error("no game"))),
-    sendTell: (to, text, signal) => (game ? game.gm.sendTell(to, text, signal) : Promise.reject(new Error("no game"))),
+    sendTell: (to, text, signal, from) => (game ? game.gm.sendTell(to, text, signal, from) : Promise.reject(new Error("no game"))),
+    turns: desk,
     log: (message) => console.error(`[swg-gamemaster] ${message}`),
   }).start(3000);
   // The clock of the arcs: a phase ends on time whether or not an agent is connected.
@@ -294,6 +327,8 @@ async function main(): Promise<void> {
         // A ticket whose plan nobody decided in time goes back to verified: its agent reads that, and plans again or closes it.
         // It must not stop the arcs' clock: a ticket that cannot be moved now is looked at again in a minute, and whenever it is read.
         await tickets.sweep().catch((e: unknown) => console.error(`[swg-gamemaster] tickets: ${e instanceof Error ? e.message : String(e)}`));
+        // Turns that waited or ran too long end; old ones are forgotten.
+        await desk.sweep().catch((e: unknown) => console.error(`[swg-gamemaster] turns: ${e instanceof Error ? e.message : String(e)}`));
         return tickArcs(store, Date.now(), (await game?.gm.newsOptions()) ?? { names: settings.newsNames });
       })
       .then((moves) => {

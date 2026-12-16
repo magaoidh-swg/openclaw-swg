@@ -9,6 +9,7 @@
 import { mkdirSync } from "node:fs";
 import { dirname } from "node:path";
 import type { TellDecision, TellName, TellRefusal } from "./route.js";
+import { limitsOf, TURN_TEXT_MAX, type TurnKind, type TurnLimits, type TurnState } from "./turns.js";
 import { planKept, type Ticket, type TicketChange, type TicketEntry, type TicketState } from "./ticket.js";
 
 export interface Story {
@@ -59,6 +60,8 @@ export interface ToolCall {
   n?: number;
   /** The support ticket it belongs to: a read a verification kept, a call of the ticket's plan, or a call to the ticket itself. */
   ticket?: number;
+  /** The turn of this application's runner it was made in (packages/core/turns.ts). */
+  turn?: number;
 }
 
 /** One line of the game's event file, as stored. */
@@ -111,6 +114,52 @@ export interface TellFilter {
 }
 
 export const TELL_TEXT_MAX = 2000;
+
+/** One answer of a name to a player, run by this application's runner (packages/core/turns.ts). */
+export interface Turn {
+  n: number;
+  kind: TurnKind;
+  /** The name that was told, as the Names page spells it, and its mode when the turn was queued. */
+  name: string;
+  mode: string;
+  /** The player who asked, lower case: the only character the turn may act on. */
+  player: string;
+  /** `<name>:<player>`, lower case: turns of one lane run one after another. */
+  lane: string;
+  state: TurnState;
+  /** The tells it answers: one, or several a player wrote while it waited. */
+  tells: number[];
+  /** What the player wrote, the tells together. */
+  text: string;
+  /** What the model answered, kept also when it could not be delivered. */
+  reply?: string;
+  /** How it ended, in a sentence for a person. */
+  why?: string;
+  created: string;
+  started?: string;
+  ended?: string;
+  /** When its token stops working: the time limit and a little more. */
+  expires?: string;
+  /** Tool calls it made (counted by the service, which refuses the one over the limit). */
+  calls: number;
+  /** Tokens the model used, as the runner reported them at the end. */
+  tokensIn?: number;
+  tokensOut?: number;
+  /** The model that answered, as the runner named it. */
+  model?: string;
+  /** The agent it ran as (its id): the mode's own agent. */
+  agent?: string;
+  /** The person who stopped it. */
+  stoppedBy?: string;
+}
+
+export interface TurnFilter {
+  name?: string;
+  state?: TurnState;
+  player?: string;
+  lane?: string;
+  limit?: number;
+}
 
 export interface EventFilter {
   type?: string;
@@ -444,6 +493,8 @@ export interface CallFilter {
   afterN?: number;
   /** Only calls that belong to this support ticket. */
   ticket?: number;
+  /** Only calls made in this turn of the runner. */
+  turn?: number;
   limit?: number;
 }
 
@@ -622,6 +673,40 @@ export interface Store {
   saveTellName(name: TellName, by: string, now: string): Promise<TellName>;
   /** False when there is no such name. */
   removeTellName(name: string): Promise<boolean>;
+  /**
+   * Queue a turn in its lane. When the lane already has a queued turn, the tell is added to that one
+   * (its text after a blank line) instead: everything a player wrote while they waited is answered
+   * together. Returns the turn and whether it was new.
+   */
+  queueTurn(t: { kind: TurnKind; name: string; mode: string; player: string; lane: string; tell: number; text: string }, now: string): Promise<{ turn: Turn; added: boolean }>;
+  /**
+   * Claim the oldest queued turn whose lane has nothing running, while fewer than `running` turns
+   * run, and whose mode `may` run now. It becomes `running` with the hash of its token, in one
+   * statement, so that two claims never get the same turn. Undefined: nothing to claim.
+   */
+  claimTurn(o: { now: string; running: number; tokenHash: string; expires: (t: Turn) => string; agent: (t: Turn) => string | undefined; may: (t: Turn) => boolean }): Promise<Turn | undefined>;
+  getTurn(n: number): Promise<Turn | undefined>;
+  /** The running turn a token's hash belongs to; undefined for any other. */
+  turnByToken(hash: string): Promise<Turn | undefined>;
+  /** Newest first. */
+  turns(filter?: TurnFilter): Promise<Turn[]>;
+  /** Count one tool call of a running turn; the count it has now. Undefined: it is not running. */
+  countTurnCall(n: number): Promise<number | undefined>;
+  /**
+   * End a turn that is queued or running. False when it had ended already: an end is final, and the
+   * first one stands. Its token dies with it.
+   */
+  endTurn(n: number, end: { state: TurnState; now: string; reply?: string; why?: string; tokensIn?: number; tokensOut?: number; model?: string; stoppedBy?: string }): Promise<boolean>;
+  /** A turn that ended as done whose reply could not be sent: it becomes undelivered, with why. */
+  turnUndelivered(n: number, why: string, now: string): Promise<void>;
+  /** Turns of a lane that have ended, newest `limit`, oldest first: the session the next turn reads. */
+  laneHistory(lane: string, limit: number): Promise<Turn[]>;
+  /** How many turns a lane started since a time (expired ones are not counted). */
+  laneTurnsSince(lane: string, since: string): Promise<number>;
+  /** The tokens a name's turns used since a time. */
+  nameTokensSince(name: string, since: string): Promise<number>;
+  /** Turns ended and older than this are deleted. Returns how many. */
+  forgetTurns(before: string): Promise<number>;
   kvGet(key: string): Promise<string | undefined>;
   kvSet(key: string, value: string): Promise<void>;
   /**
@@ -639,9 +724,9 @@ export interface Store {
   resourceChanges(filter?: { since?: string; limit?: number }): Promise<ResourceChangeRow[]>;
   characters(): Promise<CharacterSummary[]>;
   /** The newest call and event numbers and the latest story and arc change: what a live view compares to know something happened. */
-  heads(): Promise<{ call: number; event: number; story: string; arc: string; world: string; approval: string; news: string; gift: string; agent: string; ticket: string; tell: number; name: string }>;
+  heads(): Promise<{ call: number; event: number; story: string; arc: string; world: string; approval: string; news: string; gift: string; agent: string; ticket: string; tell: number; name: string; turn: string }>;
   /** Stories, calls, events and tells counted, for an overview. `since` bounds the calls, events and tells. */
-  counts(since: string): Promise<{ openStories: number; closedStories: number; calls: number; failedCalls: number; events: number; tells: number }>;
+  counts(since: string): Promise<{ openStories: number; closedStories: number; calls: number; failedCalls: number; events: number; tells: number; turnsRunning: number }>;
   /** Everything, oldest first: for moving to another store. */
   exportAll(): Promise<StoreDump>;
   /** Add a dump to this store. Stories that already exist here are left as they are, with their notes. */
@@ -1044,6 +1129,41 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
       `create unique index agent_defined on agent (defined) where defined is not null`,
     ],
   },
+  // 21: the turns of this application's runner (packages/core/turns.ts): each an answer of a name to
+  // one player, with its state, its token's hash while it runs, and what it used. A name gains
+  // whether this application answers it and its limits (table of 16); a tool call, the turn it was
+  // made in (table of 1, with the column of 13 beside it). 19 and 20 are held by issue #191.
+  {
+    id: 21,
+    sqlite: [
+      `create table turn (
+         n integer primary key autoincrement, kind text not null, name text not null, mode text not null, player text not null,
+         lane text not null, state text not null, tells text not null, text text not null, reply text, why text,
+         created text not null, started text, ended text, token_hash text, expires text, calls integer not null default 0,
+         tokens_in integer, tokens_out integer, model text, agent text, stopped_by text, updated text not null)`,
+      `create index turn_lane on turn (lane, n)`,
+      `create index turn_state on turn (state, n)`,
+      `create index turn_token on turn (token_hash)`,
+      `alter table name add column answers integer not null default 0`,
+      `alter table name add column limits text`,
+      `alter table tool_call add column turn integer`,
+      `create index tool_call_turn on tool_call (turn)`,
+    ],
+    postgres: [
+      `create table turn (
+         n bigserial primary key, kind text not null, name text not null, mode text not null, player text not null,
+         lane text not null, state text not null, tells text not null, text text not null, reply text, why text,
+         created text not null, started text, ended text, token_hash text, expires text, calls integer not null default 0,
+         tokens_in bigint, tokens_out bigint, model text, agent text, stopped_by text, updated text not null)`,
+      `create index turn_lane on turn (lane, n)`,
+      `create index turn_state on turn (state, n)`,
+      `create index turn_token on turn (token_hash)`,
+      `alter table name add column answers integer not null default 0`,
+      `alter table name add column limits text`,
+      `alter table tool_call add column turn bigint`,
+      `create index tool_call_turn on tool_call (turn)`,
+    ],
+  },
 ];
 
 /** The numbers of every migration this build knows, lowest first. */
@@ -1347,7 +1467,48 @@ function toTell(r: TellRow): Tell {
   };
 }
 
-type NameRow = { name: string; mode: string; access: string; characters: string; is_on: number | string; greeting: string; updated: string; updated_by: string };
+type NameRow = { name: string; mode: string; access: string; characters: string; is_on: number | string; greeting: string; updated: string; updated_by: string; answers: number | string | null; limits: string | null };
+
+type TurnRow = {
+  n: number | string; kind: string; name: string; mode: string; player: string; lane: string; state: string; tells: string; text: string; reply: string | null; why: string | null;
+  created: string; started: string | null; ended: string | null; expires: string | null; calls: number | string; tokens_in: number | string | null; tokens_out: number | string | null;
+  model: string | null; agent: string | null; stopped_by: string | null;
+};
+const TURN_COLUMNS = "n, kind, name, mode, player, lane, state, tells, text, reply, why, created, started, ended, expires, calls, tokens_in, tokens_out, model, agent, stopped_by";
+
+function toTurn(r: TurnRow): Turn {
+  let tells: number[] = [];
+  try {
+    const v: unknown = JSON.parse(r.tells);
+    if (Array.isArray(v)) tells = v.filter((x): x is number => typeof x === "number");
+  } catch {
+    // an unreadable list names no tell
+  }
+  const num = (v: number | string | null) => (v === null ? undefined : Number(v));
+  return {
+    n: Number(r.n),
+    kind: r.kind as TurnKind,
+    name: r.name,
+    mode: r.mode,
+    player: r.player,
+    lane: r.lane,
+    state: r.state as TurnState,
+    tells,
+    text: r.text,
+    ...(r.reply !== null ? { reply: r.reply } : {}),
+    ...(r.why !== null ? { why: r.why } : {}),
+    created: r.created,
+    ...(r.started !== null ? { started: r.started } : {}),
+    ...(r.ended !== null ? { ended: r.ended } : {}),
+    ...(r.expires !== null ? { expires: r.expires } : {}),
+    calls: Number(r.calls),
+    ...(r.tokens_in !== null ? { tokensIn: num(r.tokens_in) } : {}),
+    ...(r.tokens_out !== null ? { tokensOut: num(r.tokens_out) } : {}),
+    ...(r.model !== null ? { model: r.model } : {}),
+    ...(r.agent !== null ? { agent: r.agent } : {}),
+    ...(r.stopped_by !== null ? { stoppedBy: r.stopped_by } : {}),
+  };
+}
 
 function toName(r: NameRow): TellName {
   let characters: string[] = [];
@@ -1357,7 +1518,13 @@ function toName(r: NameRow): TellName {
   } catch {
     // an unreadable list is an empty one: nobody is on it
   }
-  return { name: r.name, mode: r.mode, access: r.access as TellName["access"], characters, on: Number(r.is_on) === 1, greeting: r.greeting, updated: r.updated, updatedBy: r.updated_by };
+  let limits: Partial<TurnLimits> | undefined;
+  try {
+    limits = r.limits ? (JSON.parse(r.limits) as Partial<TurnLimits>) : undefined;
+  } catch {
+    // unreadable limits are the defaults
+  }
+  return { name: r.name, mode: r.mode, access: r.access as TellName["access"], characters, on: Number(r.is_on) === 1, greeting: r.greeting, answers: Number(r.answers ?? 0) === 1, limits: limitsOf(limits), updated: r.updated, updatedBy: r.updated_by };
 }
 
 const clip = (s: string) => (s.length > CALL_TEXT_MAX ? `${s.slice(0, CALL_TEXT_MAX)}…` : s);
@@ -1431,7 +1598,7 @@ function build(db: Db, kind: string, where: string): Store {
     },
 
     async recordCall(c) {
-      await db.run("insert into tool_call (ts, role, client, tool, args, result, is_error, ms, story, player, agent, ticket) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [
+      await db.run("insert into tool_call (ts, role, client, tool, args, result, is_error, ms, story, player, agent, ticket, turn) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)", [
         c.ts,
         c.role,
         c.client,
@@ -1444,6 +1611,7 @@ function build(db: Db, kind: string, where: string): Store {
         c.player ?? null,
         c.agent ?? null,
         c.ticket ?? null,
+        c.turn ?? null,
       ]);
     },
 
@@ -1472,6 +1640,10 @@ function build(db: Db, kind: string, where: string): Store {
       if (f.ticket !== undefined) {
         where.push("c.ticket = ?");
         args.push(f.ticket);
+      }
+      if (f.turn !== undefined) {
+        where.push("c.turn = ?");
+        args.push(f.turn);
       }
       args.push(Math.max(1, Math.min(500, f.limit ?? 50)));
       const rows = await db.all<{ n: number | string; ts: string; role: string; client: string; tool: string; args: string; result: string; is_error: number; ms: number; story: string | null; player: string | null; agent: string | null; agent_name: string | null; ticket: number | string | null }>(
@@ -1986,21 +2158,126 @@ function build(db: Db, kind: string, where: string): Store {
     },
 
     async tellNames() {
-      return (await db.all<NameRow>("select name, mode, access, characters, is_on, greeting, updated, updated_by from name order by key")).map(toName);
+      return (await db.all<NameRow>("select name, mode, access, characters, is_on, greeting, updated, updated_by, answers, limits from name order by key")).map(toName);
     },
 
     async saveTellName(name, by, now) {
       await db.run(
-        `insert into name (key, name, mode, access, characters, is_on, greeting, updated, updated_by) values (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `insert into name (key, name, mode, access, characters, is_on, greeting, updated, updated_by, answers, limits) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          on conflict (key) do update set name = excluded.name, mode = excluded.mode, access = excluded.access, characters = excluded.characters,
-           is_on = excluded.is_on, greeting = excluded.greeting, updated = excluded.updated, updated_by = excluded.updated_by`,
-        [name.name.toLowerCase(), name.name, name.mode, name.access, JSON.stringify(name.characters), name.on ? 1 : 0, name.greeting, now, by],
+           is_on = excluded.is_on, greeting = excluded.greeting, updated = excluded.updated, updated_by = excluded.updated_by,
+           answers = excluded.answers, limits = excluded.limits`,
+        [name.name.toLowerCase(), name.name, name.mode, name.access, JSON.stringify(name.characters), name.on ? 1 : 0, name.greeting, now, by, name.answers ? 1 : 0, JSON.stringify(name.limits)],
       );
       return { ...name, updated: now, updatedBy: by };
     },
 
     async removeTellName(name) {
       return (await db.all("delete from name where key = ? returning key", [name.trim().toLowerCase()])).length === 1;
+    },
+
+    async queueTurn(t, now) {
+      const waiting = (await db.all<TurnRow>(`select ${TURN_COLUMNS} from turn where lane = ? and state = 'queued' order by n limit 1`, [t.lane]))[0];
+      if (waiting) {
+        const turn = toTurn(waiting);
+        const tells = [...turn.tells, t.tell];
+        const text = `${turn.text}\n\n${t.text}`.slice(0, TURN_TEXT_MAX);
+        // Only while it still waits: a claim between the read and this write leaves the tell for a turn of its own.
+        const rows = await db.all<TurnRow>(`update turn set tells = ?, text = ?, updated = ? where n = ? and state = 'queued' returning ${TURN_COLUMNS}`, [JSON.stringify(tells), text, now, turn.n]);
+        if (rows[0]) return { turn: toTurn(rows[0]), added: false };
+      }
+      const rows = await db.all<TurnRow>(
+        `insert into turn (kind, name, mode, player, lane, state, tells, text, created, calls, updated) values (?, ?, ?, ?, ?, 'queued', ?, ?, ?, 0, ?) returning ${TURN_COLUMNS}`,
+        [t.kind, t.name, t.mode, t.player.trim().toLowerCase(), t.lane, JSON.stringify([t.tell]), t.text.slice(0, TURN_TEXT_MAX), now, now],
+      );
+      return { turn: toTurn(rows[0] as TurnRow), added: true };
+    },
+
+    async claimTurn(o) {
+      const running = await db.all<{ lane: string }>("select lane from turn where state = 'running'");
+      if (running.length >= o.running) return undefined;
+      const busy = new Set(running.map((r) => r.lane));
+      const queued = (await db.all<TurnRow>(`select ${TURN_COLUMNS} from turn where state = 'queued' order by n limit 200`)).map(toTurn);
+      for (const t of queued) {
+        if (busy.has(t.lane) || !o.may(t)) continue;
+        busy.add(t.lane);
+        const rows = await db.all<TurnRow>(
+          `update turn set state = 'running', started = ?, token_hash = ?, expires = ?, agent = ?, updated = ? where n = ? and state = 'queued' returning ${TURN_COLUMNS}`,
+          [o.now, o.tokenHash, o.expires(t), o.agent(t) ?? null, o.now, t.n],
+        );
+        if (rows[0]) return toTurn(rows[0]);
+      }
+      return undefined;
+    },
+
+    async getTurn(n) {
+      const r = (await db.all<TurnRow>(`select ${TURN_COLUMNS} from turn where n = ?`, [n]))[0];
+      return r ? toTurn(r) : undefined;
+    },
+
+    async turnByToken(hash) {
+      const r = (await db.all<TurnRow>(`select ${TURN_COLUMNS} from turn where token_hash = ? and state = 'running'`, [hash]))[0];
+      return r ? toTurn(r) : undefined;
+    },
+
+    async turns(f = {}) {
+      const where: string[] = [];
+      const args: unknown[] = [];
+      if (f.name) {
+        where.push("lower(name) = ?");
+        args.push(f.name.trim().toLowerCase());
+      }
+      if (f.state) {
+        where.push("state = ?");
+        args.push(f.state);
+      }
+      if (f.player) {
+        where.push("player = ?");
+        args.push(f.player.trim().toLowerCase());
+      }
+      if (f.lane) {
+        where.push("lane = ?");
+        args.push(f.lane);
+      }
+      args.push(Math.max(1, Math.min(1000, f.limit ?? 100)));
+      return (await db.all<TurnRow>(`select ${TURN_COLUMNS} from turn${where.length ? ` where ${where.join(" and ")}` : ""} order by n desc limit ?`, args)).map(toTurn);
+    },
+
+    async countTurnCall(n) {
+      const r = (await db.all<{ calls: number | string }>("update turn set calls = calls + 1 where n = ? and state = 'running' returning calls", [n]))[0];
+      return r ? Number(r.calls) : undefined;
+    },
+
+    async endTurn(n, e) {
+      const rows = await db.all(
+        `update turn set state = ?, ended = ?, reply = coalesce(?, reply), why = ?, tokens_in = coalesce(?, tokens_in), tokens_out = coalesce(?, tokens_out),
+           model = coalesce(?, model), stopped_by = coalesce(?, stopped_by), token_hash = null, updated = ?
+         where n = ? and state in ('queued', 'running') returning n`,
+        [e.state, e.now, e.reply ?? null, e.why ?? null, e.tokensIn ?? null, e.tokensOut ?? null, e.model ?? null, e.stoppedBy ?? null, e.now, n],
+      );
+      return rows.length === 1;
+    },
+
+    async turnUndelivered(n, why, now) {
+      await db.run("update turn set state = 'undelivered', why = ?, updated = ? where n = ? and state = 'done'", [why, now, n]);
+    },
+
+    async laneHistory(lane, limit) {
+      const rows = await db.all<TurnRow>(`select ${TURN_COLUMNS} from turn where lane = ? and state not in ('queued', 'running') order by n desc limit ?`, [lane, Math.max(1, limit)]);
+      return rows.map(toTurn).reverse();
+    },
+
+    async laneTurnsSince(lane, since) {
+      return Number((await db.all<{ v: number | string }>("select count(*) as v from turn where lane = ? and created >= ? and state <> 'expired'", [lane, since]))[0]?.v ?? 0);
+    },
+
+    async nameTokensSince(name, since) {
+      const r = await db.all<{ v: number | string | null }>("select sum(coalesce(tokens_in, 0) + coalesce(tokens_out, 0)) as v from turn where lower(name) = ? and created >= ?", [name.trim().toLowerCase(), since]);
+      return Number(r[0]?.v ?? 0);
+    },
+
+    async forgetTurns(before) {
+      return (await db.all("delete from turn where state not in ('queued', 'running') and created < ? returning n", [before])).length;
     },
 
     async kvGet(key) {
@@ -2104,6 +2381,7 @@ function build(db: Db, kind: string, where: string): Store {
         // a tell that was answered changes no number: the count of answers moves instead
         tell: Number((await one("select max(n) as v from tell")) ?? 0) + Number((await one("select count(answered) as v from tell")) ?? 0),
         name: `${String((await one("select max(updated) as v from name")) ?? "")} ${String((await one("select count(*) as v from name")) ?? 0)}`.trim(),
+        turn: String((await one("select max(updated) as v from turn")) ?? ""),
       };
     },
 
@@ -2116,6 +2394,7 @@ function build(db: Db, kind: string, where: string): Store {
         failedCalls: await one("select count(*) as v from tool_call where ts >= ? and is_error = 1", [since]),
         events: await one("select count(*) as v from game_event where ts >= ?", [since]),
         tells: await one("select count(*) as v from tell where ts >= ?", [since]),
+        turnsRunning: await one("select count(*) as v from turn where state = 'running'"),
       };
     },
 

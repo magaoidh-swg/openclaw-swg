@@ -79,6 +79,11 @@ export function NowPage() {
                   <Stat value={o.last24h.tells ?? 0} label="tells from players, 24 h" />
                 </Link>
               ) : null}
+              {there("turns") && (o.last24h.turnsRunning ?? 0) > 0 ? (
+                <Link to="/turns?state=running" title="Answers this application's agent is giving now: stop one on the Turns page">
+                  <Stat value={o.last24h.turnsRunning ?? 0} label="turns running now" />
+                </Link>
+              ) : null}
             </div>
             <Card>
               <CardHeader>

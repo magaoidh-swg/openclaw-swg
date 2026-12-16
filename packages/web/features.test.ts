@@ -26,13 +26,14 @@ describe("what an instance has", () => {
     // the Tells and Names pages come with the service's own intake of the game's inbox
     expect(featuresOf({ tools: ["tell"] })).toEqual([]);
     expect(featuresOf({ tools: [], tells: true })).toEqual(["tells", "names"]);
+    expect(featuresOf({ tools: [], tells: true, turns: true })).toEqual(["tells", "names", "turns"]);
   });
 
   it("the SWG Source driver's tools give every feature, with the parts its service has", () => {
     const tools = [...names(source.createTools(source.resolveSettings({}), docker)), "approval", "ticket"];
-    expect(featuresOf({ tools, modes: true, agents: true, maps: true, changes: true, tells: true, resources: true })).toEqual([...FEATURES]);
+    expect(featuresOf({ tools, modes: true, agents: true, maps: true, changes: true, tells: true, turns: true, resources: true })).toEqual([...FEATURES]);
     // the resource report needs a database the service can read: the tool alone does not make the page
-    expect(featuresOf({ tools, modes: true, agents: true, maps: true, changes: true, tells: true })).toEqual(FEATURES.filter((f) => f !== "resources"));
+    expect(featuresOf({ tools, modes: true, agents: true, maps: true, changes: true, tells: true, turns: true })).toEqual(FEATURES.filter((f) => f !== "resources"));
     expect(featuresOf({ tools: [], resources: true })).toEqual([]);
   });
 

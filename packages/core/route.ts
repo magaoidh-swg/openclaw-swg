@@ -7,6 +7,7 @@
  * drivers/swg-source/tells.ts.
  */
 import { characterKey } from "./tells.js";
+import { limitsOf, limitsProblem, type TurnLimits } from "./turns.js";
 
 /** Who may use a name: every player, the game's own admins, or the characters on its list. */
 export const NAME_ACCESS = ["everyone", "staff", "list"] as const;
@@ -24,6 +25,13 @@ export interface TellName {
   on: boolean;
   /** The line the name opens a conversation with, once a name answers. */
   greeting: string;
+  /**
+   * This application answers the name's tells itself: a routed tell becomes a turn of the runner
+   * (packages/core/turns.ts). Off: the tell is recorded only, and an agent host may answer it.
+   */
+  answers: boolean;
+  /** The limits of its turns; the defaults where a person set none. */
+  limits: TurnLimits;
   updated?: string;
   updatedBy?: string;
 }
@@ -89,7 +97,7 @@ export function routeTell(tell: { from: string; to: string; text: string }, name
   if (name.access === "list" && !name.characters.includes(characterKey(tell.from))) {
     return { decision: "refused", reason: "not_allowed", ...known, note: `${name.name} answers the characters on its list only, and ${tell.from} is not on it` };
   }
-  return { decision: "routed", reason: "", ...known, note: `would go to ${name.name} (${name.mode})` };
+  return { decision: "routed", reason: "", ...known, note: name.answers ? `to ${name.name} (${name.mode}), answered here` : `would go to ${name.name} (${name.mode})` };
 }
 
 /**
@@ -126,6 +134,8 @@ export interface NameRules {
   modes: readonly string[];
   /** Modes that hold every tool: never bound to a name that everyone may use. */
   ownerOnly: readonly string[];
+  /** Modes this application can answer a name with (its runner). A name bound to another mode is recorded only. */
+  inside?: readonly string[];
 }
 
 /**
@@ -155,5 +165,14 @@ export function checkName(input: Record<string, unknown>, rules: NameRules): Tel
   }
   const greeting = typeof input.greeting === "string" ? input.greeting.trim() : "";
   if (greeting.length > NAME_GREETING_MAX || /[\r\n]/.test(greeting)) throw new NameProblem(`The greeting is one line of at most ${NAME_GREETING_MAX} characters.`);
-  return { name, mode, access: access as NameAccess, characters, on: input.on !== false, greeting };
+  const answers = input.answers === true;
+  // Only the modes the runner knows are answered here: the developer's never is.
+  const inside = rules.inside ?? [];
+  if (answers && !inside.includes(mode)) {
+    throw new NameProblem(`This application cannot answer ${name} in the ${mode} mode: ${inside.length ? `only ${inside.join(", ")} can be answered here` : "no mode can be answered here yet"}. Switch "Answered here" off to record its tells only.`);
+  }
+  const wrong = limitsProblem(input.limits);
+  if (wrong) throw new NameProblem(wrong);
+  const limits = limitsOf(typeof input.limits === "object" && input.limits !== null ? (input.limits as Partial<TurnLimits>) : undefined);
+  return { name, mode, access: access as NameAccess, characters, on: input.on !== false, greeting, answers, limits };
 }

@@ -72,7 +72,7 @@ export interface AgentDefinition {
  */
 export const DEFINED_AGENTS: readonly AgentDefinition[] = [
   { mode: "gamemaster", name: "Game master", about: "The in-game game master: answers players' tells, stages scenes, writes quests and runs stories. It runs on your agent host, such as OpenClaw.", runs: "outside" },
-  { mode: "support", name: "Support", about: "Answers players' problems: looks them up, proposes a fix, and makes it once a person approves. It runs on your agent host.", runs: "outside" },
+  { mode: "support", name: "Support", about: "Answers players' problems: looks them up, proposes a fix, and makes it once a person approves. It runs in this application for a name the Names page sets to be answered here, or on your agent host.", runs: "outside" },
   { mode: "narrator", name: "Narrator", about: "Words only: news, narration, a character's lines. It changes nothing in the game. It runs on your agent host.", runs: "outside" },
   { mode: "author", name: "Studio author", about: "The authoring agent behind the Studio chat: reads the game and the canon and writes drafts. It runs in this application.", runs: "here" },
   { mode: "qa", name: "QA", about: "Tries changes on the test characters listed on the Modes page: a test runner or a coding tool you run.", runs: "outside" },

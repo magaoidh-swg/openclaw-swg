@@ -2,8 +2,9 @@
 // decided about a tell, in plain words, and what the form says before the service is asked.
 import { describe, expect, it } from "vitest";
 import { checkName, NAME_ACCESS, NameProblem, routeTell, TELL_REFUSALS } from "../core/route.ts";
-import { ACCESS, ACCESS_WORDS, accessText, accessWords, decisionText, intakeText, nameProblem, REASON_WORDS } from "../../apps/web/src/lib/names.ts";
+import { ACCESS, ACCESS_WORDS, accessText, accessWords, answeredHere, decisionText, intakeText, LIMIT_WORDS, nameProblem, REASON_WORDS, TURN_STATE_WORDS, turnStateWords } from "../../apps/web/src/lib/names.ts";
 import { TELL_INTAKE } from "../../drivers/swg-source/tells.ts";
+import { TURN_LIMITS_DEFAULT, TURN_LIMITS_RANGE, TURN_STATES } from "../core/turns.ts";
 
 const MODES = [
   { name: "developer", title: "Developer", everyTool: true },
@@ -53,10 +54,44 @@ describe("the Tells page", () => {
   });
 
   it("says what was decided in a few words", () => {
-    const names = [{ name: "Support", mode: "support", access: "everyone" as const, characters: [], on: true, greeting: "" }];
+    const names = [{ name: "Support", mode: "support", access: "everyone" as const, characters: [], on: true, greeting: "", answers: false, limits: TURN_LIMITS_DEFAULT }];
     expect(decisionText(routeTell({ from: "kira", to: "support", text: "hi" }, names))).toBe("Would go to Support (support)");
     expect(decisionText(routeTell({ from: "kira", to: "Writer", text: "hi" }, names))).toBe("Refused: no such name");
     expect(decisionText({ decision: "refused", reason: "not_allowed", name: "Writer" })).toBe("Refused: the sender may not use this name");
     expect(decisionText({ decision: "refused", reason: "something new" })).toBe("Refused: something new");
+  });
+});
+
+describe("the Turns page and a name answered here", () => {
+  const MODES_INSIDE = [
+    { name: "developer", title: "Developer", everyTool: true },
+    { name: "support", title: "Support", everyTool: false, inside: true },
+    { name: "author", title: "Author", everyTool: false },
+  ];
+  const form = { name: "Support", mode: "support", access: "everyone", characters: "" };
+
+  it("has words for every state of a turn", () => {
+    expect(Object.keys(TURN_STATE_WORDS).sort()).toEqual([...TURN_STATES].sort());
+    expect(turnStateWords("done").label).toBe("Answered");
+    expect(turnStateWords("something new")).toEqual({ label: "something new", means: "" });
+  });
+
+  it("asks for each limit the service holds, in the service's ranges", () => {
+    expect(LIMIT_WORDS.map((l) => l.key).sort()).toEqual(Object.keys(TURN_LIMITS_DEFAULT).sort());
+    for (const l of LIMIT_WORDS) expect([l.min, l.max]).toEqual([...TURN_LIMITS_RANGE[l.key]]);
+  });
+
+  it("answers a name here only in a mode the runner knows, as the service does", () => {
+    expect(nameProblem({ ...form, answers: true }, MODES_INSIDE)).toBeUndefined();
+    expect(nameProblem({ ...form, mode: "author", answers: true }, MODES_INSIDE)).toMatch(/cannot answer a name in the Author mode/);
+    expect(() => checkName({ ...form, mode: "author", answers: true }, { modes: MODES_INSIDE.map((m) => m.name), ownerOnly: ["developer"], inside: ["support"] })).toThrow(NameProblem);
+  });
+
+  it("says a routed tell to a name answered here went there", () => {
+    const answered = [{ name: "Support", mode: "support", access: "everyone" as const, characters: [], on: true, greeting: "", answers: true, limits: TURN_LIMITS_DEFAULT }];
+    const routed = routeTell({ from: "kira", to: "support", text: "hi" }, answered);
+    expect(answeredHere(routed)).toBe(true);
+    expect(decisionText(routed)).toBe("To Support, answered here");
+    expect(answeredHere({ decision: "routed", note: "would go to Support (support)" })).toBe(false);
   });
 });

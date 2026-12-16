@@ -31,8 +31,12 @@ export const REASON_WORDS: Record<string, string> = {
   empty: "No text",
 };
 
-/** What was decided about a tell, in a few words: "Would go to Support (support)", "Refused: no such name". */
-export function decisionText(tell: { decision: string; reason: string; name?: string; mode?: string }): string {
+/** Whether a routed tell went to a name this application answers (the service's note says so). */
+export const answeredHere = (tell: { decision: string; note?: string }): boolean => tell.decision === "routed" && (tell.note ?? "").endsWith("answered here");
+
+/** What was decided about a tell, in a few words: "Would go to Support (support)", "To Support, answered here", "Refused: no such name". */
+export function decisionText(tell: { decision: string; reason: string; name?: string; mode?: string; note?: string }): string {
+  if (answeredHere(tell)) return `To ${tell.name ?? "a name"}, answered here`;
   if (tell.decision === "routed") return `Would go to ${tell.name ?? "a name"}${tell.mode ? ` (${tell.mode})` : ""}`;
   const why = REASON_WORDS[tell.reason] ?? tell.reason;
   return `Refused: ${why.charAt(0).toLowerCase()}${why.slice(1)}`;
@@ -40,21 +44,47 @@ export function decisionText(tell: { decision: string; reason: string; name?: st
 
 /** What the service does with the inbox, from its setting `tellIntake`. */
 export function intakeText(intake: string): string {
-  if (intake === "answer-refusals") return "This service reads the game's tells, records where each would go, and tells a refused sender why, at most once in ten minutes. Nothing else answers a player from here yet.";
-  if (intake === "record") return "This service reads the game's tells and records where each would go. It says nothing to players: no name answers from here yet.";
+  if (intake === "answer-refusals") return "This service reads the game's tells, records where each would go, and tells a refused sender why, at most once in ten minutes. A name set to be answered here is answered by this application's own agent; the others are recorded only.";
+  if (intake === "record") return "This service reads the game's tells and records where each would go. A name set to be answered here is answered by this application's own agent; for every other name it says nothing to players.";
   return "This service does not read the game's tells.";
 }
+
+/** The limits of a name's turns, as the form asks for them. */
+export const LIMIT_WORDS: ReadonlyArray<{ key: "seconds" | "calls" | "tokens" | "perDay" | "dayTokens"; label: string; means: string; min: number; max: number }> = [
+  { key: "seconds", label: "Seconds for one answer", means: "Longer, and the answer is stopped: the player is told it took too long.", min: 30, max: 900 },
+  { key: "calls", label: "Tool calls in one answer", means: "The next call is refused, and the answer ends.", min: 1, max: 100 },
+  { key: "tokens", label: "Tokens in one answer", means: "What the model reads and writes. Over it, the answer ends.", min: 10_000, max: 2_000_000 },
+  { key: "perDay", label: "Answers for one player in a day", means: "After that the player is told to come back tomorrow, or to ask a person.", min: 1, max: 500 },
+  { key: "dayTokens", label: "Tokens of this name in a day", means: "0: no limit. Over it, the name is not available until midnight UTC.", min: 0, max: 100_000_000 },
+];
+
+/** What a turn's state means, for a person. */
+export const TURN_STATE_WORDS: Record<string, { label: string; means: string }> = {
+  queued: { label: "Waiting", means: "Waiting for the runner, or for the player's turn before it to end." },
+  running: { label: "Running", means: "The model is working on it now. Stop ends it at once." },
+  done: { label: "Answered", means: "The model answered, and the answer was sent to the player." },
+  undelivered: { label: "Not delivered", means: "The model answered, but the answer could not be sent. It is kept here, and not sent later." },
+  expired: { label: "Expired", means: "Nothing ran it within ten minutes: is the Studio's runner up, and the mode's agent on?" },
+  timed_out: { label: "Too long", means: "It ran out of time, and was stopped." },
+  over_limit: { label: "Over a limit", means: "It made too many tool calls or used too many tokens, and was stopped." },
+  failed: { label: "Failed", means: "The model or its key could not be used, or the model answered nothing." },
+  stopped: { label: "Stopped", means: "A person, the stop switch, or switching its agent off stopped it." },
+  interrupted: { label: "Interrupted", means: "The service stopped while it ran. It is not run again: it may have changed the game." },
+};
+
+export const turnStateWords = (state: string) => TURN_STATE_WORDS[state] ?? { label: state, means: "" };
 
 /**
  * What stops this form from being saved, as a sentence; undefined when nothing does. The service
  * checks again (packages/core/route.ts): this is so the person hears it before they press Save.
  */
-export function nameProblem(form: { name: string; mode: string; access: string; characters: string }, modes: ReadonlyArray<{ name: string; title: string; everyTool: boolean }>): string | undefined {
+export function nameProblem(form: { name: string; mode: string; access: string; characters: string; answers?: boolean }, modes: ReadonlyArray<{ name: string; title: string; everyTool: boolean; inside?: boolean }>): string | undefined {
   if (!form.name.trim()) return "Give the name players type after /tell.";
   if (!/^[A-Za-z][A-Za-z0-9'-]{1,39}$/.test(form.name.trim())) return "A name is one word of 2 to 40 letters, digits, ' or -, starting with a letter.";
   const mode = modes.find((m) => m.name === form.mode);
   if (!mode) return "Choose the mode this name is bound to.";
   if (mode.everyTool && form.access === "everyone") return `The ${mode.title} mode holds every tool, and a player's words must never reach it: choose the server's team or a list of characters, or another mode.`;
   if (form.access === "list" && !form.characters.trim()) return "Name at least one character who may use it.";
+  if (form.answers && !mode.inside) return `This application cannot answer a name in the ${mode.title} mode: switch "Answered here" off, or choose a mode it can answer.`;
   return undefined;
 }

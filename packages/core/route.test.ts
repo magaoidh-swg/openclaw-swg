@@ -2,8 +2,9 @@
 import { describe, expect, it } from "vitest";
 import { checkName, NameProblem, needsSender, refusalAnswer, routeTell, type TellName } from "./route.ts";
 import { parseInboxLine, parseStaffFlags, tellKey } from "./tells.ts";
+import { limitsOf, TURN_LIMITS_DEFAULT } from "./turns.ts";
 
-const name = (over: Partial<TellName> & { name: string }): TellName => ({ mode: "support", access: "everyone", characters: [], on: true, greeting: "", ...over });
+const name = (over: Partial<TellName> & { name: string }): TellName => ({ mode: "support", access: "everyone", characters: [], on: true, greeting: "", answers: false, limits: limitsOf(undefined), ...over });
 const NAMES = [name({ name: "Support" }), name({ name: "Writer", mode: "author", access: "staff" }), name({ name: "Testers", mode: "qa", access: "list", characters: ["kira"] }), name({ name: "Closed", on: false })];
 const RULES = { modes: ["developer", "qa", "support", "author"], ownerOnly: ["developer"] };
 
@@ -65,10 +66,22 @@ describe("routing a tell", () => {
 
 describe("saving a name", () => {
   it("keeps what a person asked for, tidied", () => {
-    expect(checkName({ name: " Support ", mode: "Support", access: "everyone", greeting: " Hello. " }, RULES)).toEqual({ name: "Support", mode: "support", access: "everyone", characters: [], on: true, greeting: "Hello." });
+    expect(checkName({ name: " Support ", mode: "Support", access: "everyone", greeting: " Hello. " }, RULES)).toEqual({ name: "Support", mode: "support", access: "everyone", characters: [], on: true, greeting: "Hello.", answers: false, limits: TURN_LIMITS_DEFAULT });
     expect(checkName({ name: "Testers", mode: "qa", access: "list", characters: "Kira, tobin kira", on: false }, RULES)).toMatchObject({ characters: ["kira", "tobin"], on: false });
     // a list that is not asked for is not kept
     expect(checkName({ name: "Writer", mode: "author", access: "staff", characters: ["kira"] }, RULES).characters).toEqual([]);
+  });
+
+  it("answers a name here only in a mode the runner may run, and with limits in range", () => {
+    const inside = { ...RULES, inside: ["support"] };
+    expect(checkName({ name: "Support", mode: "support", access: "everyone", answers: true, limits: { calls: 10 } }, inside)).toMatchObject({ answers: true, limits: { ...TURN_LIMITS_DEFAULT, calls: 10 } });
+    // the developer's mode is never answered here, whoever may use the name
+    expect(() => checkName({ name: "Owner", mode: "developer", access: "staff", answers: true }, inside)).toThrow(/cannot answer Owner in the developer mode: only support can be answered here/);
+    expect(() => checkName({ name: "Testers", mode: "qa", access: "list", characters: ["kira"], answers: true }, inside)).toThrow(NameProblem);
+    expect(() => checkName({ name: "Support", mode: "support", access: "everyone", answers: true }, RULES)).toThrow(/no mode can be answered here yet/);
+    expect(() => checkName({ name: "Support", mode: "support", access: "everyone", answers: true, limits: { seconds: 2 } }, inside)).toThrow("Seconds for one turn: a whole number from 30 to 900.");
+    // a routed tell says whether it is answered here
+    expect(routeTell({ from: "kira", to: "Support", text: "hi" }, [name({ name: "Support", answers: true })]).note).toBe("to Support (support), answered here");
   });
 
   it("refuses the developer mode for everyone, and allows it for staff or a list", () => {

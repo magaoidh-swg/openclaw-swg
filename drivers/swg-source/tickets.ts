@@ -165,8 +165,16 @@ export function openDesk(settings: object, o: DeskOptions): TicketDesk {
       const who = caller?.person ?? role;
       const s = await o.store();
       const action = p.action;
+      // In a turn of this application's runner the ticket is the asker's: who that is comes from the
+      // turn's token, never from the model's arguments (packages/core/turns.ts).
+      const asker = caller?.asker;
+      const named = typeof p.player === "string" && p.player.trim() ? p.player.trim().toLowerCase() : undefined;
+      if (asker !== undefined && named !== undefined && named !== asker) {
+        throw new TicketProblem(`this turn was started by ${asker}: it works ${asker}'s tickets only, and ${named} has to write in themselves`);
+      }
 
       if (action === "open") {
+        if (asker !== undefined && named === undefined) p = { ...p, player: asker };
         if (typeof p.player !== "string" || !CHARACTER.test(p.player.trim())) throw new TicketProblem("player: the first name of the character the ticket is about");
         const player = p.player.trim().toLowerCase();
         const words = textArg(p.text, "text: what the player says is wrong, in their words", TICKET_WORDS_MAX);
@@ -180,7 +188,7 @@ export function openDesk(settings: object, o: DeskOptions): TicketDesk {
       if (action === "list") {
         const status = p.status === undefined || p.status === null ? "open" : p.status;
         if (status !== "open" && status !== "closed" && status !== "all") throw new TicketProblem("status: open (default), closed or all");
-        const player = typeof p.player === "string" && p.player.trim() ? p.player.trim().toLowerCase() : undefined;
+        const player = asker ?? named;
         await desk.sweep();
         const rows = await s.tickets({ ...(status === "all" ? {} : { open: status === "open" }), ...(player ? { player } : {}), limit: 50 });
         return rows.length ? [`${rows.length} ticket(s), newest first:`, ...rows.map(ticketLine)].join("\n") : `no ${status === "all" ? "" : `${status} `}tickets${player ? ` for ${player}` : ""}.`;
@@ -188,6 +196,7 @@ export function openDesk(settings: object, o: DeskOptions): TicketDesk {
 
       if (!(TICKET_ACTIONS as readonly string[]).includes(String(action))) throw new TicketProblem(`action: one of ${TICKET_ACTIONS.join(", ")}`);
       const t = await ticketOf(p.ticket);
+      if (asker !== undefined && t.player !== asker) throw new TicketProblem(`ticket ${t.id} is ${t.player}'s, and this turn was started by ${asker}: it works ${asker}'s tickets only`);
 
       if (action === "read") {
         const lines = [ticketText(t, await s.ticketEntries(t.id))];

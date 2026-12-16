@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { describeUrl, MIGRATION_IDS, numbered, openStore, SCHEMA_VERSION, sharedStore, storyId, type Store } from "./store.ts";
+import { laneOf, TURN_LIMITS_DEFAULT } from "./turns.ts";
 
 const BRIEF = "For: kira, smuggler 34. Here: Mos Eisley. Premise: a farmer is being bled by raiders.";
 const run = `${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`;
@@ -23,6 +24,56 @@ function behaves(name: string, open: () => Promise<Store>, reopen?: () => Promis
     // ids and players are unique to this run, so a shared database can be reused
     const id = `the-well-${run}`;
     const player = `kira${run}`;
+
+    it("keeps the runner's turns: queued in lanes, claimed once, counted, ended once, and read back as a session", async () => {
+      const s = await get();
+      const name = `Support${run}`;
+      const at = (m: number) => `2026-12-16T12:${String(m).padStart(2, "0")}:00.000Z`;
+      const kira = laneOf(name, "kira");
+      const one = await s.queueTurn({ kind: "tell", name, mode: "support", player: "Kira", lane: kira, tell: 1, text: "first" }, at(0));
+      expect(one).toMatchObject({ added: true, turn: { name, mode: "support", player: "kira", lane: kira, state: "queued", tells: [1], text: "first", calls: 0 } });
+      // what she writes while it waits joins it
+      const again = await s.queueTurn({ kind: "tell", name, mode: "support", player: "kira", lane: kira, tell: 2, text: "second" }, at(1));
+      expect(again).toMatchObject({ added: false, turn: { n: one.turn.n, tells: [1, 2], text: "first\n\nsecond" } });
+      const tobin = await s.queueTurn({ kind: "tell", name, mode: "support", player: "tobin", lane: laneOf(name, "tobin"), tell: 3, text: "hello" }, at(2));
+      const mine = (t: { name: string }) => t.name === name;
+      // claimed oldest first, one lane at a time, and only what `may` allows
+      const claim = (hash: string, may = mine) => s.claimTurn({ now: at(3), running: 100, tokenHash: hash, expires: () => at(9), agent: () => "a-support", may });
+      const first = await claim(`hash-a-${run}`);
+      expect(first).toMatchObject({ n: one.turn.n, state: "running", started: at(3), expires: at(9), agent: "a-support" });
+      await s.queueTurn({ kind: "tell", name, mode: "support", player: "kira", lane: kira, tell: 4, text: "third" }, at(3));
+      const second = await claim(`hash-b-${run}`);
+      expect(second?.n).toBe(tobin.turn.n);
+      expect(await claim(`hash-c-${run}`)).toBeUndefined();
+      expect(await claim(`hash-c-${run}`, () => false)).toBeUndefined();
+      expect((await s.turnByToken(`hash-a-${run}`))?.n).toBe(one.turn.n);
+      // calls are counted while it runs
+      expect(await s.countTurnCall(one.turn.n)).toBe(1);
+      expect(await s.countTurnCall(one.turn.n)).toBe(2);
+      // an end is written once, and the token dies with it
+      expect(await s.endTurn(one.turn.n, { state: "done", now: at(4), reply: "answered", tokensIn: 100, tokensOut: 20, model: "m" })).toBe(true);
+      expect(await s.endTurn(one.turn.n, { state: "stopped", now: at(5), stoppedBy: "operator" })).toBe(false);
+      expect(await s.turnByToken(`hash-a-${run}`)).toBeUndefined();
+      expect(await s.countTurnCall(one.turn.n)).toBeUndefined();
+      expect(await s.getTurn(one.turn.n)).toMatchObject({ state: "done", reply: "answered", calls: 2, tokensIn: 100, tokensOut: 20, model: "m", ended: at(4) });
+      // a reply that could not be sent
+      await s.endTurn(tobin.turn.n, { state: "done", now: at(5), reply: "hi" });
+      await s.turnUndelivered(tobin.turn.n, "offline", at(5));
+      expect(await s.getTurn(tobin.turn.n)).toMatchObject({ state: "undelivered", why: "offline", reply: "hi" });
+      // the lane's next turn, and what the session reads
+      const third = await claim(`hash-d-${run}`);
+      expect(third).toMatchObject({ lane: kira, text: "third" });
+      expect((await s.laneHistory(kira, 12)).map((t) => t.text)).toEqual(["first\n\nsecond"]);
+      expect(await s.laneTurnsSince(kira, at(0))).toBe(2);
+      expect(await s.nameTokensSince(name, at(0))).toBe(120);
+      expect((await s.turns({ name: name.toUpperCase(), state: "running" })).map((t) => t.n)).toEqual([third?.n]);
+      expect((await s.counts(at(0))).turnsRunning).toBeGreaterThanOrEqual(1);
+      expect((await s.heads()).turn).not.toBe("");
+      await s.endTurn(third?.n as number, { state: "interrupted", now: at(6) });
+      expect(await s.forgetTurns(at(0))).toBe(0);
+      expect(await s.forgetTurns("2099-01-01T00:00:00.000Z")).toBeGreaterThanOrEqual(3);
+      expect(await s.getTurn(one.turn.n)).toBeUndefined();
+    });
 
     it("keeps a tell once, with what was decided about it, and the names players can tell", async () => {
       const s = await get();
@@ -51,14 +102,14 @@ function behaves(name: string, open: () => Promise<Store>, reopen?: () => Promis
       expect((await s.tells({ from: who }))[0]?.answered).toBe("2026-12-16T12:01:05.000Z");
       expect((await s.heads()).tell).not.toBe(told.tell);
 
-      const saved = await s.saveTellName({ name, mode: "support", access: "list", characters: ["kira", "tobin"], on: true, greeting: "Hello." }, "operator", "2026-12-16T12:02:00.000Z");
+      const saved = await s.saveTellName({ name, mode: "support", access: "list", characters: ["kira", "tobin"], on: true, greeting: "Hello.", answers: true, limits: { ...TURN_LIMITS_DEFAULT, calls: 9 } }, "operator", "2026-12-16T12:02:00.000Z");
       expect(saved).toMatchObject({ updated: "2026-12-16T12:02:00.000Z", updatedBy: "operator" });
       expect((await s.tellNames()).find((x) => x.name === name)).toEqual(saved);
       expect((await s.heads()).name).not.toBe(told.name);
       // a name that differs only in case is the same name, changed
-      await s.saveTellName({ name: name.toUpperCase(), mode: "author", access: "staff", characters: [], on: false, greeting: "" }, "operator", "2026-12-16T12:03:00.000Z");
+      await s.saveTellName({ name: name.toUpperCase(), mode: "author", access: "staff", characters: [], on: false, greeting: "", answers: false, limits: TURN_LIMITS_DEFAULT }, "operator", "2026-12-16T12:03:00.000Z");
       const all = (await s.tellNames()).filter((x) => x.name.toLowerCase() === name.toLowerCase());
-      expect(all).toEqual([{ name: name.toUpperCase(), mode: "author", access: "staff", characters: [], on: false, greeting: "", updated: "2026-12-16T12:03:00.000Z", updatedBy: "operator" }]);
+      expect(all).toEqual([{ name: name.toUpperCase(), mode: "author", access: "staff", characters: [], on: false, greeting: "", answers: false, limits: TURN_LIMITS_DEFAULT, updated: "2026-12-16T12:03:00.000Z", updatedBy: "operator" }]);
       expect(await s.removeTellName(name)).toBe(true);
       expect(await s.removeTellName(name)).toBe(false);
       expect((await s.tellNames()).some((x) => x.name.toLowerCase() === name.toLowerCase())).toBe(false);

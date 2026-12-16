@@ -56,6 +56,12 @@ export interface Role {
   was?: readonly string[];
   /** A starting system prompt for an agent in this role. */
   prompt: string;
+  /**
+   * This application's runner may answer a name bound to this mode (packages/core/turns.ts). A
+   * player's tell then reaches a model with this role's tools, acting on that player only. Never
+   * for a role that holds every tool, code or the database.
+   */
+  inside?: true;
 }
 
 const READS = ["guide", "approval", "online", "situation", "inspect", "news"] as const;
@@ -146,6 +152,7 @@ export const ROLES: readonly Role[] = [
     policy: "all",
     free: ["tell"],
     changes: "ticket",
+    inside: true,
     acts: "anyone",
     actsText: "Any player, through a ticket whose plan a person approved. Reading needs no approval.",
     prompt: [
@@ -251,6 +258,9 @@ export const ROLES: readonly Role[] = [
 /** Every mode: the developer (the main token), then the roles with a token of their own. */
 export const MODES: readonly Role[] = [DEVELOPER, ...ROLES];
 
+/** The modes this application's runner may answer a name with. */
+export const INSIDE_MODES: readonly string[] = MODES.filter((r) => r.inside).map((r) => r.name);
+
 /** A role by its name, or by a name it had before. */
 export function roleNamed(name: string): Role | undefined {
   return MODES.find((r) => r.name === name) ?? MODES.find((r) => r.was?.includes(name));
@@ -350,7 +360,7 @@ const listed = (names: readonly string[]) => (names.length ? names.join(", ") : 
  * the approved call is run through here again. `planned`: the call is the next call of a support
  * ticket's approved plan (or is being checked as a call of a plan that is being written).
  */
-export async function refusal(role: Role, tool: string, args: Record<string, unknown>, ctx: RoleContext = NO_CONTEXT, signal?: AbortSignal, planned = false): Promise<string | undefined> {
+export async function refusal(role: Role, tool: string, args: Record<string, unknown>, ctx: RoleContext = NO_CONTEXT, signal?: AbortSignal, planned = false, asker?: string): Promise<string | undefined> {
   const only = role.only?.[tool];
   if (only) {
     const given = args[only.arg] === undefined || args[only.arg] === null || args[only.arg] === "" ? only.absent : args[only.arg];
@@ -375,6 +385,12 @@ export async function refusal(role: Role, tool: string, args: Record<string, unk
   // `planned` is said by the service alone, when it makes the next call of a ticket's approved plan.
   if (role.changes === "ticket" && !planned && tool !== "ticket" && !role.free?.includes(tool) && changesSomething(tool, args)) {
     return `the ${role.name} role changes the game only through a ticket, and this call is not the next call of a ticket's approved plan: nothing was done, and it is not kept for approval. Open a ticket (ticket action=open), verify by reading, and write this call into the plan (action=plan); when a person has approved the plan, ticket action=act makes it`;
+  }
+  // A call made in a turn of this application's runner acts on the player who asked and on nobody
+  // else (packages/core/turns.ts). Only a turn's token sets `asker`. The ticket tool holds it for tickets.
+  if (asker !== undefined && tool !== "ticket" && changesSomething(tool, args)) {
+    const others = playersNamed(args).filter((n) => n !== asker);
+    if (others.length) return `this turn was started by ${asker}, and it acts on ${asker} only: ${tool} for ${others.join(", ")} is refused, and not kept for approval`;
   }
   // Who it may act on. Reads are for everyone a role's tools can read.
   if (role.acts !== "anyone" && changesSomething(tool, args)) {
@@ -401,7 +417,7 @@ export function roleOptions(base: McpOptions, role: Role, ctx: RoleContext = NO_
     name: `${base.name} [${role.name}]`,
     role: role.name,
     tools,
-    limits: (tool, args, signal, by) => refusal(role, tool, args, ctx, signal, by?.ticket !== undefined),
+    limits: (tool, args, signal, by) => refusal(role, tool, args, ctx, signal, by?.ticket !== undefined, by?.asker),
     instructions: [
       `You are connected in the ${role.name} role: ${role.summary}`,
       `Your tools are ${tools.map((t) => t.name).join(", ")}. Other tools named in the rules and guides below belong to other roles and do not exist for you: do not try to call them; say that it is another role's job.`,

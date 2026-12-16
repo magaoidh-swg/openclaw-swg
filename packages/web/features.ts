@@ -5,7 +5,7 @@
  */
 
 /** Every feature a page can need. The web application has the same list (apps/web/src/lib/features.ts); a test holds them together. */
-export const FEATURES = ["studio", "canon", "arcs", "approvals", "tickets", "world", "news", "resources", "stories", "characters", "events", "changes", "budgets", "modes", "agents", "map", "tells", "names"] as const;
+export const FEATURES = ["studio", "canon", "arcs", "approvals", "tickets", "world", "news", "resources", "stories", "characters", "events", "changes", "budgets", "modes", "agents", "map", "tells", "names", "turns"] as const;
 export type Feature = (typeof FEATURES)[number];
 
 /** What a feature is read from. */
@@ -24,6 +24,8 @@ export interface Has {
   resources?: boolean;
   /** The service reads the tells players send to a name in game, and keeps the names. */
   tells?: boolean;
+  /** The service keeps the turns of this application's runner. */
+  turns?: boolean;
 }
 
 /** The features of this instance, in the order of FEATURES. */
@@ -53,6 +55,8 @@ export function featuresOf(has: Has): Feature[] {
     // Both come with the service's own intake of the game's tell inbox: a server without it has neither page.
     tells: has.tells === true,
     names: has.tells === true,
+    // The runner's turns, kept by the same service that reads the tells.
+    turns: has.turns === true,
   };
   return FEATURES.filter((f) => there[f]);
 }

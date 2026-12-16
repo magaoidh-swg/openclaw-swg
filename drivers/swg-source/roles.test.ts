@@ -10,7 +10,7 @@ import { changesSomething, PLAYER_ARGS, playersNamed } from "./changes.ts";
 import { guidePrompts, guideResources } from "./guides.ts";
 import { instructions } from "./instructions.ts";
 import { DEFINED_AGENTS } from "../../packages/core/agents.ts";
-import { DEVELOPER, holds, MODES, refusal, roleNamed, roleOptions, ROLES, roleTokens, tokenVariable } from "./roles.ts";
+import { DEVELOPER, holds, INSIDE_MODES, MODES, refusal, roleNamed, roleOptions, ROLES, roleTokens, tokenVariable } from "./roles.ts";
 import { createTools, resolveSettings } from "./tools.ts";
 
 const settings = resolveSettings({ serverContainer: "nge" });
@@ -175,6 +175,27 @@ describe("a role's limits, decided from the call alone", () => {
     for (const t of base.tools) {
       const props = Object.keys((t.parameters as { properties?: Record<string, unknown> }).properties ?? {});
       expect(props.filter((p) => looksLikeOne.test(p) && !(PLAYER_ARGS as readonly string[]).includes(p)), `${t.name} names a character with an argument the roles do not check`).toEqual([]);
+    }
+  });
+
+  it("in a turn of the runner, a change acts on the player who asked and nobody else; reads are free", async () => {
+    const support = role("support");
+    expect(await refusal(support, "tell", { to: "tobin", text: "x" }, test, undefined, false, "kira")).toBe("this turn was started by kira, and it acts on kira only: tell for tobin is refused, and not kept for approval");
+    expect(await refusal(support, "tell", { to: "Kira", text: "x" }, test, undefined, false, "kira")).toBeUndefined();
+    expect(await refusal(support, "inspect", { player: "tobin" }, test, undefined, false, "kira")).toBeUndefined();
+    // a planned call of the asker's own ticket passes; one for another character does not, plan or not
+    expect(await refusal(support, "grant", { player: "kira", kind: "static_item", name: "item_quest_datapad" }, test, undefined, true, "kira")).toBeUndefined();
+    expect(await refusal(support, "grant", { player: "tobin", kind: "static_item", name: "item_quest_datapad" }, test, undefined, true, "kira")).toContain("acts on kira only");
+    // outside a turn the rule is not asked
+    expect(await refusal(support, "tell", { to: "tobin", text: "x" }, test)).toBeUndefined();
+    // the runner answers only the modes that say so, and never one that holds every tool, code or the database
+    expect(INSIDE_MODES).toEqual(["support"]);
+    for (const m of INSIDE_MODES) {
+      const r = role(m);
+      expect(r.tools).not.toBe("all");
+      expect(r.tools).not.toContain("eval");
+      expect(r.tools).not.toContain("sql");
+      expect(r.tools).not.toContain("console");
     }
   });
 

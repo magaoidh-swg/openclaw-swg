@@ -1217,14 +1217,18 @@ export function createGm(d: GmDeps) {
     return line.length > 100 ? `${line.slice(0, 100)}…` : line;
   }
 
-  /** Send text as tells from agentChatName, split at the 512-character limit. Not journalled. */
-  async function sendTell(to: unknown, text: unknown, signal?: AbortSignal): Promise<{ to: string; parts: string[]; ids: string[] }> {
+  /**
+   * Send text as tells, split at the 512-character limit. Not journalled. From agentChatName, or
+   * from `from`: a name of the Names page, which the service's own answers are sent from.
+   */
+  async function sendTell(to: unknown, text: unknown, signal?: AbortSignal, from?: string): Promise<{ to: string; parts: string[]; ids: string[] }> {
     const name = playerArg(to, "to");
     if (typeof text !== "string" || !text.trim()) throw new Refusal("text is required");
+    const sender = from === undefined ? s.agentChatName : nameArg(from, /^[A-Za-z][A-Za-z0-9'-]{1,39}$/, "from: a name of one word, 2 to 40 letters");
     const parts = splitTell(text);
     const ids: string[] = [];
     for (const part of parts) {
-      const reply = await d.bridge("tell", { from: s.agentChatName, to: name, text: part }, signal);
+      const reply = await d.bridge("tell", { from: sender, to: name, text: part }, signal);
       accepted("tell", reply);
       ids.push(reply.id);
     }
