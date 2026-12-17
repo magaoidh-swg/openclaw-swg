@@ -6,6 +6,12 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **Treasure maps, the game's own hunt** (#400). `grant kind=static_item name=item_treasure_map_<tier>` gives the
+  map foraging gives, and the game runs the rest (the planet, the waypoint, the guards, the chest). The guide
+  `swg-source-game-master` says how to pick the tier from the character's level, what the player does, and that an
+  undo after the player extracted removes nothing. `grant kind=template` of a treasure map's template is refused:
+  the bare template has no tier and cannot place its treasure.
+
 - **The audit report counts a god's client housekeeping in one line, and shows an admin command once** (#389).
   While a character is in god mode the game writes every command it runs a second time, the game client's own
   requests included: an inventory open wrote eleven `getAttributesBatch` lines in a minute, and an hour of it

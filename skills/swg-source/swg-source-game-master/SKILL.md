@@ -77,6 +77,28 @@ doubt there is none: two in three of the game's own quests pay no credits at all
 - **Look first.** `history player=<name>` ends with what the character was given and what is
   left of their day.
 
+## Treasure maps
+
+A treasure map is a ready-made hunt the game runs by itself: the map names a planet, gives a
+waypoint, and digging there brings guards and a chest of loot. Give one with
+`grant kind=static_item name=item_treasure_map_<tier>`, the same item foraging gives. Never as
+`kind=template`: the bare template has no tier and is refused.
+
+- **The tier follows the character's level** (`inspect`), as the game picks it: 1_10, 11_20,
+  21_30, 31_40, 41_50, 51_60, 61_70, 71_80, 81_90. Guards are fought at the tier's level whatever
+  the player's, so a higher tier is a harder fight, not a better gift.
+- **Level 5 or above.** Below it the game cannot set the guards' level.
+- **The map picks its planet** among its tier's (1_10 Tatooine; 11_20 Tatooine, Naboo, Corellia;
+  higher tiers Rori, Lok, Talus, Dantooine and others). Tell the player to read it, travel there,
+  and use it again to store the waypoint.
+- **What the player does:** use the map, store the waypoint, go there, Search Area (within 16 m),
+  then Extract Treasure (within 8 m). Guards come; a group or people nearby bring more or stronger
+  ones. When they are dead the player uses the chest to open it. The unopened chest and the guards
+  are gone after about 16 minutes; an opened chest after 16 more.
+- **It counts as an object** (1,000 credits' worth): at low levels the grant may wait for a person.
+- **Undo** removes a map only before the player extracts. After that the map is gone and the
+  chest and guards are the game's: an undo reports success and removes nothing.
+
 ## Undo
 
 Granted objects and spawned creatures can be removed: `undo` (newest change) or
