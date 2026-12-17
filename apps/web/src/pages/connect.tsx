@@ -67,7 +67,7 @@ function KeyCard({ agent, kind, list, rules, tests, mode, modesActions, onModes,
         {ruled ? <p className="rounded-md border p-3">{ruled}</p> : null}
         {/* its approval policy, which was on the Modes page (#328) */}
         {mode ? <Policy mode={mode} title={`The ${kind.label}`} actions={modesActions} onSaved={onModes} /> : null}
-        <p>{ways.length ? `A coding agent connects with ${ways.join(", or with ")}.` : "No key yet."}</p>
+        <p>{ways.length ? `A coding agent connects with ${ways.join(", or with ")}.` : agent.lastUsed ? "No key now: the one it was used with is gone." : "No key yet."}</p>
         {state === "off" ? (
           <p className="text-destructive">
             Switched off {when(agent.off ?? "")}
@@ -215,7 +215,7 @@ export function ConnectPage() {
   return (
     <Page
       title="Connect a coding agent"
-      hint="A coding agent (Claude Code, Codex, a test runner) can use this server's game master in its automated tests: set a test character up, run the change, read what happened. It connects to the MCP endpoint with one of two keys. Neither is an agent players talk to."
+      hint="Here you make the key a coding agent you run (Claude Code, Codex, a test runner) connects with, and choose what of its calls waits for you. With it the coding agent uses this server's game master in automated tests: set a test character up, run the change, read what happened. No player talks to it."
     >
       <Loading of={loaded}>
         {(list: AgentList) => {
@@ -260,6 +260,7 @@ export function ConnectPage() {
                   </div>
                 </Section>
               ) : null}
+              {tests !== undefined ? (
               <Section title="An automated test with a Tester key">
                 <ol className="ml-5 list-decimal space-y-1 text-sm">
                   <li>Put a test character on the test list (Rules page), and make a Tester key here.</li>
@@ -277,9 +278,13 @@ export function ConnectPage() {
                   . Every tool and its arguments: <Link to="/tools">Tools</Link>.
                 </p>
               </Section>
+              ) : null}
               <p className="text-sm text-muted-foreground">
-                A key set in the server&apos;s configuration (<span className="font-mono text-xs">SWG_MCP_TOKEN</span> for the Developer, <span className="font-mono text-xs">SWG_MCP_TOKEN_QA</span> for the Tester) works like the key made here, is recorded under the same name, and is
-                changed in the configuration, not here.
+                A key set in the server&apos;s configuration (<span className="font-mono text-xs">SWG_MCP_TOKEN</span> for the Developer key{tests !== undefined ? (
+                  <>
+                    , <span className="font-mono text-xs">SWG_MCP_TOKEN_QA</span> for the Tester key
+                  </>
+                ) : null}) works like a key made here, is recorded under the same name, and is changed in the configuration, not here.
               </p>
             </>
           );

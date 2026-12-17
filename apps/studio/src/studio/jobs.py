@@ -43,12 +43,11 @@ def not_offered(jobs: frozenset[JobId]) -> str:
     absent = [JOBS[job].label for job in JOBS if job not in jobs]
     if not absent:
         return ""
-    has = f"these of the Studio's jobs: {', '.join(have)}" if have else "none of the Studio's jobs"
+    has = f"these jobs: {', '.join(have)}" if have else "none of the Studio's jobs"
     return (
-        f"This server's game master service has {has}."
-        f" Not on this server: {', '.join(absent)}. Its kind of game server has no mode for them"
-        " (the authoring jobs need an author mode, the review a reviewer mode, and a character's voice and the news"
-        " a game that has them), so no model is chosen for them here."
+        f"This server uses {has}."
+        f" Not on this server: {', '.join(absent)}. They need what this kind of game server does not have here,"
+        " so no model is chosen for them."
     )
 
 

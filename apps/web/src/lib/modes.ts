@@ -62,8 +62,13 @@ export function modeTitle(name: string, modes: ReadonlyArray<{ name: string; tit
   return modes?.find((m) => m.name === name)?.title ?? name;
 }
 
-/** Who can use a tool, in words for a tool's page: the Developer always, then the modes it is marked with, by title. */
-export function heldBy(roles: readonly string[], modes: ReadonlyArray<{ name: string; title: string; everyTool?: boolean }> | undefined): string {
-  const every = modes?.find((m) => m.everyTool)?.title ?? "Developer";
-  return [`${every} (every tool)`, ...roles.map((r) => modeTitle(r, modes))].join(", ");
+/**
+ * Who can use a tool, in words for a tool's page: the Developer key always (it holds every tool, so it is named once), then
+ * the others it is marked with, in the pages' words (`word`, roleWord in team.ts), else by title.
+ */
+export function heldBy(roles: readonly string[], modes: ReadonlyArray<{ name: string; title: string; everyTool?: boolean }> | undefined, word: (role: string, title: string) => string = (_r, t) => t): string {
+  const everyRole = modes?.find((m) => m.everyTool)?.name ?? "developer";
+  const others = roles.filter((r) => r !== everyRole && r !== "developer");
+  const everyTitle = modes?.find((m) => m.everyTool)?.title ?? "Developer";
+  return [`${word(everyRole, everyTitle)} (every tool)`, ...others.map((r) => word(r, modeTitle(r, modes)))].join(", ");
 }

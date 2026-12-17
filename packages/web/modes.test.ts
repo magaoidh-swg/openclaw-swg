@@ -57,5 +57,8 @@ describe("the Team page", () => {
     expect(heldBy(["support", "gamemaster"], modes)).toBe("Developer (every tool), Support, Game master");
     expect(heldBy([], modes)).toBe("Developer (every tool)");
     expect(heldBy(["qa"], undefined)).toBe("Developer (every tool), qa");
+    // a tool marked with the developer too names it once (#330), and a page may name each in its own words
+    expect(heldBy(["developer", "support"], modes)).toBe("Developer (every tool), Support");
+    expect(heldBy(["support"], modes, (r) => (r === "developer" ? "Developer key" : r))).toBe("Developer key (every tool), support");
   });
 });

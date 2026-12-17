@@ -15,6 +15,7 @@ import { bridgeWords } from "@/lib/login";
 import { useLoad } from "@/lib/live";
 import { gameStep, setupSteps, SUGGESTED_NAMES, type StepId } from "@/lib/setup";
 import { cn } from "@/lib/utils";
+import { teamTitle } from "@/lib/team";
 import { NameForm } from "@/pages/names";
 import { Choice } from "@/pages/rules";
 import { ProviderCard } from "@/pages/settings";
@@ -91,7 +92,8 @@ export function SetupPage() {
       toast.error(e instanceof Error ? e.message : String(e));
     }
   };
-  const inside = (names.data?.modes ?? []).filter((m) => m.inside && !m.forStaff);
+  // the Sandbox is offered no name here (who may use it is the ruleset's), but one it already has is listed (#330)
+  const inside = (names.data?.modes ?? []).filter((m) => m.inside && (!m.forStaff || names.data?.names.some((n) => n.mode === m.name)));
   const step = (id: StepId) => steps.find((s) => s.id === id) as (typeof steps)[number];
   return (
     <Page
@@ -158,7 +160,7 @@ export function SetupPage() {
                 </p>
                 {inside.map((m) => (
                   <div key={m.name} className="flex flex-col gap-2 rounded-md border p-3">
-                    <p className="font-medium">{m.title}</p>
+                    <p className="font-medium">{teamTitle(m.name, m.title)}</p>
                     {(names.data as NameList).names.filter((n) => n.mode === m.name).length ? (
                       <p className="text-muted-foreground">Named: {(names.data as NameList).names.filter((n) => n.mode === m.name).map((n) => n.name).join(", ")}.</p>
                     ) : (
@@ -168,11 +170,11 @@ export function SetupPage() {
                 ))}
               </>
             ) : (
-              <p>This server&apos;s service does not read the game&apos;s tells: no name in game reaches an agent. A Core3 server has its agent&apos;s name in its own settings (Core3.AgentChat.Name).</p>
+              <p>This application does not read this game&apos;s tells, so no name in game reaches an agent here. A Core3 server keeps its agent&apos;s name in its own settings (Core3.AgentChat.Name).</p>
             )
           ) : (
             <>
-              <p>{step("tell").now}</p>
+              {step("tell").done ? null : <p>{step("tell").now}</p>}
               <p className="text-muted-foreground">
                 Every tell and what was decided about it is on <Link to="/tells">Records, Tells</Link>; every answer on <Link to="/turns">Records, Turns</Link>.
               </p>

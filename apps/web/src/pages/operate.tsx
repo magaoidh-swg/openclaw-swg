@@ -16,7 +16,7 @@ import { api, type Change, type Mode, type Story, type Tool, type ToolRun } from
 import { isRecord, tidy, type FieldSpec } from "@/lib/schema";
 import { when } from "@/lib/format";
 import { heldBy, modeTitle } from "@/lib/modes";
-import { teamAddress } from "@/lib/team";
+import { roleWord, teamAddress } from "@/lib/team";
 import { useLoad } from "@/lib/live";
 import { toolGroup, TOOL_GROUPS } from "@/lib/features";
 import { useHas } from "@/lib/server";
@@ -58,7 +58,7 @@ function ModeBadge({ name, modes }: { name: string; modes: Mode[] | undefined })
   return (
     <Badge asChild variant="outline">
       <Link to={teamAddress("modes", name)} className="relative z-10" title="What this agent may do, on its card">
-        {modeTitle(name, modes)}
+        {roleWord(name, modeTitle(name, modes))}
       </Link>
     </Badge>
   );
@@ -396,7 +396,7 @@ export function ToolsPage() {
       title="Tools"
       hint={
         there("modes")
-          ? "Everything an agent can do on this server. Each agent works in one mode, and its connection key can use only that mode's tools; what each mode may do with them is on the Team page. You can run a tool here: it is guarded and recorded exactly as an agent's call."
+          ? "Everything an agent can do on this server, and the reference for a coding agent. Each agent or key may use only its own tools; what each may do with them is on its card on the Team page or on Connect a coding agent. You can run a tool here: it is checked and recorded exactly as an agent's call."
           : "Everything an agent can do on this server. You can run a tool here: it is guarded and recorded exactly as an agent's call."
       }
       actions={<Input className="w-56" placeholder="Search tools" value={search} onChange={(e) => setSearch(e.target.value)} />}
@@ -404,14 +404,14 @@ export function ToolsPage() {
       {tools.actions ? null : <ActionsOff />}
       {there("modes") ? (
         <p className="mb-4 text-sm text-muted-foreground">
-          The badges on a tool are the modes whose key can use it. The Developer&apos;s key can use every tool, so it has no badge. A badge opens its mode on the <Link className="underline underline-offset-4" to="/team">Team page</Link>.
+          The badges on a tool say which agents and keys may use it. The Developer key may use every tool, so it has no badge. A badge opens its card.
         </p>
       ) : null}
       {groups.map((g) => (
         <Section key={g.title} title={g.title}>
           <div className="grid gap-3 md:grid-cols-2">
             {g.tools.map((t) => (
-              <div key={t.name} className="relative rounded-lg border p-3 transition-colors hover:bg-muted/50">
+              <div key={t.name} className="relative min-w-0 rounded-lg border p-3 transition-colors hover:bg-muted/50">
                 <div className="flex flex-wrap items-center gap-2">
                   {/* the title's link covers the card, so the whole card opens the tool; the badges sit above it */}
                   <Link to={`/tools/${t.name}`} className="font-medium after:absolute after:inset-0 after:rounded-lg">
@@ -419,11 +419,13 @@ export function ToolsPage() {
                   </Link>
                   <span className="font-mono text-xs text-muted-foreground">{t.name}</span>
                 </div>
-                <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">{t.description.split("\n")[0]}</p>
+                <p className="mt-1 line-clamp-2 text-sm break-words text-muted-foreground">{t.description.split("\n")[0]}</p>
                 <div className="mt-2 flex flex-wrap gap-1">
-                  {t.roles.map((r) => (
-                    <ModeBadge key={r} name={r} modes={modes} />
-                  ))}
+                  {t.roles
+                    .filter((r) => !modes?.find((m) => m.name === r)?.everyTool && r !== "developer")
+                    .map((r) => (
+                      <ModeBadge key={r} name={r} modes={modes} />
+                    ))}
                   {t.blocked ? <Badge variant="secondary">agents only</Badge> : null}
                 </div>
               </div>
@@ -496,7 +498,7 @@ export function ToolPage() {
       }
       hint={
         <>
-          <Link to="/tools">All tools</Link> · modes whose key can use it: {heldBy(tool.roles, modes)} (<Link to="/team">Team page</Link>)
+          <Link to="/tools">All tools</Link> · who may use it: {heldBy(tool.roles, modes, roleWord)}
         </>
       }
     >
