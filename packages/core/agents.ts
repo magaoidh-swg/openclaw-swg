@@ -4,7 +4,8 @@
  * The product defines its agents: one for each mode the server has (`DEFINED_AGENTS`), made in
  * the store at the first start, so that nobody has to add one. An agent runs in this application
  * (the Studio's authoring agent, the runner's turns) or, for QA and the developer only, is a
- * program that connects to the MCP endpoint with a key: a test runner or a coding agent. A key made on the Agents page is shown once; the service keeps only its SHA-256 (the
+ * program that connects to the MCP endpoint with a key: a test runner or a coding agent (the Tester and Developer keys of
+ * the page Connect a coding agent, #332). A key made there is shown once; the service keeps only its SHA-256 (the
  * store's `agent` table), so nothing that can be read back opens the server. The keys set in the
  * server's configuration (SWG_MCP_TOKEN, SWG_MCP_TOKEN_<MODE>) belong to the defined agent of their
  * mode: its calls are recorded under it (mcp.ts, `roleAgent`).
@@ -77,8 +78,9 @@ export const DEFINED_AGENTS: readonly AgentDefinition[] = [
   { mode: "narrator", name: "Narrator", about: "Words only: news, narration, a character's lines. It changes nothing in the game. It runs in this application, for a name the Names page binds to the narrator mode.", runs: "here" },
   { mode: "author", name: "Studio author", about: "The authoring agent behind the Studio chat, and behind a name for the team the Names page binds to the author mode (Writer): reads the game and the canon and writes drafts. It runs in this application.", runs: "here" },
   { mode: "reviewer", name: "Reviewer", about: "The review job of the Studio: reads the feedback people left and drafts lessons, prompt versions and issue texts, each for a person to approve. It changes nothing in the game. It runs in this application when a person clicks Review on the Feedback page.", runs: "here" },
-  { mode: "qa", name: "QA", about: "Tries changes on the test characters listed on the Modes page: a test runner or a coding tool you run.", runs: "outside" },
-  { mode: "developer", name: "Developer", about: "The owner's own coding agent, such as Claude Code. It holds every tool: give its key to nothing a player's message can reach.", runs: "outside" },
+  // The two keys of the page Connect a coding agent (#332): not agents a player talks to, but a coding agent or a test runner you run.
+  { mode: "qa", name: "Tester", about: "Reads everything, and changes the test characters only: the key for a coding agent's automated tests.", runs: "outside" },
+  { mode: "developer", name: "Developer", about: "Everything, code in the game, the database and the console included: the owner's own coding agent. Give its key to nothing a player's message can reach.", runs: "outside" },
 ];
 
 /** The definition of an agent, when the product defines it. */
@@ -88,7 +90,7 @@ export const definitionOf = (a: Pick<Agent, "defined">): AgentDefinition | undef
 export type AgentView = Agent & { about?: string; runs?: Runs };
 
 /** What a refused request is told when its agent is switched off. */
-export const offText = (name: string) => `the agent ${name} is switched off on the Agents page of this server: a person switches it on again there`;
+export const offText = (name: string) => `the agent ${name} is switched off in this server's web application (Agents, or Connect a coding agent for the Tester and the Developer): a person switches it on again there`;
 
 export interface AgentsOptions {
   store: () => Promise<Store>;

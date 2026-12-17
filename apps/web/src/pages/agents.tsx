@@ -1,78 +1,23 @@
 // Agents: the AI agents of this server, one for each mode, defined by the product. Each can be
-// switched off, which refuses it whatever key it comes with. Every agent runs in this application
-// but QA and the developer, which are programs that connect with a key (a test runner, a coding
-// agent): one made here (shown once; the server keeps only a hash of it) or its mode's key in the
-// server's configuration. Agents made by hand are listed after them.
+// switched off, which refuses it whatever key it comes with. Each runs in this application. The
+// Tester and the Developer, which a coding agent connects as with a key, are on Connect a coding
+// agent (connect.tsx). Agents made by hand are listed after them.
 import { useState } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
-import { Code, Empty, Loading, Page, Section } from "@/components/rows";
+import { Empty, Loading, Page, Section } from "@/components/rows";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api, type Agent, type AgentList, type NewAgent } from "@/lib/api";
-import { agentState, clientConfig, connectsWith } from "@/lib/agents";
+import { agentState, connectsWith, splitAgents } from "@/lib/agents";
+import { KeyOnce } from "@/components/key-once";
 import { ago, when } from "@/lib/format";
 import { useScrollToHash } from "@/hooks/use-scroll-to-hash";
 import { useLoad } from "@/lib/live";
 import { ActionsOff } from "@/pages/operate";
 import { useAgain } from "@/components/password-again";
-
-async function copy(text: string, what: string) {
-  try {
-    await navigator.clipboard.writeText(text);
-    toast.success(`${what} copied.`);
-  } catch {
-    toast.error("This browser did not let the page copy it. Select the text and copy it by hand.");
-  }
-}
-
-/** The one time a connection key is on the screen. */
-function KeyOnce({ made, onDone }: { made: NewAgent; onDone: () => void }) {
-  const config = clientConfig(window.location.origin, made.token);
-  return (
-    <Card className="border-amber-500/60" role="status">
-      <CardHeader>
-        <CardTitle className="text-base">Connect a program as {made.agent.name}: copy this now</CardTitle>
-        <CardDescription>
-          Paste it into the program that will act as {made.agent.name}: a coding agent or a test runner. This is the only time the key is shown: the server keeps a fingerprint of it and cannot show it again. If it is lost, make a new one. Whoever has
-          it can do what the {made.agent.role} mode may do, so put it only where the agent runs.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-4">
-        <div className="flex flex-col gap-1.5">
-          <span className="text-sm font-medium">For the program&apos;s MCP configuration</span>
-          <Code>{config}</Code>
-          <p className="text-xs text-muted-foreground">
-            The address is where this page was opened from; use the one the program can reach. A program that asks for a header instead wants <span className="font-mono">Authorization: Bearer</span> followed by the key.
-          </p>
-          <div>
-            <Button size="sm" onClick={() => void copy(config, "The configuration")}>
-              Copy the configuration
-            </Button>
-          </div>
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor="new-key">The key alone</Label>
-          <div className="flex flex-wrap gap-2">
-            <Input id="new-key" readOnly className="max-w-xl font-mono text-xs" value={made.token} onFocus={(e) => e.target.select()} />
-            <Button size="sm" variant="outline" onClick={() => void copy(made.token, "The key")}>
-              Copy the key
-            </Button>
-          </div>
-        </div>
-        <div className="border-t pt-3">
-          <Button size="sm" variant="outline" onClick={onDone}>
-            I have copied it: hide it
-          </Button>
-        </div>
-      </CardContent>
-    </Card>
-  );
-}
 
 /** One of this server's own agents: what it is for, whether it is on, how it connects, and what a person can do. */
 function AgentCard({ agent, list, title, onChanged, onKey }: { agent: Agent; list: AgentList; title: string; onChanged: () => void; onKey: (made: NewAgent) => void }) {
@@ -274,12 +219,19 @@ export function AgentsPage() {
   return (
     <Page
       title="Agents"
-      hint="The AI agents of this server, one for each mode. Each works in its mode and nothing else, can be switched off, and is named in the activity log, the approvals and the budgets. Every one runs in this application except QA and the Developer: a test runner or a coding agent you run, which connects with a key."
+      hint={
+        <>
+          The AI agents of this server, one for each mode. Each works in its mode and nothing else, can be switched off, and is named in the activity log, the approvals and the budgets. A coding agent or a test runner you run connects with a Tester or a Developer key on{" "}
+          <Link to="/connect">Connect a coding agent</Link>.
+        </>
+      }
     >
       <Loading of={loaded}>
         {(list: AgentList) => {
-          const own = list.agents.filter((a) => a.defined);
-          const others = list.agents.filter((a) => !a.defined);
+          // the Tester and the Developer are keys of Connect a coding agent (#332), not agents a player talks to
+          const { others: inGame } = splitAgents(list.agents);
+          const own = inGame.filter((a) => a.defined);
+          const others = inGame.filter((a) => !a.defined);
           return (
             <>
               {made ? <KeyOnce made={made} onDone={() => setMade(undefined)} /> : null}

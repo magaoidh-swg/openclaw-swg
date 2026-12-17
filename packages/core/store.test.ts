@@ -611,6 +611,23 @@ describe("store helpers", () => {
     await again.close();
   }, 30_000);
 
+  it("shows the product's agent of the qa mode as the Tester, and leaves every other agent's name (migration 39)", async () => {
+    const sqlite = process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
+    const f = join(mkdtempSync(join(tmpdir(), "swg-store-")), "agents.db");
+    const s = await openStore({ file: f });
+    // as the release before #332 made them
+    await s.addAgent({ id: "a-qa", name: "QA", role: "qa", defined: "qa", tokenHash: "h1" }, "2026-12-01T00:00:00.000Z");
+    await s.addAgent({ id: "a-mine", name: "QA", role: "qa", tokenHash: "h2" }, "2026-12-01T00:00:00.000Z");
+    await s.addAgent({ id: "a-dev", name: "Developer", role: "developer", defined: "developer", tokenHash: "h3" }, "2026-12-01T00:00:00.000Z");
+    await s.close();
+    const db = new sqlite.DatabaseSync(f);
+    db.exec("delete from schema_migration where id = 39");
+    db.close();
+    const again = await openStore({ file: f });
+    expect((await again.agents()).map((a) => [a.id, a.name, a.role])).toEqual(expect.arrayContaining([["a-qa", "Tester", "qa"], ["a-mine", "QA", "qa"], ["a-dev", "Developer", "developer"]]));
+    await again.close();
+  }, 30_000);
+
   it("applies a migration whose number is below one already applied: two branches can merge in either order", async () => {
     const f = join(mkdtempSync(join(tmpdir(), "swg-store-")), "order.db");
     await (await openStore({ file: f })).close();

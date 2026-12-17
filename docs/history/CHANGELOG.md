@@ -6,6 +6,32 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### Connect a coding agent: a Tester key and a Developer key, and a guide (#332)
+
+**Read this before you update a running server.**
+
+- **Store migration 39**: the product's agent of the qa mode is renamed "Tester" in the `agent`
+  table (only its own row, while it still has the name "QA"); applied at the first start. The id
+  `qa` stays in keys (`SWG_MCP_TOKEN_QA`), the activity log, approvals and the Modes page. Calls
+  recorded before keep the name they were made under.
+- **QA and the Developer leave the Agents page.** Their keys are on the new page **Connect a coding
+  agent** (Setup). Every key made before, and `SWG_MCP_TOKEN` and `SWG_MCP_TOKEN_QA`, keep working.
+- Nothing about who may make a key changes: both keys ask for the password again, an open
+  deployment is refused one (#277), and under Official a Developer key changes test characters only
+  (#323).
+
+What changed:
+
+- The page Connect a coding agent: the **Tester key** (reads everything, changes the test characters
+  only) and the **Developer key** (everything, code and the console included, made only after a
+  warning that says so), each with what the ruleset makes of it, the test characters, its last use,
+  and the configuration for a harness when a key is made (a `claude mcp add` line, a `.mcp.json`
+  entry, the address and header).
+- The guide [testing with a coding agent](../testing-with-a-coding-agent.md): the loop of an
+  automated test with a Tester key, a worked example against a test character, what the activity
+  log shows, and what each refusal means.
+- "What the words mean" has Coding agent, Tester key and Developer key.
+
 ### Support finds which item a quest gives (#339)
 
 **Read this before you update a running server.**

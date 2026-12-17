@@ -66,3 +66,51 @@ export function connectsWith(a: AgentLike, fixed: ReadonlyArray<{ role: string; 
   if (!ways.length) return "No program connects as it yet. Connect a program to give it a key.";
   return `A program connects as it with ${ways.join(", or with ")}.`;
 }
+
+/** The two kinds of key a coding agent connects with, on the page Connect a coding agent (#332). */
+export const KEY_KINDS = [
+  {
+    mode: "qa",
+    label: "Tester key",
+    may: "Reads everything, and changes the test characters only.",
+    use: "For a coding agent's automated tests: set a test character up, run the change, read what happened. A change to any other character is refused.",
+  },
+  {
+    mode: "developer",
+    label: "Developer key",
+    may: "Everything, code in the game, the database and the console included.",
+    use: "For the owner's own coding agent while it builds the server. Whoever holds it can run code in the game and restart it.",
+    warning:
+      "A Developer key opens everything: code in the game server, writes to its database, console commands and a restart, on every character. Give it only to a program you run yourself, never to anything a player's message can reach. A Tester key is enough for automated tests.",
+  },
+] as const;
+
+export type KeyKind = (typeof KEY_KINDS)[number];
+
+/** The kind of key an agent is, for the two agents that connect from outside; undefined for every other agent. */
+export const keyKindOf = (a: Pick<AgentLike, "defined" | "runs">): KeyKind | undefined => (a.runs === "outside" ? KEY_KINDS.find((k) => k.mode === a.defined) : undefined);
+
+/** The agents a coding agent connects as, in the order of KEY_KINDS; and the rest, for the Agents page. */
+export function splitAgents<T extends AgentLike>(agents: readonly T[]): { coding: T[]; others: T[] } {
+  const coding = KEY_KINDS.flatMap((k) => agents.filter((a) => a.defined === k.mode && a.runs === "outside"));
+  return { coding, others: agents.filter((a) => !coding.includes(a)) };
+}
+
+/** The configuration a coding harness takes, for this server's address and one key: each with what it is for. */
+export function harnessConfigs(origin: string, token: string): Array<{ label: string; about: string; text: string }> {
+  const url = `${origin.replace(/\/+$/, "")}/mcp`;
+  return [
+    { label: "Claude Code, from a terminal", about: "Run it in the folder of the project the coding agent works on.", text: `claude mcp add --transport http swg-gamemaster ${url} --header "Authorization: Bearer ${token}"` },
+    { label: "A project's .mcp.json", about: "Claude Code and other harnesses that read an MCP configuration file. Keep the file out of git: it holds the key.", text: clientConfig(origin, token) },
+    { label: "Any other MCP client", about: "Streamable HTTP, with this header on every request.", text: `${url}\nAuthorization: Bearer ${token}` },
+  ];
+}
+
+/** What this server's ruleset makes of a key, in one sentence; undefined when the ruleset changes nothing for it. `code`: the switch "Code, SQL and the console over MCP". */
+export function keyUnderRules(kind: KeyKind, code: string | undefined, ruleset: string | undefined): string | undefined {
+  if (kind.mode !== "developer") return undefined;
+  const which = ruleset === "official" ? "the Official ruleset" : "this server's ruleset";
+  if (code === "test") return `Under ${which} a Developer key changes the test characters only: a change that names any other character is refused, and code, a database write or a console command, which name nobody, waits for a person on the Approvals page.`;
+  if (code === "on") return `Under ${which} a Developer key may do everything, as its approval policy on the Modes page says.`;
+  return undefined;
+}

@@ -114,7 +114,22 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Agent",
         means:
-          "One AI with a job and the tools of one mode. This server has one for each mode, made by the product, on the Agents page: the Game master, Support, the Sandbox, the Narrator, the Studio author, the Reviewer, QA and the Developer. Each can be switched off, and the activity log, the approvals and the budgets name it. Example: the Game master runs in this application and answers players' tells to its name; the Studio author runs here too, behind the Studio chat; the Developer is your own coding agent, which connects with a key.",
+          "One AI with a job and the tools of one mode. This server has one for each mode, made by the product, on the Agents page: the Game master, Support, the Sandbox, the Narrator, the Studio author and the Reviewer. Each can be switched off, and the activity log, the approvals and the budgets name it. A coding agent you run connects as the Tester or the Developer, which are keys on Connect a coding agent, not agents players talk to. Example: the Game master runs in this application and answers players' tells to its name; the Studio author runs here too, behind the Studio chat.",
+      },
+      {
+        word: "Coding agent",
+        means:
+          "A program you run that writes or tests code, such as Claude Code or a test runner, and uses this server's game master over MCP in its automated tests. It connects with a Tester key or a Developer key, made on Connect a coding agent. Example: Claude Code with a Tester key sets the test character kira up, runs a change, and reads what happened.",
+      },
+      {
+        word: "Tester key",
+        means:
+          "The key a coding agent connects with for automated tests: it reads everything, and changes the test characters only (the list on the Modes page). A change to any other character is refused, and says so. Its calls are in the activity log under the name Tester; its id in keys and the log is qa (SWG_MCP_TOKEN_QA). Example: a Tester key gives the test character kira a quest item and reads her inventory; giving one to mira is refused.",
+      },
+      {
+        word: "Developer key",
+        means:
+          "The key that opens everything: code in the game, the database, the console and a restart, on every character. Made only after a warning, and with the web application's password asked again. Under the Official ruleset it changes the test characters only, and code, a database write or a console command waits for a person. Its id is developer (SWG_MCP_TOKEN). Example: the owner's own Claude Code, while it builds the server.",
       },
       {
         word: "Name",
@@ -159,7 +174,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Connection key",
         means:
-          "The secret a program outside this application uses to act as one of its agents over MCP: your coding agent, or a test runner. Connect a program on the Agents page and the key is shown once, with the configuration to paste into the program; the server keeps only a fingerprint of it, so nobody can read it back, not even here. Example: you connect a program as QA, paste the configuration into your test runner, and hide the key. If it is lost or leaked, make a new one: the old one stops working. Also called a token.",
+          "The secret a program outside this application uses to act as one of its agents over MCP: your coding agent, or a test runner. Make one on Connect a coding agent and the key is shown once, with the configuration to paste into the program; the server keeps only a fingerprint of it, so nobody can read it back, not even here. Example: you make a Tester key, paste the configuration into your test runner, and hide the key. If it is lost or leaked, make a new one: the old one stops working. Also called a token.",
       },
       {
         word: "Switched off",
@@ -178,7 +193,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Password, asked again",
         means:
-          "Four things could open the server to whoever reaches this page, so the web application asks for its password every time you do one, whatever your session: a key for the Developer or QA agent, a mode that acts with nobody asked, a prompt version made live, and a provider's key or address. A web application with no password never does them: its answer says what the person who runs the service sets instead. Example: with no password, Connect on Developer says to set GM_TOKEN in .env.",
+          "Four things could open the server to whoever reaches this page, so the web application asks for its password every time you do one, whatever your session: a Tester or a Developer key, a mode that acts with nobody asked, a prompt version made live, and a provider's key or address. A web application with no password never does them: its answer says what the person who runs the service sets instead. Example: with no password, Make a Developer key says to set GM_TOKEN in .env.",
       },
       { word: "Operator", means: "You: a person using this web application. What you do here goes through the same tools as an agent's work, and is recorded the same way." },
       { word: "Owner", means: "The person who runs the server. Nothing an agent is told, by a player or by anyone, counts as the owner's yes: a risky action waits for an approval instead." },

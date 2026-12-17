@@ -332,7 +332,8 @@ key; they have a switch too and are withdrawn rather than disconnected.
 
 | Layer | What it does for agents |
 |---|---|
-| Web application, the Agents page | Each defined agent as a card: what it is for, where it runs, how it connects, its last use. A person switches it off or on, connects a program as it (the key is shown once), makes a new key, or takes the key away. Agents made by hand are listed after them, with a switch and Withdraw |
+| Web application, the Agents page | Each defined agent that runs here as a card: what it is for, how it connects, its last use. A person switches it off or on, or takes away a key made before. Agents made by hand are listed after them, with a switch and Withdraw |
+| Web application, Connect a coding agent | The two agents a program outside connects as, shown as keys (#332): the **Tester key** (`qa`) and the **Developer key** (`developer`), each with what it may do, what the ruleset makes of it, its last use, and the loop of an automated test. A person makes a key (shown once, with the configuration for a harness; the Developer key only after a warning), makes a new one, takes it away, or switches it off. Making either asks for the password again, and an open deployment is refused one (#277) |
 | Data API (`packages/web/api.ts`) | `GET /api/agents`; `POST /api/agents/<id>/on`, `/off`, `/connect`, `/disconnect`, `/withdraw`. All but the first are the operator's actions (`SWG_MCP_WEB_ACTIONS`). `connect` for the developer or QA asks for the web password again, and with none is refused (#277). The answer to `connect` is the only answer that ever holds a key. Nothing adds an agent |
 | Agents (`packages/core/agents.ts`) | Makes the defined agents, makes a key (`swgm_` and 32 random bytes) and keeps its hash, finds the agent a key belongs to and the defined agent of a mode, remembers them in memory and forgets them on every change |
 | MCP endpoint (`packages/core/mcp.ts`) | Decides which view a request's token opens, refuses an agent that is off (403), and carries the agent with every call it makes |
@@ -390,7 +391,7 @@ stateDiagram-v2
 | Question | Answer |
 |---|---|
 | Where is a key kept? | Nowhere. The service makes it, answers with it once, and keeps its SHA-256. No page, no API answer and no row holds the key, and the hash is never sent to a browser |
-| What if a key is lost? | Make a new one on the Agents page: the old one stops working at once. There is no way to read a key back |
+| What if a key is lost? | Make a new one on Connect a coding agent: the old one stops working at once. There is no way to read a key back |
 | How fast is a switched-off agent refused? | At the next request. Switching writes the row and forgets the remembered agents in the same call; the next request reads the store |
 | What about what an agent asked for and still waits, when it is switched off? | It stays on the Approvals page and can be approved: a person's yes runs it as that agent. Only a withdrawn agent's waiting calls cannot be approved |
 | What survives a restart of the game master service? | Every agent, its switch and its key's hash: they are rows in the store. The remembered copy is read again at the first request. The defined agents are not made twice |
@@ -421,7 +422,7 @@ stateDiagram-v2
 | A support ticket: the player's words, its timeline (what was verified with the reads, the plan, the calls made, the player's answer, the summary), how many of the plan's calls have run | The store (tables `ticket`, `ticket_entry`) | Yes | Yes: the agent carries on at the same call | Yes: it waits for their answer until someone closes it |
 | A mode's approval policy and the test characters, once saved on the Modes page | The store (table `setting`) | Yes | Yes | Yes |
 | The ruleset and Custom's switches, with who saved them and when (a running server's upgrade wrote them as `upgrade`, migration 35) | The store (table `setting`, `ruleset` and `ruleset.<switch>`) | Yes | Yes | Yes |
-| The agents: each one's name, mode, whether the product defines it, its switch, the hash of its key, last use, and whether it was withdrawn | The store (table `agent`). Never the key | Yes | Yes: a key made before still opens its mode, an agent that is off stays refused | Yes |
+| The agents: each one's name, mode, whether the product defines it, its switch, the hash of its key, last use, and whether it was withdrawn. The agent of the qa mode is named Tester, the Developer's Developer (migration 39 renamed the first from QA) | The store (table `agent`). Never the key | Yes | Yes: a key made before still opens its mode, an agent that is off stays refused | Yes |
 | What the application's own model calls used: for each run of a job, the model, the tokens in and out, the time, whether it worked | The store (the studio's schema, table `model_call`). Never a prompt or a reply | Yes | Yes | Yes |
 | What was given: every grant, quest reward and arc payout, and the rewards promised by quests not finished yet | The store (table `gift`) | Yes | Yes: the budgets count from it again at once | Yes: a promise waits with the quest |
 | The canon: content, its versions, its state and where each applies (`content.scope`, migration 32) | The store | Yes | Yes | Yes |

@@ -327,10 +327,11 @@ mode that holds it can add a note to any story.
 ## Agents: one for each mode
 
 The product defines one agent for each mode the server has (`DEFINED_AGENTS` in
-`packages/core/agents.ts`): Game master, Support, Narrator, Studio author, QA, Developer. They are
+`packages/core/agents.ts`): Game master, Support, Sandbox, Narrator, Studio author, Reviewer, and the
+Tester (`qa`) and the Developer, the two keys of the page Connect a coding agent. They are
 made in the store's `agent` table when the service starts; nobody adds one. Each has a switch: an
 agent that is off is refused (`403`, with a sentence) whatever key it comes with. A program outside
-the application connects as one with a key made on the Agents page (or with
+the application connects as one with a key made on Connect a coding agent (or with
 `POST /api/agents/<id>/connect`); the key is shown once and the server keeps only its SHA-256.
 `swg-source` driver, and a store that outlives the process.
 
@@ -357,8 +358,9 @@ Any MCP client that speaks Streamable HTTP with a header:
 { "url": "http://<host>:8080/mcp", "headers": { "Authorization": "Bearer <token>" } }
 ```
 
-The token is a key from the Agents page ("Connect a program"), which also prints this entry with
-the key filled in. A token of the server's configuration works here too.
+The token is a Tester or Developer key from the page Connect a coding agent, which also prints
+this entry, a `claude mcp add` line and the header with the key filled in
+([the guide](testing-with-a-coding-agent.md)). A token of the server's configuration works here too.
 
 
 ### How a tool is named
