@@ -50,7 +50,7 @@ SUMMARY_INSTRUCTIONS = (
 
 
 class SessionSpec(BaseModel):
-    """What the service says of a turn's conversation (drivers/swg-source/turns.ts, ``ClaimedTurn.session``)."""
+    """What the service says of a turn's conversation (packages/core/desk.ts, ``ClaimedTurn.session``)."""
 
     id: str
     agent: str
