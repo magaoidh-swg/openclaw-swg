@@ -6,6 +6,27 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### Core3: the game's events start turns (#264)
+
+**Read this before you update a running server.** Store migration 34 (a column on `name`). Nothing
+starts until a person ticks the events on a name's form: no behaviour changes by itself.
+
+- **The Core3 intake reads the game's own lines** in the agent inbox (from `Server`), which it
+  passed over before (`drivers/core3/events.ts`): a death, a badge, a help ticket, and a login when
+  the character has something open with the name (an approval still waiting that one of its turns
+  asked for them, or a help ticket they filed in the last three days; at most one login turn in
+  twelve hours). A logout, a city landing and the game master's turn start nothing: they name no
+  character, or there is nothing to do.
+- **Which events start a turn is a setting per name**: the Names page shows the kinds for a name
+  answered here, none ticked by default.
+- **Each event starts at most one quiet turn** (kind `game`, "an event of the game" on the Turns
+  page, with what it is about), of the first name that chose its kind and **takes a tell from the
+  character**: its access, with the admin level the game's online file reports. A staff-only name
+  starts nothing for a player who is not staff: the staff mode gives what it is asked to the one it
+  acts for. Only while the staff agent is on, inside the name's events a day, tokens and cents.
+- **Never twice**: the inbox's place is saved after each message, a turn's source is the message's
+  time and number, and an event older than ten minutes starts nothing.
+
 ### Prices from the providers' pages, xAI priced, and a cents limit never skipped in silence (#288)
 
 **Read this before you update a running server.** No store migration. A name answered here that has

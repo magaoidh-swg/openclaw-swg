@@ -238,6 +238,11 @@ export function formatFindLines(stdout: string, scriptsRoot: string): string[] {
 
 /** The Core3 driver: the shared ServerDriver calls plus Core3-only Lua, console, scripts and game-master calls. */
 export interface SwgServer extends ServerDriver<BackupRecord> {
+  /**
+   * An online character's account admin level, from the game's online file (onlineFile); undefined when they are not
+   * in it or it cannot be read. What a name's access asks of an event's character (issue #264).
+   */
+  adminLevel(name: string, signal?: AbortSignal): Promise<number | undefined>;
   lua(name: unknown, args: unknown, signal?: AbortSignal): Promise<string>;
   console(command: unknown, args: unknown, signal?: AbortSignal): Promise<string>;
   script(action: unknown, name: unknown, signal?: AbortSignal): Promise<string>;
@@ -532,6 +537,14 @@ export function createServer(settings: SwgSettings, docker: DockerClient, clock:
         who,
         onlineConfigured: settings.onlineFile !== undefined,
       });
+    },
+
+    async adminLevel(name, signal) {
+      if (!settings.onlineFile || !settings.serverContainer) return undefined;
+      const who = await readWho(signal).catch(() => null);
+      const c = who?.clients.find((x) => typeof x.firstName === "string" && x.firstName.toLowerCase() === name.trim().toLowerCase());
+      const level = c === undefined ? NaN : Number(c.admin_level);
+      return Number.isInteger(level) && level >= 0 ? level : undefined;
     },
 
     async online(signal) {

@@ -17,9 +17,10 @@ import { startFakeDocker } from "../../packages/docker-engine/fake-docker.ts";
 import { createChatClient, chunkReply, type ChatMessage } from "./chat.ts";
 import { madeUpCore3 } from "./fake-core3.ts";
 import { GUIDES } from "./guides.generated.ts";
+import { CORE3_EVENT_KINDS } from "./events.ts";
 import { CORE3_INBOX_KEY, createCore3Intake } from "./intake.ts";
 import { BOOK, MODES, roleOptions } from "./roles.ts";
-import { manualClock, type SwgSettings } from "./server.ts";
+import { createServer, manualClock, type SwgSettings } from "./server.ts";
 import { CORE3_FAKE_DOCKER, TEST_CONFIG } from "./test-config.ts";
 import { createTools, resolveSettings, withDocs } from "./tools.ts";
 
@@ -83,7 +84,7 @@ async function restInbox() {
   };
 }
 
-async function boot(o: { answers?: boolean; level?: number } = {}) {
+async function boot(o: { answers?: boolean; level?: number; events?: string[]; eventsPerDay?: number } = {}) {
   const rest = await restInbox();
   const game = madeUpCore3();
   game.online.set("Ann", { zone: "tatooine", x: 100, y: 200, cash: 500, items: [] });
@@ -91,7 +92,9 @@ async function boot(o: { answers?: boolean; level?: number } = {}) {
   game.mobiles.add("rancor");
   const engine = await startFakeDocker(CORE3_FAKE_DOCKER);
   closers.push(() => engine.close());
-  engine.set("game", game.container());
+  // the online file: Ann is an admin of level 2, Bob a player
+  const whoJson = JSON.stringify({ countPlayers: 2, clients: [{ firstName: "Ann", accountID: 1, admin_level: 2, zone: "tatooine" }, { firstName: "Bob", accountID: 2, admin_level: 0, zone: "naboo" }] });
+  engine.set("game", game.container({ whoJson }));
   engine.set("game-db", game.container());
   const settings: SwgSettings = {
     ...resolveSettings({ ...TEST_CONFIG, tellIntake: "record", agentChatName: "Holo", chatUrl: rest.url }),
@@ -120,8 +123,10 @@ async function boot(o: { answers?: boolean; level?: number } = {}) {
   whenDecided((a) => desk.decided(a));
   // The name staff tell in game, bound to the staff mode, for the game's admins of level 1 and up, answered here.
   const s = await store();
-  await s.saveTellName(checkName({ name: "Holo", mode: "staff", access: "staff", level: o.level ?? 1, answers: o.answers ?? true, greeting: "" }, { modes: MODES.map((r) => r.name), ownerOnly: ["developer"], inside: insideModes(BOOK), staffOnly: ["staff"] }), "operator", "T");
-  const intake = createCore3Intake({ settings, store, chat, turns: desk, now: () => NOW, waitSeconds: 0 });
+  await s.saveTellName(checkName({ name: "Holo", mode: "staff", access: "staff", level: o.level ?? 1, answers: o.answers ?? true, greeting: "", events: o.events ?? [], ...(o.eventsPerDay !== undefined ? { limits: { eventsPerDay: o.eventsPerDay } } : {}) }, { modes: MODES.map((r) => r.name), ownerOnly: ["developer"], inside: insideModes(BOOK), staffOnly: ["staff"], eventKinds: CORE3_EVENT_KINDS.map((k) => k.kind) }), "operator", "T");
+  const server = createServer(settings, docker);
+  const logged: string[] = [];
+  const intake = createCore3Intake({ settings, store, chat, turns: desk, adminLevel: (name, signal) => server.adminLevel(name, signal), now: () => NOW, waitSeconds: 0, log: (m) => logged.push(m) });
   /** The runner: claim the next turn, and make a call with its token as a model would. */
   const claim = async () => {
     const t = await desk.claim();
@@ -131,7 +136,7 @@ async function boot(o: { answers?: boolean; level?: number } = {}) {
     const call = (tool: string, args: Record<string, unknown>) => runTool(opened.options, tool, args, { id: `${t.n}-${tool}`, client: "runner", asker: opened.asker, turn: opened.turn, ...(opened.agent ? { agent: opened.agent } : {}) });
     return { t, opened, call };
   };
-  return { rest, game, settings, store, desk, intake, claim, agents };
+  return { rest, game, settings, store, desk, intake, claim, agents, chat, server, logged };
 }
 
 describe("the Core3 inbox, read by this service", () => {
@@ -237,5 +242,81 @@ describe("chunkReply", () => {
     const parts = chunkReply(`${"word ".repeat(700)}end`);
     expect(parts.length).toBe(3);
     for (const p of parts) expect(p.length).toBeLessThanOrEqual(1500);
+  });
+});
+
+describe("the Core3 server's events start turns (issue #264)", () => {
+  const ALL = ["login", "death", "badge", "ticket"];
+  const turnsOf = async (store: () => ReturnType<typeof sharedStore>) => (await (await store()).turns({ limit: 20 })).map((t) => ({ kind: t.kind, name: t.name, player: t.player, about: t.about, quiet: t.quiet, source: t.source }));
+
+  it("a death and a badge of a character the name takes a tell from each start one quiet turn, once, also after a restart", async () => {
+    const { rest, intake, store, settings, chat, desk, claim } = await boot({ events: ALL });
+    rest.say("Server", "event death: Ann was killed by a rancor at Mos Eisley (tatooine)");
+    rest.say("Server", "event badge: Ann earned badge 12 at Mos Eisley (tatooine)");
+    await intake.round();
+    const turns = await turnsOf(store);
+    expect(turns).toHaveLength(2);
+    expect(turns.every((t) => t.kind === "game" && t.name === "Holo" && t.player === "ann" && t.quiet)).toBe(true);
+    expect(turns.map((t) => t.about).sort()).toEqual(["event badge", "event death"]);
+    // the turn is told what happened, that it is not a tell, and that its answer is not sent
+    const first = await claim();
+    expect(first?.t.text).toMatch(/^\(event (death|badge)\) This is not a tell\. The game reports that Ann /);
+    expect(first?.t.text).toContain("is not shown to the player");
+    expect(first?.opened.asker).toBe("ann");
+    // the inbox read again, and by a new intake after a restart of the service: nothing new
+    await intake.round();
+    await createCore3Intake({ settings, store, chat, turns: desk, now: () => NOW, waitSeconds: 0 }).round();
+    expect(await turnsOf(store)).toHaveLength(2);
+  });
+
+  it("starts nothing for a kind the name did not choose, a character it would not take a tell from, a landing or the game master's turn", async () => {
+    const { rest, intake, store, logged } = await boot({ events: ["death"] });
+    rest.say("Server", "event badge: Ann earned badge 12 at Mos Eisley (tatooine)");
+    // Bob is not an admin, and the name is for the game's admins: the staff mode would act for him
+    rest.say("Server", "event death: Bob was killed by a rancor at Theed (naboo)");
+    rest.say("Server", "event landing: a imperial city landing is starting at Bestine (tatooine)");
+    rest.say("Server", "event dm_turn: 2 online (Ann, Bob). Your turn as game master: you may run something small for them, or do nothing.");
+    await intake.round();
+    expect(await turnsOf(store)).toEqual([]);
+    expect(logged.join("\n")).toContain("event death of Bob started no turn of Holo: Holo answers the game's admins only, and Bob is not one");
+  });
+
+  it("a login starts a turn only with something open: a help ticket, then not again for twelve hours", async () => {
+    const { rest, intake, store } = await boot({ events: ALL });
+    rest.say("Server", "event login: Ann logged in at Mos Eisley (tatooine). Online: Ann, Bob");
+    await intake.round();
+    expect(await turnsOf(store)).toEqual([]);
+    rest.say("Server", "event ticket: Ann filed a help ticket: my speeder is gone");
+    rest.say("Server", "event login: Ann logged in at Mos Eisley (tatooine). Online: Ann");
+    await intake.round();
+    const turns = await (await store()).turns({ limit: 10 });
+    expect(turns.map((t) => t.about).sort()).toEqual(["event login", "event ticket"]);
+    const login = turns.find((t) => t.about === "event login");
+    expect(login?.text).toContain('has something open with you: the help ticket they filed');
+    expect(login?.text).toContain("my speeder is gone");
+    rest.say("Server", "event login: Ann logged in at Mos Eisley (tatooine). Online: Ann");
+    await intake.round();
+    expect(await turnsOf(store)).toHaveLength(2);
+  });
+
+  it("nothing starts while the staff agent is off, or past the name's events for the day", async () => {
+    const off = await boot({ events: ALL });
+    const staff = (await off.agents.list()).find((a) => a.role === "staff")!;
+    await off.agents.setOn(staff.id, false, "operator");
+    off.rest.say("Server", "event death: Ann was killed by a rancor at Mos Eisley (tatooine)");
+    await off.intake.round();
+    expect(await turnsOf(off.store)).toEqual([]);
+    const one = await boot({ events: ALL, eventsPerDay: 1 });
+    one.rest.say("Server", "event death: Ann was killed by a rancor at Mos Eisley (tatooine)");
+    one.rest.say("Server", "event badge: Ann earned badge 3 at Mos Eisley (tatooine)");
+    await one.intake.round();
+    expect(await turnsOf(one.store)).toHaveLength(1);
+  });
+
+  it("a name chooses only the kinds the driver offers, and only when it is answered here", () => {
+    const rules = { modes: MODES.map((r) => r.name), ownerOnly: ["developer"], inside: insideModes(BOOK), staffOnly: ["staff"], eventKinds: CORE3_EVENT_KINDS.map((k) => k.kind) };
+    expect(() => checkName({ name: "Holo", mode: "staff", access: "staff", answers: true, events: ["landing"] }, rules)).toThrow(/"landing" is not one of the game's events a turn can start from: login, death, badge, ticket/);
+    expect(checkName({ name: "Holo", mode: "staff", access: "staff", answers: false, events: ["death"] }, rules).events).toBeUndefined();
+    expect(() => checkName({ name: "Holo", mode: "staff", access: "staff", answers: true, events: ["death"] }, { ...rules, eventKinds: [] })).toThrow(/do not choose the game's events/);
   });
 });

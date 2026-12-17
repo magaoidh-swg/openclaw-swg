@@ -30,7 +30,7 @@ export type RunnerEnd = (typeof RUNNER_ENDS)[number];
  * an open story back in the game, a player's answer in a window a turn opened, a person's decision on
  * a call or a plan a turn asked for.
  */
-export const TURN_KINDS = ["tell", "scene", "quest", "story", "answer", "decided"] as const;
+export const TURN_KINDS = ["tell", "scene", "quest", "story", "answer", "decided", "game"] as const;
 export type TurnKind = (typeof TURN_KINDS)[number];
 
 /** The limits of one name's turns. Each is a number the service holds, set on the Names page. */
@@ -189,6 +189,8 @@ export interface Wake {
   about?: string;
   /** Added to a queued turn of the same kind in the lane: what one scene sensed while it waited. */
   merge?: boolean;
+  /** The name it is for, when the event chose one (a name that ticked the event's kind, issue #264); else the first answered here for its mode. */
+  to?: string;
   /** The turn this answers, when it answers one: its lane, and whether that turn's answer was sent to the player. */
   of?: { name: string; mode: string; player: string; lane: string; quiet: boolean };
 }
@@ -216,6 +218,7 @@ export function eventHeader(o: { name: string; player: string; kind: Exclude<Tur
     story: "a player with an open story of yours who is back in the game",
     answer: "a player's answer in a window that an earlier turn of yours opened",
     decided: "a person's decision on a call or a plan an earlier turn of yours asked for",
+    game: "an event the game reported about a character (a login with something open, a death, a badge, a help ticket)",
   };
   return [
     `You are ${o.name}. This turn was started by the game, not by a tell: ${what[o.kind]}. It concerns ${o.player}: you act for ${o.player} and nobody else, and this server refuses a change to anyone else.`,

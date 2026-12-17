@@ -94,6 +94,7 @@ export const TURN_KIND_WORDS: Record<string, { label: string; wrote: string }> =
   story: { label: "a returning player", wrote: "What happened" },
   answer: { label: "an answer in a window", wrote: "What happened" },
   decided: { label: "a person's decision", wrote: "What happened" },
+  game: { label: "an event of the game", wrote: "What happened" },
 };
 export const turnKindWords = (kind: string) => TURN_KIND_WORDS[kind] ?? { label: kind, wrote: "What started it" };
 
