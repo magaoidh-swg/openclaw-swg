@@ -40,7 +40,8 @@ import {
   TURN_WAIT_MS,
   TURNS_RUNNING_MAX,
   turnHeader,
-  turnSystem,
+  turnParts,
+  clockOf,
   turnTokenHash,
   type RunnerEnd,
   type TurnLimits,
@@ -92,8 +93,14 @@ export interface ClaimedTurn {
    * away, and every earlier turn is summarised before the answer.
    */
   session: { id: string; agent: string; keepTurns: number; summariseAfter: number; returning: boolean };
-  /** The service's part, then the name's prompt, then its lessons (turnSystem). `<server name>` is the runner's to fill in. */
+  /** The whole system prompt: `parts.fixed` then `parts.turn` (turnSystem). `<server name>` is the runner's to fill in. */
   system: string;
+  /**
+   * The same in two parts (issue #286): `fixed` is the same for every player of the name, `turn` is this
+   * turn's own. The runner sends a cache breakpoint between them, then the date, to the minute when `clock` says so.
+   */
+  parts: { fixed: string; turn: string };
+  clock: "minute" | "date";
   /** What the name's prompt was: "v2", or "built-in". Recorded on the turn too. */
   prompt: string;
   /** The lessons it was given, by number: those in `system` and those in `toolLessons`. */
@@ -349,6 +356,18 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
       const where = deps.where ? ((await deps.where(t.player).catch(() => undefined)) ?? null) : undefined;
       // What this name keeps about the player (issue #217): given every turn, so the model need not call notes to read them.
       const notes = await store.playerNotes({ player: t.player.toLowerCase(), name: t.name.toLowerCase() }).catch(() => []);
+      const view = deps.view(t.mode);
+      // The fixed part first, the same for every player of the name; this turn's own part after it (issue #286).
+      const parts = turnParts({
+        header:
+          t.kind === "tell"
+            ? turnHeader({ name: t.name, player: t.player, limits, ...(where === undefined ? {} : { where }) })
+            : eventHeader({ name: t.name, player: t.player, kind: t.kind, quiet: t.quiet, limits }),
+        instructions: view?.instructions,
+        prompt: ran.text,
+        lessons: ran.general,
+        notes: notesBlock(t.player, notes),
+      });
       return {
         n: t.n,
         kind: t.kind,
@@ -357,16 +376,9 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
         player: t.player,
         text: t.text,
         session: { id: sessionIdOf(t.name, t.player), agent: t.mode, keepTurns: limits.keepTurns, summariseAfter: limits.summariseAfter, returning },
-        system: turnSystem({
-          header:
-            t.kind === "tell"
-              ? turnHeader({ name: t.name, player: t.player, limits, ...(where === undefined ? {} : { where }) })
-              : eventHeader({ name: t.name, player: t.player, kind: t.kind, quiet: t.quiet, limits }),
-          instructions: deps.view(t.mode)?.instructions,
-          prompt: ran.text,
-          lessons: ran.general,
-          notes: notesBlock(t.player, notes),
-        }),
+        system: `${parts.fixed}\n\n${parts.turn}`,
+        parts,
+        clock: clockOf((view?.tools ?? []).map((tool) => tool.name)),
         prompt: ran.words,
         lessons: ran.given,
         toolLessons: ran.tools,

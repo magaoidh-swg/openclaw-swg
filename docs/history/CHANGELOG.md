@@ -6,6 +6,21 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### A turn's prompt: the fixed part first, a cache breakpoint, the turn's own part after (#286)
+
+No store migration, nothing to set. What a turn of a name answered here is told is in a new order,
+not new words: the service's rules for the mode, the name's prompt and lessons first (the same for
+every player of the name), then a cache breakpoint, then `THIS TURN`: who asked, where they stand,
+the turn's limits, the notes about them and the date. The notes about a player now sit after the
+name's prompt, never among the service's rules. The time to the minute is given only to a mode with a
+tool that takes a time of day (`logs`, `events`, `news`); every other turn is told the date.
+
+- **Why:** the system prompt opened with the player and ended with the minute, so nothing but the
+  tool definitions could be read from the provider's cache between two turns. Now every turn of a
+  name, for any player, within five minutes of the last, reads the tools and the fixed part from the
+  cache (Anthropic). Another provider is sent the same text in the same order, as one text.
+- A Studio older than this service reads `system` (the whole, in the new order) as before.
+
 ### The runner's key apart from the author token (#283)
 
 No store migration. Nothing changes for a running server until the new key is set: set it.

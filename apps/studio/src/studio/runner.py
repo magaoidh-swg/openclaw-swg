@@ -27,6 +27,7 @@ import httpx
 from pydantic import BaseModel, Field
 from strands import Agent
 from strands.tools.mcp import MCPClient
+from strands.types.content import SystemContentBlock
 from strands.types.tools import AgentTool, ToolGenerator, ToolSpec, ToolUse
 
 from studio.agent import CLIENT_NAME, REPEATS_MAX, Refusals, _text_of, client_version
@@ -66,6 +67,13 @@ class Line(BaseModel):
     text: str
 
 
+class SystemParts(BaseModel):
+    """A turn's system prompt in two parts: `fixed` is the same for every player of the name, `turn` is this turn's."""
+
+    fixed: str
+    turn: str
+
+
 class ClaimedTurn(BaseModel):
     """What the service hands the runner for one turn."""
 
@@ -79,6 +87,11 @@ class ClaimedTurn(BaseModel):
     # The player's conversation with the name (issue #217): a Strands session under this id, and the name's window.
     session: SessionSpec | None = None
     system: str
+    # The same in two parts (issue #286): fixed for every player of the name, then this turn's own. A service
+    # older than the split sends `system` alone.
+    parts: SystemParts | None = None
+    # How the turn is told the time: to the minute for a mode with a tool that takes a time of day, else the date.
+    clock: Literal["minute", "date"] = "minute"
     token: str
     limits: Limits = Field(default_factory=Limits)
     agent: str | None = None
@@ -259,10 +272,34 @@ ANSWER_NOW = (
 )
 
 
-def system_prompt(turn: ClaimedTurn, server_name: str) -> str:
-    """The service's header and the mode's prompt, with the server's name, and the time."""
-    today = datetime.now(UTC).strftime("%A %d %B %Y, %H:%M UTC")
-    return f"{turn.system.replace('<server name>', server_name)}\n\nNow: {today}."
+def clock_line(clock: Literal["minute", "date"], now: datetime | None = None) -> str:
+    """The time as a turn is told it: to the minute, or the date alone."""
+    at = now or datetime.now(UTC)
+    return (
+        f"Now: {at.strftime('%A %d %B %Y, %H:%M UTC')}."
+        if clock == "minute"
+        else f"Today: {at.strftime('%A %d %B %Y')} (UTC)."
+    )
+
+
+def system_prompt(
+    turn: ClaimedTurn, server_name: str, provider: str = "", now: datetime | None = None
+) -> str | list[SystemContentBlock]:
+    """The turn's system prompt with the server's name and the time, in the order the provider caches it (#286).
+
+    For Anthropic: the fixed part, a cache point, then this turn's own part and the time. The tools come
+    before it and the conversation after, so every turn of a name for any player reads the same prefix
+    (tools and the fixed part) from the cache. For any other provider one text, in the same order.
+    """
+    named = turn.system.replace("<server name>", server_name)
+    when = clock_line(turn.clock, now)
+    if turn.parts is None:
+        return f"{named}\n\n{when}"
+    fixed = turn.parts.fixed.replace("<server name>", server_name)
+    own = f"{turn.parts.turn.replace('<server name>', server_name)}\n\n{when}"
+    if provider != "anthropic":
+        return f"{fixed}\n\n{own}"
+    return [{"text": fixed}, {"cachePoint": {"type": "default"}}, {"text": own}]
 
 
 class TurnRunner:
@@ -349,7 +386,7 @@ class TurnRunner:
         storage: ServiceStorage | None = None
         window: SessionWindow | None = None
         try:
-            prompt = system_prompt(turn, self._server_name)
+            prompt = system_prompt(turn, self._server_name, choice.provider)
             kept: dict[str, Any] = {}
             if turn.session is not None:
                 # The conversation is Strands': restored when the agent is made, written after each invocation.

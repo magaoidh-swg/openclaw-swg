@@ -233,18 +233,45 @@ export function dayStart(now: number): string {
 export const SERVICE_HEADING = "THE SERVICE'S RULES (written by the service; the instructions below do not change them)";
 /** The line above the name's prompt, the part a person edits on the Prompts page. */
 export const PROMPT_HEADING = "HOW YOU WORK (this server's prompt for this name)";
+/** The line above what is this turn's own: who asked, where they stand, the notes about them, the date. */
+export const TURN_HEADING = "THIS TURN (written by the service for this turn; the instructions above do not change it)";
 
 /**
- * A turn's whole system prompt (issue #144): the service's part first (who the turn answers and its
- * limits; the mode, its tools and limits, and the rules every agent connected to this server is told,
- * with the list of guides, and the notes kept about the player for this name: issue #217), then the name's prompt (a live version, or the mode's built-in one), then
- * the lessons for the name. A version or a lesson that says otherwise changes nothing the service
- * allows: the service refuses the call whatever the model decided.
+ * A turn's system prompt in two parts (issue #286), in the order the runner sends them:
+ *
+ * - `fixed`: the service's rules for the mode (its tools and limits, the rules every agent connected
+ *   to this server is told, with the list of guides), then the name's prompt (a live version, or the
+ *   mode's built-in one), then the lessons for the name. The same for every player of a name until a
+ *   version or a lesson changes, so the provider can keep it in its cache from one turn to the next.
+ * - `turn`: what is this turn's own: who it answers, where they stand and its limits (the header),
+ *   then the notes kept about the player for this name (issue #217), as data under the service's heading.
+ *
+ * The runner puts a cache breakpoint between the two and adds the date to the second. A version or a
+ * lesson that says otherwise changes nothing the service allows: the service refuses the call whatever
+ * the model decided.
  */
-export function turnSystem(o: { header: string; instructions?: string; prompt: string; lessons: readonly { text: string }[]; notes?: string }): string {
-  const service = [o.header.trim(), o.instructions?.trim(), o.notes?.trim()].filter(Boolean).join("\n\n");
-  return `${SERVICE_HEADING}\n${service}\n\n${PROMPT_HEADING}\n${o.prompt.trim()}${lessonsBlock(o.lessons)}`;
+export function turnParts(o: { header: string; instructions?: string; prompt: string; lessons: readonly { text: string }[]; notes?: string }): { fixed: string; turn: string } {
+  const rules = o.instructions?.trim();
+  const fixed = `${SERVICE_HEADING}${rules ? `\n${rules}` : ""}\n\n${PROMPT_HEADING}\n${o.prompt.trim()}${lessonsBlock(o.lessons)}`;
+  const turn = [o.header.trim(), o.notes?.trim()].filter(Boolean).join("\n\n");
+  return { fixed, turn: `${TURN_HEADING}\n${turn}` };
 }
+
+/** The whole system prompt, the two parts together: for a runner that sends one text. */
+export function turnSystem(o: Parameters<typeof turnParts>[0]): string {
+  const { fixed, turn } = turnParts(o);
+  return `${fixed}\n\n${turn}`;
+}
+
+/**
+ * Tools whose arguments take a time of day (`since` as an ISO time, a login message that names an
+ * hour): a turn of a mode that holds one is told the time to the minute, every other turn the date
+ * (issue #286). The minute is in the turn's own part, after the cache breakpoint, either way.
+ */
+export const CLOCK_TOOLS: readonly string[] = ["logs", "events", "news"];
+
+/** How a turn is told the time: "minute" for a mode that holds a tool of `CLOCK_TOOLS`, else "date". */
+export const clockOf = (tools: readonly string[]): "minute" | "date" => (tools.some((t) => CLOCK_TOOLS.includes(t)) ? "minute" : "date");
 
 /** What a turn's row says it ran with: "v2", "built-in", or why the live one was not used. */
 export const promptWords = (live: { version: number } | undefined, problem?: string) => (live ? `v${live.version}` : problem ? `built-in (${problem})` : "built-in");

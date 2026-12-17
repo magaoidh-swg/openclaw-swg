@@ -11,14 +11,18 @@ import json
 import time
 from collections.abc import AsyncGenerator, AsyncIterable, Sequence
 from dataclasses import dataclass, field
+from datetime import UTC, datetime
 from typing import Any
 
 import httpx
 from pydantic import SecretStr
 from strands import tool
 from strands.models import Model
+from strands.models.anthropic import AnthropicModel
+from strands.types.content import SystemContentBlock
+from strands.types.tools import ToolSpec
 
-from studio.models import ModelChoice
+from studio.models import ModelChoice, build_model
 from studio.runner import ANSWER_NOW, TOOL_LESSONS_HEADING, ClaimedTurn, CoreLink, TurnEnd, TurnRunner, system_prompt
 from studio.usage import Tokens, cost, price_of
 
@@ -513,4 +517,72 @@ def test_a_key_is_never_part_of_what_is_reported() -> None:
     assert (
         "sk-made-up"
         not in TurnEnd(state="done", reply="x", model=f"{secret.provider} {secret.model}").model_dump_json()
+    )
+
+
+def test_two_players_turns_of_one_name_share_the_request_prefix_up_to_the_breakpoint() -> None:
+    """#286: tools, then the fixed part, then a cache point; who asked, where and the time only after it."""
+    fixed = "THE SERVICE'S RULES\nYou are connected in the game master role.\n\nHOW YOU WORK\n" + "A rule. " * 300
+
+    def turn(player: str, where: str) -> ClaimedTurn:
+        own = f"THIS TURN\nYou answer tells in game as Holocron. This turn was started by {player}.\n{where}"
+        return ClaimedTurn.model_validate(
+            a_turn(player=player, system=f"{fixed}\n\n{own}", parts={"fixed": fixed, "turn": own}, clock="minute")
+        )
+
+    first = system_prompt(
+        turn("kira", "planet: tatooine"), "Made-up Galaxy", "anthropic", datetime(2026, 12, 17, 14, 5, tzinfo=UTC)
+    )
+    second = system_prompt(
+        turn("tobin", "planet: naboo"), "Made-up Galaxy", "anthropic", datetime(2026, 12, 17, 14, 9, tzinfo=UTC)
+    )
+    assert isinstance(first, list)
+    assert isinstance(second, list)
+    # what the installed Strands sends to Anthropic for each: no request is made
+    model = build_model(
+        ModelChoice(job="answer", provider="anthropic", model="claude-haiku-5-5", api_key=SecretStr("made-up-key"))
+    )
+    assert isinstance(model, AnthropicModel)
+    specs: list[ToolSpec] = [
+        {"name": "inspect", "description": "Reads a character.", "inputSchema": {"json": {"type": "object"}}},
+        {"name": "quest", "description": "Writes a quest.", "inputSchema": {"json": {"type": "object"}}},
+    ]
+
+    def request(blocks: list[SystemContentBlock], tell: str) -> dict[str, Any]:
+        return model.format_request(
+            [{"role": "user", "content": [{"text": tell}]}], specs, system_prompt_content=blocks
+        )
+
+    a = request(first, "Have you got work for me?")
+    b = request(second, "Any news?")
+    # the tools are one prefix, cached
+    assert a["tools"] == b["tools"]
+    assert "cache_control" in a["tools"][-1]
+    # the system up to and with its breakpoint is the same text for both players, at different minutes
+    breakpoint_at = next(i for i, block in enumerate(a["system"]) if "cache_control" in block)
+    assert a["system"][: breakpoint_at + 1] == b["system"][: breakpoint_at + 1]
+    assert a["system"][breakpoint_at]["text"] == fixed
+    prefix = json.dumps([a["tools"], a["system"][: breakpoint_at + 1]])
+    for volatile in ("kira", "tatooine", "14:05", "Now:"):
+        assert volatile not in prefix
+    # after it: who asked, where they stand and the time, which differ
+    assert a["system"][breakpoint_at + 1 :] != b["system"][breakpoint_at + 1 :]
+    assert a["system"][-1]["text"].endswith("Now: Thursday 17 December 2026, 14:05 UTC.")
+    # at most four breakpoints: the tools, the system, and the conversation's
+    marks = json.dumps(a).count('"cache_control"')
+    assert marks <= 4
+
+
+def test_the_split_is_one_text_for_other_providers_and_the_date_where_no_tool_needs_the_time() -> None:
+    parts = {"fixed": "FIXED on <server name>", "turn": "THIS TURN\nStarted by kira."}
+    turn = ClaimedTurn.model_validate(a_turn(parts=parts, clock="date"))
+    at = datetime(2026, 12, 17, 14, 5, tzinfo=UTC)
+    assert system_prompt(turn, "Made-up Galaxy", "openai", at) == (
+        "FIXED on Made-up Galaxy\n\nTHIS TURN\nStarted by kira.\n\nToday: Thursday 17 December 2026 (UTC)."
+    )
+    assert system_prompt(turn, "Made-up Galaxy", "anthropic", at)[1] == {"cachePoint": {"type": "default"}}
+    # a service older than the split: its one text, as before
+    assert system_prompt(ClaimedTurn.model_validate(a_turn()), "Made-up Galaxy", "anthropic", at) == (
+        "You answer tells in game as Support.\nYou are the support agent on Made-up Galaxy.\n\n"
+        "Now: Thursday 17 December 2026, 14:05 UTC."
     )
