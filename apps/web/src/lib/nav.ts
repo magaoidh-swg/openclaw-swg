@@ -50,6 +50,7 @@ export const NAV: Array<{ group: string; about: string; items: Array<{ to: strin
     group: "Setup",
     about: "How this application is set up.",
     items: [
+      { to: "/rules", needs: "modes", label: "Rules", about: "What this server allows at all, for everyone: Official, Relaxed or Custom, and each switch with what it does and what a person sees when it refuses." },
       { to: "/modes", needs: "modes", label: "Modes", about: "What each kind of agent may do: its tools, its limits, what waits for your approval, and who it may act on." },
       { to: "/agents", needs: "agents", label: "Agents", about: "This server's agents, one for each mode: switch one off or on, connect a program as one, see when each was last used." },
       { to: "/names", needs: "names", label: "Names", about: "The names players can tell in game: the mode each is bound to, who may use it, and whether it is switched on." },

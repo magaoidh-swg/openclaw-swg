@@ -3,6 +3,7 @@ import { spotFrom, withBearings } from "../../packages/core/bearing.js";
 import { feedbackTool, proposalTool, reviewServerOf } from "../../packages/core/review.js";
 import { sharedStore } from "../../packages/core/store.js";
 import { isHours, isPolicy, perRole } from "../../packages/core/modes.js";
+import { rulesetConfig } from "../../packages/core/ruleset.js";
 import { ERROR_PREFIX, textResult, type ToolDefinition } from "../../packages/core/tool.js";
 import { approvalTool } from "./approvals.js";
 import { ticketTool } from "./tickets.js";
@@ -132,6 +133,8 @@ type PluginCfg = {
   storyFile?: unknown;
   databaseUrl?: unknown;
   approvalPolicy?: unknown;
+  ruleset?: unknown;
+  rules?: unknown;
   approvalHours?: unknown;
 };
 
@@ -221,6 +224,7 @@ export function resolveSettings(raw: unknown): NgeSettings {
     approvalPolicy: perRole(cfg.approvalPolicy, isPolicy),
     approvalHours: perRole(cfg.approvalHours, isHours, APPROVAL_HOURS_DEFAULT),
     newsNames: cfg.newsNames !== false && cfg.newsNames !== "off",
+    ...rulesetConfig(cfg.ruleset, cfg.rules),
   };
   const serverContainer = opt(cfg.serverContainer);
   const databaseContainer = opt(cfg.databaseContainer);

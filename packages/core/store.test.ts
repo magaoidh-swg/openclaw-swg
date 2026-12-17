@@ -486,6 +486,41 @@ if (url) {
     });
   });
 }
+if (url) {
+  describe("migration 35 on PostgreSQL", () => {
+    it("gives a store that holds something the ruleset Custom as it behaved, and a fresh store none", async () => {
+      const { default: pg } = await import("pg");
+      const admin = new pg.Client({ connectionString: url });
+      await admin.connect();
+      const schemas = ["fresh", "used"].map((k) => `rs_${k}_${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`);
+      const at = (schema: string) => {
+        const there = new URL(url);
+        there.searchParams.set("options", `-c search_path=${schema}`);
+        return there.toString();
+      };
+      try {
+        for (const schema of schemas) await admin.query(`create schema ${schema}`);
+        const [fresh = "", used = ""] = schemas;
+        const f = await openStore({ databaseUrl: at(fresh) });
+        expect((await f.settings()).ruleset).toBeUndefined();
+        await f.close();
+        await (await openStore({ databaseUrl: at(used) })).close();
+        await admin.query(`delete from ${used}.schema_migration where id = 35`);
+        await admin.query(`insert into ${used}.tool_call (ts, role, client, tool, args, result, is_error, ms) values ('t', 'developer', '', 'status', '{}', 'ok', 0, 1)`);
+        const s = await openStore({ databaseUrl: at(used) });
+        const saved = await s.settings();
+        expect(saved.ruleset).toMatchObject({ value: "custom", by: "upgrade" });
+        expect(saved["ruleset.sandbox"]?.value).toBe("team");
+        expect(saved["ruleset.testList"]?.value).toBe("free");
+        expect(saved.ruleset?.updated).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
+        await s.close();
+      } finally {
+        for (const schema of schemas) await admin.query(`drop schema if exists ${schema} cascade`);
+        await admin.end();
+      }
+    });
+  });
+}
 if (url) behaves("store on PostgreSQL", () => openStore({ databaseUrl: url }), () => openStore({ databaseUrl: url }));
 else describe.skip("store on PostgreSQL (set TEST_DATABASE_URL)", () => it("is skipped", () => undefined));
 
@@ -528,6 +563,37 @@ describe("store helpers", () => {
     expect(await s.calls({})).toHaveLength(1);
     await s.close();
   });
+
+  it("gives a store that holds something the ruleset Custom as it behaved, and a fresh store none (migration 35)", async () => {
+    const sqlite = process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
+    const fresh = join(mkdtempSync(join(tmpdir(), "swg-store-")), "fresh.db");
+    const f = await openStore({ file: fresh });
+    expect((await f.settings()).ruleset).toBeUndefined();
+    await f.close();
+    // As if made by the release before rulesets: everything but 35 applied, and a call in it.
+    const used = join(mkdtempSync(join(tmpdir(), "swg-store-")), "used.db");
+    await (await openStore({ file: used })).close();
+    const db = new sqlite.DatabaseSync(used);
+    db.exec("delete from schema_migration where id = 35");
+    db.exec("insert into tool_call (ts, role, client, tool, args, result, is_error, ms) values ('t', 'developer', '', 'status', '{}', 'ok', 0, 1)");
+    db.close();
+    const s = await openStore({ file: used });
+    const saved = await s.settings();
+    expect(Object.fromEntries(Object.entries(saved).filter(([k]) => k.startsWith("ruleset")).map(([k, v]) => [k, v.value]))).toEqual({
+      ruleset: "custom",
+      "ruleset.sandbox": "team",
+      "ruleset.askedGifts": "yes",
+      "ruleset.byHand": "free",
+      "ruleset.adminLevel": "yes",
+      "ruleset.agentGives": "anything",
+      "ruleset.code": "on",
+      "ruleset.rehearsals": "off",
+      "ruleset.testList": "free",
+    });
+    expect(saved.ruleset).toMatchObject({ by: "upgrade" });
+    expect(saved.ruleset?.updated).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
+    await s.close();
+  }, 30_000);
 
   it("applies a migration whose number is below one already applied: two branches can merge in either order", async () => {
     const f = join(mkdtempSync(join(tmpdir(), "swg-store-")), "order.db");

@@ -100,6 +100,11 @@ game:
 - **What an upgrading server sees**: build `origin/main` in a worktree of its own (`git worktree add`,
   with `node_modules` linked), start it on a database of your own, put the old state in through its
   data API, stop it, and start your branch on the same database. Remove the worktree after.
+- **An upgrade on PostgreSQL, as a deployed server meets it**: pull the previous release's images
+  (`ghcr.io/magaoidh-swg/swg-gamemaster:<version>`, `-web`, `-studio`), build yours (`docker build -t <yours>-core .`,
+  `docker build -t <yours>-web apps/web`), and write a compose file of your own with its own `name:` and port, no
+  Docker socket and `SWG_MCP_SERVER_CONTAINER` set to a name that does not exist. Start it on the old images, put
+  state in through the API, then `up -d` again with your images on the same volume. `down -v` after.
 - **What the game says about itself** (the bridge's `hello`: its version, `detached=`, `builder=`) needs a
   game that answers. Give the stack a made-up one: a container of `node:24` (it runs the `.ts` file as it is)
   that starts the repository's fake Docker engine (`startFakeDocker` in `packages/docker-engine/fake-docker.ts`)

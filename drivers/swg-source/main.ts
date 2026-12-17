@@ -25,6 +25,7 @@
  * A token under a role's old name (DIRECTOR, STAGE, STORYTELLER, COMPANION) opens the role that
  * replaced it, for one release. testCharacters in the settings file: who the QA mode may change.
  */
+import { rulesetPlan, rulesetView, saveRuleset } from "../../packages/core/ruleset-now.js";
 import { createReviewDesk, REVIEWER, setReviewServer } from "../../packages/core/review.js";
 import { readFileSync } from "node:fs";
 import { runTool, serveHttp, serveStdio, type McpOptions } from "../../packages/core/mcp.js";
@@ -77,6 +78,8 @@ function readConfig(env: NodeJS.ProcessEnv): Record<string, unknown> {
   // The journal survives a restart when a state directory is mounted.
   if (env.SWG_MCP_STATE_DIR && config.journalFile === undefined) config.journalFile = `${env.SWG_MCP_STATE_DIR.replace(/\/+$/, "")}/journal.jsonl`;
   if (env.SWG_MCP_DATABASE_URL) config.databaseUrl = env.SWG_MCP_DATABASE_URL;
+  // the ruleset until a person saves one on the Rules page (packages/core/ruleset.ts)
+  if (env.SWG_MCP_RULESET?.trim()) config.ruleset = env.SWG_MCP_RULESET.trim();
   // A character that answers by itself asks the Studio service, with the key the two share: the runner's (#283).
   const shared = () => runnerKeyOf(env, readRoleToken(env, "author"), (file) => readFileSync(file, "utf8")).key;
   if (env.SWG_MCP_VOICE_URL) {
@@ -320,6 +323,8 @@ async function main(): Promise<void> {
           save: webActions ? (role, change) => saveMode(settings, role, change, OPERATOR_ROLE, new Date().toISOString()) : undefined,
           loosens: (role, policy) => loosens(role, policy),
         },
+        // The Rules page: the server's ruleset (#322). Saving it is one of the operator's actions; loosening it asks for the password again.
+        ruleset: { view: () => rulesetView(settings), plan: (change) => rulesetPlan(settings, change), ...(webActions ? { save: (change) => saveRuleset(settings, change, OPERATOR_ROLE, new Date().toISOString()) } : {}) },
         // The Agents page: the server's agents. Switching one, connecting one and withdrawing one are the operator's actions.
         agents: {
           list: agents.list,

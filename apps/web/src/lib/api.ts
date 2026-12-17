@@ -1,4 +1,5 @@
 // The game master service's data API (/api) and the studio service's API (/studio), typed.
+import type { RulesView } from "@/lib/rules";
 import type { LoginView } from "./login";
 import type { FieldSpec } from "@/lib/schema";
 import type { ClosedAs, PlannedCall, TicketState } from "@/lib/tickets";
@@ -1208,6 +1209,10 @@ export const api = {
   tools: () => request<{ driver?: string; features?: string[]; actions: boolean; tools: Tool[] }>("/api/tools"),
   /** Run a tool as the operator: the same guards and the same activity log as an agent's call. */
   runTool: (name: string, args: Record<string, unknown>) => post<ToolRun>(`/api/tools/${name}`, { args }),
+  /** The server's ruleset: Official, Relaxed or Custom, and every switch with its words. */
+  ruleset: () => request<RulesView>("/api/ruleset"),
+  /** Change the ruleset, or under Custom some switches. ruleset null: back to the configuration's. A change that loosens it carries the password. */
+  saveRuleset: (change: { ruleset?: string | null; switches?: Record<string, string>; password?: string }) => post<RulesView>("/api/ruleset", change),
   /** Every mode of this server: its tools, limits, approval policy, who it may act on, and whether a token is set. */
   modes: () => request<ModeList>("/api/modes"),
   /** Save a person's choice for one mode. policy null: back to the settings file's or the mode's own. testCharacters (QA): the whole list, or null for the settings file's. */

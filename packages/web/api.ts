@@ -9,7 +9,9 @@
  * API is open: for a server that is only reachable on a trusted network.
  */
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { againCheck, OPEN_PROMPT_REFUSAL, OPEN_PROVIDER_REFUSAL, openKeyRefusal, openPolicyRefusal } from "./again.js";
+import { againCheck, OPEN_PROMPT_REFUSAL, OPEN_PROVIDER_REFUSAL, openKeyRefusal, openPolicyRefusal, openRulesetRefusal } from "./again.js";
+import { RulesetProblem, SWITCHES, type RulesetChange, type RulesetPlan } from "../core/ruleset.js";
+import type { WebRuleset } from "../core/ruleset-now.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { audienceOf, checkPhases, correctOutcome, followersStarted, OutcomeProblem, outcomesOf, phasesOf, standing, type ArcPhase } from "../core/arc.js";
 import { scheduleOf, scheduleProblemsIn, scheduleRefusal, wouldRun } from "../core/schedule.js";
@@ -299,6 +301,16 @@ export interface WebOptions {
     save?: (role: string, change: { policy?: unknown; testCharacters?: unknown; paused?: unknown; why?: unknown }) => Promise<void>;
     /** Would this policy let the mode act with nobody asked (`none`, `autonomous`)? Such a change asks for the password again (again.ts). */
     loosens?: (role: string, policy: unknown) => boolean;
+  };
+  /**
+   * The server's ruleset (#322): what it allows at all, for everyone. `plan` checks a change and says
+   * which switches it loosens (such a change asks for the password again); `save` undefined: the
+   * Rules page only shows it (the operator's actions are off).
+   */
+  ruleset?: {
+    view: () => Promise<WebRuleset>;
+    plan: (change: RulesetChange) => Promise<RulesetPlan>;
+    save?: (change: RulesetChange) => Promise<{ view: WebRuleset; line: string }>;
   };
   /**
    * The agents of this server: the ones the product defines, one for each mode, and any made by
@@ -1088,6 +1100,24 @@ export function createWeb(o: WebOptions): WebHandler {
         throw e;
       }
     }
+    // The server's ruleset (#322): a change that loosens it asks for the password again; an open deployment sets it in the configuration.
+    if (path === "/api/ruleset" && req.method === "POST") {
+      if (!o.ruleset) return json(res, 404, { error: "this server has no ruleset" });
+      if (!o.ruleset.save) return json(res, 403, { error: "this server does not let the web application change its ruleset (SWG_MCP_WEB_ACTIONS)" });
+      const body = await readBody(req).catch(() => undefined);
+      if (!body) return json(res, 400, { error: "the change is too long" });
+      const change: RulesetChange = { ...(body.ruleset !== undefined ? { ruleset: body.ruleset } : {}), ...(body.switches !== undefined ? { switches: body.switches } : {}) };
+      try {
+        const plan = await o.ruleset.plan(change);
+        const loosens = plan.loosens.map((id) => SWITCHES.find((s) => s.id === id)?.title ?? id);
+        if (!plan.cleared && loosens.length && !(await asked(res, body.password, `loosen this server's ruleset (${loosens.join("; ")})`, openRulesetRefusal(loosens)))) return true;
+        const saved = await o.ruleset.save(change);
+        return json(res, 200, { actions: true, open: password === undefined, ...saved.view, line: saved.line });
+      } catch (e) {
+        if (e instanceof RulesetProblem) return json(res, e.status, { error: e.message });
+        throw e;
+      }
+    }
     // A person's choice for one mode: its approval policy, and for QA the test characters.
     const mode = /^\/api\/modes\/([a-z]{1,20})$/.exec(path);
     if (mode && req.method === "POST") {
@@ -1231,6 +1261,7 @@ export function createWeb(o: WebOptions): WebHandler {
       return json(res, 200, { actions: o.agents?.setOn !== undefined, password: password !== undefined, agents, fixed: o.agents?.fixed?.() ?? [] });
     }
 
+    if (path === "/api/ruleset") return o.ruleset ? json(res, 200, { actions: o.ruleset.save !== undefined, open: password === undefined, ...(await o.ruleset.view()) }) : json(res, 404, { error: "this server has no ruleset" });
     if (path === "/api/modes") return json(res, 200, { actions: o.modes?.save !== undefined, modes: (await o.modes?.list()) ?? [] });
 
     if (path === "/api/approvals") {

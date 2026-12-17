@@ -952,6 +952,27 @@ const UNPREFIX: string[] = [
   `update approval set tool = substr(tool, 5) where tool in (${WAS_PREFIXED})`,
 ];
 
+/**
+ * Migration 35's statement: the ruleset Custom, with each switch as a server behaved before rulesets,
+ * written only into a store that already holds something. The values are written out here, not read
+ * from ruleset.ts, because a merged migration never changes.
+ */
+function rulesetUpgrade(now: string): string {
+  const rows = [
+    ["ruleset", "custom"],
+    ["ruleset.sandbox", "team"],
+    ["ruleset.askedGifts", "yes"],
+    ["ruleset.byHand", "free"],
+    ["ruleset.adminLevel", "yes"],
+    ["ruleset.agentGives", "anything"],
+    ["ruleset.code", "on"],
+    ["ruleset.rehearsals", "off"],
+    ["ruleset.testList", "free"],
+  ];
+  const used = ["name", "turn", "tool_call", "setting", "gift", "approval", "content", "story", "agent", "tell"].map((t) => `exists (select 1 from ${t})`).join(" or ");
+  return `insert into setting (k, v, saved_by, updated) select r.column1, r.column2, 'upgrade', ${now} from (values ${rows.map(([k, v]) => `('${k}', '${v}')`).join(", ")}) as r where ${used} on conflict (k) do nothing`;
+}
+
 const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string[] }> = [
   {
     id: 1,
@@ -1503,6 +1524,15 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
     id: 23,
     sqlite: [`alter table approval add column how text`, `create index approval_how on approval (how, role, created)`],
     postgres: [`alter table approval add column how text`, `create index approval_how on approval (how, role, created)`],
+  },
+  // 35: the ruleset of a running server (issue #322, packages/core/ruleset.ts). A store that holds anything
+  // gets Custom, with each switch as the server behaved before rulesets (AS_BEFORE), saved by `upgrade`: the
+  // upgrade never makes a server stricter or looser by itself. A fresh store gets no row, and reads as Official
+  // until a person chooses. Rows of the table of 13.
+  {
+    id: 35,
+    sqlite: [rulesetUpgrade(`strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`)],
+    postgres: [rulesetUpgrade(`to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`)],
   },
 ];
 

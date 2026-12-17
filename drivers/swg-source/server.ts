@@ -30,6 +30,7 @@ import { createResources, type Resources } from "./resources.js";
 import { askOver, newsUrlOf, writeOver } from "./voice.js";
 import { sharedStore, type Store } from "../../packages/core/store.js";
 import type { ApprovalPolicy } from "../../packages/core/approvals.js";
+import type { Ruleset, SwitchId } from "../../packages/core/ruleset.js";
 import type { TellIntakeMode } from "../../packages/core/intake.js";
 import { createTailer } from "./tail.js";
 import {
@@ -139,6 +140,10 @@ export interface NgeSettings {
   backupSchema: string;
   /** eval sources (and their classes) kept in the cluster container; older ones are deleted. */
   evalKeep: number;
+  /** The ruleset until a person saves one on the Rules page: `ruleset` in the settings file or SWG_MCP_RULESET (official, relaxed, custom), and under custom `rules`, a value for each switch (packages/core/ruleset.ts). Unset: Official. */
+  ruleset?: Ruleset;
+  /** Under the configuration's Custom: a value for each switch; a switch left out is Official's. */
+  rules?: Partial<Record<SwitchId, string>>;
   /** What of a role's calls waits for a person: none, risky or all. By role name, with `default` for the rest; a role with neither keeps its built-in policy (roles.ts). A policy saved on the Modes page wins over both. */
   approvalPolicy: Record<string, ApprovalPolicy>;
   /** How many hours a role's waiting approval can still be approved. By role name, with `default` for the rest. */
