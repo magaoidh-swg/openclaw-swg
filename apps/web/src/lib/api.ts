@@ -153,6 +153,8 @@ export interface Turn {
   started?: string;
   ended?: string;
   calls: number;
+  /** It steered a rehearsal of a draft (#334). */
+  rehearsal?: boolean;
   tokensIn?: number;
   tokensOut?: number;
   /** Input read from the model's cache: shown beside the tokens, not counted in the limit. */

@@ -13,6 +13,7 @@ import { DEFINED_AGENTS } from "../../packages/core/agents.ts";
 import { DEVELOPER, holds, INSIDE_MODES, LISTED_MODES, MODES, refusal, roleNamed, roleOptions, ROLES, roleTokens, tokenVariable, WORDS_ROLES } from "./roles.ts";
 import { roleTokensIn } from "../../packages/core/roles.ts";
 import { createTools, resolveSettings } from "./tools.ts";
+import { nearbyPlayers } from "./rehearsal.ts";
 
 const settings = resolveSettings({ serverContainer: "nge" });
 const base: McpOptions = {
@@ -234,7 +235,9 @@ describe("a role's limits, decided from the call alone", () => {
     expect(await refusal(staff, "grant", { player: "mira", kind: "credits", count: 5 }, test)).toBe("the staff role acts only for the member of the team who asked in game, in a turn of this application: this call came from outside one, and nothing was done");
     expect(await refusal(staff, "inspect", { player: "kira" }, test)).toBeUndefined();
     // it holds nothing that runs code, reads the database, stops the server or changes the world
-    for (const t of ["eval", "sql", "console", "restart", "backup", "broadcast", "arc", "world", "story", "undo"]) expect(holds(staff, t)).toBe(false);
+    for (const t of ["eval", "sql", "console", "restart", "backup", "broadcast", "arc", "world", "undo"]) expect(holds(staff, t)).toBe(false);
+    // of story it holds only the steering of the asker's own rehearsal (#334)
+    expect(staff.only?.story).toEqual({ arg: "action", values: ["rehearsal"] });
     expect(staff.forStaff).toBe(true);
   });
 
@@ -376,5 +379,26 @@ describe("tokens", () => {
     expect(old.getInstructions()).toMatch(/^You are connected in the gamemaster role/);
     const denied = await old.callTool({ name: "grant", arguments: { player: "kira", kind: "credits", count: 1 } });
     expect((denied.content as Array<{ text: string }>)[0]?.text).toBe("error: unknown tool grant");
+  });
+});
+
+describe("a rehearsal's roles (#334)", () => {
+  const ctx = { testCharacters: () => ["kira"] };
+  it("is started by a person or the Developer key, and steered by the Sandbox for the one who asked", async () => {
+    const start = { action: "rehearse", plan: "what-pell-owes-a1b2", player: "kira" };
+    expect(await refusal(role("gamemaster"), "story", start, ctx)).toBe("a rehearsal is started by a person, from a story's page of the web application: no agent starts one");
+    expect(await refusal(role("staff"), "story", start, ctx, undefined, false, "kira")).toContain("the staff role uses story with action=rehearsal only");
+    expect(await refusal(role("developer"), "story", start, ctx)).toBeUndefined();
+    const steer = { action: "rehearsal", player: "kira", move: "again" };
+    expect(await refusal(role("staff"), "story", steer, ctx, undefined, false, "kira")).toBeUndefined();
+    // the Sandbox steers the asker's own rehearsal and nobody else's
+    expect(await refusal(role("staff"), "story", { ...steer, player: "tobin" }, ctx, undefined, false, "kira")).toBeDefined();
+    expect(await refusal(role("gamemaster"), "story", steer, ctx)).toBe("a rehearsal is steered by the person on its page, or in game by the Sandbox for the one who asked");
+  });
+
+  it("reads who is near from the game's situation report", () => {
+    expect(nearbyPlayers("WHERE\nplanet: naboo\nNEARBY (within 32 m)\nplayer: Tobin, Smuggler 20, neutral, 9 m\nplayer: mira, Medic 4, rebel, 30 m\nnpc: a guard\n")).toEqual(["tobin", "mira"]);
+    expect(nearbyPlayers("WHERE\nNEARBY (within 32 m)\r\nplayers: none\r\n")).toEqual([]);
+    expect(nearbyPlayers("WHERE\nplanet: naboo")).toBeUndefined();
   });
 });

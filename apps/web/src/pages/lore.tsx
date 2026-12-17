@@ -26,6 +26,7 @@ import { useLoad } from "@/lib/live";
 import { offersSetting, STARTING_SETTING } from "@/lib/setting";
 import { payoutPreview, type TableRow } from "@/lib/payout";
 import { ActionsOff, act, useTools } from "@/pages/operate";
+import { planSteps, rehearsalLine, rehearsalsOn, type Rehearsal } from "@/lib/rehearsal";
 
 /** What a person can do with a piece of content in each state. */
 const NEXT: Record<ContentState, Array<{ to: ContentState; label: string }>> = {
@@ -961,6 +962,102 @@ function StartStory({ id }: { id: string }) {
   );
 }
 
+/** Rehearse a story in game for a test or team character (#334): one step alone, or the whole story, nothing paid or kept. */
+function RehearseStory({ content }: { content: Content }) {
+  const tools = useTools();
+  const rules = useLoad(() => api.ruleset().catch(() => undefined), []);
+  const running = useLoad(() => api.get<{ rehearsals: Rehearsal[] }>("rehearsals").catch(() => ({ rehearsals: [] as Rehearsal[] })), []);
+  const steps = planSteps(content.data);
+  const [player, setPlayer] = useState("");
+  const [pick, setPick] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [said, setSaid] = useState<string>();
+  if (!tools) return null;
+  const allowed = rehearsalsOn(rules.data);
+  const mine = (running.data?.rehearsals ?? []).filter((r) => r.content === content.id);
+  const run = async (args: Record<string, unknown>) => {
+    setBusy(true);
+    const r = await act("story", args);
+    setBusy(false);
+    if (r && !r.isError) setSaid(r.text);
+    running.reload();
+  };
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">Rehearse it in game</CardTitle>
+        <CardDescription>
+          Play it for one character of the test list or of the team, while you write it: nothing is paid, and nothing goes into their history, the news, the Given page or an arc. Try one step alone (placed beside them, with no quest in the journal), or the whole story from its first quest. A rehearsal plays the draft as it is when it starts: after a change, try the step again, or end and start again. Nothing is placed while another player is within 32 m.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3 text-sm">
+        {!allowed.on ? (
+          <p className="text-muted-foreground">{allowed.why}</p>
+        ) : !tools.actions ? (
+          <ActionsOff />
+        ) : (
+          <div className="flex flex-col gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <Input aria-label="Character to rehearse it with" className="w-56" placeholder="Character (first name)" value={player} onChange={(e) => setPlayer(e.target.value)} />
+              <select aria-label="The step to try" className="h-9 rounded-md border bg-background px-2 text-sm" value={pick} onChange={(e) => setPick(Number(e.target.value))}>
+                {steps.map((st, i) => (
+                  <option key={`${st.quest}-${st.step}`} value={i}>
+                    {st.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" disabled={busy || !player.trim() || !steps[pick]} onClick={() => void run({ action: "rehearse", plan: content.id, player: player.trim(), quest: steps[pick]?.quest, step: steps[pick]?.step })}>
+                Try this step in game
+              </Button>
+              <Button size="sm" variant="outline" disabled={busy || !player.trim()} onClick={() => void run({ action: "rehearse", plan: content.id, player: player.trim() })}>
+                Rehearse from the start
+              </Button>
+            </div>
+          </div>
+        )}
+        {mine.map((r) => (
+          <div key={r.id} className="flex flex-col gap-2 rounded-md border p-3">
+            <p>{rehearsalLine(r, (iso) => when(iso))}</p>
+            {tools.actions ? (
+              <div className="flex flex-wrap gap-2">
+                {allowed.on ? (
+                  <>
+                    <Button size="sm" variant="outline" disabled={busy} onClick={() => void run({ action: "rehearsal", player: r.player, move: "again" })}>
+                      Again, where they stand
+                    </Button>
+                    <Button size="sm" variant="outline" disabled={busy} onClick={() => void run({ action: "rehearsal", player: r.player, move: "next" })}>
+                      Next step
+                    </Button>
+                    {r.mode === "step" ? (
+                      <Button size="sm" variant="outline" disabled={busy} onClick={() => void run({ action: "rehearsal", player: r.player, move: "back" })}>
+                        Step before
+                      </Button>
+                    ) : null}
+                  </>
+                ) : null}
+                <Button size="sm" variant="destructive" disabled={busy} onClick={() => void run({ action: "rehearsal", player: r.player, move: "end" })}>
+                  End rehearsal
+                </Button>
+              </div>
+            ) : null}
+            {r.log.length ? (
+              <ul className="list-disc pl-5 text-xs text-muted-foreground">
+                {r.log.slice(-5).map((line, i) => (
+                  <li key={i}>{line}</li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
+        ))}
+        {said ? <p className="text-muted-foreground">{said}</p> : null}
+        <p className="text-xs text-muted-foreground">In game, the character steers it by a tell to a Sandbox name: again, next, back or end.</p>
+      </CardContent>
+    </Card>
+  );
+}
+
 export function LoreItemPage() {
   const { id = "" } = useParams();
   const detail = useLoad(() => api.get<{ content: Content; history: ContentHistory[]; outline?: string }>(`content/${id}`), [id]);
@@ -1023,6 +1120,7 @@ export function LoreItemPage() {
             </Section>
           ) : null}
           {c.kind === "story" && (c.state === "approved" || c.state === "active") ? <StartStory id={c.id} /> : null}
+          {c.kind === "story" && c.state !== "archived" ? <RehearseStory content={c} /> : null}
           {c.kind === "story" && outline ? (
             <Section title="What happens, step by step">
               <Card>

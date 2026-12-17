@@ -3614,6 +3614,54 @@ sequenceDiagram
 | What does a branch pay? | Its own rewards, when its quest completes, like any quest of the story. The budgets count every branch when a story is started for a character, though only one is played |
 | Can two branches be in the journal? | No. A branch is written after the quest before it has completed, and only the one that was picked |
 
+#### A rehearsal of a draft
+
+A person writing a story tries it in game with a character of the test list or of the team, before
+it is approved (#334; the decision is [section 7 of rulesets-and-agents](../proposals/rulesets-and-agents.md#7-rehearsing-a-draft-in-game-334)).
+It is a run of the runner (`drivers/swg-source/storyrun.ts`) with `rehearsal` set in its `RunState`:
+
+| | A step alone | The whole story |
+|---|---|---|
+| Started | **Try this step in game** on the story's Lore page (`story action=rehearse quest=<n> step=<n>`) | **Rehearse from the start** (`story action=rehearse`) |
+| In the journal | Nothing: the step's things are placed as a run would place them (a scene's cast beside the character, the thing to find, the hunt's creatures, the window) | The quests, one after the other, as in a run, written with **no rewards** |
+| Steered | Again (where the character stands), next, back, end | Again, next (the open task completed for the character), end; not back: the journal keeps a completed task |
+| Ends | End, two hours (`REHEARSAL_MINUTES`), or the game restarted | The same, and its last quest completed; an end before that abandons the quest in the journal |
+
+- **Nothing paid, nothing kept.** The quests are written with no rewards, so nothing is promised or
+  paid and nothing reaches the Given page or a budget. A rehearsal has no story record (its id is
+  `rh-…`): its log is its own (`rhlog:<id>` in the key-value rows), so nothing of it is in the
+  character's history, the stories in play or the news, and no arc's ledger names it.
+- **Who and where, held by the service** (`rehearsalAllowed` in `drivers/swg-source/gm.ts`): the
+  ruleset's switch "Rehearsing a draft in game" (off under Official), a character of the test list or
+  with the game's admin flag (read as a tell's sender is), and no other player within 32 m, read from
+  the NEARBY part of `situation` (`gm_bridge_player.java:1326-1347`; a game master in god mode and a
+  hidden player are not listed). Ending one is always allowed.
+- **Who starts and steers** (`BOOK.more` in `drivers/swg-source/roles.ts`): a person in the web
+  application or the Developer key starts one; no agent does. The Sandbox holds `story` with
+  `action=rehearsal` alone, for the one who asked (`asker`): "again, I am over here" by a tell is a
+  call the service makes by rule. Under a ruleset where nobody may use the Sandbox, it is steered from
+  the page only.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Placed: Try this step, or Rehearse from the start, for a test or team character
+    Placed --> Placed: again, here (the page or a tell to the Sandbox)
+    Placed --> Placed: next or back
+    Placed --> Ended: End rehearsal, or two hours
+    Placed --> Ended: its last quest completed
+    Placed --> Leftover: the game restarts
+    Leftover --> Ended: the character logs in, its quest is abandoned
+    Ended --> [*]: nothing placed, nothing paid, nothing in the news or history
+```
+
+| Question | Answer |
+|---|---|
+| The service restarts | Nothing is lost: the run is in the store, and the clock ends it at its time |
+| The game restarts | What was placed is gone with it. At the character's next login the rehearsal ends and its quest is abandoned. A quest that could not be abandoned when it ended (the character away) is abandoned at their next login (`rhleft:<player>`) |
+| The draft is changed while it is rehearsed | The run keeps the plan it started with. A step alone is tried again with **Try this step**, the whole story by ending and starting again |
+| The character abandons the quest | The rehearsal ends, as a run does |
+| What a scene's character says when spoken to | The voice job answers as in a real run |
+
 #### A plain message in a playable story
 
 A `message` step with no speaker is a window with the message, and a journal task only the service

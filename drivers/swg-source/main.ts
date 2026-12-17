@@ -339,6 +339,10 @@ async function main(): Promise<void> {
         verifyStory: async (plan) => (await game?.gm.checkStory(plan)) ?? [],
         verifyArc: async (phases) => (await game?.gm.checkArc(phases)) ?? [],
         verifyEvent: async (data) => (await game?.gm.checkEvent(data)) ?? [],
+        rehearsals: async () =>
+          game
+            ? (await game.gm.rehearsals()).map((r) => ({ id: r.story, content: r.content, version: r.version, player: r.player, mode: r.rehearsal?.mode, by: r.rehearsal?.by, until: r.rehearsal?.until, quest: r.quest + 1, task: r.task, chronicle: r.chronicle, log: r.log }))
+            : [],
         holidays: async () => (game ? game.gm.holidaysView() : { missing: "this server has no game to ask", holidays: [], events: [] }),
         maps: async (refresh) => (await game?.gm.maps(refresh)) ?? [],
         budgets: () => ({ characterDay: settings.budgetCharacterDay, arc: settings.budgetArc, agentDay: settings.budgetAgentDay }),
@@ -463,6 +467,8 @@ async function main(): Promise<void> {
       // The resource report: the game's database is read when the newest reading is older than resourceMinutes.
       // It never throws, and a database that cannot be read is said once, not every minute.
       .then(() => game?.resources.tick())
+      // A rehearsal past its time is ended (#334).
+      .then(() => game?.gm.rehearsalTick())
       // The weekly review, when a person switched it on: a run is queued for the Studio once a week.
       .then(() => reviews.weekly())
       .then(() => {

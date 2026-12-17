@@ -371,6 +371,8 @@ export interface WebOptions {
   verifyEvent?: (data: string) => Promise<string[]>;
   /** The game's shipped holidays for the Settings page: its keys, what runs, the events that name each. Unset: this server has none. */
   holidays?: () => Promise<unknown>;
+  /** The rehearsals of drafts that are not over (#334), with their own logs. Unset: this server has none. */
+  rehearsals?: () => Promise<unknown[]>;
   /** The planets' maps as the game has them. Unset: this server has none (another driver, or no game). */
   maps?: (refresh: boolean) => Promise<PlanetMap[]>;
   /** This server's budgets (its settings). Unset: the defaults. */
@@ -1276,7 +1278,13 @@ export function createWeb(o: WebOptions): WebHandler {
         player: text(q, "player", NAME)?.toLowerCase(),
         limit: limit(q, 100, 500),
       });
-      return json(res, 200, { actions: o.turns.stop !== undefined, turns });
+      // A turn that steered a rehearsal of a draft (#334) is marked as one, from the service's own record of its calls.
+      const steered = new Set(
+        (await store.calls({ tool: "story", limit: 500 }))
+          .filter((c) => c.turn !== undefined && /"action":"rehearsal"/.test(c.args))
+          .map((c) => c.turn),
+      );
+      return json(res, 200, { actions: o.turns.stop !== undefined, turns: turns.map((t) => (steered.has(t.n) ? { ...t, rehearsal: true } : t)) });
     }
     const oneTurn = /^\/api\/turns\/(\d{1,12})$/.exec(path);
     if (oneTurn) {
@@ -1555,6 +1563,7 @@ export function createWeb(o: WebOptions): WebHandler {
         headlines: only ? headlines.filter((h) => h.planet === "" || h.planet === only) : headlines,
       });
     }
+    if (path === "/api/rehearsals") return json(res, 200, { rehearsals: o.rehearsals ? await o.rehearsals() : [] });
     if (path === "/api/holidays") {
       // The game's shipped holidays: the keys it was started with, what runs, and the events of the lore that name each.
       if (!o.holidays) return json(res, 200, { missing: "this server has no game whose holidays it can start", holidays: [], events: [] });

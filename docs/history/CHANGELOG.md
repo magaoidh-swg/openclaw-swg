@@ -6,6 +6,30 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### A draft story can be rehearsed in game (#334)
+
+**Read this before you update a running server.**
+
+- **The switch "Rehearsing a draft in game" is now held** (it was saved and shown only). An upgraded
+  server is Custom with it off (store migration 35), so nothing changes until a person turns it on on
+  the Rules page. Under Official it is off; under Relaxed, on.
+- **The Sandbox holds `story`**, with `action=rehearsal` alone: the steering of the asker's own
+  rehearsal. It starts none and touches no other story.
+- No store migration: a rehearsal is a run in the key-value rows.
+
+What changed:
+
+- `story action=rehearse` plays a story of the lore, a draft too, for one character of the test list
+  or of the team: one step alone (`quest`, `step`), placed beside them with no quest in the journal,
+  or the whole story, its quests in the journal with no rewards. Nothing is paid, and nothing goes into
+  the character's history, the stories in play, the news, the Given page or an arc. Refused under a
+  ruleset with rehearsals off, for any other character, and while another player is within 32 m.
+- `story action=rehearsal move=again|next|back|end` steers it; the Sandbox makes these calls for the one
+  who asked. It ends by itself after two hours, and at the character's next login after the game
+  restarted, its quest taken out of the journal.
+- The Lore page of a story has **Rehearse it in game**: Try this step in game, Rehearse from the start,
+  and for a running rehearsal Again, Next step, Step before and End rehearsal, with its last log lines
+  (`GET /api/rehearsals`).
 ### The narrator is folded into the Game Master (#326)
 
 **Read this before you update a running server.**

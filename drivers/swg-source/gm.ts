@@ -112,7 +112,7 @@ import { asService, callerNow, isService, needsApproval, needsPerson } from "../
 import { DEVELOPER_NAME } from "../../packages/core/roles.js";
 import { arcBudgetLine, arcCost, dayStart, fmt, left, payoutAt, rewardGifts, rewardTable, totalValue, type Budgets, type GiftItem } from "../../packages/core/budget.js";
 import type { Gift } from "../../packages/core/store.js";
-import { createStoryRunner, SCENE_TARGET } from "./storyrun.js";
+import { createStoryRunner, REHEARSAL_MOVES, SCENE_TARGET } from "./storyrun.js";
 import { WAYPOINT_ACTIONS } from "./bridge.js";
 import { answers, asksOk, hasVerb, missingVerb } from "./hello.js";
 import { createVerbs } from "./verbs.js";
@@ -175,6 +175,9 @@ import type { TypeView } from "../../packages/core/resources.js";
 import { fillPattern, filledFrom, fits, patternOf, patternText, usesPlace } from "../../packages/core/pattern.js";
 import { cannotReadNow, createZones, isWaiting, notPlacedYet, parseOff, placedIn, sameGame, switchedOff, waitingFor, zoneLines, ZONES_OFF_KEY, type ZoneRow, type ZoneView, type ZoneWait } from "../../packages/core/zones.js";
 import { createQuestItems } from "./quest-items.js";
+import { nearbyPlayers, REHEARSAL_RANGE } from "./rehearsal.js";
+import { parseStaffFlags } from "../../packages/core/tells.js";
+import { RULESET_WORDS } from "../../packages/core/ruleset.js";
 import { appliesNow, checkContent, CONTENT_KIND_HELP, ContentProblem, formatContentFull, formatContentLine } from "../../packages/core/content.js";
 import { CANON_STATES, CONTENT_ID, CONTENT_KINDS, type Content, type ContentKind } from "../../packages/core/store.js";
 import { sharedStore, STORY_BRIEF_MAX, STORY_ID, STORY_NOTE_MAX, STORY_OPEN_MAX, STORY_RESULTS, storyId, type Store } from "../../packages/core/store.js";
@@ -427,6 +430,35 @@ export function createGm(d: GmDeps) {
       return false;
     }
   };
+
+  /** Who made the call, for a rehearsal's log: the person, the player through an agent, the agent's role, or the service. */
+  const whoAsks = (): string => {
+    const c = callerNow();
+    return c?.person ?? (c?.asker ? `${c.asker} through ${c.role}` : c?.role) ?? "the service";
+  };
+
+  /**
+   * May a rehearsal be placed for this character now (#334)? The ruleset's switch, a character of the test list or of
+   * the team (the game's admin flag, read as a tell's sender is), and nobody else within REHEARSAL_RANGE: the game
+   * shows a placed character to everyone near it. Throws the sentence a person or an agent is told.
+   */
+  async function rehearsalAllowed(player: string, signal?: AbortSignal): Promise<void> {
+    const rules = await rulesetNow(s);
+    if (rules.switches.rehearsals !== "on") throw new Refusal(`rehearsals are off under this server's ruleset (${RULESET_WORDS[rules.ruleset].label}): a draft is not played in game. A person changes it on the Rules page`);
+    const tests = await testCharactersNow(s);
+    if (!tests.includes(player)) {
+      const admin = await readVerb("inspect", { player }, signal).then(
+        (t) => parseStaffFlags(t).admin,
+        () => undefined,
+      );
+      if (admin === undefined) throw new Refusal(`whether ${player} is of the team cannot be read now (are they online?): a rehearsal is played for a character of the test list or of the team only`);
+      if (!admin) throw new Refusal(`${player} is not on the test list and not of the team: a rehearsal is played for one of them only (the test list is on the Modes page)`);
+    }
+    const near = nearbyPlayers(await readVerb("situation", { player, range: REHEARSAL_RANGE }, signal).catch(() => ""));
+    if (near === undefined) throw new Refusal(`who is near ${player} cannot be read now, so nothing is placed: a rehearsal is placed only with no other player within ${REHEARSAL_RANGE} m`);
+    const others = near.filter((n) => n !== player && !tests.includes(n));
+    if (others.length) throw new Refusal(`${others.join(", ")} ${others.length === 1 ? "is" : "are"} within ${REHEARSAL_RANGE} m of ${player}: a rehearsal is placed only where no other player sees it. Move away and try again`);
+  }
 
   /** Which items a ground quest gives, asks for, counts or pays, from its own tables (quest-items.ts). */
   const questItems = createQuestItems({ exec: d.exec, mainPath: d.mainPath });
@@ -2136,6 +2168,22 @@ export function createGm(d: GmDeps) {
         return runner.start(plan, player);
       }
       if (action === "restage") return runner.restage(nameArg(p.story, STORY_ID, "story: a story id from story"));
+      // A rehearsal (#334): a story of the lore, a draft too, played for one test or team character, nothing paid or kept.
+      if (action === "rehearse") {
+        const plan = nameArg(p.plan, CONTENT_ID, "plan: the id of a story of the lore, a draft too (lore kind=story drafts=true)");
+        const player = playerArg(p.player);
+        const alone = p.quest !== undefined || p.step !== undefined;
+        const step = alone ? { quest: wholeIn(p.quest ?? 1, "quest (from 1)", 1, 5) - 1, step: wholeIn(p.step ?? 1, "step (from 1)", 1, 10) - 1 } : undefined;
+        await rehearsalAllowed(player, signal);
+        return runner.rehearse(plan, player, whoAsks(), step);
+      }
+      if (action === "rehearsal") {
+        const player = playerArg(p.player);
+        const move = oneOf(p.move, REHEARSAL_MOVES, "move");
+        // ending one is always allowed: it only takes things out
+        if (move !== "end") await rehearsalAllowed(player, signal);
+        return runner.steer(player, move, whoAsks());
+      }
       if (action === "list") {
         const player = p.player === undefined || p.player === null || p.player === "" ? undefined : playerArg(p.player);
         const status = p.status === undefined || p.status === null ? "open" : oneOf(p.status, ["open", "closed", "all", "archived"] as const, "status");
@@ -3467,6 +3515,15 @@ export function createGm(d: GmDeps) {
     },
     /** The stories the server is running, for the pages. */
     storyRuns: () => runner.runs(),
+
+    /** The rehearsals that are not over, with their own logs (#334). */
+    rehearsals: () => runner.rehearsals(),
+
+    /** A rehearsal's own log, newest last. */
+    rehearsalLog: (story: string) => runner.rehearsalLog(story),
+
+    /** The clock: a rehearsal past its time is ended. Never throws. */
+    rehearsalTick: () => runner.tick(),
     storyRun: (story: string) => runner.run(story),
     /** What is wrong with a story's plan against the game as it is now. */
     checkStory: (plan: Plan) => verifyPlan(plan),

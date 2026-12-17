@@ -142,8 +142,8 @@ export const SWITCHES = [
       { value: "on", label: "On", means: "A draft may be rehearsed for one character of the team or on the test list." },
     ],
     refuses: "No button on a draft's page; a call says \"rehearsals are off under this ruleset\".",
-    heldWhere: "The story runner, once rehearsals exist (issue #334). There are none yet.",
-    held: false,
+    heldWhere: "Where a rehearsal is started or steered: the story tool and the story runner (issue #334). Ending one is always allowed.",
+    held: true,
   },
   {
     id: "testList",
