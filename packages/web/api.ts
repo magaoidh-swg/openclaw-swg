@@ -29,7 +29,7 @@ import { checkContent, ContentProblem } from "../core/content.js";
 import { checkScope, entryPlanets, matchesScope, ScopeProblem } from "../core/scope.js";
 import { scopeProblemsIn } from "../core/scope-store.js";
 import { SpotProblem, spotFrom } from "../core/spots.js";
-import { ANSWERS_ID, checkWorldSpec, worldText } from "../core/world.js";
+import { ANSWERS_ID, checkWorldSpec, MAP_LOOK_KEY, worldText, type MapLook } from "../core/world.js";
 import { byModel, checkDays, checkHeadline, checkPlanet, edition, editionText, editionTitle, expiresFrom, NEWS_ID, NEWS_NAMES_KEY, newsId, newsModelSince, newsNames, newsPlanets, NewsProblem, publishWaiting, setNewsModel } from "../core/news.js";
 import { categoriesOf, categoryLabel, type PlanetMap } from "../core/places.js";
 import { isWaiting, parseOff, ZONE_NAME, ZONES_OFF_KEY, zoneTable, type ZoneView, type ZoneWaiting } from "../core/zones.js";
@@ -114,6 +114,17 @@ async function withSaid(store: Store, row: WorldChange & { text: string }): Prom
     const saved = await store.kvGet(`voice:${row.id}`);
     const list: unknown = saved ? JSON.parse(saved) : [];
     return { ...row, said: Array.isArray(list) ? (list as Array<{ t: number; who: string; text: string }>).slice(-8) : [] };
+  } catch {
+    return row;
+  }
+}
+
+/** A change in the game with a place on the planetary map: the last look at it (#298). */
+async function withMap<T extends WorldChange>(store: Store, row: T): Promise<T & { map?: MapLook }> {
+  if (row.state !== "applied" || !/"onMap"/.test(row.spec)) return row;
+  try {
+    const saved = await store.kvGet(MAP_LOOK_KEY(row.id));
+    return saved ? { ...row, map: JSON.parse(saved) as MapLook } : row;
   } catch {
     return row;
   }
@@ -1456,7 +1467,7 @@ export function createWeb(o: WebOptions): WebHandler {
     if (path === "/api/world") {
       const all = q.get("all") === "1";
       const rows = (await store.worldChanges(all ? { states: ["wanted", "applied", "failed", "removed"], limit: 500 } : {})).map(worldRow);
-      return json(res, 200, await Promise.all(rows.map((row) => withSaid(store, row))));
+      return json(res, 200, await Promise.all(rows.map(async (row) => withMap(store, await withSaid(store, row)))));
     }
     if (path === "/api/lessons") return json(res, 200, { actions: o.runTool !== undefined, lessons: await store.listLessons() });
     if (path === "/api/proposals") {

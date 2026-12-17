@@ -6,6 +6,17 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### The World page says what the planetary map had at the last look, and when (#298)
+
+A world change listed on the planetary map kept saying "sent to the map …, not there yet: looked at
+again in a minute" for as long as it existed, also after the game had the place (seen for minutes on
+0.39.0 and 0.40.0). The first look comes right after the place is added, and the planet's map can
+be kept by another process, so it may not be there yet; the look every minute did ask again, but it
+recorded something only when it put a place back. Now every minute's look is kept with its time,
+"not there yet" becomes "on the map as …" once the game has the place, and the World page says under
+each such change whether the game had it when the service last looked, and when. A place that
+really is missing still says it is not on the map yet, with a newer time at every look.
+
 ### Archiving next year's draft of a yearly arc is a "no", written once (#305)
 
 The clock read an archived arc as one that was over, so archiving a yearly arc's next-year draft

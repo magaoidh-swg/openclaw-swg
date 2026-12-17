@@ -618,12 +618,17 @@ export function createVerbs(d: VerbDeps) {
     }
   }
 
-  /** Each minute, for a change that is in the game: put its place back on the map when the game no longer has it. Never throws; answers what it did. */
-  async function mapKeep(planet: string | undefined, oid: string | undefined, m: { name: string; category: string } | undefined, signal?: AbortSignal): Promise<string | undefined> {
-    if (!m || !planet || !oid || (await has("map", signal).catch(() => undefined)) !== true) return undefined;
-    if ((await mapOn(planet, oid, signal)) !== false) return undefined;
+  /**
+   * Each minute, for a change that is in the game: look at its place on the map, and put it back when the game no longer
+   * has it. Never throws. `on`: whether the game has it after this look (undefined: not asked, or not answered);
+   * `back`: what it did, when it put the place back.
+   */
+  async function mapKeep(planet: string | undefined, oid: string | undefined, m: { name: string; category: string } | undefined, signal?: AbortSignal): Promise<{ on?: boolean; back?: string }> {
+    if (!m || !planet || !oid || (await has("map", signal).catch(() => undefined)) !== true) return {};
+    const on = await mapOn(planet, oid, signal);
+    if (on !== false) return on === undefined ? {} : { on };
     const said = await mapAdd(planet, oid, m, signal);
-    return said ? undefined : `put back on the map: "${m.name}" on ${planet}`;
+    return said ? { on: false } : { on: true, back: `put back on the map: "${m.name}" on ${planet}` };
   }
 
   return {

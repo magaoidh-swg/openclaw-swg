@@ -23,6 +23,10 @@ const STATE: Record<WorldChange["state"], { label: string; variant: "default" | 
   removed: { label: "taken out", variant: "outline" },
 };
 
+/** What the last look at a change's place on the planetary map saw. The time follows it. */
+const mapLookText = (look: NonNullable<WorldChange["map"]>) =>
+  look.on === true ? "On the planetary map: the game had it when the service last looked," : look.on === false ? "Not on the planetary map yet: the game did not have it when the service last looked," : "The planetary map could not be asked when the service last looked,";
+
 /** One change's state, as a badge. */
 export const WorldBadge = ({ state, result }: { state: WorldChange["state"]; result?: string }) => (
   // a change whose zone is not up says which zone it waits for
@@ -156,6 +160,11 @@ export function WorldTable({ rows, onRemove, onKeep, busy }: { rows: WorldChange
                 </div>
               ) : null}
               {c.result && c.state !== "removed" && c.result !== "placed" && !waitsForZone(c.result) ? <div className="text-xs text-muted-foreground">{c.result}</div> : null}
+              {c.map ? (
+                <div className="text-xs text-muted-foreground" title={c.map.at}>
+                  {mapLookText(c.map)} {when(c.map.at)} ({ago(c.map.at)})
+                </div>
+              ) : null}
               <div className="font-mono text-xs text-muted-foreground">{c.id}</div>
             </TableCell>
             <TableCell>
