@@ -706,6 +706,32 @@ flowchart TD
 | Whether the schedule is on, held, and how many at once | The table `setting`: `arcSchedule`, `arcsAtOnce`, `arcs:schedule_held` |
 | When the schedule last ran | The key-value table, `arcs:schedule_ran`: a date that fell after it is late |
 | What it would wait for, for an arc not on the roadmap | Nowhere: worked out from the rows on each read |
+| The Roadmap page's bars, estimates and conflicts | Nowhere: worked out from the rows on each read (`packages/core/roadmap.ts`) |
+
+**The Roadmap page** (`/roadmap`, issue #191 slice 5) draws a year from `GET /api/roadmap?year=`:
+
+```mermaid
+flowchart LR
+  rows["the arcs, their runs, their places on the roadmap,<br/>the events, the schedule's settings"] --> bars["bars(): what ran, runs, is scheduled,<br/>estimated after what it follows, draft, missed, unplanned"]
+  bars --> conflicts["conflicts(): more at once than the setting,<br/>a follower that would be missed, an arc that follows a draft,<br/>an end by before the least days, two on one planet"]
+  bars --> page["the year view (wide screens) and the list (every screen)"]
+  conflicts --> page
+  page -- "put on, take off, arm a chain: arc action=schedule as the operator" --> rows
+  page -- "change the dates: the arc saved as a person's edit" --> rows
+  page -- "archive the year: each ended or missed arc archived" --> rows
+```
+
+- **An estimate** is made without a model: an arc's length is its phases' days, cut by its end by
+  and its most days; a follower starts at the earliest end of what it follows plus its days after
+  (an arc not on the roadmap is placed the same way, and drawn as not on the roadmap); a phase with
+  no days makes the bar open-ended from it. An estimate is drawn dashed and is never a date the
+  service keeps.
+- **A conflict** is a warning a person reads; nothing is refused because of one.
+- **The acts** are a person's: arming through the `arc` tool as the operator (an agent's
+  `arc action=schedule` waits for a person), the dates as an edit of the arc's content (a new
+  version; an approved arc stays approved and armed, and the clock reads the new dates within a
+  minute), and archiving through the content's state. Patterns are not on the roadmap: they are
+  never started.
 
 | Question | Answer |
 |---|---|
