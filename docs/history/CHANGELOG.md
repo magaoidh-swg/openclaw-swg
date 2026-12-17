@@ -15,6 +15,15 @@ a release gives that heading its version and starts an empty one.
   a play-through; test characters are placed server-side and never steered, and what was stubbed is said.
   Documents only; nothing changes for a running server.
 
+- **The menu names only what the server has** (#388). On a Core3 server, three lines of the menu (and of "The pages"
+  on "What the words mean") still named what that server lacks: Records listed the game log, changes and the audit;
+  Connect a coding agent named a Tester key; Rules named the test list. Each line is now made for the server
+  (`aboutFor` in `apps/web/src/lib/nav.ts`), from the features it has and from whether it has the qa mode with
+  its test list, never from the driver's name: Records lists the tabs it shows, and the Tester key and the test list
+  are named only where a Tester key can be made. The word "Records" names the tabs a server may lack as "where this
+  server has them", and "Said it would act, made no call" is listed only where the server keeps turns. Nothing
+  changes on a server that has everything.
+
 - **An answer that says something was done, with no call behind it, is caught before it is sent** (#383). Support
   told a player "I'll close out the open ticket" and made no call; the ticket stayed as it was, and nothing said so.
   The Studio's runner now checks every answer against the turn's calls: one that says something was done, or is

@@ -87,6 +87,39 @@ export const NAV: Array<{ group: string; about: string; items: NavItem[] }> = [
   },
 ];
 
+/** What a tab of Records is called in the sentence that lists them. */
+const TAB_WORDS: Readonly<Record<string, string>> = {
+  "/activity": "activity",
+  "/tells": "tells",
+  "/turns": "turns",
+  "/changes": "changes",
+  "/given": "given",
+  "/feedback": "feedback",
+  "/usage": "model use",
+  "/events": "the game log",
+  "/audit": "the audit",
+};
+
+/** "a, b and c". */
+const listed = (words: readonly string[]) => (words.length > 1 ? `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}` : (words[0] ?? ""));
+
+/**
+ * The sentence of a page in the menu and on "What the words mean", for this server (#388): a page that lists what it
+ * holds names only what this server has. `there`: whether the server has a feature (`has` in features.ts). `tester`:
+ * whether a Tester key can be made here (the qa mode, with its test list); undefined while that is not known, and then
+ * nothing is left out. Derived from what the instance has, never from its driver's name.
+ */
+export function aboutFor(item: NavItem, there: (needs: Feature | undefined) => boolean, tester: boolean | undefined): string {
+  if (item.to === "/records") {
+    const tabs = (item.tabs ?? []).filter((t) => there(t.needs)).map((t) => TAB_WORDS[t.to] ?? t.label.toLowerCase());
+    return tabs.length ? `Who did what, for looking back, a tab each: ${listed(tabs)}.` : item.about;
+  }
+  if (tester !== false) return item.about;
+  if (item.to === "/connect") return "Keys for a coding agent or a test runner you run, to use the game master in automated tests: a Developer key opens everything. Every tool is listed under it.";
+  if (item.to === "/rules") return "What this server allows at all, for everyone: Official, Relaxed or Custom, each switch with what it does and what a person sees when it refuses.";
+  return item.about;
+}
+
 /** Where an old address opens now (#329): a page that became a part of another. Undefined for every other address. */
 export function movedTo(path: string, hash: string): string | undefined {
   const anchor = decodeURIComponent(hash.replace(/^#/, ""));

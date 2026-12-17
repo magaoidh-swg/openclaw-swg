@@ -29,3 +29,23 @@ export function useHas(): (needs: Feature | undefined) => boolean {
   const server = useServer();
   return (needs) => has(server, needs);
 }
+
+/**
+ * Whether a Tester key can be made on this server: it has the qa mode, with its test list (#380, #388). Undefined until
+ * the service has answered, or when it could not be asked.
+ */
+export function useTester(): boolean | undefined {
+  const [tester, setTester] = useState<boolean>();
+  useEffect(() => {
+    let current = true;
+    // asked once: a server's modes do not change while it runs
+    api.modes().then(
+      (m) => current && setTester(m.modes.some((mode) => mode.name === "qa" && Boolean(mode.testCharacters))),
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, []);
+  return tester;
+}
