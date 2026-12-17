@@ -6,6 +6,24 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### The runner's key apart from the author token (#283)
+
+No store migration. Nothing changes for a running server until the new key is set: set it.
+
+- **New setting:** `GM_RUNNER_KEY` in `.env` (`openssl rand -hex 32`), which the compose file gives the
+  game master service as `SWG_MCP_RUNNER_KEY` (or `SWG_MCP_RUNNER_KEY_FILE`) and the Studio as
+  `STUDIO_RUNNER_KEY`. Set it on both, then recreate `core` and `studio`. A stack that runs its own
+  compose file adds those two lines.
+- **With it set:** `/runner` (claim a player's turn and its token, read or delete a player's kept
+  conversation, end a turn, claim a review) takes it and refuses the author token; the Studio's
+  own routes the service calls (a character's voice, the news, the scenario turns) take it and
+  refuse the author token. The author token opens the author mode on `/mcp`, and still encrypts the
+  saved provider keys (unchanged, so nothing has to be entered again).
+- **Without it:** the author token does all of that, as before, and the service's log and the
+  Settings page say so and what to set.
+- **Why:** a program given the author token to write drafts could also answer every player as any
+  name and read every conversation (`docs/proposals/agents-review.md`, S3).
+
 ### An arc's phase pays each character inside the reward table for their level (#268)
 
 **Read this before you update a running server.** A payout of a running arc that is still owed is

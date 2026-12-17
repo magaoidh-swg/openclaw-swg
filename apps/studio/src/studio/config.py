@@ -19,6 +19,12 @@ class Settings(BaseSettings):
         description="The game master service: its /mcp is the agent's tools, its /api/me checks a web session.",
     )
     mcp_token: SecretStr = Field(description="The bearer token of the game master's author role.")
+    runner_key: SecretStr | None = Field(
+        default=None,
+        description="The runner's own key (#283): /runner on the game master service, and this service's own"
+        " routes the game master service calls (voice, news, scenario turns). Unset or empty: the author token,"
+        " as before, with a warning on the Settings page.",
+    )
 
     model_provider: ModelProvider = "anthropic"
     model_id: str = Field(
@@ -36,6 +42,25 @@ class Settings(BaseSettings):
         default=True,
         description="Run the turns of the names that are answered here (the Names page). Off: they expire.",
     )
+
+
+# What the Settings page says while the author token is also the runner's key.
+RUNNER_KEY_SHARED = (
+    "The runner has no key of its own: the author token also claims players' turns and reads their"
+    " conversations, so a program given it to write drafts could answer players. Set GM_RUNNER_KEY in .env"
+    " (openssl rand -hex 32) and recreate core and studio: the compose file gives it to both."
+)
+
+
+def runner_secret(settings: Settings) -> str:
+    """The key for /runner and this service's own routes: the runner's own, or the author token while none is set."""
+    own = settings.runner_key.get_secret_value().strip() if settings.runner_key else ""
+    return own or settings.mcp_token.get_secret_value()
+
+
+def runner_key_shared(settings: Settings) -> bool:
+    """True while the author token is also the runner's key."""
+    return not (settings.runner_key and settings.runner_key.get_secret_value().strip())
 
 
 def load_settings() -> Settings:

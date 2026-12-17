@@ -25,6 +25,7 @@ import { hostKeyVariable } from "../../packages/core/roles.js";
 import { openWebLine } from "../../packages/web/again.js";
 import { holds, insideModes, OPERATOR_ROLE, roleTokensIn, tokenVariable } from "../../packages/core/roles.js";
 import { createTurnDesk, runnerRoutes } from "../../packages/core/desk.js";
+import { runnerKeyOf } from "../../packages/core/runner-key.js";
 import { createChatClient } from "./chat.js";
 import { createCore3Intake } from "./intake.js";
 import { BOOK, DEVELOPER, MODES, roleOptions } from "./roles.js";
@@ -192,8 +193,10 @@ async function main(): Promise<void> {
   whenDecided((a) => desk.decided(a));
   const interruptedTurns = await desk.recover().catch(() => 0);
   if (interruptedTurns) console.error(`[swg-gamemaster] turns: ${interruptedTurns} turn(s) were running when the service stopped; they are marked interrupted and are not run again`);
-  // The Studio's runner signs in with the key the Studio holds (SWG_MCP_TOKEN_AUTHOR), as on every driver.
-  const runner = runnerRoutes(desk, readRoleToken(env, "author"), { sessions: store });
+  // The Studio's runner signs in with its own key (SWG_MCP_RUNNER_KEY), or the author token while none is set, as on every driver.
+  const runnerKey = runnerKeyOf(env, readRoleToken(env, "author"), (file) => readFileSync(file, "utf8"));
+  if (runnerKey.warning) console.error(`[swg-gamemaster] ${runnerKey.warning}`);
+  const runner = runnerRoutes(desk, runnerKey.key, { sessions: store });
   // Switching an agent off also ends the turns it runs, and those that wait for it.
   const setAgentOn = async (id: string, on: boolean) => {
     const agent = await agents.setOn(id, on, OPERATOR_ROLE);

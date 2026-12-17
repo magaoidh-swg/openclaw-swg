@@ -86,9 +86,9 @@ def main() -> None:
     parser.add_argument("--turns", type=int, default=1, help="how many turns to run before stopping")
     parser.add_argument("--seconds", type=float, default=300, help="stop after this long, with fewer turns")
     options = parser.parse_args()
-    key = os.environ.get("STUDIO_MCP_TOKEN", "")
+    key = os.environ.get("STUDIO_RUNNER_KEY", "") or os.environ.get("STUDIO_MCP_TOKEN", "")
     if not key:
-        sys.exit("set STUDIO_MCP_TOKEN: the service's runner key")
+        sys.exit("set STUDIO_RUNNER_KEY (or STUDIO_MCP_TOKEN): the service's runner key")
     # The scenarios need no database: Settings asks for one, so it is given a word that is never connected to.
     settings = Settings(database_url=os.environ.get("STUDIO_DATABASE_URL", "not-used-by-the-scenarios"))
     ends = asyncio.run(run_turns(options.core, key, settings, options.turns, options.seconds))

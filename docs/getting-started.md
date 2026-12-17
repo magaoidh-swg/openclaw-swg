@@ -138,6 +138,7 @@ Edit `.env`:
 |---|---|
 | `GM_TOKEN` | `openssl rand -hex 32`. The developer's token: every tool, and nobody is asked. Give it only to an agent you would give a shell on this host |
 | `GM_TOKEN_AUTHOR` | Another `openssl rand -hex 32`. The Studio's token. The saved API keys are encrypted with it: do not change it later |
+| `GM_RUNNER_KEY` | Another `openssl rand -hex 32`. The runner's own key: it answers players' tells and reads their kept conversations. Empty, the author token does it, and the Settings page warns |
 | `GM_DB_PASSWORD` | `openssl rand -hex 24`. The stack's own PostgreSQL, not the game's database |
 | `GAME_SERVER_CONTAINER`, `GAME_DATABASE_CONTAINER` | The names `docker ps` shows for your cluster and Oracle containers |
 | `GAME_DB_CONNECT` | The `sqlplus` connect string as it works inside the Oracle container: `<user>/<password>@localhost/FREEPDB1` |
@@ -286,7 +287,7 @@ STEP 1: THE BRIDGE
 STEP 2: THE STACK
 - Make a folder, download deploy/compose.yml and deploy/.env.example (as .env) from the
   repository's main branch, and show me both before anything is started.
-- Fill .env: make GM_TOKEN, GM_TOKEN_AUTHOR and GM_DB_PASSWORD with openssl rand, set the two
+- Fill .env: make GM_TOKEN, GM_TOKEN_AUTHOR, GM_RUNNER_KEY and GM_DB_PASSWORD with openssl rand, set the two
   container names and the database connect string (ask me for the game database's user and
   password; test it with sqlplus inside the Oracle container before you write it), the server's
   name, the model, and GM_WEB_ACTIONS=on only if I say this network is trusted. Set the file's

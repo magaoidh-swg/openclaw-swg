@@ -392,6 +392,15 @@ export function SettingsPage() {
         </Section>
       ) : null}
       {problem ? <Empty>The studio service is not answering: {problem}</Empty> : null}
+      {settings?.warnings?.length ? (
+        <div className="flex flex-col gap-2">
+          {settings.warnings.map((w) => (
+            <p key={w} className="rounded-md border border-amber-500/50 bg-amber-500/10 p-3 text-sm" role="alert">
+              {w}
+            </p>
+          ))}
+        </div>
+      ) : null}
       {settings ? (
         <>
           <Section title="A model for each job">

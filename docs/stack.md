@@ -320,9 +320,11 @@ support, the game master, staff, author or narrator). Its tells become turns of 
 limits set below the switch, and each answer is on **Turns** (under Records), with **Stop** for
 one that runs. Two things must be true for a turn to run:
 
-- The Studio's runner signs in to `/runner` with the key the Studio already holds: set
-  `SWG_MCP_TOKEN_AUTHOR` on the game master service (the stack does). Without it every turn waits
-  ten minutes and expires. The runner is on unless `STUDIO_RUNNER=false`.
+- The Studio's runner signs in to `/runner` with its own key: `GM_RUNNER_KEY` in `.env`, which the
+  compose file gives the game master service (`SWG_MCP_RUNNER_KEY`) and the Studio
+  (`STUDIO_RUNNER_KEY`). Without one, the author token (`SWG_MCP_TOKEN_AUTHOR`) does it, and the
+  service's log and the Settings page warn: whoever holds the author token could then claim any
+  player's turn and read their conversations. With neither, every turn waits ten minutes and expires. The runner is on unless `STUDIO_RUNNER=false`.
 - A model for the job **Answering a player in game** on the Settings page (else the chat's is
   used), with a key that works: **Try it** on that row says so. A model that calls tools well is
   needed; a small local model is not enough.
@@ -386,7 +388,8 @@ Switching, connecting and taking a key away are the operator's actions, so they 
 A token of the server's configuration is the key of its mode's agent: the log names that agent,
 and switching the agent off refuses the token too. The Agents page names them by variable and
 cannot change them. Two are needed there: `GM_TOKEN` (the service does not start without it) and
-`GM_TOKEN_AUTHOR` (the Studio's, which is also the secret the two services share). For the others,
+`GM_TOKEN_AUTHOR` (the Studio's). `GM_RUNNER_KEY` is the runner's and the secret the two services
+share; until it is set, `GM_TOKEN_AUTHOR` is that too (the Settings page warns). For the others,
 a key made on the Agents page is the better choice: it can be replaced there, with no restart.
 
 | `.env` | Mode | Give it to |
