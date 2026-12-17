@@ -89,6 +89,7 @@ in `swgsource-src`.
 | Finding | In one line |
 |---|---|
 | [The driver reaches Core3 through its console and Lua](core3-console-and-lua.md) | `runLuaFunction`, and a snippet handed over as a file |
+| [An older Core3 game master module ignores a field it does not know](an-older-core3-module-ignores-a-new-field.md) | A new field against an older module answers `ok` and does the old thing: ask with a dry run and read the field's own answer |
 
 ## Models
 

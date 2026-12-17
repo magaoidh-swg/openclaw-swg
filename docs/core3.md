@@ -505,8 +505,13 @@ To move a server from an agent host to this service, with nothing read twice:
    game's `MinAdminLevel` lets through, or higher), "Answered here" on. Agents page: Staff on.
 5. Turns page: a staff member's next tell shows a turn.
 
-A trip to another planet is not a typed tool yet: the fork's `GameMaster:move` teleports within
-the planet (magaoidh-swg/swgemu-Core3#118).
+**A warp to another planet** is `player action=warp planet=<planet>` (the fork's `GameMaster:_move`
+with `zone`, magaoidh-swg/swgemu-Core3#118). The tool asks the server first with a dry run, which
+moves nobody: a planet the server has not loaded is refused (`zone_not_loaded`), and so is a server
+whose module is older than the zone argument, whether it refuses the field (`bad_argument`) or
+ignores it and answers for the planet the character is on: "this server cannot move between
+planets", and nothing is sent after the dry run. A warp on the character's own planet is the call
+it always was. Space zones are not offered ([note](knowledge/an-older-core3-module-ignores-a-new-field.md)).
 
 ## The web application on a Core3 server
 

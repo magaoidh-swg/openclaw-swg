@@ -123,9 +123,10 @@ export const TOOL_DOCS: ToolDocs = {
     examples: [{ ask: "Where am I right now?", args: { player: "Ann" } }],
   },
   player: {
-    when: "When a member of the team asks to be moved on their planet, or revived. A trip to another planet is not possible with it.",
+    when: "When a member of the team asks to be moved on their planet or to another one, or revived.",
     examples: [
       { ask: "Put me at x 3500, y -4800.", args: { action: "warp", player: "Ann", x: 3500, y: -4800 } },
+      { ask: "Take me to Theed on Naboo.", args: { action: "warp", player: "Ann", planet: "naboo", x: -4858, y: 4164 } },
       { ask: "Revive me.", args: { action: "revive", player: "Ann" } },
     ],
   },

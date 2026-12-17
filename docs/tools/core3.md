@@ -6,7 +6,7 @@ exactly what an agent reads: each tool's description, with its use case and exam
 | Tool | Use when |
 |---|---|
 | [`inspect`](#inspect) | To see where a character is and how they stand before you act on them: planet, position, outdoors or inside, level, credits, HAM. They must be online. |
-| [`player`](#player) | When a member of the team asks to be moved on their planet, or revived. A trip to another planet is not possible with it. |
+| [`player`](#player) | When a member of the team asks to be moved on their planet or to another one, or revived. |
 | [`grant`](#grant) | When a member of the team asks for credits or an item for their own character. Find an item's template first (find path=object). Over the cap, a bulk grant or over a day's budget waits for a person. |
 | [`spawn`](#spawn) | When a member of the team asks for creatures to fight around them, and to clear them away after. Find the creature's name first (find path=mobile). |
 | [`approval`](#approval) | After a call of yours answered `waiting for approval <n>`: to see whether a person has approved or refused it, and what the call answered when it ran. At the start of a session, to see what is still waiting. It only reads: nobody approves through a tool. |
@@ -50,12 +50,13 @@ Examples:
 
 ```text
 Change where a character stands, or bring them back. The character must be online.
-- warp: to x, y on the planet they are on now, outdoors (the ground height is found by the game). A trip to another planet is not possible with this tool.
+- warp: to x, y outdoors (the ground height is found by the game), on the planet they are on, or on planet when it names another one the server has loaded (naboo, tatooine, corellia, …). The server is asked first whether it can: a planet it has not loaded, or a server that cannot move between planets, is refused and nobody is moved.
 - revive: full health, action and mind, wounds gone, standing; also for a character who is not dead.
 A change to a protected character waits for a person.
-Use when: When a member of the team asks to be moved on their planet, or revived. A trip to another planet is not possible with it.
+Use when: When a member of the team asks to be moved on their planet or to another one, or revived.
 Examples:
 - "Put me at x 3500, y -4800." → {"action":"warp","player":"Ann","x":3500,"y":-4800}
+- "Take me to Theed on Naboo." → {"action":"warp","player":"Ann","planet":"naboo","x":-4858,"y":4164}
 - "Revive me." → {"action":"revive","player":"Ann"}
 ```
 
@@ -65,6 +66,7 @@ Examples:
 | `player` | string | yes | The character's first name. |
 | `x` | number |  | warp: east-west, from -8000 to 8000. Take it from inspect or from a place you looked up. |
 | `y` | number |  | warp: north-south, from -8000 to 8000. |
+| `planet` | string |  | warp: another planet to move them to, as the game names it (naboo). Leave out for the planet they are on. Not a space zone. |
 
 ## grant
 

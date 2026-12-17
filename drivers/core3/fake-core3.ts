@@ -36,6 +36,13 @@ export interface MadeUpCore3 {
   journal: string[];
   /** Override files installed. */
   overrides: Map<string, string>;
+  /** The planets this server has loaded (isZoneEnabled). */
+  zones: Set<string>;
+  /**
+   * What the module does with a move's zone: "moves" it (magaoidh-swg/swgemu-Core3#118), "refuses" the field as an
+   * older module may (bad_argument), or "ignores" it and moves on the planet the character is on.
+   */
+  zoneMoves: "moves" | "refuses" | "ignores";
   container: (extra?: Partial<FakeContainer>) => FakeContainer;
 }
 
@@ -55,6 +62,8 @@ export function madeUpCore3(o: { consoleCommand?: string; evalDir?: string } = {
     snippets: [],
     journal: [],
     overrides: new Map(),
+    zones: new Set(["tatooine", "naboo"]),
+    zoneMoves: "moves",
     container: (extra = {}) => ({ status: "running", startedAt: "2026-12-11T00:00:00.123456789Z", restarts: 0, image: "made-up/core3:1", onExec, ...extra }),
   };
   let tags = 0;
@@ -92,10 +101,23 @@ export function madeUpCore3(o: { consoleCommand?: string; evalDir?: string } = {
     }
     if (/:_move\(/.test(code)) {
       if (!target) return { ok: false, error: "player_not_loaded" };
-      target[1].x = Number(/x = (-?[\d.]+)/.exec(code)![1]);
-      target[1].y = Number(/y = (-?[\d.]+)/.exec(code)![1]);
+      const zoneArg = /zone = ("(?:[^"\\]|\\.)*")/.exec(code)?.[1];
+      const dry = /dry = true/.test(code);
+      // the module of magaoidh-swg/swgemu-Core3#118 (game_master.lua, cross_zone and _move), or an older one
+      let zone = zoneArg && game.zoneMoves !== "ignores" ? lua(zoneArg) : undefined;
+      if (zone !== undefined && game.zoneMoves === "refuses") return { ok: false, error: "bad_argument", field: "zone", action: "move" };
+      if (zone !== undefined && (!/^[A-Za-z0-9_]+$/.test(zone) || zone.includes("space"))) return { ok: false, error: "bad_argument", field: "zone", action: "move" };
+      if (zone === target[1].zone) zone = undefined;
+      if (zone !== undefined && !game.zones.has(zone)) return { ok: false, error: "zone_not_loaded", zone, action: "move" };
+      const from = target[1].zone;
+      const x = Number(/x = (-?[\d.]+)/.exec(code)![1]);
+      const y = Number(/y = (-?[\d.]+)/.exec(code)![1]);
+      if (dry) return { ok: true, dry: true, action: "move", target: { x, y, z: 5, parent: 0 }, ...(zone ? { zone, from } : {}) };
+      target[1].x = x;
+      target[1].y = y;
       target[1].parent = undefined;
-      return { ok: true, action: "move" };
+      if (zone) target[1].zone = zone;
+      return { ok: true, action: "move", ...(zone ? { zone, from } : {}) };
     }
     const event = /event = ("(?:[^"\\]|\\.)*")/.exec(code)?.[1];
     if (/:_spawn\(/.test(code)) {
@@ -139,8 +161,9 @@ export function madeUpCore3(o: { consoleCommand?: string; evalDir?: string } = {
         const code = files.get(`${evalDir}/${id}.lua`) ?? "";
         game.snippets.push(code);
         const value = answer(code);
-        const ok = typeof value !== "object" || value === null || (value as { ok?: unknown }).ok !== false;
-        files.set(`${evalDir}/${id}.json`, JSON.stringify({ ok, results: value === undefined ? [] : [value], output: [] }));
+        // as the module's eval writes it: a snippet that ran is ok, and a refusal it returns is one of its results
+        // (game_master.lua, GameMaster:eval, write_eval_result); only a snippet that raised is ok = false
+        files.set(`${evalDir}/${id}.json`, JSON.stringify({ ok: true, mode: /mode=read/.test(line) ? "read" : "change", results: value === undefined ? [] : [value], output: [] }));
       }
       return { code: 0 };
     }
