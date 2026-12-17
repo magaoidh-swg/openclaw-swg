@@ -10,20 +10,24 @@ from studio.config import Settings
 from studio.models import (
     JOBS,
     PROVIDERS,
+    AgentSaved,
     ChatChoice,
     JobId,
     JobSaved,
     ModelChoice,
     ProviderId,
     ProviderSaved,
+    Recommended,
     Vault,
     build_model,
     choose,
+    choose_for_agent,
     from_environment,
     hint,
     list_models,
     picked,
     recommended,
+    recommended_agent,
     thinking_off,
     too_small,
 )
@@ -91,6 +95,48 @@ def test_a_job_uses_what_the_page_chose_then_the_chat_model_then_the_environment
     # an effort the provider does not have is not sent
     odd: dict[JobId, JobSaved] = {"chat": JobSaved(job="chat", provider="xai", model="grok-4", effort="max")}
     assert choose(SETTINGS, vault, "chat", odd, providers).effort == "default"
+
+
+def test_an_agent_runs_on_its_own_model_else_on_the_answer_job() -> None:
+    vault = Vault(SETTINGS.mcp_token)
+    providers: dict[ProviderId, ProviderSaved] = {
+        "anthropic": ProviderSaved(id="anthropic", key=vault.seal("sk-ant-api03-abcdefghijklmnop")),
+    }
+    jobs: dict[JobId, JobSaved] = {
+        "answer": JobSaved(job="answer", provider="anthropic", model="claude-haiku-5-5", effort="low"),
+    }
+    agents = {
+        "gamemaster": AgentSaved(role="gamemaster", provider="anthropic", model="claude-sonnet-5-5", effort="low"),
+        "staff": AgentSaved(role="staff", provider="anthropic", model="claude-haiku-5-5", effort="xhigh"),
+    }
+    game_master = choose_for_agent(SETTINGS, vault, "gamemaster", agents, jobs, providers)
+    assert (game_master.job, game_master.model, game_master.effort, game_master.source) == (
+        "answer",
+        "claude-sonnet-5-5",
+        "low",
+        "agent",
+    )
+    assert game_master.max_tokens == JOBS["answer"].max_tokens
+    assert game_master.api_key is not None
+    # an agent with no model of its own is the job's, as every turn was before
+    support = choose_for_agent(SETTINGS, vault, "support", agents, jobs, providers)
+    assert (support.model, support.source) == ("claude-haiku-5-5", "settings")
+    assert support == choose(SETTINGS, vault, "answer", jobs, providers)
+    # and with nothing chosen anywhere, the server's variables
+    assert choose_for_agent(SETTINGS, vault, "support", {}, {}, {}).source == "environment"
+    # an effort the provider does not take is not sent
+    odd = {"staff": AgentSaved(role="staff", provider="xai", model="grok-4.3", effort="max")}
+    assert choose_for_agent(SETTINGS, vault, "staff", odd, jobs, providers).effort == "default"
+    # the recommendation follows the agent's work: the Game Master writes alone, Support's plan is approved by a person
+    assert recommended_agent("gamemaster", {"anthropic"}) == Recommended(
+        provider="anthropic", model="claude-sonnet-5-5", effort="low"
+    )
+    assert recommended_agent("support", {"anthropic", "xai"}) == Recommended(
+        provider="anthropic", model="claude-haiku-5-5", effort="low"
+    )
+    assert recommended_agent("staff", {"xai"}) == Recommended(provider="xai", model="grok-4.3", effort="default")
+    assert recommended_agent("gamemaster", {"ollama"}) is None
+    assert recommended_agent("author", {"anthropic"}) is None
 
 
 def test_the_effort_reaches_the_provider_in_its_own_words() -> None:

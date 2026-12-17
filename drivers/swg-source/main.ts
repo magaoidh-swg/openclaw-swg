@@ -16,7 +16,7 @@
  * Approvals: approvalPolicy and approvalHours in the settings file (docs/mcp-server.md).
  * Support tickets (tickets.ts): kept in the store; a ticket's plan is one approval, decided like any other.
  * Agents (packages/core/agents.ts): one for each mode, made at the start. A person switches one on or off and
- * connects a program as one on the Agents page; the service keeps the key's hash. The tokens below are the keys of
+ * connects a program as one on the Team page; the service keeps the key's hash. The tokens below are the keys of
  * their mode's agent: recorded under it, and refused while it is off.
  * Modes (roles.ts): SWG_MCP_TOKEN is the developer's token: every tool. SWG_MCP_TOKEN_<ROLE> or
  * SWG_MCP_TOKEN_<ROLE>_FILE gives another role (QA, SUPPORT, GAMEMASTER, AUTHOR, NARRATOR) its own.
@@ -207,7 +207,7 @@ async function main(): Promise<void> {
     tokens[role.name] = as ? (tokens[role.name] ?? { as }) : {};
     return { name: role.name, token, options: roleOptions(options, role, context) };
   });
-  // An agent's own key (made on the Agents page) opens the view of the agent's role, and names the agent in every record.
+  // An agent's own key (made on the Team page) opens the view of the agent's role, and names the agent in every record.
   const views = new Map<string, McpOptions>([[DEVELOPER.name, options]]);
   const viewOf = (name: string): McpOptions | undefined => {
     const role = MODES.find((r) => r.name === name);
@@ -280,7 +280,7 @@ async function main(): Promise<void> {
     if (!on && agent.defined) await desk.stopAll(OPERATOR_ROLE, `its agent ${agent.name} was switched off`, agent.role).catch(() => 0);
     return agent;
   };
-  // Made at the start, so the Agents page and the log have them from the first request.
+  // Made at the start, so the Team page and the log have them from the first request.
   void agents.define().catch((e: unknown) => console.error(`[swg-gamemaster] the defined agents were not made yet: ${e instanceof Error ? e.message : String(e)}`));
   // The web application: the same store, read by a signed-in operator.
   const { on: webOn, password: webPassword, actions: webActions } = webEnv(env, (file) => readFileSync(file, "utf8"));
@@ -319,7 +319,7 @@ async function main(): Promise<void> {
         reviews,
         // A person's note on a support ticket, and closing one: the same rules hold as for an agent.
         tickets: webActions ? { note: (id, text) => tickets.note(id, text, OPERATOR_ROLE), close: (id, as, summary) => tickets.close(id, as, summary, OPERATOR_ROLE) } : undefined,
-        // The Modes page: each role with its tools, limits and policy. Saving is one of the operator's actions.
+        // The Team page: each role with its tools, limits and policy. Saving is one of the operator's actions.
         modes: {
           list: async () => modesView(settings, tokens, options.tools.map((t) => t.name), await agents.list().catch(() => [])),
           save: webActions ? (role, change) => saveMode(settings, role, change, OPERATOR_ROLE, new Date().toISOString()) : undefined,
@@ -328,7 +328,7 @@ async function main(): Promise<void> {
         },
         // The Rules page: the server's ruleset (#322). Saving it is one of the operator's actions; loosening it asks for the password again.
         ruleset: { view: () => rulesetView(settings), plan: (change) => rulesetPlan(settings, change), ...(webActions ? { save: (change) => saveRuleset(settings, change, OPERATOR_ROLE, new Date().toISOString()) } : {}) },
-        // The Agents page: the server's agents. Switching one, connecting one and withdrawing one are the operator's actions.
+        // The Team page: the server's agents. Switching one, connecting one and withdrawing one are the operator's actions.
         agents: {
           list: agents.list,
           fixed: () => Object.entries(tokens).map(([role, t]) => ({ role, variable: t.as ?? tokenVariable(role) })),
@@ -393,7 +393,7 @@ async function main(): Promise<void> {
                 // A Game Master name may be set to start words only: its turns run as the narrator's role (#326).
                 words: WORDS_ROLES,
               },
-        // The Turns page: there with the Names page. Stopping one is the operator's action.
+        // The Turns page: there with the Team page. Stopping one is the operator's action.
         turns: settings.tellIntake === "off" ? undefined : { stop: webActions ? (n: number) => desk.stop(n, OPERATOR_ROLE) : undefined },
       })
     : undefined;

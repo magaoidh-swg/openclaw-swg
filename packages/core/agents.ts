@@ -61,7 +61,7 @@ export type Runs = "here" | "outside";
 export interface AgentDefinition {
   mode: string;
   name: string;
-  /** What it is for, in one or two sentences for the Agents page. */
+  /** What it is for, in one or two sentences for the Team page. */
   about: string;
   runs: Runs;
   /**
@@ -73,14 +73,14 @@ export interface AgentDefinition {
 }
 
 /**
- * The agents of the product, in the order the Agents page lists them. A server gets those whose
+ * The agents of the product, in the order the Team page lists them. A server gets those whose
  * mode it has. The runner of the agents inside (docs/proposals/agents-inside.md) runs a mode's turn
  * as that mode's agent, and only while it is on.
  */
 export const DEFINED_AGENTS: readonly AgentDefinition[] = [
-  { mode: "gamemaster", name: "Game master", about: "The in-game game master: answers players' tells, stages scenes, writes quests and runs stories. It runs in this application, for a name the Names page binds to the game master mode, and is woken by what happens in the game.", runs: "here" },
-  { mode: "support", name: "Support", about: "Answers players' problems: looks them up, proposes a fix, and makes it once a person approves. It runs in this application, for a name the Names page binds to the support mode.", runs: "here" },
-  { mode: "staff", name: "Sandbox", about: "Does what the one who asks asks, for them: move me, heal me, give me this, spawn these around me. For the one who asked and nobody else; who may ask is the server's ruleset (Rules): nobody, the team, or everyone. It runs in this application, for a name the Names page binds to it.", runs: "here" },
+  { mode: "gamemaster", name: "Game master", about: "The in-game game master: answers players' tells, stages scenes, writes quests and runs stories. It runs in this application, for the names given to it on the Team page, and is woken by what happens in the game.", runs: "here" },
+  { mode: "support", name: "Support", about: "Answers players' problems: looks them up, proposes a fix, and makes it once a person approves. It runs in this application, for the names given to it on the Team page.", runs: "here" },
+  { mode: "staff", name: "Sandbox", about: "Does what the one who asks asks, for them: move me, heal me, give me this, spawn these around me. For the one who asked and nobody else; who may ask is the server's ruleset (Rules): nobody, the team, or everyone. It runs in this application, for the names given to it on the Team page.", runs: "here" },
   { mode: "narrator", name: "Narrator", about: "Words only: a recap, a letter, what an item is called, the news. Not listed: a Game Master name set to start words only runs with these tools, as the Game Master's. Kept for a key of the configuration made for it (SWG_MCP_TOKEN_NARRATOR).", runs: "here", hidden: true },
   { mode: "author", name: "Writer", about: "Writes with you in the web application: the Studio chat, Write a story, an arc, a season. It reads the game and the lore and saves drafts; a draft reaches the game only once you approve it. It is not reached from the game (#327).", runs: "here" },
   { mode: "reviewer", name: "Reviewer", about: "The review job: reads the feedback people left and drafts lessons, prompt versions and issue texts, each for a person to approve. Not listed with the agents: it is the button Review feedback on the Feedback page, with its switch beside it (#327).", runs: "here", hidden: true },
@@ -92,7 +92,7 @@ export const DEFINED_AGENTS: readonly AgentDefinition[] = [
 /** The definition of an agent, when the product defines it. */
 export const definitionOf = (a: Pick<Agent, "defined">): AgentDefinition | undefined => DEFINED_AGENTS.find((d) => d.mode === a.defined);
 
-/** An agent as the Agents page shows it: the store's record and, for a defined one, what it is for and where it runs. */
+/** An agent as the Team page shows it: the store's record and, for a defined one, what it is for and where it runs. */
 export type AgentView = Agent & { about?: string; runs?: Runs };
 
 /** What a refused request is told when its agent is switched off. */
@@ -115,7 +115,7 @@ export interface Agents {
   define(): Promise<void>;
   /**
    * Make an agent by hand, with a key. `token` is returned here and nowhere else, ever. Not offered
-   * on the Agents page, where the agents are the defined ones: kept for the agents made so before.
+   * on the Team page, where the agents are the defined ones: kept for the agents made so before.
    */
   create(name: unknown, role: unknown): Promise<{ agent: Agent; token: string }>;
   /** A new connection key for an agent that runs outside: returned here once, and any key it had stops working. */

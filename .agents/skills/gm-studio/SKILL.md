@@ -61,6 +61,11 @@ source for how Strands is used, and this skill does not repeat it.
   `require_service` that records its call with `record_call` and answers 502 with `explain` when the model fails:
   `/studio/voice` and `/studio/news` are the pattern, and the service's side of each is in `drivers/swg-source/voice.ts`.
   A test adds the job to the jobs listed in `test_app.py`.
+- **An agent answered in game may have a model of its own** (#328): a row of `studio.job` under
+  `agent:<role>` (`AGENT_KEY`, `stored_agents`), not a job: `stored` skips it, the Settings view
+  lists it under `agents`, and the runner's `ChoiceSource` takes the claimed turn and picks with
+  `choose_for_agent` from `turn.agentMode` (the service's `agentModeOf`), else the answer job. The
+  turn stays a run of `answer`. A new agent's recommendation goes into `RECOMMENDED_AGENTS`.
 - **The chat chooses its own model.** A chat turn may carry a `choice` (`ChatChoice`: job,
   provider, model, effort, thinking); `picked` in `models.py` checks it against the provider and
   the keys the Settings page holds, and it is kept in `studio.conversation.choice`. Without one the

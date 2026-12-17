@@ -30,7 +30,7 @@ application with no password: there the person who runs the service sets `SWG_MC
 
 ```mermaid
 flowchart TD
-    list["A person puts a test character on the list<br/>Modes page, QA"] --> key["A person makes a Tester key<br/>Connect a coding agent"]
+    list["A person puts a test character on the list<br/>Rules page, the test list"] --> key["A person makes a Tester key<br/>Connect a coding agent"]
     key --> config["The coding agent gets the configuration<br/>the address and the key"]
     config --> setup["Set up: the test character is moved, given, given a quest"]
     setup --> change["Run the change under test"]
@@ -42,7 +42,7 @@ flowchart TD
     report --> log
 ```
 
-1. **A test character.** On the Modes page, the QA card's test list: add the character the tests
+1. **A test character.** On the Rules page, the test list: add the character the tests
    use (a character of a test account, never a player's). Under the Official ruleset adding one asks
    for the password again.
 2. **A key.** On Connect a coding agent, **Make a Tester key**. The key is shown once, with the
@@ -81,7 +81,7 @@ The test: Support gives back a lost quest item, and only once (issue #339). The 
 | Read the inventory | `inventory player=testa` | The crate the first task put there |
 | Run the test: a tell from `testa` to Support | (the game, or the test client) | A ticket with a plan that names the crate |
 | Read the ticket | `ticket action=read ticket=<n>` | The plan, waiting for a person |
-| The same change on another character | `grant player=mira kind=static_item name=item_smuggler_contraband_crate_01_01` | `error: the qa role changes test characters only: mira is not on the test list (testa). It is refused, not kept for approval; a person adds a test character on the Modes page` |
+| The same change on another character | `grant player=mira kind=static_item name=item_smuggler_contraband_crate_01_01` | `error: the qa role changes test characters only: mira is not on the test list (testa). It is refused, not kept for approval; a person adds a test character on the Rules page` |
 
 Nothing is sent to the game for the refused call.
 
@@ -96,7 +96,7 @@ calls. The Connect a coding agent page shows when each key was last used, and li
 
 | It says | Why | What to do |
 |---|---|---|
-| `the qa role changes test characters only: <name> is not on the test list` | The character is not a test character | Use a test character, or have a person add it on the Modes page |
+| `the qa role changes test characters only: <name> is not on the test list` | The character is not a test character | Use a test character, or have a person add it on the Rules page |
 | `the qa role changes test characters only, and this call names no character` | A change with no character (an `eval` in change mode, a spawn with no player) | Name the test character it is for |
 | `the agent Tester is switched off …` | A person switched the key off | A person switches it on again on Connect a coding agent |
 | An unknown key (HTTP 401) | The key was replaced or taken away | Make a new one |

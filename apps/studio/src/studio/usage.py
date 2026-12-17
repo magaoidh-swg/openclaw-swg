@@ -206,6 +206,8 @@ class Sum(BaseModel):
     job: str
     provider: str
     model: str
+    # The in-game name a turn of the runner answered for; None for every other job.
+    name: str | None = None
     calls: int
     failures: int
     requests: int
@@ -277,6 +279,8 @@ class Usage(BaseModel):
     by_day: list[Line]
     by_job: list[Line]
     by_model: list[Line]
+    # The runner's turns by the in-game name they answered for: the page adds them up by the name's agent (#328).
+    by_name: list[Line] = []
     unknown: list[Unknown]
     failing: list[Failing]
     prices_written: date
@@ -349,6 +353,7 @@ def summarise(
     by_day = {day: Line(key=day.isoformat(), label=day.isoformat()) for day in days}
     by_job: dict[str, Line] = {}
     by_model: dict[tuple[str, str], Line] = {}
+    by_name: dict[str, Line] = {}
     unknown: dict[tuple[str, str], Unknown] = {}
     for row in rows:
         price = price_of(row.provider, row.model)
@@ -357,6 +362,8 @@ def summarise(
         named = by_model.setdefault(model, Line(key=f"{row.provider}/{row.model}", label=f"{row.provider} {row.model}"))
         for line in (total, job, named, *([by_day[row.day]] if row.day in by_day else [])):
             _add(line, row, price)
+        if row.job == "answer" and row.name:
+            _add(by_name.setdefault(row.name, Line(key=row.name, label=row.name)), row, price)
         if price is None:
             entry = unknown.setdefault(
                 model,
@@ -374,6 +381,7 @@ def summarise(
         by_day=[_settle(line) for line in by_day.values()],
         by_job=sorted((_settle(line) for line in by_job.values()), key=lambda line: -line.calls),
         by_model=sorted((_settle(line) for line in by_model.values()), key=lambda line: -line.calls),
+        by_name=sorted((_settle(line) for line in by_name.values()), key=lambda line: -line.calls),
         unknown=sorted(unknown.values(), key=lambda entry: -entry.calls),
         failing=list(failing),
         prices_written=PRICES_WRITTEN,

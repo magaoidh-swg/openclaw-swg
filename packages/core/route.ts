@@ -148,10 +148,10 @@ export function routeTell(tell: { from: string; to: string; text: string }, name
   const known = name ? { name: name.name, mode: name.mode } : {};
   // A name's own tell is never a player's: nothing an agent sends may start a turn.
   if (isSelf(tell.from, tell.to, names)) return { decision: "refused", reason: "self", ...known, note: `${tell.from} is a name of this server, not a player` };
-  if (!name) return { decision: "refused", reason: "no_name", note: `no name ${tell.to || "(none)"} is set up on the Names page` };
+  if (!name) return { decision: "refused", reason: "no_name", note: `no name ${tell.to || "(none)"} is set up on the Team page` };
   if (!name.on) return { decision: "refused", reason: "off", ...known, note: `${name.name} is switched off` };
   // kept from before every name was answered here (issue #229): nothing answers it until a person saves it
-  if (!name.answers) return { decision: "refused", reason: "waiting", ...known, note: `${name.name} was answered outside this application before an update, and waits for a person to choose its mode and save it on the Names page` };
+  if (!name.answers) return { decision: "refused", reason: "waiting", ...known, note: `${name.name} was answered outside this application before an update, and waits for a person to choose its mode and save it on the Team page` };
   if (!tell.text.trim()) return { decision: "refused", reason: "empty", ...known, note: "the tell had no text" };
   // The ruleset before who the sender is: under Official the Sandbox answers nobody, whoever asks (#324).
   const ruled = rules ? rulesetRefusal(name, rules) : undefined;

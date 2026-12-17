@@ -2,18 +2,20 @@
 // runs, with two kinds of key. A Tester key (the agent of the qa mode) reads everything and changes
 // the test characters only; a Developer key (the developer mode) opens everything, and is made only
 // after a warning. Each key is shown once (the server keeps a fingerprint), with the configuration a
-// harness takes. The rules of #277 hold as on the Agents page: the service asks for the password
+// harness takes. The rules of #277 hold as on the Team page: the service asks for the password
 // again before it makes either key, and an open deployment is refused one.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
+import { Policy } from "@/components/agent-parts";
 import { KeyOnce } from "@/components/key-once";
 import { useAgain } from "@/components/password-again";
 import { Empty, Loading, Page, Section } from "@/components/rows";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { api, type Agent, type AgentList, type ModeList, type NewAgent } from "@/lib/api";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { api, type Agent, type AgentList, type Mode, type ModeList, type NewAgent } from "@/lib/api";
 import { agentState, keyKindOf, keyUnderRules, splitAgents, type KeyKind } from "@/lib/agents";
 import { ago, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
@@ -24,7 +26,7 @@ import { ActionsOff } from "@/pages/operate";
 const GUIDE = "https://github.com/magaoidh-swg/swg-gamemaster/blob/main/docs/testing-with-a-coding-agent.md";
 
 /** One kind of key: what it may do, how it stands, and what a person can do with it. */
-function KeyCard({ agent, kind, list, rules, tests, onChanged, onKey }: { agent: Agent; kind: KeyKind; list: AgentList; rules?: RulesView; tests?: string[]; onChanged: () => void; onKey: (made: NewAgent) => void }) {
+function KeyCard({ agent, kind, list, rules, tests, mode, modesActions, onModes, onChanged, onKey }: { agent: Agent; kind: KeyKind; list: AgentList; rules?: RulesView; tests?: string[]; mode?: Mode; modesActions: boolean; onModes: (m: ModeList) => void; onChanged: () => void; onKey: (made: NewAgent) => void }) {
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState<"make" | "off" | "disconnect">();
   const state = agentState(agent);
@@ -59,10 +61,12 @@ function KeyCard({ agent, kind, list, rules, tests, onChanged, onKey }: { agent:
         <p className="text-muted-foreground">{kind.use}</p>
         {kind.mode === "qa" ? (
           <p>
-            Test characters: {tests?.length ? tests.join(", ") : "none yet"}. <Link to="/modes#qa">Change the list</Link>
+            Test characters: {tests?.length ? tests.join(", ") : "none yet"}. <Link to="/rules#test-list">Change the list</Link>
           </p>
         ) : null}
         {ruled ? <p className="rounded-md border p-3">{ruled}</p> : null}
+        {/* its approval policy, which was on the Modes page (#328) */}
+        {mode ? <Policy mode={mode} title={`The ${kind.label}`} actions={modesActions} onSaved={onModes} /> : null}
         <p>{ways.length ? `A coding agent connects with ${ways.join(", or with ")}.` : "No key yet."}</p>
         {state === "off" ? (
           <p className="text-destructive">
@@ -136,12 +140,78 @@ function KeyCard({ agent, kind, list, rules, tests, onChanged, onKey }: { agent:
   );
 }
 
+/** An agent made by hand: listed, switched, and withdrawn. */
+function ByHandRow({ agent, list, title, onChanged }: { agent: Agent; list: AgentList; title: string; onChanged: () => void }) {
+  const [asking, setAsking] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const state = agentState(agent);
+  const run = async (work: () => Promise<unknown>, done: string) => {
+    setBusy(true);
+    try {
+      await work();
+      toast.success(done);
+      onChanged();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    }
+    setBusy(false);
+    setAsking(false);
+  };
+  return (
+    <TableRow className="align-top">
+      <TableCell className="whitespace-normal">
+        <Link className="font-medium text-primary underline-offset-4 hover:underline" to={`/activity?agent=${agent.id}`} title="What this agent did">
+          {agent.name}
+        </Link>
+      </TableCell>
+      <TableCell>{title}</TableCell>
+      <TableCell>{state === "withdrawn" ? <Badge variant="outline">withdrawn {when(agent.revoked ?? "")}</Badge> : <Badge variant={state === "on" ? "default" : "outline"}>{state}</Badge>}</TableCell>
+      <TableCell className="text-muted-foreground" title={agent.lastUsed}>
+        {agent.lastUsed ? ago(agent.lastUsed) : "never"}
+      </TableCell>
+      <TableCell className="whitespace-normal">
+        {agent.waiting ? (
+          <div className="pb-1 text-sm">
+            <Link to="/approvals">{agent.waiting} approval(s) waiting</Link>
+          </div>
+        ) : null}
+        {state === "withdrawn" || !list.actions ? null : asking ? (
+          <div className="flex flex-col gap-2">
+            <p className="text-sm">Its key stops working at once and cannot be brought back.{agent.waiting ? ` What it asked for and still waits (${agent.waiting}) stays on the Approvals page and can only be refused.` : ""}</p>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="destructive" disabled={busy} onClick={() => void run(() => api.withdrawAgent(agent.id), `${agent.name} is withdrawn.`)}>
+                Withdraw {agent.name}
+              </Button>
+              <Button size="sm" variant="outline" disabled={busy} onClick={() => setAsking(false)}>
+                Keep it
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => void run(() => api.switchAgent(agent.id, state !== "on"), state === "on" ? `${agent.name} is off.` : `${agent.name} is on.`)}>
+              {state === "on" ? "Switch off" : "Switch on"}
+            </Button>
+            <Button size="sm" variant="ghost" onClick={() => setAsking(true)}>
+              Withdraw
+            </Button>
+          </div>
+        )}
+      </TableCell>
+    </TableRow>
+  );
+}
+
 export function ConnectPage() {
   const loaded = useLoad(() => api.agents(), []);
   const rules = useLoad(() => api.ruleset().catch(() => undefined), []);
   const modes = useLoad(() => api.modes().catch(() => undefined), []);
   const [made, setMade] = useState<NewAgent>();
-  const tests = (modes.data as ModeList | undefined)?.modes.find((m) => m.name === "qa")?.testCharacters?.names;
+  // what a save answered is shown at once, until the next load replaces it
+  const [savedModes, setSavedModes] = useState<ModeList>();
+  useEffect(() => setSavedModes(undefined), [modes.data]);
+  const modeList = savedModes ?? (modes.data as ModeList | undefined);
+  const tests = modeList?.modes.find((m) => m.name === "qa")?.testCharacters?.names;
   return (
     <Page
       title="Connect a coding agent"
@@ -149,7 +219,9 @@ export function ConnectPage() {
     >
       <Loading of={loaded}>
         {(list: AgentList) => {
-          const { coding } = splitAgents(list.agents);
+          const { coding, others } = splitAgents(list.agents);
+          // programs a person made by hand with a key of their own, before every agent was the product's (from the Agents page, #328)
+          const byHand = others.filter((a) => !a.defined);
           return (
             <>
               {made ? <KeyOnce made={made} onDone={() => setMade(undefined)} /> : null}
@@ -158,15 +230,39 @@ export function ConnectPage() {
                 <div className="grid gap-3 lg:grid-cols-2">
                   {coding.map((a) => {
                     const kind = keyKindOf(a);
-                    return kind ? <KeyCard key={a.id} agent={a} kind={kind} list={list} rules={rules.data} tests={tests} onChanged={loaded.reload} onKey={setMade} /> : null;
+                    const mode = modeList?.modes.find((m) => m.name === a.defined);
+                    return kind ? <KeyCard key={a.id} agent={a} kind={kind} list={list} rules={rules.data} tests={tests} {...(mode ? { mode } : {})} modesActions={modeList?.actions ?? false} onModes={setSavedModes} onChanged={loaded.reload} onKey={setMade} /> : null;
                   })}
                 </div>
               ) : (
                 <Empty>This server has no key for a coding agent: its driver defines no tester or developer mode.</Empty>
               )}
+              {byHand.length ? (
+                <Section title="Agents made by hand">
+                  <p className="text-sm text-muted-foreground">Programs a person added with a key of their own. They keep working; a Tester or a Developer key above is the way to connect a new one.</p>
+                  <div className="rounded-lg border">
+                    <Table>
+                      <TableHeader>
+                        <TableRow>
+                          <TableHead>Agent</TableHead>
+                          <TableHead>Works as</TableHead>
+                          <TableHead>State</TableHead>
+                          <TableHead>Last used</TableHead>
+                          <TableHead className="w-1/3" />
+                        </TableRow>
+                      </TableHeader>
+                      <TableBody>
+                        {byHand.map((a) => (
+                          <ByHandRow key={a.id} agent={a} list={list} title={modeList?.modes.find((m) => m.name === a.role)?.title ?? a.role} onChanged={loaded.reload} />
+                        ))}
+                      </TableBody>
+                    </Table>
+                  </div>
+                </Section>
+              ) : null}
               <Section title="An automated test with a Tester key">
                 <ol className="ml-5 list-decimal space-y-1 text-sm">
-                  <li>Put a test character on the list (Modes page, QA), and make a Tester key here.</li>
+                  <li>Put a test character on the test list (Rules page), and make a Tester key here.</li>
                   <li>Give the coding agent the configuration above, and ask it to list the tools: it sees only what a Tester may do.</li>
                   <li>Set the test character up (move, give, start a quest), run the change, and read the result with the reading tools.</li>
                   <li>

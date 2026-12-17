@@ -9,7 +9,8 @@ import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { studio, type ModelUse, type UseLine } from "@/lib/api";
+import { api, studio, type ModelUse, type UseLine } from "@/lib/api";
+import { byAgent, teamTitle } from "@/lib/team";
 import { costWords, dollars, tokenCount } from "@/lib/agents";
 import { when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
@@ -69,6 +70,8 @@ function Lines({ what, rows, empty }: { what: string; rows: UseLine[]; empty: st
 export function ModelUsePage() {
   const [days, setDays] = useState("7");
   const use = useLoad(() => studio.usage(Number(days)), [days]);
+  // a name's agent, to add the runner's turns up by agent (#328)
+  const names = useLoad(() => api.names().catch(() => undefined), []);
   return (
     <Page
       title="Model use"
@@ -135,6 +138,14 @@ export function ModelUsePage() {
             <Section title="By job">
               <Lines what="Job" rows={u.by_job} empty="No model was called in these days." />
             </Section>
+            {u.by_name ? (
+              <Section title="By agent answered in game">
+                <p className="text-sm text-muted-foreground">
+                  The runs of &quot;Answering a player in game&quot;, by the agent whose name was told: each agent runs on its own model when its card on the <Link to="/team">Team page</Link> gives it one.
+                </p>
+                <Lines what="Agent" rows={byAgent(u.by_name, names.data?.names ?? [], (role) => teamTitle(role))} empty="No player was answered in these days." />
+              </Section>
+            ) : null}
             <Section title="By model">
               <Lines what="Model" rows={u.by_model} empty="No model was called in these days." />
             </Section>

@@ -23,7 +23,7 @@ describe("what an instance has", () => {
     expect(featuresOf({ tools: ["undo"] })).toEqual([]);
     expect(featuresOf({ tools: ["undo"], changes: true })).toEqual(["changes"]);
     expect(featuresOf({ tools: [], changes: true, modes: true, agents: true, maps: true })).toEqual(["modes", "agents", "map"]);
-    // the Tells and Names pages come with the service's own intake of the game's inbox
+    // the Tells and Team pages come with the service's own intake of the game's inbox
     expect(featuresOf({ tools: ["tell"] })).toEqual([]);
     expect(featuresOf({ tools: [], tells: true })).toEqual(["tells", "names"]);
     expect(featuresOf({ tools: [], tells: true, turns: true })).toEqual(["tells", "names", "turns"]);
@@ -62,9 +62,9 @@ describe("the navigation of this server", () => {
   it("the web application knows the features the service answers from, each with its words", () => {
     expect([...SHOWN]).toEqual([...FEATURES]);
     expect(Object.keys(FEATURE_WORDS).sort()).toEqual([...FEATURES].sort());
-    // every page's need is a feature, and every feature but the map (a part of pages, not a page) has a page
+    // every page's need is a feature, and every feature but the map and the names (parts of pages: the names are on the Team page, #328) has a page
     const needed = new Set(NAV.flatMap((g) => g.items.flatMap((i) => (i.needs ? [i.needs] : []))));
-    expect([...needed].sort()).toEqual(FEATURES.filter((f) => f !== "map").sort());
+    expect([...needed].sort()).toEqual(FEATURES.filter((f) => f !== "map" && f !== "names").sort());
   });
 
   it("shows every page when the server has everything, and when the service did not say", () => {

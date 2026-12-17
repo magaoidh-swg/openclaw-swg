@@ -72,14 +72,14 @@ authority; there is no password in the settings.
 | `docsDir` | `/core3/docs` | The server's documentation in the server container, read by `read docs/...` |
 | `evalDir` | `/tmp/gm-eval` | Scratch directory in the server container for `eval` snippets and results |
 | `protectedCharacters` | none | Character first names `eval` may only read unless `allow_protected` is set (which waits for a person); a typed tool's change to one waits for a person |
-| `approvalPolicy` | each mode's own (`risky`) | One policy for every mode, or one per mode (`{"default": "risky", "developer": "none"}`). A person's choice on the Modes page wins. Only the developer may be set to `none` |
+| `approvalPolicy` | each mode's own (`risky`) | One policy for every mode, or one per mode (`{"default": "risky", "developer": "none"}`). A person's choice wins: on the Team page for the Sandbox, on Connect a coding agent for the Developer key. Only the developer may be set to `none` |
 | `approvalHours` | `24` | How long a parked call waits for a person, for every mode or per mode |
 | `creditsCap` | `10000` | Credits one `grant` gives before it waits for a person |
 | `bulkCount` | `5` | Objects one `grant` gives before it is a bulk grant that waits for a person |
 | `budgetCharacterDay` | `100000` | Credits' worth one character is given in a UTC day before a gift waits for a person (an item counts 1,000) |
 | `budgetAgentDay` | `300000` | Credits' worth one agent gives in a UTC day before a gift waits for a person |
 | `tellIntake` | `off` | Whether this service reads the game's agent inbox and answers it: `off` or `on` (`record` and `answer-refusals`, its values from before, are read as `on`). On only when nothing else reads the same inbox: it is one queue |
-| `agentChatName` | `GM` | The agent's name in game (`Core3.AgentChat.Name`), offered on the Names page |
+| `agentChatName` | `GM` | The agent's name in game (`Core3.AgentChat.Name`), offered on the Team page |
 | `chatUrl` | none | The game's REST server, e.g. `https://game:44443`. Its key (`Core3.RESTServer.APIToken`) is `SWG_MCP_CHAT_TOKEN`, or the file `SWG_MCP_CHAT_TOKEN_FILE` |
 | `chatCaFile` | none | A PEM file trusted for the REST server's certificate |
 | `chatInsecure` | `false` | Do not check the REST server's certificate: a server on the same private network only |
@@ -478,7 +478,7 @@ Two modes (`drivers/core3/roles.ts`), with the same machinery as every driver
   and the database included. Its risky calls wait for a person on the Approvals page: a
   dangerous or destructive eval, `allow_protected`, a database write, an override, stop and
   restart, a gift over the cap or a budget. No tool takes an argument that says the owner agreed.
-  Its policy is `risky`; the owner may set it to ask nobody (`none`) on the Modes page.
+  Its policy is `risky`; the owner may set it to ask nobody (`none`) on Connect a coding agent.
 - **Staff**: the server's team asking in game for themselves. Typed tools only (`inspect`,
   `player`, `grant`, `spawn` and the reads `status`, `find`, `read`, `journal`, `approval`,
   `guide`), whose Lua the service writes over the fork's game master module. It never holds
@@ -492,7 +492,7 @@ Two modes (`drivers/core3/roles.ts`), with the same machinery as every driver
 
 With `tellIntake` on, `chatUrl` and the chat key set, this service long-polls the game's agent
 inbox. Each staff tell or mail to the agent's name is kept on the Tells page and routed by the
-Names page. A tell to a name bound to the staff mode becomes a turn of the
+Team page. A tell to a name bound to the staff mode becomes a turn of the
 runner: the Studio's runner (which signs in with `SWG_MCP_RUNNER_KEY`, or `SWG_MCP_TOKEN_AUTHOR` while none is set, as on every driver)
 claims it, the model gets the staff mode's tools for the one who asked, and the answer goes
 back through the reply endpoint. The Turns page shows each turn. The game's own events (from
@@ -503,7 +503,7 @@ back through the reply endpoint. The Turns page shows each turn. The game's own 
 The same inbox carries the game's own events (issue #264), one line each from `Server`, only while
 this service polls (`drivers/core3/events.ts` reads them):
 
-| The game's line | On the Names page | A turn when |
+| The game's line | On the Team page | A turn when |
 |---|---|---|
 | `event login: Ann logged in at …` | "A login, with something open" | Ann has something open with the name: an approval still waiting that one of its turns asked for her, or a help ticket she filed in the last three days. At most one in twelve hours |
 | `event death: Ann was killed by …` | "A death" | always |
@@ -530,8 +530,8 @@ To switch it on, with nothing read twice (the inbox is one queue: nothing else m
    that job on the Settings page with a sentence for the others, and connects no authoring agent
    (this driver has no author mode). Its log says so in one line at start.
 3. This service: `tellIntake` `on`, `chatUrl`, `SWG_MCP_CHAT_TOKEN`; restart it.
-4. Names page: the agent's name, bound to the staff mode, access staff (the admin level the
-   game's `MinAdminLevel` lets through, or higher). Agents page: Staff on.
+4. Team page, the Sandbox's card: the agent's name, access staff (the admin level the
+   game's `MinAdminLevel` lets through, or higher). The Sandbox switched on.
 5. Turns page: a staff member's next tell shows a turn.
 
 **A warp to another planet** is `player action=warp planet=<planet>` (the fork's `GameMaster:_move`

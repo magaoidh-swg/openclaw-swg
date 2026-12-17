@@ -380,6 +380,53 @@ async def test_settings_keep_a_key_secret_and_give_each_job_its_model(
     assert next(p for p in cleared["providers"] if p["id"] == "anthropic")["has_key"] is False
 
 
+async def test_an_agent_answered_in_game_has_a_model_of_its_own(
+    stack: tuple[httpx.AsyncClient, ScriptedRunner],
+) -> None:
+    client, _ = stack
+    client.cookies.set("gm_session", GOOD_COOKIE)
+    for role in ("support", "gamemaster", "staff", "kiosk"):
+        await client.delete(f"/studio/settings/agents/{role}")
+    await client.put(
+        "/studio/settings/jobs/answer", json={"provider": "anthropic", "model": "claude-haiku-5-5", "effort": "low"}
+    )
+    first = (await client.get("/studio/settings")).json()
+    # every agent follows the answer job until it is given a model of its own: an upgrade changes no model
+    assert [(a["role"], a["own"], a["model"]) for a in first["agents"]] == [
+        ("support", False, "claude-haiku-5-5"),
+        ("gamemaster", False, "claude-haiku-5-5"),
+        ("staff", False, "claude-haiku-5-5"),
+    ]
+    body = {"provider": "anthropic", "model": "claude-sonnet-5-5", "effort": "low"}
+    saved = (await client.put("/studio/settings/agents/gamemaster", json=body)).json()
+    agents = {a["role"]: a for a in saved["agents"]}
+    assert (agents["gamemaster"]["own"], agents["gamemaster"]["model"], agents["gamemaster"]["priced"]) == (
+        True,
+        "claude-sonnet-5-5",
+        True,
+    )
+    assert (agents["support"]["own"], agents["support"]["model"]) == (False, "claude-haiku-5-5")
+    # the agent's row is not a job: the jobs are as they were
+    assert {j["job"] for j in saved["jobs"]} == {"chat", "story", "arc", "voice", "answer", "news", "review"}
+    # an agent of another driver can be given one too, and is listed after the three
+    other = (
+        await client.put("/studio/settings/agents/kiosk", json={"provider": "anthropic", "model": "x", "effort": "low"})
+    ).json()
+    assert [a["role"] for a in other["agents"]] == ["support", "gamemaster", "staff", "kiosk"]
+    assert next(a for a in other["agents"] if a["role"] == "kiosk")["priced"] is False
+    # a role is a word; an effort the provider does not take is refused
+    assert (await client.put("/studio/settings/agents/Game%20Master", json=body)).status_code == 422
+    bad = {"provider": "xai", "model": "grok-4.3", "effort": "max"}
+    assert (await client.put("/studio/settings/agents/staff", json=bad)).status_code == 422
+    # without its own, it follows the job again
+    cleared = (await client.delete("/studio/settings/agents/gamemaster")).json()
+    assert next(a for a in cleared["agents"] if a["role"] == "gamemaster")["own"] is False
+    await client.delete("/studio/settings/agents/kiosk")
+    await client.delete("/studio/settings/jobs/answer")
+    client.cookies.clear()
+    assert (await client.put("/studio/settings/agents/gamemaster", json=body)).status_code == 401
+
+
 async def test_a_provider_key_or_address_asks_for_the_password_again(
     stack: tuple[httpx.AsyncClient, ScriptedRunner],
 ) -> None:

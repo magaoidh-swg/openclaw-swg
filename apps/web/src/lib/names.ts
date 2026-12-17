@@ -92,12 +92,12 @@ export function intakeText(intake: string): string {
 export const waitingText = (name: { name: string }) =>
   `${name.name} was answered outside this application before an update. Nothing answers it now: its tells are recorded and refused without a word, and the game's events start nothing for it, until a person chooses its mode and saves it.`;
 
-/** One sentence about every such name, for the top of the Names page and the Now page; undefined when there is none. */
+/** One sentence about every such name, for the top of the Team page and the Now page; undefined when there is none. */
 export function waitingNamesText(names: ReadonlyArray<{ name: string; answers: boolean }>): string | undefined {
   const waiting = names.filter((n) => !n.answers).map((n) => n.name);
   if (!waiting.length) return undefined;
   const which = waiting.length === 1 ? `The name ${waiting[0]} was` : `The names ${waiting.slice(0, -1).join(", ")} and ${waiting[waiting.length - 1]} were`;
-  return `${which} answered outside this application before an update, and nothing answers ${waiting.length === 1 ? "it" : "them"} now. A person must choose a mode for each on the Names page and save it: then this application answers it. Nothing starts answering by itself.`;
+  return `${which} answered outside this application before an update, and nothing answers ${waiting.length === 1 ? "it" : "them"} now. A person must choose a mode for each on the Team page and save it: then this application answers it. Nothing starts answering by itself.`;
 }
 
 /** The limits of a name's turns, as the form asks for them. */
@@ -123,7 +123,7 @@ export const LIMIT_WORDS: ReadonlyArray<{ key: "seconds" | "calls" | "tokens" | 
  */
 export function unpricedLimitText(limits: { cost?: number; dayCost?: number }, model: { provider: string; model: string; priced?: boolean } | undefined): string | undefined {
   if (!model || model.priced !== false || !((limits.cost ?? 0) > 0 || (limits.dayCost ?? 0) > 0)) return undefined;
-  return `Its cents limits cannot be applied: the model that answers players here, ${model.provider} ${model.model}, has no price in this application's list, so every turn of this name is refused before it starts. Choose a model with a price for "Answering a player in game" on Settings, or set its cents to 0.`;
+  return `Its cents limits cannot be applied: the model that answers players here, ${model.provider} ${model.model}, has no price in this application's list, so every turn of this name is refused before it starts. Choose a model with a price for its agent, under "Its model" on its card, or set its cents to 0.`;
 }
 
 /** What started a turn, for a person: a tell, or an event of the game (issue #211). */

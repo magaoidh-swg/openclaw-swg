@@ -121,9 +121,10 @@ JOBS: dict[JobId, JobKind] = {
     ),
     "answer": JobKind(
         label="Answering a player in game",
-        help="Every name of the Names page, such as Support or the game master's: the model reads the player's tell,"
-        " calls the mode's tools and writes the answer while the player waits. Use a model that calls tools well;"
-        " every turn's tokens count against the name's limits.",
+        help="Every name players write to in game, such as Support's or the Game Master's: the model reads the"
+        " player's tell, calls the agent's tools and writes the answer while the player waits. An agent given a model"
+        " of its own on the Team page uses that one instead. Use a model that calls tools well; every turn's tokens"
+        " count against the name's limits.",
         max_tokens=8000,
     ),
     "news": JobKind(
@@ -182,6 +183,41 @@ def recommended(job: JobId, keyed: set[ProviderId]) -> Recommended | None:
     for provider, jobs in RECOMMENDED.items():
         if provider in keyed and job in jobs:
             model, effort = jobs[job]
+            return Recommended(provider=provider, model=model, effort=effort)
+    return None
+
+
+# An agent answered in game may have a model of its own (#328), kept as a row of `studio.job` under this key and its
+# role id (`agent:gamemaster`). Without one, its turns use the job "Answering a player in game".
+AGENT_KEY = "agent:"
+# The agents answered in game, by role id, for which a model of their own is offered. A role of another driver may be
+# saved too (`AGENT_ROLE`); these are the ones a recommendation is known for.
+AGENT_ROLES: tuple[str, ...] = ("support", "gamemaster", "staff")
+AGENT_ROLE = r"^[a-z]{2,20}$"
+
+# What this product recommends for each agent, with the reasons of docs/proposals/agents-review.md section 6.4: a
+# fast, cheap model at low effort where a player waits and a person or the service checks the result (Support's plan
+# is approved by a person; the Sandbox's typed calls are held to caps), a stronger one where a mistake costs the world
+# and nobody reads it before it runs (the Game Master writes quests and improvises characters' lines alone).
+RECOMMENDED_AGENTS: dict[ProviderId, dict[str, tuple[str, Effort]]] = {
+    "anthropic": {
+        "support": ("claude-haiku-5-5", "low"),
+        "staff": ("claude-haiku-5-5", "low"),
+        "gamemaster": ("claude-sonnet-5-5", "low"),
+    },
+    "xai": {
+        "support": ("grok-4.3", "default"),
+        "staff": ("grok-4.3", "default"),
+        "gamemaster": ("grok-4.7", "default"),
+    },
+}
+
+
+def recommended_agent(role: str, keyed: set[ProviderId]) -> Recommended | None:
+    """The recommended model of an agent from the first provider, in the order above, whose key is set."""
+    for provider, roles in RECOMMENDED_AGENTS.items():
+        if provider in keyed and role in roles:
+            model, effort = roles[role]
             return Recommended(provider=provider, model=model, effort=effort)
     return None
 
@@ -267,9 +303,13 @@ def thinking_off(model: str, effort: Effort) -> dict[str, str]:
 # What uses a model without a job of its own on this page. Shown so that nobody looks for it.
 ELSEWHERE: tuple[tuple[str, str], ...] = (
     (
-        "A character of a scene the game master stages live, or a placed one that only listens",
-        "A turn of the game master's name is woken and answers through it, with the model of"
-        ' "Answering a player in game".',
+        "A character of a scene the Game Master stages live, or a placed one that only listens",
+        "A turn of the Game Master's name is woken and answers through it, with the Game Master's model on the Team"
+        ' page, or "Answering a player in game" when it has none.',
+    ),
+    (
+        "One agent answered in game: Support, the Game Master, the Sandbox",
+        'Its own model and effort, on its card on the Team page; without one, "Answering a player in game".',
     ),
 )
 
@@ -300,9 +340,9 @@ class ModelChoice(BaseModel):
     api_key: SecretStr | None = None
     max_tokens: int = 16000
     thinking: Thinking = "default"
-    # Where the choice came from: "settings" (the page), "environment" (the server's variables), or "chat" (the
-    # person chose it in the Studio's chat, for one conversation).
-    source: Literal["settings", "environment", "chat"] = "settings"
+    # Where the choice came from: "settings" (the page), "environment" (the server's variables), "chat" (the
+    # person chose it in the Studio's chat, for one conversation), or "agent" (the agent's own model, on the Team page).
+    source: Literal["settings", "environment", "chat", "agent"] = "settings"
 
 
 class ChatChoice(BaseModel):
@@ -392,6 +432,44 @@ def choose(
         base_url=base_url,
         api_key=api_key,
         max_tokens=JOBS[job].max_tokens,
+    )
+
+
+class AgentSaved(BaseModel):
+    """The model chosen for one agent on the Team page: a row of `studio.job` under `agent:<role>`."""
+
+    role: str
+    provider: ProviderId
+    model: str
+    effort: Effort = "default"
+
+
+def choose_for_agent(  # noqa: PLR0913, PLR0917 - what `choose` takes, and the agents' rows
+    settings: Settings,
+    vault: Vault,
+    role: str,
+    agents: dict[str, AgentSaved],
+    jobs: dict[JobId, JobSaved],
+    providers: dict[ProviderId, ProviderSaved],
+) -> ModelChoice:
+    """The model a turn of an agent runs on: the agent's own, else the job "Answering a player in game" (#328).
+
+    It is still a run of that job: its row on the Model use page, its tokens, its limits. Only the model differs.
+    """
+    own = agents.get(role)
+    if own is None:
+        return choose(settings, vault, "answer", jobs, providers)
+    kind = PROVIDERS[own.provider]
+    base_url, api_key = reach(settings, vault, own.provider, providers)
+    return ModelChoice(
+        job="answer",
+        provider=own.provider,
+        model=own.model,
+        effort=own.effort if own.effort in kind.efforts else "default",
+        base_url=base_url,
+        api_key=api_key,
+        max_tokens=JOBS["answer"].max_tokens,
+        source="agent",
     )
 
 

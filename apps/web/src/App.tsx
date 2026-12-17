@@ -23,7 +23,6 @@ import { SettingsPage } from "@/pages/settings";
 import { PromptsPage } from "@/pages/prompts";
 import { FeedbackPage } from "@/pages/feedback";
 import { MemoryPage } from "@/pages/memory";
-import { ModesPage } from "@/pages/modes";
 import { RulesPage } from "@/pages/rules";
 import { LoreItemPage, LoreNewPage, LorePage } from "@/pages/lore";
 import { TicketPage, TicketsPage } from "@/pages/tickets";
@@ -31,10 +30,11 @@ import { ActivityPage, CharacterPage, CharactersPage, EventsPage, NowPage, Stori
 import { ChangesPage, ToolPage, ToolsPage } from "@/pages/operate";
 import { StudioPage } from "@/pages/studio";
 import { GivenPage } from "@/pages/given";
-import { AgentsPage } from "@/pages/agents";
 import { ConnectPage } from "@/pages/connect";
 import { ModelUsePage } from "@/pages/usage";
-import { NamesPage, TellsPage } from "@/pages/names";
+import { TellsPage } from "@/pages/names";
+import { TeamPage } from "@/pages/team";
+import { teamAddress } from "@/lib/team";
 import { RoadmapPage } from "@/pages/roadmap";
 import { TurnsPage } from "@/pages/turns";
 
@@ -77,6 +77,11 @@ function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
 function OldLoreItem() {
   const id = useLocation().pathname.split("/").pop() ?? "";
   return <Navigate to={`/lore/${id}`} replace />;
+}
+
+/** The Modes, Agents and Names pages' old addresses (#328): the Team page, at the card or the name they pointed at. */
+function ToTeam({ page }: { page: "modes" | "agents" | "names" }) {
+  return <Navigate to={teamAddress(page, useLocation().hash)} replace />;
 }
 
 /** The page at this address, or why this server does not have it. Nothing until the service has said what the server has. */
@@ -179,10 +184,12 @@ function Shell({ onSignOut }: { onSignOut?: () => void }) {
           <Route path="/events" element={<EventsPage />} />
           <Route path="/changes" element={<ChangesPage />} />
           <Route path="/rules" element={<RulesPage />} />
-          <Route path="/modes" element={<ModesPage />} />
-          <Route path="/agents" element={<AgentsPage />} />
+          <Route path="/team" element={<TeamPage />} />
+          {/* the pages the Team page replaced (#328) */}
+          <Route path="/modes" element={<ToTeam page="modes" />} />
+          <Route path="/agents" element={<ToTeam page="agents" />} />
+          <Route path="/names" element={<ToTeam page="names" />} />
           <Route path="/connect" element={<ConnectPage />} />
-          <Route path="/names" element={<NamesPage />} />
           <Route path="/tells" element={<TellsPage />} />
           <Route path="/turns" element={<TurnsPage />} />
           <Route path="/usage" element={<ModelUsePage />} />

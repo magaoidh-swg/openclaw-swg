@@ -46,7 +46,7 @@ export interface Role {
   only?: Readonly<Record<string, { arg: string; values: readonly string[]; absent?: string }>>;
   /** Its limits in words, for people. Each one is code in the driver's `refusal`, or in `only`. */
   limits: readonly string[];
-  /** What waits for a person, until the owner sets another on the Modes page or in the settings file. */
+  /** What waits for a person, until the owner sets another on the Team page or in the settings file. */
   policy: ApprovalPolicy;
   /**
    * This mode may be set to ask nobody (`none`): the developer and QA only. For any other mode a
@@ -273,7 +273,7 @@ export async function refusal(
     const test = (await ctx.testCharacters()).map((n) => n.toLowerCase());
     if (!who.length) return `the ${role.name} role changes test characters only, and this call names no character: give the test character it is for (the test list: ${listed(test)})`;
     const others = who.filter((n) => !test.includes(n));
-    if (others.length) return `the ${role.name} role changes test characters only: ${others.join(", ")} ${others.length === 1 ? "is" : "are"} not on the test list (${listed(test)}). It is refused, not kept for approval; a person adds a test character on the Modes page`;
+    if (others.length) return `the ${role.name} role changes test characters only: ${others.join(", ")} ${others.length === 1 ? "is" : "are"} not on the test list (${listed(test)}). It is refused, not kept for approval; a person adds a test character on the Rules page`;
   }
   return undefined;
 }

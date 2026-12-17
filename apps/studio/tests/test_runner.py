@@ -200,6 +200,8 @@ class Setup:
     opened: list[str]
     closed: list[str]
     ran: list[str]
+    # the agent each turn asked its model for: a turn's model is its agent's (#328)
+    asked: list[str | None]
 
 
 def setup(
@@ -216,7 +218,10 @@ def setup(
         opened.append(token)
         return [inspect, ticket], lambda: closed.append(token)
 
-    async def pick() -> ModelChoice:
+    asked: list[str | None] = []
+
+    async def pick(turn: ClaimedTurn) -> ModelChoice:
+        asked.append(turn.agentMode)
         return choice
 
     async def record(
@@ -240,7 +245,7 @@ def setup(
         "Made-up Galaxy",
         **timing,
     )
-    return Setup(core, runner, model, recorded, opened, closed, ran)
+    return Setup(core, runner, model, recorded, opened, closed, ran, asked)
 
 
 def with_model(s: Setup, monkeypatch: Any) -> None:
@@ -275,6 +280,18 @@ async def test_a_turn_reads_the_game_through_its_tools_and_answers_the_player(mo
     assert "kira: level 34" in json.dumps(s.model.prompts[1]["messages"])
     # its use is recorded under the name and the turn
     assert s.recorded == [("Support", 7, Tokens(requests=2, input=2000, output=100), None)]
+    # a service older than a model for each agent names none: the turn's model is the job's
+    assert s.asked == [None]
+
+
+async def test_a_turn_asks_for_its_agents_model_and_a_words_only_turn_is_the_game_masters(monkeypatch: Any) -> None:
+    s = setup([Step(text="A recap."), Step(text="Hello.")])
+    with_model(s, monkeypatch)
+    # a Game Master name set to words only runs as the narrator's role, and is still the Game Master's (#326, #328)
+    words = a_turn(8, name="Holocron", mode="narrator", agentMode="gamemaster", agent="Game master")
+    assert (await s.runner.run(ClaimedTurn.model_validate(words))).state == "done"
+    assert (await s.runner.run(ClaimedTurn.model_validate(a_turn(9, agentMode="support")))).state == "done"
+    assert s.asked == ["gamemaster", "support"]
 
 
 def kept_turn(n: int, text: str, **session: Any) -> ClaimedTurn:

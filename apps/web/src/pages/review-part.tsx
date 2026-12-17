@@ -1,14 +1,15 @@
 // The review job on the Feedback page (#144, slice 7): ask for a review, switch the weekly one, and
 // decide each draft it made. Nothing a draft says is live until you approve it here; an issue's text
 // is filed by you, from your own browser, on GitHub's new-issue page.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
+import { Policy } from "@/components/agent-parts";
 import { Code, Empty, Expand, Loading, Section } from "@/components/rows";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { api, studio, type Proposal, type ProposalList, type ReviewRun } from "@/lib/api";
+import { api, studio, type ModeList, type Proposal, type ProposalList, type ReviewRun } from "@/lib/api";
 import { ago, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
 
@@ -23,6 +24,21 @@ const RUN_WORDS: Record<ReviewRun["state"], string> = {
 };
 
 const fail = (e: unknown) => toast.error(e instanceof Error ? e.message : String(e));
+
+/** What of the review job's calls waits for a person: its approval policy, which was on the Modes page (#328). */
+function ReviewerPolicy() {
+  const modes = useLoad(() => api.modes().catch(() => undefined), []);
+  const [saved, setSaved] = useState<ModeList>();
+  useEffect(() => setSaved(undefined), [modes.data]);
+  const list = saved ?? modes.data;
+  const mode = list?.modes.find((m) => m.name === "reviewer");
+  if (!list || !mode) return null;
+  return (
+    <Expand summary="What of its calls waits for your approval">
+      <Policy mode={mode} title="Review feedback" actions={list.actions} onSaved={setSaved} />
+    </Expand>
+  );
+}
 
 export function ReviewPart({ onDecided }: { onDecided: () => void }) {
   const data = useLoad(() => api.proposals(), []);
@@ -109,6 +125,7 @@ function Review({ data, reload }: { data: ProposalList; reload: () => void }) {
             .
             {reviewer?.off ? ` Switched off ${ago(reviewer.off)}: no review runs until it is switched on.` : ""}
           </p>
+          <ReviewerPolicy />
           {data.runs.length ? (
             <ul className="flex flex-col gap-1">
               {data.runs.slice(0, 5).map((r) => (

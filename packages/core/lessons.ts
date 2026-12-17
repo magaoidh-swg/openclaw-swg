@@ -3,7 +3,7 @@
  * line, given to the next run of its scope after the prompt. A lesson is advice, as a prompt is: it
  * changes nothing the service allows. A fact about the world belongs to the lore, where it is
  * checked; a lesson that names a character the server knows is refused, because who a name serves is
- * decided by the Names page and the protected list, not by a line given to a model.
+ * decided by the Team page and the protected list, not by a line given to a model.
  *
  * Scopes: every job of the Studio (`all`) or one of them (`job:chat`, `job:story`, `job:arc`); every
  * in-game name the runner answers (`names`), one of them (`name:<name>`), or one name's use of one
@@ -22,7 +22,7 @@ export const LESSON_SCOPES = ["all", "job:chat", "job:story", "job:arc", "job:re
 export type LessonScope = string;
 export const LESSON_STATES = ["active", "retired"] as const;
 export type LessonState = (typeof LESSON_STATES)[number];
-/** One name's scope, and one name's use of one tool. The name is lower case, as the Names page keys it. */
+/** One name's scope, and one name's use of one tool. The name is lower case, as the Team page keys it. */
 const NAME_SCOPE = /^name:([a-z][a-z0-9'-]{1,39})(?::([a-z_]{2,30}))?$/;
 /** The scopes given to every run of their kind, with the smaller limit. */
 const WIDE = ["all", "names"];
@@ -86,7 +86,7 @@ export function checkLesson(text: unknown, scope: unknown, characters: Iterable<
   const named = namesIn(t, characters);
   if (named.length)
     throw new LessonProblem(
-      `it names ${named.join(", ")}, a character this server knows. A lesson is about how to work, never about a character: who a name serves is set on the Names page and in the protected list. Say it of "a player", or write a fact about the world in the lore`,
+      `it names ${named.join(", ")}, a character this server knows. A lesson is about how to work, never about a character: who a name serves is set on the Team page and in the protected list. Say it of "a player", or write a fact about the world in the lore`,
     );
   return { text: t, scope };
 }

@@ -16,6 +16,7 @@ import { api, type Change, type Mode, type Story, type Tool, type ToolRun } from
 import { isRecord, tidy, type FieldSpec } from "@/lib/schema";
 import { when } from "@/lib/format";
 import { heldBy, modeTitle } from "@/lib/modes";
+import { teamAddress } from "@/lib/team";
 import { useLoad } from "@/lib/live";
 import { toolGroup, TOOL_GROUPS } from "@/lib/features";
 import { useHas } from "@/lib/server";
@@ -52,11 +53,11 @@ function useModeList(): Mode[] | undefined {
   return value;
 }
 
-/** A mode a tool is marked with: its title, opening the mode on the Modes page. */
+/** A mode a tool is marked with: its title, opening the mode on the Team page. */
 function ModeBadge({ name, modes }: { name: string; modes: Mode[] | undefined }) {
   return (
     <Badge asChild variant="outline">
-      <Link to={`/modes#${name}`} className="relative z-10" title="What this mode may do, on the Modes page">
+      <Link to={teamAddress("modes", name)} className="relative z-10" title="What this agent may do, on its card">
         {modeTitle(name, modes)}
       </Link>
     </Badge>
@@ -391,7 +392,7 @@ export function ToolsPage() {
       title="Tools"
       hint={
         there("modes")
-          ? "Everything an agent can do on this server. Each agent works in one mode, and its connection key can use only that mode's tools; what each mode may do with them is on the Modes page. You can run a tool here: it is guarded and recorded exactly as an agent's call."
+          ? "Everything an agent can do on this server. Each agent works in one mode, and its connection key can use only that mode's tools; what each mode may do with them is on the Team page. You can run a tool here: it is guarded and recorded exactly as an agent's call."
           : "Everything an agent can do on this server. You can run a tool here: it is guarded and recorded exactly as an agent's call."
       }
       actions={<Input className="w-56" placeholder="Search tools" value={search} onChange={(e) => setSearch(e.target.value)} />}
@@ -399,7 +400,7 @@ export function ToolsPage() {
       {tools.actions ? null : <ActionsOff />}
       {there("modes") ? (
         <p className="mb-4 text-sm text-muted-foreground">
-          The badges on a tool are the modes whose key can use it. The Developer&apos;s key can use every tool, so it has no badge. A badge opens its mode on the <Link className="underline underline-offset-4" to="/modes">Modes page</Link>.
+          The badges on a tool are the modes whose key can use it. The Developer&apos;s key can use every tool, so it has no badge. A badge opens its mode on the <Link className="underline underline-offset-4" to="/team">Team page</Link>.
         </p>
       ) : null}
       {groups.map((g) => (
@@ -491,7 +492,7 @@ export function ToolPage() {
       }
       hint={
         <>
-          <Link to="/tools">All tools</Link> · modes whose key can use it: {heldBy(tool.roles, modes)} (<Link to="/modes">Modes page</Link>)
+          <Link to="/tools">All tools</Link> · modes whose key can use it: {heldBy(tool.roles, modes)} (<Link to="/team">Team page</Link>)
         </>
       }
     >

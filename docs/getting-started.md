@@ -19,7 +19,7 @@ edited by hand. If one fails for you, that is worth an issue.
 | An MCP endpoint at `http://<host>:8080/mcp` | The application's own agents use it; your coding agent can too, with a key that carries its mode |
 | Tools that read your server | `status`, `online`, `logs`, `find`, `read`, `catalog`, `sql`. These work without the bridge |
 | Tools that act in the game | Everything else. These need the bridge in your game (step 1) |
-| Players talking to the game master with `/tell` | Not part of this guide's first run. It needs a changed chat server and a name on the Names page (step 7) |
+| Players talking to the game master with `/tell` | Not part of this guide's first run. It needs a changed chat server and a name on the Team page (step 7) |
 
 ## What you need
 
@@ -179,8 +179,8 @@ Then open `http://<host>:8080/`:
 
 ### 6. Connect an agent of your own (optional)
 
-On the Agents page, choose an agent, **Connect a program**, and copy its key: it is shown once.
-For a first try choose **QA**, and put your test character on the test list on the Modes page:
+On **Connect a coding agent**, make a key and copy it: it is shown once.
+For a first try make a **Tester key**, and put your test character on the test list on the Rules page:
 that agent can change only that character. A QA or Developer key can run code in the game, so the
 page makes one only behind a password (`SWG_MCP_WEB_PASSWORD`), and asks for it again. With the
 web application open, set `GM_TOKEN_QA` in `.env` instead (`openssl rand -hex 32`) and run

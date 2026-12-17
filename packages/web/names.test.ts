@@ -11,7 +11,7 @@ const MODES = [
   { name: "support", title: "Support", everyTool: false, inside: true },
 ];
 
-describe("the Names page", () => {
+describe("the Team page", () => {
   it("offers exactly the kinds of access the service knows, each in plain words", () => {
     expect([...ACCESS]).toEqual([...NAME_ACCESS]);
     for (const a of ACCESS) expect(ACCESS_WORDS[a].means.length).toBeGreaterThan(20);
@@ -52,7 +52,7 @@ describe("the Names page", () => {
   it("says that a name kept from before every name was answered here waits for a person, and that nothing answers by itself (#229)", () => {
     const n = (name: string, answers: boolean) => ({ name, answers });
     expect(waitingNamesText([n("Holocron", true)])).toBeUndefined();
-    expect(waitingNamesText([n("Holocron", true), n("Support", false)])).toMatch(/^The name Support was answered outside this application before an update, and nothing answers it now\. A person must choose a mode for each on the Names page/);
+    expect(waitingNamesText([n("Holocron", true), n("Support", false)])).toMatch(/^The name Support was answered outside this application before an update, and nothing answers it now\. A person must choose a mode for each on the Team page/);
     expect(waitingNamesText([n("Support", false), n("Writer", false), n("GM", false)])).toMatch(/^The names Support, Writer and GM were .* nothing answers them now/);
     expect(waitingNamesText([n("Support", false)])).toContain("Nothing starts answering by itself");
     expect(waitingText({ name: "Support" })).toContain("until a person chooses its mode and saves it");
@@ -122,7 +122,7 @@ describe("a turn's tokens on the Turns page (issue #140)", () => {
     expect(turnTokensText({ tokensIn: 10_000, tokensOut: 500, tokensCached: 225_000 })).toBe("10,500 tokens counted (10,000 in, 500 out; 225,000 more read from the cache, not counted)");
     expect(turnTokensText({ tokensIn: 2_000, tokensOut: 100 })).toBe("2,100 tokens counted (2,000 in, 100 out)");
     expect(turnTokensText({})).toBe("");
-    // the Names page says it too
+    // the Team page says it too
     expect(LIMIT_WORDS.find((l) => l.key === "tokens")?.means).toContain("not counted here");
   });
 });

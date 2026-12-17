@@ -155,9 +155,28 @@ def test_a_model_is_priced_by_its_family_and_an_unknown_one_is_not_guessed() -> 
     assert price_of("ollama", "qwen3:14b") == FREE
 
 
-def row(day: date, job: str, provider: str, model: str, **numbers: int) -> Sum:
+def row(day: date, job: str, provider: str, model: str, name: str | None = None, **numbers: int) -> Sum:
     base = {"calls": 1, "failures": 0, "requests": 1, "input": 0, "output": 0, "cache_read": 0, "cache_write": 0}
-    return Sum(day=day, job=job, provider=provider, model=model, seconds=1.0, **{**base, **numbers})
+    return Sum(day=day, job=job, provider=provider, model=model, name=name, seconds=1.0, **{**base, **numbers})
+
+
+def test_the_runners_turns_are_added_up_by_the_name_they_answered_for() -> None:
+    day = date(2026, 12, 17)
+    rows = [
+        row(day, "answer", "anthropic", "claude-haiku-5-5", name="Support", calls=3, input=3000, output=300),
+        row(day, "answer", "anthropic", "claude-sonnet-5-5", name="Holocron", calls=1, input=1000, output=100),
+        row(day, "answer", "anthropic", "claude-haiku-5-5", name="Holocron", calls=2, input=2000, output=200),
+        # a character's line and the Studio's writing name no in-game name
+        row(day, "voice", "anthropic", "claude-haiku-5-5", calls=5, input=500, output=50),
+    ]
+    use = summarise(rows, [day], [], {})
+    by_name = {line.key: line for line in use.by_name}
+    assert set(by_name) == {"Support", "Holocron"}
+    assert (by_name["Holocron"].calls, by_name["Holocron"].input) == (3, 3000)
+    assert by_name["Holocron"].priced == "known"
+    assert by_name["Holocron"].cost is not None
+    # sorted by calls, most first
+    assert [line.key for line in use.by_name] == ["Support", "Holocron"]
 
 
 def test_use_is_added_up_by_day_by_job_and_by_model() -> None:

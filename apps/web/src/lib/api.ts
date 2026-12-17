@@ -5,6 +5,7 @@ import type { FieldSpec } from "@/lib/schema";
 import type { ClosedAs, PlannedCall, TicketState } from "@/lib/tickets";
 import type { ZoneLine } from "@/lib/zones";
 import type { PromptScenarios } from "@/lib/scenarios";
+import type { AgentModel } from "@/lib/team";
 
 export interface Story {
   id: string;
@@ -57,7 +58,7 @@ export interface Agent {
   /** What a defined agent is for, and where it runs. */
   about?: string;
   runs?: "here" | "outside";
-  /** It has a connection key made on the Agents page. */
+  /** It has a connection key made on the Team page. */
   keyed: boolean;
   /** Its key is as good as a shell on the host: made only with the web application's password asked again (#277). */
   asksAgain?: boolean;
@@ -285,6 +286,8 @@ export interface ModelUse {
   by_day: UseLine[];
   by_job: UseLine[];
   by_model: UseLine[];
+  /** The runner's turns by the in-game name they answered for: the page adds them up by agent (#328). Absent from an older Studio. */
+  by_name?: UseLine[];
   unknown: Array<{ provider: string; model: string; calls: number; why: string }>;
   failing: FailingJob[];
   prices_written: string;
@@ -729,7 +732,7 @@ export interface ProposalList {
   weekly: boolean;
   runs: ReviewRun[];
   proposals: Proposal[];
-  /** The review job's agent (#327): not on the Agents page, its switch beside Review feedback. `off`: since when it is off. */
+  /** The review job's agent (#327): not on the Team page, its switch beside Review feedback. `off`: since when it is off. */
   reviewer?: { id: string; name: string; off?: string; switchable: boolean };
 }
 
@@ -1113,7 +1116,7 @@ export interface Mode {
   throughTickets?: boolean;
   /** A token is set for it in the server's configuration. */
   token: boolean;
-  /** How many connection keys made on the Agents page work in this mode. */
+  /** How many connection keys made on the Team page work in this mode. */
   agents: number;
   /** The old variable its token was set under. */
   tokenAs?: string;
@@ -1323,6 +1326,8 @@ export interface StudioSettings {
   warnings?: string[];
   /** Which of the Studio's jobs this stack has, when it lacks some (#297): one sentence, or empty. */
   jobs_note?: string;
+  /** The model of each agent answered in game (#328): its own, or the answer job's. Absent from an older Studio. */
+  agents?: AgentModel[];
 }
 
 const send = <T>(method: string, path: string, body?: unknown) => request<T>(path, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -1346,6 +1351,10 @@ export const studio = {
   saveJob: (job: JobId, choice: { provider: ProviderId; model: string; effort: Effort }) => send<StudioSettings>("PUT", `/studio/settings/jobs/${job}`, choice),
   clearJob: (job: JobId) => send<StudioSettings>("DELETE", `/studio/settings/jobs/${job}`),
   tryJob: (job: JobId) => send<{ ok: boolean; seconds: number; text: string }>("POST", `/studio/settings/jobs/${job}/try`),
+  /** An agent's own model (#328): its turns run on it; cleared, they follow the job "Answering a player in game". */
+  saveAgentModel: (role: string, choice: { provider: ProviderId; model: string; effort: Effort }) => send<StudioSettings>("PUT", `/studio/settings/agents/${role}`, choice),
+  clearAgentModel: (role: string) => send<StudioSettings>("DELETE", `/studio/settings/agents/${role}`),
+  tryAgentModel: (role: string) => send<{ ok: boolean; seconds: number; text: string }>("POST", `/studio/settings/agents/${role}/try`),
   examVoice: () => send<VoiceExam>("POST", "/studio/settings/jobs/voice/exam"),
   /** The built-in prompt of each job whose prompt can be edited, and what its newest runs used. */
   prompts: () => request<BuiltInPrompt[]>("/studio/prompts"),

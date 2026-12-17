@@ -14,6 +14,7 @@ import { api, type Turn } from "@/lib/api";
 import { when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
 import { TURN_STATE_WORDS, turnKindWords, turnStateWords, turnTokensText } from "@/lib/names";
+import { nameAnchor } from "@/lib/team";
 import { ActionsOff } from "@/pages/operate";
 
 const ANY = "any";
@@ -54,7 +55,7 @@ function TurnCard({ turn, actions, onChanged }: { turn: Turn; actions: boolean; 
         </Badge>
         <span className="text-sm">
           <PlayerLink player={turn.player} /> to{" "}
-          <Link className="underline underline-offset-4" to={`/names#${turn.name.toLowerCase()}`}>
+          <Link className="underline underline-offset-4" to={`/team#${nameAnchor(turn.name)}`}>
             {turn.name}
           </Link>{" "}
           <span className="text-muted-foreground">({turn.mode})</span>
@@ -154,8 +155,8 @@ export function TurnsPage() {
       {names.data && !answered.length ? (
         <p className="text-sm text-muted-foreground">
           No name is answered here yet. Add a name, or save one kept from before an update, on the{" "}
-          <Link className="underline underline-offset-4" to="/names">
-            Names page
+          <Link className="underline underline-offset-4" to="/team">
+            Team page
           </Link>
           , and the Studio&apos;s runner answers its tells.
         </p>

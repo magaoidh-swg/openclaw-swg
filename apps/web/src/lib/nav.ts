@@ -51,10 +51,8 @@ export const NAV: Array<{ group: string; about: string; items: Array<{ to: strin
     about: "How this application is set up.",
     items: [
       { to: "/rules", needs: "modes", label: "Rules", about: "What this server allows at all, for everyone: Official, Relaxed or Custom, and each switch with what it does and what a person sees when it refuses." },
-      { to: "/modes", needs: "modes", label: "Modes", about: "What each kind of agent may do: its tools, its limits, what waits for your approval, and who it may act on." },
-      { to: "/agents", needs: "agents", label: "Agents", about: "This server's agents, one for each mode: switch one off or on, see when each was last used." },
+      { to: "/team", needs: "agents", label: "Team", about: "This server's agents, one card each: what each is for, its names in game and who may use them, what it may do alone and what waits for you, its limits, its model, its prompts and lessons, and its switch." },
       { to: "/connect", needs: "agents", label: "Connect a coding agent", about: "Keys for a coding agent or a test runner you run, to use the game master in automated tests: a Tester key changes the test characters only, a Developer key opens everything." },
-      { to: "/names", needs: "names", label: "Names", about: "The names players can tell in game: the mode each is bound to, who may use it, and whether it is switched on." },
       { to: "/tools", label: "Tools", about: "Everything an agent can do on this server. Any of it can be run from here." },
       { to: "/memory", needs: "studio", label: "Memory", about: "What this server has learned about how its agents and its names should work, one line each, given to the next run or turn: write, retire, restore. And what its names remember about each player: notes to read, change and delete." },
       { to: "/prompts", needs: "studio", label: "Prompts", about: "The text each name answered here and each of the Studio's jobs works from, in versions: edit, compare, make one live, go back." },

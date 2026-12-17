@@ -10,7 +10,9 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { useAgain } from "@/components/password-again";
-import { api } from "@/lib/api";
+import { TestCharacters } from "@/components/agent-parts";
+import { useScrollToHash } from "@/hooks/use-scroll-to-hash";
+import { api, type ModeList } from "@/lib/api";
 import { when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
 import { loosens, rulesSource, wouldChange, type RulesView } from "@/lib/rules";
@@ -200,10 +202,36 @@ export function RulesPage() {
                   ))}
                 </div>
               </Section>
+              <TestList />
             </>
           );
         }}
       </Loading>
     </Page>
+  );
+}
+
+/**
+ * The test list (#328: from the Modes page): who a Tester key may change, and who the ruleset exempts. Kept with the QA
+ * mode's settings; a server whose driver has no tester has none.
+ */
+function TestList() {
+  const modes = useLoad(() => api.modes().catch(() => undefined), []);
+  const [saved, setSaved] = useState<ModeList>();
+  useEffect(() => setSaved(undefined), [modes.data]);
+  const list = saved ?? modes.data;
+  const qa = list?.modes.find((m) => m.name === "qa" && m.testCharacters);
+  useScrollToHash(Boolean(qa));
+  if (!list || !qa) return null;
+  return (
+    <section id="test-list" className="flex scroll-mt-4 flex-col gap-3">
+      <h2 className="text-sm font-medium">The test list</h2>
+      <Card>
+        <CardContent className="flex flex-col gap-2 pt-6">
+          <p className="text-sm">The characters made for testing: a Tester key may change them and nobody else, and the ruleset&apos;s switches do not hold them. A protected character cannot be one.</p>
+          <TestCharacters mode={qa} actions={list.actions} onSaved={setSaved} />
+        </CardContent>
+      </Card>
+    </section>
   );
 }

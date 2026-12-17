@@ -20,7 +20,7 @@ import httpx
 from assistant_stream import RunController, create_run
 from assistant_stream.modules.tool_call import ToolCallController
 from assistant_stream.serialization import DataStreamResponse
-from fastapi import APIRouter, Body, Cookie, FastAPI, HTTPException, Query, Request, status
+from fastapi import APIRouter, Body, Cookie, FastAPI, HTTPException, Path, Query, Request, status
 from pydantic import BaseModel, Field, JsonValue
 from strands import Agent
 
@@ -42,9 +42,13 @@ from studio.db import Conversation, Database, Message
 from studio.exam import CHARACTER, QUESTIONS, ExamResult, Graded, grade, request_for
 from studio.jobs import NO_AUTHOR, has_authoring, not_offered, service_jobs
 from studio.models import (
+    AGENT_KEY,
+    AGENT_ROLE,
+    AGENT_ROLES,
     ELSEWHERE,
     JOBS,
     PROVIDERS,
+    AgentSaved,
     ChatChoice,
     Effort,
     JobId,
@@ -56,12 +60,14 @@ from studio.models import (
     Vault,
     build_model,
     choose,
+    choose_for_agent,
     from_environment,
     hint,
     list_models,
     picked,
     reach,
     recommended,
+    recommended_agent,
     too_small,
 )
 from studio.news import NewsReply, NewsRequest
@@ -197,9 +203,30 @@ class JobView(BaseModel):
     priced: bool = False
 
 
+class AgentModelView(BaseModel):
+    """The model of one agent answered in game, as its card on the Team page shows it (#328).
+
+    ``own``: a model chosen for the agent itself. Without one, the fields are the job "Answering a player in game"'s,
+    which its turns use.
+    """
+
+    role: str
+    own: bool
+    provider: ProviderId
+    model: str
+    effort: Effort
+    ready: bool
+    problem: str | None = None
+    warning: str | None = None
+    recommended: Recommended | None = None
+    priced: bool = False
+
+
 class SettingsView(BaseModel):
     providers: list[ProviderView]
     jobs: list[JobView]
+    # The model of each agent answered in game (#328): those a recommendation is known for, and any other saved.
+    agents: list[AgentModelView] = []
     elsewhere: list[tuple[str, str]]
     # What the person who runs the stack should change in its configuration, each a sentence.
     warnings: list[str] = []
@@ -296,6 +323,18 @@ async def stored(db: Database) -> tuple[dict[JobId, JobSaved], dict[ProviderId, 
     return jobs, providers
 
 
+async def stored_agents(db: Database) -> dict[str, AgentSaved]:
+    """The models chosen for agents on the Team page: the rows of `studio.job` under `agent:<role>` (#328)."""
+    agents: dict[str, AgentSaved] = {}
+    for key, (provider, model, effort) in (await db.jobs()).items():
+        role = key.removeprefix(AGENT_KEY)
+        if key.startswith(AGENT_KEY) and re.fullmatch(AGENT_ROLE, role) and provider in PROVIDERS:
+            agents[role] = AgentSaved.model_validate(
+                {"role": role, "provider": provider, "model": model, "effort": effort}
+            )
+    return agents
+
+
 async def choice_for(request: Request, settings: Settings, job: JobId) -> ModelChoice:
     return await choice_of(request.app, settings, job)
 
@@ -306,6 +345,19 @@ async def choice_of(app: FastAPI, settings: Settings, job: JobId) -> ModelChoice
     jobs, providers = await stored(db)
     vault: Vault = app.state.vault
     return choose(settings, vault, job, jobs, providers)
+
+
+async def choice_of_agent(app: FastAPI, settings: Settings, role: str) -> ModelChoice:
+    """The model a turn of an agent runs on now: its own from the Team page, else the answer job's (#328)."""
+    db: Database = app.state.db
+    jobs, providers = await stored(db)
+    vault: Vault = app.state.vault
+    return choose_for_agent(settings, vault, role, await stored_agents(db), jobs, providers)
+
+
+async def turn_choice(app: FastAPI, settings: Settings, turn: ClaimedTurn) -> ModelChoice:
+    """The model of one turn: its agent's. A turn of a words-only Game Master name is the Game Master's."""
+    return await choice_of_agent(app, settings, turn.agentMode or turn.mode)
 
 
 @asynccontextmanager
@@ -324,8 +376,8 @@ async def answering(
         # the turn's name and number, and the prompt version and lessons the service gave it
         await record_call(db, choice, began, tokens, error, name=turn.name, turn=turn.n, prompt=turn.ran_with())
 
-    async def choice() -> ModelChoice:
-        return await choice_of(app, settings, "answer")
+    async def choice(turn: ClaimedTurn) -> ModelChoice:
+        return await turn_choice(app, settings, turn)
 
     turns = TurnRunner(
         CoreLink(client, settings.core_url, runner_secret(settings)),
@@ -439,7 +491,47 @@ def settings_routes(api: APIRouter, settings: Settings) -> None:  # noqa: PLR091
             )
         warnings = [RUNNER_KEY_SHARED] if runner_key_shared(settings) else []
         note = not_offered(have) if have is not None else ""
-        return SettingsView(providers=shown, jobs=rows, elsewhere=list(ELSEWHERE), warnings=warnings, jobs_note=note)
+        return SettingsView(
+            providers=shown,
+            jobs=rows,
+            agents=await agent_views(request, jobs, providers, keyed) if have is None or "answer" in have else [],
+            elsewhere=list(ELSEWHERE),
+            warnings=warnings,
+            jobs_note=note,
+        )
+
+    async def agent_views(
+        request: Request,
+        jobs: dict[JobId, JobSaved],
+        providers: dict[ProviderId, ProviderSaved],
+        keyed: set[ProviderId],
+    ) -> list[AgentModelView]:
+        """Each agent's model as its turns would get it now (#328)."""
+        vault: Vault = request.app.state.vault
+        agents = await stored_agents(_database(request))
+        out: list[AgentModelView] = []
+        for role in [*AGENT_ROLES, *sorted(r for r in agents if r not in AGENT_ROLES)]:
+            choice = choose_for_agent(settings, vault, role, agents, jobs, providers)
+            problem: str | None = None
+            try:
+                build_model(choice)
+            except ValueError as error:
+                problem = str(error)
+            out.append(
+                AgentModelView(
+                    role=role,
+                    own=role in agents,
+                    provider=choice.provider,
+                    model=choice.model,
+                    effort=choice.effort,
+                    ready=problem is None,
+                    problem=problem,
+                    warning=too_small(choice.model, "answer"),
+                    recommended=recommended_agent(role, keyed),
+                    priced=price_of(choice.provider, choice.model) is not None,
+                )
+            )
+        return out
 
     @api.get("/settings")
     async def read_settings(request: Request, _: Operator) -> SettingsView:
@@ -501,6 +593,34 @@ def settings_routes(api: APIRouter, settings: Settings) -> None:  # noqa: PLR091
     async def try_job(request: Request, _: Operator, job: JobId) -> Tried:
         """Ask the job's model for one short sentence: does the key work, does the model answer, how fast."""
         return await try_model(_database(request), await choice_for(request, settings, job))
+
+    # An agent's own model (#328): its turns run on it; without one, on the job "Answering a player in game".
+    @api.put("/settings/agents/{role}")
+    async def save_agent(
+        request: Request,
+        _: Operator,
+        role: Annotated[str, Path(pattern=AGENT_ROLE)],
+        body: Annotated[JobChange, Body()],
+    ) -> SettingsView:
+        if body.effort not in PROVIDERS[body.provider].efforts:
+            raise HTTPException(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                f"{PROVIDERS[body.provider].label} takes effort {', '.join(PROVIDERS[body.provider].efforts)}",
+            )
+        await _database(request).save_job(f"{AGENT_KEY}{role}", body.provider, body.model.strip(), body.effort)
+        return await view(request)
+
+    @api.delete("/settings/agents/{role}")
+    async def clear_agent(
+        request: Request, _: Operator, role: Annotated[str, Path(pattern=AGENT_ROLE)]
+    ) -> SettingsView:
+        await _database(request).clear_job(f"{AGENT_KEY}{role}")
+        return await view(request)
+
+    @api.post("/settings/agents/{role}/try")
+    async def try_agent(request: Request, _: Operator, role: Annotated[str, Path(pattern=AGENT_ROLE)]) -> Tried:
+        """Ask the agent's model for one short sentence, as for a job."""
+        return await try_model(_database(request), await choice_of_agent(request.app, settings, role))
 
 
 async def try_model(db: Database, choice: ModelChoice) -> Tried:
@@ -650,8 +770,8 @@ def scenario_routes(api: APIRouter, settings: Settings) -> None:
         host = urlsplit(settings.core_url).hostname or "core"
         db = _database(request)
 
-        async def choice() -> ModelChoice:
-            return await choice_of(request.app, settings, "answer")
+        async def choice(turn: ClaimedTurn) -> ModelChoice:
+            return await turn_choice(request.app, settings, turn)
 
         async def record(
             chosen: ModelChoice, began: float, tokens: Tokens | None, error: Exception | None, turn: ClaimedTurn
