@@ -1,130 +1,116 @@
 # Where the agents run, and who a player talks to
 
-A decision document for two questions the owner asked:
+A decision document. It answers two questions the owner asked, and records the decision that
+settled the first:
 
-- Issue #162: should this application run the in-game agents itself, instead of leaving them to
-  an external agent host? Can the game's bridge be installed by other servers? Could another
-  community set the product up from one prompt given to their own coding agent?
-- Issue #161: should players reach three different names in game (Support, Writer, GM), and who
-  may use each?
+- Where do the in-game agents run? (issues #162 and #229)
+- Should players reach several names in game (Support, Writer, GM), and who may use each? (issue
+  #161)
 
-Of the steps in section 8, the third and the fourth are built
-([a tell's way in](../design/game-master.md#a-tells-way-in)), and so is the fifth
-([a turn of the runner](../design/game-master.md#a-turn-of-the-runner)), and the ninth ([turns the game starts](../design/game-master.md#turns-the-game-starts)); the rest is not. Where a statement about the game or about a library was not
-checked against running code, it says *unverified*. The set-up a stranger can follow today is in
-[getting-started.md](../getting-started.md).
+**Decided (the owner, 2026-12-16, issue #229): one shape, inside.** Every agent of the product runs
+inside the application, on the Strands Agents SDK in the Studio service, with the model key
+entered on the Settings page. The product does not depend on, offer or document an external agent
+host to answer players or run the world. The MCP endpoint stays.
 
-## 1. The answer in short
+Where a statement about the game or about a library was not checked against running code, it says
+*unverified*. The set-up a stranger can follow is in [getting-started.md](../getting-started.md).
+How it works in detail: [a tell's way in](../design/game-master.md#a-tells-way-in),
+[a turn of the runner](../design/game-master.md#a-turn-of-the-runner) and
+[turns the game starts](../design/game-master.md#turns-the-game-starts).
 
-1. **Run the product's own agents inside, and keep the MCP endpoint open.** The service that
-   decides everything else should also know who is asking. Today it cannot: it sees a token, and
-   every holder of a token is trusted alike.
-2. **Not every mode moves inside.** Support first, the team's requests second, the living-world
-   game master last. The developer mode never runs inside: no in-game name leads to it.
-3. **An agent that runs inside does not connect with its mode's token.** It connects with a token
-   made for one turn, which names the player who asked. That is what makes "acts on the asker
-   only", budgets per asker and a stop for one turn possible.
-4. **Three names need a change to the game's chat server.** It takes one agent name today, and
-   the channel plugin takes one account. Until that is changed, one name can serve one persona.
-5. **The bridge can be published, the tells cannot yet.** The bridge is scripts and three small
-   edits. The tells need a change to the game's C++ chat server, which a server owner has to
-   compile.
+## 1. The decision in short
 
-## 2. The two shapes, side by side
+1. **Every agent runs inside.** A player's tell to a name, a line heard in a scene, a finished
+   quest, a returning player, a person's decision: each becomes a turn of the runner in the Studio
+   service, which runs a plain Strands `Agent` with the name's mode's tools. The Studio's authoring
+   agent and its review job run there too.
+2. **The service decides who is asking.** A turn connects with a token made for that turn, which
+   names the mode and the player who asked. That is what makes "acts on the asker only", budgets
+   per asker and a Stop for one turn possible.
+3. **A name is answered here, or nothing answers it.** There is no setting that leaves a name to
+   something else. A name kept from a version that had one waits for a person to save it.
+4. **The MCP endpoint stays** for what it is good at: the one way to the game's tools, for the
+   runner's own turns and for a program a person runs (section 2.1).
+5. **The bridge can be published, the tells cannot yet** (section 7). The bridge is scripts and
+   three small edits. The tells need a change to the game's C++ chat server, which a server owner
+   has to compile.
 
-**Outside** is what exists. An agent host (OpenClaw is the one the plugins are written for) runs
-the agent's loop, holds its model and key, keeps its sessions, and connects to `/mcp` with a
-token. A channel plugin on that host reads the tells and hands them to the agent.
+## 2. One shape, inside
 
-**Inside** is the proposal. The application runs the loop itself, in the Studio service, where
-the authoring agent and a character's voice already run on Strands Agents.
+The application runs the loop itself, in the Studio service, where the authoring agent and a
+character's voice already ran on Strands Agents.
 
-| | Outside: an agent host over MCP | Inside: the application runs the loop |
+| | Inside: the application runs the loop |
+|---|---|
+| What a server owner installs | The stack |
+| What has to agree | One page: a name in game, its mode, who may use it |
+| Where the model and its key are | On the Settings page, encrypted in the stack's database |
+| Who the service knows is asking | The player, for every call of the turn |
+| A mode for each sender | By the service: the name that was told, and the sender's admin standing read from the game |
+| Approvals | A person's decision wakes the turn's conversation and the player hears the outcome |
+| Budgets | By character, by agent, by arc, and by asker |
+| Tickets | The ticket and the conversation are in one database, and a ticket's page shows the turns |
+| What the model costs | Recorded for every turn, by name and by day, on the Model use page, with a ceiling for a name |
+| Memory | Rows in PostgreSQL, shown and deleted on a page |
+| Prompts | Edited on a page, with versions and lessons |
+| Feedback on finished work | A comment on a ticket, a story or a turn, which a person can turn into a lesson for that name |
+| A restart | The queue and the sessions are rows; section 5.7 says what happens to a turn that was running |
+| A stuck turn | Limits the service sets, and a Stop button |
+
+### 2.1 What the MCP endpoint is for
+
+MCP is the tool path for every agent. Nothing about the game exists twice: the guards, the
+approvals and the activity log apply to every caller without a second implementation.
+
+| Who connects | With what | For |
 |---|---|---|
-| What a server owner installs | The stack, an agent host, the channel plugin, and the host's Docker socket for the plugin | The stack |
-| What has to agree | Three places: the service's tokens, the host's agents with their tool lists and bindings, the channel's `agentId`, `ownerAgentId` and `owners` | One page: a name in game, its mode, who may use it |
-| Where the model and its key are | On the host, set there | On the Settings page, encrypted in the stack's database, as for the Studio |
-| Who the service knows is asking | Nobody: a token names a mode and an agent, never the player whose tell started the turn | The player, for every call of the turn |
-| A mode for each sender | By the host's bindings: one entry for each character's name | By the service: the name that was told, and the sender's admin standing read from the game |
-| Approvals | Work. The agent has to ask again later to learn the outcome | Work. The service can also wake the turn's conversation when a person has decided |
-| Budgets | By character, by agent and by arc | The same, and by asker: what one staff member had the agent give in a day |
-| Tickets | Work. The ticket is the record, the conversation is on the host | Work. The ticket and the conversation are in one database, and a ticket's page can show the turns |
-| What the model costs | Not recorded: the host knows, the application does not | Recorded for every turn, by name and by day, on the Model use page |
-| Memory | The host's sessions and its own memory features, which the application cannot show | Rows in PostgreSQL, shown on a page, deleted on a page |
-| Prompts | A file on the host, started from the MCP prompt `system_prompt` | Edited on a page, with versions (issue #144) |
-| Feedback on finished work | Nowhere to put it | A comment on a ticket, a story or a turn, which a person can turn into a lesson for that name |
-| Other channels (Discord, a messenger, a web chat) | The host brings them | Not there. Each would be written here |
-| Other agents (a coding agent, a second host, a script) | Any MCP client | Any MCP client: the endpoint stays |
-| A restart | The host's queue keeps the tells; the host's sessions survive by the host's rules | The queue and the sessions are rows; section 5.7 says what happens to a turn that was running |
-| A stuck turn | The host's own time limits; a person stops it on the host | Limits the service sets, and a Stop button |
+| A turn of the runner | A token made for that turn: its name's mode, the player who asked, a few minutes | Answering a tell or an event of the game |
+| The Studio's authoring agent | The author token (`SWG_MCP_TOKEN_AUTHOR`) | The Studio chat and the drafts |
+| The review job | A token for that run | Reading feedback, drafting lessons |
+| The owner's coding agent, a test runner, another program | A developer or QA key (the Agents page or the configuration), or another mode's key of the configuration | Tools for work a person does: building, testing, looking something up. No player's tell reaches it |
 
-### What is lost by moving inside, said plainly
+MCP is pull-only: a program connected over it is not woken by a player. That is why the tells and
+the game's events are read by the service and answered by the runner.
 
-- **Work that an agent host has already done.** A durable queue with one lane for each
-  character, retries, keeping a long conversation short, a skills system, many channels. The
-  runner needs the first three in a small form (section 5), and each is code this project then
-  owns.
-- **The channels.** An owner who wants the same agent in the game and on a chat server keeps an
-  external host for that. Nothing in this proposal takes it away.
-- **A second opinion on the loop.** A host is used by many people; a runner written here is used
-  by one server at first.
+### 2.2 Security
 
-### What is not lost
+| Question | Answer |
+|---|---|
+| A player's text reaches a model that holds tools | Yes. What limits the damage is the mode (its tools, its `refusal`, its approval policy) and who the turn may act on |
+| Can a player's text reach the developer's tools? | No. No name can be bound to the developer or QA mode: only a mode the runner can answer, and a mode with every tool never for everyone (`checkName`) |
+| Where are the provider keys? | In the stack's database, encrypted. The Studio process decrypts one to call the provider |
+| Can a talked-over model read a key, a file or the network? | No. The runner builds a plain Strands `Agent` with the mode's MCP tools and nothing else: no shell, no files, no web. That is why the pre-assembled harness is not used ([apps/studio](../../apps/studio/README.md)) |
+| Who holds the Docker socket? | The game master service alone. The Studio service never gets it |
+| What does a stolen token open? | A turn's token opens one mode for one player for a few minutes. A key of the Agents page opens its mode until a person takes it away |
 
-MCP stays the tool path for every agent, inside or outside. The runner is an MCP client of the
-game master service, as the Studio's authoring agent is: nothing about the game exists twice,
-and the guards, the approvals and the activity log apply to it without a second implementation.
+### 2.3 Operations and cost
 
-### Security
+| Question | Answer |
+|---|---|
+| A loop that runs for hours | There is none: a turn is started by a tell or an event, and ends. Nothing runs between turns |
+| Two players at once | One lane each (section 5.8) |
+| A model that is slow or down | The working notices tell the player; the turn ends at its time limit and says so |
+| An update of the application | Running turns end as interrupted (section 5.7). Update with nobody waiting |
+| What a turn costs | The same as with any loop around the same model. Inside, every turn is a row with its tokens and cents, and a ceiling can stop a name for the day |
 
-| Question | Outside | Inside |
-|---|---|---|
-| A player's text reaches a model that holds tools | Yes, in both. What limits the damage is the mode: its tools, its `refusal`, its approval policy | The same, and one more limit: who the turn may act on |
-| Can a player's text reach the developer's tools? | Only by a mistake in three places that have to agree | No. The developer mode has no name in game: the owner's own agent connects over MCP from the owner's machine |
-| Where are the provider keys? | On the host | In the stack's database, encrypted. The Studio process decrypts one to call the provider |
-| Can a talked-over model read a key, a file or the network? | Depends on the host and the tools it gives its agents | No. The runner builds a plain Strands `Agent` with the mode's MCP tools and nothing else: no shell, no files, no web. That is why the pre-assembled harness is not used ([apps/studio](../../apps/studio/README.md)) |
-| Who holds the Docker socket? | The game master service, and the host's plugin | The game master service alone. The Studio service never gets it |
-| What does a stolen token open? | A mode, until a person withdraws it | A turn's token opens one mode for one player for a few minutes |
+## 3. What was given up, said plainly
 
-### Operations
-
-| Question | Outside | Inside |
-|---|---|---|
-| A loop that runs for hours | The host's concern | There is none: a turn is started by a tell or an event, and ends. Nothing runs between turns |
-| Two players at once | One lane each on the host | One lane each (section 5.8) |
-| A model that is slow or down | The player waits; the plugin's working notices tell them | The same notices, sent by the service; the turn ends at its time limit and says so |
-| An update of the application | The agents are untouched | Running turns end as interrupted (section 5.7). Update with nobody waiting |
-
-### Cost
-
-Outside, the application records nothing of what the in-game agent's model costs. Inside, every
-turn is a row with its tokens, and a ceiling can stop a name for the day. The models are the
-same either way: moving inside does not make a turn cheaper. It makes the cost visible and
-gives it a limit.
-
-## 3. The recommendation
-
-Run the product's own agents inside, in this order: Support, then the team's name, then the
-living-world game master. Keep `/mcp` exactly as it is for everyone else. Keep the OpenClaw
-plugin working until the runner has answered players for some weeks; after that it is an
-adapter for people who run that host, not the way the product is set up.
-
-The lead's leaning was: a runner in the Studio service on Strands, one loop for each mode, tools
-through the MCP endpoint with that mode's token, sessions for each player in PostgreSQL, and the
-tells read by the service itself through the bridge's inbox. The direction holds. Four parts of
-it do not, and one is added.
-
-| The leaning | What this document proposes instead | Why |
-|---|---|---|
-| Tools through `/mcp` with the mode's token | Through `/mcp`, with a token the game master service makes for one turn. It carries the mode and the player who asked | A mode's token tells the service nothing about the sender, so the service could not hold "acts on the asker only", count by asker, or end one turn. With a mode's token, the main gain of moving inside would be left in the prompt, which is against principle 1 of [AGENTS.md](../../AGENTS.md) |
-| The tells read by the service through the bridge's inbox | Read by the **game master service** (it holds the Docker socket), kept as rows, and handed to the runner | The inbox is not the bridge's: the game's chat server writes it, after a C++ change. And the Studio service must not get the Docker socket: it is the process that reads players' text and holds the provider keys |
-| One loop for each mode | One loop for each **name in game**. A name is bound to a mode and to who may use it | The owner's question in #161 is about names. Two names may share a mode later (two languages, two tones), and a mode may have no name at all |
-| Every mode | Not the developer mode, and the game master last | The developer's tools are a shell on the host. The game master's turns are the longest, are woken by events as well as tells, and are the part most likely to get stuck: it should move when the runner is known to be sound |
-| (not said) | A turn that was running when the service stopped is not run again | A turn may have changed the game. The same rule as an approved call that did not report its end |
-
-What would change the recommendation: if the owner wants the agent on several channels more than
-he wants per-sender rules and one thing to install, stay outside and spend the effort on the
-plugin instead (several accounts, section 6.2). The two are not exclusive, but the effort is.
+- **Work an agent host had already done.** A durable queue with one lane for each character,
+  retries, keeping a long conversation short, a skills system, many channels. The runner has the
+  first three in a small form (section 5), and each is code this project owns and maintains.
+- **The channels.** The in-game game master is reached in game only. Discord, a messenger or a web
+  chat would each be written here; none is. An owner who wants an agent on a chat server runs one
+  there, connected to the MCP endpoint with a key, and it is not the game master players meet.
+- **A second opinion on the loop.** A host is used by many people; this runner is used by this
+  project's servers.
+- **The host's own memory and sessions.** A player's conversation is kept by the service, as rows
+  a person can read and delete, cut to its newest turns and a summary (section 5.1). Nothing else
+  is remembered between turns.
+- **Choosing per name where it is answered.** A name is answered here or by nobody. A server that
+  kept a name for an agent host has it waiting for a person after the update.
+- **The OpenClaw tells-channel plugins** of this repository. The SWG Source one is removed; the
+  Core3 one is removed once that server's names are answered here and verified there (issue #229).
+  Their rules are held by the service (section 4.2).
 
 ## 4. The design, in layers
 
@@ -132,7 +118,7 @@ plugin instead (several accounts, section 6.2). The two are not exclusive, but t
 flowchart TB
     player["A player in game<br/>/tell Support ..."]
     people["The server team<br/>browser"]
-    ext["Any external agent<br/>a coding agent, another host"]
+    ext["A program a person runs<br/>a coding agent, a test runner"]
     subgraph stack["swg-gamemaster"]
         web["Web application<br/>Names, Turns, prompts, feedback"]
         subgraph core["Game master service (Node)"]
@@ -162,20 +148,20 @@ flowchart TB
     runner -- "the reply" --> out
     out -- "tell verb" --> bridge
     mcp -- "console line" --> bridge
-    ext -- "/mcp, an agent's token" --> mcp
+    ext -- "/mcp, a developer or QA key" --> mcp
     people --> web --> core
     web --> studio
 ```
 
-| Layer | Where | What it does | New or there |
+| Layer | Where | What it does | State |
 |---|---|---|---|
-| Chat server | The game (C++) | Writes a tell to an agent name into the inbox file | There, for one name. Several names is a change (section 6.2) |
-| Intake | Game master service | Follows the inbox file as it follows the event file: by place, with the place saved in the store, so a restart loses nothing | New, beside the event intake that is there |
-| Routing | Game master service | For each tell: which name, is that name switched on, may this sender use it (asked of the game), which lane. Writes a turn or a refusal | New. The access rules are the plugin's (`access.ts`), moved into the service |
-| Turn's token | Game master service, `/mcp` | Makes a token when a turn is claimed: the mode, the asker, the turn, an expiry. Checks it like an agent's token, and carries the asker beside every call | New, beside agents' tokens ([how a token is checked](../design/game-master.md#who-an-agent-is-one-for-each-mode-with-a-switch)) |
-| Runner | Studio service | Claims a turn, builds a plain Strands `Agent` with the session, the name's prompt and the MCP tools the token opens, runs it inside its limits, records what it used | New. The model choice, the keys, the usage records and the MCP client are the Studio's |
-| Replies | Game master service | Sends the turn's answer as tells from the name that was told, split at 512 characters; sends the working notices | New in the service. The notices' code is shared with the plugin already (`packages/core/notices.ts`) |
-| Pages | Web application | Names (Setup): a name, its mode, who may use it, its prompt, its model, on or off. Turns (Records): every turn with who asked, how long, what it used, how it ended, and Stop | New |
+| Chat server | The game (C++) | Writes a tell to an agent name into the inbox file | There, for one name. Several names is a change of the game (section 6.2) |
+| Intake | Game master service | Follows the inbox file as it follows the event file: by place, with the place saved in the store, so a restart loses nothing | Built |
+| Routing | Game master service | For each tell: which name, is that name switched on, may this sender use it (asked of the game), which lane. Writes a turn or a refusal | Built (`route.ts`) |
+| Turn's token | Game master service, `/mcp` | Makes a token when a turn is claimed: the mode, the asker, the turn, an expiry. Checks it like an agent's token, and carries the asker beside every call | Built, beside agents' tokens ([how a token is checked](../design/game-master.md#who-an-agent-is-one-for-each-mode-with-a-switch)) |
+| Runner | Studio service | Claims a turn, builds a plain Strands `Agent` with the session, the name's prompt and the MCP tools the token opens, runs it inside its limits, records what it used | Built. The model choice, the keys, the usage records and the MCP client are the Studio's |
+| Replies | Game master service | Sends the turn's answer as tells from the name that was told, split at 512 characters; sends the working notices | Built (`packages/core/notices.ts`) |
+| Pages | Web application | Names (Setup): a name, its mode, who may use it, its limits, on or off. Turns (Records): every turn with who asked, how long, what it used, how it ended, and Stop | Built |
 
 The runner does not get a token for a mode from the configuration. The Studio keeps the author
 mode's token for the authoring agent, as now, and asks the game master service for each turn's
@@ -225,13 +211,14 @@ What decides the mode is in the service and in the game, never in the tell's wor
 3. The turn's token carries the mode and the sender. The model is told only about that mode's
    tools, as with every token.
 
-### 4.2 What of the plugin's behaviour is kept
+### 4.2 What a tells channel must do, held by the service
 
-Each rule is now held by the service, or dropped with its reason; the full list, with the file
+The rules the OpenClaw tells-channel plugins held (section 3). Each is held by the service, or
+dropped with its reason; the full list, with the file
 that holds each, is in the design document,
-[the channel plugin's rules](../design/game-master.md#the-channel-plugins-rules-held-by-the-service).
+[what a tells channel must do](../design/game-master.md#what-a-tells-channel-must-do-and-where-the-service-does-it).
 
-| Behaviour of the plugin | Now |
+| The rule | Now |
 |---|---|
 | `allowFrom`, `access` (`all`, `admins`), one refusal tell every five minutes, the answer remembered for a minute, "cannot confirm" refused | Held for each name by the service (`route.ts`, `tells.ts`): everyone, the team or a list; one refusal in ten minutes; the game's answer kept three minutes; what cannot be confirmed refused |
 | `access` `godmode` | Dropped: a name for the team takes a lowest admin level from the game's admin table instead |
@@ -257,7 +244,7 @@ the outcome without being asked again.
 | What | Kept where | For how long |
 |---|---|---|
 | A session: the conversation of one player with one name, with the tool calls and their results (older ones cut short), older turns as a summary | A Strands session, kept as rows of the game master's store (`session_blob`, issue #217) | The newest turns word for word and a summary of the older, as the name's settings say. Forgotten after the name's days without use (at most thirty) |
-| A support problem | The ticket. The support prompt already starts a turn with `ticket action=list` and reads the ticket | Until it is closed. The ticket, not the session, is what carries a problem over days |
+| A support problem | The ticket. The support prompt starts a turn with `ticket action=list` and reads the ticket | Until it is closed. The ticket, not the session, is what carries a problem over days |
 | A story | The story store: the brief and its notes | As now |
 | What the server has learned (section 5.6) | Table `lesson`, for each name | Until a person removes it |
 | What the model thought | Nowhere | It is not kept |
@@ -349,7 +336,7 @@ may do: a prompt is advice, and the limits stay in `roles.ts` (principle 1).
 
 | Part | What it is |
 |---|---|
-| A name's prompt | Text on the Names page, with versions, as a canon entry has. It starts as the mode's prompt from `roles.ts`. "Back to the built-in one" is a button. An external agent still gets the built-in prompt from the MCP prompt `system_prompt` |
+| A name's prompt | Text on the Prompts page, with versions, as a canon entry has. It starts as the mode's prompt from `roles.ts`. "Back to the built-in one" is a button. A program connected over MCP gets the built-in prompt from the MCP prompt `system_prompt` |
 | Feedback | On a closed ticket, a finished story and any turn: good or not good, and a sentence. A row linked to what it is about. The Turns page can list the turns people marked as not good |
 | A lesson | One short line a person approves for a name: "Do not offer a warp to a player in combat." At most twenty for a name. They are given to the model after the prompt under WHAT THIS SERVER HAS LEARNED |
 | From feedback to a lesson | A person writes the lesson, or asks the Studio's authoring agent to read the feedback on a name and draft lessons or an edit to the prompt. A draft is not used until a person approves it, as with the canon |
@@ -390,14 +377,14 @@ and a changed prompt should be run through them before it is saved for a live na
 ## 6. Who a player talks to
 
 The owner's proposal in issue #161 is three names. This section maps each to what exists, says
-what is missing, and says how a tell to a name reaches the right mode in each shape.
+what is missing, and says how a tell to a name reaches the right mode.
 
 ### 6.1 The three names and the modes
 
 | Name | For | The mode that exists | What fits | What is missing |
 |---|---|---|---|---|
 | **Support** | Any player: a problem on their own character, a bug to work around, a lost item, a stuck quest, a report of abuse | `support`, with tickets | Nearly all of it. The mode reads, plans, waits for a person and fixes; it gives back a quest item and nothing else | It should act for the **sender** only: today a plan acts on "the ticket's player", and the agent chooses who that is. Abuse reports: see section 6.5 |
-| **Writer** | The server team: canon, arcs, quests | `author`, which today has no way in from the game: it is the Studio's chat | The tools (canon, drafts, the catalog) | A name bound to the `author` mode for staff. "Try this story on me" is not the author's: starting a story for a character is the team's name below, or the Canon page |
+| **Writer** | The server team: canon, arcs, quests | `author`: the Studio's chat, and a name for the team (step 7) | The tools (canon, drafts, the catalog) | A name bound to the `author` mode for staff. "Try this story on me" is not the author's: starting a story for a character is the team's name below, or the Canon page |
 | **GM** | The server team: teleport me, give me armour, spawn enemies around me, change the weather, grant me a collection | None. `developer` holds these and also code, SQL and a restart, which a tell must never reach. `qa` holds these for a list of test characters, with `eval` and `sql`, for any holder of its token | The tools: `player`, `grant`, `spawn`, `collection`, `badge`, `faction`, `quest`, `lots`, `inventory`, `situation`, `catalog` | A mode for the team's own requests: call it `staff`. It acts on the **asker only**. That is a fourth kind of "who it may act on", beside anyone, test characters and nobody, and the service can hold it only when it knows the asker (section 3). Weather has no tool and no bridge verb (below) |
 
 The in-game name "GM" and the mode `gamemaster` are different things. To keep them apart this
@@ -423,27 +410,9 @@ it is a world change of kind `weather` (issue #213, [the note](../knowledge/weat
 
 ### 6.2 How a tell to a name reaches the right mode
 
-**Outside, with the plugin as it is.** Three names cannot be configured today. What stands in
-the way, exactly:
-
-| Where | What it supports | What three names would need |
-|---|---|---|
-| The game's chat server | One name: `[ChatServer] agentChatName`. A tell to any other name is a tell to a player who does not exist | A list of names. The inbox line already carries `to`, so nothing else changes in the file. A C++ change of a few lines, compiled into the game |
-| The game's reserved names | One line in `datatables/name/reserved.tab`, for the one name | A line for each name, so that no player can create a character called Support |
-| The channel plugin | One account (`default`), one `agentChatName` in the plugin's configuration, one `agentId` for players and one `ownerAgentId`. `allowFrom` and `access` are settings of the whole channel | An account for each name, each with its own `agentId`, `allowFrom` and `access`; a tell given to the account whose name is in `to`; replies sent from that name |
-| The host's bindings | A binding by channel, or by channel and one character (`match.peer`) | A binding by account. *Unverified* for the host's routing; `resolveAgentRoute` takes an `accountId` |
-
-What one name can do today, without any change: every sender reaches one agent in one mode, and
-the characters listed in `owners` reach a second agent. A third agent for staff can be bound by
-`match.peer`, one entry for each staff character. That is a list of names, kept by hand in the
-host's file, and it gives staff no way to choose between Writer and GM. And because `access` is
-one setting for the channel, "Support for everyone and GM for admins" cannot be said at all:
-`access: "admins"` closes the whole channel to players.
-
-The asker-only rule cannot be held outside in any configuration: the service sees the agent's
-token and not the sender.
-
-**Inside.** One service, a table of names:
+One service, a table of names. The service routes each tell by it, asks the game about the sender
+when the name needs it, and the runner answers it in the name's mode, acting on the sender only
+where the mode says so:
 
 | Name in game | Mode | Who may use it | On |
 |---|---|---|---|
@@ -452,9 +421,14 @@ token and not the sender.
 | GM | `staff` | Admins | Yes |
 | (a name of the owner's choosing) | `narrator` | Everyone | The owner decides (section 6.6) |
 
-The chat server change is needed here too: the service can only route a name the chat server
-writes to the inbox. Until then, one name can be bound to one mode, and the first one should be
-Support.
+| Where | What it supports | What several names need |
+|---|---|---|
+| The game's chat server | One name: `[ChatServer] agentChatName`. A tell to any other name is a tell to a player who does not exist | A list of names. The inbox line already carries `to`, so nothing else changes in the file. A C++ change of a few lines, compiled into the game (issue #200) |
+| The game's reserved names | One line in `datatables/name/reserved.tab`, for the one name | A line for each name, so that no player can create a character called Support |
+| The service | Any number of names, each with its mode and access; the setting `chatNames` lists the names the game writes tells for | Nothing |
+
+Until the chat server takes a list, one name can be bound to one mode. "Acts on the asker" is held
+by the service for every name, because a turn's token names the sender.
 
 ### 6.3 Who may use a name
 
@@ -463,13 +437,13 @@ By what the game knows, not by a list kept by hand.
 | Rule | How it is known today | Notes |
 |---|---|---|
 | Everyone | Nothing is asked | |
-| Admins | The bridge's `inspect` answers `admin=true` when the sender's account is in the game's admin table (the table named by `[ConnectionServer] adminAccountDataTable`). The plugin's `access: "admins"` reads this | The check is of the table itself, so it is not fooled by a server that gives god mode to all |
-| God mode is on now | `inspect` answers `god=true`. The plugin's `access: "godmode"` reads this | Useful as a second lock for the team's name: it answers only while the sender has switched god mode on |
-| An admin level of at least n | Not read today. The game's admin tables have an `AdminLevel` column, and scripts can ask `getGodLevel` | Small bridge work: `inspect` answers `level=<n>`. Then Writer could be open from one level and GM from a higher one. *Unverified*: how the level relates to the table on a server that sets `adminGodToAll` |
+| Admins | The bridge's `inspect` answers `admin=true` when the sender's account is in the game's admin table (the table named by `[ConnectionServer] adminAccountDataTable`) | The check is of the table itself, so it is not fooled by a server that gives god mode to all |
+| God mode is on now | `inspect` answers `god=true` | Not used: god mode is a session switch, not who someone is (section 4.2) |
+| An admin level of at least n | `inspect` answers `adminLevel=<n>`, and a name for the team takes a lowest level (the Names page) | *Unverified*: how the level relates to the table on a server that sets `adminGodToAll` |
 
-Three rules carry over from the plugin and should stay: the answer is remembered for a minute;
+Three rules of a tells channel are held by the service: the answer is remembered (three minutes);
 what cannot be confirmed (the sender went offline, the bridge is down) is refused; and a refused
-sender is told so at most once in five minutes. A list of names stays possible as an addition
+sender is told so at most once in ten minutes. A list of names stays possible as an addition
 (`allowFrom`), for a server that wants to let two named testers in.
 
 ### 6.4 What each must refuse
@@ -607,13 +581,14 @@ Each is useful alone, and none needs the one after it.
 |---|---|---|
 | 1 | **The bridge says what it is** (issue #174). The `hello` verb, a version in the scripts, `status` shows it, a missing verb is named | Every later step, and every other server, needs to know which bridge it talks to. It replaces guessing from a missing reply |
 | 2 | **The getting-started document is tried by someone else** (issue #175). One person who is not the owner follows [getting-started.md](../getting-started.md) on a fresh machine, and every rough step found is fixed or filed | It is the only way to learn what a stranger trips over |
-| 3 | **The service reads the tells** (issue #176). **Built.** Intake of the inbox file into the store, with the place saved; tells on a page of their own, Tells | People see what players write to the agent, with an external host too. Nothing answers yet |
-| 4 | **Names and routing** (issue #176). **Built**, and not yet tried in game. The names table, the access rules in the service, a Names page. A tell is routed and recorded as "would go to Support"; no model runs. Of the plugin's rules in section 4.2 the service holds these so far: a tell is kept once; tells written while nothing read are still taken in; who may use a name is asked of the game and what cannot be confirmed is refused; a refused sender is told at most once in ten minutes, and only when the setting `tellIntake` says so. The answer about a sender is kept three minutes. God mode as a second lock is not built | The access rules can be tried in game with a test character before any agent answers |
-| 5 | **The runner, for Support** (issue #177). **Built**: a name answered here, turns in lanes, a turn's token that dies with the turn, the limits, working notices, Stop, the Turns page, Support acting on the sender only, and the runner in the Studio with the job "Answering a player in game". Not yet run with a real model or in game. A turn's token, the loop on Strands, sessions, the limits, working notices, Stop, the Turns page, the turn's use on the Model use page. Support's plan acts on the sender | A server without an agent host can answer players' problems. The external plugin keeps working for the game master |
+| 3 | **The service reads the tells** (issue #176). **Built.** Intake of the inbox file into the store, with the place saved; tells on a page of their own, Tells | People see what players write to the agent |
+| 4 | **Names and routing** (issue #176). **Built.** The names table, the access rules in the service, a Names page; a refused sender is told why at most once in ten minutes, and the answer about a sender is kept three minutes. God mode as a second lock is not built | The access rules can be tried in game with a test character |
+| 5 | **The runner, for Support** (issue #177). **Built**: turns in lanes, a turn's token that dies with the turn, the limits, working notices, Stop, the Turns page, Support acting on the sender only, the runner in the Studio with the job "Answering a player in game" | A server can answer players' problems |
 | 6 | **Prompts on the Names page, feedback and lessons** (issue #144) | An owner can change how Support speaks without a release, and say what went wrong |
 | 7 | **Several names in the chat server** (issue #178), a reserved name for each; the `staff` mode with "acts on the asker"; the names Writer and GM; `inspect` answers the admin level. The service's side is **built**: the `staff` mode (policy `risky`, never `none`), Writer and GM answered here, a lowest admin level for a team's name, the setting `chatNames`. The game's side is issue #200 | The team gets its two names. Needs a build of the game |
 | 8 | **`/report` opens a ticket**, with the chat the game attached | Abuse reports have evidence and a record. Needs a build of the game's scripts |
-| 9 | **Events start turns**: scenes, quests, a returning player, a decided approval. The game master and the narrator run inside (issue #211). **Built**, and not yet run in game: [turns the game starts](../design/game-master.md#turns-the-game-starts) | The agent host is optional for every use |
+| 9 | **Events start turns**: scenes, quests, a returning player, a decided approval. The game master and the narrator run inside (issue #211). **Built**, and seen on a live NGE server: [turns the game starts](../design/game-master.md#turns-the-game-starts) | No agent host is needed for any use |
+| 9a | **One shape** (issue #229): every name answered here, the SWG Source plugin removed; the Core3 plugin removed once that server's names are answered here and verified there | One thing to install, one place that answers a name |
 | 10 | **A bridge release and an install step** | Another server can try the product without reading two forks |
 | 11 | **A weather verb**, held as a world change | The last item of the owner's list for the GM name |
 
@@ -626,3 +601,13 @@ Each is useful alone, and none needs the one after it.
 - Which admin level should open the Writer name and which the GM name, once the level can be
   read?
 - Should a turn's answer that could not be delivered be sent as a mail at the next login?
+
+## 10. How this was decided
+
+Issue #162 asked whether the application should run the in-game agents itself; this document
+recommended running them inside and keeping the MCP endpoint, with the game master last. Issue #161
+asked for the names. The runner was built (#176, #177, #178, #211) and the live NGE game master's
+name was answered inside from 0.39.0. The owner then decided on issue #229 that there is no
+"outside" shape at all. The earlier versions of this document, with the two shapes side by side,
+are in the repository's history; what each release changed is in
+[the changelog](../history/CHANGELOG.md).

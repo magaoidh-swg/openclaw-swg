@@ -508,9 +508,8 @@ comma-separated list of names, and `to` is the name that matched, as configured
 ([swgsource-src](https://github.com/magaoidh-swg/swgsource-src) pull request 3). The service routes by `to`,
 and its setting `chatNames` says which names the game writes for.
 
-The file is only appended to. Each reader follows it by byte offset and keeps its own place: the
-game master service ([a tell's way in](game-master.md#a-tells-way-in)) and, where one is used, an
-external host's channel plugin. A reader takes a line that also says where the sender stood
+The file is only appended to. Its reader, the game master service, follows it by byte offset and
+keeps its place ([a tell's way in](game-master.md#a-tells-way-in)). A reader takes a line that also says where the sender stood
 (`planet`, with `x` and `z`); the chat server writes no such fields today.
 
 ## 5. Rules for adding a verb

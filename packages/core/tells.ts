@@ -48,7 +48,7 @@ export const characterKey = (name: string): string => name.trim().toLowerCase();
 
 /**
  * What makes a tell the same tell when its line is read again: its time, its sender and its text.
- * Two readers of one file (the service and an external host's plugin) get the same key for a line.
+ * A line read again (after a restart, or from a new file) gets the same key.
  */
 export function tellKey(tell: Pick<InboxTell, "ts" | "from" | "text">): string {
   const from = characterKey(tell.from);
