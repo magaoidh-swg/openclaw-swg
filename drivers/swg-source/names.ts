@@ -13,7 +13,7 @@
 import { createNameCache, distinct, NAME_CLOSE_MAX, NAME_SAFE, nameWord, rewardRefs, uncheckedNote, unknownSentence, worldRefs, type NameKind, type NameRef, type NameVerdict } from "../../packages/core/names.js";
 import { FIND_TARGET, PROP_TEMPLATE } from "./bridge.js";
 import { Refusal } from "./parse.js";
-import { CHOICE_TARGET, MESSAGE_TARGET, SCENE_TARGET } from "./storyrun.js";
+import { CHOICE_TARGET, MESSAGE_TARGET, REHEARSAL_TARGET, SCENE_TARGET } from "./storyrun.js";
 
 const GAME = "dsrc/sku.0/sys.server/compiled/game";
 const SHARED = "dsrc/sku.0/sys.shared/compiled/game";
@@ -169,8 +169,8 @@ const one = (kind: NameKind, name: string): NameRef[] => (name ? [{ kind, name }
 
 const GRANT_KIND: Record<string, NameKind> = { static_item: "item", template: "template", skill: "skill", xp: "xp", buff: "buff", badge: "badge" };
 
-/** Targets of tasks only this server completes: a find, a scene, a choice, a plain message. No creature has these names. */
-const RUNNER_TARGETS: ReadonlySet<string> = new Set([FIND_TARGET, SCENE_TARGET, CHOICE_TARGET, MESSAGE_TARGET]);
+/** Targets of tasks only this server completes: a find, a scene, a choice, a plain message, and the task that holds a whole rehearsal's quest open (never completed). No creature has these names. */
+const RUNNER_TARGETS: ReadonlySet<string> = new Set([FIND_TARGET, SCENE_TARGET, CHOICE_TARGET, MESSAGE_TARGET, REHEARSAL_TARGET]);
 
 /** What a chronicle names, with every quest that follows it: each task's relic and target, and what it pays. */
 export function chronicleRefs(p: Record<string, unknown>, depth = 0): NameRef[] {

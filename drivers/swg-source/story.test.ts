@@ -31,7 +31,8 @@ import { createTellIntake } from "./tells.ts";
 import { answer as resourceAnswer, GAME_TIME, LOWPET, madeUpGame, VENDU } from "../../packages/core/resources.fixture.ts";
 import { createTurnDesk, runnerRoutes, type ClaimedTurn } from "../../packages/core/desk.ts";
 import { createWakeIntake, storeLookups, wakesOf } from "./wake.ts";
-import { parseEventLine, type AgentEvent } from "./bridge.ts";
+import { parseEventLine, RELIC_FIND, type AgentEvent } from "./bridge.ts";
+import { REHEARSAL_TARGET } from "./storyrun.ts";
 import { isSlot, liveKey, liveText, promptHash } from "../../packages/core/prompts.ts";
 import { LESSONS_HEADING, lessonsFor } from "../../packages/core/lessons.ts";
 import { INSIDE_MODES, WORDS_ROLES } from "./roles.ts";
@@ -1271,6 +1272,35 @@ describe("a playable story", () => {
       expect(sent(calls, "chronicle", "abandon").map((c) => c.params.oid)).toEqual(["700"]);
       expect(await server.gm.story({ action: "list", status: "all" })).not.toContain("What Pell Owes");
       expect(await store.giftSum({})).toBe(0);
+    });
+
+    it("a whole rehearsal never lets the game complete its quest, so the game pays no quest experience (#362)", async () => {
+      const { server, calls, id, store } = await drafted();
+      await server.gm.story({ action: "rehearse", plan: id, player: "kira" });
+      // the quest is written with one task more than the story's six: a task only this server could complete, and never does
+      const tasks = sent(calls, "chronicle", "task");
+      expect(tasks).toHaveLength(7);
+      expect(tasks.at(-1)?.params).toMatchObject({ relic: RELIC_FIND, target: REHEARSAL_TARGET });
+      // the story's six tasks are done; the game opens the seventh, and the service takes the quest out instead
+      for (let task = 1; task <= 6; task++) await server.gm.gameEvents([quest("task", { task })]);
+      await until(async () => (await server.gm.rehearsals()).length === 0);
+      expect(sent(calls, "chronicle", "abandon").map((c) => c.params.oid)).toEqual(["700"]);
+      // the service never completed the held task
+      expect(sent(calls, "chronicle", "advance").map((c) => c.params.task)).not.toContain("7");
+      expect(await store.giftSum({})).toBe(0);
+    });
+
+    it("a whole rehearsal is refused when a quest has no room for the task that keeps the game from paying (#362)", async () => {
+      const { server, id, store } = await drafted();
+      const c = await store.getContent(id);
+      const data = JSON.parse(c?.data ?? "{}") as { quests: Array<{ steps: unknown[] }> };
+      const go = { kind: "go", title: "Onward", text: "Walk on.", planet: "tatooine", x: 3600, z: -4780, place: "The starport" };
+      // five steps of six journal tasks (a scene is two), and six more: twelve, the game's most
+      data.quests[0]?.steps.push(go, go, go, go, go, go);
+      await store.saveContent({ id, kind: "story", title: c?.title ?? "", summary: c?.summary ?? "", text: c?.text ?? "", data: JSON.stringify(data), author: "human" }, "operator", new Date().toISOString());
+      await expect(server.gm.story({ action: "rehearse", plan: id, player: "kira" })).rejects.toThrow(/"What Pell Owes" takes 12 journal tasks.*Rehearse its steps one at a time/);
+      // a step alone writes no quest, and is played
+      expect(await server.gm.story({ action: "rehearse", plan: id, player: "kira", quest: 1, step: 3 })).toContain("is set up for kira");
     });
 
     /** Save the draft again with its scene's first line changed: version 2. */

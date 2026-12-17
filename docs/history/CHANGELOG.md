@@ -6,6 +6,16 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **A whole rehearsal pays no quest experience** (#362). The game pays a chronicle's quest experience by
+  itself when its last task completes (at least quest level 1 and weight 5: never nothing), so a
+  rehearsed story's quest completed in game levelled the test character up. A whole rehearsal's quest
+  now carries one task more, which the game never completes; when the story's own tasks are done the
+  service takes the quest out of the journal, and the rehearsal goes on or ends as before. A quest with
+  twelve journal tasks has no room for it: its whole rehearsal is refused with why, and its steps are
+  rehearsed one at a time. No game change: GM bridge 8 as before. A rehearsal running when the server
+  is updated keeps the quest it was written with, and pays as before if played to its end: end it and
+  start again.
+
 ## Server 0.44.0
 
 One **Team** page replaces Modes, Agents and Names, with a model for each agent answered in game

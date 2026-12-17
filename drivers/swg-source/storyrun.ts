@@ -32,9 +32,9 @@
  *
  * Everything here goes through the functions it is given, so it can be run against a made-up game.
  */
-import { branchQuest, choiceOf, planOutline, stepOfTask, PLAN_EMOTES, type Plan, type PlanCast, type PlanQuest, type PlanStep } from "../../packages/core/plan.js";
+import { branchQuest, choiceOf, everyQuest, planOutline, stepOfTask, PLAN_EMOTES, type Plan, type PlanCast, type PlanQuest, type PlanStep } from "../../packages/core/plan.js";
 import type { Store } from "../../packages/core/store.js";
-import { FIND_TARGET, RELIC_FIND, RELIC_GOTO_ANYWHERE, type AgentEvent } from "./bridge.js";
+import { CHRONICLE_TASKS_MAX, FIND_TARGET, RELIC_FIND, RELIC_GOTO_ANYWHERE, type AgentEvent } from "./bridge.js";
 import { Refusal } from "./parse.js";
 import { placedIn, waitSentence, type ZoneChange, type ZoneWait } from "../../packages/core/zones.js";
 
@@ -48,6 +48,16 @@ export const SCENE_TARGET = "gm_scene";
  * (relic_comm_message_box) was seen not to complete its task when OK was pressed (issue #304).
  */
 export const MESSAGE_TARGET = "gm_message";
+/**
+ * The target of the last journal task of a whole rehearsal's quest (#362): no creature has this name, and this server
+ * never completes it. The game pays a chronicle's quest experience itself when its last task completes
+ * (pgc_quests.setQuestComplete calls grantPgcNonChroniclesQuestXp: at least quest level 1 and weight 5, never
+ * nothing), so a rehearsal's quest is never let complete: when the story's own tasks are done the game opens this one,
+ * and the service takes the quest out of the journal instead (abandon pays nothing).
+ */
+export const REHEARSAL_TARGET = "gm_rehearsal";
+/** The task that holds a whole rehearsal's quest open: the player sees it last, and it is taken out with the quest. */
+export const REHEARSAL_HELD_TASK = { relic: RELIC_FIND, title: "The rehearsal ends here", text: "A rehearsal pays nothing: this quest is taken out of your journal.", count: 1, target: REHEARSAL_TARGET } as const;
 /** The target of a choice's journal task: completed by this server when the player has answered. */
 export const CHOICE_TARGET = "gm_choice";
 /** A window that was closed is opened again at most this often when the player speaks. */
@@ -88,7 +98,14 @@ export interface RunState {
    * a real run in the journal, its quests written with no rewards. "step": one step's things placed, with no quest in
    * the journal. It ends at `until`, and when the game has restarted since `boot`. Its log is its own (rehearsalLog).
    */
-  rehearsal?: { mode: "story" | "step"; by: string; until: string; boot?: string };
+  rehearsal?: {
+    mode: "story" | "step";
+    by: string;
+    until: string;
+    boot?: string;
+    /** Its quests end with REHEARSAL_HELD_TASK (#362), so the game never completes one. Unset in a rehearsal started before. */
+    held?: boolean;
+  };
   /** The open task's step is on a zone that is not up, or that a person switched off: nothing is placed, and it is set up when the zone is up. */
   waiting?: { task: number; zone: string; why: ZoneWait; since: string; told?: boolean };
   /** What is in the game for the task that is open. */
@@ -579,7 +596,7 @@ export function createStoryRunner(d: StoryRunDeps) {
       title: quest.title,
       text: quest.text,
       by: run.plan.by ?? d.agentName,
-      tasks: questTasks(quest),
+      tasks: run.rehearsal?.held ? [...questTasks(quest), REHEARSAL_HELD_TASK] : questTasks(quest),
       rewards: run.rehearsal ? [] : quest.rewards,
     });
     const oid = oidsIn(text)[0];
@@ -687,10 +704,37 @@ export function createStoryRunner(d: StoryRunDeps) {
       if (!Number.isInteger(done) || done < 1 || done < run.task) return; // told twice
       await clear(run);
       if (done < questTasks(quest).length) await open(run, done + 1);
+      else if (run.rehearsal?.held) await setAside(run);
       else await save(run);
       return;
     }
     if (ev.kind !== "complete") return;
+    await questDone(run);
+  }
+
+  /**
+   * The story's own tasks of a whole rehearsal's quest are done, and the game has opened the task that holds it
+   * (#362): the quest is taken out of the journal, so the game never completes it and pays no quest experience, and
+   * the rehearsal goes on as if it had completed.
+   */
+  async function setAside(run: RunState): Promise<void> {
+    const oid = run.chronicle;
+    const title = questOf(run)?.title ?? "?";
+    if (!oid) return;
+    run.chronicle = undefined;
+    await save(run);
+    try {
+      await d.chronicle({ player: run.player, action: "abandon", chronicle: oid });
+      await note(run.story, "run", `"${title}" played to its end and taken out of the journal: the game completes no quest of a rehearsal, so it pays no quest experience`);
+    } catch (e) {
+      await note(run.story, "run", `"${title}" played to its end, but its quest could not be taken out of the journal now: ${says(e)}. It is taken out when ${run.player} next logs in`);
+      await (await d.store()).kvSet(LEFTOVER(run.player), JSON.stringify([...new Set([...(await leftovers(run.player)), oid])]));
+    }
+    await questDone(run);
+  }
+
+  /** A quest of a run is done: the branch of the answer, the next quest, or the end. */
+  async function questDone(run: RunState): Promise<void> {
     await clear(run);
     // A quest that ended with a choice: the branch of the answer is the next quest in the journal.
     const own = run.plan.quests[run.quest] as PlanQuest;
@@ -862,6 +906,14 @@ export function createStoryRunner(d: StoryRunDeps) {
       const quest = step ? plan.quests[step.quest] : undefined;
       const task = step && quest ? taskOfStep(quest, step.step) : undefined;
       if (step && (!quest || task === undefined)) throw new Refusal(`"${content.title}" has no step ${step.step + 1} in quest ${step.quest + 1}`);
+      if (!step) {
+        // a whole rehearsal's quests take one task more than the story's (#362): the game must have room for it
+        const full = everyQuest(plan).find((q) => questTasks(q).length + 1 > CHRONICLE_TASKS_MAX);
+        if (full)
+          throw new Refusal(
+            `"${full.title}" takes ${questTasks(full).length} journal tasks, and a whole rehearsal adds one, the task that keeps the game from completing the quest and paying its quest experience; the game allows ${CHRONICLE_TASKS_MAX}. Rehearse its steps one at a time, or move a step to another quest`,
+          );
+      }
       for (const id of await active()) {
         const other = isRehearsal(id) ? await load(id) : undefined;
         if (other?.state === "running" && other.player === player) throw new Refusal(`${player} is rehearsing already (${id}): end that rehearsal first`);
@@ -871,7 +923,7 @@ export function createStoryRunner(d: StoryRunDeps) {
       if (problems.length) throw new Refusal(`"${content.title}" cannot be rehearsed as the game is now:\n${problems.map((p, i) => `${i + 1}. ${p}`).join("\n")}`);
       const id = `rh-${Math.random().toString(36).slice(2, 12).padEnd(8, "0")}`;
       const until = new Date(Date.parse(d.iso()) + REHEARSAL_MINUTES * 60_000).toISOString();
-      const run: RunState = { story: id, content: content.id, version: content.version, player, plan, quest: step?.quest ?? 0, task: 0, state: "running", rehearsal: { mode: step ? "step" : "story", by, until, boot: await d.boot() } };
+      const run: RunState = { story: id, content: content.id, version: content.version, player, plan, quest: step?.quest ?? 0, task: 0, state: "running", rehearsal: { mode: step ? "step" : "story", by, until, boot: await d.boot(), ...(step ? {} : { held: true }) } };
       await save(run);
       await setActive(id, true);
       await note(id, "run", `rehearsal of ${content.id} (version ${content.version}, ${content.state}) for ${player}, started by ${by}: ${step ? `step ${step.step + 1} of quest ${step.quest + 1} alone, no quest in the journal` : `the whole story, ${plan.quests.length} quest(s), nothing paid`}`);
@@ -886,7 +938,7 @@ export function createStoryRunner(d: StoryRunDeps) {
         await inTurn(id, () => finish(run, "abandoned", `it could not be started: ${says(e)}`));
         throw e;
       }
-      return `rehearsal ${id}: "${content.title}" is played for ${player} from its first quest, which is in their journal. Its rewards are not paid, and nothing of it is kept. It ends by itself at ${until.slice(11, 16)} UTC; again, next and end steer it.`;
+      return `rehearsal ${id}: "${content.title}" is played for ${player} from its first quest, which is in their journal. Its rewards are not paid, and the game pays no quest experience: each quest is taken out of the journal when its last step is done, never completed. Nothing of it is kept. It ends by itself at ${until.slice(11, 16)} UTC; again, next and end steer it.`;
     },
 
     /** Steer the running rehearsal of a character: the step again (where they stand now), the next step, the step before, or the end. */
