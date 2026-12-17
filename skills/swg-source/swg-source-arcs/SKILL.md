@@ -21,6 +21,13 @@ faction, a planet or several, a guild, a few characters. Stage such an arc only 
 fits, and say nothing of it to the others. A story for one character alone is not an arc: it is a
 playable story (`story action=start`) or a story you open for them.
 
+## What is coming
+
+`arc action=roadmap` lists what runs and what is planned in the next 90 days. An arc on the
+roadmap that starts within seven days is in `situation` and `canon` as a `coming:` line with
+its title and summary, and nothing of its phases. Foreshadow it (a rumour, a stranger in the
+cantina), never stage what its phases hold before it starts.
+
 ## When an arc is running
 
 1. `arc action=list` at the start of a session, with `story action=list`.

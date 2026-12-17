@@ -94,3 +94,17 @@ describe("the roadmap", () => {
     expect(listWords(["a", "b", "c"])).toBe("a, b and c");
   });
 });
+
+describe("what agents are told (#191, slice 6)", () => {
+  it("announces an armed arc seven days before, with its summary, and lists the next ninety days", async () => {
+    const { comingLines, roadmapLines } = await import("./roadmap.ts");
+    const soon = arc("soon", { summary: "Raiders gather.", schedule: { notBefore: iso(NOW + 5 * DAY) }, place: { state: "armed", status: "" } });
+    const far = arc("far", { schedule: { notBefore: iso(NOW + 30 * DAY) }, place: { state: "armed", status: "" } });
+    const unarmed = arc("unarmed", { schedule: { notBefore: iso(NOW + 2 * DAY) } });
+    const all = [soon, far, unarmed];
+    expect(comingLines(all, NOW)).toEqual([`coming: soon, from ${iso(NOW + 5 * DAY).slice(0, 10)}: Raiders gather.  (soon)`]);
+    const lines = roadmapLines(bars(all, NOW), all, NOW);
+    expect(lines.map((l) => l.split(":")[0])).toEqual([`planned ${iso(NOW + 5 * DAY).slice(0, 10)} to ${iso(NOW + 26 * DAY).slice(0, 10)}`, `planned ${iso(NOW + 30 * DAY).slice(0, 10)} to ${iso(NOW + 51 * DAY).slice(0, 10)}`]);
+    expect(roadmapLines(bars(all, NOW), all, NOW, 10)).toHaveLength(1);
+  });
+});

@@ -125,6 +125,8 @@ import { everyQuest, planRefs, type Plan } from "../../packages/core/plan.js";
 import { advanceArc, audienceOf, checkPhases, outcomeLabel, outcomesOf, phasePlaces, phasesOf, standing, tickArcs, type ArcPhase, type ResourceFacts } from "../../packages/core/arc.js";
 import { pausedKey, pauseValue } from "../../packages/core/autonomy.js";
 import { scheduleProblemsIn, scheduleRefusal, wouldRun } from "../../packages/core/schedule.js";
+import { bars as roadmapBars, comingLines, roadmapLines, ROADMAP_DAYS } from "../../packages/core/roadmap.js";
+import { roadmapArcs } from "../../packages/core/roadmap-read.js";
 import { armArc, armProblem, clockArcs, disarmArc, heldValue, roadmapState, SCHEDULE_HELD_KEY, scheduleSettings, startArc, startProblem, type ScheduleMove } from "../../packages/core/arc-clock.js";
 import type { ArcMove } from "../../packages/core/arc.js";
 import { MODES } from "./roles.js";
@@ -1888,6 +1890,8 @@ export function createGm(d: GmDeps) {
       out.push("ARCS");
       const arcs = await arcLines(store, now, 400);
       out.push(...(arcs.length ? arcs : ["(none running)"]));
+      // what starts within seven days: its title and summary, never its phases (#191)
+      out.push(...comingLines(await roadmapArcs(store), now));
       const waiting = of("arc").filter((c) => c.state === "approved" && !arcs.some((l) => l.includes(`(${c.id})`)));
       out.push(...waiting.map((c) => (patternOf(c) ? `pattern (never started; drafts are written from it): ${c.title}  (${c.id})` : `approved, not started: ${c.title}: ${c.summary}  (${c.id})`)));
       const rest = CONTENT_KINDS.filter((k) => !["setting", "theme", "event", "arc"].includes(k)).map((k) => `${k}: ${of(k).length}`);
@@ -2075,6 +2079,13 @@ export function createGm(d: GmDeps) {
       const store = await stories();
       const nowIso = d.iso();
       const now = Date.parse(nowIso);
+      // What runs and what is planned in the next ninety days (#191): what a new arc should not overlap.
+      if (action === "roadmap") {
+        const arcs = await roadmapArcs(store);
+        const lines = roadmapLines(roadmapBars(arcs, now), arcs, now);
+        const coming = comingLines(arcs, now);
+        return [`ROADMAP, the next ${ROADMAP_DAYS} days (the Roadmap page has the year; dates marked "about" are estimates, never dates the service keeps):`, ...(lines.length ? lines : ["(nothing runs, and nothing is on the roadmap)"]), ...(coming.length ? ["Announced to agents now (seven days before):", ...coming] : [])].join("\n");
+      }
       const news = await newsOptions();
       await tickArcs(store, now, news, await arcFacts());
       if (action === "list") {
@@ -2896,6 +2907,8 @@ export function createGm(d: GmDeps) {
         const canon = await (await stories()).listContent({ states: CANON_STATES });
         for (const c of canon.filter((c) => c.kind === "theme")) world.push(`theme: ${c.title}: ${c.summary}`);
         world.push(...(await arcLines(await stories(), now, 300)).map((l) => `arc: ${l}`));
+        // an arc on the roadmap that starts within seven days: foreshadow it, its phases are not given yet (#191)
+        world.push(...comingLines(await roadmapArcs(await stories()), now));
         for (const c of canon.filter((c) => c.kind === "event")) {
           const at = appliesNow(c, now);
           if (at !== "no") world.push(`${at === "upcoming" ? "upcoming event" : "event"}: ${c.title}${c.starts ? ` (${c.starts.slice(0, 16)}Z${c.ends ? ` to ${c.ends.slice(0, 16)}Z` : ""})` : ""}: ${c.summary}`);

@@ -240,3 +240,42 @@ export function archivable(all: readonly Bar[], arcs: readonly RoadmapArc[], yea
   const byId = new Map(arcs.map((a) => [a.id, a]));
   return all.filter((b) => (b.kind === "ran" || b.kind === "missed") && byId.get(b.id)?.state !== "archived" && inYear(b, year)).map((b) => b.id);
 }
+
+/** How far ahead an armed arc with a date is announced to agents (decision 8 of the design). */
+export const COMING_DAYS = 7;
+/** How far ahead `arc action=roadmap` looks. */
+export const ROADMAP_DAYS = 90;
+
+/**
+ * What agents are told before an arc starts: "coming: The raids, from 2027-03-01: <summary>", for an
+ * arc on the roadmap whose not before is within the next seven days. Its phases are not given before
+ * it starts: an agent foreshadows, it does not spoil.
+ */
+export function comingLines(arcs: readonly RoadmapArc[], now: number, days = COMING_DAYS): string[] {
+  return arcs
+    .filter((a) => a.place?.state === "armed" && !a.run && a.schedule.notBefore !== undefined)
+    .map((a) => ({ a, t: Date.parse(a.schedule.notBefore as string) }))
+    .filter(({ t }) => t > now && t <= now + days * DAY)
+    .sort((x, y) => x.t - y.t)
+    .map(({ a, t }) => `coming: ${a.title}, from ${day(t)}: ${a.summary}  (${a.id})`);
+}
+
+/**
+ * The roadmap as lines for an agent (`arc action=roadmap`): what runs now and what is planned in the
+ * next ninety days, by date, each with what it follows and whether its date is an estimate. Titles
+ * and summaries only: what a draft must not overlap, not what a phase holds.
+ */
+export function roadmapLines(all: readonly Bar[], arcs: readonly RoadmapArc[], now: number, days = ROADMAP_DAYS): string[] {
+  const byId = new Map(arcs.map((a) => [a.id, a]));
+  const until = now + days * DAY;
+  const shown = all
+    .filter((b) => b.kind === "running" || ((b.kind === "scheduled" || b.kind === "estimated") && (b.from === undefined || b.from <= until)))
+    .sort((x, y) => (x.from ?? Number.POSITIVE_INFINITY) - (y.from ?? Number.POSITIVE_INFINITY));
+  return shown.map((b) => {
+    const when = b.from === undefined ? "no date yet" : b.kind === "running" ? `since ${day(b.from)}` : `${b.kind === "estimated" ? "about " : ""}${day(b.from)}`;
+    const end = b.to === undefined ? (b.openEnded ? `, ${b.openEnded}` : "") : ` to ${b.kind === "scheduled" ? "" : "about "}${day(b.to)}`;
+    const follows = b.follows.length ? `; follows ${b.follows.map((f) => `${f.titles.join(" or ")}${f.outcomes.length ? ` (${f.outcomes.join(" or ")})` : ""}`).join("; ")}` : "";
+    const kind = b.kind === "running" ? "RUNNING" : b.kind === "estimated" ? "planned, estimated" : "planned";
+    return `${kind} ${when}${end}: ${b.title}: ${byId.get(b.id)?.summary ?? b.summary}${follows}  (${b.id})`;
+  });
+}

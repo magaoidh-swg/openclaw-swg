@@ -178,6 +178,11 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
           "The page with the arcs of a year: a bar for each (what ran, what runs, what is on the roadmap with a date, what follows another, drafts, missed arcs), the server's events on their own lane, and below them every arc in a list. On a phone the list is the page. From it a person puts an arc on the roadmap or takes it off, arms a chain, changes an arc's dates, and archives the ended arcs of a year. Example: \"Spring Fair\" on the roadmap from 1 April, and \"After the Fair\" two days after it ends.",
       },
       {
+        word: "Coming (an arc announced)",
+        means:
+          "An arc on the roadmap that starts within seven days, as agents are told it in situation and canon: its title, its date and its summary, never its phases, so an agent foreshadows it and does not spoil it. Example: \"coming: The Raids, from 2027-03-01: Raiders gather in the dunes.\"",
+      },
+      {
         word: "Estimate (on the roadmap)",
         means:
           "Where an arc would run when no date says so: after the arc it follows ends, plus its days after, for as long as its phases' days. Drawn dashed and never a date the service keeps. A phase with only a count or an advance has no length the service can know, so the bar is open-ended from it. Example: \"The Reckoning\", estimated from 1 February because \"The Reprisal\" should end on 29 January.",
