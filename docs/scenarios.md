@@ -120,8 +120,8 @@ unset STUDIO_MODEL_API_KEY
 job's recommended model) the eight cost **about three cents together** on 2026-12-17, by the Studio's
 price list (`apps/studio/src/studio/usage.py`): most of each turn's input is the cached prompt and
 tools. `author-level-90-story` now runs on the story job's model (Claude Sonnet 5.5 at low effort
-unless `STUDIO_MODEL_ID` names one model for every job), which costs more than a turn on Haiku; what it
-costs is *not measured yet*: the next kept run says. No turn may cost more than 25 cents. The run prints the cost of the last kept run before it
+unless `STUDIO_MODEL_ID` names one model for every job), which costs more than a turn on Haiku:
+**$0.10** on 2026-12-17, so a whole run is about **twelve cents**. No turn may cost more than 25 cents. The run prints the cost of the last kept run before it
 starts, and the report says what this one cost.
 
 **The report** goes to `scenario-reports/scenarios-<time>.md` and `.json` (`--out` for another

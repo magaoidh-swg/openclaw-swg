@@ -6,6 +6,38 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+## Server 0.44.0
+
+One **Team** page replaces Modes, Agents and Names, with a model for each agent answered in game
+(#328); fewer pages, grouped by what a person came to do, with one Records page and a first-run setup
+(#329). A rehearsed scene's lines are marked as rehearsal (#334); "again" of a rehearsal plays the
+draft as it is now, and a rehearsal leaves no history and wakes nobody (#357). A negative station id
+is read, so an event pays its attendees and the audit report shows the team (#354). The release
+scenarios reach a model again (#352). No game change: any GM bridge from 8 works as with 0.43.0.
+
+**Read this before you update a running server.** Each point is in the entry it belongs to, below.
+
+- **No store migration and no Studio migration.** Back up the game master's database as for any
+  release; nothing stored is moved or rewritten by this upgrade.
+- **Nothing that was set changes** (#328): every policy, pause, name, limit, prompt, lesson, note,
+  kept conversation, key and the ruleset are where they were. **Every agent keeps answering on the
+  job "Answering a player in game"** until a person gives it a model of its own on its card.
+- **The pages move** (#328, #329). Modes, Agents and Names are the **Team** page; Prompts and Memory
+  are gone (a name's prompt and lessons are on its agent's card, the Studio jobs' on the Writer's, the
+  review job's beside Review feedback, notes about players on the Characters page); Agent activity,
+  Tells, Turns, Changes, Given, Feedback, Model use, the Game log and the Audit are tabs of one
+  **Records** page; Now is **Home**, at `/`. Every old address opens its new place, bookmarks
+  included. The test list is on the Rules page; the Tester and Developer keys' policy and agents made
+  by hand are on Connect a coding agent.
+- **A running server never sees the first-run setup uninvited**: it opens by itself only on a store
+  with no name, no turn and `setup.done` unset. It is reachable from Settings.
+- **An event closed before this release paid nothing, and stays unpaid** (#354): a second close pays
+  nothing. Its attendees get their token from a new event. The audit report's team section, empty
+  before, now lists the team by short account labels.
+- **A rehearsal's quest from before this release is not marked** (#357) and stays in that
+  character's history. A rehearsed scene's voice lines from now on are kind `rehearsal` in the game
+  log and are not counted on Home (#334).
+
 ### The release scenarios reach a model again (#352)
 
 - **The Sandbox's scenario runs under the ruleset it is about.** A scenario's server was a fresh store,
