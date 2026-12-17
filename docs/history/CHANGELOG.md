@@ -18,6 +18,24 @@ Settings page lists only the jobs this stack has, with a sentence naming the oth
 unchanged. An SWG Source stack has every job, as before; a Studio beside a service from before this
 release shows every job.
 
+### The Model use page names only the providers with no price (#303)
+
+Under "How the cost is estimated" the page said "No OpenAI or xAI price is in the list yet" while its own
+price list priced seven xAI models (since #288). The sentence is now drawn from the list it shows
+(`apps/web/src/lib/usage.ts`): it names a provider that bills by the token only when the list has no
+price of it (today OpenAI), and says that any model with no price in the list shows its cost as unknown.
+
+### The World page says what the planetary map had at the last look, and when (#298)
+
+A world change listed on the planetary map kept saying "sent to the map …, not there yet: looked at
+again in a minute" for as long as it existed, also after the game had the place (seen for minutes on
+0.39.0 and 0.40.0). The first look comes right after the place is added, and the planet's map can
+be kept by another process, so it may not be there yet; the look every minute did ask again, but it
+recorded something only when it put a place back. Now every minute's look is kept with its time,
+"not there yet" becomes "on the map as …" once the game has the place, and the World page says under
+each such change whether the game had it when the service last looked, and when. A place that
+really is missing still says it is not on the map yet, with a newer time at every look.
+
 ### Archiving next year's draft of a yearly arc is a "no", written once (#305)
 
 The clock read an archived arc as one that was over, so archiving a yearly arc's next-year draft

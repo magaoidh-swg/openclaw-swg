@@ -13,6 +13,7 @@ import { studio, type ModelUse, type UseLine } from "@/lib/api";
 import { costWords, dollars, tokenCount } from "@/lib/agents";
 import { when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
+import { unpricedText } from "@/lib/usage";
 
 const PROVIDER: Record<string, string> = { anthropic: "Anthropic", openai: "OpenAI", xai: "xAI", compatible: "OpenAI-compatible server", ollama: "Ollama" };
 
@@ -146,7 +147,7 @@ export function ModelUsePage() {
                   <CardTitle className="text-base">Tokens times the price, from a list written on {u.prices_written}</CardTitle>
                   <CardDescription>
                     {u.prices_source}. A price can change after that day, and a provider may bill differently (a discount, a long prompt, a longer cache): the provider&apos;s bill is the truth. Models on your own machine ({u.local.map((p) => PROVIDER[p] ?? p).join(", ")})
-                    cost nothing per token. No OpenAI or xAI price is in the list yet, so their cost shows as unknown. Never recorded: what was asked of a model and what it answered.
+                    cost nothing per token. {unpricedText(u.prices)} Never recorded: what was asked of a model and what it answered.
                   </CardDescription>
                 </CardHeader>
                 <CardContent>

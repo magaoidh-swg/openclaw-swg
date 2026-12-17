@@ -797,6 +797,14 @@ describe("arcs in the web API", () => {
     await store.updateWorldChange("w-aaaa0002", { state: "removed" }, "2026-12-16T12:47:00.000Z");
     expect(await get("world")).toMatchObject([{ id: "w-aaaa0001", state: "wanted", arc: made.id, phase: 0, text: 'noble "Vess Tarkin" on naboo at -4895 4106 (cannot be attacked, standing)' }]);
     expect((await get("world?all=1")).map((c: { id: string }) => c.id)).toEqual(["w-aaaa0001", "w-aaaa0002"]);
+    // a change in the game with a place on the map carries the last look at it, and when (#298)
+    await store.addWorldChange({ id: "w-aaaa0003", key: "w-aaaa0003", kind: "object", spec: JSON.stringify({ kind: "object", template: "object/static/x.iff", planet: "naboo", x: 1, z: 2, onMap: { name: "The camp", category: "camp" } }) }, "2026-12-16T12:48:00.000Z");
+    await store.updateWorldChange("w-aaaa0003", { state: "applied", objects: "[\"9001\"]" }, "2026-12-16T12:49:00.000Z");
+    expect((await get("world")).find((c: { id: string }) => c.id === "w-aaaa0003").map).toBeUndefined();
+    await store.kvSet("world.map.w-aaaa0003", JSON.stringify({ on: true, at: "2026-12-16T12:50:00.000Z" }));
+    expect((await get("world")).find((c: { id: string }) => c.id === "w-aaaa0003")).toMatchObject({ map: { on: true, at: "2026-12-16T12:50:00.000Z" } });
+    expect((await get("world")).find((c: { id: string }) => c.id === "w-aaaa0001").map).toBeUndefined();
+    await store.updateWorldChange("w-aaaa0003", { state: "removed" }, "2026-12-16T12:51:00.000Z");
     expect((await get(`arcs/${made.id}`)).world).toMatchObject([{ id: "w-aaaa0001" }]);
     // told again: a new draft with the same words
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
