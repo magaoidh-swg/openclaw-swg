@@ -1,0 +1,39 @@
+{
+  "about": "The game's side of swg-gamemaster for a SWG Source server: what a bridge release holds. scripts/bridge-release.mjs reads it; bridge/README.md says what each file is for.",
+  "dsrc": {
+    "repository": "https://github.com/magaoidh-swg/swgsource-dsrc",
+    "branch": "magaoidh",
+    "upstream": "https://github.com/SWG-Source/dsrc",
+    "base": "4632981136b1433060c3be98e9d35bb33ce06941",
+    "version": "sku.0/sys.server/compiled/game/script/gm/gm_bridge.java",
+    "added": [
+      "sku.0/sys.server/compiled/game/script/gm/gm_bridge.java",
+      "sku.0/sys.server/compiled/game/script/gm/gm_bridge_player.java",
+      "sku.0/sys.server/compiled/game/script/gm/gm_actor.java",
+      "sku.0/sys.server/compiled/game/script/gm/gm_chronicle.java",
+      "sku.0/sys.server/compiled/game/script/gm/gm_prop.java",
+      "sku.0/sys.server/compiled/game/script/gm/gm_world.java",
+      "sku.0/sys.server/compiled/game/script/gm/gm_news.java",
+      "sku.0/sys.server/compiled/game/script/library/gm_bridge_lib.java"
+    ],
+    "patched": [
+      { "path": "sku.0/sys.server/compiled/game/script/player/base/base_player.java", "why": "attaches gm.gm_bridge_player at login (the login and logout events, the player verbs)" },
+      { "path": "sku.0/sys.server/compiled/game/script/base_class.java", "why": "lets a console handler send a tell from any chat name" },
+      { "path": "sku.0/sys.server/compiled/game/script/item/survey_tool/survey_tool_script.java", "why": "notes the surveyed resource type for the survey event" },
+      { "path": "sku.0/sys.server/compiled/game/object/tangible/terminal/terminal_newsnet.tpf", "why": "attaches gm.gm_news to NewsNet terminals (the news)" },
+      { "path": "sku.0/sys.server/compiled/game/datatables/name/reserved.tab", "why": "reserves the agents' names (holocron, support, writer, gm) so no character takes one" }
+    ]
+  },
+  "src": {
+    "repository": "https://github.com/magaoidh-swg/swgsource-src",
+    "branch": "magaoidh",
+    "upstream": "https://github.com/SWG-Source/src",
+    "base": "1282631e4b53a219990a8f5df986d88ec0b606c8",
+    "patched": [
+      { "path": "engine/server/application/ChatServer/src/shared/ChatServer.cpp", "why": "a tell to a name in [ChatServer] agentChatName goes to logs/agent-inbox.jsonl" },
+      { "path": "engine/server/application/ChatServer/src/shared/ConfigChatServer.cpp", "why": "the key agentChatName" },
+      { "path": "engine/server/application/ChatServer/src/shared/ConfigChatServer.h", "why": "the key agentChatName" },
+      { "path": "engine/server/library/serverGame/src/shared/object/CreatureObject.cpp", "why": "an unknown expertise name no longer stops the game server (grantSkill of nothing)" }
+    ]
+  }
+}

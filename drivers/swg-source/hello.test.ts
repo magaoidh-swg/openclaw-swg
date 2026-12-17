@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BRIDGE_METHODS } from "./bridge.ts";
-import { answers, BRIDGE_ANSWERS_SINCE, BRIDGE_NEWEST, BRIDGE_SINCE, bridgeSummary, bridgeZero, hasVerb, lacking, missingVerb, parseHello } from "./hello.ts";
+import { answers, BRIDGE_ANSWERS_SINCE, BRIDGE_NEWEST, BRIDGE_SINCE, bridgeCheck, bridgeSummary, bridgeZero, hasVerb, lacking, missingVerb, parseHello } from "./hello.ts";
 
 const BOOT = "2026-12-16T06:00:00.000000000Z";
 const HELLO = "protocol=2 bridge=1 verbs=act,actor,ask,hello,map,motd,news,ping,resource,waypoint,world eval=0 scene=naboo";
@@ -70,5 +70,35 @@ describe("what the bridge says it is", () => {
     const full = parseHello(`protocol=2 bridge=1 verbs=${BRIDGE_METHODS.join(",")} eval=1 scene=tatooine`, BOOT);
     expect(full && bridgeSummary(full)).toBe(`bridge 1, protocol 2, ${BRIDGE_METHODS.length} verbs, eval on`);
     expect(bridgeSummary(bridgeZero(BOOT))).toMatch(/^bridge 0 \(the game does not answer hello: its scripts are from before the bridge carried a version\); not in this game: the news on NewsNet terminals; .*the login message; how rich the ground is in a resource type \(resources density and richest\); a shipped holiday started and stopped on an event's dates; a planet's weather held as a world change; a lair, the game's own hunting ground, held as a world change \(bridge 5 has them: update the game's scripts\)$/);
+  });
+});
+
+describe("the bridge check (--bridge-check)", () => {
+  const all = [...BRIDGE_METHODS].sort().join(",");
+  it("is ok for the newest bridge with every verb, and names the version and the verbs", () => {
+    const info = parseHello(`protocol=2 bridge=${BRIDGE_NEWEST} verbs=${all} eval=0 scene=naboo`, BOOT);
+    const r = bridgeCheck(info);
+    expect(r.ok).toBe(true);
+    expect(r.lines[0]).toBe(`installed: GM bridge ${BRIDGE_NEWEST}, protocol 2`);
+    expect(r.lines).toContain("eval: off");
+    expect(r.lines.at(-1)).toBe("ok: the game has everything this service uses");
+  });
+
+  it("is not ok for an older bridge, naming each missing verb with its version, and says what to install", () => {
+    const r = bridgeCheck(parseHello(HELLO, BOOT));
+    expect(r.ok).toBe(false);
+    expect(r.lines[0]).toBe("installed: GM bridge 1, protocol 2");
+    expect(r.lines).toContain(`missing: lair (GM bridge ${BRIDGE_SINCE.lair}): a lair, the game's own hunting ground, held as a world change`);
+    expect(r.lines.at(-1)).toBe(`not complete: install GM bridge ${BRIDGE_NEWEST} (the release gm-bridge-${BRIDGE_NEWEST}), compile, and restart the game`);
+    // every verb but a later answer of one: still not the newest
+    expect(bridgeCheck(parseHello(`protocol=2 bridge=${BRIDGE_NEWEST - 1} verbs=${all} eval=0`, BOOT)).ok).toBe(false);
+  });
+
+  it("says so for a game with no hello, another protocol, or no answer", () => {
+    expect(bridgeCheck(bridgeZero(BOOT)).lines[0]).toMatch(/GM bridge 0 .*or none/);
+    const other = bridgeCheck(parseHello(`protocol=3 bridge=${BRIDGE_NEWEST} verbs=${all}`, BOOT));
+    expect(other.ok).toBe(false);
+    expect(other.lines).toContain("the game speaks protocol 3; this service speaks 2: install the bridge release that matches this service");
+    expect(bridgeCheck(undefined)).toEqual({ ok: false, lines: [expect.stringMatching(/^the game does not answer/)] });
   });
 });

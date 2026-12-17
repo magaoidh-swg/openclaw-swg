@@ -265,6 +265,7 @@ packages/docker-engine/  Docker Engine socket client, and a fake engine for test
 apps/web/                the web application (React, Bun) and the stack's entry
 apps/studio/             the studio service (Python)
 deploy/                  the stack as a compose file
+bridge/                  the game's side (the GM bridge): which files of the SWG Source forks, its install step, its release
 plugins/                 OpenClaw adapters: in-game tells channels
 skills/                  how-to guides for in-game agents, baked into each driver
 prompts/                 system prompt examples

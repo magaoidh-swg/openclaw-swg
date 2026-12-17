@@ -33,6 +33,7 @@ import { lessonsFor } from "../../packages/core/lessons.js";
 import { openStore, sharedStore } from "../../packages/core/store.js";
 import { createDockerClient } from "../../packages/docker-engine/docker.js";
 import { CHRONICLE_PLANETS } from "./bridge.js";
+import { bridgeCheck } from "./hello.js";
 import { guidePrompts, guideResources } from "./guides.js";
 import { instructions } from "./instructions.js";
 import { createWeb, webEnv } from "../../packages/web/api.js";
@@ -145,6 +146,14 @@ async function main(): Promise<void> {
     holds: (player, item, signal) => game?.gm.holds(player, item, signal) ?? Promise.resolve(undefined),
   });
   const { options, approvals, tickets, whenDecided } = withApprovals(plain, settings, undefined, context);
+  // --bridge-check: ask the running game what its GM bridge is (hello), say whether it is all this service uses, and
+  // exit: 0 complete, 1 not complete, 2 the game cannot be asked. Nothing is changed (bridge/README.md).
+  if (process.argv.includes("--bridge-check")) {
+    const info = await game?.gm.bridgeInfo().catch(() => undefined);
+    const report = bridgeCheck(info);
+    for (const line of report.lines) console.log(line);
+    process.exit(info ? (report.ok ? 0 : 1) : 2);
+  }
   const importAt = process.argv.indexOf("--import-store");
   if (importAt >= 0) {
     const file = process.argv[importAt + 1];

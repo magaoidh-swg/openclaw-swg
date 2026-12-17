@@ -74,3 +74,12 @@ endings.
   player who is offline, a planet that has not started. Write into the pull request what you saw.
 - Remove "not in the game yet" from the protocol, and add what you learned to
   [docs/knowledge/](../../../docs/knowledge/README.md).
+- **A release** for other servers: a new file of the bridge, or a new edit to one of the game's
+  own files, goes into [bridge/manifest.json](../../../bridge/manifest.json) in the same change
+  (`scripts/bridge-release.mjs` refuses a commit of the fork that changed a file it does not name).
+  The fork's commit is tagged `gm-bridge-<VERSION>`, and the release is cut from the tag
+  ([bridge/README.md](../../../bridge/README.md), "Cut a release"). A tag and a GitHub release of a
+  fork are the owner's to make, or to ask for.
+- `node /app/swg-source-mcp.mjs --bridge-check` (in the service's container, or `node
+  dist/swg-source-mcp.mjs --bridge-check` with the service's settings) asks the running game `hello`
+  and says whether its bridge is all the service uses: exit code 0, 1 or 2.

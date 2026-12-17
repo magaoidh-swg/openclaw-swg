@@ -18,7 +18,7 @@ edited by hand. If one fails for you, that is worth an issue.
 | A web application at `http://<host>:8080/` | See what agents did, write and approve the world's canon, chat with an authoring agent, approve what waits |
 | An MCP endpoint at `http://<host>:8080/mcp` | Any MCP client (a coding agent, an agent host) gets the tools, with a token that carries its mode |
 | Tools that read your server | `status`, `online`, `logs`, `find`, `read`, `catalog`, `sql`. These work without the bridge |
-| Tools that act in the game | Everything else. These need the bridge scripts in your game image (step 1) |
+| Tools that act in the game | Everything else. These need the bridge in your game (step 1) |
 | Players talking to an agent with `/tell` | Not part of this guide's first run. It needs a changed chat server and an agent host with a plugin (step 7) |
 
 ## What you need
@@ -39,45 +39,52 @@ edited by hand. If one fails for you, that is worth an issue.
 
 ## Part 1: the steps, for a person
 
-### 1. The bridge scripts in your game image (rough)
+### 1. The bridge in your game (rough)
 
-The bridge is a set of Java scripts in the game's own script folder, and three small edits to
-the game's files. It is not in upstream SWG Source. It lives in
-[magaoidh-swg/swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) (a fork of
-SWG-Source/dsrc), branch `magaoidh`. There is no installer and no release yet. Two ways:
+The **GM bridge** is the game's side of the product: eight Java scripts in the game's own script
+folder, edits to five of the game's files, and (only for players' `/tell`s to an agent) a change
+to the C++ chat server. It is not in upstream SWG Source. It comes as a **release**,
+`gm-bridge-<version>`, with an install step: what it holds and how it is made are in
+[bridge/README.md](../bridge/README.md). This service needs **GM bridge 6**.
 
-**A. Build your test server from the fork.**
-[magaoidh-swg/swgsource-main](https://github.com/magaoidh-swg/swgsource-main), branch
-`magaoidh`, is upstream `swg-main` with its submodules pointed at the forks that hold the bridge
-and the chat server change. Its `docker/Dockerfile` takes the repository and the branch as build
-arguments (`SWG_MAIN_REPO`, `SWG_MAIN_REF`); the compose file beside it passes only the branch,
-so add the repository to its `args`. Whether that build works on a machine other than the
-author's is **unverified**. The forks also carry other work in progress from upstream.
+1. **Get the release.** Download `gm-bridge-6.tar.gz` and `gm-bridge-6.tar.gz.sha256` from the
+   [releases of magaoidh-swg/swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc/releases).
+   If it is not published there yet, cut it yourself from a clone of this repository and clones
+   of the two forks: `node scripts/bridge-release.mjs --dsrc <swgsource-dsrc> --ref magaoidh --src
+   <swgsource-src> --src-ref magaoidh --out release` ([how](../bridge/README.md#cut-a-release-for-the-forks-maintainer)).
+2. **Install it** where your `swg-main` checkout is (inside the cluster container, or on the host
+   if it is mounted), with `git`:
 
-**B. Carry the bridge into your own checkout.** From the fork's `magaoidh` branch, under
-`sku.0/sys.server/compiled/game/`:
+   ```bash
+   sha256sum -c gm-bridge-6.tar.gz.sha256 && tar -xzf gm-bridge-6.tar.gz && cd gm-bridge-6
+   ./install.sh --check /swg-main     # what is there; changes nothing
+   ./install.sh /swg-main             # adds the scripts and the edits; changes nothing if one would not apply
+   ```
 
-| Take | What it is |
-|---|---|
-| `script/gm/gm_bridge.java`, `gm_bridge_player.java`, `gm_actor.java`, `gm_chronicle.java`, `gm_prop.java`, `gm_world.java`, `gm_news.java`, and `script/library/gm_bridge_lib.java` | The bridge. New files |
-| The marked lines in `script/player/base/base_player.java` (search for `gm bridge`) | Attaches the player script at login |
-| The marked lines in `script/base_class.java` (search for `gm bridge`) | Lets a console handler send a tell |
-| One line in `datatables/name/reserved.tab` | Keeps the agent's name from being taken by a character. Only matters for tells |
+3. **Compile** from `/swg-main`: `ant compile_java compile_tab compile_tpf`.
+4. Leave `[GameServer] gmBridgeEval` unset. It lets an agent run code inside the game, and nothing
+   in this guide needs it.
+5. **Restart the game, with nobody online, after a backup.** If your game runs from an image, the
+   installed files must be in the image you run: install into the checkout the image is built from,
+   and rebuild it.
 
-Then compile the scripts and tables the way your server does (`ant compile_java compile_tab` in
-a stock checkout), and restart the game **with nobody online, after a backup**.
-
-Leave `[GameServer] gmBridgeEval` unset. It lets an agent run code inside the game, and nothing
-in this guide needs it.
+Another way is to build your test server from the forks:
+[magaoidh-swg/swgsource-main](https://github.com/magaoidh-swg/swgsource-main), branch `magaoidh`,
+is upstream `swg-main` with its submodules pointed at the forks. Its `docker/Dockerfile` takes the
+repository and the branch as build arguments (`SWG_MAIN_REPO`, `SWG_MAIN_REF`); the compose file
+beside it passes only the branch, so add the repository to its `args`. Whether that build works on a
+machine other than the author's is **unverified**, and the forks carry other work besides the bridge.
 
 **Check it.** From the Docker host, with your cluster container's name:
 
 ```bash
-docker exec <cluster container> sh -c 'cd /swg-main/exe/linux && printf "%s\n" "game any runScript gm.gm_bridge ping id=t1" | timeout 20 ./bin/ServerConsole -- -s ServerConsole serverAddress=127.0.0.1 serverPort=61000'
+docker exec <cluster container> sh -c 'cd /swg-main/exe/linux && printf "%s\n" "game any runScript gm.gm_bridge hello id=h1" | timeout 20 ./bin/ServerConsole -- -s ServerConsole serverAddress=127.0.0.1 serverPort=61000'
 ```
 
-The answer holds `OK t1 pong`. Anything else, or nothing, means the scripts are not in the
-running game. The bridge does not yet say which version it is.
+The answer holds `OK h1 protocol=2 bridge=6 verbs=…`: the version and every verb the bridge
+answers. Nothing, after the game has started, means the scripts are not in the running game. Once
+the stack runs (step 5), `docker compose exec core node /app/swg-source-mcp.mjs --bridge-check`
+says the same and whether it is everything this service uses.
 
 ### 2. The stack
 
@@ -130,7 +137,15 @@ curl -fsS http://localhost:8080/healthz
 curl -fsS http://localhost:8080/studio/health
 ```
 
-Both answer when their service is up. `healthz` says nothing about the game.
+Both answer when their service is up. `healthz` says nothing about the game. Then the bridge:
+
+```bash
+docker compose exec core node /app/swg-source-mcp.mjs --bridge-check
+```
+
+It prints the bridge the running game reports and ends with `ok` when it is everything this
+service uses; exit code 1 names what is missing, 2 means the game cannot be asked (a wrong
+`GAME_SERVER_CONTAINER`, or the game is not up).
 
 Then open `http://<host>:8080/`:
 
@@ -217,12 +232,12 @@ STEP 0: LOOK
   myself, or to enter it later on the Settings page.
 
 STEP 1: THE BRIDGE
-- Run the ping from the document (docker exec ... gm.gm_bridge ping id=t1). If the answer holds
-  "OK t1 pong", the bridge is there: go to step 2.
-- If not, explain the two ways in the document (build the test server from the fork, or carry
-  the eight script files and the marked edits into my checkout) and let me choose. Both need a
-  rebuild and a restart of the game. Do nothing here without my yes for each command. After the
-  restart, run the ping again.
+- Run the check from the document (docker exec ... gm.gm_bridge hello id=h1). If the answer holds
+  "OK h1" and "bridge=6" (or higher), the bridge is there: go to step 2.
+- If not, explain the two ways in the document (install the release gm-bridge-6 with its
+  install.sh, or build the test server from the forks) and let me choose. Run install.sh --check
+  first and show me its output. Both need a compile or a rebuild, and a restart of the game. Do
+  nothing here without my yes for each command. After the restart, run the check again.
 - If I do not want to change the game today, go on without it: the reading tools work, and say
   clearly at the end that the tools that act in the game will not.
 
@@ -244,6 +259,7 @@ STEP 3: CHECK
 - Ask me to open http://<host>:8080/ and run "status" on the Tools page, or connect yourself
   over MCP if I give you a QA key from the Agents page (not the main token), and call status.
   Read every line of the answer: a part that says unknown has a reason; fix what it names.
+- docker compose exec core node /app/swg-source-mcp.mjs --bridge-check, and show me its output.
 - If the bridge is there: ask me to log in with my test character, then run "inspect" for it.
   An answer with its level and place has been through the bridge.
 - Ask me to click "Try it" on the Settings page for Studio chat.

@@ -6,6 +6,28 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### A release of the GM bridge, its install step and its check (#212)
+
+No store migration, nothing to set. Nothing changes for a running server.
+
+- **`bridge/`**: which files make the game's side (`manifest.json`: eight scripts of the
+  swgsource-dsrc fork, edits to five of the game's files, and the chat server's change in
+  swgsource-src), the install script, and `bridge/README.md` (what a release holds, how to install
+  it, how to check it, how to cut one).
+- **`scripts/bridge-release.mjs`** cuts `gm-bridge-<version>` from given commits of the forks: the
+  scripts whole, the edits as patches against the upstream bases, `release.json` with every file's
+  SHA-256, `SHA256SUMS`, a `.tar.gz` and its checksum. It refuses a commit that changed a file the
+  manifest does not name.
+- **`install.sh`** in the release checks every part first, changes nothing when one would not apply
+  cleanly, and leaves what is installed as it is; `--check` only reports; `--with-src` patches the
+  chat server too. It prints the compile, configuration and restart steps.
+- **`--bridge-check`** of the service (`docker compose exec core node /app/swg-source-mcp.mjs
+  --bridge-check`) asks the running game `hello` and says whether its bridge is everything the
+  service uses: exit code 0, 1 or 2.
+- The getting-started document installs the bridge from the release and checks it with `hello`.
+- Not done here, and the forks' to do: the tag `gm-bridge-6` on both forks and the GitHub release of
+  the archive (bridge/README.md, "Cut a release").
+
 ### Core3: the staff warp to another planet (#240)
 
 No store migration, nothing to set. Needs a Core3 server with magaoidh-swg/swgemu-Core3#118 (the
