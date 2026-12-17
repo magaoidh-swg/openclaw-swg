@@ -154,6 +154,11 @@ game master service (`drivers/swg-source/roles.ts`) and none of them a sentence 
 A character's voice (a placed character that answers by itself) is not a mode: it is a model with
 no token and no tools, asked for one line.
 
+**Planned:** on the pages, these eight modes give way to a ruleset for the whole server (Official,
+Relaxed, Custom) and four agents (Support, Game Master, Sandbox, Writer); the role ids above stay in
+tokens, the log and the approvals. The decision, each switch and where it is held, and the upgrade
+of a running server are in [rulesets-and-agents.md](../proposals/rulesets-and-agents.md).
+
 **Which message reaches which mode.** The mode is the token an agent's calls carry. A player's
 message reaches the mode of the name it was sent to, decided by the service from the Names page and
 what the game says about the sender ([a tell's way in](#a-tells-way-in)):
@@ -3504,6 +3509,11 @@ Played on a live server with a test character on 2026-12-16 (0.23.0 and 0.23.1):
 
 The thinking behind the supporting service is in [platform.md](../proposals/platform.md), and
 behind content written by people with an authoring AI in [studio.md](../proposals/studio.md).
+
+Not built, from [rulesets-and-agents.md](../proposals/rulesets-and-agents.md) (issue #321): a
+ruleset for the server, four agents in place of the modes on the pages, events with recorded
+attendance, rehearsing a draft in game, an audit report, and a character that answers by itself
+told the setting and what happened on its planet.
 
 Not built, from the [proposal](../proposals/living-world.md):
 
