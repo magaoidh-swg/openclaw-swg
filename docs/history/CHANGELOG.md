@@ -6,6 +6,52 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+## Server 0.39.0
+
+Events start turns, and the game master and the narrator can be answered here (issue #211), a
+name's prompt and lessons in its turns (issue #144, slice 5), lessons, the server's memory
+(issue #144, slice 4), feedback (issue #144, slice 3), hosted models first, plain text in the chat
+and where the player stands (issue #218), a player's /report opens a ticket (issue #210), a
+planet's weather held as a world change (issue #213), a lair as a phase's hunting ground (issue
+#226), the holiday verb's running list read with care (issue #154), and what running 0.38.0 found
+of the report's queries (issues #171, #173, documents only).
+
+**Read this before you update a running server.** Each point is in the entry it belongs to, below.
+
+- **The Studio's default provider is now Anthropic with no model named (#218)**, where it was
+  Ollama with `qwen3:14b`. A server whose `.env` sets `GM_MODEL_PROVIDER` and `GM_MODEL_ID`, or whose
+  Settings page chooses each job's model, is not changed. **A server that relied on the old default
+  needs an Anthropic key on the Settings page**, or its old values written into `.env`
+  (`GM_MODEL_PROVIDER=ollama`, `GM_MODEL_ID=qwen3:14b` and the address); until then its jobs say
+  "no API key".
+- **Back up the game master's database first.** The service applies **store migrations 25, 26, 27
+  and 28** at its first start: the table `feedback` (#144, slice 3), the table `lesson` (#144,
+  slice 4), the prompt version and lessons a turn ran with on `turn` (#144, slice 5), and on `turn`
+  what started it, what it is about, whether its answer is sent and its cost, with on `approval` the
+  turn it was asked in (#211). No Studio migration.
+- **Once a name bound to the game master or the narrator is "Answered here", the game's events start
+  its turns (#211)**: a line heard or a fight in a scene, a finished quest, something found, a player
+  with an open story back in the game (60 a day by default, while the mode's agent is on). Nothing
+  changes until a person turns it on. **An agent host still answering the same game would answer
+  too: turn its channel off first** (the steps are in the entry of #211).
+- **A person's decision on a call or a plan a turn asked for starts a turn in that lane (#211)**, and
+  the agent tells the player the outcome; a player's answer in a window such a turn opened does the
+  same. **On a server where Support is answered here, a person's decision on a ticket's plan now
+  makes Support tell the player**, without the player asking again.
+- **A turn's cost is recorded (#211)** where the model's price is known; a name may have a limit in
+  cents for one turn and for a day (none by default). A player's own limit of turns a day now counts
+  only the turns their tells started.
+- **A turn of a name answered here is told more (#144, slice 5)**: its system prompt now carries the
+  mode, its tools and limits and the rules every connected agent is told, then the name's prompt and
+  its lessons. Each turn is longer by that text.
+- **"Should have asked" pauses a mode (#144, slice 3)**: feedback of that kind on a call that ran
+  without asking pauses what that mode may do alone, until a person resumes it on the Modes or the
+  Now page.
+- **A weather change always waits for a person (#213)**: it reaches everyone on the planet.
+- **Bridge versions.** A weather change and the `report` event need bridge 3, a lair bridge 5: on an
+  older game a weather change or a lair is refused with both versions named, and a `/report` changes
+  nothing.
+
 ### Events start turns: the game master and the narrator run inside (issue #211)
 
 **Read this before you update a running server.**
