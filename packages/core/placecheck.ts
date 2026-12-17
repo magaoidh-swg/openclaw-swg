@@ -26,11 +26,16 @@
  *   them (no collision, no building in reach). Either that wall is part of the world's own
  *   geometry, or the points were never in it. The check does not catch that case.
  * - What the line of sight cannot see (issue #238, docs/knowledge/what-the-line-of-sight-sees.md):
- *   its answer is cached for 1.5 s for every point in the same 5 m square, so the points of one call
- *   can share the first one's answer; a point is asked as a point of the open world, so a wall is
- *   seen only when it is an object's collision in the open world or the line passes a door into a
- *   building; hills are not seen. A good answer near a building is therefore not proof:
- *   `placeCautions` says so, and the agents are told to prefer a good spot or a point beside a character.
+ *   its answer is cached for 1.5 s for every point with the same x rounded to 5 m (a strip across the
+ *   planet), so the points of one call can share the first one's answer; a point is asked as a point
+ *   of the open world, so a wall is seen only when it is an object's collision in the open world or
+ *   the line passes a door into a building; hills are not seen. A good answer near a building is
+ *   therefore not proof: `placeCautions` says so, and the agents are told to prefer a good spot or a
+ *   point beside a character.
+ * - From bridge 6 the verb place says so itself (`v=@`: within a building's bounds; `v=~`: the
+ *   answer was shared with a point asked earlier). Read only from a game that reports bridge 6
+ *   (`sightMarks`); the eval body never answers them. Too many shared answers around a character
+ *   are asked again after the game has forgotten them (`sharedToAskAgain`).
  */
 
 /** Points asked in one call: the game cuts a reply at 1500 characters, and each point is two lines. */
@@ -208,6 +213,12 @@ export interface PlaceFacts {
   building?: { name: string; distance: number; radius: number };
   /** Whether the anchor sees the point from where it stands; undefined when there was no anchor, or the game could not say. */
   sight?: boolean;
+  /**
+   * Why the game's line of sight is not counted, from bridge 6 (`v=@`, `v=~`): `building`, the point is within a
+   * building's bounds and was asked as open world; `shared`, its answer was the engine's cached answer for a point
+   * asked earlier with the same x strip. `sight` is then undefined.
+   */
+  sightNot?: "building" | "shared";
 }
 
 export interface PlaceAnswer {
@@ -218,7 +229,12 @@ export interface PlaceAnswer {
 
 const num = (text: string | undefined): number | undefined => (text !== undefined && /^-?\d+(\.\d+)?(E-?\d+)?$/.test(text) ? Number(text) : undefined);
 
-function factsOf(cells: string[]): PlaceFacts | undefined {
+/** How to read a reply: `sightMarks`, the game runs bridge 6 or later and its `v=@` and `v=~` mean something. */
+export interface PlaceReading {
+  sightMarks?: boolean;
+}
+
+function factsOf(cells: string[], reading: PlaceReading = {}): PlaceFacts | undefined {
   const x = num(cells[0]);
   const z = num(cells[1]);
   if (x === undefined || z === undefined) return undefined;
@@ -230,6 +246,8 @@ function factsOf(cells: string[]): PlaceFacts | undefined {
     const value = cell.slice(at + 1).trim();
     if (key === "v") {
       if (value === "1" || value === "0") facts.sight = value === "1";
+      else if (reading.sightMarks && value === "@") facts.sightNot = "building";
+      else if (reading.sightMarks && value === "~") facts.sightNot = "shared";
       continue;
     }
     if (key === "b") {
@@ -249,8 +267,8 @@ function factsOf(cells: string[]): PlaceFacts | undefined {
   return facts;
 }
 
-/** The reply of PLACE_EVAL_BODY. Throws when the text is not one. */
-export function parsePlaceReply(text: string): { planet: string; answers: PlaceAnswer[] } {
+/** The reply of PLACE_EVAL_BODY, or of the verb place. Throws when the text is not one. */
+export function parsePlaceReply(text: string, reading: PlaceReading = {}): { planet: string; answers: PlaceAnswer[] } {
   const lines = text.split("\n").map((l) => l.trim());
   const head = /^scene=([a-z0-9_]+) n=(\d+)$/.exec(lines[0] ?? "");
   if (!head) throw new Error(`not an answer about places: ${(lines[0] ?? "").slice(0, 120)}`);
@@ -259,11 +277,11 @@ export function parsePlaceReply(text: string): { planet: string; answers: PlaceA
     const cells = line.split("|");
     const last = answers[answers.length - 1];
     if (cells[0] === "p") {
-      const facts = factsOf(cells.slice(1));
+      const facts = factsOf(cells.slice(1), reading);
       if (facts) answers.push({ facts });
     } else if (cells[0] === "s" && last && last.near === undefined) {
       if (cells[1] === "none" || cells[1] === "late") last.near = cells[1];
-      else last.near = factsOf(cells.slice(1)) ?? "none";
+      else last.near = factsOf(cells.slice(1), reading) ?? "none";
     }
   }
   return { planet: head[1] ?? "", answers };
@@ -310,8 +328,41 @@ export const PLACE_SIGHT_BLIND = 1;
  */
 export function placeCautions(f: PlaceFacts): string[] {
   const b = f.building;
+  // bridge 6 says it itself: the line of sight to a point within a building's bounds is asked as open ground, and not counted
+  if (f.sightNot === "building") return [`it is within the bounds of ${b?.name ?? "a building"}, where the game asks its line of sight as if it were open ground, so whether it is in sight was not counted: prefer a good spot or a point beside a character there, and look in game`];
   if (!b || !(b.radius > 0) || b.distance / b.radius > PLACE_SIGHT_BLIND) return [];
   return [`it is within the bounds of ${b.name}, and the game's check cannot see every wall of a building: prefer a good spot or a point beside a character there, and look in game`];
+}
+
+/** What the game's line of sight did not check for a good point, in words (bridge 6, `v=~`). Empty: nothing. */
+export function placeNotChecked(f: PlaceFacts): string[] {
+  return f.sightNot === "shared" ? ["whether it is in sight (the game gave this point the answer of a point asked just before it: ask again in a few seconds)"] : [];
+}
+
+/** The engine's line of sight to a point is cached under the x rounded toward zero to this many metres (issue #238). */
+export const PLACE_SIGHT_ROUND = 5;
+/** How long the bridge says a later point of the same x strip is shared, in milliseconds: twice the engine's 1.5 s cache. */
+export const PLACE_SIGHT_SHARED_MS = 3000;
+/** Shared answers are too many, and asked again, when more than this share of the points asked with an anchor came back so. */
+export const PLACE_SHARED_TOO_MANY = 0.25;
+/** How many times shared points are asked again, each after PLACE_SIGHT_SHARED_MS. What is still shared then is "not checked". */
+export const PLACE_SHARED_ROUNDS = 2;
+/** Waited on top of PLACE_SIGHT_SHARED_MS before asking again, in milliseconds: the game forgets only what is older. */
+export const PLACE_SHARED_MARGIN_MS = 500;
+
+/** The x strip the engine caches a line of sight under: x rounded toward zero to PLACE_SIGHT_ROUND (Java's float % is JavaScript's). */
+export const sightStrip = (x: number): number => x - (x % PLACE_SIGHT_ROUND);
+
+/**
+ * Of the points whose line of sight came back shared, those to ask again in one call, after the game has forgotten
+ * them: one for each x strip, so that none shares another's answer. `first`: the first time, they are asked again only
+ * when they are too many of the `asked` points; a few are said to be not checked.
+ */
+export function sharedToAskAgain(shared: ReadonlyArray<{ x: number; z: number }>, asked: number, first: boolean): Array<{ x: number; z: number }> {
+  if (!shared.length || (first && shared.length <= asked * PLACE_SHARED_TOO_MANY)) return [];
+  const strips = new Map<number, { x: number; z: number }>();
+  for (const p of shared) if (!strips.has(sightStrip(p.x))) strips.set(sightStrip(p.x), { x: p.x, z: p.z });
+  return [...strips.values()];
 }
 
 /** The questions the game could not answer for a point. */
@@ -341,7 +392,7 @@ export interface NearPlace {
 }
 
 export type PlaceVerdict =
-  | { state: "ok"; x: number; z: number; height?: number; unknown: string[]; cautions?: string[] }
+  | { state: "ok"; x: number; z: number; height?: number; unknown: string[]; cautions?: string[]; notChecked?: string[] }
   | { state: "bad"; x: number; z: number; reasons: string[]; near?: NearPlace; searched: boolean }
   | { state: "unchecked"; x: number; z: number; why: string };
 
@@ -353,7 +404,8 @@ export function judgePlace(answer: PlaceAnswer): PlaceVerdict {
   if (!reasons.length) {
     if (unknown.length === 4) return { state: "unchecked", x: f.x, z: f.z, why: "the game answered none of the questions about this point" };
     const cautions = placeCautions(f);
-    return { state: "ok", x: f.x, z: f.z, ...(f.height !== undefined ? { height: f.height } : {}), unknown, ...(cautions.length ? { cautions } : {}) };
+    const notChecked = placeNotChecked(f);
+    return { state: "ok", x: f.x, z: f.z, ...(f.height !== undefined ? { height: f.height } : {}), unknown, ...(cautions.length ? { cautions } : {}), ...(notChecked.length ? { notChecked } : {}) };
   }
   const n = answer.near;
   if (n !== undefined && n !== "none" && n !== "late" && !placeProblems(n).length) {
@@ -374,7 +426,7 @@ const reach = PLACE_RINGS[PLACE_RINGS.length - 1] ?? 0;
 /** One line for a person or an agent: "a player can stand here", or what is wrong and where the nearest good point is. */
 export function placeSentence(v: PlaceVerdict): string {
   if (v.state === "unchecked") return `not checked: ${v.why}`;
-  if (v.state === "ok") return `a player can stand here${v.unknown.length ? ` (the game could not say: ${v.unknown.join(", ")})` : ""}${v.cautions?.length ? `; but ${v.cautions.join("; ")}` : ""}`;
+  if (v.state === "ok") return `a player can stand here${v.unknown.length ? ` (the game could not say: ${v.unknown.join(", ")})` : ""}${v.notChecked?.length ? `; not checked: ${v.notChecked.join("; ")}` : ""}${v.cautions?.length ? `; but ${v.cautions.join("; ")}` : ""}`;
   const where = v.near
     ? `nearest good point ${v.near.metres} m ${v.near.direction}: x ${v.near.x}, z ${v.near.z}`
     : v.searched

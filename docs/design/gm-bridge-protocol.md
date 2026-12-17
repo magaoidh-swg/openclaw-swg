@@ -255,7 +255,7 @@ game server that answered. It changes nothing.
 A game whose scripts are from before the version has no such console handler and answers the call
 with no `OK`/`ERROR` line. The caller takes that, after a `ping` that was answered, as **bridge 0**.
 
-### `place` (is a point a place to stand; specified, not in a game yet)
+### `place` (is a point a place to stand; bridge 3)
 
 Read-only, no player. `game <pid of the planet's game server> runScript gm.gm_bridge place
 id=<id>&scene=<planet>&pts=<x,z;x,z;…>[&anchor=<object id>]`: up to six points; `anchor`, an
@@ -269,6 +269,22 @@ then for each point `p|x|z|h=|w=|d=|r=|c=|n=|b=|v=`, and for a bad point the nea
 `?` when the game could not say. A game has it from the bridge that the service names 3 for it
 (`BRIDGE_SINCE`); the service asks with it when `hello` lists it, and through `eval` otherwise.
 The specification for the game's side, with the natives and their C++, is on issue #138.
+
+From **bridge 6**, with an anchor, `v` has two more values (issue #238), and neither says whether
+the point is seen:
+
+| `v` | Meaning |
+|---|---|
+| `@` | The point is within a building's bounds (the measure behind `b=` is at most 1). The engine asks a point with no cell as open world, so its answer is not counted. Takes precedence over `~` |
+| `~` | Another point with the same anchor, planet and x rounded toward zero to 5 m was asked first, earlier in this call or in a call less than 3 s ago: the engine's line-of-sight cache (1.5 s, keyed on x alone) gave this point that one's answer. The same exact point asked again in one call keeps its own answer |
+
+The game still calls a point bad for its ring search when `canSee` said 0, marked or not. The
+service reads `@` and `~` only from a game whose `hello` reports bridge 6 or later
+(`BRIDGE_ANSWERS_SINCE` in `drivers/swg-source/hello.ts`); for an older one, or through `eval`,
+anything but `1` and `0` is no answer about sight. When more than a quarter of the points asked
+around a character come back `~`, it asks them again after 3.5 s, one point per x strip a call.
+The bridge cannot see an entry another caller made in the last 1.5 s with the same anchor (the
+eval checker, a game script): do not run both on one anchor within 3 s.
 
 ### `ask` (a question in a window)
 
@@ -497,6 +513,7 @@ Two numbers, both in `script/gm/gm_bridge.java`, and both in the `hello` reply.
 | 3 | `place` (issue #138) and `weather`; a `report` event | [swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) pull request 21 |
 | 4 | `holiday`: the number the service gives it (`BRIDGE_SINCE`); specified on issue #154, not in the game's scripts yet | |
 | 5 | `lair` (issue #226) | [swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) pull request 23 |
+| 6 | No new verb. `place` answers `v=@` and `v=~` (issue #238): the service reads them from this bridge on (`BRIDGE_ANSWERS_SINCE`) | [swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) pull request 24 |
 
 **What a caller does with it.** The service asks `hello` once for each start of the game, and
 again when the game has restarted (a new image can bring new scripts). It keeps the table above
@@ -512,4 +529,5 @@ this needs bridge 1; the game runs bridge 0 (no hello): update the game's script
 that is not up is not judged: the call says that the game is stopped.
 
 **Adding a verb** therefore touches three places besides the scripts: `VERSION`, this table, and
-`BRIDGE_SINCE`.
+`BRIDGE_SINCE`. **A new answer of an existing verb** that an older caller would misread goes in
+`BRIDGE_ANSWERS_SINCE` instead, and the service reads it only from that bridge on.

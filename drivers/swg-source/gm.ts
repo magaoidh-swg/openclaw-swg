@@ -111,7 +111,7 @@ import { arcBudgetLine, arcCost, dayStart, fmt, left, rewardGifts, totalValue, t
 import type { Gift } from "../../packages/core/store.js";
 import { createStoryRunner, SCENE_TARGET } from "./storyrun.js";
 import { WAYPOINT_ACTIONS } from "./bridge.js";
-import { hasVerb, missingVerb } from "./hello.js";
+import { answers, hasVerb, missingVerb } from "./hello.js";
 import { createVerbs } from "./verbs.js";
 import { deskOf } from "./tickets.js";
 import { reasonAskerOf } from "./ticketask.js";
@@ -120,7 +120,7 @@ import { createVoice, type AskVoice } from "./voice.js";
 import { createNames, guardNames } from "./names.js";
 import { phaseRefs, rewardRefs, worldRefs } from "../../packages/core/names.js";
 import { categoryLabel, hasMap, MAP_EVAL_BODY, MAP_PAGE, MAP_STALE_MS, parseMapPage, placeLine, searchMaps, type MapPlace, type PlanetMap } from "../../packages/core/places.js";
-import { BESIDE_RINGS, COMPASS_STEPS, decidePlace, direction, draftProblem, judgePlace, parsePlaceReply, PLACE_BATCH, PLACE_EVAL_BODY, placeSentence, pointsArg, unchecked, type PlaceDecision, type PlaceVerdict } from "../../packages/core/placecheck.js";
+import { BESIDE_RINGS, COMPASS_STEPS, decidePlace, direction, draftProblem, judgePlace, parsePlaceReply, PLACE_BATCH, PLACE_EVAL_BODY, PLACE_SHARED_MARGIN_MS, PLACE_SHARED_ROUNDS, PLACE_SIGHT_SHARED_MS, placeSentence, pointsArg, sharedToAskAgain, unchecked, type PlaceDecision, type PlaceVerdict } from "../../packages/core/placecheck.js";
 import { everyQuest, planRefs, type Plan } from "../../packages/core/plan.js";
 import { advanceArc, audienceOf, checkPhases, outcomeLabel, outcomesOf, phasePlaces, phasesOf, standing, tickArcs, type ArcPhase, type ResourceFacts } from "../../packages/core/arc.js";
 import { pausedKey, pauseValue } from "../../packages/core/autonomy.js";
@@ -1257,26 +1257,45 @@ export function createGm(d: GmDeps) {
       else if (!hasMap(planet)) why = `${planet} is not a planet's ground`;
       else if (!(await zones.look(false, signal)).up(planet)) why = cannotReadNow(planet);
     }
-    for (let i = 0; i < ask.length && !why; i += PLACE_BATCH) {
-      const batch = ask.slice(i, i + PLACE_BATCH);
-      try {
-        const args = { pts: pointsArg(batch), ...(from ? { anchor: from } : {}) };
-        // a game whose bridge has the verb place is asked with it, and needs no eval; any other through eval, as before
-        const bridge = await verbs.bridgeInfo(signal).catch(() => undefined);
-        const text = bridge && hasVerb(bridge, "place") && d.bridgeAt ? await placeVerb(planet, args, signal) : await askPlanet(planet, PLACE_READER, args, signal);
-        const reply = parsePlaceReply(text);
-        if (reply.planet !== planet) throw new Error(`the answer came from ${reply.planet}`);
-        for (const p of batch) {
-          const answer = reply.answers.find((a) => a.facts.x === p.x && a.facts.z === p.z);
-          if (!answer) continue; // cut off by the game: unchecked below
-          const verdict = judgePlace(answer);
-          out.set(key(p), verdict);
-          if (verdict.state !== "unchecked") placeCache.set(key(p), { at: now, verdict });
+    /** Ask these points, a batch at a time; the good ones whose line of sight the game shared with an earlier point (bridge 6). */
+    const askAll = async (list: ReadonlyArray<{ x: number; z: number }>): Promise<Array<{ x: number; z: number }>> => {
+      const shared: Array<{ x: number; z: number }> = [];
+      for (let i = 0; i < list.length && !why; i += PLACE_BATCH) {
+        const batch = list.slice(i, i + PLACE_BATCH);
+        try {
+          const args = { pts: pointsArg(batch), ...(from ? { anchor: from } : {}) };
+          // a game whose bridge has the verb place is asked with it, and needs no eval; any other through eval, as before
+          const bridge = await verbs.bridgeInfo(signal).catch(() => undefined);
+          const byVerb = !!bridge && hasVerb(bridge, "place") && !!d.bridgeAt;
+          const text = byVerb ? await placeVerb(planet, args, signal) : await askPlanet(planet, PLACE_READER, args, signal);
+          // v=@ and v=~ mean something only from bridge 6 on, and only in the verb's answer
+          const reply = parsePlaceReply(text, { sightMarks: byVerb && answers(bridge, "placeSight") });
+          if (reply.planet !== planet) throw new Error(`the answer came from ${reply.planet}`);
+          for (const p of batch) {
+            const answer = reply.answers.find((a) => a.facts.x === p.x && a.facts.z === p.z);
+            if (!answer) continue; // cut off by the game: unchecked below
+            const verdict = judgePlace(answer);
+            out.set(key(p), verdict);
+            if (verdict.state === "ok" && verdict.notChecked?.length) shared.push(p); // not kept: asked again next time
+            else if (verdict.state !== "unchecked") placeCache.set(key(p), { at: now, verdict });
+          }
+        } catch (e) {
+          why = e instanceof Error ? e.message : String(e);
+          if (!/^no game server runs /.test(why)) console.error(`[swg-gamemaster] places on ${planet} were not checked: ${why}`);
         }
-      } catch (e) {
-        why = e instanceof Error ? e.message : String(e);
-        if (!/^no game server runs /.test(why)) console.error(`[swg-gamemaster] places on ${planet} were not checked: ${why}`);
       }
+      return shared;
+    };
+    let shared = await askAll(ask);
+    // Too many shared answers around a character: ask them again once the game has forgotten them, one for each x strip a
+    // call, rather than trust them. What is still shared after that is said to be not checked.
+    for (let round = 0; round < PLACE_SHARED_ROUNDS && !why && !signal?.aborted; round++) {
+      const again = sharedToAskAgain(shared, ask.length, round === 0);
+      if (!again.length) break;
+      await (d.sleep ?? ((ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))))(PLACE_SIGHT_SHARED_MS + PLACE_SHARED_MARGIN_MS);
+      const still = await askAll(again);
+      const asked = new Set(again.map((p) => `${p.x} ${p.z}`));
+      shared = [...shared.filter((p) => !asked.has(`${p.x} ${p.z}`)), ...still];
     }
     if (placeCache.size > 500) for (const [k, v] of placeCache) if (now - v.at >= PLACE_KEEP_MS || placeCache.size > 500) placeCache.delete(k);
     return points.map((p) => out.get(key(p)) ?? unchecked(p.x, p.z, why ?? "the game did not answer for this point"));
@@ -3326,7 +3345,13 @@ export function createGm(d: GmDeps) {
       const head = `[place] beside ${player} on ${scene}, who stands at ${Math.round(x)}, ${Math.round(z)}`;
       if (verdicts.every((v) => v.state === "unchecked")) return `${head}: not checked: ${verdicts[0]?.state === "unchecked" ? verdicts[0].why : "the game did not answer"}`;
       if (!good.length) return `${head}: no good point within ${BESIDE_RINGS.at(-1)} m. Ask again when they stand in the open.`;
-      return [`${head}: good points, nearest first, each in their sight (use one as x and z):`, ...good.map((v) => `  ${scene} ${v.x} ${v.z}  (${Math.round(Math.hypot(v.x - x, v.z - z))} m ${direction(v.x - x, v.z - z)})`)].join("\n");
+      // what the line of sight did not prove (bridge 6): an answer it shared with another point, or a point within a building's bounds
+      const unproved = (v: PlaceVerdict) => (v.state !== "ok" ? "" : v.notChecked?.length ? "; whether it is in their sight was not checked" : v.cautions?.length ? "; within a building's bounds, where the game's sight is not counted: look in game" : "");
+      const marked = good.some((v) => unproved(v));
+      return [
+        `${head}: good points, nearest first, each in their sight${marked ? " unless it says otherwise" : ""} (use one as x and z):`,
+        ...good.map((v) => `  ${scene} ${v.x} ${v.z}  (${Math.round(Math.hypot(v.x - x, v.z - z))} m ${direction(v.x - x, v.z - z)}${unproved(v)})`),
+      ].join("\n");
     },
 
     /** The canon's approved places that match a search, good spots first (catalog kind=place). Never throws. */
