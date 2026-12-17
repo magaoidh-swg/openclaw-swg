@@ -57,6 +57,11 @@ export interface TurnDeskDeps {
   agentOf: (mode: string) => Promise<AgentIdentity | undefined>;
   /** The server as a mode sees it (its tools and limits); undefined for a mode the runner may not run. */
   view: (mode: string) => McpOptions | undefined;
+  /**
+   * Whether a tool only looks, whatever its arguments (#383): the runner does not count a call of it as doing what an
+   * answer says was done. A tool that keeps the service's own records (a ticket, a note) is not one. Unset: none is.
+   */
+  looks?: (tool: string) => boolean;
   /** The mode's own prompt (roles.ts). */
   prompt: (mode: string) => string;
   /**
@@ -120,6 +125,12 @@ export interface ClaimedTurn {
   lessons: number[];
   /** Lessons for one tool, by the tool's name: the runner adds them under that tool's description. */
   toolLessons: Record<string, string[]>;
+  /**
+   * The turn's tools that only look, whatever their arguments (#383). An answer that says something was done, or is
+   * being done, when the turn called nothing but these (and actions that read: list, read, status) is asked once
+   * more, and is then answered honestly by the runner.
+   */
+  looks: string[];
   token: string;
   limits: TurnLimits;
   /** The mode's agent, as the records name it. */
@@ -411,6 +422,7 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
         prompt: ran.words,
         lessons: ran.given,
         toolLessons: ran.tools,
+        looks: deps.looks ? (view?.tools ?? []).map((tool) => tool.name).filter((tool) => deps.looks?.(tool) === true) : [],
         token,
         limits,
         ...(agent ? { agent: agent.name } : {}),

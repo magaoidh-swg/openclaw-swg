@@ -1,4 +1,5 @@
 // The rules of a turn of this application's runner (turns.ts). Pure, no game and no store.
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { lessonsBlock } from "./lessons.ts";
 import {
@@ -21,6 +22,10 @@ import {
   TURN_TOKEN_PREFIX,
   turnHeader,
   turnTokenHash,
+  eventHeader,
+  HONEST_LINE,
+  UNKEPT_FILTER,
+  UNKEPT_WHY,
 } from "./turns.ts";
 
 
@@ -83,6 +88,23 @@ describe("a turn's rules", () => {
     expect(header).toContain("sent to kira as tells from Support");
     expect(header).toContain("may make 9 tool calls and run 180 seconds");
     expect(header).not.toContain("Where kira");
+    // what it says about its own words: advice, the runner checks the answer against the calls (#383)
+    expect(header).toContain(HONEST_LINE);
+  });
+
+  it("tells a turn the game started the same about its words when its answer is sent, and not when it is a note (#383)", () => {
+    const sent = eventHeader({ name: "GM", player: "kira", kind: "decided", quiet: false, limits: TURN_LIMITS_DEFAULT });
+    expect(sent).toContain(HONEST_LINE);
+    const note = eventHeader({ name: "GM", player: "kira", kind: "scene", quiet: true, limits: TURN_LIMITS_DEFAULT });
+    expect(note).not.toContain(HONEST_LINE);
+  });
+
+  it("is the marker the Studio's runner writes and the Turns page reads (#383)", () => {
+    const runner = readFileSync(new URL("../../apps/studio/src/studio/runner.py", import.meta.url), "utf8");
+    expect(runner).toContain(`UNKEPT = "${UNKEPT_WHY}"`);
+    const page = readFileSync(new URL("../../apps/web/src/lib/names.ts", import.meta.url), "utf8");
+    expect(page).toContain(`filter: "${UNKEPT_FILTER}",
+  why: "${UNKEPT_WHY}",`);
   });
 
   it("gives the turn where the asker is, so a question about places is answered from it (#218)", () => {

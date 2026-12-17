@@ -102,6 +102,10 @@ source for how Strands is used, and this skill does not repeat it.
   task after a grace period, as `runner.py` does.
 - **A closed port on localhost may hang in WSL** instead of refusing: a test that needs a model
   that cannot be reached uses a host under `.invalid`, which fails at once everywhere.
+- **An answer is checked against the turn's calls** (#383, `promise_in` and `acted` in `runner.py`): words that
+  say something was done with no call that does it are asked about once, then answered honestly. Test a new
+  phrasing with a recorded answer in `test_runner.py` (`TURN_105`), never by asking a live agent to promise. A turn's
+  calls are read from the stream (`Talk`); which tools only look is the service's (`looks` on the claimed turn).
 - **A turn that goes in a circle is stopped**: the same refusal three times in a row
   (`Refusals`, `REPEATS_MAX` in `agent.py`). Why:
   [what small local models could not do](../../../docs/knowledge/small-local-models.md).
