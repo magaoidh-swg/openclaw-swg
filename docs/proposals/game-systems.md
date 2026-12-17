@@ -61,7 +61,7 @@ new one, add a row, and change the section below that covers it in the same pull
 | Creature and NPC spawning, the game's own combat AI | Scenes, hunts, patrols of an arc; a lair as a phase's hunting ground (bridge 5, issue #226) | Theaters (a camp from one table), and spawners that respawn by themselves |
 | The planetary map (banks, cantinas, starports, trainers, points of interest, player cities) | Picking a place; `catalog kind=place`; a world change's own place on every player's map while it is in the game (`onMap`, the bridge verb `map`, bridge 1) | A sub-category for such a place |
 | A player's waypoints (`createWaypointInDatapad`) | A chronicle task's waypoint; a waypoint without a quest (`player action=waypoint`, with undo; bridge 1) | A waypoint in a mail |
-| Regions and cities | Names of places | A timed region that spawns from a table (`createCircleRegionWithSpawn`); news of player cities |
+| Regions and cities | Names of places | News of player cities. (A timed region that spawns from a table, `createCircleRegionWithSpawn`, is not used by decision: section 2, #155) |
 | Terrain: `getHeightAtLocation`, `isBelowWater`, `getWaterTableHeight` (exact) | Checking a place: height, water, slope (heights 3 m around) | |
 | Collision: `getCoverAtLocation` is the only script native that runs a real collision query (a 4 m sphere at ground level; 100 when it hits). `isValidLocation` always answers true and `getCollidesWithObject` always false: do not use them | Checking a place: is something solid on every side | A query with a radius of our choosing needs a change to the game |
 | Objects near a point: `getNonCreaturesInRange` (by bounding sphere), `getObjectCollisionRadius`, `getGameObjectType` with `GOT_building` | Checking a place: which building's bounds reach it, and how near its centre | |
@@ -107,7 +107,7 @@ new one, add a row, and change the section below that covers it in the same pull
 | **Message windows (SUI)** | `script/library/sui.java`: message box :179 with OK, yes/no, yes/no/cancel (:128-:144); input box :712 (127 characters, :12); list box :1003; transfer box :1444; table :1906; countdown bar :202 | **used**: a message box with OK only for narration; and (bridge 1) the verb `ask`, which opens a yes/no, a list or a text window and reports the answer as an event. A ticket's "is it fixed?" is a yes/no window | Ask a player to agree before a fix changes their character | none for that: the verb is there | #136, #151 |
 | **Faction, badges, collections, buffs, experience, skills, lots** | `script/library/factions.java`, `badge.java`, `collection.java`, `buff.java`, `xp.java`, `skill.java`; `shared/collection/collection.tab`, `shared/buff/buff.tab`, `datatables/faction/faction.tab` | **used**: `faction`, `badge`, `collection`, `grant`, `player`, `lots`, `objvar` | The event team's area tool: a badge for everyone in an area (`grantCommunityBadgeArea`, `script/event/event_tool.java:121`; `script/event/area_badge.java:85`) | **bridge work** | none |
 | **Items and creatures by name** | `datatables/item/master_item/master_item.tab`, `datatables/mob/creatures.tab`, `script/library/static_item.java`, `script/library/create.java` | **used**: `catalog`, `grant`, `spawn`, with undo | Nothing more | | #139 |
-| **Housing and structures** | `script/library/player_structure.java`, `script/structure/`, `datatables/structure/player_structure.tab` | **used** for lots only (`lots`) | Find a player's structures for a ticket ("my house is gone"). The game keeps ownership on each structure and only a lot count on the player | *unverified*: a SQL query over the structures' saved variables may answer it; not written | #136 |
+| **Housing and structures** | `script/library/player_structure.java`, `script/structure/`, `datatables/structure/player_structure.tab` | **used** for lots only (`lots`) | Find a player's structures for a ticket ("my house is gone"). The game keeps ownership on each structure and only a lot count on the player | The owner is a column of every tangible object, `owner_id` (`schema:tangible_objects.tab:5`, indexed at `:19`): a read-only SQL query over it answers, with no object variable; not written | #136 |
 | **Vendors** | `script/terminal/vendor.java`, `script/library/vendor_lib.java`, natives at `base_class:18172`-`18209` | Not used | Read a vendor's state for a ticket | *unverified* | #136 |
 | **Instances** | `script/library/instance.java` (`requestInstanceMovement` :235), `script/systems/instance/instance_manager.java`, `datatables/instance/instance_datatable.tab` | Not used | Clear a lockout for support (`cmdSetInstanceAuthorized`) | **bridge work**. *Unverified* in game | #136 |
 | **Wardens** (players who moderate chat) | Commands `grantWarden`, `deputizeWarden`, `setWardenLoginMessage` in `shared/command/command_table.tab` | Not used | Not proposed. Named here so nobody builds a second kind of moderator | | none |
@@ -124,7 +124,7 @@ new one, add a row, and change the section below that covers it in the same pull
 | **Comm calls, spatial chat, moods, animations** | `commPlayers`, `script/library/chat.java`, `script/library/ai_lib.java` | **used**: `narrate how=comm`, `actor`, a character that answers | Nothing more | | |
 | **Mail** | As in section 1 | **used**: narration a player keeps | A mail that carries the waypoint of the place it speaks of | **bridge work** | none |
 | **Message windows (SUI)** | As in section 1 | **used**: the letter of a story, shown with an OK button; a `choice` step of a playable story (a list of two to eight lines, and the story takes the branch the player picked, with no model); an agent's own question (`ask`) | "Do you want this story?" before it starts | none for that: the verb is there | #151 |
-| **NewsNet terminals** | `script/systems/gcw/newsnet_terminal.java`; 23 terminals in the buildout tables | Not used in the game yet. The service keeps the news and makes each planet's edition (`news`, the News page): step 1 of [the design](news-terminals.md), **used** by agents and by characters that answer | The terminals show that edition: step 2 | **bridge work**: one script on the terminals and a bridge verb | #131 |
+| **NewsNet terminals** | `script/systems/gcw/newsnet_terminal.java`; 23 terminals in the buildout tables; `object/tangible/terminal/terminal_newsnet.tpf:23` lists `gm.gm_news` | **used**: the service keeps the news and sends each planet its edition, which its terminals show (`news`, the News page; the bridge verb `news`, bridge 1; [the design](news-terminals.md), steps 1 to 3) | | Built | #131 |
 | **The planetary map** | `getPlanetaryMapLocations` (`base_class:18286`), `script/library/planetary_map.java`, `datatables/planet_map/map_locations.tab` | **used** to read: the place picker and `catalog kind=place` (`packages/core/places.ts`) | Put a place of the game master's on every player's map while a phase runs: `addPlanetaryMapLocation` (`base_class:18234`, read in `src:…/serverScript/src/shared/ScriptMethodsMap.cpp:61`) takes an object, a free-text name, a point and a category that must exist in `shared/player/planet_map_cat.tab`. Vendors and war bases do this (`script/terminal/vendor.java:128`, `script/library/hq.java:952`). `MLT_DYNAMIC` (:18220) is not saved by the game | none: the bridge verb `map` (bridge 1) lists a world change's object when the change says `onMap`, and the service puts the place back after a restart. *Unverified*: how the client draws a free-text name | #152 |
 | **A player's waypoints** | `createWaypointInDatapad` (`base_class:5120`), `setWaypointName` (:5303), colour (:5239), `destroyWaypointInDatapad` (:5175) | **used**: a chronicle task's waypoint, and a waypoint with no quest (`player action=waypoint`, journalled with undo; the bridge verb `waypoint`, bridge 1) | A waypoint that rides in a mail | none | #152 |
 | **Terrain, collision, objects near a point** | `getHeightAtLocation`, `isBelowWater`, `getWaterTableHeight`, `getCoverAtLocation`, `getNonCreaturesInRange` | **used**: the place check (`packages/core/placecheck.ts`). What it cannot see is in the design document | `requestLocation` (`base_class:17562`), the search the game's own missions use to find a free spot with water and slope checked | *unverified*: read as a signature only | #138 |
@@ -277,10 +277,9 @@ In order of what they protect or unlock, each with the system it rides on.
    reports the answer as an event; a story gets a "choice" step that waits for it. It gives a
    story its first branch and a player the chance to decline one, with no model in the loop.
    Rides on SUI.
-5. **The server's news on the NewsNet terminals.** The service already keeps the news and makes
-   an edition for each planet (step 1 of [news-terminals.md](news-terminals.md)); the terminals,
-   which players pass on arrival, do not show it yet. Step 2 is one script on the terminal and a
-   bridge verb. Rides on the NewsNet terminal script. Issue #131.
+5. **The server's news on the NewsNet terminals.** Built (issue #131, bridge 1): the service keeps
+   the news and sends each planet its edition, and the terminals players pass on arrival show it
+   (`gm.gm_news` on the terminal, [news-terminals.md](news-terminals.md)).
 6. **The game master's places on the map, and a waypoint without a quest.** Built (issue #152,
    bridge 1). While a phase runs,
    its place is on every player's planetary map under an existing category, and one call gives a
@@ -428,28 +427,33 @@ All read-only, all for a player who is online, unless marked.
 | About | Available | Status |
 |---|---|---|
 | Class and level | Class, display name, trader type, level | **used** (`situation`) |
-| Expertise | The trees and boxes chosen | **bridge work** |
-| Second careers | Pilot side and tier; beast master; politician; chronicler, with quests made and completed | **bridge work** |
-| Gear | Every worn item by slot, its name, required level; weapon damage and speed; lightsaber and crystals; armour class; set pieces | **bridge work** (weapon template: **used**) |
+| Expertise | The boxes chosen | **used** (`situation full=true`, `gm_bridge_player.java` `profile`) |
+| Second careers | Pilot side and tier; beast master; chronicler skill boxes | **used** (`situation full=true`, `gm_bridge_player.java` `profile`). A politician and a chronicler's quests made and completed: **bridge work** |
+| Gear | The weapon (name, damage, speed, and whether it is above the game's own table); every worn item by name | **used** (`situation full=true`, `gm_bridge_player.java` `profile`). Slots, required levels, lightsaber crystals, armour class and set pieces: **bridge work** |
 | An out-of-scale weapon | Compare its damage with the game's balance table for its level | **bridge work.** No marker for admin weapons exists |
 | Money | Cash and bank | **used** (`inspect`) |
-| Vehicles, mounts, pets, beasts, ships | From the datapad, by kind and name | **bridge work** |
-| Home | The declared residence; housing lots used | **bridge work** (lots: **used**) |
+| Vehicles, mounts, pets, beasts, ships | From the datapad, by kind and name | **used** (`situation full=true`, `gm_bridge_player.java` `profile`) |
+| Home | The declared residence, where it is; housing lots used | **used** (`situation full=true`, `gm_bridge_player.java` `profile`) (lots: `lots`) |
 | Houses, harvesters, factories owned | The game keeps only a lot count on the player, and ownership on each structure | **not possible** from the player |
-| Guild | Name, rank, title, leader, wars. Works offline | **bridge work** (name: **used**) |
-| City | Citizenship, mayor, militia. Works offline | **bridge work** |
+| Guild | Name, abbreviation, title, whether they lead it | **used** (`situation full=true`, `gm_bridge_player.java` `profile`); rank and wars: **bridge work** |
+| City | Citizenship, and whether they are its mayor | **used** (`situation full=true`, `gm_bridge_player.java` `profile`); militia: **bridge work** |
 | Spouse | Name | **bridge work** |
-| Badges and places visited | Badge names; exploration badges are the only travel record | **bridge work** (count: **used**) |
+| Badges and places visited | Badge names; exploration badges are the only travel record | **used** (`situation full=true`, `gm_bridge_player.java` `profile`) |
 | Collections | Completed ones; kill counters | **bridge work** |
 | Quests done | Names of completed quests | **used** (`quest`) |
-| War record | Rank, rating, lifetime points and kills, highest rank held | **bridge work** |
+| War record | Rank, rating, lifetime points and kills, highest rank held | **used** (`situation full=true`, `gm_bridge_player.java` `profile`) |
 | Bounties | On the player, and the ones they hunt | **bridge work** |
 | Age and time | Character age, time played, last login (offline too) | **used** |
 | Now | In combat, crafting, performing and what, swimming, mounted, piloting, in a camp, in which building, active buffs, missions held, waypoints set | Partly **used** |
 
+**Kept by the game, with no script native that reads it**: a friends and an ignore list (on the
+player object, `src:…/PlayerObject.h:541`-`:542`) and the chosen title (saved, `db:player_objects.tab`
+`skill_title`). Chat rooms exist (`chatCreateRoom`, `base_class:3631`), and every character's account
+is a column (`station_id`), so how many characters an account has is a SQL query.
+
 **Does not exist in the game**, so the service would have to record it itself if it is wanted: a
-friends list, chat channels, a chosen title, a list of owned buildings, deaths, recent kills,
-travel history, play sessions, who someone has grouped with, how many characters an account has.
+list of owned buildings (the owner is on each building), deaths, recent kills, travel history, play
+sessions, who someone has grouped with.
 
 Not to be shown to an agent: account names and ids.
 

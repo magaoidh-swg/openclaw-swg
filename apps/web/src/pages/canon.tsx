@@ -849,7 +849,7 @@ function Editor({ initial, id, own, onSaved }: { initial: Draft; id?: string; ow
                 }}
               />
               <p className="text-xs text-muted-foreground">
-                Leave it empty for an arc that everyone lives in. Or name who it concerns that the game cannot check: one faction ("Rebel characters"), a guild, new players, a few named characters. The game master then stages it only for them.
+                Leave it empty for an arc that everyone lives in. Or name who it concerns that the game cannot check: one faction ("Rebel characters"), a guild, new players, a few named characters. The game master is told, and stages it for them; the service does not check it: a character outside it who takes part is counted and paid like anyone.
                 Planets go in "Where it applies" above, where they are checked and used. For a single character, a playable story is the better fit.
               </p>
             </div>

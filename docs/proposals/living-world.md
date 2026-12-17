@@ -301,11 +301,11 @@ A phase can list world changes for a place. Available today:
 
 | Change | How | Survives restart |
 |---|---|---|
-| Who walks the streets | Change what a town spawner spawns, or add our own spawners | Our own spawners do; changes to the game's spawners must be reapplied |
-| Named characters appear | Spawn, name and persist an NPC | Yes |
-| Props, barricades, banners, wreckage | Create and persist objects | Yes |
+| Who walks the streets | Change what a town spawner spawns, or add our own spawners | No: our own keeper is placed again by the service; changes to the game's spawners would have to be reapplied |
+| Named characters appear | Spawn and name an NPC | No: placed again by the service within a minute |
+| Props, barricades, banners, wreckage | Create objects | No: placed again by the service within a minute |
 | Guards and faction banners switch sides | Add GCW points for a side in that region; the town's guards and banners follow | Yes, the score is saved, and it decays by itself over time |
-| A zone with its own rules | Create a named region | Yes |
+| A zone with its own rules | Create a named region | Yes: the game saves a region (not built) |
 | Weather | Set per planet | No, reapplied |
 | A whole dressed area (as holidays do) | Only where the area was authored in advance | Reapplied |
 

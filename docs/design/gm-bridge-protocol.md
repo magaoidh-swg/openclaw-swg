@@ -1,6 +1,6 @@
 # GM bridge protocol (SWG Source)
 
-Protocol version **2**, bridge version **3** ([section 6](#6-versions) says what each number
+Protocol version **2**, bridge version **7** ([section 6](#6-versions) says what each number
 means, and which bridge first had each verb). The contract between the game-side endpoint
 `gm.gm_bridge` (Java, in the server's `dsrc` scripts) and any caller.
 
