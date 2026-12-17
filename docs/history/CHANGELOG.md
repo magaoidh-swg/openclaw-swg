@@ -6,6 +6,29 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+## Server 0.42.0
+
+Bridge 8 on the service's side (#313, #267): a playable story's plain message is done when the player
+presses OK, and the Now and Settings pages warn when the game was started with the character builder
+on. Also: a story draft with a field the plan does not have is refused with where it belongs, an
+agent's story draft with no level is held to level 1's reward table, and the draft's answer ends with
+the saved story read back (#314); no plugin, agent host or gateway in what agents read (#315). The
+new game image with **GM bridge 8** (swgsource-dsrc `447020a`, the release `gm-bridge-8`) is what
+this release asks for; on a game with bridge 7 everything works as in 0.41.0.
+
+**Read this before you update a running server.** Each point is in the entry it belongs to, below.
+
+- **`--bridge-check` asks for bridge 8 (#313, #267)**: on a game that still runs bridge 7 it says
+  "not complete: install GM bridge 8" and exits 1, and the Now page and Settings say whether the
+  character builder is on is "not known". Nothing stops working on bridge 7.
+- **On a game with bridge 8 a story's plain message waits for OK (#313)**: a story whose message
+  step was shown and completed under 0.41.0 is not affected; a message shown after the update stays
+  the open step until the player presses OK. Closing the window completes nothing.
+- **A story draft is checked harder when it is saved (#314)**: an unknown field anywhere in its
+  plan is refused, and an agent's draft with no level is held to the reward table for level 1.
+  Approved stories start as before.
+- **No store migration**, no new setting.
+
 ### Bridge 8 on the service's side: a story's message done on OK, and the character builder warned of (#313, #267)
 
 **Read this before you update a running server.** The newest bridge this service knows is **8**, so
