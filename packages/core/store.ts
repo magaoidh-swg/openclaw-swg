@@ -848,8 +848,13 @@ export interface Store {
   getTicket(id: number): Promise<Ticket | undefined>;
   /** Newest first. `open`: true for every ticket that is not closed, false for the closed ones. */
   tickets(filter?: { states?: readonly TicketState[]; open?: boolean; player?: string; limit?: number }): Promise<Ticket[]>;
-  /** Write what a move changed (packages/core/ticket.ts decides the moves). `mark`: the newest call of the activity log now. */
-  updateTicket(id: number, change: TicketChange & { mark?: number }, now: string): Promise<void>;
+  /**
+   * Write what a move changed (packages/core/ticket.ts decides the moves). `mark`: the newest call of the activity log now.
+   * Every write counts the ticket's `version` up. `was`: the version the move was decided from. The change is written only
+   * while the ticket still has it, so of two moves decided from the same reading one is written and the other is not
+   * (#410). False: nothing was written.
+   */
+  updateTicket(id: number, change: TicketChange & { mark?: number }, now: string, was?: Pick<Ticket, "version">): Promise<boolean>;
   /** Add one line to a ticket's timeline. */
   addTicketEntry(ticket: number, e: Pick<TicketEntry, "kind" | "who" | "text" | "data">, now: string): Promise<void>;
   /** A ticket's timeline, oldest first. */
@@ -1659,6 +1664,23 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
       `create index attendance_open on attendance (since)`,
     ],
   },
+  // 42: a ticket's version (issue #410). Every write counts it up, and a move is written only while the ticket still has
+  // the version it was decided from. Before it, a verify that ran beside a close wrote over the close: such a ticket kept
+  // `closed_as` and the close's summary with a state that is not closed, and every list showed it open. Closing is final
+  // (a closed ticket allows no move), so the close wins: those tickets are closed again, with a line in their timeline.
+  {
+    id: 42,
+    sqlite: [
+      `alter table ticket add column version integer not null default 0`,
+      `insert into ticket_entry (ticket, ts, kind, who, text) select n, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), 'note', 'the service', 'Closed again by the update (store migration 42): it was closed as ' || replace(closed_as, '_', ' ') || ', and a change that ran beside the close wrote the state ' || state || ' over it. A closed ticket stays closed.' from ticket where closed_as is not null and state <> 'closed'`,
+      `update ticket set state = 'closed', updated = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where closed_as is not null and state <> 'closed'`,
+    ],
+    postgres: [
+      `alter table ticket add column version bigint not null default 0`,
+      `insert into ticket_entry (ticket, ts, kind, who, text) select n, to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'), 'note', 'the service', 'Closed again by the update (store migration 42): it was closed as ' || replace(closed_as, '_', ' ') || ', and a change that ran beside the close wrote the state ' || state || ' over it. A closed ticket stays closed.' from ticket where closed_as is not null and state <> 'closed' order by n`,
+      `update ticket set state = 'closed', updated = to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') where closed_as is not null and state <> 'closed'`,
+    ],
+  },
 ];
 
 const EVENT_RUN_COLUMNS = "event, state, herald, reward, rule, opened, closed, boot, alive, result, updated";
@@ -1807,8 +1829,8 @@ function toWorld(r: WorldRow): WorldChange {
   };
 }
 
-const TICKET_COLUMNS = "n, opened, updated, player, words, state, closed_as, role, client, verified, plan, approval, step, asked, fixed, summary, mark";
-type TicketRow = { n: number | string; opened: string; updated: string; player: string; words: string; state: string; closed_as: string | null; role: string; client: string; verified: string; plan: string | null; approval: number | string | null; step: number | string; asked: string | null; fixed: number | string | null; summary: string | null; mark: number | string };
+const TICKET_COLUMNS = "n, opened, updated, player, words, state, closed_as, role, client, verified, plan, approval, step, asked, fixed, summary, mark, version";
+type TicketRow = { n: number | string; opened: string; updated: string; player: string; words: string; state: string; closed_as: string | null; role: string; client: string; verified: string; plan: string | null; approval: number | string | null; step: number | string; asked: string | null; fixed: number | string | null; summary: string | null; mark: number | string; version: number | string };
 
 function toTicket(r: TicketRow): Ticket {
   return {
@@ -1829,6 +1851,7 @@ function toTicket(r: TicketRow): Ticket {
     ...(r.fixed !== null && r.fixed !== undefined ? { fixed: Number(r.fixed) === 1 } : {}),
     ...(r.summary ? { summary: r.summary } : {}),
     mark: Number(r.mark),
+    version: Number(r.version),
   };
 }
 
@@ -3184,7 +3207,7 @@ function build(db: Db, kind: string, where: string): Store {
       return (await db.all<TicketRow>(`select ${TICKET_COLUMNS} from ticket${where.length ? ` where ${where.join(" and ")}` : ""} order by n desc limit ?`, args)).map(toTicket);
     },
 
-    async updateTicket(id, change, now) {
+    async updateTicket(id, change, now, was) {
       const sets = ["updated = ?"];
       const args: unknown[] = [now];
       const column = { state: "state", verified: "verified", step: "step", closedAs: "closed_as", plan: "plan", approval: "approval", asked: "asked", fixed: "fixed", summary: "summary", mark: "mark" } as const;
@@ -3194,7 +3217,9 @@ function build(db: Db, kind: string, where: string): Store {
         sets.push(`${column[key]} = ?`);
         args.push(typeof value === "boolean" ? (value ? 1 : 0) : value);
       }
-      await db.run(`update ticket set ${sets.join(", ")} where n = ?`, [...args, id]);
+      // One statement checks and writes: of two moves decided from the same reading, the second finds the ticket moved on.
+      const rows = await db.all<{ n: number | string }>(`update ticket set ${sets.join(", ")}, version = version + 1 where n = ?${was ? " and version = ?" : ""} returning n`, [...args, id, ...(was ? [was.version] : [])]);
+      return rows.length === 1;
     },
 
     async addTicketEntry(ticket, e, now) {

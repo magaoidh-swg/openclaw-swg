@@ -57,6 +57,8 @@ export interface Ticket {
   summary?: string;
   /** The newest entry of the activity log when the ticket last changed: the reads after it belong to the next `verify`. */
   mark: number;
+  /** Counted up by every write: a move is written only while the ticket still has the version it was decided from (#410). */
+  version: number;
 }
 
 /**
@@ -317,6 +319,40 @@ function entryLines(e: TicketEntry): string[] {
       // approved, refused, expired, note
       return [`${head}${e.kind} by ${e.who}${e.text ? `: ${e.text}` : ""}`];
   }
+}
+
+/** Who an open ticket waits on, in a few words: the agent ("you"), a person, or the player. */
+export function waitsOn(t: Pick<Ticket, "state" | "approval" | "asked" | "fixed">): string {
+  switch (t.state) {
+    case "planned":
+      return `waits for a person (approval ${t.approval ?? "?"})`;
+    case "done":
+      return t.asked ? "waits for the player's answer" : "waits for you to ask the player";
+    case "confirmed":
+      return t.fixed ? "the player says fixed: waits for you to close it" : "the player says not fixed: waits for you";
+    case "closed":
+      return "closed";
+    default:
+      return "waits for you";
+  }
+}
+
+/** Most open tickets a turn is given (#410): a player may have TICKET_OPEN_MAX of their own and reports beside them. */
+export const TURN_TICKETS_MAX = 8;
+
+/**
+ * A player's open tickets as a turn of the mode that works them is given them, read from the store as the turn starts
+ * (#410, #383): the record, so that a summary of earlier turns is never the only source of what is open. Nothing when
+ * the player has none. Short on purpose: it is paid on every such turn.
+ */
+export function openTicketsBlock(player: string, tickets: readonly Ticket[]): string | undefined {
+  const open = tickets.filter((t) => t.state !== "closed").slice(0, TURN_TICKETS_MAX);
+  if (!open.length) return undefined;
+  const words = (s: string) => (s.length > 80 ? `${s.slice(0, 80)}…` : s);
+  return [
+    `${player}'s open tickets, read from this server as this turn started. This is the record: a summary of earlier turns is your memory, and where they differ this is right.`,
+    ...open.map((t) => `- ${t.id} ${t.state}, ${waitsOn(t)}: "${words(t.words.replace(/\s+/g, " "))}"`),
+  ].join("\n");
 }
 
 /** One ticket on one line, for a list. */

@@ -19,6 +19,7 @@ import { offText, type AgentIdentity } from "./agents.js";
 import { lessonsForName } from "./lessons.js";
 import type { McpOptions, Refused } from "./mcp.js";
 import { notesBlock } from "./notes.js";
+import { openTicketsBlock, TURN_TICKETS_MAX } from "./ticket.js";
 import { agentOfKey, SESSION_BLOB_MAX, sessionIdOf, sessionOfKey, sessionOfPrefix, sessionParts } from "./sessions.js";
 import { characterKey } from "./tells.js";
 import { liveText, nameSlot } from "./prompts.js";
@@ -86,6 +87,11 @@ export interface TurnDeskDeps {
    * rehearsal of a draft they have running, to a mode that steers it (#357). Undefined: nothing to say. Unset: not asked.
    */
   aside?: (player: string, mode: string) => Promise<string | undefined>;
+  /**
+   * Whether a turn of this mode is given the player's open tickets from the store (#410): the mode that works tickets,
+   * so that a summary of earlier turns is never its only source of what is open. Unset: no mode is.
+   */
+  tickets?: (mode: string) => boolean;
   /** The working notices: after `ackAfterMs` with nothing sent, "On it"; then every `stillWorkingMs`, at most five. */
   notices?: { ackAfterMs: number; stillWorkingMs: number; setTimer?: (fn: () => void, ms: number) => unknown; clearTimer?: (h: unknown) => void };
   now?: () => number;
@@ -393,6 +399,8 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
       const aside = t.kind === "tell" && deps.aside ? await deps.aside(t.player, t.mode).catch(() => undefined) : undefined;
       // What this name keeps about the player (issue #217): given every turn, so the model need not call notes to read them.
       const notes = await store.playerNotes({ player: t.player.toLowerCase(), name: t.name.toLowerCase() }).catch(() => []);
+      // The player's open tickets, from the store, for the mode that works them (#410): nothing when they have none.
+      const tickets = deps.tickets?.(t.mode) ? openTicketsBlock(t.player, await store.tickets({ open: true, player: t.player.toLowerCase(), limit: TURN_TICKETS_MAX }).catch(() => [])) : undefined;
       const view = deps.view(t.mode);
       // The fixed part first, the same for every player of the name; this turn's own part after it (issue #286).
       const parts = turnParts({
@@ -403,6 +411,7 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
         instructions: view?.instructions,
         prompt: ran.text,
         lessons: ran.general,
+        ...(tickets ? { tickets } : {}),
         notes: notesBlock(t.player, notes),
       });
       return {

@@ -267,16 +267,17 @@ export const TURN_HEADING = "THIS TURN (written by the service for this turn; th
  *   mode's built-in one), then the lessons for the name. The same for every player of a name until a
  *   version or a lesson changes, so the provider can keep it in its cache from one turn to the next.
  * - `turn`: what is this turn's own: who it answers, where they stand and its limits (the header),
- *   then the notes kept about the player for this name (issue #217), as data under the service's heading.
+ *   the player's open tickets for the mode that works them (#410), then the notes kept about the player for
+ *   this name (issue #217), as data under the service's heading.
  *
  * The runner puts a cache breakpoint between the two and adds the date to the second. A version or a
  * lesson that says otherwise changes nothing the service allows: the service refuses the call whatever
  * the model decided.
  */
-export function turnParts(o: { header: string; instructions?: string; prompt: string; lessons: readonly { text: string }[]; notes?: string }): { fixed: string; turn: string } {
+export function turnParts(o: { header: string; instructions?: string; prompt: string; lessons: readonly { text: string }[]; tickets?: string; notes?: string }): { fixed: string; turn: string } {
   const rules = o.instructions?.trim();
   const fixed = `${SERVICE_HEADING}${rules ? `\n${rules}` : ""}\n\n${PROMPT_HEADING}\n${o.prompt.trim()}${lessonsBlock(o.lessons)}`;
-  const turn = [o.header.trim(), o.notes?.trim()].filter(Boolean).join("\n\n");
+  const turn = [o.header.trim(), o.tickets?.trim(), o.notes?.trim()].filter(Boolean).join("\n\n");
   return { fixed, turn: `${TURN_HEADING}\n${turn}` };
 }
 
