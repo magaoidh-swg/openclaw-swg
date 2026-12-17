@@ -56,6 +56,17 @@ For the name without a port, put the host's reverse proxy in front: route the na
 container's port 8080 and leave responses unbuffered (the live feed, the chat and MCP all stream).
 One stack serves one game server; a second game server gets a second stack and its own name.
 
+**A test stack beside a deployed one.** Changes are verified on a second, small game of the same
+image with a second stack of this service, so the server people play on stays free of test
+content. It has its own containers, network, ports, tokens and store, and its service names the
+test game's containers (check `hello` answers for the test game before a test: a stack reaches its
+game by container name). Its game is named apart from the deployed one, and when that name is not
+the default, `readyLine` in the configuration says `Cluster <name> is ready for players`. A
+provider's key is saved on an open web application only with a password set for the moment of
+saving (#277). Keep the store on a snapshot-able volume and reset it, with the game's database,
+to a clean state between test passes: a newer image migrates the store forward only. Run it on
+demand, not always.
+
 ## The pages
 
 The pages are grouped by what a person came to do. The page "What the words mean" explains every term the

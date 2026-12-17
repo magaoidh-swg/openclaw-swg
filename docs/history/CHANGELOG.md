@@ -6,6 +6,15 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **Changes are verified on a test stack; the deployed server gets health and one smoke check** (#377).
+  `AGENTS.md` (section 4 step 9, "Rules that have cost us before", section 6), the skills `gm-workflow` and
+  `gm-in-game-test`, and `docs/stack.md`: a change is seen working on a second game and game master stack beside
+  the deployed one (the `sha-*` images of `main` before a release), reset between test passes; the deployed server
+  is checked by health, unchanged settings and one smoke check that writes nothing into its content. Proof uses the
+  cheapest rung that shows the change: server-side first, a game client that only stands there when needed, never
+  a play-through; test characters are placed server-side and never steered, and what was stubbed is said.
+  Documents only; nothing changes for a running server.
+
 - **The menu names only what the server has** (#388). On a Core3 server, three lines of the menu (and of "The pages"
   on "What the words mean") still named what that server lacks: Records listed the game log, changes and the audit;
   Connect a coding agent named a Tester key; Rules named the test list. Each line is now made for the server
