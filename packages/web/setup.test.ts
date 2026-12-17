@@ -102,7 +102,7 @@ describe("the setup page's steps", () => {
     { id: "ollama", label: "Ollama", has_key: false, needs_key: false, needs_url: true, base_url: null },
   ];
   it("says what is true for each step, and opens the first that is not done", () => {
-    const fresh = setupSteps({ game: { ok: false, text: "The service cannot reach the game: no such container" }, rulesetFrom: "unset", providers, names: [], turns: [] });
+    const fresh = setupSteps({ game: { ok: false, text: "This application cannot reach the game: no such container" }, rulesetFrom: "unset", providers, names: [], turns: [] });
     expect(fresh.map((s) => [s.id, s.done])).toEqual([
       ["game", false],
       ["rules", false],
@@ -137,11 +137,11 @@ describe("the setup page's steps", () => {
   it("marks the game connected only when the game answered, and otherwise says why it cannot be reached (#364)", () => {
     const bridge = { text: "bridge 8, protocol 2", bridge: 8, hello: true, protocol: 2, verbs: [], lacks: [] };
     // the error of the whole overview
-    expect(gameStep({ error: "connect ECONNREFUSED" })).toEqual({ ok: false, text: "The service cannot reach the game: connect ECONNREFUSED." });
+    expect(gameStep({ error: "connect ECONNREFUSED" })).toEqual({ ok: false, text: "This application cannot reach the game: connect ECONNREFUSED." });
     // a fresh stack whose game container does not exist: the overview has no error, its online says why
     const missing = gameStep({ driver: "swg-source", tools: 53, online: "unavailable: docker inspect failed: connect ENOENT /var/run/docker.sock", bridge: null });
     expect(missing.ok).toBe(false);
-    expect(missing.text).toBe("The service cannot reach the game: docker inspect failed: connect ENOENT /var/run/docker.sock.");
+    expect(missing.text).toBe("This application cannot reach the game: docker inspect failed: connect ENOENT /var/run/docker.sock.");
     expect(missing.text).not.toContain("answers");
     // the game runs, and its GM bridge said nothing
     expect(gameStep({ driver: "swg-source", tools: 53, online: "2 online", bridge: null })).toMatchObject({ ok: false, text: expect.stringContaining("its GM bridge does not answer") });
@@ -151,7 +151,7 @@ describe("the setup page's steps", () => {
     // the bridge said hello
     expect(gameStep({ driver: "swg-source", tools: 53, online: "2 online", bridge }, "bridge 8")).toEqual({ ok: true, text: "The game answers. bridge 8." });
     // a driver with no bridge: its own check passed
-    expect(gameStep({ driver: "core3", tools: 40, online: "Kira  account=7 admin=0  tatooine  ip=10.0.0.9" })).toEqual({ ok: true, text: "The game answers: the service reads who is online." });
+    expect(gameStep({ driver: "core3", tools: 40, online: "Kira  account=7 admin=0  tatooine  ip=10.0.0.9" })).toEqual({ ok: true, text: "The game answers: this application reads who is online." });
     expect(setupSteps({ game: missing, names: [], turns: [] })[0]).toMatchObject({ done: false, now: missing.text });
   });
 

@@ -21,7 +21,7 @@ export const RECORDS: NavItem[] = [
   { to: "/turns", needs: "turns", label: "Turns", about: "Every answer this application's own agent gave to a player: who asked, how it ended, what it used and the tool calls it made. Stop one that runs." },
   { to: "/changes", needs: "changes", label: "Changes", about: "What the game master changed in the game, with undo where there is one." },
   { to: "/given", needs: "budgets", label: "Given", about: "Everything the game master gave or promised: by day, by agent and by character, with the budgets and what is left of each." },
-  { to: "/feedback", needs: "approvals", label: "Feedback", about: "What people said about finished work: tickets, stories, calls agents made, the Studio's replies, each with a copy of what it was about. Review feedback turns it into lessons and prompt versions for you to approve." },
+  { to: "/feedback", needs: "approvals", label: "Feedback", about: "What people said about finished work: calls agents made and their turns, and where this server has them tickets, stories and the Studio's replies, each with a copy of what it was about. Where this server has the Studio, Review feedback turns it into lessons and prompt versions for you to approve." },
   { to: "/usage", needs: "usage", label: "Model use", about: "What this application's own model calls used in the last 7 or 30 days: by job, by agent and by model, with tokens, failures and an estimated cost." },
   { to: "/events", needs: "events", label: "Game log", about: "What the game server reported: logins, finished quests, what a scene's characters heard." },
   { to: "/audit", needs: "audit", label: "Audit", about: "For the owner alone, behind the password every time: what was given and changed and by whom, the team's characters by account and their bazaar listings, and what the game itself does not record." },
@@ -37,7 +37,7 @@ export const NAV: Array<{ group: string; about: string; items: NavItem[] }> = [
     group: "Home",
     about: "What happens now, and what waits for you.",
     items: [
-      { to: "/", label: "Home", about: "What happens now on this server, and what waits for you: approvals, tickets, warnings." },
+      { to: "/", label: "Home", about: "What happens now on this server, what waits for you, and any warning." },
       { to: "/approvals", needs: "approvals", label: "Approvals", about: "What an agent asked for that waits for a person: approve it and it runs, refuse it and it never does." },
       { to: "/tickets", needs: "tickets", label: "Tickets", about: "Players' problems, each from the first message to \"is it fixed?\": what was checked, the fix that was proposed, who approved it, what was done." },
     ],
@@ -80,7 +80,7 @@ export const NAV: Array<{ group: string; about: string; items: NavItem[] }> = [
     group: "Setup",
     about: "How this application is set up.",
     items: [
-      { to: "/settings", label: "Settings", about: "Which AI model does which job, the keys for them, whether arcs start by their schedules, and the first-run setup." },
+      { to: "/settings", label: "Settings", about: "Which AI model does which job, the keys for them, the switches this server has, and the first-run setup." },
       { to: "/connect", needs: "agents", label: "Connect a coding agent", about: "Keys for a coding agent or a test runner you run, to use the game master in automated tests: a Tester key changes the test characters only, a Developer key opens everything. Every tool is listed under it." },
       { to: "/words", label: "What the words mean", about: "This application's words, each explained with an example." },
     ],

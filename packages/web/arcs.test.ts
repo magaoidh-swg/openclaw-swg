@@ -24,7 +24,7 @@ describe("an arc's outcome on its pages", () => {
   it("says where an arc stands on the roadmap, in a sentence", () => {
     expect(placeWords(undefined, undefined)).toBeUndefined();
     expect(placeWords("scheduled", { status: "not before 2027-04-01 00:00 UTC", armedBy: "operator" })).toBe(
-      "On the roadmap, put there by operator: its window has not opened yet (not before 2027-04-01 00:00 UTC). The service starts it by itself when everything it needs is true.",
+      "On the roadmap, put there by operator: its window has not opened yet (not before 2027-04-01 00:00 UTC). This application starts it by itself when everything it needs is true.",
     );
     expect(placeWords("waiting", { status: "Smugglers' Winter has not ended" })).toBe("On the roadmap, waiting: Smugglers' Winter has not ended. The service starts it by itself the minute everything it needs is true.");
     expect(placeWords("missed", { status: "Smugglers' Winter ended with driven-out" })).toBe("Missed: Smugglers' Winter ended with driven-out. An arc runs once: to tell it again, write it again as a new draft.");

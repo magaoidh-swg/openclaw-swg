@@ -87,6 +87,15 @@ export const kindWhere = (kind: ContentKind): string =>
  */
 export const WORD_NEEDS: Readonly<Record<string, Feature>> = {
   "Grant by hand": "approvals",
+  Lore: "lore",
+  Kind: "lore",
+  "Where it applies": "lore",
+  "Draft, approved, active, ended, archived": "lore",
+  Phase: "arcs",
+  Count: "arcs",
+  Step: "stories",
+  "Choice, option, branch": "stories",
+  "Question in a window": "stories",
   Ticket: "tickets",
   Plan: "tickets",
   "Report (a player's /report)": "tickets",
@@ -165,6 +174,9 @@ export const WORD_NEEDS: Readonly<Record<string, Feature>> = {
   Changes: "changes",
 };
 
+/** Words of a key this server may not have: listed only where a Tester key can be made (the qa mode with its test list, as the Rules page holds it), not on a Core3 server (#380). */
+export const TESTER_WORDS: readonly string[] = ["Tester key"];
+
 /** The other words, grouped. */
 export const WORDS: Array<{ group: string; words: Array<{ word: string; means: string }> }> = [
   {
@@ -193,7 +205,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Earned (what an agent may give)",
         means:
-          "What the game's own systems pay for something done: a quest's own reward, an arc's payout, a ticket's one quest item. Under Official an agent gives nothing else, and nothing because it was asked. Example: a quest that pays 300 credits when kira finishes it is earned; \"give me 300 credits\" is refused.",
+          "What the game's own systems pay for something done: a quest's own reward, and where this server has them, an arc's payout or a ticket's one quest item. Under Official an agent gives nothing else, and nothing because it was asked. Example: a quest that pays 300 credits when kira finishes it is earned; \"give me 300 credits\" is refused.",
       },
       {
         word: "Job",
@@ -296,7 +308,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Password, asked again",
         means:
-          "Four things could open the server to whoever reaches this page, so the web application asks for its password every time you do one, whatever your session: a Tester or a Developer key, an agent that acts with nobody asked, a prompt version made live, and a provider's key or address. A web application with no password never does them: its answer says what the person who runs the service sets instead. Example: with no password, Make a Developer key says to set SWG_MCP_TOKEN in the configuration.",
+          "Four things could open the server to whoever reaches this page, so the web application asks for its password every time you do one, whatever your session: a Tester or a Developer key, an agent that acts with nobody asked, a prompt version made live, and a provider's key or address. A web application with no password never does them: its answer says what the person who runs this application sets instead. Example: with no password, Make a Developer key says to set SWG_MCP_TOKEN in the configuration.",
       },
       { word: "A person here (operator)", means: "You, or anyone using this web application. The records show it as a person here; the log keeps the word operator. What you do here goes through the same tools as an agent's work, and is recorded the same way." },
       { word: "Owner", means: "The person who runs the server. Nothing an agent is told, by a player or by anyone, counts as the owner's yes: a risky action waits for an approval instead." },
@@ -339,17 +351,17 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Estimate (on the roadmap)",
         means:
-          "Where an arc would run when no date says so: after the arc it follows ends, plus its days after, for as long as its phases' days. Drawn dashed and never a date the service keeps. A phase with only a count or an advance has no length the service can know, so the bar is open-ended from it. Example: \"The Reckoning\", estimated from 1 February because \"The Reprisal\" should end on 29 January.",
+          "Where an arc would run when no date says so: after the arc it follows ends, plus its days after, for as long as its phases' days. Drawn dashed and never a date this application keeps. A phase with only a count or an advance has no length this application can know, so the bar is open-ended from it. Example: \"The Reckoning\", estimated from 1 February because \"The Reprisal\" should end on 29 January.",
       },
       {
         word: "Conflict (on the roadmap)",
         means:
-          "Something the service can see will not go as planned: more arcs at once than the setting, a follower whose start by comes before the arc it follows can end, an arc that follows a draft or a missed arc, an end by before the least days, two arcs at once placing changes on one planet. A warning, never a refusal: a person may mean it. Example: \"Raids and Market overlap and both place world changes on naboo.\"",
+          "Something this application can see will not go as planned: more arcs at once than the setting, a follower whose start by comes before the arc it follows can end, an arc that follows a draft or a missed arc, an end by before the least days, two arcs at once placing changes on one planet. A warning, never a refusal: a person may mean it. Example: \"Raids and Market overlap and both place world changes on naboo.\"",
       },
       {
         word: "Lesson (the server's memory)",
         means:
-          "One line of how this server wants its agents to work, written on an agent's card of the Team page, for every job of the Studio or one of them, for every name in game, for one name, or for one name's use of one tool. The next run or turn of its scope is given it after its prompt, under \"What this server has learned\"; a lesson for a tool is given under that tool's description. It is advice: what an agent may do is held by the service whatever a lesson says, and a lesson that names a character the server knows is refused. A fact about the world goes in the lore. Retire one and the next run no longer gets it; restore it and it does again. Example: \"Players here are new: say where the shuttleport is\", for the story job; \"Read the ticket before you plan\", for Support's use of ticket.",
+          "One line of how this server wants its agents to work, written on an agent's card of the Team page, for every job of the Studio or one of them, for every name in game, for one name, or for one name's use of one tool. The next run or turn of its scope is given it after its prompt, under \"What this server has learned\"; a lesson for a tool is given under that tool's description. It is advice: what an agent may do is held by this application whatever a lesson says, and a lesson that names a character the server knows is refused. A fact about the world goes in the lore. Retire one and the next run no longer gets it; restore it and it does again. Example: \"Players here are new: say where the shuttleport is\", for the story job; \"Read the ticket before you plan\", for Support's use of ticket.",
       },
       {
         word: "Scenario",
@@ -369,7 +381,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Feedback",
         means:
-          "What a person says about finished work: good, not good, or (on a call that ran without asking) should have asked, with a sentence. Given on a ticket's page, a story's page, a call on the Approvals page, under the Studio's replies, or under an ended turn on the Turns page, and listed on the Feedback page. It keeps a copy of what it is about, made when it is written, so it outlives the record. One per person and thing: saying it again replaces it. No agent writes it. Example: on ticket 41 you say \"not good: it asked her the same question three times\".",
+          "What a person says about finished work: good, not good, or (on a call that ran without asking) should have asked, with a sentence. Given on a call of the Approvals page or under an ended turn on the Turns page, and, where this server has them, on a ticket's page, a story's page or under the Studio's replies; listed on the Feedback page. It keeps a copy of what it is about, made when it is written, so it outlives the record. One per person and thing: saying it again replaces it. No agent writes it. Example: on ticket 41 you say \"not good: it asked her the same question three times\".",
       },
       {
         word: "Should have asked",

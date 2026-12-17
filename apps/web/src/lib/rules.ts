@@ -36,7 +36,7 @@ const label = (v: RulesView, id: RulesView["ruleset"]) => v.rulesets.find((r) =>
 /** Where the ruleset as it stands came from, in one sentence. `when` formats a time. */
 export function rulesSource(v: RulesView, when: (iso: string) => string): string {
   if (v.from === "unset") return "Nobody has chosen a ruleset for this server yet, so it is held to Official, the strictest. Choose one below.";
-  if (v.from === "configuration") return `Set in the service's configuration (SWG_MCP_RULESET, or ruleset in the settings file). A choice saved here takes its place.`;
+  if (v.from === "configuration") return `Set in this application's configuration (SWG_MCP_RULESET, or ruleset in the settings file). A choice saved here takes its place.`;
   const at = v.at ? ` on ${when(v.at)}` : "";
   if (v.by === "upgrade") return `Set by the update that brought rulesets${at}: Custom, with every switch as this server behaved before, so that the update changed nothing. Official and Relaxed are your choice.`;
   return `Saved here by ${v.by ?? "a person"}${at}.${v.configured ? ` The configuration says ${label(v, v.configured)}: "Use the configuration" lets it stand.` : ""}`;

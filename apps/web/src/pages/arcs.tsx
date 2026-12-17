@@ -296,8 +296,8 @@ export function ArcPage() {
                     ) : null}
                     <span className="text-xs text-muted-foreground">
                       {a.armed?.state === "armed"
-                        ? "The service starts it by itself when its schedule allows, ends it at its end by date, and marks it missed if its window closes first."
-                        : "On the roadmap, the service starts it by itself when its schedule allows (When it runs, above), with nobody connected."}
+                        ? "This application starts it by itself when its schedule allows, ends it at its end by date, and marks it missed if its window closes first."
+                        : "On the roadmap, this application starts it by itself when its schedule allows (When it runs, above), without anyone at the page."}
                     </span>
                   </CardContent>
                 </Card>

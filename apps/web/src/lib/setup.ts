@@ -87,13 +87,13 @@ const sentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
  * own words, for one that answered.
  */
 export function gameStep(o: GameOverview, bridgeText?: string): { ok: boolean; text: string } {
-  if (o.error) return { ok: false, text: sentence(`The service cannot reach the game: ${o.error}`) };
+  if (o.error) return { ok: false, text: sentence(`This application cannot reach the game: ${o.error}`) };
   if (o.bridge) return { ok: true, text: sentence(`The game answers. ${bridgeText ?? "Its GM bridge said what it is"}`) };
-  if (o.online?.startsWith(UNAVAILABLE)) return { ok: false, text: sentence(`The service cannot reach the game: ${o.online.slice(UNAVAILABLE.length)}`) };
-  if (o.online === undefined) return { ok: false, text: "The service has no game to ask: the game's container is not set in its configuration." };
+  if (o.online?.startsWith(UNAVAILABLE)) return { ok: false, text: sentence(`This application cannot reach the game: ${o.online.slice(UNAVAILABLE.length)}`) };
+  if (o.online === undefined) return { ok: false, text: "This application has no game to ask: the game's container is not set in its configuration." };
   // what online says is not repeated: on some drivers it lists characters with their accounts and addresses
   if (o.bridge === null) return { ok: false, text: "The game's server runs, but its GM bridge does not answer: install the bridge, or check that it is compiled and loaded." };
-  return { ok: true, text: "The game answers: the service reads who is online." };
+  return { ok: true, text: "The game answers: this application reads who is online." };
 }
 
 /** The step to open first: the first that is not done; none when all are. */

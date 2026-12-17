@@ -65,7 +65,7 @@ export const STAFF: Role = {
   name: "staff",
   title: "Sandbox",
   summary: "Does what the one who asks asks, for them: look someone up, move me, revive me, give me this, spawn these around me. Acts on the one who asked and nobody else; who may ask is the server's ruleset, and this game takes tells from its staff only.",
-  purpose: "A member of the server's team who tells or mails the agent's name in game and asks for something for their own character: a lookup, a warp on their planet or to another the server has loaded, a revive, credits or an item, creatures to fight. Typed tools only, with the Lua written by the service: no code, no console, no database.",
+  purpose: "A member of the server's team who tells or mails the agent's name in game and asks for something for their own character: a lookup, a warp on their planet or to another the server has loaded, a revive, credits or an item, creatures to fight. Typed tools only, with the Lua written by this application: no code, no console, no database.",
   tools: ["guide", "approval", "status", "find", "read", "journal", "inspect", "player", "grant", "spawn"],
   reads: "data",
   limits: [

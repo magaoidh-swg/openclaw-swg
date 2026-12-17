@@ -214,7 +214,7 @@ export function GivenPage() {
                     <BudgetBar key={`c-${c.player}`} label={`${c.player}, today`} spent={c.spent} budget={g.budgets.characterDay} />
                   ))}
                   {g.today.agents.map((a) => (
-                    <BudgetBar key={`a-${a.agent ?? ""}-${a.role}-${a.client}`} label={`${a.agent ? (a.agentName ?? a.agent) : a.role === "operator" ? "A person here" : a.role === "service" ? "This application's own payouts" : roleWord(a.role)}, today`} spent={a.spent} budget={g.budgets.agentDay} hint={a.role === "service" ? "The service's own payouts: a story's quest rewards and an arc's phases. They are counted, and held to the arc's budget." : a.role === "operator" ? "What a person did in this application. It is counted and not stopped." : undefined} />
+                    <BudgetBar key={`a-${a.agent ?? ""}-${a.role}-${a.client}`} label={`${a.agent ? (a.agentName ?? a.agent) : a.role === "operator" ? "A person here" : a.role === "service" ? "This application's own payouts" : roleWord(a.role)}, today`} spent={a.spent} budget={g.budgets.agentDay} hint={a.role === "service" ? "What this application pays by itself: a story's quest rewards and an arc's phases. They are counted, and held to the arc's budget." : a.role === "operator" ? "What a person did in this application. It is counted and not stopped." : undefined} />
                   ))}
                   {g.today.arcs.map((a) => (
                     <BudgetBar key={`arc-${a.arc}`} label={`Arc: ${a.title} (${a.state}), in all`} spent={a.spent} budget={g.budgets.arc} />

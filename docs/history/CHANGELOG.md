@@ -6,6 +6,14 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **Plain words, what was left after #330** (#380). "What the words mean" on a Core3 server no longer explains what
+  that server has no page or tool for: Lore, Kind, Where it applies, the states of a lore entry, Phase and Count
+  (arcs), Step, Choice and Question in a window (stories), and the Tester key where no Tester key can be made.
+  Earned, Feedback and the Records tab Feedback name an arc, a ticket, a story or the Studio only "where this server
+  has them"; Home's and Settings' lines in the menu no longer name approvals, tickets or arcs. Every page says "this application" where it
+  said "the service": Given, the setup's first step, the open deployment's refusals, the roadmap, an arc's page and
+  its writing form, the Rules page, and the Core3 Sandbox card. Words only; nothing changes behaviour.
+
 - **A rehearsal that ended stays on its draft's page** (#379). The Lore page's "Rehearse it in game" card showed
   a rehearsal's log only while it ran, so the last lines of a whole rehearsal (its quest taken out of the journal
   and no quest experience paid, then how it ended) were never on the page. The card now lists the draft's last

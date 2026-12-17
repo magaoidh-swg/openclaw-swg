@@ -41,7 +41,7 @@ export function placeWords(place: string | undefined, row: { status: string; arm
   const by = row.armedBy ? `, put there by ${row.armedBy}` : "";
   switch (place) {
     case "scheduled":
-      return `On the roadmap${by}: its window has not opened yet (${row.status}). The service starts it by itself when everything it needs is true.`;
+      return `On the roadmap${by}: its window has not opened yet (${row.status}). This application starts it by itself when everything it needs is true.`;
     case "waiting":
       return `On the roadmap${by}, waiting: ${row.status}. The service starts it by itself the minute everything it needs is true.`;
     case "missed":
