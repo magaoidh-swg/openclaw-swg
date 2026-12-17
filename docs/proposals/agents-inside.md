@@ -10,7 +10,7 @@ A decision document for two questions the owner asked:
 
 Of the steps in section 8, the third and the fourth are built
 ([a tell's way in](../design/game-master.md#a-tells-way-in)), and so is the fifth
-([a turn of the runner](../design/game-master.md#a-turn-of-the-runner)); the rest is not. Where a statement about the game or about a library was not
+([a turn of the runner](../design/game-master.md#a-turn-of-the-runner)), and the ninth ([turns the game starts](../design/game-master.md#turns-the-game-starts)); the rest is not. Where a statement about the game or about a library was not
 checked against running code, it says *unverified*. The set-up a stranger can follow today is in
 [getting-started.md](../getting-started.md).
 
@@ -227,22 +227,28 @@ What decides the mode is in the service and in the game, never in the tell's wor
 
 ### 4.2 What of the plugin's behaviour is kept
 
-| Behaviour today | Kept as |
-|---|---|
-| `allowFrom`, `access` (`all`, `admins`, `godmode`), one refusal tell every five minutes, the answer remembered for a minute, "cannot confirm" refused | The same rules, for each name, in the service |
-| A tell that was handled is not handled again | The tell's key is unique in the store |
-| Tells written while nothing was reading are still answered | The file is read from the saved place. A tell older than ten minutes when it is read is kept and marked expired, and the sender is not answered: they have moved on |
-| "On it" after six seconds, "Still working" every 45 seconds, at most five; a tell the agent sent itself counts | The same, sent by the service |
-| What a scene's actors sense wakes the agent: only what a player causes, one message for each player and scene per read, at most six moments, nothing for a player whose turn runs, nothing from before the start | A turn of kind `scene` in that player's lane with the game master's name. Its answer is not sent as a tell, and it gets no working notices |
-| A finished or abandoned quest of the game master's wakes the agent | A turn of kind `quest` |
-| A player with an open story logs in: the agent is woken, at most once in half an hour | A turn of kind `story` |
-| Characters that answer by themselves (`wv-`, `sv-`) wake nobody | The same test, in the service |
-| An owner's tells reach the developer's agent, and no one else's do | Not kept. No name leads to the developer mode |
-| Text only; a player must be online; `/reply` does not work | The same: these are the game's |
+Each rule is now held by the service, or dropped with its reason; the full list, with the file
+that holds each, is in the design document,
+[the channel plugin's rules](../design/game-master.md#the-channel-plugins-rules-held-by-the-service).
 
-One thing is added: when a person decides an approval or a ticket's plan, the service writes a
-turn of kind `decided` into the lane that asked. The agent then tells the player the outcome
-without being asked again.
+| Behaviour of the plugin | Now |
+|---|---|
+| `allowFrom`, `access` (`all`, `admins`), one refusal tell every five minutes, the answer remembered for a minute, "cannot confirm" refused | Held for each name by the service (`route.ts`, `tells.ts`): everyone, the team or a list; one refusal in ten minutes; the game's answer kept three minutes; what cannot be confirmed refused |
+| `access` `godmode` | Dropped: a name for the team takes a lowest admin level from the game's admin table instead |
+| A tell that was handled is not handled again | Held: the tell's key is unique in the store |
+| Tells written while nothing was reading are still answered | Held: the file is read from the saved place. A tell older than ten minutes when it is read is kept and not answered: the sender has moved on |
+| "On it" after six seconds, "Still working" every 45 seconds, at most five; a tell the agent sent itself counts | Held: sent by the turn desk |
+| What a scene's actors sense wakes the agent: only what a player causes, one message for each player and scene per read, at most six moments, nothing for a player whose turn runs, nothing from before the start | Held: a turn of kind `scene` in that player's lane with the game master's name (`wake.ts`). Its answer is not sent as a tell, and it gets no working notices |
+| A finished or abandoned quest of the game master's wakes the agent; something it placed was found | Held: a turn of kind `quest`, for the quests and props this server keeps |
+| A player with an open story logs in: the agent is woken, at most once in half an hour | Held: a turn of kind `story` |
+| An answer in a window an agent opened wakes it | Held: a turn of kind `answer` in the lane of the turn that opened it |
+| Characters that answer by themselves (`wv-`, `sv-`) wake nobody | Held: the same test, in the service |
+| An owner's tells reach the developer's agent, and no one else's do | Dropped on purpose: no name leads to the developer mode |
+| Text only; a player must be online; `/reply` does not work | Unchanged: these are the game's |
+
+One thing is added: when a person decides an approval or a ticket's plan that a turn asked for,
+the service writes a turn of kind `decided` into that turn's lane. The agent then tells the player
+the outcome without being asked again.
 
 ## 5. A turn
 
@@ -605,7 +611,7 @@ Each is useful alone, and none needs the one after it.
 | 6 | **Prompts on the Names page, feedback and lessons** (issue #144) | An owner can change how Support speaks without a release, and say what went wrong |
 | 7 | **Several names in the chat server** (issue #178), a reserved name for each; the `staff` mode with "acts on the asker"; the names Writer and GM; `inspect` answers the admin level. The service's side is **built**: the `staff` mode (policy `risky`, never `none`), Writer and GM answered here, a lowest admin level for a team's name, the setting `chatNames`. The game's side is issue #200 | The team gets its two names. Needs a build of the game |
 | 8 | **`/report` opens a ticket**, with the chat the game attached | Abuse reports have evidence and a record. Needs a build of the game's scripts |
-| 9 | **Events start turns**: scenes, quests, a returning player, a decided approval. The game master and the narrator run inside | The agent host is optional for every use |
+| 9 | **Events start turns**: scenes, quests, a returning player, a decided approval. The game master and the narrator run inside (issue #211). **Built**, and not yet run in game: [turns the game starts](../design/game-master.md#turns-the-game-starts) | The agent host is optional for every use |
 | 10 | **A bridge release and an install step** | Another server can try the product without reading two forks |
 | 11 | **A weather verb**, held as a world change | The last item of the owner's list for the GM name |
 

@@ -19,10 +19,11 @@ import { lessonsForName } from "../../packages/core/lessons.js";
 import type { McpOptions, Refused } from "../../packages/core/mcp.js";
 import { liveText, nameSlot } from "../../packages/core/prompts.js";
 import { findName, type TellName } from "../../packages/core/route.js";
-import type { Store, Tell, Turn } from "../../packages/core/store.js";
+import type { Approval, Store, Tell, Turn } from "../../packages/core/store.js";
 import {
   dayStart,
   endNotice,
+  eventHeader,
   laneOf,
   limitsOf,
   newTurnToken,
@@ -42,6 +43,9 @@ import {
   turnTokenHash,
   type RunnerEnd,
   type TurnLimits,
+  type Wake,
+  type WakeSkip,
+  wakeSkipWords,
 } from "../../packages/core/turns.js";
 import { startWorkingNotices } from "./activity.js";
 
@@ -104,11 +108,20 @@ export interface TurnReport {
   tokensIn?: number;
   tokensOut?: number;
   model?: string;
+  /** What the turn's model use cost in US dollars, when the runner knew the price. */
+  cost?: number;
 }
 
 export interface TurnDesk {
   /** A routed tell to a name this application answers: queue it, or the sentence that tells the player why not. */
   take(tell: Tell, name: TellName): Promise<{ turn?: Turn; refused?: string }>;
+  /**
+   * An event of the game (issue #211): queue a turn of the name answered here for the event's mode
+   * (or the turn it answers), inside that name's limits, or say why not. One event starts one turn.
+   */
+  wake(w: Wake): Promise<{ turn?: Turn; added?: boolean; skipped?: WakeSkip }>;
+  /** A person decided a call or a plan: a turn that asked for it wakes, in its own lane, to tell the player the outcome. */
+  decided(a: Approval): Promise<{ turn?: Turn; added?: boolean; skipped?: WakeSkip }>;
   /** The next turn the runner may run, with its token; undefined when there is none. */
   claim(): Promise<ClaimedTurn | undefined>;
   /** The view a turn's token opens: its mode for the player who asked. Undefined: no running turn has it. */
@@ -189,11 +202,56 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
     quiet(t.n);
     const store = await deps.store();
     const done = await store.endTurn(t.n, { state, now: iso(), why, ...(by ? { stoppedBy: by } : {}) });
-    if (done && t.state === "running") {
+    // A turn the game started was not the player's: they are not told how it ended.
+    if (done && t.state === "running" && !t.quiet) {
       const say = endNotice(state, t.name);
       if (say) await told(t.name, t.player, say);
     }
     return done;
+  }
+
+  /**
+   * Queue a turn an event of the game started (issue #211), for the name answered here that is bound
+   * to the event's mode (or the name of the turn it answers), only while that mode's agent is on and
+   * inside the name's limits for a day. A scene's moments wait while that lane's turn runs: it reads
+   * the scene itself.
+   */
+  async function wake(w: Wake): Promise<{ turn?: Turn; added?: boolean; skipped?: WakeSkip }> {
+    const store = await deps.store();
+    const all = await names();
+    const name = w.of ? findName(all, w.of.name) : all.filter((n) => n.answers && n.mode === w.mode).sort((a, b) => a.name.localeCompare(b.name))[0];
+    if (!name || !name.answers || name.mode !== (w.of?.mode ?? w.mode)) return skip(w, "no_name");
+    const agent = await deps.agentOf(name.mode).catch(() => undefined);
+    if (!agent || agent.off || !deps.view(name.mode)) return skip(w, "agent_off");
+    const player = (w.of?.player ?? w.player).trim().toLowerCase();
+    const lane = w.of?.lane ?? laneOf(name.name, player);
+    if (w.kind === "scene" && (await store.turns({ lane, state: "running", limit: 1 })).length) return skip(w, "busy");
+    const since = dayStart(now());
+    if ((await store.nameEventTurnsSince(name.name, since)) >= name.limits.eventsPerDay) return skip(w, "events_per_day");
+    if (name.limits.dayTokens > 0 && (await store.nameTokensSince(name.name, since)) >= name.limits.dayTokens) return skip(w, "day_tokens");
+    if (name.limits.dayCost > 0 && (await store.nameCostSince(name.name, since)) * 100 >= name.limits.dayCost) return skip(w, "day_cost");
+    const { turn, added } = await store.queueTurn(
+      {
+        kind: w.kind,
+        name: name.name,
+        mode: name.mode,
+        player,
+        lane,
+        text: w.text,
+        source: w.source,
+        ...(w.about ? { about: w.about } : {}),
+        // what answers a turn whose answer was sent is sent too; everything else the game started is quiet
+        quiet: w.of ? w.of.quiet : true,
+        merge: w.merge === true,
+      },
+      iso(),
+    );
+    return { turn, added };
+  }
+
+  function skip(w: Wake, why: WakeSkip): { skipped: WakeSkip } {
+    deps.log?.(`${w.kind} for ${w.player} (${w.source}) started no turn: ${wakeSkipWords[why]}`);
+    return { skipped: why };
   }
 
   return {
@@ -205,8 +263,36 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
       const since = dayStart(now());
       if ((await store.laneTurnsSince(lane, since)) >= name.limits.perDay) return { refused: notQueued("per_day", name.name) };
       if (name.limits.dayTokens > 0 && (await store.nameTokensSince(name.name, since)) >= name.limits.dayTokens) return { refused: notQueued("day_tokens", name.name) };
+      if (name.limits.dayCost > 0 && (await store.nameCostSince(name.name, since)) * 100 >= name.limits.dayCost) return { refused: notQueued("day_cost", name.name) };
       const { turn } = await store.queueTurn({ kind: "tell", name: name.name, mode: name.mode, player: tell.from, lane, tell: tell.n, text: tell.text }, iso());
       return { turn };
+    },
+
+    wake,
+
+    async decided(a) {
+      if (a.turn === undefined) return { skipped: "no_name" };
+      const store = await deps.store();
+      const asked = await store.getTurn(a.turn);
+      if (!asked) return { skipped: "no_name" };
+      const what = a.ticket !== undefined ? `the plan of ticket ${a.ticket}` : `the call ${a.tool}`;
+      const how =
+        a.state === "refused"
+          ? `refused it${a.result ? `: ${a.result}` : ""}. It was not done and will not be.`
+          : a.state === "failed"
+            ? `approved it, and it failed: ${a.result ?? "no reason given"}.`
+            : a.ticket !== undefined
+              ? `approved it. Nothing has run yet: make its calls with ticket action=act ticket=${a.ticket}, one at a time, then read again and ask the player whether it is fixed.`
+              : `approved it, and it ran. It answered: ${a.result ?? ""}`;
+      return wake({
+        kind: "decided",
+        mode: asked.mode,
+        player: asked.player,
+        source: `approval:${a.id}`,
+        about: `approval ${a.id}`,
+        text: `(decided ${a.id}) This is not a tell. You asked for approval ${a.id} (${what}) in turn ${asked.n}. ${a.decidedBy ?? "A person"} ${how}`.slice(0, 2000),
+        of: { name: asked.name, mode: asked.mode, player: asked.player, lane: asked.lane, quiet: asked.quiet },
+      });
     },
 
     async claim() {
@@ -235,8 +321,9 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
       const history = sessionMessages(earlier, at);
       // A conversation that starts (nothing in its window) opens with the name's greeting, which also tells the player it was heard.
       const fresh = !earlier.some((e) => e.ended !== undefined && Date.parse(e.ended) >= at - SESSION_MS);
-      if (fresh && name?.greeting) await told(t.name, t.player, name.greeting);
-      const stop = startWorkingNotices({
+      if (t.kind === "tell" && fresh && name?.greeting) await told(t.name, t.player, name.greeting);
+      // A turn the game started says nothing to the player while it works.
+      const stop = t.quiet ? () => undefined : startWorkingNotices({
         name: t.player,
         ackAfterMs: deps.notices?.ackAfterMs ?? 6000,
         ackText: ACK_TEXT,
@@ -260,7 +347,15 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
         player: t.player,
         text: t.text,
         history,
-        system: turnSystem({ header: turnHeader({ name: t.name, player: t.player, limits, ...(where === undefined ? {} : { where }) }), instructions: deps.view(t.mode)?.instructions, prompt: ran.text, lessons: ran.general }),
+        system: turnSystem({
+          header:
+            t.kind === "tell"
+              ? turnHeader({ name: t.name, player: t.player, limits, ...(where === undefined ? {} : { where }) })
+              : eventHeader({ name: t.name, player: t.player, kind: t.kind, quiet: t.quiet, limits }),
+          instructions: deps.view(t.mode)?.instructions,
+          prompt: ran.text,
+          lessons: ran.general,
+        }),
         prompt: ran.words,
         lessons: ran.given,
         toolLessons: ran.tools,
@@ -306,11 +401,18 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
       if (!t || t.state !== "running") return t;
       quiet(n);
       const reply = (r.reply ?? "").trim().slice(0, REPLY_MAX);
-      const tokens = { ...(r.tokensIn !== undefined ? { tokensIn: r.tokensIn } : {}), ...(r.tokensOut !== undefined ? { tokensOut: r.tokensOut } : {}), ...(r.model ? { model: r.model.slice(0, 120) } : {}) };
+      const tokens = {
+        ...(r.tokensIn !== undefined ? { tokensIn: r.tokensIn } : {}),
+        ...(r.tokensOut !== undefined ? { tokensOut: r.tokensOut } : {}),
+        ...(r.model ? { model: r.model.slice(0, 120) } : {}),
+        ...(r.cost !== undefined ? { cost: r.cost } : {}),
+      };
       const state = r.state === "done" && !reply ? "failed" : r.state;
       const why = (r.why ?? (state === "done" ? "the model answered" : state === "failed" && r.state === "done" ? "the model answered nothing" : "")).slice(0, 300);
       // The end is written first: a turn a person stopped meanwhile is not answered.
       if (!(await store.endTurn(n, { state, now: iso(), why, ...(reply ? { reply } : {}), ...tokens }))) return store.getTurn(n);
+      // A turn the game started: its answer is its note on the Turns page, and nothing is sent.
+      if (t.quiet) return store.getTurn(n);
       if (state === "done") {
         const on = await (deps.online?.(t.player) ?? Promise.resolve(undefined)).catch(() => undefined);
         if (on === false) await store.turnUndelivered(n, `${t.player} was offline when the answer was ready`, iso());
@@ -447,6 +549,7 @@ export function runnerRoutes(
       if (num(b.tokensIn) !== undefined) r.tokensIn = num(b.tokensIn);
       if (num(b.tokensOut) !== undefined) r.tokensOut = num(b.tokensOut);
       if (str(b.model) !== undefined) r.model = str(b.model);
+      if (typeof b.cost === "number" && Number.isFinite(b.cost) && b.cost >= 0) r.cost = b.cost;
       const t = await desk.report(n, r);
       return t ? reply(res, 200, { n, state: t.state }) : reply(res, 404, { error: `no turn ${n}` });
     }

@@ -75,6 +75,36 @@ function behaves(name: string, open: () => Promise<Store>, reopen?: () => Promis
       expect(await s.getTurn(one.turn.n)).toBeUndefined();
     });
 
+    it("keeps a turn an event started once, merges only a scene's moments, and counts a name's event turns and cost; an approval keeps its turn", async () => {
+      const s = await get();
+      const name = `Keeper${run}`;
+      const at = (m: number) => `2026-12-16T13:${String(m).padStart(2, "0")}:00.000Z`;
+      const lane = laneOf(name, "kira");
+      const scene = { kind: "scene" as const, name, mode: "gamemaster", player: "Kira", lane, text: "heard: hello", source: `scene:a-${run}`, about: "scene sc-1", quiet: true, merge: true };
+      const one = await s.queueTurn(scene, at(0));
+      expect(one).toMatchObject({ added: true, turn: { kind: "scene", source: `scene:a-${run}`, about: "scene sc-1", quiet: true, tells: [], player: "kira" } });
+      // the same event read again: the same turn, nothing new
+      expect(await s.queueTurn({ ...scene, text: "again" }, at(1))).toMatchObject({ added: false, turn: { n: one.turn.n, text: "heard: hello" } });
+      // the next read's moments join the waiting scene turn; a tell of the lane does not
+      expect(await s.queueTurn({ ...scene, source: `scene:b-${run}`, text: "attacked" }, at(2))).toMatchObject({ added: false, turn: { n: one.turn.n, text: "heard: hello\n\nattacked" } });
+      const told = await s.queueTurn({ kind: "tell", name, mode: "gamemaster", player: "kira", lane, tell: 9, text: "hi" }, at(3));
+      expect(told).toMatchObject({ added: true, turn: { kind: "tell", quiet: false } });
+      expect(told.turn.n).not.toBe(one.turn.n);
+      // a quest's turn is one of its own
+      const quest = await s.queueTurn({ kind: "quest", name, mode: "gamemaster", player: "kira", lane, text: "complete", source: `quest:700-${run}:complete`, quiet: true }, at(4));
+      expect(quest.added).toBe(true);
+      expect(await s.nameEventTurnsSince(name, at(0))).toBe(2);
+      expect(await s.laneTurnsSince(lane, at(0))).toBe(1);
+      await s.endTurn(one.turn.n, { state: "done", now: at(5), reply: "staged", cost: 0.0125 });
+      await s.endTurn(quest.turn.n, { state: "failed", now: at(6), cost: 0.0025 });
+      expect((await s.getTurn(one.turn.n))?.cost).toBe(0.0125);
+      expect(await s.nameCostSince(name, at(0))).toBeCloseTo(0.015, 6);
+      // an approval asked in a turn keeps it
+      const a = await s.addApproval({ role: "support", client: "test", tool: "grant", args: "{}", reason: "x", expires: at(30), turn: told.turn.n }, at(7));
+      expect((await s.getApproval(a.id))?.turn).toBe(told.turn.n);
+      expect((await s.addApproval({ role: "support", client: "test", tool: "grant", args: "{}", reason: "y", expires: at(30) }, at(8))).turn).toBeUndefined();
+    });
+
     it("keeps a tell once, with what was decided about it, and the names players can tell", async () => {
       const s = await get();
       const who = `Teller${run}`;

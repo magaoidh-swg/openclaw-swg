@@ -442,6 +442,20 @@ describe("events and catalog", () => {
     await expect(server.events({ since: "yesterday" })).rejects.toThrow(/not a duration/);
   });
 
+  it("each read of the event file is handed to its listeners once, after it is stored (issue #211: events start turns)", async () => {
+    const { server, events } = await boot();
+    const got: string[][] = [];
+    server.onEvents((read) => void got.push(read.map((e) => `${e.type}:${e.kind ?? ""}`)));
+    // the first read starts at the end of the file: nothing written before the service read it wakes anyone
+    events.append('{"ts":"2026-12-14T20:00:00Z","type":"scene","scene":"sc-1","actor":"9","kind":"heard","who":"kira","text":"old"}');
+    await server.waitForResult("a-none", 0);
+    events.append('{"ts":"2026-12-14T20:01:00Z","type":"scene","scene":"sc-1","actor":"9","kind":"heard","who":"kira","text":"new"}');
+    events.append('{"ts":"2026-12-14T20:01:01Z","type":"chronicle","player":"kira","oid":"7","kind":"complete"}');
+    await server.waitForResult("a-none", 0);
+    await server.waitForResult("a-none", 0);
+    expect(got.filter((r) => r.length)).toEqual([["scene:heard", "chronicle:complete"]]);
+  });
+
   it("events with no file yet", async () => {
     const { server, events } = await boot();
     events.data = undefined;

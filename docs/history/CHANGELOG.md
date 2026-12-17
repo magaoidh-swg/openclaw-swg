@@ -6,6 +6,48 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### Events start turns: the game master and the narrator run inside (issue #211)
+
+**Read this before you update a running server.**
+
+- **Store migration 28** (on `turn`: what started it, what it is about, whether its answer is sent,
+  its cost; on `approval`: the turn it was asked in) is applied at the first start. Back up the
+  database first.
+- **The game master and the narrator can be answered here.** Nothing changes until a person turns
+  "Answered here" on for a name bound to one of them. Once it is on, the game's events start that
+  name's turns: a line heard or a fight in a scene, a finished quest, something found, a player
+  with an open story back in the game (60 a day by default, while the game master's agent is on).
+  **An agent host that still answers the same game would then answer too: turn its channel off
+  first** (below).
+- **A person's decision on a call or a plan a turn of this application asked for starts a turn in
+  that lane**, and the agent tells the player the outcome. A player's answer in a window such a turn
+  opened does the same. On a server where Support is answered here, players now hear back after an
+  approval without asking again.
+- **A turn's cost is recorded** where the model's price is known, and a name may have a limit in
+  cents for one turn and for a day (none by default). A player's own limit of turns a day now
+  counts only the turns their tells started.
+
+What it adds:
+
+- The service reads what the game master's channel plugin read and decides what it decided: which
+  of the game's events start a turn, for whom, once (the design document lists every rule of the
+  plugin and where it is held now, or why it was dropped).
+- A turn the game started is quiet: no greeting, no notices, no answer sent; its answer is a note
+  on the Turns page, which shows what started each turn.
+- A name switched off for players' tells still takes the game's events while its agent is on: a
+  game master with no name for requests (decision document, section 6.6).
+- The Names page has the three new limits.
+
+To answer the game master's name here instead of on an agent host, with nobody answered twice:
+
+1. On the agent host, turn the game's channel off (`channels.swg-source-nge` disabled, or its
+   account stopped) and restart the host's gateway. From now until step 3 nothing answers the name.
+2. Settings page: the job "Answering a player in game" has its model and key.
+3. Names page: the game master's name, bound to the game master mode, "Answered here" on; set its
+   limits (turns a day started by events, cents a day). Switch the name off if it should take no
+   requests from players; events still reach it. Agents page: the Game master agent is on.
+4. Turns page: the next tell or event shows a turn of that name.
+
 ### The game's list of running events, read with care (#154)
 
 - The `holiday` verb's `running=` list can hold an empty name (removing the first of several events

@@ -21,7 +21,7 @@ import { ActionsOff } from "@/pages/operate";
 
 type Limits = Record<(typeof LIMIT_WORDS)[number]["key"], string>;
 type Form = { name: string; mode: string; access: string; characters: string; on: boolean; greeting: string; answers: boolean; limits: Limits; level: string };
-const NO_LIMITS: Limits = { seconds: "", calls: "", tokens: "", perDay: "", dayTokens: "" };
+const NO_LIMITS: Limits = { seconds: "", calls: "", tokens: "", perDay: "", dayTokens: "", eventsPerDay: "", cost: "", dayCost: "" };
 const EMPTY: Form = { name: "", mode: "", access: "everyone", characters: "", on: true, greeting: "", answers: false, limits: NO_LIMITS, level: "" };
 const formOf = (n: TellName): Form => ({
   name: n.name,
@@ -32,7 +32,8 @@ const formOf = (n: TellName): Form => ({
   greeting: n.greeting,
   answers: n.answers,
   level: n.level ? String(n.level) : "",
-  limits: { seconds: String(n.limits.seconds), calls: String(n.limits.calls), tokens: String(n.limits.tokens), perDay: String(n.limits.perDay), dayTokens: String(n.limits.dayTokens) },
+  // a limit the service did not send (an older service) stays empty: the default
+  limits: Object.fromEntries(LIMIT_WORDS.map((l) => [l.key, n.limits[l.key] === undefined ? "" : String(n.limits[l.key])])) as Limits,
 });
 /** The limits a person typed, as numbers; an empty box keeps the default. */
 const limitsOfForm = (l: Limits) => Object.fromEntries(Object.entries(l).filter(([, v]) => v.trim() !== "").map(([k, v]) => [k, Number(v)]));
@@ -211,7 +212,13 @@ function NameRow({ name, list, onChanged }: { name: TellName; list: NameList; on
       </div>
       {name.answers ? (
         <p className="text-sm text-muted-foreground">
-          Each answer at most {name.limits.seconds} seconds and {name.limits.calls} tool calls; {name.limits.perDay} answers for one player in a day{name.limits.dayTokens ? `; ${name.limits.dayTokens.toLocaleString("en")} tokens a day for the name` : ""}.
+          Each answer at most {name.limits.seconds} seconds and {name.limits.calls} tool calls{name.limits.cost ? ` and ${name.limits.cost} cents` : ""}; {name.limits.perDay} answers for one player in a day
+          {name.limits.dayTokens ? `; ${name.limits.dayTokens.toLocaleString("en")} tokens a day for the name` : ""}
+          {name.limits.dayCost ? `; ${name.limits.dayCost.toLocaleString("en")} cents a day for the name` : ""}
+          {mode?.events
+            ? `; ${name.limits.eventsPerDay ? `${name.limits.eventsPerDay} turns a day started by the game's events, while its mode's agent is on${name.on ? "" : " (switched off for players' tells: events still reach it)"}` : "the game's events start no turn (0 a day)"}`
+            : ""}
+          .
         </p>
       ) : null}
       {name.greeting ? <p className="text-sm text-muted-foreground">Greeting: {name.greeting}</p> : null}

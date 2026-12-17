@@ -241,6 +241,8 @@ export interface NgeServer extends ServerDriver<NgeBackup> {
   events(opts: NgeEventsOptions, signal?: AbortSignal): Promise<string>;
   /** Read the game's event file into the store every intervalMs, whether or not an agent is waiting. */
   startIntake(intervalMs: number): void;
+  /** Be told of each read of the event file once it is stored and its place saved (issue #211: events start turns). */
+  onEvents(listener: (events: readonly AgentEvent[]) => unknown): void;
   stopIntake(): void;
   /** Events of one scene that no call has returned yet; waits for the first. */
   sceneEvents(scene: unknown, waitSeconds: unknown, signal?: AbortSignal): Promise<string>;
@@ -429,6 +431,8 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
   }
 
   let pumping: Promise<void> = Promise.resolve();
+  /** Told of each read of the event file once it is stored: the turns the game's events start (wake.ts). */
+  const listeners: Array<(events: readonly AgentEvent[]) => unknown> = [];
   let storeWarned = false;
 
   /**
@@ -467,6 +471,8 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
         );
         const at = eventsTail.position();
         if (at) await s.kvSet(EVENTS_POSITION_KEY, JSON.stringify(at));
+        // Stored and its place saved: only now is a read handed on, so a restart never hands it on twice.
+        for (const listener of listeners) void listener(events);
       } catch (e) {
         if (!storeWarned) console.error(`[swg-gamemaster] events are not being stored: ${e instanceof Error ? e.message : String(e)}`);
         storeWarned = true;
@@ -951,6 +957,10 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
     gameBoot,
     waitForResult,
     sceneEvents,
+
+    onEvents(listener) {
+      listeners.push(listener);
+    },
 
     startIntake(intervalMs) {
       if (intake) return;

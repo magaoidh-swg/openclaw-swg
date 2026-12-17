@@ -173,6 +173,8 @@ export interface ApprovalsOptions {
   run: (approval: Approval, by: string) => Promise<{ text: string; isError: boolean }>;
   /** Told when a person refused an approval, after it was recorded. A ticket's plan uses it to move its ticket. */
   refused?: (approval: Approval, by: string, why?: string) => Promise<void>;
+  /** Told when a person approved (after the call ran) or refused an approval: a turn that asked for it is woken (issue #211). Never fails the decision. */
+  decided?: (approval: Approval, by: string) => Promise<void>;
   now?: () => number;
 }
 
@@ -257,7 +259,9 @@ export function createApprovals(o: ApprovalsOptions): Approvals {
     }
     const hours = o.hours(call.role);
     const expires = new Date(now() + hours * 60 * 60 * 1000).toISOString();
-    return store.addApproval({ role: call.role, client: call.client, ...(call.agent ? { agent: call.agent.id } : {}), tool: call.tool, args, reason, expires }, iso());
+    // Asked in a turn of the runner: the decision starts a turn in that lane, and the agent tells the player.
+    const turn = callerNow()?.turn;
+    return store.addApproval({ role: call.role, client: call.client, ...(call.agent ? { agent: call.agent.id } : {}), tool: call.tool, args, reason, expires, ...(turn !== undefined ? { turn } : {}) }, iso());
   };
 
   return {
@@ -307,7 +311,9 @@ export function createApprovals(o: ApprovalsOptions): Approvals {
         done = { text: `it could not be run: ${e instanceof Error ? e.message : String(e)}`, isError: true };
       }
       await store.finishApproval(id, done.isError ? "failed" : "done", done.text, iso());
-      return (await store.getApproval(id)) as Approval;
+      const decided = (await store.getApproval(id)) as Approval;
+      await Promise.resolve(o.decided?.(decided, by)).catch(() => undefined);
+      return decided;
     },
 
     async refuse(id, by, why) {
@@ -319,6 +325,7 @@ export function createApprovals(o: ApprovalsOptions): Approvals {
       }
       const refused = (await store.getApproval(id)) as Approval;
       await o.refused?.(refused, by, why?.trim() || undefined);
+      await Promise.resolve(o.decided?.(refused, by)).catch(() => undefined);
       return refused;
     },
 

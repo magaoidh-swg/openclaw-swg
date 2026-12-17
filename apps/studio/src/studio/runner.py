@@ -31,7 +31,7 @@ from strands.types.tools import AgentTool, ToolGenerator, ToolSpec, ToolUse
 
 from studio.agent import CLIENT_NAME, REPEATS_MAX, Refusals, _text_of, client_version
 from studio.models import ModelChoice, build_model
-from studio.usage import Tokens, tokens_from
+from studio.usage import Price, Tokens, cost, price_of, tokens_from
 
 log = logging.getLogger("studio.runner")
 
@@ -54,6 +54,8 @@ class Limits(BaseModel):
     seconds: int = 180
     calls: int = 25
     tokens: int = 200_000
+    # Most one turn may cost, in US cents, where the model's price is known; 0: no limit.
+    cost: int = 0
 
 
 class Line(BaseModel):
@@ -96,6 +98,8 @@ class TurnEnd(BaseModel):
     tokensIn: int | None = None
     tokensOut: int | None = None
     model: str | None = None
+    # What the model use cost in US dollars, when its price is known: the service counts a name's day from it.
+    cost: float | None = None
 
 
 class OverLimit(Exception):
@@ -316,6 +320,9 @@ class TurnRunner:
                 tokens.input + (tokens.cache_read or 0) + (tokens.cache_write or 0),
                 tokens.output,
             )
+            price = price_of(choice.provider, choice.model) if choice is not None else None
+            if price is not None:
+                end.cost = round(cost(tokens, price), 6)
         await self._core.end(turn.n, end)
         return end
 
@@ -333,7 +340,7 @@ class TurnRunner:
                 callback_handler=None,
             )
             stop = threading.Event()
-            loop = asyncio.create_task(self._loop(agent, turn, stop))
+            loop = asyncio.create_task(self._loop(agent, turn, stop, price_of(choice.provider, choice.model)))
             why = await self._watch_over(loop, turn, stop)
             tokens = tokens_from(agent.event_loop_metrics)
             if why is not None:
@@ -378,7 +385,7 @@ class TurnRunner:
         return why
 
     @staticmethod
-    async def _loop(agent: Agent, turn: ClaimedTurn, stop: threading.Event) -> str:
+    async def _loop(agent: Agent, turn: ClaimedTurn, stop: threading.Event, price: Price | None = None) -> str:
         """The agent's loop for one turn: its answer is the text after its last tool call."""
         refusals = Refusals()
         names: dict[str, str] = {}
@@ -398,6 +405,10 @@ class TurnRunner:
                 if used.input + used.output + (used.cache_read or 0) + (used.cache_write or 0) > turn.limits.tokens:
                     stop.set()
                     raise OverLimit(f"it used more than its {turn.limits.tokens:,} tokens")
+                # a cost the model's price says, where it is known: an unknown price is never guessed
+                if turn.limits.cost > 0 and price is not None and cost(used, price) * 100 > turn.limits.cost:
+                    stop.set()
+                    raise OverLimit(f"it cost more than its {turn.limits.cost} cents")
                 for block in cast("list[dict[str, Any]]", cast("dict[str, Any]", message).get("content", [])):
                     use = block.get("toolUse")
                     if isinstance(use, dict):

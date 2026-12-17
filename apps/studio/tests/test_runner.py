@@ -20,7 +20,7 @@ from strands.models import Model
 
 from studio.models import ModelChoice
 from studio.runner import ANSWER_NOW, TOOL_LESSONS_HEADING, ClaimedTurn, CoreLink, TurnEnd, TurnRunner, system_prompt
-from studio.usage import Tokens
+from studio.usage import Tokens, cost, price_of
 
 USAGE = {"inputTokens": 1000, "outputTokens": 50, "totalTokens": 1050}
 
@@ -213,6 +213,8 @@ async def test_a_turn_reads_the_game_through_its_tools_and_answers_the_player(mo
         "tokensIn": 2000,
         "tokensOut": 100,
         "model": "ollama made-up",
+        # a model on the server's own machine costs nothing
+        "cost": 0.0,
     }
     assert set(s.core.keys) == {"Bearer the-studio-key"}
     assert (s.opened, s.closed) == (["swgt_made_up"], ["swgt_made_up"])
@@ -245,6 +247,30 @@ async def test_a_names_tool_lessons_are_under_that_tools_description_and_the_run
     with_model(s2, monkeypatch)
     await s2.runner.run(ClaimedTurn.model_validate(a_turn()))
     assert s2.ran == ["built-in"]
+
+
+async def test_a_turn_over_its_cost_ends_over_its_limit_and_its_cost_is_reported(monkeypatch: Any) -> None:
+    priced = ModelChoice(job="answer", provider="anthropic", model="claude-haiku-5-5", api_key=SecretStr("made-up"))
+    price = price_of(priced.provider, priced.model)
+    assert price is not None
+    # each request of the scripted model uses 1,000 tokens in and 50 out: the first one already costs more than nothing
+    s = setup([Step(tool="inspect", args={"player": "kira"}), Step(text="Done.")], choice=priced)
+    with_model(s, monkeypatch)
+    end = await s.runner.run(
+        ClaimedTurn.model_validate(a_turn(limits={"seconds": 30, "calls": 25, "tokens": 200000, "cost": 0}))
+    )
+    assert end.state == "done"
+    assert end.cost == round(cost(Tokens(requests=2, input=2000, output=100), price), 6)
+    assert s.core.ends[7]["cost"] == end.cost
+    # a limit below what one request costs ends the turn after its first request
+    big = {"inputTokens": 150_000, "outputTokens": 1_000, "totalTokens": 151_000}
+    assert cost(Tokens(requests=1, input=150_000, output=1_000), price) * 100 > 1
+    tight = setup([Step(tool="inspect", args={"player": "kira"}, usage=big), Step(text="Done.")], choice=priced)
+    with_model(tight, monkeypatch)
+    limits = {"seconds": 30, "calls": 25, "tokens": 2_000_000, "cost": 1}
+    over = await tight.runner.run(ClaimedTurn.model_validate(a_turn(limits=limits)))
+    assert over.state == "over_limit"
+    assert over.why == "it cost more than its 1 cents"
 
 
 async def test_no_key_fails_the_turn_with_a_sentence_and_the_player_is_not_shown_it() -> None:

@@ -311,7 +311,7 @@ stateDiagram-v2
 | The game's events, and which scene events an agent has been given | The store, read from the event file with its place saved | Yes | Yes | Yes |
 | The event file | A log file in the game's folder | Yes | Yes | Yes |
 | The tells players sent to a name, each with what was decided about it; the names players can tell; where the reader of the inbox stands | The store (tables `tell`, `name`; the key `inbox_position`) | Yes | Yes: tells written meanwhile are read from the saved place | Yes |
-| The runner's turns: each with its state, the tells it answers, the reply, how it ended, its calls and tokens; a name's switch "answered here" and its limits | The store (table `turn`, columns of `name` and `tool_call`). A turn's token only as a hash, while it runs | Yes | A running turn ends as interrupted; queued ones wait | Yes: a reply to an offline player is kept, not sent later |
+| The runner's turns: each with its state, what started it (the tells it answers, or the event and its source), the reply or note, how it ended, its calls, tokens and cost; a name's switch "answered here" and its limits; the turn an approval was asked in | The store (table `turn`, columns of `name`, `tool_call` and `approval`, migrations 21 and 28). A turn's token only as a hash, while it runs | Yes | A running turn ends as interrupted; queued ones wait | Yes: a reply to an offline player is kept, not sent later |
 | The inbox file | A log file in the game's folder, written by the chat server | Yes, unless the container is new | Yes | Yes |
 | The change journal (what was done, for undo) | A file in the MCP state folder | Yes | Yes | Yes |
 | The AI's brief and the log of a story | The store | Yes | Yes | Yes |
@@ -1351,7 +1351,7 @@ says it before the form is sent.
 ### A turn of the runner
 
 A name can be **answered here**: a switch on the Names page, for a name bound to a mode the runner
-knows (Support today, `inside` in `drivers/swg-source/roles.ts`). A routed tell to such a name
+knows (support, the game master, staff, author and narrator: `inside` in `drivers/swg-source/roles.ts`). A routed tell to such a name
 becomes a **turn** in that player's lane, and this application answers it with its own agent:
 the runner in the Studio service claims the turn, runs the model with the mode's tools through
 `/mcp`, and reports how it ended. The service sends the answer as tells from the name. Nothing
@@ -1482,6 +1482,7 @@ flowchart TD
 | The turn's seconds | It watches the clock beside the loop. At the limit it sets the agent's `cancel_signal` (Strands stops at its next safe point: between two events of the model, before a tool, inside an MCP call) and, if the model sends nothing at all for ten seconds more, cancels the task. The service's token dies 30 seconds after the limit anyway |
 | A person's Stop | The same watch reads `GET /runner/turns/<n>`: a turn that is not running any more is cancelled the same way. The service has already told the player and killed the token |
 | Tokens in one turn | Read from the agent's metrics after each message of the model; over the name's limit, the turn ends as `over_limit` |
+| The cost of a turn | Where the model's price is known (`price_of` in `usage.py`), its cost is read after each message of the model: over the name's cents for one turn, the turn ends as `over_limit`. The cost is reported with the end (`turn.cost`), and the service counts a name's day from it. An unknown price is never guessed: then only the tokens hold |
 | The same refusal three times | As the authoring agent: `Refusals` in `agent.py` |
 | What the model cost | One row in `studio.model_call` for each turn, job `answer`, with the name and the turn (Studio migration 5), also for a turn that failed. The tokens are also reported to the service with the end, which counts a name's day from them |
 
@@ -1491,6 +1492,142 @@ flowchart TD
 | What if the game master service is away? | The runner says so once in its log and asks again every thirty seconds. A turn it was running ends by its time on the service's side |
 | What if the Studio restarts in the middle of a turn? | The task is gone. The service ends the turn as `timed_out` when its token runs out and tells the player. It is not run again |
 | Is anything of the conversation kept in the Studio? | No: the session is the service's turns. The Studio keeps only the model-use row |
+
+### Turns the game starts
+
+A tell is not the only thing that starts a turn (issue #211). The service reads the bridge's event
+file itself (`server.ts`); after each read is stored and its place saved, it is handed to the wake
+intake (`drivers/swg-source/wake.ts`), and what is worth an agent becomes a turn of the right mode's
+own agent, in the lane of the player it concerns:
+
+| What happened in the game | Kind of turn | Whose turn | Its answer |
+|---|---|---|---|
+| A scene's actors sensed what a player did: a line heard, an attack, half or low health, a defeat, a gift. One turn for each player and scene per read, at most six moments; a scene of a story the server runs only for a spoken line; characters that answer by themselves (`wv-`, `sv-`) never | `scene` | The game master's name answered here | A note on the Turns page; it speaks through actors and narrate |
+| A quest the game master wrote was completed or abandoned (a chronicle this server keeps); something it placed was found | `quest` | The same | The same |
+| A player with an open story is back (the event the service asks the game to write at login, at most once in half an hour) | `story` | The same | The same |
+| A player answered, or closed, a window a turn opened (`ask`, or a ticket's "is it fixed?") | `answer` | The turn that opened it: its name, mode and lane | Sent to the player when that turn's was |
+| A person approved or refused a call or a ticket's plan that a turn asked for (`approval.turn`) | `decided` | The turn that asked | The same: Support tells the player the outcome without being asked again |
+
+```mermaid
+sequenceDiagram
+    participant G as Game (bridge)
+    participant I as Event reader and wake intake
+    participant D as Turn desk
+    participant S as Store
+    participant R as Runner (Studio)
+    participant M as /mcp
+    G->>I: a line in the event file (kira said "Where is Pell?" to actor 9001)
+    I->>S: the events, then the reader's place
+    I->>I: worth a turn? whose work? (wake.ts)
+    I->>D: a scene wake for kira, its source the event's hash
+    D->>S: a name answered here for the game master? its agent on? kira's lane running? the day's events, tokens, cost?
+    D->>S: a quiet turn of kind scene in the lane keeper kira (or the moments join the one that waits)
+    R->>D: POST /runner/claim
+    D-->>R: the game's header, the service's part, the name's prompt and lessons, the moments, the token
+    loop until the model answers, or a limit is reached
+        R->>M: actor, scene_events, story, narrate, with the turn's token
+        M->>M: the game master's tools and limits, for kira only, what waits for a person
+    end
+    R->>D: end, with the note, the tokens and the cost
+    D->>S: done. Nothing is sent to kira, the note is on the Turns page
+```
+
+```mermaid
+stateDiagram-v2
+    [*] --> Read: a line of the event file is stored and the reader's place saved
+    Read --> Nothing: not worth a turn, or not this server's
+    Read --> Skipped: no name answered here for its mode, its agent off, its lane running a scene, the day's limits
+    Read --> Queued: a turn of its kind, kept once by its source
+    Queued --> Queued: the same scene senses more while it waits
+    Queued --> Running: the runner claimed it
+    Queued --> Expired: nothing claimed it within ten minutes
+    Running --> Done: the model ended, and its note is kept
+    Running --> Ended: time, calls, tokens, cost, Stop, its agent switched off
+    Running --> Interrupted: the service stopped while it ran
+    Nothing --> [*]
+    Skipped --> [*]
+    Done --> [*]
+    Ended --> [*]
+    Interrupted --> [*]
+    Expired --> [*]
+```
+
+**Inside what the mode may do alone.** A turn the game started opens the same view a tell's does:
+the game master's tools and limits from `roles.ts`, acting on the player it concerns and nobody else,
+and what waits for a person under its approval policy (a world change outside an approved arc's
+phase, a large reward, a protected character, a headline). Nothing about the event widens that: at
+`risky` it writes quests, stages scenes and gives waypoints, and every held reason waits
+([a mode that acts alone](#a-mode-that-acts-alone)).
+
+**Only while its agent is on, and never twice.** No name bound to the mode answered here: nothing
+starts (an agent host may be answering that name; a name is answered here or there, never both).
+The mode's agent switched off on the Agents page: nothing starts, and what waited or ran is stopped.
+A name switched off for players' tells still takes the game's events while its agent is on, which is
+how a game master runs with no name for requests (decision document, section 6.6).
+
+**The limits of a name**, on the Names page, beside those of a tell's turn:
+
+| Limit | Default | Held by | When it is reached |
+|---|---|---|---|
+| Turns the game's events start in a day (UTC) | 60 | The service, when an event would queue one | The event starts nothing; the log says why |
+| Cents one turn may cost | none (0) | The runner, after each message, where the model's price is known | `over_limit` |
+| Cents the name may cost in a day (UTC) | none (0) | The service, from the costs the turns reported, when a tell or an event would queue one | A tell is answered "not available any more today"; an event starts nothing |
+| Seconds, tool calls, tokens for one turn; tokens for the day | as for a tell | as for a tell | as for a tell |
+
+**What the player sees.** Nothing of a quiet turn: no greeting, no "On it", no answer, no notice of
+how it ended. They see what the agent did through its tools. A `decided` or `answer` turn that
+answers a tell's turn is not quiet: its answer is sent as the tell's would be.
+
+| Question | Answer |
+|---|---|
+| What survives a restart of the service? | The turns, queued ones too (they run when the runner claims them, unless they waited ten minutes). A turn that was running is `interrupted` and not run again; a quiet one tells nobody. The reader's place in the event file is in the store, and a read is handed on only after it is saved, so no event starts a second turn; `turn.source` is unique besides |
+| What is lost across a restart? | Events written while the service was down are read from the saved place and start their turns then, if their limits allow. A turn's working notices and its running model are memory only |
+| What survives a restart of the Studio? | As for a tell's turn: its token runs out and the sweep ends it as `timed_out`, quietly |
+| What survives a restart of the game? | The turns and the reader's place. A new event file (a new container) is read from its start; a source already kept starts nothing |
+| Two events for one story at once? | A story is one player's, and its turns are in that player's lane with the name: one runs at a time. What a scene senses while that lane's turn runs starts nothing: that turn reads `scene_events` itself |
+| An event while the player writes to the same name? | The same lane: they run one after another. A tell and a scene's moments are never merged into one turn |
+| Who may see what started a turn? | The Turns page: its kind, what it is about, the event's text, and its note |
+
+#### What an agent inside has, and how it is extended
+
+The owner's four expectations for the agents that run inside (issue #211), and where each lives:
+
+| Expectation | Where it is held | What it is not |
+|---|---|---|
+| **Memory** | The application's own tables, each listed and deleted on a page: the turns of a lane are its session (the last twelve, two hours; `turn`), a support problem is a ticket (`ticket`, `ticket_entry`), a story its brief and log (`story`, `story_note`), what the server learned its lessons (`lesson`); the activity log and the gifts besides | No Strands session or memory manager, no file and no hosted store (the owner's decision of 2026-12-16). Issue #217 replaces the hand-built window with Strands' conversation and session managers over these same tables |
+| **Skills** | The guides in `skills/swg-source/`, the same text an external agent gets: the service puts the role's MCP instructions (with the list of guides) into each turn's system prompt, and the agent reads a guide with the `guide` tool when the task calls for one | Not loaded into every turn whole: a guide is read when it is needed, as outside |
+| **Plugins** | Further tools come through the MCP endpoint, as code in this service (a tool in `tools.ts`, held to the roles and approvals), so every agent, inside or outside, gets the same guarded tool. Inside a turn the Studio could add Strands tools or hooks; it adds none: the turn's tools are exactly what its token opens | Deliberately not offered: a shell, files, the web, another MCP server, or a Strands tool or hook a server adds, because none of it would pass through the roles, the approvals, the budgets or the log (principles 1 and 7) |
+| **The same personas** | A name speaks as its prompt (#144): a live version or its mode's built-in prompt from `roles.ts`. A turn the game started uses the same name, prompt and lessons as that name's tells, so the game master is one character whether a tell or an event wakes it | An external agent gets the mode's built-in prompt and no lesson; a name answered here is the one place its edited prompt is used |
+
+#### The channel plugin's rules, held by the service
+
+Every rule of the OpenClaw channel plugin (`plugins/`, decision document section 4.2), and where it
+is now:
+
+| The plugin's rule | Now |
+|---|---|
+| `allowFrom`: who may tell the agent | Held: a name's access, everyone, the server's team or a list of characters (`route.ts`, the Names page) |
+| `access` `admins`: the game's admins only | Held: access `staff`, asked of the game through `inspect` (`route.ts`, `tells.ts`) |
+| `access` `godmode` | Dropped, replaced: a name for the team takes a lowest admin level, which the game's admin table records; god mode is a session switch a staff member turns on and off, not who they are |
+| What cannot be confirmed is refused | Held: an unanswered `inspect` refuses (`route.ts`) |
+| The game's answer about a sender is kept a minute | Held, three minutes (`SENDER_CACHE_MS`, `tells.ts`) |
+| One refusal tell to a sender every five minutes | Held, every ten (`REFUSAL_ANSWER_MS`); and only for a name answered here or with `tellIntake` `answer-refusals` |
+| A tell handled once | Held: its key is unique in the store (`tell`), and the inbox is read by its saved place |
+| Tells written while nothing read are still answered; one older than ten minutes is kept and not answered | Held (`TELL_FRESH_MS`, `INBOX_POSITION_KEY`) |
+| "On it" after six seconds, "Still working" every 45, at most five; a tell the agent sent itself counts | Held: `startWorkingNotices` in the turn desk, with the agent's own tells noted by `gm.sendTell` (`activity.ts`) |
+| What a scene's actors sense wakes the agent: what a player caused, one message per player and scene per read, at most six moments, nothing for a player whose turn runs, nothing from before the start | Held: `wake.ts` and the turn desk (`busy`); the reader starts at the end of the file on a first start |
+| A scene of a story the server runs wakes it only for a spoken line | Held (`wake.ts`) |
+| A finished or abandoned quest of the game master's wakes it | Held, for the quests this server keeps (`chronicle:<object>`); a quest it did not write wakes nobody |
+| Something it placed was found | Held (`prop:<object>`) |
+| A player with an open story logs in: woken at most once in half an hour | Held: `wakeFor` in `gm.ts` (`STORY_WAKE_GAP_MS`) asks the game for the event, and `wake.ts` starts the turn |
+| An answer in a window an agent opened (`qa-`, `qt-`) wakes it | Held: the window keeps the turn that opened it, and the answer starts a turn in that lane |
+| Characters that answer by themselves (`wv-`, `sv-`) wake nobody | Held (`wake.ts`) |
+| A scene message gets no notices and no reply as a tell | Held: a turn the game started is quiet |
+| The host's own notices are not sent to players | Not needed: there is no host |
+| An owner's tells reach the developer's agent, and no one else's do (`ownerAgentId`, `owners`, the route check) | Dropped on purpose: no name leads to the developer mode, and a mode that holds every tool cannot be bound to a name everyone may use (`checkName`) |
+| Text only; a player must be online; `/reply` does not work | The game's: unchanged. An answer to an offline player is kept as `undelivered` |
+| The host's durable queue of tells, and its retention | Held: turns are rows, kept thirty days |
+| (Added) A person's decision on a call or a plan wakes the turn that asked | New: `approval.turn`, a `decided` turn |
 
 ### An approval
 

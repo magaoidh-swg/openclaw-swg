@@ -295,7 +295,7 @@ export interface WebOptions {
    * `everyTool` marks a mode that is never bound to a name everyone may use. `actions` false: the
    * page only shows the names (the operator's actions are off).
    */
-  names?: { intake: string; chatName: string; chatNames?: string[]; actions: boolean; modes: Array<{ name: string; title: string; everyTool: boolean; inside?: boolean; forStaff?: boolean; prompt?: string; tools?: string[] }> };
+  names?: { intake: string; chatName: string; chatNames?: string[]; actions: boolean; modes: Array<{ name: string; title: string; everyTool: boolean; inside?: boolean; forStaff?: boolean; prompt?: string; tools?: string[]; events?: boolean }> };
   /**
    * The turns of this application's runner (drivers/swg-source/turns.ts). Unset: this server has no
    * Turns page. `stop` undefined: the page only shows them (the operator's actions are off).

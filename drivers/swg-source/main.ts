@@ -44,6 +44,7 @@ import { newsUrlOf, voiceCeilings } from "./voice.js";
 import { callLog } from "../../packages/core/calllog.js";
 import { createTellIntake } from "./tells.js";
 import { createTurnDesk, runnerRoutes, type TurnDesk } from "./turns.js";
+import { createWakeIntake, storeLookups, WAKES_MODE } from "./wake.js";
 
 /** The repository's version (package.json); tests/version.test.ts holds them together. */
 export const VERSION = "0.38.0";
@@ -137,7 +138,7 @@ async function main(): Promise<void> {
   // A call that needs a person is parked in the store, and run when a person approves it.
   // What the roles' limits ask of this server: the test list as it stands, and the game's quest tables.
   const context = roleContext(settings, (name, signal) => game?.gm.questItem(name, signal) ?? Promise.resolve(undefined));
-  const { options, approvals, tickets } = withApprovals(plain, settings, undefined, context);
+  const { options, approvals, tickets, whenDecided } = withApprovals(plain, settings, undefined, context);
   const importAt = process.argv.indexOf("--import-store");
   if (importAt >= 0) {
     const file = process.argv[importAt + 1];
@@ -212,6 +213,16 @@ async function main(): Promise<void> {
     log: (message) => console.error(`[swg-gamemaster] turns: ${message}`),
   });
   turnDesk = desk;
+  // Events start turns (issue #211): each read of the game's event file, once stored, may wake the game
+  // master (a scene, a quest, a find, a returning player) or the turn that opened a window; a person's
+  // decision wakes the turn that asked for it. Only for a name answered here, while its agent is on.
+  const wakes = createWakeIntake({
+    lookups: storeLookups(() => sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings)),
+    wake: (w) => desk.wake(w),
+    log: (message) => console.error(`[swg-gamemaster] turns: ${message}`),
+  });
+  game?.onEvents((events) => wakes(events));
+  whenDecided((a) => desk.decided(a));
   const turns = await desk.recover().catch(() => 0);
   if (turns) console.error(`[swg-gamemaster] turns: ${turns} turn(s) were running when the service stopped; they are marked interrupted and are not run again`);
   // The Studio's runner, and the live prompt of each of its jobs, read at the start of each run.
@@ -321,7 +332,7 @@ async function main(): Promise<void> {
                 chatNames: settings.chatNames,
                 actions: webActions,
                 // A name's prompt starts as its mode's, and its tool lessons are for the mode's tools.
-                modes: MODES.map((r) => ({ name: r.name, title: r.title, everyTool: r.tools === "all", inside: r.inside === true, forStaff: r.forStaff === true, prompt: r.prompt, tools: r.tools === "all" ? options.tools.map((t) => t.name) : [...r.tools] })),
+                modes: MODES.map((r) => ({ name: r.name, title: r.title, everyTool: r.tools === "all", inside: r.inside === true, forStaff: r.forStaff === true, prompt: r.prompt, tools: r.tools === "all" ? options.tools.map((t) => t.name) : [...r.tools], events: r.name === WAKES_MODE })),
               },
         // The Turns page: there with the Names page. Stopping one is the operator's action.
         turns: settings.tellIntake === "off" ? undefined : { stop: webActions ? (n: number) => desk.stop(n, OPERATOR_ROLE) : undefined },

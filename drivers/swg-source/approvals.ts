@@ -90,7 +90,12 @@ export function approvalTool(settings: ApprovalSettings, now: () => number = Dat
  * the returned options park what needs a person, and `approvals` is what the data API decides with.
  * `tickets` is the desk of the support tickets, whose plans are approved here as a whole.
  */
-export function withApprovals(options: McpOptions, settings: ApprovalSettings, now?: () => number, context: RoleContext = roleContext(settings)): { options: McpOptions; approvals: Approvals; tickets: TicketDesk } {
+export function withApprovals(
+  options: McpOptions,
+  settings: ApprovalSettings,
+  now?: () => number,
+  context: RoleContext = roleContext(settings),
+): { options: McpOptions; approvals: Approvals; tickets: TicketDesk; whenDecided: (fn: (a: Approval, by: string) => Promise<unknown>) => void } {
   let gated: McpOptions = options;
   /** The server as a role sees it. A role that was renamed is what it is now; one without limits of its own sees the whole server. */
   const viewOf = (name: string): McpOptions => {
@@ -98,6 +103,7 @@ export function withApprovals(options: McpOptions, settings: ApprovalSettings, n
     return role ? roleOptions(gated, role, context) : gated;
   };
   let desk: TicketDesk | undefined;
+  let decidedHook: ((a: Approval, by: string) => Promise<unknown>) | undefined;
   const approvals = createApprovals({
     store: () => store(settings),
     policy: (role) => policyNow(settings, role),
@@ -123,6 +129,8 @@ export function withApprovals(options: McpOptions, settings: ApprovalSettings, n
     refused: async (a, by, why) => {
       if (a.ticket !== undefined) await desk?.planRefused(a, by, why);
     },
+    // A call or a plan asked for in a turn of the runner: the decision wakes that turn's lane (the turn desk, set by main.ts).
+    decided: async (a, by) => void (await decidedHook?.(a, by)),
   });
   desk = openDesk(settings, { store: () => store(settings), approvals, view: viewOf, now });
   // A role's own words to a player are not a change a person has to approve.
@@ -130,5 +138,5 @@ export function withApprovals(options: McpOptions, settings: ApprovalSettings, n
   // Under `autonomous`: the mode's list, its pause and today's count, read from the store before each call.
   const autonomy = (role: string, tool: string, args: Record<string, unknown>) => autonomyNow(settings, role, tool, args, (now ?? Date.now)());
   gated = { ...options, approvals: { policy: approvals.policy, changes, park: approvals.park, ranByPerson: approvals.ranByPerson, autonomy, ranUnasked: approvals.ranUnasked } };
-  return { options: gated, approvals, tickets: desk };
+  return { options: gated, approvals, tickets: desk, whenDecided: (fn) => void (decidedHook = fn) };
 }

@@ -50,13 +50,27 @@ export function intakeText(intake: string): string {
 }
 
 /** The limits of a name's turns, as the form asks for them. */
-export const LIMIT_WORDS: ReadonlyArray<{ key: "seconds" | "calls" | "tokens" | "perDay" | "dayTokens"; label: string; means: string; min: number; max: number }> = [
+export const LIMIT_WORDS: ReadonlyArray<{ key: "seconds" | "calls" | "tokens" | "perDay" | "dayTokens" | "eventsPerDay" | "cost" | "dayCost"; label: string; means: string; min: number; max: number }> = [
   { key: "seconds", label: "Seconds for one answer", means: "Longer, and the answer is stopped: the player is told it took too long.", min: 30, max: 900 },
   { key: "calls", label: "Tool calls in one answer", means: "The next call is refused, and the answer ends.", min: 1, max: 100 },
   { key: "tokens", label: "Tokens in one answer", means: "What the model reads and writes. Over it, the answer ends.", min: 10_000, max: 2_000_000 },
   { key: "perDay", label: "Answers for one player in a day", means: "After that the player is told to come back tomorrow, or to ask a person.", min: 1, max: 500 },
   { key: "dayTokens", label: "Tokens of this name in a day", means: "0: no limit. Over it, the name is not available until midnight UTC.", min: 0, max: 100_000_000 },
+  { key: "eventsPerDay", label: "Turns the game's events start in a day", means: "A line heard in a scene, a finished quest, a returning player, a decision. 0: events start none. After that, events start nothing until midnight UTC.", min: 0, max: 1000 },
+  { key: "cost", label: "Cents one answer may cost", means: "0: no limit. Where the model's price is known, an answer over it ends. An unknown price is never guessed: then only the tokens hold.", min: 0, max: 10_000 },
+  { key: "dayCost", label: "Cents this name may cost in a day", means: "0: no limit. Where prices are known, over it the name is not available until midnight UTC, and events start nothing.", min: 0, max: 1_000_000 },
 ];
+
+/** What started a turn, for a person: a tell, or an event of the game (issue #211). */
+export const TURN_KIND_WORDS: Record<string, { label: string; wrote: string }> = {
+  tell: { label: "a tell", wrote: "They wrote" },
+  scene: { label: "what a scene sensed", wrote: "What happened" },
+  quest: { label: "a quest or a find", wrote: "What happened" },
+  story: { label: "a returning player", wrote: "What happened" },
+  answer: { label: "an answer in a window", wrote: "What happened" },
+  decided: { label: "a person's decision", wrote: "What happened" },
+};
+export const turnKindWords = (kind: string) => TURN_KIND_WORDS[kind] ?? { label: kind, wrote: "What started it" };
 
 /** What a turn's state means, for a person. */
 export const TURN_STATE_WORDS: Record<string, { label: string; means: string }> = {
