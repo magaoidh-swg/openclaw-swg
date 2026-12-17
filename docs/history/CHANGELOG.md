@@ -6,6 +6,18 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### Core3: the staff warp to another planet (#240)
+
+No store migration, nothing to set. Needs a Core3 server with magaoidh-swg/swgemu-Core3#118 (the
+module's `_move` with `zone`); against an older one it says so and moves nobody.
+
+- **`player action=warp planet=<planet>`** moves the one who asked to another planet the server has
+  loaded. The tool asks the server first with a dry run, which moves nobody: a planet it has not
+  loaded is refused, and so is a server whose module cannot move between planets, whether it
+  refuses the field or ignores it ("this server cannot move between planets"). A warp on the
+  character's own planet is the call it always was. Space zones are not offered.
+- The staff mode's instructions say a warp may go to another planet.
+
 ### Arcs and the cast inside their planets; planets picked, not typed (#197, slice 3)
 
 **Read this before you update a running server.** No store migration, nothing to set. Nothing

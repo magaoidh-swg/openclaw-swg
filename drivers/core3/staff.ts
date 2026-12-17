@@ -81,7 +81,33 @@ function failure(result: Record<string, unknown>): string | undefined {
   const code = typeof result.error === "string" ? result.error : "failed";
   if (code === "player_not_loaded") return `the character is not in the world now (${String(result.name ?? "")}): they must be online`;
   if (code === "protected_character") return "the game refused: it is a protected character";
+  if (code === "player_not_online") return "the character is not online: a move to another planet needs them in the world";
   return `the game refused: ${code}${result.field ? ` (${String(result.field)})` : ""}${result.message ? `: ${String(result.message)}` : ""}`;
+}
+
+/** A planet as the game names its zones; space is not offered (the module refuses it). */
+const PLANET = /^[a-z][a-z0-9_]{1,39}$/;
+
+function planetOf(v: unknown): string | undefined {
+  if (v === undefined || v === null || v === "") return undefined;
+  const planet = typeof v === "string" ? v.trim().toLowerCase() : "";
+  if (!PLANET.test(planet) || planet.includes("space")) throw new StaffRefusal("planet: a ground planet as the game names it, such as naboo; leave it out for the planet the character is on");
+  return planet;
+}
+
+/**
+ * What a dry run of a warp to another planet says, in words; undefined when the server would move the character there.
+ * A server whose module has no zone argument (before magaoidh-swg/swgemu-Core3#118) either refuses the field or ignores
+ * it and answers for the planet the character is on: both are "cannot move between planets", never a move.
+ */
+export function crossPlanetRefusal(dry: Record<string, unknown>, planet: string): string | undefined {
+  if (dry.ok === false) {
+    if (dry.error === "zone_not_loaded") return `${planet} is not loaded on this server, so nobody can be moved there. Nothing was moved`;
+    if (dry.error === "bad_argument" && (dry.field === undefined || dry.field === "zone")) return "this server cannot move between planets: its game master module does not take a planet. Nothing was moved; a warp on the character's own planet still works";
+    return `${failure(dry) ?? "the game refused"}. Nothing was moved`;
+  }
+  if (dry.zone !== planet) return "this server cannot move between planets: its game master module does not take a planet. Nothing was moved; a warp on the character's own planet still works";
+  return undefined;
 }
 
 type Server = Pick<SwgServer, "act" | "scriptExists" | "mobileExists">;
@@ -149,7 +175,7 @@ export function createStaffTools(settings: SwgSettings, server: Server, gifts: G
         label: "Move or revive a character",
         description: [
           "Change where a character stands, or bring them back. The character must be online.",
-          "- warp: to x, y on the planet they are on now, outdoors (the ground height is found by the game). A trip to another planet is not possible with this tool.",
+          "- warp: to x, y outdoors (the ground height is found by the game), on the planet they are on, or on planet when it names another one the server has loaded (naboo, tatooine, corellia, …). The server is asked first whether it can: a planet it has not loaded, or a server that cannot move between planets, is refused and nobody is moved.",
           "- revive: full health, action and mind, wounds gone, standing; also for a character who is not dead.",
           "A change to a protected character waits for a person.",
         ].join("\n"),
@@ -162,6 +188,7 @@ export function createStaffTools(settings: SwgSettings, server: Server, gifts: G
             player: { type: "string", description: "The character's first name." },
             x: { type: "number", description: `warp: east-west, from -${WORLD_EDGE} to ${WORLD_EDGE}. Take it from inspect or from a place you looked up.` },
             y: { type: "number", description: `warp: north-south, from -${WORLD_EDGE} to ${WORLD_EDGE}.` },
+            planet: { type: "string", description: "warp: another planet to move them to, as the game names it (naboo). Leave out for the planet they are on. Not a space zone." },
           },
         },
       },
@@ -176,8 +203,26 @@ export function createStaffTools(settings: SwgSettings, server: Server, gifts: G
         const x = typeof p.x === "number" && Number.isFinite(p.x) ? p.x : undefined;
         const y = typeof p.y === "number" && Number.isFinite(p.y) ? p.y : undefined;
         if (x === undefined || y === undefined || Math.abs(x) > WORLD_EDGE || Math.abs(y) > WORLD_EDGE) throw new StaffRefusal(`warp: x and y, each from -${WORLD_EDGE} to ${WORLD_EDGE}`);
+        const planet = planetOf(p.planet);
         guard(name, "a warp");
         const before = await look(name, signal);
+        // Another planet (magaoidh-swg/swgemu-Core3#118): asked first as a dry run, which moves nothing. The server
+        // checks the planet is loaded; a server without the zone argument refuses it or ignores it, and an ignored
+        // zone would move the character on the planet they are on: so the dry run must name the planet it would go to.
+        if (planet && planet !== before.zone) {
+          const dry = (await server.act(`warp ${name} to ${planet}, a dry run`, (m) => `return ${m}:_move({player = ${luaString(name)}, zone = ${luaString(planet)}, x = ${x}, y = ${y}, z = "auto", parent = 0, dry = true})`, { read: true }, signal)).result;
+          const cannot = crossPlanetRefusal(dry, planet);
+          if (cannot) return `${ERROR_PREFIX}${cannot}`;
+          const { result } = await server.act(
+            `warp ${name} from ${before.zone ?? "?"} to ${planet} ${x} ${y}`,
+            (m) => `return ${m}:_move({player = ${luaString(name)}, zone = ${luaString(planet)}, x = ${x}, y = ${y}, z = "auto", parent = 0})`,
+            { allowProtected: isProtected(settings, name) },
+            signal,
+          );
+          const why = failure(result);
+          if (why) return `${ERROR_PREFIX}${why}`;
+          return `${name} is warped to ${planet} at x=${Math.round(x)} y=${Math.round(y)}, from ${before.zone ?? "?"} x=${round(before.x)} y=${round(before.y)}.`;
+        }
         const { result } = await server.act(
           `warp ${name} on ${before.zone ?? "?"} to ${x} ${y}`,
           (m) => `return ${m}:_move({player = ${luaString(name)}, x = ${x}, y = ${y}, z = "auto", parent = 0})`,

@@ -92,7 +92,13 @@ in an issue that asks for parity, and ask what the Pre-CU game has instead.
    `gm.test.ts`, `admin.test.ts`, with settings from `drivers/core3/test-config.ts`. The made-up
    Core3 server of `drivers/core3/fake-core3.ts` plays the eval hand-over and the game master
    module's answers for the typed tools (`drivers/core3/staff.test.ts`): extend its `answer` for a
-   new module call, as the real module answers it.
+   new module call, as the real module answers it. A refusal the module returns is a result of an
+   eval that ran (`ok: true`, the refusal in `results`), as `GameMaster:eval` writes it; only a
+   snippet that raised is `ok: false`. `game.zones` and `game.zoneMoves` play a server with or
+   without the move to another planet.
+   A new field of a module call is ignored by an older module, which then does the old thing and
+   answers `ok`: ask with a dry run and read the field's own answer
+   ([note](../../../docs/knowledge/an-older-core3-module-ignores-a-new-field.md)).
 3. An example in a tool's documentation must name things that exist: two examples once used paths
    the tool does not search ([changelog](../../../docs/history/CHANGELOG.md), server 0.6.2).
 4. Lua that the driver needs on the server side belongs to the fork, in its `custom_scripts`,

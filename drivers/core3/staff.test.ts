@@ -164,6 +164,40 @@ describe("the staff mode in a turn", () => {
     expect(game.online.get("Ann")!.dead).toBe(false);
   });
 
+  it("warps to another planet the server has loaded, after a dry run that moves nobody (Core3 #118)", async () => {
+    const { game, inTurn } = await boot();
+    const moves = () => game.snippets.filter((s) => s.includes(":_move("));
+    const r = await inTurn("ann", "player", { action: "warp", player: "Ann", planet: "Naboo", x: -4858, y: 4164 });
+    expect(r.text).toBe("Ann is warped to naboo at x=-4858 y=4164, from tatooine x=100 y=200.");
+    expect(game.online.get("Ann")).toMatchObject({ zone: "naboo", x: -4858, y: 4164 });
+    // the dry run first, then the move, both naming the planet
+    expect(moves()).toHaveLength(2);
+    expect(moves()[0]).toContain('zone = "naboo", x = -4858, y = 4164, z = "auto", parent = 0, dry = true');
+    expect(moves()[1]).toContain('zone = "naboo", x = -4858, y = 4164, z = "auto", parent = 0})');
+    // the planet they are on: the call of before, with no zone and no dry run
+    expect((await inTurn("ann", "player", { action: "warp", player: "Ann", planet: "naboo", x: -4800, y: 4100 })).text).toBe("Ann is warped to x=-4800 y=4100 on naboo, from x=-4858 y=4164.");
+    expect(moves()[2]).not.toContain("zone =");
+  });
+
+  it("refuses a planet that is not loaded, a space zone, and a server that cannot move between planets, moving nobody", async () => {
+    const { game, inTurn } = await boot();
+    const where = () => ({ ...game.online.get("Ann") });
+    const start = where();
+    expect((await inTurn("ann", "player", { action: "warp", player: "Ann", planet: "dantooine", x: 1, y: 2 })).text).toBe("error: dantooine is not loaded on this server, so nobody can be moved there. Nothing was moved");
+    expect((await inTurn("ann", "player", { action: "warp", player: "Ann", planet: "space_naboo", x: 1, y: 2 })).text).toMatch(/planet: a ground planet as the game names it/);
+    // an older module that refuses the field
+    game.zoneMoves = "refuses";
+    expect((await inTurn("ann", "player", { action: "warp", player: "Ann", planet: "naboo", x: 1, y: 2 })).text).toMatch(/this server cannot move between planets.*Nothing was moved/);
+    // an older module that ignores it: its dry run answers for the planet she is on, and nothing is sent after it
+    game.zoneMoves = "ignores";
+    const before = game.snippets.length;
+    expect((await inTurn("ann", "player", { action: "warp", player: "Ann", planet: "naboo", x: 1, y: 2 })).text).toMatch(/this server cannot move between planets.*Nothing was moved/);
+    expect(game.snippets.slice(before).filter((s) => s.includes(":_move("))).toHaveLength(1);
+    expect(where()).toEqual(start);
+    // a warp on her own planet still works on that server
+    expect((await inTurn("ann", "player", { action: "warp", player: "Ann", x: 3500, y: -4800 })).text).toBe("Ann is warped to x=3500 y=-4800 on tatooine, from x=100 y=200.");
+  });
+
   it("reads the scripts and the documents, never the configuration", async () => {
     const { inTurn } = await boot();
     expect((await inTurn("ann", "read", { path: "conf/config.lua" })).text).toMatch(/reads scripts\/, doc\/, docs\/ only/);
