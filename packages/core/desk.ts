@@ -118,8 +118,11 @@ export interface TurnReport {
   state: RunnerEnd;
   reply?: string;
   why?: string;
+  /** Input sent fresh (a cache write included) and output: what the token limit counts. */
   tokensIn?: number;
   tokensOut?: number;
+  /** Input read from the cache: recorded beside them (issue #140). */
+  tokensCached?: number;
   model?: string;
   /** What the turn's model use cost in US dollars, when the runner knew the price. */
   cost?: number;
@@ -427,6 +430,7 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
       const tokens = {
         ...(r.tokensIn !== undefined ? { tokensIn: r.tokensIn } : {}),
         ...(r.tokensOut !== undefined ? { tokensOut: r.tokensOut } : {}),
+        ...(r.tokensCached !== undefined ? { tokensCached: r.tokensCached } : {}),
         ...(r.model ? { model: r.model.slice(0, 120) } : {}),
         ...(r.cost !== undefined ? { cost: r.cost } : {}),
       };
@@ -678,6 +682,7 @@ export function runnerRoutes(
       if (str(b.why) !== undefined) r.why = str(b.why);
       if (num(b.tokensIn) !== undefined) r.tokensIn = num(b.tokensIn);
       if (num(b.tokensOut) !== undefined) r.tokensOut = num(b.tokensOut);
+      if (num(b.tokensCached) !== undefined) r.tokensCached = num(b.tokensCached);
       if (str(b.model) !== undefined) r.model = str(b.model);
       if (typeof b.cost === "number" && Number.isFinite(b.cost) && b.cost >= 0) r.cost = b.cost;
       const t = await desk.report(n, r);

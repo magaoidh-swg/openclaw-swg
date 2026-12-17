@@ -72,9 +72,12 @@ def used(choice: ModelChoice, tokens: Tokens | None) -> dict[str, Any]:
     if tokens is None:
         return {}
     out: dict[str, Any] = {
-        "tokensIn": tokens.input + (tokens.cache_read or 0) + (tokens.cache_write or 0),
+        # as a turn counts them (issue #140): input sent fresh and output; what was read from the cache beside them
+        "tokensIn": tokens.input + (tokens.cache_write or 0),
         "tokensOut": tokens.output,
     }
+    if tokens.cache_read is not None:
+        out["tokensCached"] = tokens.cache_read
     price = price_of(choice.provider, choice.model)
     if price is not None:
         out["cost"] = round(cost(tokens, price), 6)

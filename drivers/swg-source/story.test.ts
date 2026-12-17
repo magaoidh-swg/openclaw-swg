@@ -2857,7 +2857,7 @@ describe("approvals: a risky action waits for a person", () => {
       const planned = await one.call("ticket", { action: "plan", ticket: 1, text: "Give the quest's datapad back, once.", calls: [GRANT] });
       expect(planned).toMatch(/waits for a person: approval (\d+)/);
       const approval = Number(/approval (\d+)/.exec(planned)?.[1]);
-      expect(await end(1, { state: "done", reply: "I have asked a person to approve giving your datapad back.", tokensIn: 1200, tokensOut: 90, model: "made-up model" })).toEqual({ n: 1, state: "done" });
+      expect(await end(1, { state: "done", reply: "I have asked a person to approve giving your datapad back.", tokensIn: 1200, tokensOut: 90, tokensCached: 50000, model: "made-up model" })).toEqual({ n: 1, state: "done" });
       expect(told.at(-1)).toBe("Support -> kira: I have asked a person to approve giving your datapad back.");
       // its token is dead: the next call is refused at the door
       await expect(one.call("inspect", { player: "kira" })).rejects.toThrow(/401|unauthorized/i);
@@ -2865,7 +2865,7 @@ describe("approvals: a risky action waits for a person", () => {
       const calls = await store.calls({ turn: 1, limit: 50 });
       expect(calls.length).toBe(7);
       expect(new Set(calls.map((c) => c.agentName))).toEqual(new Set(["Support"]));
-      expect(await store.getTurn(1)).toMatchObject({ state: "done", calls: 7, tokensIn: 1200, tokensOut: 90, model: "made-up model" });
+      expect(await store.getTurn(1)).toMatchObject({ state: "done", calls: 7, tokensIn: 1200, tokensOut: 90, tokensCached: 50000, model: "made-up model" });
 
       // a person approves the plan, as on the Approvals page
       await approvals.approve(approval, "operator");

@@ -461,7 +461,38 @@ async def test_too_many_tokens_end_the_turn_over_its_limit(monkeypatch: Any) -> 
     )
     with_model(s, monkeypatch)
     end = await s.runner.run(ClaimedTurn.model_validate(a_turn()))
-    assert (end.state, end.why) == ("over_limit", "it used more than its 200,000 tokens")
+    assert (end.state, end.why) == (
+        "over_limit",
+        "it used more than its 200,000 tokens"
+        " (input sent fresh and output; what it read from the cache is not counted)",
+    )
+
+
+async def test_what_a_turn_reads_from_the_cache_is_reported_beside_its_tokens_and_not_counted_in_its_limit(
+    monkeypatch: Any,
+) -> None:
+    # issue #140: a game master turn sends about 25,000 tokens of mostly cached prompt and tools with every request;
+    # nine lookups read 225,000 from the cache while sending a few thousand fresh
+    cached = {
+        "inputTokens": 1_000,
+        "outputTokens": 50,
+        "totalTokens": 26_050,
+        "cacheReadInputTokens": 25_000,
+        "cacheWriteInputTokens": 0,
+    }
+    steps = [Step(tool="inspect", args={"player": "kira"}, usage=dict(cached)) for _ in range(9)]
+    s = setup([*steps, Step(text="Here is your quest.", usage=dict(cached))])
+    with_model(s, monkeypatch)
+    end = await s.runner.run(ClaimedTurn.model_validate(a_turn()))
+    assert end.state == "done"
+    assert (end.tokensIn, end.tokensOut, end.tokensCached) == (10_000, 500, 250_000)
+    assert (s.core.ends[7]["tokensIn"], s.core.ends[7]["tokensCached"]) == (10_000, 250_000)
+    # a cache write is input sent fresh, and is counted
+    written = {"inputTokens": 1_000, "outputTokens": 50, "totalTokens": 151_050, "cacheWriteInputTokens": 150_000}
+    w = setup([Step(tool="inspect", args={"player": "kira"}, usage=written)] * 2 + [Step(text="Done.")])
+    with_model(w, monkeypatch)
+    over = await w.runner.run(ClaimedTurn.model_validate(a_turn()))
+    assert over.state == "over_limit"
 
 
 async def test_a_person_s_stop_ends_a_slow_model_between_two_of_its_words(monkeypatch: Any) -> None:

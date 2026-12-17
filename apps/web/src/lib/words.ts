@@ -448,7 +448,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       },
       {
         word: "Tokens in, tokens out",
-        means: "How a model's work is counted and billed: the pieces of text it was sent (in) and the pieces it wrote (out). A token is a word or a piece of one. Not the same thing as an agent's token, which is a secret.",
+        means: "How a model's work is counted and billed: the pieces of text it was sent (in) and the pieces it wrote (out). A token is a word or a piece of one. Not the same thing as an agent's token, which is a secret. A turn's limit counts what was sent fresh and what was written; what the model read again from the provider's cache (the same prompt and tools, with every request, billed at about a tenth) is shown beside it and not counted. Example: a game master turn of nine lookups: 12,000 tokens counted, 225,000 read from the cache.",
       },
       {
         word: "Estimated cost",

@@ -2,7 +2,7 @@
 // decided about a tell, in plain words, and what the form says before the service is asked.
 import { describe, expect, it } from "vitest";
 import { checkName, NAME_ACCESS, NameProblem, routeTell, TELL_REFUSALS } from "../core/route.ts";
-import { ACCESS, ACCESS_WORDS, accessText, accessWords, answeredHere, decisionText, intakeText, LIMIT_WORDS, nameProblem, REASON_WORDS, TURN_STATE_WORDS, turnStateWords } from "../../apps/web/src/lib/names.ts";
+import { ACCESS, ACCESS_WORDS, accessText, accessWords, answeredHere, decisionText, intakeText, LIMIT_WORDS, nameProblem, REASON_WORDS, TURN_STATE_WORDS, turnStateWords, turnTokensText } from "../../apps/web/src/lib/names.ts";
 import { TELL_INTAKE } from "../../drivers/swg-source/tells.ts";
 import { TURN_LIMITS_DEFAULT, TURN_LIMITS_RANGE, TURN_STATES } from "../core/turns.ts";
 
@@ -101,5 +101,15 @@ describe("the Turns page and a name answered here", () => {
     expect(answeredHere(routed)).toBe(true);
     expect(decisionText(routed)).toBe("To Support, answered here");
     expect(answeredHere({ decision: "routed", note: "would go to Support (support)" })).toBe(false);
+  });
+});
+
+describe("a turn's tokens on the Turns page (issue #140)", () => {
+  it("says what the limit counts, and what was read from the cache beside it", () => {
+    expect(turnTokensText({ tokensIn: 10_000, tokensOut: 500, tokensCached: 225_000 })).toBe("10,500 tokens counted (10,000 in, 500 out; 225,000 more read from the cache, not counted)");
+    expect(turnTokensText({ tokensIn: 2_000, tokensOut: 100 })).toBe("2,100 tokens counted (2,000 in, 100 out)");
+    expect(turnTokensText({})).toBe("");
+    // the Names page says it too
+    expect(LIMIT_WORDS.find((l) => l.key === "tokens")?.means).toContain("not counted here");
   });
 });

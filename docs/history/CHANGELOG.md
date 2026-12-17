@@ -6,6 +6,25 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### A turn's token limit counts what the model was sent fresh and what it wrote (#140)
+
+**Read this before you update a running server.** Store migration 33 (a column on `turn`). A turn's
+token limit, and a name's daily token count, no longer count input read from the provider's cache:
+a turn that stopped at its token limit before may now run to its other limits. Nothing to set.
+
+- **What the limit counts**: the input sent fresh (a cache write included) and the output
+  (`apps/studio/src/studio/runner.py`, `counted_input`). Each request of a turn carries the same
+  prompt and tools, which the provider reads from its cache: about 25,000 tokens a request for the
+  game master, so nine lookups read 225,000 from the cache while costing less than a cent, and hit
+  the old limit of 200,000 before the quest was written (the scenario `gamemaster-level-90`).
+- **What bounds the cache reads**: the limit on tool calls (25 by default) and the limit on cents,
+  as before. A cache read is priced (`usage.py`) and counts in a turn's cost and a name's day.
+- **Recorded and shown**: the runner reports `tokensCached`; the store keeps it (`tokens_cached`,
+  migration 33); the Turns page says "10,500 tokens counted (10,000 in, 500 out; 225,000 more read
+  from the cache, not counted)". The Names page says what "Tokens in one answer" and "Tokens of this name
+  in a day" count. A turn reported before this shows its tokens as before: they included the cache.
+- `studio.story_once` reports its tokens the same way.
+
 ### A turn's prompt: the fixed part first, a cache breakpoint, the turn's own part after (#286)
 
 No store migration, nothing to set. What a turn of a name answered here is told is in a new order,

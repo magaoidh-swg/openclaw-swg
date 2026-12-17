@@ -112,11 +112,19 @@ class TurnEnd(BaseModel):
     state: RunnerEnd
     reply: str | None = None
     why: str | None = None
+    # Input sent fresh (a cache write included) and output: what the turn's token limit counts (issue #140).
     tokensIn: int | None = None
     tokensOut: int | None = None
+    # Input read from the provider's cache: reported beside them, bounded by the limits on calls and cost.
+    tokensCached: int | None = None
     model: str | None = None
     # What the model use cost in US dollars, when its price is known: the service counts a name's day from it.
     cost: float | None = None
+
+
+def counted_input(tokens: Tokens) -> int:
+    """The input a turn's token limit counts: what was sent fresh, a cache write included; never a cache read."""
+    return tokens.input + (tokens.cache_write or 0)
 
 
 class OverLimit(Exception):
@@ -370,9 +378,10 @@ class TurnRunner:
             end.model = f"{choice.provider} {choice.model}"
             await self._record(choice, began, tokens, failure, turn)
         if tokens is not None:
-            end.tokensIn, end.tokensOut = (
-                tokens.input + (tokens.cache_read or 0) + (tokens.cache_write or 0),
+            end.tokensIn, end.tokensOut, end.tokensCached = (
+                counted_input(tokens),
                 tokens.output,
+                tokens.cache_read,
             )
             price = price_of(choice.provider, choice.model) if choice is not None else None
             if price is not None:
@@ -484,9 +493,13 @@ class TurnRunner:
                 if not isinstance(message, dict):
                     continue
                 used = tokens_from(agent.event_loop_metrics)
-                if used.input + used.output + (used.cache_read or 0) + (used.cache_write or 0) > turn.limits.tokens:
+                # input read from the cache is not counted: the limits on calls and on cost bound it (issue #140)
+                if counted_input(used) + used.output > turn.limits.tokens:
                     stop.set()
-                    raise OverLimit(f"it used more than its {turn.limits.tokens:,} tokens")
+                    raise OverLimit(
+                        f"it used more than its {turn.limits.tokens:,} tokens"
+                        " (input sent fresh and output; what it read from the cache is not counted)"
+                    )
                 # a cost the model's price says, where it is known: an unknown price is never guessed
                 if turn.limits.cost > 0 and price is not None and cost(used, price) * 100 > turn.limits.cost:
                     stop.set()

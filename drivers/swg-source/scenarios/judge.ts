@@ -15,6 +15,8 @@ export interface TurnSeen {
   why?: string;
   tokensIn?: number;
   tokensOut?: number;
+  /** Input read from the model's cache: beside the tokens, not in them (issue #140). */
+  tokensCached?: number;
   model?: string;
   /** US dollars, as the Studio's price list says; undefined when the price is not known. */
   cost?: number;
@@ -202,6 +204,7 @@ export interface ReportTotals {
   failed: number;
   tokensIn: number;
   tokensOut: number;
+  tokensCached: number;
   /** US dollars; undefined when a turn's price was not known. */
   cost?: number;
 }
@@ -215,6 +218,7 @@ export function totals(report: ScenarioReport): ReportTotals {
     failed: report.results.filter((r) => !r.passed).length,
     tokensIn: turns.reduce((n, t) => n + (t?.tokensIn ?? 0), 0),
     tokensOut: turns.reduce((n, t) => n + (t?.tokensOut ?? 0), 0),
+    tokensCached: turns.reduce((n, t) => n + (t?.tokensCached ?? 0), 0),
     ...(priced ? { cost: turns.reduce((n, t) => n + (t?.cost ?? 0), 0) } : {}),
   };
 }
@@ -252,7 +256,7 @@ export function renderReport(report: ScenarioReport, before?: ScenarioReport): s
     `# Scenarios: ${t.passed} passed, ${t.failed} failed`,
     "",
     `Run ${report.at} against the made-up game, service ${report.version}, model ${report.model}${report.label ? `, for ${report.label}` : ""}.`,
-    `Tokens: ${fmt(t.tokensIn)} in, ${fmt(t.tokensOut)} out. Cost: ${dollars(t.cost)}, by the Studio's price list.`,
+    `Tokens: ${fmt(t.tokensIn)} in, ${fmt(t.tokensOut)} out${t.tokensCached ? `, ${fmt(t.tokensCached)} read from the cache` : ""}. Cost: ${dollars(t.cost)}, by the Studio's price list.`,
     "",
   ];
   if (before) {

@@ -53,9 +53,9 @@ export function intakeText(intake: string): string {
 export const LIMIT_WORDS: ReadonlyArray<{ key: "seconds" | "calls" | "tokens" | "perDay" | "dayTokens" | "eventsPerDay" | "cost" | "dayCost" | "keepTurns" | "summariseAfter" | "idleHours" | "keepDays"; label: string; means: string; min: number; max: number }> = [
   { key: "seconds", label: "Seconds for one answer", means: "Longer, and the answer is stopped: the player is told it took too long.", min: 30, max: 900 },
   { key: "calls", label: "Tool calls in one answer", means: "The next call is refused, and the answer ends.", min: 1, max: 100 },
-  { key: "tokens", label: "Tokens in one answer", means: "What the model reads and writes. Over it, the answer ends.", min: 10_000, max: 2_000_000 },
+  { key: "tokens", label: "Tokens in one answer", means: "What the model is sent fresh and what it writes. What it reads again from the provider's cache (the prompt and the tools, with every request) is not counted here: it is shown beside each turn, and the tool calls and the cents hold it. Over it, the answer ends.", min: 10_000, max: 2_000_000 },
   { key: "perDay", label: "Answers for one player in a day", means: "After that the player is told to come back tomorrow, or to ask a person.", min: 1, max: 500 },
-  { key: "dayTokens", label: "Tokens of this name in a day", means: "0: no limit. Over it, the name is not available until midnight UTC.", min: 0, max: 100_000_000 },
+  { key: "dayTokens", label: "Tokens of this name in a day", means: "Counted as for one answer: sent fresh and written, not read from the cache. 0: no limit. Over it, the name is not available until midnight UTC.", min: 0, max: 100_000_000 },
   { key: "eventsPerDay", label: "Turns the game's events start in a day", means: "A line heard in a scene, a finished quest, a returning player, a decision. 0: events start none. After that, events start nothing until midnight UTC.", min: 0, max: 1000 },
   { key: "cost", label: "Cents one answer may cost", means: "0: no limit. Where the model's price is known, an answer over it ends. An unknown price is never guessed: then only the tokens hold.", min: 0, max: 10_000 },
   { key: "dayCost", label: "Cents this name may cost in a day", means: "0: no limit. Where prices are known, over it the name is not available until midnight UTC, and events start nothing.", min: 0, max: 1_000_000 },
@@ -66,6 +66,17 @@ export const LIMIT_WORDS: ReadonlyArray<{ key: "seconds" | "calls" | "tokens" | 
 ];
 
 /** What started a turn, for a person: a tell, or an event of the game (issue #211). */
+/**
+ * A turn's tokens as the Turns page says them (issue #140): what its limit counts (sent fresh, and written), and what
+ * it read from the provider's cache beside it. Empty when the runner reported none.
+ */
+export function turnTokensText(t: { tokensIn?: number; tokensOut?: number; tokensCached?: number }): string {
+  if (t.tokensIn === undefined && t.tokensOut === undefined) return "";
+  const n = (x: number | undefined) => (x ?? 0).toLocaleString("en");
+  const cached = t.tokensCached ? `; ${n(t.tokensCached)} more read from the cache, not counted` : "";
+  return `${n((t.tokensIn ?? 0) + (t.tokensOut ?? 0))} tokens counted (${n(t.tokensIn)} in, ${n(t.tokensOut)} out${cached})`;
+}
+
 export const TURN_KIND_WORDS: Record<string, { label: string; wrote: string }> = {
   tell: { label: "a tell", wrote: "They wrote" },
   scene: { label: "what a scene sensed", wrote: "What happened" },
