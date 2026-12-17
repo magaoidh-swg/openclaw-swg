@@ -11,6 +11,7 @@
  * The rules are pure. The one function that writes (`postNews`) is given the store.
  */
 import type { ArcPhase } from "./arc.js";
+import type { Scope } from "./scope.js";
 import type { Headline, NewsSource, Store } from "./store.js";
 
 export const NEWS_TEXT_MAX = 200;
@@ -231,8 +232,12 @@ export function passedHalf(before: number, after: number, of: number): boolean {
   return of > 1 && before * 2 < of && after * 2 >= of && after < of;
 }
 
-/** The planet an arc is news on: the one planet all its world changes are on; "" (everywhere) when they are on several, or it has none. */
-export function arcPlanet(phases: readonly ArcPhase[]): string {
+/**
+ * The planet an arc is news on: its one planet when it applies on one (#197); else the one planet all its world changes
+ * are on; "" (everywhere) when they are on several, or it has none.
+ */
+export function arcPlanet(phases: readonly ArcPhase[], scope?: Scope): string {
+  if (scope?.planets.length === 1) return scope.planets[0] as string;
   const planets = new Set<string>();
   for (const phase of phases) {
     for (const spec of phase.world ?? []) {

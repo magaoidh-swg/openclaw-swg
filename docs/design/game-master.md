@@ -2745,9 +2745,37 @@ sequenceDiagram
 - **An arc hidden on a planet still runs, counts and pays** wherever a character takes part
   (decision 5): a scope decides what an agent is told, not who may take part.
 - A character that answers by itself is told no theme or setting, as before: a scope does not widen
-  what it knows. The news is unchanged here (slice 3 makes an arc for one planet that planet's news).
+  what it knows.
 - **The Studio's author** is told to read `canon planet=` when the person names a planet, and to
   give the drafts it writes for it `planets`.
+
+**An arc and the cast inside their planets.**
+
+```mermaid
+flowchart TD
+    save["An arc or a cast entry is saved or approved"] --> scoped{"Does the arc name planets?"}
+    scoped -->|"no: everywhere"| cast
+    scoped -->|yes| each["Each world change: its planet,<br/>or its war region's planet.<br/>Each phase's until planet. The pattern's planet"]
+    each --> inside{"All inside the arc's planets?"}
+    inside -->|no| refuse["Refused, naming the phase, the change and its planet"]
+    inside -->|yes| cast{"Does a change place a character of the cast<br/>off that character's planets?"}
+    cast -->|yes| refuse
+    cast -->|no| ok["Saved, or approved"]
+```
+
+| Rule | Where | When |
+|---|---|---|
+| An arc's world changes, each phase's `until` with a planet, and its pattern's planet lie on its planets (an `until` with no planet reads every planet and is allowed; a pattern's `{planet}` slot is no planet yet) | `arcOutside` (`packages/core/scope.ts`), called by `scopeProblemsIn` (`packages/core/scope-store.ts`) | On save from the page, the data API and `draft`; on approval |
+| A world change that names a cast entry (`cast`) lies on one of that entry's planets; an entry for everywhere is placed anywhere | `castOutside`, with the cast's scopes from the store | The arc's save and approval; the `world` tool refuses before anything is kept; placing it (`putIn`) refuses too |
+| A cast entry's planets do not shrink under an approved or active arc that places it elsewhere | `scopeProblemsIn` for kind `cast` | The cast entry's save, naming the arc |
+| An arc that applies on one planet is that planet's news; on several or everywhere, the one planet of its world changes, else everywhere | `arcPlanet(phases, scope)` (`packages/core/news.ts`) | Every headline of the arc |
+| A draft written from a pattern applies where the pattern does, or else on the planet its slots were filled with; a pattern for everywhere whose world changes lie on other planets writes drafts for everywhere, as before | `draftFromPatterns` (`drivers/swg-source/gm.ts`) | Each draft it writes |
+
+**The forms.** Every planet of the Canon editor is picked from this game's planets, never typed:
+a world change's, the weather's, a phase's `until` ("every planet"), the pattern's ("any planet")
+and a place's (`PlanetSelect`, `apps/web/src/components/planet-picker.tsx`). A value written before
+that the game does not have is shown as such, to be changed. Under "Where it applies" of an arc, a
+line names what lies outside the planets ticked before it is saved.
 
 ### Feedback
 

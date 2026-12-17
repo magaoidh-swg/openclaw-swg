@@ -127,7 +127,8 @@ import { pausedKey, pauseValue } from "../../packages/core/autonomy.js";
 import { scheduleProblemsIn, scheduleRefusal, wouldRun } from "../../packages/core/schedule.js";
 import { bars as roadmapBars, comingLines, roadmapLines, ROADMAP_DAYS } from "../../packages/core/roadmap.js";
 import { roadmapArcs } from "../../packages/core/roadmap-read.js";
-import { entryPlanets, groundOf, inScope, labelled, whereLabel } from "../../packages/core/scope.js";
+import { arcOutside, entryPlanets, groundOf, inScope, labelled, whereLabel } from "../../packages/core/scope.js";
+import { scopeProblemsIn } from "../../packages/core/scope-store.js";
 import { armArc, armProblem, clockArcs, disarmArc, heldValue, roadmapState, SCHEDULE_HELD_KEY, scheduleSettings, startArc, startProblem, type ScheduleMove } from "../../packages/core/arc-clock.js";
 import type { ArcMove } from "../../packages/core/arc.js";
 import { MODES } from "./roles.js";
@@ -509,6 +510,8 @@ export function createGm(d: GmDeps) {
         if (spec.cast) {
           const cast = await store.getContent(spec.cast);
           if (!cast || cast.kind !== "cast" || (cast.state !== "approved" && cast.state !== "active")) throw new Refusal(`${spec.cast} is not an approved cast entry of the canon`);
+          // a character written for some planets is placed only there (#197, decision 6)
+          if (cast.scope?.planets.length && spec.planet && !cast.scope.planets.includes(spec.planet)) throw new Refusal(`the character ${spec.cast} is for ${cast.scope.planets.join(", ")}, not ${spec.planet}: nothing was placed. Place them on one of their planets, or change where the cast entry applies on the Canon page`);
           let data: { mobile?: unknown; mood?: unknown } = {};
           try {
             data = JSON.parse(cast.data) as typeof data;
@@ -2017,6 +2020,9 @@ export function createGm(d: GmDeps) {
         const problems = await names.problems(worldRefs(JSON.parse(input.data || "{}")));
         if (problems.length) throw new Refusal(`${problems.join("\n")}\nNothing was saved. Give the cast entry a creature the game has (data.mobile).`);
       }
+      // where it applies (#197): an arc's world changes inside its planets, a character placed only on theirs
+      const outside = await scopeProblemsIn(store, input);
+      if (outside.length) throw new Refusal(`it is placed outside where it applies. Nothing was saved.\n${outside.map((x, i) => `${i + 1}. ${x}`).join("\n")}\nMove what is outside, or change planets${old ? `, and save again with id=${id}` : ""}.`);
       const saved = await store.saveContent({ ...input, author: old && old.author !== "ai" ? "both" : "ai" }, "agent", d.iso());
       const where = entryPlanets(saved);
       return `draft ${saved.id} saved (${saved.kind}, version ${saved.version}): "${saved.title}", applies ${where.length ? `on ${where.join(", ")}` : "everywhere"}.${checked} It is not canon: ${saved.kind === "story" ? "a person approves it on the Canon page, and then it can be started for a character" : "in-game agents see it only after a person approves it"}.`;
@@ -2327,7 +2333,7 @@ export function createGm(d: GmDeps) {
         if (who) await store.addParticipation({ ts: nowIso, player: who, arc: id, phase: run.phase, what: "counted", amount: n, text: why });
         await store.updateArcRun(id, { count: total }, nowIso);
         await store.addArcLog(id, "count", `+${n} ${phase.counts} (${Math.min(total, phase.count)} of ${phase.count})${typeof p.text === "string" && p.text.trim() ? `: ${p.text.trim().slice(0, 200)}` : ""}`, nowIso);
-        if (passedHalf(run.count, total, phase.count)) await report(store, { what: "count_half", arc: id, title: arc.title, index: run.phase, count: total, of: phase.count, counts: phase.counts ?? "counted" }, arcPlanet(phases), true);
+        if (passedHalf(run.count, total, phase.count)) await report(store, { what: "count_half", arc: id, title: arc.title, index: run.phase, count: total, of: phase.count, counts: phase.counts ?? "counted" }, arcPlanet(phases, arc.scope), true);
         const moved = await tickArcs(store, now, news, await arcFacts());
         if (moved.length) void api.payPending();
         if (moved.length) void api.syncWorld();
@@ -2684,9 +2690,14 @@ export function createGm(d: GmDeps) {
           }
           const filled = fillPattern(arc, slots);
           const id = storyId(filled.title, Math.random());
+          // Where the draft applies (#197): the pattern's own planets, or else the planet its slots were filled with.
+          // A pattern for everywhere whose world changes lie on other planets keeps its drafts for everywhere, as before.
+          const scope = arc.scope ?? (arcOutside(filled.data, { planets: [planet] }).length ? undefined : { planets: [planet] });
           let input;
           try {
-            input = checkContent({ kind: "arc", ...filled, title: filled.title.slice(0, 80), summary: filled.summary.slice(0, 300) }, id);
+            input = checkContent({ kind: "arc", ...filled, title: filled.title.slice(0, 80), summary: filled.summary.slice(0, 300), scope }, id, CHRONICLE_PLANETS);
+            const outside = await scopeProblemsIn(store, input);
+            if (outside.length) throw new ContentProblem(`it is placed outside where it applies: ${outside.join("; ")}`);
           } catch (e) {
             await store.kvSet(done, "refused");
             await store.addArcLog(arc.id, "pattern", `${view.name} on ${planet} fits, and the arc it makes is not valid: ${e instanceof Error ? e.message : String(e)}. No draft; change the pattern`, nowIso);
@@ -2885,6 +2896,13 @@ export function createGm(d: GmDeps) {
         await names.need(worldRefs({ lair: spec.lair }), signal);
         const town = await lairTownProblem(spec.planet ?? "", spec.x ?? 0, spec.z ?? 0);
         if (town) throw new Refusal(town);
+      }
+      // a character of the cast written for some planets is placed only there (#197, decision 6): refused before anything is kept
+      if (spec.cast) {
+        const cast = await store.getContent(spec.cast);
+        if (cast?.kind === "cast" && cast.scope?.planets.length && spec.planet && !cast.scope.planets.includes(spec.planet)) {
+          throw new Refusal(`the character ${spec.cast} is for ${cast.scope.planets.join(", ")}, not ${spec.planet}: nothing was placed. Place them on one of their planets, or change where the cast entry applies on the Canon page`);
+        }
       }
       // Inside the running phase of an approved arc, on a planet it uses and of a kind it places, a
       // change by hand is a risky reason that a mode's autonomy may waive. Anywhere else it is held.

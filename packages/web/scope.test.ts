@@ -1,9 +1,9 @@
 // "Where it applies" on the pages (apps/web/src/lib/scope.ts): the kinds the page offers it for are the
 // service's, the planets come from the zones with a word on each, and the card's badge.
 import { describe, expect, it } from "vitest";
-import { namesHoliday, planetChoices, planetName, planetsBadge, SCOPED_KINDS, scopeFor, takesScope, whereOptions } from "../../apps/web/src/lib/scope.ts";
+import { namesHoliday, outsidePlanets, planetChoices, planetName, planetsBadge, SCOPED_KINDS, scopeFor, takesScope, whereOptions } from "../../apps/web/src/lib/scope.ts";
 import type { ZoneLine } from "../../apps/web/src/lib/zones.ts";
-import { SCOPED_KINDS as SERVICE_KINDS } from "../core/scope.ts";
+import { arcOutside, SCOPED_KINDS as SERVICE_KINDS } from "../core/scope.ts";
 
 const zone = (z: Partial<ZoneLine> & { zone: string }): ZoneLine => ({ state: "up", up: true, use: true, ground: true, processes: 1, waiting: { changes: 0, arcs: [], stories: [] }, ...z });
 
@@ -47,5 +47,18 @@ describe("where it applies, on the pages", () => {
     expect(namesHoliday("{}")).toBe(false);
     expect(namesHoliday("")).toBe(false);
     expect(namesHoliday("not json")).toBe(false);
+  });
+});
+
+describe("an arc outside the planets ticked, before it is saved", () => {
+  it("says what the service would refuse, in the same cases", () => {
+    const data = JSON.stringify({
+      pattern: { classes: ["iron"], planet: "lok" },
+      phases: [{ title: "A", text: "x", until: { kind: "resource", type: "S", planet: "rori" }, world: [{ kind: "weather", planet: "naboo", weather: "heavy" }, { kind: "npc", mobile: "m", planet: "tatooine", x: 1, z: 2 }, { kind: "gcw", side: "rebel", points: 1, region: "gcw_region_yavin4_2" }] }],
+    });
+    expect(outsidePlanets(data, ["tatooine"])).toEqual(["phase 1, world change 1 is on Naboo", "phase 1, world change 3 is on Yavin 4", "phase 1 ends on a resource on Rori", "the pattern is for Lok"]);
+    expect(outsidePlanets(data, ["tatooine"]).length).toBe(arcOutside(data, { planets: ["tatooine"] }).length);
+    expect(outsidePlanets(data, [])).toEqual([]);
+    expect(outsidePlanets(data, ["lok", "naboo", "rori", "tatooine", "yavin4"])).toEqual([]);
   });
 });

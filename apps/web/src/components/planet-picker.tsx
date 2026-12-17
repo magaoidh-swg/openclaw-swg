@@ -1,8 +1,9 @@
-// The planets of this game, picked and never typed: "where it applies" on a canon entry. The list is the
+// The planets of this game, picked and never typed: "where it applies" on a canon entry, and every planet of the forms. The list is the
 // game's ground planets as the data API's zones list them, each marked running, not running or switched
 // off. The service checks the same names again on save (packages/core/scope.ts).
 import { useEffect, useState } from "react";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { api } from "@/lib/api";
 import { namesHoliday, planetChoices, planetName, takesScope, type PlanetChoice } from "@/lib/scope";
 import type { ContentKind } from "@/lib/api";
@@ -82,5 +83,34 @@ export function WhereItApplies({ kind, data, value, onChange, own }: { kind: Con
       {on && !value.planets.length ? <p className="text-xs text-muted-foreground">Tick at least one planet, or choose Everywhere.</p> : null}
       <p className="text-xs text-muted-foreground">Agents on these planets are told about it, and agents elsewhere are not. Everywhere is the default.</p>
     </fieldset>
+  );
+}
+
+const NONE = "__none";
+
+/**
+ * One planet, picked from this game's ground planets: the planet of a world change, of the weather, of a phase's
+ * `until`, of a pattern, of a place. `none` is the label of the empty choice ("every planet", "any planet"); without it
+ * a planet must be picked. A value the game does not have (written before, or by hand) is shown as such, to be changed.
+ */
+export function PlanetSelect({ id, value, onChange, label, none, className, disabled }: { id?: string; value: string | undefined; onChange: (planet: string | undefined) => void; label: string; none?: string; className?: string; disabled?: boolean }) {
+  const { planets } = usePlanets();
+  const known = planets?.some((p) => p.planet === value) ?? true;
+  return (
+    <Select value={value ? value : NONE} disabled={disabled} onValueChange={(v) => onChange(v === NONE ? undefined : v)}>
+      <SelectTrigger id={id} className={className ?? "w-36"} aria-label={label}>
+        <SelectValue placeholder="planet" />
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value={NONE}>{none ?? "planet"}</SelectItem>
+        {value && !known ? <SelectItem value={value}>{value} (not a planet of this game)</SelectItem> : null}
+        {(planets ?? []).map((p) => (
+          <SelectItem key={p.planet} value={p.planet}>
+            {p.label}
+            {p.off ? " (switched off)" : ""}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }

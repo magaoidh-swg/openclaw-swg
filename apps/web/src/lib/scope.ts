@@ -66,3 +66,30 @@ export function namesHoliday(data: string): boolean {
 export function whereOptions(planets: readonly PlanetChoice[]): Array<{ value: string; label: string }> {
   return [{ value: "all", label: "All planets" }, { value: "everywhere", label: "Everywhere only" }, ...planets.map((p) => ({ value: p.planet, label: p.label }))];
 }
+
+const REGION_PLANET = /^gcw_region_([a-z0-9]+?)_\d+$/;
+
+/**
+ * What of an arc lies outside the planets ticked, before it is saved: "phase 1, world change 2 on naboo". The service
+ * refuses the same on save (arcOutside, packages/core/scope.ts). None when no planet is ticked (everywhere).
+ */
+export function outsidePlanets(data: string, planets: readonly string[]): string[] {
+  if (!planets.length) return [];
+  let v: { phases?: unknown; pattern?: { planet?: unknown } };
+  try {
+    v = JSON.parse(data || "{}") as typeof v;
+  } catch {
+    return [];
+  }
+  const out: string[] = [];
+  const off = (p: unknown): p is string => typeof p === "string" && p !== "" && !p.startsWith("{") && !planets.includes(p.toLowerCase());
+  (Array.isArray(v.phases) ? v.phases : []).forEach((phase: { world?: unknown; until?: { planet?: unknown } }, i: number) => {
+    (Array.isArray(phase?.world) ? phase.world : []).forEach((w: { planet?: unknown; region?: unknown }, n: number) => {
+      const planet = typeof w?.planet === "string" && w.planet ? w.planet : typeof w?.region === "string" ? REGION_PLANET.exec(w.region)?.[1] : undefined;
+      if (off(planet)) out.push(`phase ${i + 1}, world change ${n + 1} is on ${planetName(planet)}`);
+    });
+    if (off(phase?.until?.planet)) out.push(`phase ${i + 1} ends on a resource on ${planetName(phase.until.planet as string)}`);
+  });
+  if (off(v.pattern?.planet)) out.push(`the pattern is for ${planetName(v.pattern.planet as string)}`);
+  return out;
+}

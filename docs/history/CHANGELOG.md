@@ -6,6 +6,29 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### Arcs and the cast inside their planets; planets picked, not typed (#197, slice 3)
+
+**Read this before you update a running server.** No store migration, nothing to set. Nothing
+already saved is rewritten, but approving an arc, or saving a character of the cast, is now
+refused when it places something outside where it applies; an arc for one planet's headlines now
+go to that planet's edition only.
+
+- **An arc that names planets** keeps every world change (a war push by its region's planet),
+  every phase's `until` with a planet and its pattern's planet on them: anything elsewhere is
+  refused on save (page, data API, `draft`) and on approval, naming the phase and the change.
+- **A character of the cast written for some planets** is placed only there: an arc that places
+  them elsewhere is refused on save and approval, the `world` tool refuses before anything is
+  kept, and the character's planets cannot shrink under an approved arc that places them
+  elsewhere (the refusal names the arc).
+- **The news**: an arc that applies on one planet is that planet's news; on several or
+  everywhere, as before.
+- **A draft from a pattern** applies where the pattern does, or else on the planet its type was
+  found on; a pattern for everywhere whose world changes lie on other planets writes drafts for
+  everywhere, as before.
+- **The Canon editor** picks every planet from this game's planets (a world change's, the
+  weather's, a phase's `until`, a pattern's, a place's), and under an arc's "Where it applies" says
+  what lies outside the planets ticked before it is saved.
+
 ### What agents are told, by planet (#197, slice 2)
 
 **Read this before you update a running server.** No store migration, nothing to set. What

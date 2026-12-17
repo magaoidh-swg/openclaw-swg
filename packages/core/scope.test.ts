@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { checkContent, ContentProblem } from "./content.js";
-import { checkScope, entryPlanets, groundOf, inScope, labelled, matchesScope, parseScope, sameScope, SCOPED_KINDS, scopeText, scopeWords, ScopeProblem, whereLabel } from "./scope.js";
+import { arcOutside, castOutside, castsPlaced, checkScope, entryPlanets, groundOf, inScope, labelled, matchesScope, parseScope, sameScope, SCOPED_KINDS, scopeText, scopeWords, ScopeProblem, whereLabel } from "./scope.js";
 
 const GROUND = ["tatooine", "naboo", "corellia", "rori", "yavin4", "kashyyyk_main"];
 
@@ -117,5 +117,35 @@ describe("where it applies, as an agent reads it", () => {
     expect(labelled("Spice: Prices up.  (spice-0001)", " [naboo, rori]")).toBe("Spice: Prices up. [naboo, rori]  (spice-0001)");
     expect(labelled("coming: Spice, from 2026-12-20: Soon.", " [rori]")).toBe("coming: Spice, from 2026-12-20: Soon. [rori]");
     expect(labelled("Spice  (spice-0001)", "")).toBe("Spice  (spice-0001)");
+  });
+});
+
+describe("an arc and the cast inside their planets (#197, slice 3)", () => {
+  const arc = JSON.stringify({
+    phases: [
+      { title: "Raids", text: "x", world: [{ kind: "npc", mobile: "tusken_raider", planet: "tatooine", x: 1, z: 2 }, { kind: "weather", planet: "naboo", weather: "heavy" }, { kind: "gcw", side: "rebel", points: 10, region: "gcw_region_corellia_3" }] },
+      { title: "After", text: "y", until: { kind: "resource", type: "Sample", planet: "rori" }, world: [{ kind: "npc", cast: "vess-0001", planet: "tatooine", x: 1, z: 2 }] },
+    ],
+  });
+
+  it("finds the world changes, until and pattern planet outside the arc's planets, naming each", () => {
+    expect(arcOutside(arc, undefined)).toEqual([]);
+    expect(arcOutside(arc, { planets: ["tatooine"] })).toEqual([
+      'phase 1 "Raids", world change 2 (weather) is on naboo, outside where the arc applies (tatooine)',
+      'phase 1 "Raids", world change 3 (gcw) is on corellia, outside where the arc applies (tatooine)',
+      'phase 2 "After" ends on a resource on rori, outside where the arc applies (tatooine)',
+    ]);
+    expect(arcOutside(arc, { planets: ["corellia", "naboo", "rori", "tatooine"] })).toEqual([]);
+    // an until with no planet reads every planet and places nothing; a pattern's slot is no planet yet
+    expect(arcOutside(JSON.stringify({ phases: [{ title: "A", text: "x", until: { kind: "resource", type: "S" }, world: [{ kind: "npc", mobile: "m", planet: "{planet}", x: "{x}", z: "{z}" }] }] }), { planets: ["naboo"] })).toEqual([]);
+    expect(arcOutside(JSON.stringify({ pattern: { classes: ["iron"], planet: "rori" }, phases: [] }), { planets: ["naboo"] })).toEqual(["the pattern is for rori, outside where the arc applies (naboo)"]);
+    expect(arcOutside("not json", { planets: ["naboo"] })).toEqual([]);
+  });
+
+  it("finds a character of the cast placed off their planets; one for everywhere goes anywhere", () => {
+    expect(castsPlaced(arc)).toEqual(["vess-0001"]);
+    expect(castOutside(arc, () => undefined)).toEqual([]);
+    expect(castOutside(arc, (id) => (id === "vess-0001" ? { planets: ["naboo"] } : undefined))).toEqual(['phase 2 "After", world change 1 places the character vess-0001 on tatooine; that character is for naboo']);
+    expect(castOutside(arc, () => ({ planets: ["tatooine"] }))).toEqual([]);
   });
 });

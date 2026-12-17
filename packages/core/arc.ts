@@ -369,7 +369,7 @@ async function phaseNews(store: Store, arc: Content, run: ArcRun, phases: readon
       ...(outcome ? { outcome } : {}),
       who: await newsPeople(players, o.news),
     };
-    await postNews(store, headlineFrom(fact, o.news?.names !== false), arcPlanet(phases), now);
+    await postNews(store, headlineFrom(fact, o.news?.names !== false), arcPlanet(phases, arc.scope), now);
   } catch (e) {
     console.error(`[swg-gamemaster] the news of arc ${arc.id} could not be written: ${e instanceof Error ? e.message : String(e)}`);
   }
