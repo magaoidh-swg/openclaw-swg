@@ -13,6 +13,35 @@ price list priced seven xAI models (since #288). The sentence is now drawn from 
 (`apps/web/src/lib/usage.ts`): it names a provider that bills by the token only when the list has no
 price of it (today OpenAI), and says that any model with no price in the list shows its cost as unknown.
 
+### Archiving next year's draft of a yearly arc is a "no", written once (#305)
+
+The clock read an archived arc as one that was over, so archiving a yearly arc's next-year draft
+(never approved, never run) made it write the year after's draft, and archiving that one the next,
+every time. Now an arc is over only when it ended, or when it was archived after it ran or was
+missed. A next-year draft archived before it ran gets no copy of its own, and the arc it was copied
+from records once in its log: "next year's draft … was archived before it ran: a person declined it
+for <year>. No other copy is written for that year". An approved yearly arc that ends, expires or
+is missed still gets its one next-year draft. A chain already written on a running server stays as
+it is: archive the drafts that are not wanted; no new one follows.
+
+### A playable story's plain message is shown and completed by the service (#304)
+
+**Read this before you update a running server.** A playable story's `message` step without a
+speaker is no longer the game's own message window (`relic_comm_message_box`): on a deployed game
+that window closed on OK and its task stayed open, so a story stopped at its first step. Now the
+step is a journal task only this service completes (target `gm_message`): when it opens, the
+service shows the message in a window (`narrate how=box`, the step's title and text) and completes
+the task for the player, and the story goes on to the next step while the window is still on the
+screen. A player who was away is shown it when they log in; `story action=restage` shows it and
+completes it again. A story started before this release keeps the game's window in its journal:
+nothing more is shown for it, and `story action=restage` on its open message completes it. A
+message with a speaker (a comm call) is unchanged. Why the game's window does not complete its task
+is not known yet ([docs/knowledge/comm-call-face.md](../knowledge/comm-call-face.md)).
+
+Also: the names check no longer reads the target of a story's choice task (`gm_choice`) or its
+message task as a creature, and the runner's window that the game could not show (the player not in
+the world) is no longer counted as shown.
+
 ### The Core3 (Pre-CU) tells-channel plugin is gone (#229)
 
 **Read this before you update a running server.** The OpenClaw plugin `swg-emu-precu` is no longer

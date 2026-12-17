@@ -590,7 +590,10 @@ February), and the arcs it follows or must not run with replaced by their own ne
 where those are written. Its id is the arc's with `-y<year>`, the same in every process, and the
 arc keeps it (`arc.yearly.<id>`), so it is written once. It is not approved and not armed: a
 person does both, and the arc's log says it was written. Writing a draft starts nothing, so it is
-done while the schedule is held or switched off too.
+done while the schedule is held or switched off too. **Archiving is not ending**: an arc counts as
+over only when it ended, or when it was archived after it ran or was missed. Next year's draft
+archived before it ran is a person's "no" for that year: it gets no copy of its own, and the arc it
+came from records once in its log that the year's copy was declined (`arc.yearly.declined.<id>`).
 
 **Write a season** in the Studio sends the arc job one message built from a theme, the first and
 the last month and how many arcs (two to six; `apps/web/src/lib/season.ts`): read the roadmap,
@@ -3250,7 +3253,7 @@ one after the other; a quest is up to ten steps.
 
 | Step | In the journal | When it opens, the service | It is done when |
 |---|---|---|---|
-| `message` | A comm call or a window | does nothing | the game has shown it |
+| `message` | A comm call from a speaker's relic; a plain message is a task only the service completes | a call: does nothing. A plain message: opens a window with its text (`narrate how=box`), then completes the task for the player; again when they log in if they were away, and on `story action=restage` | the call is over; the window has been shown |
 | `go` | Travel to a waypoint | does nothing | the player arrives |
 | `hunt` | Defeat N of a creature, with a waypoint | keeps the creatures standing there (a world change) | the game has counted N |
 | `find` | Something to find, with a waypoint | places the thing there | the player opens it; a longer text follows in a window |

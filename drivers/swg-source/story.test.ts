@@ -118,7 +118,7 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
   // waypoints: the datapad's, by id; quests: how many quests were started (each gets an id of its own when manyQuests is set)
   // zones: the zones that run, each with the number the game gave its process. A test takes one down by deleting it,
   // and brings it back with a new number: the game never gives the same number twice in one start
-  const world = { next: 9000, gone: new Set<string>(), silent: false, lost: 0, tablesDown: false, lookups: 0, zones: { naboo: "10", tatooine: "13" } as Record<string, string>, made: new Set<string>(), map: new Map<string, { name: string; category: string }>(), motd: undefined as string | undefined, waypoints: new Map<string, string>(), quests: 0, manyQuests: false, inventory: new Map<string, string[]>(), holidays: { keys: { halloween: false, lifeday: true, loveday: false, empireday_ceremony: false } as Record<string, boolean>, running: [] as string[] }, weather: new Map<string, string>(), lairs: new Map<string, string>(), lairsDie: false, placeCalls: 0, sight: new Map<string, { at: number; call: number; x: number; z: number }>(), where: new Map<string, string>() };
+  const world = { next: 9000, gone: new Set<string>(), silent: false, noWindow: false, lost: 0, tablesDown: false, lookups: 0, zones: { naboo: "10", tatooine: "13" } as Record<string, string>, made: new Set<string>(), map: new Map<string, { name: string; category: string }>(), motd: undefined as string | undefined, waypoints: new Map<string, string>(), quests: 0, manyQuests: false, inventory: new Map<string, string[]>(), holidays: { keys: { halloween: false, lifeday: true, loveday: false, empireday_ceremony: false } as Record<string, boolean>, running: [] as string[] }, weather: new Map<string, string>(), lairs: new Map<string, string>(), lairsDie: false, placeCalls: 0, sight: new Map<string, { at: number; call: number; x: number; z: number }>(), where: new Map<string, string>() };
   // where a character stands, as the situation report says it: tatooine unless a test sets world.where ("" for a report with no planet line)
   const situationOf = (player: string): string => {
     const planet = world.where.has(player) ? world.where.get(player) : "tatooine";
@@ -332,7 +332,9 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
           return { code: 0, stdout: `OK ${params.id} accepted\n` };
         }
         const detail = m[1] === "inspect" ? `level=${levels[params.player ?? ""] ?? 34} profession=${params.player === "tobin" ? "medic_1a" : "smuggler_1a"} faction=neutral${where}` : m[1] === "situation" ? situationOf(params.player ?? "") : "done";
-        file = Buffer.concat([file, Buffer.from(`${JSON.stringify({ ts: new Date(NOW).toISOString(), type: "result", id: params.id, ok: true, detail, objects })}\n`)]);
+        // world.noWindow: the player cannot be shown a window or a message now (they are on their way out)
+        const shown = !(m[1] === "narrate" && world.noWindow);
+        file = Buffer.concat([file, Buffer.from(`${JSON.stringify({ ts: new Date(NOW).toISOString(), type: "result", id: params.id, ok: shown, detail: shown ? detail : "the player is not in the world", objects })}\n`)]);
         return { code: 0, stdout: `OK ${params.id} accepted\n` };
       }
       // a script written, compiled and tidied away in the container (eval, and the reader of the planets' maps)
@@ -1157,7 +1159,7 @@ describe("a playable story", () => {
     // the quest in the journal: six tasks, a scene being its journey and itself
     const tasks = calls.filter((c) => c.method === "chronicle" && c.params.action === "task").map((c) => `${c.params.relic} ${c.params.title}${c.params.target ? ` [${c.params.target}]` : ""}`);
     expect(tasks).toEqual([
-      "relic_comm_message_box Dravis calls",
+      "relic_destroy_tusken_raider Dravis calls [gm_message]",
       "relic_goto_global_generic To The cantina",
       "relic_destroy_tusken_raider Pell at the cantina [gm_scene]",
       "relic_destroy_tusken_raider What he carried [gm_find]",
@@ -1170,7 +1172,9 @@ describe("a playable story", () => {
     expect(await read()).toContain('quest 1 of 1 "What Pell Owes", journal task 1 of 6: [message] Dravis calls');
     expect(await read()).toContain("THIS STORY IS RUN BY THE SERVER for kira");
 
-    // the message is heard, the player travels: nothing is placed for either
+    // the message: its window shown by the service and its task completed for the player (#304); the player travels
+    expect(calls.filter((c) => c.method === "narrate" && c.params.how === "box").map((c) => `${c.params.title}: ${c.params.text}`)).toEqual(["Dravis calls: Pell owes me four thousand. Find him."]);
+    expect(calls.filter((c) => c.method === "chronicle" && c.params.action === "advance").map((c) => `${c.params.oid} task ${c.params.task}`)).toEqual(["700 task 1"]);
     await server.gm.gameEvents([quest("task", { task: 1 })]);
     expect(await read()).toContain("journal task 2 of 6: [scene] Pell at the cantina (on the way there)");
     expect(calls.filter((c) => c.method === "scene")).toEqual([]);
@@ -1180,7 +1184,7 @@ describe("a playable story", () => {
     await until(async () => (await server.gm.storyRun(run))?.staged?.scene?.played === true);
     const cast = calls.filter((c) => c.method === "scene").map((c) => `${c.params.mobile} x${c.params.count} hold=${c.params.hold} ${c.params.name}`);
     expect(cast).toEqual(["smuggler x1 hold=1 Pell", "thug x6 hold=0 one of Pell's men", "thug x2 hold=0 one of Pell's men"]);
-    const acts = calls.filter((c) => c.method === "actor" || c.method === "narrate").map((c) => (c.method === "narrate" ? `narrate: ${c.params.text}` : `${c.params.oid} ${c.params.do}${c.params.text ? `: ${c.params.text}` : ""}`));
+    const acts = calls.filter((c) => c.method === "actor" || (c.method === "narrate" && c.params.how !== "box")).map((c) => (c.method === "narrate" ? `narrate: ${c.params.text}` : `${c.params.oid} ${c.params.do}${c.params.text ? `: ${c.params.text}` : ""}`));
     expect(acts.slice(0, 5)).toEqual(["9001 say: You. Dravis sent you, did he?", "9001 say: I am sorry. Truly.", "9001 emote: laugh", "narrate: He is laughing.", "9002 attack"]);
     expect(acts).toContain("9002 say: Take the offworlder!");
     expect(acts.filter((a) => a.endsWith(" attack")).length).toBeGreaterThanOrEqual(9);
@@ -1191,9 +1195,9 @@ describe("a playable story", () => {
     // the fight: the task is completed for the player when the last of them falls, and not before
     const fall = (actor: string) => ({ ts: "t", type: "scene", scene: scene?.id, actor, kind: "defeated", who: "kira", raw: "{}" });
     await server.gm.gameEvents((scene?.fighters ?? []).slice(0, 8).map(fall));
-    expect(calls.filter((c) => c.method === "chronicle" && c.params.action === "advance")).toEqual([]);
+    expect(calls.filter((c) => c.method === "chronicle" && c.params.action === "advance")).toHaveLength(1);
     await server.gm.gameEvents([fall(scene?.fighters[8] ?? "")]);
-    expect(calls.filter((c) => c.method === "chronicle" && c.params.action === "advance").map((c) => `${c.params.oid} task ${c.params.task}`)).toEqual(["700 task 3"]);
+    expect(calls.filter((c) => c.method === "chronicle" && c.params.action === "advance").map((c) => `${c.params.oid} task ${c.params.task}`)).toEqual(["700 task 1", "700 task 3"]);
 
     // the fallen are left where they lie; nobody of this scene is still standing, so nothing is removed
     await server.gm.gameEvents([quest("task", { task: 3 })]);
@@ -1203,7 +1207,7 @@ describe("a playable story", () => {
     await server.gm.gameEvents([quest("task", { task: 3 })]);
     expect(calls.filter((c) => c.method === "prop").map((c) => `${c.params.name} at ${c.params.x} ${c.params.z} for task ${c.params.task} of ${c.params.chronicle}`)).toEqual(["A folded letter at 3472 -4853 for task 4 of 700"]);
     await server.gm.gameEvents([{ ts: "t", type: "prop", player: "kira", oid: "900", kind: "found", raw: "{}" }]);
-    expect(calls.filter((c) => c.method === "narrate" && c.params.how === "box").map((c) => `${c.params.title}: ${c.params.text}`)).toEqual(["A folded letter: If you read this, I did not get away. Forget the money."]);
+    expect(calls.filter((c) => c.method === "narrate" && c.params.how === "box").map((c) => `${c.params.title}: ${c.params.text}`)).toEqual(["Dravis calls: Pell owes me four thousand. Find him.", "A folded letter: If you read this, I did not get away. Forget the money."]);
 
     // the hunt: its creatures are kept at the place while the step is open, and taken out when it is done
     await server.gm.gameEvents([quest("task", { task: 4 })]);
@@ -1257,6 +1261,109 @@ describe("a playable story", () => {
     expect(read).toContain("(closed, abandoned)");
     expect(read).toContain('[closed] the player abandoned "What Pell Owes"');
     await expect(server.gm.story({ action: "restage", story: run })).rejects.toThrow(/is abandoned/);
+  });
+
+  it("a message window, a find and a talk play to the end: the window is shown by the service and its task completed, again on restage (#304)", async () => {
+    const parcel = {
+      kind: "story",
+      title: "The Warden's Parcel",
+      summary: "A courier's message, a parcel to find, a word with the warden.",
+      text: "A courier lost the warden's parcel. The player finds it and brings word to the warden.",
+      data: {
+        by: "Tamsin",
+        quests: [
+          {
+            title: "The Warden's Parcel",
+            text: "A parcel went missing on the road.",
+            steps: [
+              { kind: "message", title: "A missing parcel", text: "Read the courier's note.", message: "I dropped the warden's parcel by the fountain. Please find it." },
+              { kind: "find", title: "The parcel", text: "Look by the fountain.", planet: "tatooine", x: 3472, z: -4853, place: "The fountain", thing: { name: "A sealed parcel", text: "A parcel with the warden's seal." } },
+              {
+                kind: "scene",
+                title: "The warden",
+                text: "Bring word to the warden.",
+                planet: "tatooine",
+                x: 3470,
+                z: -4850,
+                place: "The warden's post",
+                cast: [{ id: "warden", creature: "commoner", name: "Warden Holt" }],
+                beats: [{ actor: "warden", say: "My parcel! I owe you one." }],
+              },
+            ],
+          },
+        ],
+      },
+    };
+    const file = join(mkdtempSync(join(tmpdir(), "swg-run-")), "stories.db");
+    const { server, calls } = await boot(file, ["kira"], true);
+    const store = await sharedStore({ file }, {});
+    const id = /draft (\S+) saved/.exec(await server.gm.draft(parcel))?.[1] ?? "";
+    await store.setContentState(id, "approved", "operator", "2026-12-16T12:00:00.000Z");
+    const run = /as story (\S+):/.exec(await server.gm.story({ action: "start", plan: id, player: "kira" }))?.[1] ?? "";
+    const ev = (kind: string, extra: Record<string, unknown> = {}) => quest(kind, { title: "The Warden's Parcel", tasks: 4, ...extra });
+    const boxes = () => calls.filter((c) => c.method === "narrate" && c.params.how === "box").map((c) => `${c.params.title}: ${c.params.text}`);
+    const advanced = () => calls.filter((c) => c.method === "chronicle" && c.params.action === "advance").map((c) => `${c.params.oid} task ${c.params.task}`);
+
+    // the message is a task this server completes, not the game's own window, whose OK was seen not to complete it
+    const tasks = calls.filter((c) => c.method === "chronicle" && c.params.action === "task").map((c) => `${c.params.relic} ${c.params.title}${c.params.target ? ` [${c.params.target}]` : ""}`);
+    expect(tasks[0]).toBe("relic_destroy_tusken_raider A missing parcel [gm_message]");
+    expect(tasks).not.toContain("relic_comm_message_box A missing parcel");
+    // its window is shown when the quest starts, and its task completed for the player
+    expect(boxes()).toEqual(["A missing parcel: I dropped the warden's parcel by the fountain. Please find it."]);
+    expect(advanced()).toEqual(["700 task 1"]);
+    // asked again before the game reported it done: shown again, completed again
+    expect(await server.gm.story({ action: "restage", story: run })).toBe('task 1 of "The Warden\'s Parcel" (message: A missing parcel) was set up again for kira');
+    expect(boxes()).toHaveLength(2);
+    expect(advanced()).toEqual(["700 task 1", "700 task 1"]);
+
+    // the find: placed when the message's task is done
+    await server.gm.gameEvents([ev("task", { task: 1 })]);
+    expect(calls.filter((c) => c.method === "prop").map((c) => `${c.params.name} for task ${c.params.task}`)).toEqual(["A sealed parcel for task 2"]);
+    await server.gm.gameEvents([ev("task", { task: 2 })]);
+    // the talk: on the way there, then the warden says his line and the task is completed
+    await server.gm.gameEvents([ev("task", { task: 3 })]);
+    await until(async () => (await server.gm.storyRun(run))?.staged?.scene?.played === true);
+    expect(calls.filter((c) => c.method === "actor").map((c) => `${c.params.do}: ${c.params.text ?? ""}`)).toContain("say: My parcel! I owe you one.");
+    await until(async () => advanced().at(-1) === "700 task 4");
+    await server.gm.gameEvents([ev("task", { task: 4 }), ev("complete")]);
+    expect(await server.gm.story({ action: "read", story: run })).toContain("[closed] played to the end");
+    expect(await server.gm.storyRuns()).toEqual([]);
+  });
+
+  it("a run started before #304 keeps the game's window in its journal: nothing more is shown, and restage completes the open message", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-run-")), "stories.db");
+    const { server, calls } = await boot(file, ["kira"], true);
+    const store = await sharedStore({ file }, {});
+    const id = /draft (\S+) saved/.exec(await server.gm.draft(story))?.[1] ?? "";
+    await store.setContentState(id, "approved", "operator", "2026-12-16T12:00:00.000Z");
+    const run = /as story (\S+):/.exec(await server.gm.story({ action: "start", plan: id, player: "kira" }))?.[1] ?? "";
+    // as an older service saved it: no "messages", and nothing of the message done yet
+    const saved = (await server.gm.storyRun(run)) as unknown as Record<string, unknown>;
+    delete saved.messages;
+    await store.kvSet(`run:${run}`, JSON.stringify(saved));
+    const before = calls.length;
+    expect(await server.gm.story({ action: "restage", story: run })).toContain("task 1 of");
+    const after = calls.slice(before);
+    expect(after.filter((c) => c.method === "narrate")).toEqual([]);
+    expect(after.filter((c) => c.method === "chronicle" && c.params.action === "advance").map((c) => c.params.task)).toEqual(["1"]);
+  });
+
+  it("a message whose window could not be shown, the player being away, is shown when they log in, and only then completed", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-run-")), "stories.db");
+    const game = await boot(file, ["kira"], true);
+    const store = await sharedStore({ file }, {});
+    const id = /draft (\S+) saved/.exec(await game.server.gm.draft(story))?.[1] ?? "";
+    await store.setContentState(id, "approved", "operator", "2026-12-16T12:00:00.000Z");
+    game.world.noWindow = true;
+    const run = /as story (\S+):/.exec(await game.server.gm.story({ action: "start", plan: id, player: "kira" }))?.[1] ?? "";
+    const advanced = () => game.calls.filter((c) => c.method === "chronicle" && c.params.action === "advance");
+    expect(advanced()).toEqual([]);
+    expect(await game.server.gm.story({ action: "read", story: run })).toContain('the message "Dravis calls" could not be shown');
+    game.world.noWindow = false;
+    const login = { ts: "2026-12-16T13:00:00Z", type: "login", player: "Kira", oid: "2", scene: "tatooine" };
+    await game.server.gm.gameEvents([{ ...login, raw: JSON.stringify(login) }]);
+    expect(game.calls.filter((c) => c.method === "narrate" && c.params.how === "box").map((c) => c.params.title)).toEqual(["Dravis calls", "Dravis calls"]);
+    expect(advanced().map((c) => c.params.task)).toEqual(["1"]);
   });
 });
 
@@ -4194,6 +4301,8 @@ describe("a playable story that branches on a choice", () => {
     const ask = game.calls.filter((c) => c.method === "ask").at(-1)?.params.ask ?? "";
     return { ...game, store, run, ask };
   }
+  /** The tasks this server completed for a choice: not the opening message's, which it completes once it is shown (#304). */
+  const answered = (calls: Awaited<ReturnType<typeof boot>>["calls"]) => calls.filter((c) => c.method === "chronicle" && c.params.action === "advance" && !(c.params.oid === "700" && c.params.task === "1"));
   const drafts = (calls: Awaited<ReturnType<typeof boot>>["calls"]) => calls.filter((c) => c.method === "chronicle" && c.params.action === "draft").map((c) => c.params.title);
   const tasks = (calls: Awaited<ReturnType<typeof boot>>["calls"]) => calls.filter((c) => c.method === "chronicle" && c.params.action === "task").map((c) => `${c.params.title}${c.params.target ? ` [${c.params.target}]` : ""}`);
 
@@ -4203,18 +4312,18 @@ describe("a playable story that branches on a choice", () => {
     const read = () => server.gm.story({ action: "read", story: run });
     // the journal holds the quest up to the choice, and nothing of either branch
     expect(drafts(calls)).toEqual(["The Offer"]);
-    expect(tasks(calls)).toEqual(["Dravis calls", "Dravis's offer [gm_choice]"]);
+    expect(tasks(calls)).toEqual(["Dravis calls [gm_message]", "Dravis's offer [gm_choice]"]);
     expect(calls.filter((c) => c.method === "ask").map((c) => c.params)).toMatchObject([{ player: "kira", ask, kind: "list", title: "Dravis's offer", text: "Four thousand, and you ask no questions. Do you take the job?", choices: "Take the job|Walk away" }]);
     expect(ask).toMatch(/^qs-[A-Za-z0-9_-]+-1-2$/);
     expect(await read()).toContain('journal task 2 of 2: [choice] Dravis\'s offer');
     expect(await read()).toContain("the question is open in a window");
     // an answer to another question is not this story's
     await server.gm.gameEvents([answerEvent("qs-other-1-2", "choice", { index: 1 })]);
-    expect(calls.filter((c) => c.method === "chronicle" && c.params.action === "advance")).toEqual([]);
+    expect(answered(calls)).toEqual([]);
 
     // the player picks the first line: the task is completed for them, and the game completes the quest
     await server.gm.gameEvents([answerEvent(ask, "choice", { index: 0, text: "Take the job" })]);
-    expect(calls.filter((c) => c.method === "chronicle" && c.params.action === "advance").map((c) => `${c.params.oid} task ${c.params.task}`)).toEqual(["700 task 2"]);
+    expect(answered(calls).map((c) => `${c.params.oid} task ${c.params.task}`)).toEqual(["700 task 2"]);
     expect(await read()).toContain('[run] "Dravis\'s offer": the player chose "Take the job"');
     await server.gm.gameEvents([quest("700", "task", { task: 2 }), quest("700", "complete")]);
     // the branch is written now, as its own quest: the journal never held the branch that was not taken
@@ -4261,7 +4370,7 @@ describe("a playable story that branches on a choice", () => {
     expect(asks()).toBe(1);
     await server.gm.gameEvents([answerEvent(ask, "closed")]);
     expect(await server.gm.story({ action: "read", story: run })).toContain("the player closed the window without an answer: it is asked again when they next arrive or speak, and by story action=restage");
-    expect(calls.filter((c) => c.method === "chronicle" && c.params.action === "advance")).toEqual([]);
+    expect(answered(calls)).toEqual([]);
     await arrive();
     expect(asks()).toBe(2);
     expect(calls.filter((c) => c.method === "ask").at(-1)?.params.ask).toBe(ask);
@@ -4278,7 +4387,7 @@ describe("a playable story that branches on a choice", () => {
     expect(asks()).toBe(4);
     // and the answer, when it comes, is taken once
     await server.gm.gameEvents([answerEvent(ask, "choice", { index: 0 }), answerEvent(ask, "choice", { index: 1 })]);
-    expect(calls.filter((c) => c.method === "chronicle" && c.params.action === "advance")).toHaveLength(1);
+    expect(answered(calls)).toHaveLength(1);
     expect((await server.gm.storyRun(run))?.chose).toBe(0);
   });
 
@@ -4728,7 +4837,7 @@ describe("zones that come and go", () => {
     expect(read).toContain("naboo is not running now; it starts when a player travels there. Nothing was placed; it will be placed when it is up. The step is set up when naboo is up; nothing is tried until then.");
     expect(read).toContain('[run] step "The letter" waits: naboo is not running now');
     // a planet that has only not started yet starts when the player travels there: they are not told to stay away
-    expect(calls.filter((c) => c.method === "narrate")).toEqual([]);
+    expect(calls.filter((c) => c.method === "narrate" && c.params.how === "message")).toEqual([]);
     // look after look, the log says it once
     await server.gm.zones(true);
     await server.gm.zones(true);
@@ -4747,13 +4856,13 @@ describe("zones that come and go", () => {
     await server.gm.zones(true);
     await until(async () => (await server.gm.storyRun(run))?.waiting?.told === true);
     await server.gm.zones(true);
-    const told = calls.filter((c) => c.method === "narrate").map((c) => c.params.text);
+    const told = calls.filter((c) => c.method === "narrate" && c.params.how === "message").map((c) => c.params.text);
     expect(told).toEqual(['The lake on naboo cannot be reached at the moment. "The letter" stays in your journal, and what waits for you there is set out when the planet is back.']);
     // back as a new process: the letter is set out again
     world.zones.naboo = "22";
     await server.gm.zones(true);
     await until(() => props().length === 2);
-    expect(calls.filter((c) => c.method === "narrate")).toHaveLength(1);
+    expect(calls.filter((c) => c.method === "narrate" && c.params.how === "message")).toHaveLength(1);
   });
 
   it("a zone a person switched off is refused where a story or an arc would need it, with the reason", async () => {
