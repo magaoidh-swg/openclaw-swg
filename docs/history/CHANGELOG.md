@@ -6,6 +6,30 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### Support plans that run without a person (#144, slice 6)
+
+**Read this before you update a running server.** Nothing changes until a person chooses "acts
+alone inside its list" for the support mode on the Modes page: support's built-in policy stays
+"every change waits", and a saved "nobody is asked" for support is still read as "risky actions
+wait". No store migration. **The support mode's built-in prompt changed** (one line on a plan
+approved by the mode's autonomy): the Prompts page flags a live version written from the old one.
+**"Stop everything" now pauses support's autonomy too**, beside the game master's.
+
+- **Support is offered "acts alone inside its list".** Then a ticket's plan is approved by the mode's
+  autonomy, with nobody asked, when it was written in a turn of a name answered here for the player
+  who asked, and every call is on the list the owner approved: a warp to a place the catalog knows
+  (on the planet's own map, or a place of the canon; not bare coordinates), heal, revive, unfreeze,
+  a waypoint, a quest granted again or cleared, a step of a game master's quest advanced, and one
+  quest item. Completing a quest still waits.
+- **Limits in code:** 3 such plans for one player and 30 under one name in a UTC day; the same quest
+  item to one character at most once in 30 days (from the Given records); before the item is given,
+  the inventory is read again and a held item, or one that cannot be read, stops the plan. Anything
+  held (a protected character, the budgets and caps) still waits as its own approval. A plan off
+  the list, or over a count, waits for a person as before, with why.
+- The plan is listed under **ran without asking** on the Approvals page, and its ticket says it was
+  approved by the support mode's autonomy. The Modes page shows support's list, its rules and the
+  day's plans.
+
 ### A place's distance and direction are worked out by the service (#249)
 
 No store migration, nothing to set. **The Support mode's built-in prompt changed** (its line about

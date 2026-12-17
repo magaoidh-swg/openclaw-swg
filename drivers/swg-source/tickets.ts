@@ -36,6 +36,11 @@ import { reportData, reportEntryText, reportKey, reportPairKey, reportWords, typ
 import { ERROR_PREFIX, textResult, type ToolDefinition } from "../../packages/core/tool.js";
 import { changesSomething, playersNamed } from "./changes.js";
 import { ticketAskerOf } from "./ticketask.js";
+import { autonomyBy, pauseOf } from "../../packages/core/autonomy.js";
+import { dayStart } from "../../packages/core/budget.js";
+import type { RoleContext } from "../../packages/core/roles.js";
+import { placeOf } from "../../packages/core/spots.js";
+import { planAlone, SUPPORT_ALONE, warpTo, type AloneToday } from "../../packages/core/support-alone.js";
 
 export const TICKET_ACTIONS = ["open", "verify", "plan", "act", "ask", "confirm", "close", "read", "list"] as const;
 
@@ -80,6 +85,8 @@ export interface DeskOptions {
   /** The server as a role sees it: its tools and its limits. The whole server for a role without limits. */
   view: (role: string) => McpOptions;
   now?: () => number;
+  /** What the game says, for a plan that may run without a person: its maps' places, what an inventory holds. */
+  context?: RoleContext;
 }
 
 const desks = new WeakMap<object, TicketDesk>();
@@ -165,6 +172,37 @@ export function openDesk(settings: object, o: DeskOptions): TicketDesk {
     // A plan that still waits is withdrawn: a closed ticket's plan must not be approved later.
     if (t.state === "planned" && t.approval !== undefined) await (await o.store()).decideApproval(t.approval, "refused", who, iso(), `ticket ${t.id} was closed before its plan was decided`);
     return apply(t, undefined, { kind: "closed", who, text, data: { as } }, { ...change, summary: text });
+  }
+
+  /** May this plan run with nobody asked? The facts from the store and the game, the rules in support-alone.ts. */
+  async function aloneDecision(role: string, t: Ticket, calls: readonly PlannedCall[], asker: string | undefined, turn: number | undefined, signal?: AbortSignal) {
+    const s = await o.store();
+    const nowMs = now();
+    const name = turn !== undefined ? (await s.getTurn(turn).catch(() => undefined))?.name : undefined;
+    const rows = (await s.approvals({ role, unasked: true, since: dayStart(nowMs), limit: 500 })).filter((a) => a.tool === "ticket" && a.state === "done");
+    const today: AloneToday[] = [];
+    for (const a of rows) {
+      const other = a.ticket !== undefined ? await s.getTicket(a.ticket) : undefined;
+      const by = a.turn !== undefined ? await s.getTurn(a.turn).catch(() => undefined) : undefined;
+      today.push({ player: other?.player ?? "", ...(by?.name ? { name: by.name } : {}) });
+    }
+    const since = new Date(nowMs - SUPPORT_ALONE.itemDays * 24 * 60 * 60 * 1000).toISOString();
+    const given = (await s.gifts({ player: t.player, since, states: ["promised", "given"], limit: 500 })).filter((g) => g.kind === "static_item" && g.name).map((g) => g.name as string);
+    const warps = calls.some((c) => c.tool === "player" && c.args.action === "warp");
+    const map = warps ? await o.context?.mapPlaces?.(signal).catch(() => undefined) : [];
+    const canon = warps ? (await s.listContent({ kind: "place", states: ["approved"] })).map(placeOf).filter((p) => p !== undefined) : [];
+    return planAlone({
+      mode: role,
+      ...(asker !== undefined ? { asker } : {}),
+      ...(name ? { name } : {}),
+      player: t.player,
+      calls,
+      pause: pauseOf(await s.settings(), role),
+      today,
+      itemsGiven: given,
+      // a place of the canon is enough; the planets' maps are asked only when it is not one of those
+      placeKnown: (call) => (warpTo(call, canon) ? true : map === undefined ? undefined : warpTo(call, map)),
+    });
   }
 
   const desk: TicketDesk = {
@@ -264,7 +302,19 @@ export function openDesk(settings: object, o: DeskOptions): TicketDesk {
           after = await apply(after, { what: "approve" }, { kind: "approved", who: `the ${role} mode's policy`, text: "nobody is asked: this mode's approval policy is none" });
           return [`ticket ${t.id}: the plan (${calls.length} call(s)) is kept. Nobody is asked: this mode's approval policy is none.`, ...listed, nextStep(after)].join("\n");
         }
-        const a = await o.approvals.ask({ tool: "ticket", args: kept, role, client, ...(caller?.agent ? { agent: caller.agent } : {}) }, reason);
+        let waits = reason;
+        if (policy === "autonomous") {
+          // A person chose to let this mode act alone: the whole plan runs with nobody asked when the rules in code allow it (support-alone.ts).
+          const alone = await aloneDecision(role, t, calls, caller?.asker, caller?.turn, signal);
+          if (alone.ok) {
+            const a = await s.addApproval({ role, client, ...(caller?.agent ? { agent: caller.agent.id } : {}), tool: "ticket", args: JSON.stringify(kept), reason, expires: iso(), ...(caller?.turn !== undefined ? { turn: caller.turn } : {}) }, iso(), { state: "done", by: autonomyBy(role), result: "nobody was asked: every call is on the list of what this mode may do alone, inside its counts", how: "autonomy" });
+            let after = await apply(t, undefined, { kind: "plan", who, text, data: { calls, approval: a.id } }, { ...change, plan, approval: a.id });
+            after = await apply(after, { what: "approve" }, { kind: "approved", who: autonomyBy(role), text: `approval ${a.id}: nobody was asked, every call is on the list of what the ${role} mode may do alone`, data: { approval: a.id } });
+            return [`ticket ${t.id}: the plan (${calls.length} call(s)) is approved by the ${role} mode's autonomy: nobody was asked (approval ${a.id}, listed under ran without asking). Make its calls now, one at a time.`, ...listed, nextStep(after)].join("\n");
+          }
+          waits = `${reason}; it waits because ${alone.why}`;
+        }
+        const a = await o.approvals.ask({ tool: "ticket", args: kept, role, client, ...(caller?.agent ? { agent: caller.agent } : {}) }, waits);
         await apply(t, undefined, { kind: "plan", who, text, data: { calls, approval: a.id } }, { ...change, plan, approval: a.id });
         return [
           `ticket ${t.id}: the plan (${calls.length} call(s)) waits for a person: approval ${a.id}, on the Approvals page and on the ticket's page of the web application. Nothing was done and nothing was sent to the game.`,
@@ -278,15 +328,28 @@ export function openDesk(settings: object, o: DeskOptions): TicketDesk {
         const calls = planOf(t);
         const call = calls[t.step] as PlannedCall;
         let person = caller?.person;
+        let alone = false;
         if (t.approval !== undefined) {
           // What runs is what a person approved: the approval's own calls, which nothing rewrites.
           const a = await s.getApproval(t.approval);
           if (!a || a.state !== "done" || a.ticket !== t.id || a.args !== JSON.stringify({ ticket: t.id, calls })) throw new TicketProblem(`ticket ${t.id}'s plan is not the one approval ${t.approval} holds: nothing was done. Write the plan again (action=plan)`);
-          person = a.decidedBy ?? person;
+          // Approved by the mode's autonomy, nobody stands behind it: each call runs under the mode's policy, and what is held waits for a person.
+          if (a.how === "autonomy") alone = true;
+          else person = a.decidedBy ?? person;
         } else if (person === undefined && (caller?.policy ?? "all") !== "none") {
           throw new TicketProblem(`ticket ${t.id}'s plan was written while this mode asked nobody, and it asks a person now: nothing was done. Write the plan again (action=plan)`);
         }
         const n = t.step + 1;
+        if (alone && call.tool === "grant") {
+          // Read again before the item is given: one the inventory holds now is not given twice.
+          const item = typeof call.args.name === "string" ? call.args.name : "";
+          const holds = await o.context?.holds?.(t.player, item, signal).catch(() => undefined);
+          if (holds !== false) {
+            const why = holds ? `${t.player}'s inventory holds ${item} now` : `${t.player}'s inventory could not be read`;
+            await apply(t, undefined, { kind: "call", who, text: callLine(call), data: { step: n, of: calls.length, tool: call.tool, args: call.args, ok: false, result: `not given: ${why}` } });
+            throw new TicketProblem(`ticket ${t.id}: call ${n} of ${calls.length} (${callLine(call)}) was not made: ${why}, and a plan run without a person gives an item back only when the inventory does not hold it. Read the inventory again; write a new plan, which waits for a person, or close the ticket.`);
+          }
+        }
         const done = await runTool(o.view(role), call.tool, call.args, { id: `ticket-${t.id}-${n}`, client, role, signal, ...(person !== undefined ? { person } : {}), ...(t.approval !== undefined ? { approval: t.approval } : {}), ...(caller?.agent ? { agent: caller.agent } : {}), ticket: t.id });
         const parked = done.text.startsWith("waiting for approval");
         const ok = !done.isError && !parked;
@@ -432,7 +495,7 @@ export function ticketTool(settings: object): ToolDefinition {
       "A support ticket: a player's problem, kept by this server from their first message to their answer to \"is it fixed?\". It is how a fix is made: you verify by reading, write the fix as a plan of exact tool calls, a person approves the plan as a whole, and then this server makes the plan's calls for you, one at a time and exactly as approved. The ticket outlasts this conversation: anyone can read it later and see what was checked, what was done and what the player said. Actions, in the order a ticket takes them:",
       "- open: a ticket for a character (player), with what they say is wrong in their own words (text). Returns the ticket's number.",
       "- verify: what you found by reading (text). First read the player's state with your read tools; this server keeps the reads you made for this player since the ticket's last entry with what you write, so a person sees what you looked at. With no read it is refused. What cannot be checked by reading is recorded as such: unverified=true, with why in text. What the player says is a claim; what the tools showed is the fact.",
-      `- plan: what you propose (text: what it puts right and why) and calls: the exact tool calls, in order, 1 to ${PLAN_CALLS_MAX}, each {"tool": "<name>", "args": {…}}. Only calls that change the game, and only for the ticket's player. A call your role may not make is refused now, with the reason, and nothing is saved. The plan then waits for a person: tell the player that a person is being asked, never that it will happen. A plan cannot be written before something was verified (or recorded as unverified).`,
+      `- plan: what you propose (text: what it puts right and why) and calls: the exact tool calls, in order, 1 to ${PLAN_CALLS_MAX}, each {"tool": "<name>", "args": {…}}. Only calls that change the game, and only for the ticket's player. A call your role may not make is refused now, with the reason, and nothing is saved. The plan then waits for a person: tell the player that a person is being asked, never that it will happen. When a person has let this mode act alone (the approval policy "acts alone inside its list", on the Modes page), a plan written in a turn for the player who asked, whose every call is on the mode's short list and inside its counts, is approved at once by the mode's autonomy: the answer says so, and you make its calls now. Otherwise the answer says why it waits. A plan cannot be written before something was verified (or recorded as unverified).`,
       "- act: makes the next call of the approved plan, exactly as it was written, and answers with what the call answered. Call it once for each call of the plan. Before the plan is approved it is refused. If a call fails, the plan stops there: act again makes the same call once more.",
       "- ask: sends the player a tell asking whether it is fixed (text: your own wording, optional) and marks the ticket as waiting for them. Only after every call of the plan has run.",
       "- confirm: the player's answer, which arrives as their next tell to you: fixed=true or false, and their words in text.",

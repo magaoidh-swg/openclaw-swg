@@ -30,7 +30,7 @@ error above its last line has failed.
 - **Mermaid is not checked by any test.** Parse every block you add or change: load
   `mermaid.min.js` in a headless browser and call `mermaid.parse` on each block of the file. A `;`
   in a sequence diagram's message ends the statement, and a second `:` in a state diagram's
-  transition label is an error; GitHub then shows the diagram as an error box.
+  transition label is an error; GitHub then shows the diagram as an error box. A flowchart node named `call` (or `click`, `style`, `end`) is a keyword and fails to parse: name it otherwise.
 
 ## Generated files
 

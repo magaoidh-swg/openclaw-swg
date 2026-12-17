@@ -95,6 +95,10 @@ export interface RoleContext {
    * the item is refused.
    */
   questItem?(name: string, signal?: AbortSignal): Promise<boolean | undefined>;
+  /** The places on the planets' own maps, as the game has them. Undefined when they cannot be read. */
+  mapPlaces?(signal?: AbortSignal): Promise<ReadonlyArray<{ planet: string; x: number; z: number }> | undefined>;
+  /** Does this character's inventory hold this static item now? Undefined when it cannot be told. */
+  holds?(player: string, item: string, signal?: AbortSignal): Promise<boolean | undefined>;
 }
 
 export const NO_CONTEXT: RoleContext = { testCharacters: () => [] };

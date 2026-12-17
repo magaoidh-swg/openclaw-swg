@@ -80,7 +80,7 @@ export function policyFrom(
 export function policyRead(book: Pick<RoleBook, "modes">, name: string, policy: ApprovalPolicy): ApprovalPolicy {
   const role = roleIn(book, name);
   if (!role) return policy;
-  if (policy === "none" && !role.mayAskNobody) return role.autonomy ? "autonomous" : "risky";
+  if (policy === "none" && !role.mayAskNobody) return role.autonomy && !role.autonomy.chosenOnly ? "autonomous" : "risky";
   if (policy === "autonomous" && !role.autonomy) return "risky";
   return policy;
 }
@@ -151,8 +151,8 @@ export async function testCharactersNow(settings: ModeSettings): Promise<string[
 }
 
 /** What the roles' limits ask of this server. */
-export function roleContext(settings: ModeSettings, questItem?: RoleContext["questItem"]): RoleContext {
-  return { testCharacters: () => testCharactersNow(settings), questItem };
+export function roleContext(settings: ModeSettings, questItem?: RoleContext["questItem"], game: Pick<RoleContext, "mapPlaces" | "holds"> = {}): RoleContext {
+  return { testCharacters: () => testCharactersNow(settings), questItem, ...game };
 }
 
 /**
@@ -197,6 +197,7 @@ export async function modesView(
         ? {
             autonomy: {
               may: role.autonomy.may.map((m) => m.words),
+              ...(role.autonomy.rules ? { rules: role.autonomy.rules } : {}),
               counts: role.autonomy.counts.map((c) => ({ words: c.words, perDay: c.perDay, used: usedOf(c, today) })),
               ...(pause ? { paused: pause } : {}),
             },

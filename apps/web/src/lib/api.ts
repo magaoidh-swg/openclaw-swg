@@ -1001,7 +1001,7 @@ export interface Mode {
   /** The policies a person may choose for it. */
   policies: string[];
   /** What it may do alone at `autonomous`, its counts with today's use, and its pause. */
-  autonomy?: { may: string[]; counts: Array<{ words: string; perDay: number; used: number }>; paused?: { by: string; at: string; why: string } };
+  autonomy?: { may: string[]; rules?: string; counts: Array<{ words: string; perDay: number; used: number }>; paused?: { by: string; at: string; why: string } };
   policyFrom: "saved" | "file" | "built in";
   policyBuiltIn: string;
   policySavedBy?: string;

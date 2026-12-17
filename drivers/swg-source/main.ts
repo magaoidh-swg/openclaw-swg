@@ -137,7 +137,11 @@ async function main(): Promise<void> {
   };
   // A call that needs a person is parked in the store, and run when a person approves it.
   // What the roles' limits ask of this server: the test list as it stands, and the game's quest tables.
-  const context = roleContext(settings, (name, signal) => game?.gm.questItem(name, signal) ?? Promise.resolve(undefined));
+  // A support plan that runs without a person also asks the game where its places are and what an inventory holds.
+  const context = roleContext(settings, (name, signal) => game?.gm.questItem(name, signal) ?? Promise.resolve(undefined), {
+    mapPlaces: (signal) => game?.gm.mapPlaces(signal) ?? Promise.resolve(undefined),
+    holds: (player, item, signal) => game?.gm.holds(player, item, signal) ?? Promise.resolve(undefined),
+  });
   const { options, approvals, tickets, whenDecided } = withApprovals(plain, settings, undefined, context);
   const importAt = process.argv.indexOf("--import-store");
   if (importAt >= 0) {
