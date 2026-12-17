@@ -148,7 +148,7 @@ export interface StoryRunDeps {
    * A character of a scene answers a player by itself: one line from a model, said through the character. Unset: the
    * server has no model to ask, and the in-game agent is woken to answer as before.
    */
-  speak?: (ev: AgentEvent, part: { character: string; about: string; world: string; place: string; planet?: string }) => Promise<void>;
+  speak?: (ev: AgentEvent, part: { character: string; about: string; world: string; place: string; planet?: string; rehearsal?: boolean }) => Promise<void>;
 }
 
 /** A scene's id: its characters answer by themselves (sv-), or the in-game agent answers through them (st-). An agent's channel tells them apart by this. */
@@ -994,6 +994,8 @@ export function createStoryRunner(d: StoryRunDeps) {
                   world: "",
                   place: `${step.place}, on the planet ${step.planet}`,
                   planet: step.planet,
+                  // a rehearsal's lines are marked so, and nothing of them is kept (#334)
+                  ...(run.rehearsal ? { rehearsal: true } : {}),
                 })
                 .catch(() => undefined);
               break;

@@ -3574,7 +3574,8 @@ function build(db: Db, kind: string, where: string): Store {
         closedStories: await one("select count(*) as v from story where status <> 'open'"),
         calls: await one("select count(*) as v from tool_call where ts >= ?", [since]),
         failedCalls: await one("select count(*) as v from tool_call where ts >= ? and is_error = 1", [since]),
-        events: await one("select count(*) as v from game_event where ts >= ?", [since]),
+        // a rehearsed scene's lines (#334) are in the game log, marked, and not counted
+        events: await one("select count(*) as v from game_event where ts >= ? and (kind is null or kind <> 'rehearsal')", [since]),
         tells: await one("select count(*) as v from tell where ts >= ?", [since]),
         turnsRunning: await one("select count(*) as v from turn where state = 'running'"),
       };

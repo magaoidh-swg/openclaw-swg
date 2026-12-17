@@ -190,6 +190,11 @@ export interface VoicePart {
   place: string;
   /** The ground planet it stands on: what everyone knows, the news and what happened here are read for it. */
   planet?: string;
+  /**
+   * A character of a rehearsed draft (#334): its lines are said as in a run, recorded in the game log as kind
+   * `rehearsal` (left out of its counts), and kept in memory for the rehearsal's conversation only: never saved.
+   */
+  rehearsal?: boolean;
 }
 
 export interface Voice {
@@ -229,7 +234,8 @@ export function createVoice(d: VoiceDeps): Voice {
     return lines;
   }
 
-  async function remember(change: string, who: string, text: string): Promise<void> {
+  /** `save`: false for a rehearsal (#334): the conversation is held in memory for the rehearsal and never written. */
+  async function remember(change: string, who: string, text: string, save = true): Promise<void> {
     const lines = await history(change);
     const now = d.now();
     lines.push({ t: now, who, text });
@@ -237,14 +243,18 @@ export function createVoice(d: VoiceDeps): Voice {
     const kept = lines.filter((l) => l.t > now - VOICE_HISTORY_MS).slice(-VOICE_HISTORY_MAX * 2);
     lines.length = 0;
     lines.push(...kept);
-    await (await d.store()).kvSet(`voice:${change}`, JSON.stringify(lines)).catch(() => undefined);
+    if (save) await (await d.store()).kvSet(`voice:${change}`, JSON.stringify(lines)).catch(() => undefined);
   }
 
-  /** The answer is stored with the game's events, so it shows wherever the heard line does. */
-  async function record(ev: AgentEvent, kind: "answered" | "unanswered", text: string): Promise<void> {
+  /**
+   * The answer is stored with the game's events, so it shows wherever the heard line does. A rehearsal's (#334) is of
+   * kind `rehearsal`, with what it would have been: marked so in the game log, and left out of its counts.
+   */
+  async function record(ev: AgentEvent, kind: "answered" | "unanswered", text: string, rehearsal = false): Promise<void> {
     const ts = new Date(d.now()).toISOString();
-    const raw = JSON.stringify({ ts, type: "scene", scene: ev.scene, actor: ev.actor, kind, who: ev.who, text });
-    await (await d.store()).addEvents([{ ts, type: "scene", player: ev.who?.toLowerCase(), scene: ev.scene, actor: ev.actor, kind, raw }]).catch(() => undefined);
+    const stored = rehearsal ? "rehearsal" : kind;
+    const raw = JSON.stringify({ ts, type: "scene", scene: ev.scene, actor: ev.actor, kind: stored, ...(rehearsal ? { rehearsal: kind } : {}), who: ev.who, text });
+    await (await d.store()).addEvents([{ ts, type: "scene", player: ev.who?.toLowerCase(), scene: ev.scene, actor: ev.actor, kind: stored, raw }]).catch(() => undefined);
   }
 
   /** Who a placed character is: its cast entry or its own description, and the arc's phase now. Undefined when it is not one that answers. */
@@ -305,6 +315,7 @@ export function createVoice(d: VoiceDeps): Voice {
     const part = given ?? (await placed(change, typeof ev.text === "string" ? ev.text : ""));
     if (!part) return;
     const { character, about } = part;
+    const rehearsal = part.rehearsal === true;
 
     const now = d.now();
     const lately = (answers.get(change) ?? []).filter((t) => t > now - 3_600_000);
@@ -333,18 +344,18 @@ export function createVoice(d: VoiceDeps): Voice {
         AbortSignal.timeout(VOICE_TIMEOUT_MS),
       );
     } catch (e) {
-      await record(ev, "unanswered", `no answer from the model: ${(e instanceof Error ? e.message : String(e)).slice(0, 200)}`);
+      await record(ev, "unanswered", `no answer from the model: ${(e instanceof Error ? e.message : String(e)).slice(0, 200)}`, rehearsal);
       return;
     }
     const line = spoken(reply.line);
     if (!line) {
-      await record(ev, "unanswered", "it took the words as not meant for it and said nothing");
+      await record(ev, "unanswered", "it took the words as not meant for it and said nothing", rehearsal);
       return;
     }
     if (!(await d.say(ev.actor as string, line, ev.who as string))) return; // it is gone from the game
     lately.push(d.now());
-    await remember(change, character, line);
-    await record(ev, "answered", `${line} (${[reply.model, `${reply.seconds} s`].filter(Boolean).join(", ")})`);
+    await remember(change, character, line, !rehearsal);
+    await record(ev, "answered", `${line} (${[reply.model, `${reply.seconds} s`].filter(Boolean).join(", ")})`, rehearsal);
   }
 
   const heardFor = (given?: VoicePart) =>
@@ -353,7 +364,7 @@ export function createVoice(d: VoiceDeps): Voice {
       if (!given && !ANSWERS_ID.test(ev.scene)) return;
       const change = ev.scene;
       ev = { ...ev, who: named(ev.who), text: ev.text.trim().slice(0, 500) };
-      await remember(change, ev.who as string, ev.text as string);
+      await remember(change, ev.who as string, ev.text as string, given?.rehearsal !== true);
       // One answer at a time for a character. Of what is said meanwhile, the last line is answered next; the model is given all of it.
       if (busy.has(change)) {
         waiting.set(change, ev);
