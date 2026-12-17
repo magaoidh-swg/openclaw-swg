@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { CURRENT, FIXTURE_TEAM, GOD_MODE, ROTATED, SECRETS } from "./game-log.fixture.ts";
-import { cleanText, fileFor, LOG_FILES_SH, loggedStation, logTargets, parseLogChunk, parseLogFiles, passesChannel, readGameLog, safeLogPath, teamAction, teamIndex } from "./game-log.ts";
+import { CURRENT, FIXTURE_TEAM, GOD_MINUTE, GOD_MODE, ROTATED, SECRETS } from "./game-log.fixture.ts";
+import { CLIENT_HOUSEKEEPING, cleanText, fileFor, LOG_FILES_SH, loggedStation, logTargets, parseLogChunk, parseLogFiles, passesChannel, readGameLog, safeLogPath, teamAction, teamIndex } from "./game-log.ts";
 
 const SINCE = "2026-12-16T12:30:00.000Z";
 const team = teamIndex(FIXTURE_TEAM, []);
@@ -87,5 +87,32 @@ describe("the game's own logs (#333)", () => {
     expect(a).toEqual({ ts: "2026-12-17T12:00:00Z", who: "kira", kind: "command", what: "/grantBadge badge_x" });
     expect(teamAction({ ts: "2026-12-17T12:00:00Z", channel: "GodMode", text: "[a : Vex Orrin : 201 : 10.0.0.1] /setGodMode on success." }, byName)).toBeUndefined();
     expect(cleanText("connect from 10.1.2.3 for stationId 2233733295", team)).toBe("connect from (address) for");
+  });
+
+  it("counts a god's client housekeeping apart, shows an admin command written twice once, and hides nothing typed (#389)", () => {
+    const r = readGameLog([chunk("logs/customerService.log", GOD_MINUTE)], team, SINCE, false);
+    const words = r.actions.map((a) => `${a.who} ${a.kind}: ${a.what}${a.on ? `, target ${a.on}` : ""}`);
+    expect(words).toEqual([
+      // what she typed or clicked that is not the client's own request is shown, as a command in god mode
+      "kira in god mode: /openContainer, target object 9004",
+      "kira in god mode: /spatialChatInternal 0 0 0 0 0 hello there",
+      // run twice in one second: shown twice, each once, from the command queue's line
+      "kira command: /createStaticItem item_stimpack_a, target tobin",
+      "kira command: /createStaticItem item_stimpack_a, target tobin",
+    ]);
+    // the client's own requests: counted by character and command, their lines kept apart, newest first
+    expect(r.housekeeping.count).toBe(4);
+    expect(r.housekeeping.by).toEqual([{ who: "kira", count: 4, commands: { getAttributesBatch: 2, GETATTRIBUTES: 1, requestDraftSlotsBatch: 1 } }]);
+    expect(r.housekeeping.actions.map((a) => a.what)).toEqual(["/requestDraftSlotsBatch 1234 5678", "/GETATTRIBUTES 4", "/getAttributesBatch 9003 0", "/getAttributesBatch 9001 0 9002 3"]);
+    expect(r.housekeeping.actions.every((a) => a.housekeeping && a.kind === "in god mode")).toBe(true);
+    expect(r.team).toBe(4);
+    // a player's line is nobody's business here, housekeeping or not
+    expect(JSON.stringify(r)).not.toContain("Vex");
+    // an admin command is never housekeeping, whatever its name: only the god-mode form of a listed command is
+    expect(CLIENT_HOUSEKEEPING).toContain("getAttributesBatch");
+    const queued = readGameLog([chunk("logs/customerService.log", "20261217130000:SwgGameServer:4242:CustomerService:Avatar:Player Kira Sol(101) StationId(2233733295 isGod) has executed command getAttributesBatch >0:9001 0\n")], team, SINCE, false);
+    expect(queued.actions.map((a) => a.kind)).toEqual(["command"]);
+    expect(queued.housekeeping.count).toBe(0);
+    for (const secret of SECRETS) expect(JSON.stringify(r)).not.toContain(secret);
   });
 });

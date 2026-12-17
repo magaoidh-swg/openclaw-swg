@@ -1144,6 +1144,17 @@ export class SignedOut extends Error {}
 export class AskAgain extends Error {}
 
 /** The audit report as POST /api/audit answers it (drivers/swg-source/audit.ts). */
+/** One line of the game's own log about the team (packages/core/game-log.ts, GameLogAction). `on`: the command's target. */
+export interface GameLogRow {
+  ts: string;
+  who: string;
+  kind: string;
+  what: string;
+  on?: string;
+  outside?: boolean;
+  housekeeping?: boolean;
+}
+
 export interface AuditReport {
   since: string;
   days: number;
@@ -1158,7 +1169,9 @@ export interface AuditReport {
   /** What the game's own customer service and god mode logs say the team did (packages/core/game-log.ts). */
   gameLog: {
     files: Array<{ log: string; path: string; bytes: number; read: number }>;
-    actions: Array<{ ts: string; who: string; kind: string; what: string; on?: string; outside?: boolean }>;
+    actions: GameLogRow[];
+    /** The client's own requests of the team's characters in god mode (#389): counted, and their lines for the page to show on request. */
+    housekeeping?: { count: number; by: Array<{ who: string; count: number; commands: Record<string, number> }>; actions: GameLogRow[] };
     lines: number;
     team: number;
     matched: "account" | "name";

@@ -89,6 +89,8 @@ export const WORD_NEEDS: Readonly<Record<string, Feature>> = {
   "Grant by hand": "approvals",
   // a mark of the Turns page (#383)
   "Said it would act, made no call": "turns",
+  // a line of the Audit page (#389)
+  "Client housekeeping": "audit",
   Lore: "lore",
   Kind: "lore",
   "Where it applies": "lore",
@@ -282,6 +284,11 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
         word: "Turn the game started",
         means:
           "A turn that no tell started: a line heard or a fight in a scene, a quest of the game master's finished, something it placed found, a player with an open story back in the game, a player's answer in a window a turn opened, or a person's decision on a call a turn asked for. It runs as that agent's name, only while the agent is on, at most so many a day, and acts for that one player. The player gets no notices and is sent nothing, unless it answers a turn whose answer was sent: its answer is a note on the Turns page. Each event starts one turn at most. Example: kira says \"Where is Pell?\" to an actor of the game master's scene; turn 31, started by what a scene sensed, has the actor answer her.",
+      },
+      {
+        word: "Client housekeeping",
+        means:
+          "On the Audit page: the game client's own requests for what a window shows (an item's attributes for a tooltip, a crafting window's slots), which change nothing. The game writes one line for each while a character has its admin powers on (/setGodMode), so the report counts them in one line and lists them only when you press Show them. Any other command it runs then is listed. Example: \"11 client housekeeping commands not shown: kira 11 (getAttributesBatch 11)\".",
       },
       {
         word: "Said it would act, made no call",

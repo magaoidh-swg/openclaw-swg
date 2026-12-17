@@ -54,6 +54,16 @@ logTarget=file:logs/godMode.log{c-!GodMode}
   and the rest. What such a command then did is written only by the commands whose script writes a line of
   its own (`/createStaticItem` `cmd.java:3657,3662`, `/editBankAccount` `:1462,1475`, `/revokeSkill` `:802`,
   `/gmWeapon` `:1886`, the quest tools `:3904,3938,3970`); for the others, the arguments are the record.
+- **A god in god mode writes every command a second time**, whatever its god level:
+  `Avatar: <account> executed command: (<target oid>) <command>`, with the arguments attached
+  (`TangibleObject::forceExecuteCommand`, `src:server/library/serverGame/src/shared/object/TangibleObject.cpp:3766-3779`,
+  while `getClient()->isGod()`). So an admin command run through the command queue is written twice, its
+  `has executed command` line first, and every command a god's client sends by itself is written too: on the
+  deployed NGE server an inventory open wrote eleven `getAttributesBatch` lines in a minute (#389). The client's
+  own requests for what a window shows are of god level 0 and their handlers only answer the asking client
+  (`command/CommandCppFuncs.cpp`: `commandFuncGetAttributes`, `commandFuncGetAttributesBatch`,
+  `commandFuncRequestDraftSlots`, `…Batch`, `commandFuncRequestResourceWeights`, `…Batch`,
+  `commandFuncRequestManfSchematicSlots`, `commandFuncRequestCharacterSheetInfo`).
 - **A god's console** writes `Avatar:<account> executing command: <text>` (`core/Client.cpp:978`,
   `command/CommandCppFuncs.cpp:645`); one who is not a god, `CheatChannel:<account> tried to execute a console
   command but they are not a god` (`core/Client.cpp:983`).
@@ -76,7 +86,7 @@ logTarget=file:logs/godMode.log{c-!GodMode}
 **What it means for us.** The audit report reads the game's two cfg files from its container, says each log is
 off, on or not known, and, for each log that is on, reads its newest 4 MB with `tail -c` in the game's
 container and shows the team's lines with character names only: never an account's login name, a station id
-or an address ([the design](../design/game-master.md#the-audit-report)). It needs nothing a deployment does not
+or an address ([the design](../design/game-master.md#the-audit-report)). An admin command written twice is shown once, and the client's own requests in god mode (`CLIENT_HOUSEKEEPING` in `packages/core/game-log.ts`) are counted in one line and listed only when asked; any other command of a god in god mode is shown, as a command in god mode. It needs nothing a deployment does not
 have beyond the three lines above; a volume for `exe/linux/logs` keeps the files when the container is made
 again. Everything above is read in the source and *unverified* on a running game until the first lines are
 seen on a server that has the logs on (#333).

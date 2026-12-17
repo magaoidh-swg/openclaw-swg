@@ -2960,6 +2960,17 @@ and the report reads either:
 - a `file:` target in `logServerTargets.cfg` (inside the game's image), written by the LogServer from what the
   processes send it through `logTarget=net:<address>:44467` in `localOptions.cfg`.
 
+**What is shown of a god in god mode** (#389). The game writes every command of a god in god mode a second time
+(`Avatar: <account> executed command: (<target>) <command>`), the client's own requests included. The report
+shows an admin command once (`echoes`: the second line of the same character, command, target and arguments
+within a second, paired one to one, is left out). The client's own requests for what a window shows, a fixed list
+read from their handlers (`CLIENT_HOUSEKEEPING` in `packages/core/game-log.ts`: an item's attributes, a crafting
+window's slots and weights, the character sheet), are counted by character and command in one line and listed
+only when asked (`housekeeping=true` on the tool; "Show them" on the page, which gets them with the report, so
+showing them asks for no password again). Every other command of a god in god mode is shown, as "a command in
+god mode": what is not on the list is never hidden. A command's target is shown as its target, not as whom it
+acted on: `/createStaticItem` puts the item in the admin's own inventory, whoever is targeted.
+
 The path is relative to `exe/linux`. The game rolls a file over to `<path>-2`, `-3` … at 2,000,000,000 bytes
 and rotates nothing else; a `<path>.1` is someone else's rotation (with several processes appending, only a
 rotation that copies and truncates works). The facts, with file and line, are in
