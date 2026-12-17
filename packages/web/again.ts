@@ -26,26 +26,26 @@ export interface AgainRefusal {
   open?: true;
 }
 
-const SET_PASSWORD = "or set SWG_MCP_WEB_PASSWORD on the game master service, and this page asks for it";
+const SET_PASSWORD = "or set SWG_MCP_WEB_PASSWORD in this application's configuration, and this page asks for it";
 
 /** The pages' word for a role in a refusal (as roleWord in apps/web/src/lib/team.ts): "the Game Master", "the Tester key". */
 const ROLE_NAMED: Readonly<Record<string, string>> = { support: "Support", gamemaster: "the Game Master", narrator: "the Game Master", staff: "the Sandbox", author: "the Writer", reviewer: "Review feedback", qa: "the Tester key", developer: "the Developer key" };
 
 /** A connection key that opens the game to whoever holds it, on a deployment with no password. */
 export const openKeyRefusal = (agent: string, variable: string): string =>
-  `This web application has no password, so it never makes a key for ${agent}: whoever holds that key acts on the game through this application. The person who runs the service sets it in the service's configuration (${variable}), ${SET_PASSWORD}.`;
+  `This web application has no password, so it never makes a key for ${agent}: whoever holds that key acts on the game through this application. The person who runs this application sets it in its configuration (${variable}), ${SET_PASSWORD}.`;
 
 /** A mode's policy that lets it act with nobody asked, on a deployment with no password. */
 export const openPolicyRefusal = (mode: string): string =>
-  `This web application has no password, so it never lets ${ROLE_NAMED[mode] ?? mode} act with nobody asked. The person who runs the service sets approvalPolicy for ${mode} in the service's settings file, ${SET_PASSWORD}.`;
+  `This web application has no password, so it never lets ${ROLE_NAMED[mode] ?? mode} act with nobody asked. The person who runs this application sets approvalPolicy for ${mode} in its settings file, ${SET_PASSWORD}.`;
 
 /** The ruleset loosened, on a deployment with no password: what to set instead. */
 export const openRulesetRefusal = (switches: readonly string[]): string =>
-  `This web application has no password, so it never loosens the server's ruleset (${switches.join("; ")}): it could let any player ask an agent for things. The person who runs the service sets SWG_MCP_RULESET (official, relaxed or custom) and, under custom, rules in the settings file, then takes back what was saved here with "Use the configuration", ${SET_PASSWORD}.`;
+  `This web application has no password, so it never loosens the server's ruleset (${switches.join("; ")}): it could let any player ask an agent for things. The person who runs this application sets SWG_MCP_RULESET (official, relaxed or custom) and, under custom, rules in the settings file, then takes back what was saved here with "Use the configuration", ${SET_PASSWORD}.`;
 
 /** A test character added under a ruleset that holds the list, on a deployment with no password. */
 export const openTestListRefusal = (names: readonly string[]): string =>
-  `This web application has no password, and this server's ruleset holds the test list: a test character is exempt from every rule, so ${names.join(", ")} cannot be put on it from here. The person who runs the service sets testCharacters in the settings file and takes back the list saved here, ${SET_PASSWORD}.`;
+  `This web application has no password, and this server's ruleset holds the test list: a test character is exempt from every rule, so ${names.join(", ")} cannot be put on it from here. The person who runs this application sets testCharacters in the settings file and takes back the list saved here, ${SET_PASSWORD}.`;
 
 /** A grant by hand the ruleset held, on a deployment with no password. */
 export const OPEN_BY_HAND_REFUSAL = `This web application has no password, so it never approves a grant by hand that this server's ruleset held: a second click is not a check. Refuse it, or make the gift with the game's own commands, ${SET_PASSWORD}.`;

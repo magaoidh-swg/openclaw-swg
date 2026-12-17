@@ -105,7 +105,7 @@ export function SetupPage() {
           {s.id === "game" ? (
             <>
               <p>
-                The service reaches the game through its own container (the setting <span className="font-mono text-xs">SWG_MCP_SERVER_CONTAINER</span>), and asks the game&apos;s GM bridge what it is. Installing the bridge is in the bridge&apos;s own guide; what this server has is on the{" "}
+                This application reaches the game through the game's container (the setting <span className="font-mono text-xs">SWG_MCP_SERVER_CONTAINER</span>), and asks the game&apos;s GM bridge what it is. Installing the bridge is in the bridge&apos;s own guide; what this server has is on the{" "}
                 <Link to="/">Home page</Link>.
               </p>
               {words?.lacks.length ? <p className="text-amber-700 dark:text-amber-400">Not in this game&apos;s bridge yet: {words.lacks.join("; ")}.</p> : null}

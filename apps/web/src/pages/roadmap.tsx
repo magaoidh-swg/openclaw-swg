@@ -239,7 +239,7 @@ function Row({ b, d, onChanged }: { b: RoadmapBar; d: RoadmapView; onChanged: ()
           follows {b.follows.map((f) => `${f.titles.join(" or ")}${f.outcomes.length ? ` (${f.outcomes.join(" or ")})` : ""}${f.afterDays ? `, ${f.afterDays} day(s) after` : ""}`).join("; ")}
         </p>
       ) : null}
-      {b.openEnded ? <p className="text-xs text-muted-foreground">{b.openEnded}: no end the service can estimate</p> : null}
+      {b.openEnded ? <p className="text-xs text-muted-foreground">{b.openEnded}: no end this application can estimate</p> : null}
       {b.warnings?.length ? (
         <ul className="flex list-disc flex-col gap-1 pl-5 text-sm text-amber-700 dark:text-amber-400" aria-label="Its dates overlap what is planned">
           {b.warnings.map((w) => (

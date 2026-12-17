@@ -3,9 +3,10 @@ import { Link } from "react-router";
 import { Page, Section } from "@/components/rows";
 import { Card, CardContent } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { CONTENT_KINDS } from "@/lib/api";
+import { api, CONTENT_KINDS } from "@/lib/api";
 import { useHas } from "@/lib/server";
-import { KINDS, kindWhere, NAV, WORD_NEEDS, WORDS } from "@/lib/words";
+import { useLoad } from "@/lib/live";
+import { KINDS, kindWhere, NAV, TESTER_WORDS, WORD_NEEDS, WORDS } from "@/lib/words";
 
 /** The ten kinds of lore entry, each with an example. Also shown on the Lore page. */
 export function KindsTable() {
@@ -42,7 +43,9 @@ export function KindsTable() {
 export function WordsPage() {
   const there = useHas();
   const pages = NAV.map((g) => ({ ...g, items: g.items.filter((i) => there(i.needs)).map((i) => ({ ...i, ...(i.tabs ? { tabs: i.tabs.filter((tab) => there(tab.needs)) } : {}) })) })).filter((g) => g.items.length);
-  const words = WORDS.map((g) => ({ ...g, words: g.words.filter((x) => there(WORD_NEEDS[x.word])) })).filter((g) => g.words.length);
+  const modes = useLoad(() => api.modes().catch(() => undefined), []);
+  const tester = Boolean(modes.data?.modes.some((m) => m.name === "qa" && m.testCharacters));
+  const words = WORDS.map((g) => ({ ...g, words: g.words.filter((x) => there(WORD_NEEDS[x.word]) && (tester || !TESTER_WORDS.includes(x.word))) })).filter((g) => g.words.length);
   return (
     <Page title="What the words mean" hint="The words this application's pages use, each with what it is and an example: first the pages themselves, then everything else, grouped. Only what this server has is listed.">
       <Section title="The pages">
