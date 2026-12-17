@@ -20,7 +20,9 @@ import { createAgents, offText } from "../../packages/core/agents.js";
 import { BUDGET_DEFAULTS } from "../../packages/core/budget.js";
 import { callLog } from "../../packages/core/calllog.js";
 import { withModeApprovals } from "../../packages/core/mode-approvals.js";
-import { modesView, roleContext, saveMode } from "../../packages/core/modes.js";
+import { loosens, modesView, roleContext, saveMode } from "../../packages/core/modes.js";
+import { hostKeyVariable } from "../../packages/core/roles.js";
+import { openWebLine } from "../../packages/web/again.js";
 import { holds, insideModes, OPERATOR_ROLE, roleTokensIn, tokenVariable } from "../../packages/core/roles.js";
 import { createTurnDesk, runnerRoutes } from "../../packages/core/desk.js";
 import { createChatClient } from "./chat.js";
@@ -228,11 +230,13 @@ async function main(): Promise<void> {
         modes: {
           list: async () => modesView(BOOK, settings, tokens, options.tools.map((t) => t.name), await agents.list().catch(() => [])),
           save: webActions ? (role, change) => saveMode(BOOK, settings, role, change, OPERATOR_ROLE, new Date().toISOString()) : undefined,
+          loosens: (role, policy) => loosens(BOOK, role, policy),
         },
         // The Agents page: the server's agents. Switching one, connecting one and withdrawing one are the operator's actions.
         agents: {
           list: agents.list,
           fixed: () => Object.keys(tokens).map((role) => ({ role, variable: tokenVariable(role) })),
+          asksAgain: (role) => hostKeyVariable(BOOK, OPERATOR_BLOCKED, role),
           ...(webActions ? { connect: agents.connect, disconnect: agents.disconnect, setOn: setAgentOn, withdraw: agents.withdraw } : {}),
         },
         // The Names and Turns pages: there when this service reads the game's inbox itself.
@@ -263,6 +267,7 @@ async function main(): Promise<void> {
   console.error(
     `[swg-gamemaster] data API (/api): ${web ? `${webPassword ? "on, behind the operator password" : "on, OPEN: no sign-in"}; the operator's actions (running tools from the web application): ${webActions ? "on" : "off"}` : "off (set SWG_MCP_WEB_PASSWORD, or SWG_MCP_WEB=open on a trusted network)"}`,
   );
+  if (web && !webPassword && webActions) console.error(`[swg-gamemaster] ${openWebLine}`);
   console.error(`[swg-gamemaster] listening on ${env.SWG_MCP_HOST ?? "0.0.0.0"}:${port}/mcp`);
   for (const sig of ["SIGTERM", "SIGINT"] as const) process.on(sig, () => http.close(() => process.exit(0)));
 }

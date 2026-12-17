@@ -33,6 +33,9 @@ export const policyNow = (settings: ModeSettings, role: string): Promise<Approva
 export const modesView = (settings: ModeSettings, tokens: Readonly<Record<string, { as?: string }>>, allTools: readonly string[], agents: readonly Agent[] = [], nowMs: number = Date.now()): Promise<WebMode[]> =>
   core.modesView(BOOK, settings, tokens, allTools, agents, nowMs);
 
+/** Would saving this policy let the mode act with nobody asked? Such a change asks for the web application's password again. */
+export const loosens = (name: string, policy: unknown): boolean => core.loosens(BOOK, name, policy);
+
 /** Save what a person chose for one mode. */
 export const saveMode = (settings: ModeSettings, name: string, change: { policy?: unknown; testCharacters?: unknown; paused?: unknown; why?: unknown }, by: string, now: string): Promise<void> =>
   core.saveMode(BOOK, settings, name, change, by, now);

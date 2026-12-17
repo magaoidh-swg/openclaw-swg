@@ -10,6 +10,7 @@ import { has, missingText, navFor, needOf } from "@/lib/features";
 import { LiveProvider, useLive } from "@/lib/live";
 import { ServerProvider, useServer } from "@/lib/server";
 import { Page } from "@/components/rows";
+import { AgainProvider } from "@/components/password-again";
 import { cn } from "@/lib/utils";
 import { NAV } from "@/lib/words";
 import { WordsPage } from "@/pages/words";
@@ -211,7 +212,9 @@ export default function App() {
         <BrowserRouter>
           <LiveProvider>
             <ServerProvider>
-              <Shell onSignOut={auth ? () => api.logout().finally(() => setSignedIn(false)) : undefined} />
+              <AgainProvider>
+                <Shell onSignOut={auth ? () => api.logout().finally(() => setSignedIn(false)) : undefined} />
+              </AgainProvider>
             </ServerProvider>
           </LiveProvider>
         </BrowserRouter>

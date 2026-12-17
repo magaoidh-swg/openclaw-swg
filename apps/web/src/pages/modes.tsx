@@ -19,6 +19,7 @@ import { useScrollToHash } from "@/hooks/use-scroll-to-hash";
 import { useLoad } from "@/lib/live";
 import { ACTS_WORDS, autonomyConfirm, countLine, parseNames, POLICIES, POLICY_WORDS, policySource, policyWords, toolLabel } from "@/lib/modes";
 import { ActionsOff, useTools } from "@/pages/operate";
+import { useAgain } from "@/components/password-again";
 
 const Part = ({ title, children }: { title: string; children: ReactNode }) => (
   <div className="flex flex-col gap-1.5">
@@ -32,11 +33,13 @@ function Policy({ mode, actions, onSaved }: { mode: Mode; actions: boolean; onSa
   const [busy, setBusy] = useState(false);
   // Acting alone is confirmed once, with the list it allows in front of the person.
   const [confirming, setConfirming] = useState(false);
+  // A policy that lets the mode act with nobody asked asks for the web application's password again (#277).
+  const again = useAgain();
   const save = async (policy: string | null) => {
     setConfirming(false);
     setBusy(true);
     try {
-      onSaved(await api.saveMode(mode.name, { policy }));
+      onSaved(await again((password) => api.saveMode(mode.name, { policy, ...(password ? { password } : {}) })));
       toast.success(policy === null ? `${mode.title}: what was chosen here is taken away. The policy shown now holds from its next call on.` : `${mode.title}: ${policyWords(policy).label.toLowerCase()}, from its next call on.`);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : String(e));

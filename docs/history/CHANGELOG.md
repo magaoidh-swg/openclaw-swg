@@ -6,6 +6,42 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### Four controls ask for the web application's password again, and an open one cannot use them (#277)
+
+**Read this before you update a running server.** No store migration. A server whose web
+application is open (`SWG_MCP_WEB=open`, no `SWG_MCP_WEB_PASSWORD`) with actions on can no longer,
+from a page:
+
+1. **make a connection key for the Developer or the QA agent** ("Connect a program" or "Make a new
+   key" on the Agents page). The card says why instead of the button. Set the key in the service's
+   configuration: `GM_TOKEN` (developer, `SWG_MCP_TOKEN`) or `GM_TOKEN_QA` (`SWG_MCP_TOKEN_QA`) in
+   `.env`, then recreate `core`. Keys made before stay valid: the Agents page can still take one
+   away. Every other agent's key (Support, the game master, the narrator) is still made there;
+2. **set a mode's approval policy to "nobody is asked" or "acts alone"** (Modes page). Set
+   `approvalPolicy` in the service's settings file (`docs/mcp-server.md`), and take back on the page
+   any choice saved there (a choice saved on the page wins over the file; taking it back is never
+   refused). Every other policy, the pause and the test characters are still chosen on the page;
+3. **make a prompt version live** (Prompts page). Writing a version and going back to the built-in
+   text still work. With no password there is no other way: set a password;
+4. **save a provider's key or a new address** (Settings page). Set `GM_MODEL_PROVIDER` and `GM_MODEL_API_KEY` (or `GM_MODEL_BASE_URL`) in `.env`, which the compose file gives `studio` as `STUDIO_MODEL_PROVIDER` and
+   `STUDIO_MODEL_API_KEY` (or `STUDIO_MODEL_BASE_URL`) on `studio`. Choosing a job's model among
+   the providers already set, clearing a key and "Try it" still work.
+
+Each answer says what to set. Behind a password each of the four asks for the password again, in a
+dialog, every time, whatever the session. Everything else an open deployment did, it still does.
+
+- **Why:** with no sign-in, anyone who reached the web port could click "Connect" on Developer and
+  receive a key that opens code in the game, the console, SQL and a restart, with nothing waiting;
+  or point every turn's model at a program of theirs. The service refuses now, not the page:
+  `packages/web/again.ts`, checked in `packages/web/api.ts` (`POST /api/agents/<id>/connect`,
+  `/api/modes/<mode>`, `/api/prompts/.../live`) and, for the Studio's provider route, through a new
+  `POST /api/again`.
+- **At start**, an open web application with actions on logs one line that says what a visitor can
+  and cannot do.
+- **A stack's compose file** that says code, console commands and restarts are never run from the
+  web application: that is now true of a key from a page; correct the comment where your deployment
+  keeps one.
+
 ### World changes, props and gifts refuse working objects (#267)
 
 **Read this before you update a running server.** A call that used to be placed is now refused, in

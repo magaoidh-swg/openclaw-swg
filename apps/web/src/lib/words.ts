@@ -145,6 +145,11 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
         means:
           "A key given to the service as an environment variable when it starts, such as SWG_MCP_TOKEN for the Developer or SWG_MCP_TOKEN_SUPPORT for Support. It belongs to its mode's agent: what connects with it is recorded under that agent and refused while the agent is off. It is changed by changing the variable and restarting the service.",
       },
+      {
+        word: "Password, asked again",
+        means:
+          "Four things could open the server to whoever reaches this page, so the web application asks for its password every time you do one, whatever your session: a key for the Developer or QA agent, a mode that acts with nobody asked, a prompt version made live, and a provider's key or address. A web application with no password never does them: its answer says what the person who runs the service sets instead. Example: with no password, Connect on Developer says to set GM_TOKEN in .env.",
+      },
       { word: "Operator", means: "You: a person using this web application. What you do here goes through the same tools as an agent's work, and is recorded the same way." },
       { word: "Owner", means: "The person who runs the server. Nothing an agent is told, by a player or by anyone, counts as the owner's yes: a risky action waits for an approval instead." },
       {

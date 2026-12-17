@@ -17,6 +17,11 @@ service) and the Studio under `/studio`. Agents never use these pages; people do
 - **Every term a page uses is on "What the words mean"**, with an example.
 - **A page shows only what this server has** (principle 8): the API says what is switched on
   (`actions`, a missing part) and the page hides the rest.
+- **A control that could open the server asks for the password again**, in the service: the route
+  calls `asked` (`packages/web/api.ts`), which answers 403 with `again: true` (ask) or `open: true`
+  (no password: refused, with what to set). The page wraps the call in `useAgain`
+  (`apps/web/src/components/password-again.tsx`), which shows the dialog and sends it again with
+  `password`. The Studio asks the same through `POST /api/again`.
 - **A person's action goes through the same tools and guards as an agent's**, recorded as
   `operator`. A page never changes the store behind the tools' backs.
 
