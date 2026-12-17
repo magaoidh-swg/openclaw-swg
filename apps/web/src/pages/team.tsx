@@ -479,12 +479,12 @@ function AgentCard({ agent, shared }: { agent: Agent; shared: Shared }) {
             <p className="text-sm text-muted-foreground">{shared.studioProblem ? `The Studio service is not answering: ${shared.studioProblem}` : "This stack has no Studio job that answers players: nothing in game is answered here."}</p>
           </Part>
         ) : null}
-        {role === "gamemaster" ? (
+        {role === "gamemaster" && shared.settings?.jobs.some((j) => j.job === "voice") ? (
           <Part title="Its characters' voices">
             <JobLine job="voice" shared={shared} why="Every character that answers by itself, placed in the world or in a scene of a story the server runs: one line, no tools." />
           </Part>
         ) : null}
-        {role === "author" ? (
+        {role === "author" && shared.settings?.jobs.some((j) => ["chat", "story", "arc"].includes(j.job)) ? (
           <Part title="Its models">
             <JobLine job="chat" shared={shared} why="The Studio chat; a conversation can choose another." />
             <JobLine job="story" shared={shared} why="Write a story." />
