@@ -299,7 +299,7 @@ export interface WebOptions {
    */
   names?: { intake: string; chatName: string; chatNames?: string[]; actions: boolean; modes: Array<{ name: string; title: string; everyTool: boolean; inside?: boolean; forStaff?: boolean; prompt?: string; tools?: string[]; events?: boolean }> };
   /**
-   * The turns of this application's runner (drivers/swg-source/turns.ts). Unset: this server has no
+   * The turns of this application's runner (packages/core/desk.ts). Unset: this server has no
    * Turns page. `stop` undefined: the page only shows them (the operator's actions are off).
    */
   turns?: { stop?: (n: number) => Promise<Turn | undefined> };

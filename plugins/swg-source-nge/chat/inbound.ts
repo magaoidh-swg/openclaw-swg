@@ -11,7 +11,7 @@ import type { InboxTell } from "../../../drivers/swg-source/bridge.js";
 import { checkRoute, NGE_CHANNEL_ID, normalizeCharacterName, tellEventId, type ResolvedNgeAccount } from "./config.js";
 import { isSceneMessage } from "./scene.js";
 import { sendTells, type NgeTransport } from "./transport.js";
-import { startWorkingNotices } from "../../../drivers/swg-source/activity.js";
+import { startWorkingNotices } from "../../../packages/core/notices.js";
 
 export async function dispatchNgeTell(params: {
   cfg: OpenClawConfig;

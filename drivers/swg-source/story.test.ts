@@ -26,7 +26,7 @@ import { MCP_PATH, serveHttp } from "../../packages/core/mcp.ts";
 import { limitsOf, PROMPT_HEADING, SERVICE_HEADING } from "../../packages/core/turns.ts";
 import { createTellIntake } from "./tells.ts";
 import { answer as resourceAnswer, GAME_TIME, LOWPET, madeUpGame, VENDU } from "../../packages/core/resources.fixture.ts";
-import { createTurnDesk, runnerRoutes, type ClaimedTurn } from "./turns.ts";
+import { createTurnDesk, runnerRoutes, type ClaimedTurn } from "../../packages/core/desk.ts";
 import { createWakeIntake, storeLookups } from "./wake.ts";
 import { parseEventLine, type AgentEvent } from "./bridge.ts";
 import { isSlot, liveKey, liveText, promptHash } from "../../packages/core/prompts.ts";

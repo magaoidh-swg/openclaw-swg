@@ -14,14 +14,14 @@
  */
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { offText, type AgentIdentity } from "../../packages/core/agents.js";
-import { lessonsForName } from "../../packages/core/lessons.js";
-import type { McpOptions, Refused } from "../../packages/core/mcp.js";
-import { notesBlock } from "../../packages/core/notes.js";
-import { agentOfKey, SESSION_BLOB_MAX, sessionOfKey, sessionOfPrefix, sessionParts } from "../../packages/core/sessions.js";
-import { liveText, nameSlot } from "../../packages/core/prompts.js";
-import { findName, type TellName } from "../../packages/core/route.js";
-import type { Approval, Store, Tell, Turn } from "../../packages/core/store.js";
+import { offText, type AgentIdentity } from "./agents.js";
+import { lessonsForName } from "./lessons.js";
+import type { McpOptions, Refused } from "./mcp.js";
+import { notesBlock } from "./notes.js";
+import { agentOfKey, SESSION_BLOB_MAX, sessionOfKey, sessionOfPrefix, sessionParts } from "./sessions.js";
+import { liveText, nameSlot } from "./prompts.js";
+import { findName, type TellName } from "./route.js";
+import type { Approval, Store, Tell, Turn } from "./store.js";
 import {
   dayStart,
   endNotice,
@@ -48,8 +48,8 @@ import {
   type Wake,
   type WakeSkip,
   wakeSkipWords,
-} from "../../packages/core/turns.js";
-import { startWorkingNotices } from "./activity.js";
+} from "./turns.js";
+import { startWorkingNotices } from "./notices.js";
 
 export interface TurnDeskDeps {
   store: () => Promise<Store>;

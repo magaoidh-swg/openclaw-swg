@@ -54,19 +54,6 @@ export function changesSomething(tool: string, args: Record<string, unknown>): b
   return !(reads && typeof args.action === "string" && reads.includes(args.action));
 }
 
-/**
- * The arguments that name a character a tool acts on. Every tool uses one of these; a tool that
- * named a character any other way would slip past a role's target rule, so roles.test.ts fails
- * when a tool grows an argument that looks like one and is not listed here.
- */
-export const PLAYER_ARGS = ["player", "to", "target"] as const;
-
-/** The characters a call names, lower case, without repeats. */
-export function playersNamed(args: Record<string, unknown>): string[] {
-  const out = new Set<string>();
-  for (const key of PLAYER_ARGS) {
-    const v = args[key];
-    if (typeof v === "string" && v.trim()) out.add(v.trim().toLowerCase());
-  }
-  return [...out];
-}
+// Which characters a call names is the same in every driver (packages/core/roles.ts): roles.test.ts
+// fails when a tool grows an argument that looks like one and is not listed there.
+export { PLAYER_ARGS, playersNamed } from "../../packages/core/roles.js";

@@ -16,7 +16,7 @@ import { findName, needsSender, refusalAnswer, REFUSAL_ANSWER_MS, routeTell, SEN
 import type { Store } from "../../packages/core/store.js";
 import { characterKey, parseInboxLine, parseStaffFlags, tellKey, type InboxTell } from "../../packages/core/tells.js";
 import { createTailer, type TailExec } from "./tail.js";
-import type { TurnDesk } from "./turns.js";
+import type { TurnDesk } from "../../packages/core/desk.js";
 
 /** off: the inbox is not read. record: tells are kept and routed, nothing is said. answer-refusals: a refused sender is also told why. */
 export const TELL_INTAKE = ["off", "record", "answer-refusals"] as const;

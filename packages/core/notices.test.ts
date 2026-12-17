@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lastTellSent, noteTellSent, startWorkingNotices } from "./activity.ts";
+import { lastTellSent, noteTellSent, startWorkingNotices } from "./notices.ts";
 
 /** A hand-driven clock and timer queue, so the tests never wait. */
 function fakeTime(startAt = 1_000_000) {

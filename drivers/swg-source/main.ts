@@ -43,7 +43,7 @@ import { withApprovals } from "./approvals.js";
 import { newsUrlOf, voiceCeilings } from "./voice.js";
 import { callLog } from "../../packages/core/calllog.js";
 import { createTellIntake } from "./tells.js";
-import { createTurnDesk, runnerRoutes, type TurnDesk } from "./turns.js";
+import { createTurnDesk, runnerRoutes, type TurnDesk } from "../../packages/core/desk.js";
 import { createWakeIntake, storeLookups, WAKES_MODE } from "./wake.js";
 
 /** The repository's version (package.json); tests/version.test.ts holds them together. */

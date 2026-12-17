@@ -51,9 +51,12 @@ One instance of the application serves one game server. A second server gets a s
    the one who asks what they ask for (`forStaff`, the staff mode). A turn of this
    application's runner gets a token of its own that names the player who asked: a call made with
    it acts on that player only (`asker`), and the service, not the model, says who that is
-   (`packages/core/turns.ts`). The roles are in
-   `drivers/swg-source/roles.ts`: what a role may never do goes into `refusal` there (it is asked
-   before the approval policy, so it is refused and not parked), never into the role's prompt.
+   (`packages/core/turns.ts`). Each driver's roles are in its `roles.ts`
+   (`drivers/swg-source/roles.ts`); what every mode shares (its shape, who it may act on, its view
+   of the server, its settings and approvals, the turns) is `packages/core` (`roles.ts`,
+   `modes.ts`, `mode-approvals.ts`, `desk.ts`), never copied into a driver. What a role may never
+   do goes into `refusal` (`packages/core/roles.ts`) or the driver's `more` (it is asked before the
+   approval policy, so it is refused and not parked), never into the role's prompt.
 4. **Use the game's own systems.** Quests are the game's Chronicles. Places come from the game's
    map. A reward is the game's item, a creature the game's creature. Before building something
    new, find what the game already has (section 7) and drive that. Nothing is added to the
