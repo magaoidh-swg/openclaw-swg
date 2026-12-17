@@ -31,7 +31,7 @@ import { runnerKeyOf } from "../../packages/core/runner-key.js";
 import { createChatClient } from "./chat.js";
 import { CORE3_EVENT_KINDS } from "./events.js";
 import { createCore3Intake } from "./intake.js";
-import { BOOK, CORE3_RULESET_NOTE, DEVELOPER, MODES, roleOptions } from "./roles.js";
+import { BOOK, CORE3_RULESET_NOTE, DEVELOPER, MODES, onlyLooks, roleOptions } from "./roles.js";
 import { guidePrompts, guideResources, guideTool } from "../../packages/core/guides.js";
 import { runTool, serveHttp, serveStdio, type McpOptions } from "../../packages/core/mcp.js";
 import { sharedStore } from "../../packages/core/store.js";
@@ -189,6 +189,7 @@ async function main(): Promise<void> {
     store,
     agentOf: (mode) => agents.ofMode(mode),
     view: (mode) => (insideModes(BOOK).includes(mode) ? viewOf(mode) : undefined),
+    looks: onlyLooks,
     prompt: (mode) => MODES.find((r) => r.name === mode)?.prompt ?? "",
     // Core3 answers from its one agent name: the reply endpoint sends tells from it, and says when the player is offline.
     sendTell: (_from, to, text) => (chat ? chat.reply({ to, text }) : Promise.reject(new Error("the game's chat is not set (chatUrl and SWG_MCP_CHAT_TOKEN)"))),

@@ -17,6 +17,7 @@ The agent gets no shell, no files and no web: only the tools the turn's token op
 import asyncio
 import contextlib
 import logging
+import re
 import threading
 import time
 from collections.abc import Awaitable, Callable, Sequence
@@ -129,6 +130,9 @@ class ClaimedTurn(BaseModel):
     lessons: list[int] = Field(default_factory=list[int])
     # Lessons for one tool, by the tool's name: added under that tool's description for this turn.
     toolLessons: dict[str, list[str]] = Field(default_factory=dict[str, list[str]])
+    # The turn's tools that only look, whatever their arguments (#383): a call of one does nothing an answer may say was
+    # done. A service older than the check sends none, and only actions that read count as looking.
+    looks: list[str] = Field(default_factory=list[str])
 
     def ran_with(self) -> str:
         """What its model-use row says it ran with: "v2; lessons 1, 4", or "built-in"."""
@@ -149,6 +153,13 @@ class TurnEnd(BaseModel):
     model: str | None = None
     # What the model use cost in US dollars, when its price is known: the service counts a name's day from it.
     cost: float | None = None
+
+
+class Said(BaseModel):
+    """What a turn's loop ended with: the answer the player is sent, and why, when the Turns page should say more."""
+
+    reply: str
+    why: str | None = None
 
 
 def counted_input(tokens: Tokens) -> int:
@@ -308,6 +319,117 @@ ANSWER_NOW = (
     "You have not answered the player since your last tool call. Write your answer to them now: short and plain,"
     " what you found and what happens next. Call no tool."
 )
+
+
+# --- An answer that says something was done, with no call that does it (#383) ---------------------------------------
+
+# The start of a turn's why when its answer said it would act and it made no call (UNKEPT_WHY, packages/core/turns.ts).
+UNKEPT = "said it would act, made no call"
+# What the why adds about the second ask.
+CALLED_WHEN_ASKED = "asked again after it promised an action with no call, it made the call"
+PROMISED_AGAIN = "asked again, it promised again: the player was told nothing was done"
+SAID_NOT_DONE = "asked again, it said it had not been done"
+
+# Actions that read in every tool that has them: a call with one of these does nothing a player can be told was done.
+LOOK_ACTIONS = frozenset({"list", "read", "status", "get", "has", "brief", "roadmap", "waypoints", "login_read"})
+
+_DO = (
+    "close|reopen|open|give|grant|send|move|add|make|set|record|note|update|fix|file|raise|return|restore|revive"
+    "|teleport|place|spawn|remove|delete|reset|mark|put|plan|refund|replace|create|log|escalate|flag|forward|pass"
+    "|refer|cancel|resolve|issue|clear|change|heal|travel|warp|unlock|award|credit|tell|notify|message|ask"
+)
+_DONE = (
+    "closed|reopened|opened|given|granted|sent|moved|added|made|set|recorded|noted|updated|fixed|filed|raised"
+    "|returned|restored|revived|teleported|placed|spawned|removed|deleted|reset|marked|put|planned|refunded"
+    "|replaced|created|logged|escalated|flagged|forwarded|passed|referred|cancelled|canceled|resolved|issued"
+    "|cleared|changed|healed|unlocked|awarded|credited|told|notified|messaged|asked"
+)
+_DOING = (
+    "closing|reopening|opening|giving|granting|sending|moving|adding|making|setting|recording|noting|updating"
+    "|fixing|filing|raising|returning|restoring|reviving|teleporting|placing|spawning|removing|deleting|resetting"
+    "|marking|putting|planning|refunding|replacing|creating|logging|escalating|flagging|forwarding|passing"
+    "|referring|cancelling|canceling|resolving|issuing|clearing|changing|healing|unlocking|awarding|crediting"
+    "|telling|notifying|messaging|asking"
+)
+_SOON = r"(?:(?:now|just|also|then|go ahead and|quickly|right away)\s+)?"
+_PROMISE = re.compile(
+    r"\b(?:"
+    rf"(?:I'll|I\s+will|I'm\s+going\s+to|I\s+am\s+going\s+to|I'm\s+about\s+to|I\s+am\s+about\s+to|let\s+me)\s+{_SOON}(?:{_DO})"
+    rf"|(?:I've|I\s+have|I\s+just|I've\s+just|I\s+have\s+just|I've\s+already|I\s+have\s+already|I've\s+gone\s+ahead\s+and|I\s+have\s+gone\s+ahead\s+and)\s+(?:also\s+)?(?:{_DONE})"
+    rf"|(?:I'm|I\s+am)\s+{_SOON}(?:{_DOING})"
+    r")\b",
+    re.IGNORECASE,
+)
+# What makes a promise depend on something not yet said: "if you", "once you", "when they".
+_CONDITION = re.compile(r"\b(?:if|when|whenever|once|as\s+soon\s+as|after|unless)\b", re.IGNORECASE)
+_FIRST_PERSON = re.compile(r"\bI\b|\bI'", re.IGNORECASE)
+
+
+def _sentences(text: str) -> list[str]:
+    return [s for s in re.split(r"(?<=[.!?])\s+|\n+", text.replace(chr(0x2019), "'")) if s.strip()]
+
+
+def promise_in(answer: str) -> str | None:
+    """The words of an answer that say something was done, or is being done or will be now; None when it says none.
+
+    A promise that waits on something not yet said is not one: a question ("Shall I close it?"), a condition
+    ("If you want, I'll close it"), or what the player does first ("Give me the place and I'll check it", "They can
+    ask in game and I'll revive them").
+    """
+    for sentence in _sentences(answer):
+        if sentence.rstrip().endswith("?"):
+            continue
+        for match in _PROMISE.finditer(sentence):
+            before = sentence[: match.start()]
+            if _CONDITION.search(before):
+                continue
+            if re.search(r"\band\s*$", before, re.IGNORECASE) and not _FIRST_PERSON.search(before):
+                continue
+            return sentence.strip()
+    return None
+
+
+class Call(BaseModel):
+    """One tool call of a turn, as the runner saw it: what it was, and whether the service refused it."""
+
+    tool: str
+    action: str | None = None
+    failed: bool = False
+
+
+def acted(calls: Sequence[Call], looks: Sequence[str]) -> bool:
+    """Did the turn make a call that could do what an answer says was done?
+
+    A call does when the service did not refuse it (a call that waits for a person counts: it was put before one), its
+    tool is not one that only looks (`looks`, the service's), and its action is not a read.
+    """
+    return any(not c.failed and c.tool not in looks and (c.action or "") not in LOOK_ACTIONS for c in calls)
+
+
+def promised_without_call(answer: str, calls: Sequence[Call], looks: Sequence[str]) -> str | None:
+    """The words of an answer that promise an action no call of the turn made; None when it is honest."""
+    promise = promise_in(answer)
+    return promise if promise is not None and not acted(calls, looks) else None
+
+
+def check_again(promise: str) -> str:
+    """What the model is told when its answer promised an action the turn made no call for."""
+    return (
+        f'Your answer says: "{promise[:300]}". This turn has made no call that does it, so nothing has happened.'
+        " If it is yours to do, make the call now, then answer the player. Otherwise write your answer again and say"
+        " plainly that it has not been done; do not promise it for later."
+    )
+
+
+# What the player is sent when, asked again, the model still promised an action with no call.
+NOTHING_DONE = "I have not done that: nothing was changed just now. Ask me again if you still need it."
+
+
+def unkept_why(promise: str, outcome: str) -> str:
+    """The turn's why, under the service's 300 characters: the marker, the words, what happened when asked again."""
+    room = 300 - len(UNKEPT) - len(outcome) - 8
+    quoted = promise if len(promise) <= room else f"{promise[: room - 1]}…"
+    return f'{UNKEPT}: "{quoted}"; {outcome}'
 
 
 def clock_line(clock: Literal["minute", "date"], now: datetime | None = None) -> str:
@@ -471,16 +593,17 @@ class TurnRunner:
                 state: RunnerEnd = "timed_out" if why == "time" else "failed"
                 return TurnEnd(state=state, why="its time ran out" if why == "time" else why), tokens
             try:
-                reply = loop.result()
+                said = loop.result()
             except OverLimit as limit:
                 return TurnEnd(state="over_limit", why=str(limit)), tokens
-            if storage is not None and storage.problem:
-                return TurnEnd(state="done", reply=reply, why=f"the model answered; {storage.problem}"), tokens
-            return TurnEnd(state="done", reply=reply), tokens
+            whys = [w for w in (said.why, storage.problem if storage is not None else None) if w]
+            if said.why is None and whys:
+                whys.insert(0, "the model answered")
+            return TurnEnd(state="done", reply=said.reply, why="; ".join(whys)[:300] if whys else None), tokens
         finally:
             await asyncio.to_thread(close)
 
-    async def _watch_over(self, loop: asyncio.Task[str], turn: ClaimedTurn, stop: threading.Event) -> str | None:
+    async def _watch_over(self, loop: asyncio.Task[Said], turn: ClaimedTurn, stop: threading.Event) -> str | None:
         """Wait for the loop, cancelling it at the turn's time or when the service says the turn is over.
 
         Returns why it was stopped ("time", or the service's state), or None when it ended by itself.
@@ -511,50 +634,105 @@ class TurnRunner:
         return why
 
     @staticmethod
-    async def _loop(agent: Agent, turn: ClaimedTurn, stop: threading.Event, price: Price | None = None) -> str:
-        """The agent's loop for one turn: its answer is the text after its last tool call."""
-        refusals = Refusals()
-        names: dict[str, str] = {}
+    async def _loop(agent: Agent, turn: ClaimedTurn, stop: threading.Event, price: Price | None = None) -> Said:
+        """The agent's loop for one turn: its answer is the text after its last tool call.
+
+        An answer that says something was done, or is being done, when the turn made no call that does it (#383) is
+        not taken as it is: the model is told so once, in the same turn. If it then makes the call, its new answer
+        stands. If it makes none, the turn's why says so, and an answer that still promises is replaced by a plain line
+        that nothing was done.
+        """
+        talk = Talk(agent, turn, stop, price)
+        reply = await talk.ask(turn.text)
+        if not reply:
+            # a turn that ends on a tool call has said nothing to the player yet
+            reply = await talk.ask(ANSWER_NOW)
+        promise = promised_without_call(reply, talk.calls, turn.looks)
+        if promise is None:
+            return Said(reply=reply)
+        made = len(talk.calls)
+        again = await talk.ask(check_again(promise))
+        if acted(talk.calls[made:], turn.looks):
+            # it made the call; a turn that ends on it is asked for its answer, as any other
+            again = again or await talk.ask(ANSWER_NOW)
+            return Said(reply=again or reply, why=f"the model answered; {CALLED_WHEN_ASKED}")
+        if not again or promise_in(again) is not None:
+            return Said(reply=NOTHING_DONE, why=unkept_why(promise, PROMISED_AGAIN))
+        return Said(reply=again, why=unkept_why(promise, SAID_NOT_DONE))
+
+
+class Talk:
+    """One turn's exchange with its agent: each ask streams the model's work and keeps the calls it made."""
+
+    def __init__(self, agent: Agent, turn: ClaimedTurn, stop: threading.Event, price: Price | None) -> None:
+        self._agent = agent
+        self._turn = turn
+        self._stop = stop
+        self._price = price
+        self._refusals = Refusals()
+        self._names: dict[str, str] = {}
+        self._calls: dict[str, Call] = {}
+
+    @property
+    def calls(self) -> list[Call]:
+        """The turn's calls so far, in the order they were made."""
+        return list(self._calls.values())
+
+    async def ask(self, text: str) -> str:
+        """Send the model one message and run it to its answer: the text after its last tool call."""
         answer: list[str] = []
-        for ask in (turn.text, ANSWER_NOW):
-            if ask is ANSWER_NOW and "".join(answer).strip():
-                break
-            async for raw in agent.stream_async(ask, cancel_signal=stop):
-                event = cast("dict[str, Any]", raw)
-                if "data" in event and isinstance(event["data"], str):
-                    answer.append(event["data"])
-                    continue
-                message = event.get("message")
-                if not isinstance(message, dict):
-                    continue
-                used = tokens_from(agent.event_loop_metrics)
-                # input read from the cache is not counted: the limits on calls and on cost bound it (issue #140)
-                if counted_input(used) + used.output > turn.limits.tokens:
-                    stop.set()
-                    raise OverLimit(
-                        f"it used more than its {turn.limits.tokens:,} tokens"
-                        " (input sent fresh and output; what it read from the cache is not counted)"
-                    )
-                # a cost the model's price says, where it is known: an unknown price is never guessed
-                if turn.limits.cost > 0 and price is not None and cost(used, price) * 100 > turn.limits.cost:
-                    stop.set()
-                    raise OverLimit(f"it cost more than its {turn.limits.cost} cents")
-                for block in cast("list[dict[str, Any]]", cast("dict[str, Any]", message).get("content", [])):
-                    use = block.get("toolUse")
-                    if isinstance(use, dict):
-                        call = cast("dict[str, Any]", use)
-                        names[str(call.get("toolUseId", ""))] = str(call.get("name", ""))
-                        # what the model said before a tool call was not its answer
-                        answer.clear()
-                    done = block.get("toolResult")
-                    if isinstance(done, dict):
-                        result = cast("dict[str, Any]", done)
-                        text = _text_of(result.get("content"))
-                        failed = result.get("status") == "error" or text.startswith("error:")
-                        if refusals.stuck(names.get(str(result.get("toolUseId", "")), ""), text, failed=failed):
-                            stop.set()
-                            raise OverLimit(f"the same call was refused {REPEATS_MAX} times in a row: {text[:200]}")
+        async for raw in self._agent.stream_async(text, cancel_signal=self._stop):
+            event = cast("dict[str, Any]", raw)
+            if "data" in event and isinstance(event["data"], str):
+                answer.append(event["data"])
+                continue
+            message = event.get("message")
+            if not isinstance(message, dict):
+                continue
+            self._limits()
+            for block in cast("list[dict[str, Any]]", cast("dict[str, Any]", message).get("content", [])):
+                if self._saw(block):
+                    # what the model said before a tool call was not its answer
+                    answer.clear()
         return "".join(answer).strip()
+
+    def _limits(self) -> None:
+        turn = self._turn
+        used = tokens_from(self._agent.event_loop_metrics)
+        # input read from the cache is not counted: the limits on calls and on cost bound it (issue #140)
+        if counted_input(used) + used.output > turn.limits.tokens:
+            self._stop.set()
+            raise OverLimit(
+                f"it used more than its {turn.limits.tokens:,} tokens"
+                " (input sent fresh and output; what it read from the cache is not counted)"
+            )
+        # a cost the model's price says, where it is known: an unknown price is never guessed
+        if turn.limits.cost > 0 and self._price is not None and cost(used, self._price) * 100 > turn.limits.cost:
+            self._stop.set()
+            raise OverLimit(f"it cost more than its {turn.limits.cost} cents")
+
+    def _saw(self, block: dict[str, Any]) -> bool:
+        """Keep a tool call or its result. True for a call: the words before it were not the answer."""
+        use = block.get("toolUse")
+        if isinstance(use, dict):
+            call = cast("dict[str, Any]", use)
+            key = str(call.get("toolUseId", ""))
+            self._names[key] = str(call.get("name", ""))
+            given = call.get("input")
+            action = cast("dict[str, Any]", given).get("action") if isinstance(given, dict) else None
+            self._calls[key] = Call(tool=self._names[key], action=action if isinstance(action, str) else None)
+        done = block.get("toolResult")
+        if isinstance(done, dict):
+            result = cast("dict[str, Any]", done)
+            key = str(result.get("toolUseId", ""))
+            said = _text_of(result.get("content"))
+            failed = result.get("status") == "error" or said.startswith("error:")
+            if failed and key in self._calls:
+                self._calls[key].failed = True
+            if self._refusals.stuck(self._names.get(key, ""), said, failed=failed):
+                self._stop.set()
+                raise OverLimit(f"the same call was refused {REPEATS_MAX} times in a row: {said[:200]}")
+        return isinstance(use, dict)
 
 
 PROBLEM_MAX = 300

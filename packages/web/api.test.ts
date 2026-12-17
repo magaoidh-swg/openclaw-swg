@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { runTool, serveHttp, type McpOptions } from "../core/mcp.ts";
 import { ERROR_PREFIX, textResult } from "../core/tool.ts";
 import { openStore, type Store } from "../core/store.ts";
-import { TURN_LIMITS_DEFAULT } from "../core/turns.ts";
+import { TURN_LIMITS_DEFAULT, UNKEPT_FILTER, UNKEPT_WHY } from "../core/turns.ts";
 import { createApprovals, needsApproval, type Approvals } from "../core/approvals.ts";
 import { createWeb, ModeProblem, type WebMode } from "./api.ts";
 import { createAgents, tokenHash } from "../core/agents.ts";
@@ -1556,6 +1556,14 @@ describe("names and tells in the data API", () => {
     expect(listed.turns.map((t) => [t.n, t.state])).toEqual([[b.turn.n, "done"], [a.turn.n, "queued"]]);
     expect(((await get("turns?state=queued")) as { turns: unknown[] }).turns).toHaveLength(1);
     expect(((await get("turns?player=TOBIN")) as { turns: unknown[] }).turns).toHaveLength(1);
+    // a turn whose answer said it would act and made no call (#383) is found by its own filter, and by nothing that
+    // only looks like its words
+    const c = await q("mira", 3);
+    await store.endTurn(c.turn.n, { state: "done", now: "2026-12-16T12:02:00.000Z", reply: "I have not done that.", why: `${UNKEPT_WHY}: "I'll close out the open ticket."; asked again, it said it had not been done` });
+    const d = await q("pell", 4);
+    await store.endTurn(d.turn.n, { state: "done", now: "2026-12-16T12:03:00.000Z", reply: "Done.", why: "the model answered; it said it would act, made no call, but that is only words" });
+    const unkept = (await get(`turns?state=${UNKEPT_FILTER}`)) as { turns: Array<{ n: number }> };
+    expect(unkept.turns.map((t) => t.n)).toEqual([c.turn.n]);
     const one = (await get(`turns/${b.turn.n}`)) as { turn: { reply: string }; calls: Array<{ tool: string }> };
     expect(one.turn.reply).toBe("There you go.");
     expect(one.calls.map((c) => c.tool)).toEqual(["inspect"]);

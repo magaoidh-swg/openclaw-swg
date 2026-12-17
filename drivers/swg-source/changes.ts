@@ -25,6 +25,20 @@ const READ_TOOLS: ReadonlySet<string> = new Set([
 ]);
 
 /**
+ * Tools of READ_TOOLS that write the service's own records (a ticket, a note, a draft, a reading): a call of one is
+ * something a player can be told was done. The others only look (#383).
+ */
+const RECORD_TOOLS: ReadonlySet<string> = new Set(["ticket", "notes", "draft", "feedback", "proposal", "resources"]);
+
+/**
+ * Does this tool only look, whatever its arguments? A turn whose answer says something was done, with calls of such
+ * tools alone, made no call that does it (#383, the runner's check of an answer against its calls).
+ */
+export function onlyLooks(tool: string): boolean {
+  return READ_TOOLS.has(tool) && !RECORD_TOOLS.has(tool);
+}
+
+/**
  * The actions of a tool that change nothing in the game and nothing a player sees. A story's
  * memory and an arc's notes are the agent's own notebook, kept by the service.
  */

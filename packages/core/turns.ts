@@ -167,6 +167,21 @@ export function endNotice(state: TurnState, name: string): string | undefined {
   }
 }
 
+/**
+ * What a turn that answers a player is told about its own words (#383). Advice only: the runner checks the answer
+ * against the turn's calls whatever the model decided (`promise_in` in `apps/studio/src/studio/runner.py`).
+ */
+export const HONEST_LINE =
+  "Never tell the player that something is done, or that you are doing it now, unless a call of this turn did it or put it before a person: make the call first, or say plainly that it is not done. Your answer is checked against your calls.";
+
+/**
+ * The start of a turn's `why` when its answer said it did or would do something and the turn made no call that does it
+ * (#383). The runner writes it (`UNKEPT` in `apps/studio/src/studio/runner.py`); the Turns page marks and filters on it.
+ */
+export const UNKEPT_WHY = "said it would act, made no call";
+/** The Turns page's filter for those turns: `/api/turns?state=unkept`. */
+export const UNKEPT_FILTER = "unkept";
+
 /** Why a tell to a name this application answers was not queued, as the player hears it. Undefined: it was queued. */
 export function notQueued(why: "agent_off" | "per_day" | "day_tokens" | "day_cost", name: string): string {
   if (why === "agent_off") return `${name} is not available right now.`;
@@ -225,6 +240,7 @@ export function eventHeader(o: { name: string; player: string; kind: Exclude<Tur
     o.quiet
       ? `Your last message in this turn is not sent to anyone: it is kept on the Turns page as your note of what you did and why. Speak to ${o.player} only through your tools (an actor, narrate, a quest, a waypoint) when the story needs it, and do nothing when nothing is needed.`
       : `Your last message in this turn is sent to ${o.player} as tells from ${o.name}, split at 512 characters: tell them the outcome, short and plain, with no markup. Do not send it with the tell tool as well.`,
+    ...(o.quiet ? [] : [HONEST_LINE]),
     `This turn may make ${o.limits.calls} tool calls and run ${o.limits.seconds} seconds; it is stopped when it reaches either. A person can stop it at any time.`,
     "",
   ].join("\n");
@@ -302,6 +318,7 @@ export function turnHeader(o: { name: string; player: string; limits: TurnLimits
   return [
     `You answer tells in game as ${o.name}. This turn was started by ${o.player}: you act for ${o.player} and nobody else, and this server refuses a change to anyone else.`,
     `Your last message in this turn is sent to ${o.player} as tells from ${o.name}, split at 512 characters: write it for the player, short and plain, with no markup. Do not send it with the tell tool as well.`,
+    HONEST_LINE,
     `This turn may make ${o.limits.calls} tool calls and run ${o.limits.seconds} seconds; it is stopped when it reaches either. A person can stop it at any time.`,
     ...where,
     ...(o.aside ? [o.aside] : []),

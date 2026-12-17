@@ -194,6 +194,8 @@ export interface TurnFilter {
   state?: TurnState;
   player?: string;
   lane?: string;
+  /** The start of its why: the turns whose answer said it would act and made no call (#383, `UNKEPT_WHY`). */
+  why?: string;
   limit?: number;
 }
 
@@ -3409,6 +3411,11 @@ function build(db: Db, kind: string, where: string): Store {
       if (f.lane) {
         where.push("lane = ?");
         args.push(f.lane);
+      }
+      if (f.why) {
+        // a prefix compared as text, so that a % or _ in it is no pattern
+        where.push("substr(why, 1, ?) = ?");
+        args.push(f.why.length, f.why);
       }
       args.push(Math.max(1, Math.min(1000, f.limit ?? 100)));
       return (await db.all<TurnRow>(`select ${TURN_COLUMNS} from turn${where.length ? ` where ${where.join(" and ")}` : ""} order by n desc limit ?`, args)).map(toTurn);

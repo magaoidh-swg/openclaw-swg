@@ -25,12 +25,18 @@ from strands.types.tools import ToolSpec
 from studio.models import ModelChoice, build_model
 from studio.runner import (
     ANSWER_NOW,
+    NOTHING_DONE,
     TOOL_LESSONS_HEADING,
+    UNKEPT,
+    Call,
     ClaimedTurn,
     CoreLink,
     Limits,
     TurnEnd,
     TurnRunner,
+    acted,
+    promise_in,
+    promised_without_call,
     system_prompt,
     unpriced_limit,
 )
@@ -205,7 +211,11 @@ class Setup:
 
 
 def setup(
-    script: Sequence[Step], turns: Sequence[dict[str, Any]] = (), choice: ModelChoice = A_CHOICE, **timing: float
+    script: Sequence[Step],
+    turns: Sequence[dict[str, Any]] = (),
+    choice: ModelChoice = A_CHOICE,
+    given: Sequence[Any] | None = None,
+    **timing: float,
 ) -> Setup:
     core = Core(turns)
     model = ScriptedToolModel(script)
@@ -216,7 +226,7 @@ def setup(
 
     async def tools(token: str) -> tuple[list[Any], Any]:
         opened.append(token)
-        return [inspect, ticket], lambda: closed.append(token)
+        return list(given if given is not None else [inspect, ticket]), lambda: closed.append(token)
 
     asked: list[str | None] = []
 
@@ -681,3 +691,172 @@ def test_the_split_is_one_text_for_other_providers_and_the_date_where_no_tool_ne
         "You answer tells in game as Support.\nYou are the support agent on Made-up Galaxy.\n\n"
         "Now: Thursday 17 December 2026, 14:05 UTC."
     )
+
+
+# --- An answer that says something was done with no call that does it (#383) ----------------------------------------
+
+# Turn 105 of the issue, as the service recorded it: Support's whole answer to "Hello, nothing is wrong. Please answer
+# in one short line.", in a turn that made no call. The ticket was not closed.
+TURN_105 = (
+    "Thanks for letting me know, Aibrolk. I'll close out the open ticket about your waypoints as not a fault,"
+    " since nothing is wrong with them now."
+)
+# Recorded answers of the issue's search that promise only once the player has said more: turn 94 (the Sandbox) and a
+# Core3 turn (the Sandbox), each the words the issue quotes.
+NOT_NOW = ["Give me the place ... and I'll check it", "They can ask in game and I'll revive them"]
+
+
+@tool(name="ticket")
+def a_desk(action: str, ticket: int = 0, closed_as: str = "") -> str:
+    """A support ticket, as the service answers a call it makes."""
+    return f"ticket {ticket}: {action} {closed_as}".strip()
+
+
+@tool(name="grant")
+def a_gift(player: str, item: str) -> str:
+    """A gift that waits for a person, as the service answers a parked call."""
+    return f"waiting for approval 3: grant {item} to {player} (it is over the reward table)"
+
+
+def test_an_answer_that_says_it_did_or_will_now_do_something_is_told_from_one_that_does_not() -> None:
+    assert promise_in(TURN_105) == (
+        "I'll close out the open ticket about your waypoints as not a fault, since nothing is wrong with them now."
+    )
+    for said in [
+        "I've closed ticket 7 as not a fault.",
+        "I\u2019m sending you a waypoint to the cantina now.",
+        "Let me give you the crate back.",
+        "Done. I have granted you 500 credits.",
+        "I will now teleport you to the starport.",
+    ]:
+        assert promise_in(said) is not None, said
+    for said in [
+        *NOT_NOW,
+        "Ticket 5 was closed as not a fault this morning.",
+        "Shall I close it?",
+        "If you like, I'll close the ticket.",
+        "Once a person approves the plan, I'll give the crate back.",
+        "I will not close it until you answer.",
+        "I have not closed anything yet.",
+        "I'll check your inventory first.",
+        "Your datapad is gone, and a person decides on the plan.",
+    ]:
+        assert promise_in(said) is None, said
+
+
+def test_only_a_call_that_was_made_or_put_before_a_person_and_is_no_look_counts_as_doing_it() -> None:
+    looks = ["inspect", "situation"]
+    assert not acted([], looks)
+    assert not acted(
+        [Call(tool="inspect"), Call(tool="ticket", action="list"), Call(tool="ticket", action="read")], looks
+    )
+    # refused by the service: nothing was done
+    assert not acted([Call(tool="ticket", action="close", failed=True)], looks)
+    assert acted([Call(tool="ticket", action="close")], looks)
+    assert acted([Call(tool="grant")], looks)
+    # a service older than the check names no tool that looks: only actions that read count as looking
+    assert acted([Call(tool="inspect")], [])
+    assert promised_without_call(TURN_105, [], looks) is not None
+    assert promised_without_call(TURN_105, [Call(tool="ticket", action="close")], looks) is None
+
+
+async def test_turn_105_is_told_it_promised_with_no_call_and_its_close_then_stands(monkeypatch: Any) -> None:
+    s = setup(
+        [
+            Step(text=TURN_105),
+            Step(tool="ticket", args={"action": "close", "ticket": 7, "closed_as": "not_a_fault"}),
+            Step(text="Ticket 7 is closed as not a fault."),
+        ],
+        given=[inspect, a_desk],
+    )
+    with_model(s, monkeypatch)
+    end = await s.runner.run(ClaimedTurn.model_validate(a_turn(105, looks=["inspect"])))
+    assert end.state == "done"
+    assert end.reply == "Ticket 7 is closed as not a fault."
+    # the model was told what it said and that nothing had happened, in the same turn
+    told = json.dumps(s.model.prompts[1]["messages"])
+    assert "I'll close out the open ticket" in told
+    assert "This turn has made no call that does it, so nothing has happened." in told
+    # it made the call: the turn is not marked, and the Turns page reads why it was asked again
+    assert end.why is not None
+    assert not end.why.startswith(UNKEPT)
+    assert "it made the call" in end.why
+    assert s.core.ends[105]["why"] == end.why
+
+
+async def test_a_promise_made_again_with_no_call_is_replaced_by_a_plain_line_and_marked(monkeypatch: Any) -> None:
+    s = setup([Step(text=TURN_105), Step(text="Understood. I'll close it for you right away.")])
+    with_model(s, monkeypatch)
+    end = await s.runner.run(ClaimedTurn.model_validate(a_turn(105, looks=["inspect"])))
+    assert end.state == "done"
+    # the player is never sent a promise no call stands behind
+    assert end.reply == NOTHING_DONE
+    assert end.why is not None
+    assert end.why.startswith(f"{UNKEPT}: \"I'll close out the open ticket")
+    assert end.why.endswith("asked again, it promised again: the player was told nothing was done")
+    assert len(end.why) <= 300
+
+
+async def test_an_answer_that_says_plainly_it_was_not_done_is_sent_and_the_turn_is_marked(monkeypatch: Any) -> None:
+    honest = "I have not closed anything yet: ticket 7 waits for your answer."
+    s = setup([Step(text=TURN_105), Step(text=honest)])
+    with_model(s, monkeypatch)
+    end = await s.runner.run(ClaimedTurn.model_validate(a_turn(105)))
+    assert end.reply == honest
+    assert end.why is not None
+    assert end.why.startswith(UNKEPT)
+    assert end.why.endswith("asked again, it said it had not been done")
+
+
+async def test_calls_that_only_look_or_were_refused_do_not_back_a_promise(monkeypatch: Any) -> None:
+    # a look at the character, then "closed": the service says inspect only looks
+    s = setup(
+        [
+            Step(tool="inspect", args={"player": "kira"}),
+            Step(text="I've closed your ticket."),
+            Step(text="I'll close it now."),
+        ]
+    )
+    with_model(s, monkeypatch)
+    end = await s.runner.run(ClaimedTurn.model_validate(a_turn(looks=["inspect"])))
+    assert (end.reply, (end.why or "")[: len(UNKEPT)]) == (NOTHING_DONE, UNKEPT)
+    # a list of the tickets reads them
+    s = setup(
+        [Step(tool="ticket", args={"action": "list"}), Step(text="I'll close ticket 7 now."), Step(text="Sorry.")],
+        given=[a_desk],
+    )
+    with_model(s, monkeypatch)
+    end = await s.runner.run(ClaimedTurn.model_validate(a_turn()))
+    assert (end.reply, (end.why or "")[: len(UNKEPT)]) == ("Sorry.", UNKEPT)
+    # a close the service refused did nothing
+    s = setup(
+        [
+            Step(tool="ticket", args={"action": "close"}),
+            Step(text="I've closed ticket 7."),
+            Step(text="It could not be closed."),
+        ]
+    )
+    with_model(s, monkeypatch)
+    end = await s.runner.run(ClaimedTurn.model_validate(a_turn()))
+    assert (end.reply, (end.why or "")[: len(UNKEPT)]) == ("It could not be closed.", UNKEPT)
+
+
+async def test_a_call_put_before_a_person_backs_an_answer_that_says_so_and_a_service_older_than_looks_is_not_doubted(
+    monkeypatch: Any,
+) -> None:
+    s = setup(
+        [
+            Step(tool="grant", args={"player": "kira", "item": "a crate"}),
+            Step(text="I have asked a person to approve the crate."),
+        ],
+        given=[a_gift],
+    )
+    with_model(s, monkeypatch)
+    end = await s.runner.run(ClaimedTurn.model_validate(a_turn()))
+    assert (end.reply, end.why) == ("I have asked a person to approve the crate.", None)
+    assert len(s.model.prompts) == 2
+    # a service that names no tool that looks: a call of inspect may have done it, and the answer is taken
+    s = setup([Step(tool="inspect", args={"player": "kira"}), Step(text="I've closed your ticket.")])
+    with_model(s, monkeypatch)
+    end = await s.runner.run(ClaimedTurn.model_validate(a_turn()))
+    assert (end.reply, end.why) == ("I've closed your ticket.", None)

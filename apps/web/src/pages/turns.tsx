@@ -13,7 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { api, type Turn } from "@/lib/api";
 import { when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
-import { TURN_STATE_WORDS, turnKindWords, turnStateWords, turnTokensText } from "@/lib/names";
+import { TURN_STATE_WORDS, turnKindWords, turnStateWords, turnTokensText, UNKEPT, unkeptTurn } from "@/lib/names";
 import { nameAnchor, roleWord } from "@/lib/team";
 import { ActionsOff } from "@/pages/operate";
 
@@ -53,6 +53,11 @@ function TurnCard({ turn, actions, onChanged }: { turn: Turn; actions: boolean; 
         <Badge variant={turn.state === "failed" || turn.state === "timed_out" || turn.state === "over_limit" ? "destructive" : live ? "default" : "secondary"} title={means}>
           {words.label}
         </Badge>
+        {unkeptTurn(turn) ? (
+          <Badge variant="destructive" title={UNKEPT.means}>
+            {UNKEPT.label}
+          </Badge>
+        ) : null}
         <span className="text-sm">
           <PlayerLink player={turn.player} /> to{" "}
           <Link className="underline underline-offset-4" to={`/team#${nameAnchor(turn.name)}`}>
@@ -87,7 +92,7 @@ function TurnCard({ turn, actions, onChanged }: { turn: Turn; actions: boolean; 
       ) : null}
       <p className="text-sm text-muted-foreground">
         {means}
-        {turn.why && turn.state !== "done" ? ` ${turn.why.charAt(0).toUpperCase()}${turn.why.slice(1).replace(/\.$/, "")}.` : ""}
+        {turn.why && (turn.state !== "done" || unkeptTurn(turn)) ? ` ${turn.why.charAt(0).toUpperCase()}${turn.why.slice(1).replace(/\.$/, "")}.` : ""}
       </p>
       <p className="text-xs text-muted-foreground">
         {turn.calls} tool call{turn.calls === 1 ? "" : "s"}
@@ -177,7 +182,7 @@ export function TurnsPage() {
           </SelectContent>
         </Select>
         <Select value={state || ANY} onValueChange={(v) => pick("state", v)}>
-          <SelectTrigger className="w-52" aria-label="How it stands">
+          <SelectTrigger className="w-64" aria-label="How it stands">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -187,6 +192,7 @@ export function TurnsPage() {
                 {w.label}
               </SelectItem>
             ))}
+            <SelectItem value={UNKEPT.filter}>{UNKEPT.label}</SelectItem>
           </SelectContent>
         </Select>
         {player ? (

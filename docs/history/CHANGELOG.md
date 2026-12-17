@@ -15,6 +15,24 @@ a release gives that heading its version and starts an empty one.
   a play-through; test characters are placed server-side and never steered, and what was stubbed is said.
   Documents only; nothing changes for a running server.
 
+- **An answer that says something was done, with no call behind it, is caught before it is sent** (#383). Support
+  told a player "I'll close out the open ticket" and made no call; the ticket stayed as it was, and nothing said so.
+  The Studio's runner now checks every answer against the turn's calls: one that says something was done, or is
+  being done now, when the turn made no call that does it (it called nothing, or only looked: a list, a read, a
+  look at the character, or a call the service refused) is not sent as it is. The model is told once, in the same
+  turn, what it said and that nothing has happened. If it makes the call, its new answer is sent. If it does not,
+  its new answer is sent when it says plainly that nothing was done, and a plain line ("I have not done that:
+  nothing was changed just now") replaces one that promises again. Such a turn's why starts "said it would act,
+  made no call", with the promise: the Turns page marks it and has a filter for it. A call that waits for a person
+  counts as made. Every turn that answers a player is also told, in the service's part of its instructions, never
+  to say something is done unless a call of the turn did it. The service gives the runner the turn's tools that
+  only look (`looks` on a claimed turn).
+
+  What an upgrading server sees: a caught answer costs one more model request in its turn. Update the service and
+  the Studio together: a Studio from before reads no check, and a service from before names no tool that only looks,
+  so a promise after a look at the character only is not caught by the new Studio until the service is updated too.
+  A promise in words the check does not know still passes.
+
 - **A web application only its owner can reach can be declared private** (#386). A deployment with no password
   (`SWG_MCP_WEB=open`) refuses the eight controls that could open the server to a visitor: a Developer or Tester
   key, an agent that acts with nobody asked, a prompt version made live, a looser ruleset, a test character the
