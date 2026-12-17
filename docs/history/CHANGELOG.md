@@ -6,6 +6,24 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### An arc for May next year reads May, and a draft over a planned arc is warned of (#318)
+
+Asked in December for "an arc for May next year", the Studio's author read the roadmap as told, but
+`arc action=roadmap` showed only the next 90 days, and it drafted dates inside an arc already armed
+for May.
+
+- `arc action=roadmap` takes a window: `from` and `to` (dates such as 2027-05-01), at most a year
+  and a half ahead. Without them it reads the next 90 days as before, and its first line says how to
+  read further. Its description, the arcs guide and the Studio author's built-in prompt say to read
+  the dates a draft would occupy before proposing them; the season message reads the season's months.
+- The service checks a draft arc's dates when it is saved: an overlap with an arc that runs or is on
+  the roadmap is not refused (two at once is a setting), but the draft tool's reply carries a
+  `WARNING` with what it overlaps and whether this server's arcs at once would let it run, and the
+  Canon page (the list and the draft's page) and the draft's row on the Roadmap page show it before a
+  person approves it. It is worked out on every read, never stored.
+- No store migration, no new setting. A live prompt of the arc job written from the old built-in text
+  is shown as such on the Prompts page: update it to read the window.
+
 ## Server 0.42.0
 
 Bridge 8 on the service's side (#313, #267): a playable story's plain message is done when the player

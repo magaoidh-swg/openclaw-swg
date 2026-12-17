@@ -243,8 +243,42 @@ export function archivable(all: readonly Bar[], arcs: readonly RoadmapArc[], yea
 
 /** How far ahead an armed arc with a date is announced to agents (decision 8 of the design). */
 export const COMING_DAYS = 7;
-/** How far ahead `arc action=roadmap` looks. */
+/** How far ahead `arc action=roadmap` looks when it is given no window. */
 export const ROADMAP_DAYS = 90;
+/** How far ahead a window of `arc action=roadmap` may reach: a year and a half (#318). */
+export const ROADMAP_MAX_DAYS = 548;
+
+/** The window `arc action=roadmap` reads (ms, both ends included). */
+export interface RoadmapWindow {
+  from: number;
+  to: number;
+}
+
+/** The next ninety days from now: what `arc action=roadmap` reads when it is given no window. */
+export const nextDays = (now: number, days = ROADMAP_DAYS): RoadmapWindow => ({ from: now, to: now + days * DAY });
+
+/**
+ * The window an agent asked for, checked: `from` and `to` as dates (2027-05-01) or instants, the
+ * end of a bare date being the end of that day. The window ends at most a year and a half from now.
+ * Throws a sentence that says what is wrong.
+ */
+export function roadmapWindow(from: unknown, to: unknown, now: number): RoadmapWindow {
+  const none = (v: unknown) => v === undefined || v === null || v === "";
+  if (none(from) && none(to)) return nextDays(now);
+  const parse = (v: unknown, what: string, end: boolean): number => {
+    const t = typeof v === "string" ? v.trim() : "";
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(t);
+    const ms = date ? Date.parse(`${t}T00:00:00.000Z`) : Date.parse(t);
+    if (!t || Number.isNaN(ms)) throw new Error(`${what}: a date such as ${day(now + 30 * DAY)}`);
+    return date && end ? ms + DAY - 1 : ms;
+  };
+  const start = none(from) ? now : parse(from, "from", false);
+  const end = none(to) ? start + ROADMAP_DAYS * DAY : parse(to, "to", true);
+  if (end < start) throw new Error(`to (${day(end)}) comes before from (${day(start)})`);
+  const last = now + ROADMAP_MAX_DAYS * DAY;
+  if (end > last) throw new Error(`to: the roadmap reads at most a year and a half ahead, to ${day(last)}; ${day(end)} is after it`);
+  return { from: start, to: end };
+}
 
 /**
  * What agents are told before an arc starts: "coming: The raids, from 2027-03-01: <summary>", for an
@@ -261,15 +295,15 @@ export function comingLines(arcs: readonly RoadmapArc[], now: number, days = COM
 }
 
 /**
- * The roadmap as lines for an agent (`arc action=roadmap`): what runs now and what is planned in the
- * next ninety days, by date, each with what it follows and whether its date is an estimate. Titles
- * and summaries only: what a draft must not overlap, not what a phase holds.
+ * The roadmap as lines for an agent (`arc action=roadmap`): what runs and what is planned in a window
+ * (the next ninety days unless it asks for another), by date, each with what it follows and whether
+ * its date is an estimate. Titles and summaries only: what a draft must not overlap, not what a phase
+ * holds. A bar with no end the service can know reaches every window after its start.
  */
-export function roadmapLines(all: readonly Bar[], arcs: readonly RoadmapArc[], now: number, days = ROADMAP_DAYS): string[] {
+export function roadmapLines(all: readonly Bar[], arcs: readonly RoadmapArc[], window: RoadmapWindow): string[] {
   const byId = new Map(arcs.map((a) => [a.id, a]));
-  const until = now + days * DAY;
   const shown = all
-    .filter((b) => b.kind === "running" || ((b.kind === "scheduled" || b.kind === "estimated") && (b.from === undefined || b.from <= until)))
+    .filter((b) => LIVE.has(b.kind) && (b.from === undefined || (b.from <= window.to && (b.to ?? Number.POSITIVE_INFINITY) >= window.from)))
     .sort((x, y) => (x.from ?? Number.POSITIVE_INFINITY) - (y.from ?? Number.POSITIVE_INFINITY));
   return shown.map((b) => {
     const when = b.from === undefined ? "no date yet" : b.kind === "running" ? `since ${day(b.from)}` : `${b.kind === "estimated" ? "about " : ""}${day(b.from)}`;
@@ -278,4 +312,35 @@ export function roadmapLines(all: readonly Bar[], arcs: readonly RoadmapArc[], n
     const kind = b.kind === "running" ? "RUNNING" : b.kind === "estimated" ? "planned, estimated" : "planned";
     return `${kind} ${when}${end}: ${b.title}: ${byId.get(b.id)?.summary ?? b.summary}${follows}  (${b.id})`;
   });
+}
+
+/**
+ * What a draft arc's dates run into (#318): every arc that runs, or is on the roadmap, while the draft
+ * would run, in sentences. Warnings, never refusals: a person may want two arcs at once, and how many
+ * run at once is a setting (`atOnce`), so each sentence says whether the draft would wait. A draft
+ * with no date (no not before) runs into nothing the service can see. A draft whose length is not
+ * known after a phase is held to the days it is known to last.
+ */
+export function draftOverlaps(id: string, arcs: readonly RoadmapArc[], atOnce: number, now: number): string[] {
+  const a = arcs.find((x) => x.id === id);
+  if (!a || a.state !== "draft" || a.schedule.notBefore === undefined) return [];
+  const all = bars(arcs, now);
+  const mine = all.find((b) => b.id === id);
+  if (mine?.from === undefined) return [];
+  const from = mine.from;
+  const known = mine.to === undefined;
+  const to = mine.to ?? from + Math.max(lengthOf(a.phases).days, 1) * DAY;
+  const others = all.filter((b) => b.id !== id && LIVE.has(b.kind) && b.from !== undefined && (b.from as number) < to && (b.to ?? Number.POSITIVE_INFINITY) > from);
+  if (!others.length) return [];
+  const out = others.map((b) => {
+    const span = `${b.kind === "running" ? `running since ${day(b.from as number)}` : `${b.kind === "estimated" ? "estimated from about" : "on the roadmap from"} ${day(b.from as number)}`}${b.to === undefined ? (b.openEnded ? `, ${b.openEnded}` : "") : ` to ${b.kind === "scheduled" ? "" : "about "}${day(b.to)}`}`;
+    const apart = (a.schedule.notWith ?? []).includes(b.id) || (arcs.find((x) => x.id === b.id)?.schedule.notWith ?? []).includes(id) ? " One of the two says it does not run with the other: the draft would wait for it." : "";
+    const both = mine.planets.filter((p) => b.planets.includes(p));
+    return `Its dates (${day(from)} to ${known ? "at least " : ""}${day(to)}) overlap ${b.title} (${span}).${both.length ? ` Both place world changes on ${listWords(both)}.` : ""}${apart}  (${b.id})`;
+  });
+  // how many would run at once at the busiest moment of the draft's dates, itself included
+  const moments = [from, ...others.map((b) => b.from as number).filter((t) => t > from && t < to)];
+  const most = Math.max(...moments.map((t) => others.filter((b) => (b.from as number) <= t && (b.to ?? Number.POSITIVE_INFINITY) > t).length + 1));
+  out.push(most > atOnce ? `With it, ${most} arcs would run at once; this server runs ${atOnce} at once (Settings): it would wait, and may be missed. Choose other dates, unless a person wants it so.` : `This server runs ${atOnce} at once (Settings), so it could run beside them; a person decides whether it should.`);
+  return out;
 }

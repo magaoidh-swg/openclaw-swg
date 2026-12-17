@@ -126,8 +126,8 @@ import { everyQuest, planOutline, planRefs, planRewardProblems, unlevelledReward
 import { advanceArc, audienceOf, checkPhases, outcomeLabel, outcomesOf, phasePlaces, phasesOf, standing, tickArcs, type ArcPhase, type ResourceFacts } from "../../packages/core/arc.js";
 import { pausedKey, pauseValue } from "../../packages/core/autonomy.js";
 import { scheduleProblemsIn, scheduleRefusal, wouldRun } from "../../packages/core/schedule.js";
-import { bars as roadmapBars, comingLines, roadmapLines, ROADMAP_DAYS } from "../../packages/core/roadmap.js";
-import { roadmapArcs } from "../../packages/core/roadmap-read.js";
+import { bars as roadmapBars, comingLines, roadmapLines, roadmapWindow, ROADMAP_DAYS } from "../../packages/core/roadmap.js";
+import { draftWarnings, roadmapArcs } from "../../packages/core/roadmap-read.js";
 import { arcOutside, entryPlanets, groundOf, inScope, labelled, whereLabel } from "../../packages/core/scope.js";
 import { scopeProblemsIn } from "../../packages/core/scope-store.js";
 import { armArc, armProblem, clockArcs, disarmArc, heldValue, roadmapState, SCHEDULE_HELD_KEY, scheduleSettings, startArc, startProblem, type ScheduleMove } from "../../packages/core/arc-clock.js";
@@ -2056,10 +2056,15 @@ export function createGm(d: GmDeps) {
       if (outside.length) throw new Refusal(`it is placed outside where it applies. Nothing was saved.\n${outside.map((x, i) => `${i + 1}. ${x}`).join("\n")}\nMove what is outside, or change planets${old ? `, and save again with id=${id}` : ""}.`);
       const saved = await store.saveContent({ ...input, author: old && old.author !== "ai" ? "both" : "ai" }, "agent", d.iso());
       const where = entryPlanets(saved);
+      // an arc's dates against what runs or is on the roadmap (#318): a warning on the draft, never a refusal
+      const overlaps = saved.kind === "arc" ? await draftWarnings(store, saved, Date.parse(d.iso())) : [];
+      const warned = overlaps.length
+        ? `\nWARNING: ITS DATES OVERLAP WHAT IS PLANNED. It was saved all the same, and a person sees this on the Canon and Roadmap pages before approving it:\n${overlaps.map((x) => `- ${x}`).join("\n")}\nUnless the person asked for these dates, choose others: read arc action=roadmap with from and to around the dates you want, then send the draft again with id=${saved.id}. Otherwise tell the person it overlaps.`
+        : "";
       // what was saved, read back from the store: tell the person this, and nothing the draft does not hold (#314)
       const stored = saved.kind === "story" ? await store.getContent(saved.id) : undefined;
       const kept = stored ? `\nWHAT WAS SAVED (read back from the canon: tell the person what this says, and nothing it does not)\n${planOutline(JSON.parse(stored.data) as Plan)}` : "";
-      return `draft ${saved.id} saved (${saved.kind}, version ${saved.version}): "${saved.title}", applies ${where.length ? `on ${where.join(", ")}` : "everywhere"}.${checked} It is not canon: ${saved.kind === "story" ? "a person approves it on the Canon page, and then it can be started for a character" : "in-game agents see it only after a person approves it"}.${kept}`;
+      return `draft ${saved.id} saved (${saved.kind}, version ${saved.version}): "${saved.title}", applies ${where.length ? `on ${where.join(", ")}` : "everywhere"}.${checked} It is not canon: ${saved.kind === "story" ? "a person approves it on the Canon page, and then it can be started for a character" : "in-game agents see it only after a person approves it"}.${kept}${warned}`;
     },
 
     /** activity: the tool calls agents have made through this server, newest first. Read-only. */
@@ -2189,12 +2194,26 @@ export function createGm(d: GmDeps) {
       const store = await stories();
       const nowIso = d.iso();
       const now = Date.parse(nowIso);
-      // What runs and what is planned in the next ninety days (#191): what a new arc should not overlap.
+      // What runs and what is planned in a window, the next ninety days unless asked (#191, #318): what a new arc should not overlap.
       if (action === "roadmap") {
+        let window;
+        try {
+          window = roadmapWindow(p.from, p.to, now);
+        } catch (e) {
+          throw new Refusal(e instanceof Error ? e.message : String(e));
+        }
+        const given = (v: unknown) => v !== undefined && v !== null && v !== "";
+        const asked = given(p.from) || given(p.to);
+        const day = (t: number) => new Date(t).toISOString().slice(0, 10);
         const arcs = await roadmapArcs(store);
-        const lines = roadmapLines(roadmapBars(arcs, now), arcs, now);
+        const lines = roadmapLines(roadmapBars(arcs, now), arcs, window);
         const coming = comingLines(arcs, now);
-        return [`ROADMAP, the next ${ROADMAP_DAYS} days (the Roadmap page has the year; dates marked "about" are estimates, never dates the service keeps):`, ...(lines.length ? lines : ["(nothing runs, and nothing is on the roadmap)"]), ...(coming.length ? ["Announced to agents now (seven days before):", ...coming] : [])].join("\n");
+        const span = asked ? `from ${day(window.from)} to ${day(window.to)}` : `the next ${ROADMAP_DAYS} days, to ${day(window.to)} (from and to read other dates, up to a year and a half ahead)`;
+        return [
+          `ROADMAP, ${span} (the Roadmap page has the year; dates marked "about" are estimates, never dates the service keeps):`,
+          ...(lines.length ? lines : [`(nothing runs, and nothing is on the roadmap, ${asked ? "in these dates" : `in the next ${ROADMAP_DAYS} days`})`]),
+          ...(coming.length ? ["Announced to agents now (seven days before):", ...coming] : []),
+        ].join("\n");
       }
       const news = await newsOptions();
       await tickArcs(store, now, news, await arcFacts());

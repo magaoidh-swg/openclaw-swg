@@ -178,9 +178,12 @@ def builtin_prompt(server_name: str) -> str:
             " write for it planets=[...] (a theme, a setting, an event, a character, a template or an arc that"
             " belongs to some planets). Leave planets out for what is true everywhere. A place and a story take"
             " none: their planets are in their details and their steps.",
-            "- Before you draft an arc, read arc action=roadmap: what runs and what is planned. Give the new arc"
-            " dates that do not overlap what is planned, unless the person asks for that, and say which dates"
-            " you chose.",
+            "- Before you draft an arc, read arc action=roadmap with from and to around the dates the draft would"
+            " occupy (an arc for May next year: from=<that year>-05-01 to=<that year>-05-31; without them it"
+            " reads only the next 90 days). Give the new arc dates that do not overlap what is planned, unless"
+            " the person asks for that, and say which dates you chose. When the draft's reply carries a WARNING"
+            " that its dates overlap, move them and save again with its id, or tell the person plainly that"
+            " those dates are taken.",
             "- You cannot approve content or change the game.",
             "- Ask a question only when you cannot write the piece without the answer. Otherwise choose, and say"
             " what you chose.",

@@ -466,6 +466,46 @@ describe("the operator's actions", () => {
     expect(((await (await fetch(`${base}/api/roadmap?year=2096`)).json()) as { bars: unknown[] }).bars).toEqual([]);
   });
 
+  it("shows a draft arc whose dates overlap an armed one with a warning on the Canon and Roadmap pages, never a refusal (#318)", async () => {
+    const { base, store } = await startWith(true);
+    const put = async (id: string, title: string, starts: string, state: "approved" | "draft") => {
+      const input = checkContent({ kind: "arc", title, summary: "S", text: "X", starts, data: { phases: [{ title: "One", text: "x", days: 20 }] } }, id);
+      await store.saveContent({ ...input, author: "human" }, "operator", "2026-12-16T12:00:00.000Z");
+      if (state === "approved") {
+        await store.setContentState(id, "approved", "operator", "2026-12-16T12:00:00.000Z");
+        await armArc(store, (await store.getContent(id))!, "operator", "2026-12-16T12:01:00.000Z");
+      }
+    };
+    await put("may-watch-0000", "The May Watch", "2097-05-01T00:00:00Z", "approved");
+    await put("may-signal-0000", "The May Signal", "2097-05-10T00:00:00Z", "draft");
+    await put("june-fair-0000", "The June Fair", "2097-06-01T00:00:00Z", "draft");
+    const overlap = "Its dates (2097-05-10 to 2097-05-30) overlap The May Watch (on the roadmap from 2097-05-01 to 2097-05-21).  (may-watch-0000)";
+    // the Roadmap page: on the draft's own bar; the armed arc and the draft that overlaps nothing carry none
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const view = (await (await fetch(`${base}/api/roadmap?year=2097`)).json()) as any;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const bar = (id: string) => view.bars.find((b: any) => b.id === id);
+    expect(bar("may-signal-0000").warnings).toEqual([overlap, "This server runs 2 at once (Settings), so it could run beside them; a person decides whether it should."]);
+    expect(bar("may-watch-0000").warnings).toBeUndefined();
+    expect(bar("june-fair-0000").warnings).toBeUndefined();
+    // the Canon page: in the list and on the draft's page
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const list = (await (await fetch(`${base}/api/content?kind=arc`)).json()) as any[];
+    expect(list.find((c) => c.id === "may-signal-0000").warnings).toContain(overlap);
+    expect(list.find((c) => c.id === "june-fair-0000").warnings).toBeUndefined();
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const one = (await (await fetch(`${base}/api/content/may-signal-0000`)).json()) as any;
+    expect(one.content.warnings).toContain(overlap);
+    // with one arc at once, the draft would wait; the warning is read again, never kept stale
+    expect((await fetch(`${base}/api/schedule`, { method: "POST", body: JSON.stringify({ atOnce: 1 }) })).status).toBe(200);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect(((await (await fetch(`${base}/api/content/may-signal-0000`)).json()) as any).content.warnings.at(-1)).toMatch(/^With it, 2 arcs would run at once; this server runs 1 at once \(Settings\): it would wait/);
+    // a person may still approve it: a warning, not a refusal
+    expect((await fetch(`${base}/api/content/may-signal-0000/state`, { method: "POST", body: JSON.stringify({ state: "approved" }) })).status).toBe(200);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    expect(((await (await fetch(`${base}/api/content/may-signal-0000`)).json()) as any).content.warnings).toBeUndefined();
+  });
+
   it("says where an arc stands on the roadmap, keeps the schedule's settings, and takes an arc sent back to draft off the roadmap", async () => {
     const { base, store } = await startWith(true);
     const input = checkContent({ kind: "arc", title: "Spring Market", summary: "S", text: "X", starts: "2027-04-01T00:00:00Z", data: { phases: [{ title: "Stalls", text: "x", days: 3 }] } }, "spring-market-0000");
