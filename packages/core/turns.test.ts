@@ -1,7 +1,14 @@
 // The rules of a turn of this application's runner (turns.ts). Pure, no game and no store.
 import { describe, expect, it } from "vitest";
+import { lessonsBlock } from "./lessons.ts";
 import {
+  clockOf,
   dayStart,
+  PROMPT_HEADING,
+  SERVICE_HEADING,
+  TURN_HEADING,
+  turnParts,
+  turnSystem,
   endNotice,
   isEnd,
   laneOf,
@@ -85,5 +92,36 @@ describe("a turn's rules", () => {
     expect(at).toContain("give that distance and direction as they are. Never work one out yourself, and never guess one.");
     const unknown = turnHeader({ name: "Support", player: "kira", limits: TURN_LIMITS_DEFAULT, where: null });
     expect(unknown).toContain("could not be read as this turn started: read it (situation)");
+  });
+});
+
+describe("a turn's system prompt in two parts (#286)", () => {
+  const limits = limitsOf({});
+  const of = (player: string, where: string) =>
+    turnParts({
+      header: turnHeader({ name: "Holocron", player, limits, where }),
+      instructions: "You are connected in the game master role.",
+      prompt: "You are the game master on <server name>.",
+      lessons: [{ text: "Keep scenes short." }],
+      notes: `NOTES ABOUT THIS PLAYER\nAbout ${player}:\n1. Likes smugglers.`,
+    });
+
+  it("gives every player of a name the same fixed part, and puts who asked, where and the notes after it", () => {
+    const kira = of("kira", "planet: tatooine");
+    const tobin = of("tobin", "planet: naboo");
+    expect(kira.fixed).toBe(tobin.fixed);
+    expect(kira.fixed).toBe(`${SERVICE_HEADING}\nYou are connected in the game master role.\n\n${PROMPT_HEADING}\nYou are the game master on <server name>.${lessonsBlock([{ text: "Keep scenes short." }])}`);
+    for (const word of ["kira", "tatooine", "Likes smugglers", "NOTES"]) expect(kira.fixed).not.toContain(word);
+    expect(kira.turn.startsWith(`${TURN_HEADING}\nYou answer tells in game as Holocron. This turn was started by kira`)).toBe(true);
+    expect(kira.turn).toContain("planet: tatooine");
+    expect(kira.turn.endsWith("1. Likes smugglers.")).toBe(true);
+    expect(turnSystem({ header: "H", prompt: "P", lessons: [] })).toBe(`${SERVICE_HEADING}\n\n${PROMPT_HEADING}\nP\n\n${TURN_HEADING}\nH`);
+  });
+
+  it("gives the time to the minute only to a mode with a tool that takes a time of day", () => {
+    expect(clockOf(["inspect", "ticket", "events"])).toBe("minute");
+    expect(clockOf(["news"])).toBe("minute");
+    expect(clockOf(["inspect", "story", "scene"])).toBe("date");
+    expect(clockOf([])).toBe("date");
   });
 });

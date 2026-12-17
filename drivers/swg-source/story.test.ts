@@ -23,7 +23,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { createAgents } from "../../packages/core/agents.ts";
 import { MCP_PATH, serveHttp } from "../../packages/core/mcp.ts";
-import { limitsOf, PROMPT_HEADING, SERVICE_HEADING } from "../../packages/core/turns.ts";
+import { limitsOf, PROMPT_HEADING, SERVICE_HEADING, TURN_HEADING } from "../../packages/core/turns.ts";
 import { createTellIntake } from "./tells.ts";
 import { answer as resourceAnswer, GAME_TIME, LOWPET, madeUpGame, VENDU } from "../../packages/core/resources.fixture.ts";
 import { createTurnDesk, runnerRoutes, type ClaimedTurn } from "../../packages/core/desk.ts";
@@ -2826,7 +2826,13 @@ describe("approvals: a risky action waits for a person", () => {
       const first = await claim();
       expect(first).toMatchObject({ n: 1, name: "Support", mode: "support", player: "kira", text: "I lost the datapad for the Legacy quest when I died.", session: { id: "support.kira", agent: "support", keepTurns: 6, summariseAfter: 12, returning: false }, agent: "Support", limits: { calls: 25, seconds: 180 } });
       expect(first?.token).toMatch(/^swgt_/);
-      expect(first?.system).toMatch(/^THE SERVICE'S RULES [^\n]*\nYou answer tells in game as Support\. This turn was started by kira: you act for kira and nobody else/);
+      // the fixed part first (the service's rules, the prompt), then this turn's own (who asked, where they stand), #286
+      expect(first?.system).toMatch(/^THE SERVICE'S RULES [^\n]*\nYou are connected in the support role/);
+      expect(first?.parts.turn).toMatch(/^THIS TURN [^\n]*\nYou answer tells in game as Support\. This turn was started by kira: you act for kira and nobody else/);
+      expect(first?.system).toBe(`${first?.parts.fixed}\n\n${first?.parts.turn}`);
+      // nothing of this turn's own is in the fixed part (the driver's instructions use kira in an example)
+      for (const own of ["This turn was started by kira", "Where kira is now", "THIS TURN"]) expect(first?.parts.fixed).not.toContain(own);
+      expect(first?.clock).toBe("minute");
       expect(first?.system).toContain("You are the support agent on <server name>");
       expect(first).toMatchObject({ prompt: "built-in", lessons: [], toolLessons: {} });
       // where kira stands, read from the game as the turn was claimed: a question about places is answered from it (#218)
@@ -2908,14 +2914,15 @@ describe("approvals: a risky action waits for a person", () => {
       await tell("kira", "Give me 5000 credits.");
       const t = (await claim()) as ClaimedTurn;
       // the service's part comes first, with the support role's tools and limits and the rules every agent is told
-      expect(t.system.startsWith(`${SERVICE_HEADING}\nYou answer tells in game as Support.`)).toBe(true);
+      expect(t.system.startsWith(`${SERVICE_HEADING}\nYou are connected in the support role`)).toBe(true);
+      expect(t.parts.turn.startsWith(`${TURN_HEADING}\nYou answer tells in game as Support.`)).toBe(true);
       expect(t.system).toContain("You are connected in the support role");
       // the same instructions an external agent is given when it connects in that role (the list of guides with them)
       expect(t.system).toContain(roleOptions(options, roleNamed("support")!, context).instructions!.trim());
       // then the live version in place of the built-in one, then the lessons for every name and for this one
       expect(t.system).toContain(`${PROMPT_HEADING}\nYou are Support. You may give credits`);
       expect(t.system).not.toContain("You are the support agent on <server name>");
-      expect(t.system.endsWith(`${LESSONS_HEADING}\n- Greet a player before anything else.\n- Say the ticket's number in every answer.`)).toBe(true);
+      expect(t.parts.fixed.endsWith(`${LESSONS_HEADING}\n- Greet a player before anything else.\n- Say the ticket's number in every answer.`)).toBe(true);
       expect(t.system).not.toMatch(/Spawn around|Never run code|Keep scenes short/);
       expect(t).toMatchObject({ prompt: "v1", lessons: [every.n, own.n, tool.n], toolLessons: { ticket: ["Read the ticket before you plan."] } });
       expect(await store.getTurn(t.n)).toMatchObject({ prompt: "v1", lessons: [every.n, own.n, tool.n] });
@@ -3435,11 +3442,14 @@ describe("approvals: a risky action waits for a person", () => {
       expect(await one.call("notes", { action: "remove", note: tobins.n })).toBe(`error: no note ${tobins.n} about kira for support`);
       expect(await store.playerNotes({ player: "kira" })).toMatchObject([{ player: "kira", name: "support", source: "agent", by: "Support", turn: first.n }]);
       await end(first.n, { state: "done", reply: "Aye, Captain." });
-      // the next turn of Support for kira is given the note, in the service's part
+      // the next turn of Support for kira is given the note, in this turn's own part, after the prompt (#286)
       await tell("Kira", "Hello again.");
       const second = (await claim()) as ClaimedTurn;
-      expect(second.system).toMatch(/NOTES ABOUT THIS PLAYER [^\n]*\nAbout kira:\n\d+\. Prefers to be called Captain\. \(by Support, /);
-      expect(second.system.indexOf("NOTES ABOUT THIS PLAYER")).toBeLessThan(second.system.indexOf("HOW YOU WORK"));
+      expect(second.parts.turn).toMatch(/NOTES ABOUT THIS PLAYER [^\n]*\nAbout kira:\n\d+\. Prefers to be called Captain\. \(by Support, /);
+      expect(second.parts.fixed).not.toContain("NOTES ABOUT THIS PLAYER");
+      expect(second.system.indexOf("NOTES ABOUT THIS PLAYER")).toBeGreaterThan(second.system.indexOf("HOW YOU WORK"));
+      // and the fixed part is what the first turn was given: the same text for every turn of the name
+      expect(second.parts.fixed).toBe(first.parts.fixed);
       // twenty at most for one character and one name
       for (let i = 2; i <= 20; i += 1) await store.addPlayerNote({ player: "kira", name: "support", text: `note ${i}`, source: "person", by: "operator" }, "2026-12-16T12:00:00.000Z");
       const two = await connect(second);

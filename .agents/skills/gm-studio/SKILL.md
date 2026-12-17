@@ -31,6 +31,15 @@ source for how Strands is used, and this skill does not repeat it.
   `SnapshotSessionManager` with a `strands.storage.Storage` and `strands.context_manager`
   (`ContextManager`, `Offload`, a `ContextStrategy` of ours). Read the installed source under
   `.venv/lib/python3.15/site-packages/strands/` (`session/`, `storage/`, `_context_manager/`).
+- **Prompt caching, as Strands 1.70 does it** (`strands/models/anthropic.py`, `_cache_points.py`):
+  `CacheConfig(tools_ttl=True)` puts `cache_control` on the last tool, at the end of the system prompt
+  (unless a `cachePoint` block in `system_prompt_content` is placed by hand: that one is honored and
+  no second is added), and on the last user message. No `ttl` is set, so every point is the
+  provider's default five minutes: a write costs 1.25 times the input. `OpenAIModel` skips a
+  `cachePoint` block with a warning, so a turn sends the split only to Anthropic
+  (`system_prompt` in `runner.py`). To check a prefix without a model, call the model's
+  `format_request(messages, specs, system_prompt_content=...)` and compare
+  (`test_two_players_turns_of_one_name_share_the_request_prefix_up_to_the_breakpoint`).
 - **A restored snapshot brings back the system prompt it was saved with**: set
   `agent.system_prompt` again after the `Agent` is made. **A summary's tokens are not in the
   agent's metrics** but in the request's `InvocationContext` usage: count them yourself

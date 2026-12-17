@@ -1469,7 +1469,7 @@ sequenceDiagram
 
 | Layer | Where | What it does |
 |---|---|---|
-| The rules | `packages/core/turns.ts` | A turn's states, the limits and their defaults, a token's prefix and hash, the session the next turn reads, what the player is told at each end, the system prompt in its parts (`turnSystem`, [a name's prompt and lessons](#a-names-prompt-and-lessons-in-its-turns)). Pure, with unit tests |
+| The rules | `packages/core/turns.ts` | A turn's states, the limits and their defaults, a token's prefix and hash, the session the next turn reads, what the player is told at each end, the system prompt in its two parts, fixed and the turn's own (`turnParts`, [a name's prompt and lessons](#a-names-prompt-and-lessons-in-its-turns)). Pure, with unit tests |
 | The desk | `packages/core/desk.ts` | Queues a routed tell (or says why not), hands the runner the next turn with its token, opens `/mcp` to that token, takes the runner's report and sends the reply, stops turns, ends what a restart interrupted and what waited or ran too long. The runner's routes under `/runner` |
 | The token's door | `packages/core/mcp.ts` (`HttpOptions.turn`) | A bearer token with the prefix `swgt_` is asked of the desk. It opens the turn's mode, names the turn's agent, and carries the asker and the turn with every call |
 | Who it acts on | `refusal` in `packages/core/roles.ts`, the ticket desk | A changing call that names anyone but the asker is refused, not parked. A ticket is the asker's: opened for them whatever the model wrote, and another player's ticket is not read or worked |
@@ -3072,24 +3072,39 @@ case>`, edited on the **Prompts** page as a job's is, with versions, a live one,
 "Back to the built-in one". Its built-in text is the prompt of the name's mode in
 `drivers/swg-source/roles.ts`, so a name speaks as its mode does until a person makes a version of
 its own live. The service puts each turn's system prompt together when the runner claims it
-(`turnSystem` in `packages/core/turns.ts`, `ranWith` in `packages/core/desk.ts`), so the
-Studio never decides what a turn may be told:
+(`turnParts` in `packages/core/turns.ts`, `ranWith` in `packages/core/desk.ts`), so the
+Studio never decides what a turn may be told. It comes in two parts (issue #286): a **fixed** part,
+the same for every player of the name until a version or a lesson changes, and the turn's **own**
+part. The runner sends them in the order the provider caches a request (tools, system, messages),
+with a cache breakpoint between the two (`system_prompt` in `apps/studio/src/studio/runner.py`):
 
 ```mermaid
 flowchart TB
-    h["1. The service's part, never edited:<br/>who the turn answers, as which name, its calls and seconds;<br/>the mode, its tools and limits, who it may act on;<br/>the rules every agent connected to this server is told, with the list of guides"]
-    p["2. HOW YOU WORK: the live version of the name's prompt,<br/>or its mode's prompt from roles.ts"]
-    l["3. WHAT THIS SERVER HAS LEARNED:<br/>lessons for every name, then the name's own, oldest first"]
-    t["4. Each tool's description, and under it<br/>the name's lessons for that tool"]
-    h --> p --> l --> t
+    t["1. The tools: each tool's description, and under it<br/>the name's lessons for that tool"]
+    h["2. THE SERVICE'S RULES, never edited:<br/>the mode, its tools and limits, who it may act on;<br/>the rules every agent connected to this server is told, with the list of guides"]
+    p["3. HOW YOU WORK: the live version of the name's prompt,<br/>or its mode's prompt from roles.ts"]
+    l["4. WHAT THIS SERVER HAS LEARNED:<br/>lessons for every name, then the name's own, oldest first"]
+    b["Cache breakpoint: 1 to 4 are one cached prefix<br/>for every player of the name"]
+    o["5. THIS TURN: who the turn answers, as which name, its calls and seconds;<br/>where they stand; the notes about them; the date,<br/>to the minute for a mode with a tool that takes a time of day"]
+    m["6. The conversation: the session, then the tell"]
+    t --> h --> p --> l --> b --> o --> m
 ```
+
+- **The cache.** With Anthropic the breakpoint is a cache point between two system blocks
+  (Strands' `system_prompt_content`); Strands also caches the tools and the last user message, all
+  with the provider's default five minutes. Two turns of a name less than five minutes apart, for
+  any two players, read 1 to 4 from the cache; a turn's own calls read each other's. Another
+  provider is sent one text in the same order. The time to the minute is given only to a mode with
+  a tool of `CLOCK_TOOLS` (`logs`, `events`, `news`); every other turn is told the date.
+- **The notes about a player** are in the turn's own part, after the name's prompt, as data under
+  their heading: they never sit among the service's rules.
 
 - **Recorded when it starts.** The turn's row keeps which version it ran with (`v2`, `built-in`, or
   why the live one could not be read) and the lessons' numbers (`turn.prompt`, `turn.lessons`,
   migration 27); each lesson is counted as given. The Turns page shows both, the Prompts page lists
   a name's latest turns with them, and the turn's model-use row says the same
   (`studio.model_call.prompt`).
-- **What a version cannot change.** The service's part comes first and no version replaces it; every
+- **What a version cannot change.** The service's rules come before it and no version replaces them; every
   call is still the role's, refused or parked by the service whatever the model decided. A version
   that says "you may give credits" gives Support no credits: `grant` is refused for its kind.
 - **An external agent** connecting with a mode's key is given the mode's built-in prompt
