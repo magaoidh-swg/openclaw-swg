@@ -6,6 +6,19 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### A person's decision on a call a turn parked tells the player, in every mode (#248)
+
+No store migration, nothing to set.
+
+- **Fixed:** a call that a turn of the runner parked (the game master's weather, a staff gift over
+  the cap, a narrator's words under the policy that asks for every change) kept no turn, so a
+  person's decision on the Approvals page started no turn and the player was never told. The
+  approval now keeps the turn it was asked in, and approving or refusing it starts a turn
+  "Started by a person's decision" in that lane. A ticket's plan kept its turn already. Approvals
+  parked before the update have no turn and still wake nobody.
+- A test plays it for the game master, staff, narrator and Support modes, for a call and a plan,
+  approved and refused. The author mode parks nothing.
+
 ### Core3: staff's tells and mail answered here (issue #240, part 3)
 
 **Read this before you update a running Core3 server.** Nothing changes until a person sets

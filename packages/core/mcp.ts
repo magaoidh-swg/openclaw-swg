@@ -212,6 +212,8 @@ export async function runTool(
   const gate = o.approvals;
   // The policy is read inside the try: until it is known, the strictest stands.
   const caller: Caller = { tool: name, args, role, client: by.client, ...(by.agent ? { agent: by.agent } : {}), policy: "all", person: by.person, ...(by.approval !== undefined ? { approval: by.approval } : {}), passed: [], ...(by.asker !== undefined ? { asker: by.asker, turn: by.turn } : {}) };
+  // The turn goes with the call itself: a call is parked in the catch below, outside asCaller, where
+  // callerNow() knows no turn, and an approval without its turn wakes nobody when a person decides (#248).
   const asked: ApprovalCall = { tool: name, args, role, client: by.client, ...(by.agent ? { agent: by.agent } : {}), ...(by.turn !== undefined ? { turn: by.turn } : {}) };
   let content: Array<{ type: "text"; text: string }>;
   if (!tool) {

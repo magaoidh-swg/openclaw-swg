@@ -2473,8 +2473,8 @@ describe("approvals: a risky action waits for a person", () => {
      * the agents, and /mcp and /runner over HTTP. The test plays the runner: it claims a turn, calls
      * the tools with the turn's token as the model would, and reports the end.
      */
-    async function inside(o: { limits?: Record<string, number>; online?: string[]; admins?: string[] } = {}) {
-      const s = await service(undefined, { bridge0: true });
+    async function inside(o: { limits?: Record<string, number>; online?: string[]; admins?: string[]; game?: Record<string, unknown> } = {}) {
+      const s = await service(undefined, { bridge0: true, ...o.game });
       const store = s.store;
       const agents = createAgents({ store: async () => store, role: (n) => MODES.some((r) => r.name === n) });
       await agents.define();
@@ -2824,6 +2824,73 @@ describe("approvals: a risky action waits for a person", () => {
       await tell("kira", "one more thing");
       expect(told.at(-1)).toBe("Support -> kira: Support is not available any more today. Try again tomorrow, or ask a person.");
       expect(await claim()).toBeUndefined();
+    });
+
+    it("a person's decision on a call a turn parked starts a turn in every mode that parks, for a call and a plan, approved and refused (#248)", async () => {
+      const { tell, claim, connect, end, store, told, approvals } = await inside({ admins: ["mira"], online: ["mira", "kira"], game: { bridge0: false, weatherVerb: true } });
+      const now = () => new Date().toISOString();
+      await store.saveTellName({ name: "Holocron", mode: "gamemaster", access: "everyone", characters: [], on: true, greeting: "", answers: true, limits: limitsOf({}) }, "operator", now());
+      await store.saveTellName({ name: "Chronicler", mode: "narrator", access: "everyone", characters: [], on: true, greeting: "", answers: true, limits: limitsOf({}) }, "operator", now());
+      /** One turn of a name that makes one call, which is parked; the turn ends. Returns the turn and the approval. */
+      const parkIn = async (from: string, to: string, tool: string, args: Record<string, unknown>) => {
+        await tell(from, "please", to);
+        const t = (await claim()) as ClaimedTurn;
+        expect(t).toMatchObject({ name: to, player: from });
+        const said = await (await connect(t)).call(tool, args);
+        expect(said).toMatch(/^waiting for approval \d+/);
+        const n = Number(/approval (\d+)/.exec(said)?.[1]);
+        // the approval keeps the turn that asked: the decision has a lane to wake
+        expect((await store.getApproval(n))?.turn).toBe(t.n);
+        await end(t.n, { state: "done", reply: "A person is being asked." });
+        return { t, n };
+      };
+      /** The turn the decision started: of kind decided, in the asker's lane with the same name, and its answer reaches the player. */
+      const woken = async (t: ClaimedTurn, n: number, says: string) => {
+        const d = (await claim()) as ClaimedTurn;
+        expect(d).toMatchObject({ kind: "decided", name: t.name, mode: t.mode, player: t.player });
+        expect(d.text).toContain(`You asked for approval ${n}`);
+        expect(d.text).toContain(says);
+        expect(await store.getTurn(d.n)).toMatchObject({ source: `approval:${n}`, quiet: false });
+        await end(d.n, { state: "done", reply: `About approval ${n}.` });
+        expect(told.at(-1)).toBe(`${t.name} -> ${t.player}: About approval ${n}.`);
+      };
+
+      // the game master (Holocron): mild weather on naboo is parked, as on the deployed server; approved, it ran and the player is told
+      const weather = await parkIn("kira", "Holocron", "world", { action: "place", kind: "weather", planet: "naboo", weather: "mild" });
+      await approvals.approve(weather.n, "operator");
+      await woken(weather.t, weather.n, "operator approved it, and it ran. It answered:");
+      // refused, the same: the player hears that it will not be done
+      const again = await parkIn("kira", "Holocron", "world", { action: "place", kind: "weather", planet: "tatooine", weather: "mild" });
+      await approvals.refuse(again.n, "operator", "not today");
+      await woken(again.t, again.n, "operator refused it: not today. It was not done and will not be.");
+
+      // the staff mode (GM): a gift above the cap waits for a person, for the one who asked
+      const gift = await parkIn("mira", "GM", "grant", { player: "mira", kind: "credits", count: 5_000_000 });
+      await approvals.refuse(gift.n, "operator");
+      await woken(gift.t, gift.n, "operator refused it. It was not done and will not be.");
+
+      // the narrator, under the policy that asks for every change: its words wait, and the decision wakes it
+      await store.setSetting("mode.policy.narrator", "all", "operator", now());
+      const words = await parkIn("kira", "Chronicler", "narrate", { player: "kira", how: "message", text: "A voice in the dark." });
+      await approvals.approve(words.n, "operator");
+      await woken(words.t, words.n, "operator approved it, and it ran.");
+
+      // Support's plan, refused: the ticket's lane is woken too (approved is the test above)
+      await tell("kira", "My datapad is gone.");
+      const s = (await claim()) as ClaimedTurn;
+      const support = await connect(s);
+      await support.call("ticket", { action: "open", text: "datapad gone" });
+      await support.call("inspect", { player: "kira" });
+      await support.call("ticket", { action: "verify", ticket: 1, text: "No datapad in the inventory." });
+      const planned = await support.call("ticket", { action: "plan", ticket: 1, text: "Give it back once.", calls: [GRANT] });
+      const plan = Number(/approval (\d+)/.exec(planned)?.[1]);
+      expect((await store.getApproval(plan))?.turn).toBe(s.n);
+      await end(s.n, { state: "done", reply: "A person is being asked." });
+      await approvals.refuse(plan, "operator", "ask again tomorrow");
+      await woken(s, plan, "(the plan of ticket 1) in turn");
+      // the author parks nothing: every tool it holds reads, or saves a draft a person approves on the Canon page
+      const author = roleNamed("author")?.tools;
+      expect(Array.isArray(author) && author.filter((tool: string) => changesSomething(tool, {}) && tool !== "story" && tool !== "arc")).toEqual([]);
     });
 
     it("a player's conversation (#217): the Studio's Strands storage keeps its bytes here with its key, and a name's days forget it", async () => {
