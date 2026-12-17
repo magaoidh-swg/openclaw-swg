@@ -426,6 +426,8 @@ stateDiagram-v2
 | The ruleset and Custom's switches, with who saved them and when (a running server's upgrade wrote them as `upgrade`, migration 35) | The store (table `setting`, `ruleset` and `ruleset.<switch>`) | Yes | Yes | Yes |
 | The agents: each one's name, mode, whether the product defines it, its switch, the hash of its key, last use, and whether it was withdrawn. The agent of the qa mode is named Tester, the Developer's Developer (migration 39 renamed the first from QA) | The store (table `agent`). Never the key | Yes | Yes: a key made before still opens its mode, an agent that is off stays refused | Yes |
 | What the application's own model calls used: for each run of a job, the model, the tokens in and out, the time, whether it worked | The store (the studio's schema, table `model_call`). Never a prompt or a reply | Yes | Yes | Yes |
+| An event's attendance: its run (open, closed, why it waits, the reward and rule fixed when it opened), and each character's time within reach of the herald, whether they said its word, and its account as a keyed hash (never the game's station id) | The store (tables `event_run`, `attendance`, migration 41; the hash's key in the key-value row `attendance:key`) | Yes: presences open when the game stopped are closed at the minute the game was last seen up, and counting goes on from the herald's next `near` | Yes | Yes: what they are owed waits as a payout until their next login |
+| An event's herald | Game memory only; not saved (a world change `wh-…`) | **No**: placed again within a minute of the game being up, like any world change | Yes | Yes |
 | What was given: every grant, quest reward and arc payout, and the rewards promised by quests not finished yet | The store (table `gift`) | Yes | Yes: the budgets count from it again at once | Yes: a promise waits with the quest |
 | The lore: content, its versions, its state and where each applies (`content.scope`, migration 32) | The store | Yes | Yes | Yes |
 | Conversations with the authoring agent | The store (the studio's own schema) | Yes | Yes | Yes |
@@ -2804,6 +2806,86 @@ flowchart TD
 | What survives a restart of the game? | Nothing in the game: the list of what runs is not saved. The game's controller starts a holiday whose key is on about ten minutes after a start, and the service then stops it again if no event is in force. During those minutes the holiday's decorations may stand |
 | What about a holiday no event names? | It is left to the game: the service neither starts nor stops it |
 | Is it recorded? | Each start and stop is in the journal (Changes) and the service's log |
+
+### An event's attendance
+
+An event of the lore may count who came and give each of them the same token (issue #325;
+[the decision](../proposals/rulesets-and-agents.md#9-an-events-attendance-and-its-token-325)). Its
+`data.attendance` names a herald (a character at the event's place), the rule (minutes within reach, 10 by
+default, or a word said to the herald) and the reward: one of the game's live-event badges, or a holiday's
+currency on an event that names that holiday (so it is paid only while the holiday runs). The gear tokens
+are refused under Official and warned of under the other rulesets. Each token's worth in the budgets is a
+row of `packages/core/tokens.ts` (a badge 1,000, a holiday coin 100).
+
+| Layer | Where | What it does |
+|---|---|---|
+| The rules | `packages/core/attendance.ts`, `packages/core/tokens.ts`, no I/O | The fields checked (`checkAttendance`, called by `checkContent`); the ruleset's word on a reward; presence arithmetic; who is paid (one character for each account that attended, the longest there); the read-only query of the game's table `players`; the keyed hash |
+| The work | `drivers/swg-source/events.ts`, made in `gm.ts` | `sync` every minute from `main.ts`: open, keep, read accounts, close; `seen` from the event intake (`server.ts` → `gameEvents`); `close` for a person; `view` for the page |
+| The payout | `payNow` in `gm.ts` | The same path as an arc's phase: one `payout` row (`arc` = the event's id, `phase` 0), paid at the next login through `grant` (a badge through the game's verb `badge`), recorded with the source `event`, held to the budget of an arc |
+| The pages | The Lore's event editor ("Count attendance"), the event's page ("Attendance"), Given ("event attendance"); `GET /api/events/<id>/attendance`, `POST /api/events/<id>/close` | Who came, by character, never by account; what was paid; closing it before its end |
+
+```mermaid
+flowchart TD
+    tick["Every minute (main.ts)"] --> due{"An approved event that counts attendance is in force?"}
+    due -- "yes, not open" --> rules{"The ruleset allows its token, and the game's database is read?"}
+    rules -- no --> waiting["Waiting, with why on its page"]
+    rules -- yes --> herald["Open: reward and rule fixed, the herald placed as a world change"]
+    herald --> intake["The herald writes near, left, heard; the game writes logout"]
+    intake --> rows["Presence intervals in the store"]
+    rows --> accounts["Each character's account read once (players.station_id, read only), kept as a keyed hash"]
+    tick --> ended{"Past its end, or a person closed it?"}
+    ended -- yes --> shut["Presences closed, the herald taken out"]
+    shut --> pay["One payout for each account that attended"]
+    pay --> login["Paid at the character's next login, through grant"]
+    ended -- "closed already" --> nothing["Nothing more is paid"]
+```
+
+| Question | Answer |
+|---|---|
+| Who counts as present? | A character within 16 m of the herald (the game's own trigger volume) for the event's minutes in all, or who says its word within earshot once. Time is added from `near` to `left`, or to their logout |
+| One person with two characters? | Paid once: the account is read from the game's table `players` and kept as a keyed hash. The character longest within reach is paid; the page says of the other that it is counted once, through another character of the same account |
+| What if the game's database cannot be read? | Without it the event is not opened (its page says why). An event that ended while it could not be read stays closing, and the clock tries again every minute |
+| A second close? | Pays nothing: the run is closed, each account is marked paid, and the payout table keeps one row per character and event |
+| What survives a restart of the service? | Everything: the run and every presence are rows. Events the game wrote meanwhile are read from the saved place of the events file |
+| What survives a restart of the game? | The count. The herald is placed again within a minute. A presence that was open when the game went is closed at the minute the game was last seen up; a player still standing there is counted again from the new herald's first `near` |
+| What wakes an agent? | Nothing: what is said to a herald wakes no turn (`wake.ts`) |
+| Is it recorded? | The herald's placing and removal in the journal; each payout's result on the event's page; each gift on the Given page with its source |
+
+### The audit report
+
+For the owner alone (issue #333; [the decision](../proposals/rulesets-and-agents.md#8-the-audit-report-333)):
+what the service itself knows about what was given and changed and by whom, and a plain list of what it
+cannot see. It reads and never writes.
+
+| Layer | Where | What it does |
+|---|---|---|
+| The rules | `packages/core/audit.ts`, no I/O | The read-only query of the team (`teamScript`: every character of the accounts of the test list and the staff characters, from `players`, and their rows of `market_auctions`); the game's logging configuration read (`parseLogging`); the "Not covered" list, with the admin commands that log nothing (`UNLOGGED_COMMANDS`) |
+| The work | `drivers/swg-source/audit.ts`, made in `gm.ts` | The store's gifts, calls that changed the game (`changesSomething`) and `test_list` rows; the game's database; `exe/linux/localOptions.cfg` and `logServerTargets.cfg` read from the game's container |
+| Who | The tool `audit`, held by the developer alone (and in `OPERATOR_BLOCKED`, so the Tools page never runs it); the Audit page (Records), `POST /api/audit`, which asks for the password again every time (`asked`), and which an open deployment refuses with what to use instead (the Developer key) | |
+
+```mermaid
+flowchart TD
+    ask["The tool audit, or the Audit page with the password given again"] --> store["The store: gifts by who gave them, calls that changed the game, the test list's changes"]
+    ask --> db{"Is the game's database set?"}
+    db -- yes --> team["players and market_auctions, read only: the team by account, its listings now"]
+    db -- no --> notread["The team: not read, and why"]
+    ask --> cfg{"Can the game's logging configuration be read?"}
+    cfg -- yes --> logs["Each of the game's logs: on or off"]
+    cfg -- no --> unknown["Each: not known, and why"]
+    store --> report["The report, with Not covered at its end"]
+    team --> report
+    notread --> report
+    logs --> report
+    unknown --> report
+```
+
+| Question | Answer |
+|---|---|
+| Who is the team? | The test list and the staff characters this service is configured with, and every other character of their accounts. The game's admin table names accounts by their login name, which the game's database does not hold: an admin account with no character on either list is not found, and "Not covered" says so |
+| How is an account shown? | As a short label of its keyed hash (the key of the attendance's hashes), the same every time; never its id |
+| What is not covered? | The game's customer service and god mode logs, off as the game ships (its file targets are commented out); the admin commands that log nothing even when they are on; changes made in the database or by code in the game; the bazaar's history |
+| What survives a restart? | Nothing is kept: the report is read again each time |
+| Is it recorded? | A call of the tool is in the activity log like any other. The page's reads are not tool calls |
 
 ## 8. What happens when
 

@@ -167,7 +167,7 @@ const text = (v: unknown): string => (typeof v === "string" ? v.trim() : "");
 const record = (v: unknown): Record<string, unknown> | undefined => (typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined);
 const one = (kind: NameKind, name: string): NameRef[] => (name ? [{ kind, name }] : []);
 
-const GRANT_KIND: Record<string, NameKind> = { static_item: "item", template: "template", skill: "skill", xp: "xp", buff: "buff" };
+const GRANT_KIND: Record<string, NameKind> = { static_item: "item", template: "template", skill: "skill", xp: "xp", buff: "buff", badge: "badge" };
 
 /** Targets of tasks only this server completes: a find, a scene, a choice, a plain message. No creature has these names. */
 const RUNNER_TARGETS: ReadonlySet<string> = new Set([FIND_TARGET, SCENE_TARGET, CHOICE_TARGET, MESSAGE_TARGET]);

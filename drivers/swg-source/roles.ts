@@ -348,6 +348,7 @@ export const OPERATOR_BLOCKED: Readonly<Record<string, string>> = {
   eval: "it runs code inside the game server; an agent in developer or QA mode does that",
   qatool: "it runs a QA command as a staff character; an agent in developer or QA mode does that",
   restart: "it stops or restarts the game server; an agent in developer mode asks for that",
+  audit: "it names every account and character of the team; the Audit page shows it after the password is given again",
 };
 
 /** Where a role that reads the game's data only may read with read and find. The server's runtime folder and its configuration stay with the developer and QA. */

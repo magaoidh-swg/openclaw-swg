@@ -620,6 +620,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           "- skill: name = skill name (catalog kind=skill).",
           "- xp: name = the xp type; count = the amount.",
           "- buff: name = buff name (catalog kind=buff).",
+          "- badge: name = the badge's collection slot (bdg_community_live_event); a badge is held once, so count is 1.",
           "- frog: a blue frog (character builder terminal) in the inventory. name not used.",
           "A blue frog, or a template that is a terminal (its own files say so), is given by the developer's mode only, and no approval changes that: a terminal works from an inventory for whoever holds it.",
           `Guards: at most ${GRANT_ITEM_MAX} objects per call. More than ${settings.bulkCount} objects, or more than ${settings.creditsCap} credits, waits for a person's approval: ${PARKED}. Tell the player a person is being asked. ${protectedNote}`,
@@ -1022,7 +1023,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           "A phase can end on a fact of the game: until {kind: \"resource\", type, planet?, days?}: when that resource type is gone (from planet, or from every planet), or, with days, has that many days left or fewer, as the resource report reads it (resources). Use a type the report lists now; one it does not is refused. The last phase of an arc that names outcomes may say onFact, the outcome it gives when it ends so.",
           "An arc can be a pattern for a resource's life: data.pattern {classes: [the classes whose new types fit, as resources names them: iron_kammris], planet?, rare?, minDays?}. Write {type}, {class}, {planet}, {x}, {z} and {density} where the type's name, its class, its planet and its richest point go (a world change's x and z may be \"{x}\" and \"{z}\"). When a person has approved it, this server writes a draft of the arc for each new type that fits, filled in from the report and the richest point; each draft waits for a person. A pattern has no schedule and is never started itself.",
           `Where it applies: planets, a list of the game's planets the piece is for (${CHRONICLE_PLANETS.join(", ")}), such as ["tatooine", "rori"]. Leave it out for everywhere; on a rewrite, leaving it out keeps what the draft had, and [] makes it everywhere. Agents on those planets are told about it and agents elsewhere are not. An arc that names planets keeps every world change, every until and its pattern on them; a draft that places something elsewhere is refused. A place (its planet is data.planet) and a story (its steps name their planets) take none, nor does an event that names a holiday.`,
-          "A server event needs starts (and ends when known). An event may be one of the game's own holidays: data.holiday, one of halloween (Galactic Moon Festival), lifeday (Life Day), loveday (Love Day), empireday_ceremony (Empire Day). This server then starts the holiday on starts and stops it on ends, so such an event needs ends; a holiday this game was not started with the key for is refused when you save. Approved content cannot be rewritten by a draft: write a new one and say what it replaces.",
+          "A server event needs starts (and ends when known). An event may be one of the game's own holidays: data.holiday, one of halloween (Galactic Moon Festival), lifeday (Life Day), loveday (Love Day), empireday_ceremony (Empire Day). This server then starts the holiday on starts and stops it on ends, so such an event needs ends; a holiday this game was not started with the key for is refused when you save. An event may count attendance and pay everyone who came the same token: data.attendance = {herald: {planet, x, z, mobile, name}, minutes (10 by default), word (optional), reward: {kind: badge, name: bdg_community_live_event} or a holiday's coin such as {kind: static_item, name: item_event_halloween_coin, count: 20} on an event that names that holiday}. The herald stands there from starts to ends (so it needs ends); whoever stays within 16 m of it for the minutes, or says its word to it, attended, and each account that attended is paid once when it ends. Gear tokens are refused under Official. Approved content cannot be rewritten by a draft: write a new one and say what it replaces.",
           `Kinds: ${CONTENT_KINDS.join(", ")}.`,
         ].join("\n"),
         parameters: {
@@ -1214,6 +1215,26 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
         },
       },
       (s, p) => s.gm.activity(p),
+    ),
+    tool(
+      server,
+      {
+        name: "audit",
+        label: "Audit report",
+        description: [
+          "Read-only, for the owner alone. What this service knows about what was given and changed on the server over the last days: every gift by who gave it (agents, people, the service's own payouts), every call that changed the game, the changes to the test list, the team's characters by account (the test list and the staff characters, and every character of their accounts, from the game's database) and the team's bazaar listings now.",
+          "It ends with NOT COVERED: which of the game's own logs are off (read from the game's logging configuration, or not known), the admin commands that log nothing even when they are on, and what the game never records. An account is shown as a short label, never its id.",
+          "It names characters and accounts: never paste it into a public place.",
+        ].join("\n"),
+        parameters: {
+          type: "object",
+          additionalProperties: false,
+          properties: {
+            days: { type: "integer", minimum: 1, maximum: 90, description: "How far back, in days. Default 30." },
+          },
+        },
+      },
+      (s, p, signal) => s.gm.audit(p, signal),
     ),
     tool(
       server,

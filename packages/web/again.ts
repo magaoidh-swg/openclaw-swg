@@ -12,7 +12,8 @@
  * - a prompt version made live;
  * - the server's ruleset loosened: Relaxed chosen, or a switch of Custom moved toward Relaxed's value (#322);
  * - under a ruleset that holds them (#323): a test character added, and a grant by hand approved;
- * - a provider's key or address saved on the Settings page (the Studio asks through `/api/again`).
+ * - a provider's key or address saved on the Settings page (the Studio asks through `/api/again`);
+ * - the audit report shown (#333): it names the team's accounts and characters.
  *
  * With a password the request carries it again (`password` in its body), whatever the session.
  * Without one the request is refused with the sentence below. No I/O here.
@@ -45,6 +46,9 @@ export const openTestListRefusal = (names: readonly string[]): string =>
 
 /** A grant by hand the ruleset held, on a deployment with no password. */
 export const OPEN_BY_HAND_REFUSAL = `This web application has no password, so it never approves a grant by hand that this server's ruleset held: a second click is not a check. Refuse it, or make the gift with the game's own commands, ${SET_PASSWORD}.`;
+
+/** The audit report, on a deployment with no password (#333). */
+export const OPEN_AUDIT_REFUSAL = `This web application has no password, so it never shows the audit report: it names the team's accounts and characters, and what was given to whom. The owner reads it with the Developer key (the tool audit), ${SET_PASSWORD}.`;
 
 /** A prompt version made live, on a deployment with no password. */
 export const OPEN_PROMPT_REFUSAL = `This web application has no password, so it never makes a prompt version live: every turn of that name or job would read it. Keep the version as a draft, ${SET_PASSWORD}.`;

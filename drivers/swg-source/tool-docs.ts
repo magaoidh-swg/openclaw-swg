@@ -263,6 +263,13 @@ export const TOOL_DOCS: ToolDocs = {
       { ask: "What did the game master tell that actor to say?", args: { tool: "actor", role: "gamemaster", full: true, limit: 10 } },
     ],
   },
+  audit: {
+    when: "When the owner asks what was given or changed and by whom, what the team sells on the bazaar, or what the game itself does not record. Read only; the developer's alone.",
+    examples: [
+      { ask: "What did the agents and the team give out this month?", args: {} },
+      { ask: "Anything given or changed in the last week?", args: { days: 7 } },
+    ],
+  },
   story: {
     when: "At the start of every storytelling session (list), before the first change of a new story (open, with your brief), after each beat (note), and when it ends (close). It is how a story survives your conversation ending, a server restart, or the player being away for a week.",
     examples: [

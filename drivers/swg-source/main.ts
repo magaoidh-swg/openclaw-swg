@@ -57,7 +57,7 @@ import { createPromptRuns } from "./scenarios/prompt-runs.js";
 import { createWakeIntake, storeLookups, WAKES_MODE } from "./wake.js";
 
 /** The repository's version (package.json); tests/version.test.ts holds them together. */
-export const VERSION = "0.42.0";
+export const VERSION = "0.43.0";
 
 function fail(message: string): never {
   console.error(`[swg-gamemaster] ${message}`);
@@ -344,6 +344,10 @@ async function main(): Promise<void> {
             ? (await game.gm.rehearsals()).map((r) => ({ id: r.story, content: r.content, version: r.version, player: r.player, mode: r.rehearsal?.mode, by: r.rehearsal?.by, until: r.rehearsal?.until, quest: r.quest + 1, task: r.task, chronicle: r.chronicle, log: r.log }))
             : [],
         holidays: async () => (game ? game.gm.holidaysView() : { missing: "this server has no game to ask", holidays: [], events: [] }),
+        // The owner's audit report (#333): behind the password, asked again; an open deployment never shows it.
+        audit: game ? async (days) => (game ? game.gm.auditReport(days) : undefined) : undefined,
+        // An event's attendance (#325): who came, by character, and what was paid. Closing one early is one of the operator's actions.
+        attendance: game ? { view: async (id) => game?.gm.eventView(id), ...(webActions ? { close: async (id) => (game ? game.gm.closeEvent(id) : "this server has no game") } : {}) } : undefined,
         maps: async (refresh) => (await game?.gm.maps(refresh)) ?? [],
         budgets: () => ({ characterDay: settings.budgetCharacterDay, arc: settings.budgetArc, agentDay: settings.budgetAgentDay }),
         groundPlanets: CHRONICLE_PLANETS,
@@ -451,6 +455,8 @@ async function main(): Promise<void> {
         void game?.gm.syncWorld();
         // A holiday an approved event names runs while the event is in force, and is stopped when none is (holidays.ts).
         void game?.gm.syncHolidays().then((did) => did.forEach((line) => console.error(`[swg-gamemaster] holiday: ${line}`)));
+        // An event that counts attendance opens while it is in force, and closes and pays when it ends (events.ts).
+        void game?.gm.syncEvents().then((did) => did.forEach((line) => console.error(`[swg-gamemaster] event: ${line}`)));
         // The NewsNet terminals hold the edition in the game's memory: it is sent when it changed, and again after a restart.
         void game?.gm.syncNews();
         // While the News page's switch is on, a model writes each new rule-made headline again, for a person to publish.

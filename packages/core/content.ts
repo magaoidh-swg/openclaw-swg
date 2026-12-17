@@ -8,6 +8,7 @@ import { checkSchedule } from "./schedule.js";
 import { checkPlan, PlanProblem } from "./plan.js";
 import { checkPattern, hasPattern } from "./pattern.js";
 import { checkHoliday, HolidayProblem } from "./holidays.js";
+import { AttendanceProblem, checkAttendance } from "./attendance.js";
 import { checkScope, entryPlanets, ScopeProblem, whereLabel, type Scope } from "./scope.js";
 import { CONTENT_ID, CONTENT_KINDS, CONTENT_SUMMARY_MAX, CONTENT_TEXT_MAX, CONTENT_TITLE_MAX, type Content, type ContentKind } from "./store.js";
 
@@ -88,8 +89,11 @@ export function checkContent(raw: Record<string, unknown>, id: string, ground?: 
       if (holiday && !ends) throw new ContentProblem("a server event that names a holiday needs ends: the holiday is stopped then");
       // the game starts its holidays on every planet at once: one is never a planet's alone
       if (holiday && scope) throw new ContentProblem('a server event that names a holiday applies everywhere: the game\'s holidays run on every planet. Leave "where it applies" empty');
+      // an event that counts attendance (#325): its herald, its rule and the one token every attendee gets
+      const attendance = checkAttendance(JSON.parse(data), holiday, ends);
+      if (attendance && scope && !scope.planets.includes(attendance.herald.planet ?? "")) throw new ContentProblem(`attendance.herald: the herald stands on ${attendance.herald.planet}, outside where the event applies (${scope.planets.join(", ")})`);
     } catch (e) {
-      if (e instanceof HolidayProblem) throw new ContentProblem(e.message);
+      if (e instanceof HolidayProblem || e instanceof AttendanceProblem) throw new ContentProblem(e.message);
       throw e;
     }
   }

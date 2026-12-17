@@ -108,6 +108,8 @@ export interface AgentEvent {
   z?: number;
   density?: number;
   points?: number;
+  /** A scene event's `who_oid`: the object id of the player who caused it. */
+  whoOid?: string;
   /** The line as written, for display. */
   raw: string;
 }
@@ -137,6 +139,7 @@ export function parseEventLine(line: string): AgentEvent | undefined {
   if (typeof v.actor === "string") ev.actor = v.actor;
   if (typeof v.kind === "string") ev.kind = v.kind;
   if (typeof v.who === "string") ev.who = v.who;
+  if ((typeof v.who_oid === "string" || typeof v.who_oid === "number") && /^[1-9][0-9]{0,18}$/.test(String(v.who_oid))) ev.whoOid = String(v.who_oid);
   if (typeof v.text === "string") ev.text = v.text;
   if (typeof v.answer === "string") ev.answer = v.answer;
   if (typeof v.index === "number" && Number.isInteger(v.index)) ev.index = v.index;
@@ -230,7 +233,7 @@ export function isNamed(list: readonly string[], name: string): boolean {
   return list.some((x) => x.trim().toLowerCase() === n);
 }
 
-export const GRANT_KINDS = ["static_item", "template", "credits", "skill", "xp", "buff", "frog"] as const;
+export const GRANT_KINDS = ["static_item", "template", "credits", "skill", "xp", "buff", "badge", "frog"] as const;
 export type GrantKind = (typeof GRANT_KINDS)[number];
 /** Kinds that make objects in the inventory; undo destroys them. Credits, skills, xp and buffs are not undoable. */
 export const UNDOABLE_GRANTS: readonly GrantKind[] = ["static_item", "template", "frog"];

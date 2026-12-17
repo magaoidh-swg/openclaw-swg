@@ -30,6 +30,7 @@ import { ActivityPage, CharacterPage, CharactersPage, EventsPage, NowPage, Stori
 import { ChangesPage, ToolPage, ToolsPage } from "@/pages/operate";
 import { StudioPage } from "@/pages/studio";
 import { GivenPage } from "@/pages/given";
+import { AuditPage } from "@/pages/audit";
 import { ConnectPage } from "@/pages/connect";
 import { ModelUsePage } from "@/pages/usage";
 import { TellsPage } from "@/pages/names";
@@ -194,6 +195,7 @@ function Shell({ onSignOut }: { onSignOut?: () => void }) {
           <Route path="/turns" element={<TurnsPage />} />
           <Route path="/usage" element={<ModelUsePage />} />
           <Route path="/given" element={<GivenPage />} />
+          <Route path="/audit" element={<AuditPage />} />
           <Route path="/tools" element={<ToolsPage />} />
           <Route path="/settings" element={<SettingsPage />} />
           <Route path="/prompts" element={<PromptsPage />} />

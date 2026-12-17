@@ -5,7 +5,7 @@
  */
 
 /** Every feature a page can need. The web application has the same list (apps/web/src/lib/features.ts); a test holds them together. */
-export const FEATURES = ["studio", "lore", "arcs", "approvals", "tickets", "world", "news", "resources", "stories", "characters", "events", "changes", "budgets", "modes", "agents", "map", "tells", "names", "turns"] as const;
+export const FEATURES = ["studio", "lore", "arcs", "approvals", "tickets", "world", "news", "resources", "stories", "characters", "events", "changes", "budgets", "modes", "agents", "map", "tells", "names", "turns", "audit"] as const;
 export type Feature = (typeof FEATURES)[number];
 
 /** What a feature is read from. */
@@ -57,6 +57,8 @@ export function featuresOf(has: Has): Feature[] {
     names: has.tells === true,
     // The runner's turns, kept by the same service that reads the tells.
     turns: has.turns === true,
+    // The owner's audit report: the tool audit, which the developer alone holds (#333).
+    audit: tool("audit"),
   };
   return FEATURES.filter((f) => there[f]);
 }

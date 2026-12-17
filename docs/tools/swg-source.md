@@ -32,6 +32,7 @@ exactly what an agent reads: each tool's description, with its use case and exam
 | [`lore`](#lore) | Before you plan a story, stage a scene or write a quest: it is what the people who run this server have decided about its world. Also to find a recurring character, a named place or a template to work from. |
 | [`draft`](#draft) | When a person asks you to write or revise content for their world (a theme, a server event, a character, a place, a template), or when a story you ran produced something worth keeping, such as a character players liked. It is a proposal: a person approves it. |
 | [`activity`](#activity) | To see what agents did and why something went wrong: which calls were made for a story, what a tool answered, what was refused. Not for changes to the game that can be undone (journal), and not for what the game reported (events). |
+| [`audit`](#audit) | When the owner asks what was given or changed and by whom, what the team sells on the bazaar, or what the game itself does not record. Read only; the developer's alone. |
 | [`story`](#story) | At the start of every storytelling session (list), before the first change of a new story (open, with your brief), after each beat (note), and when it ends (close). It is how a story survives your conversation ending, a server restart, or the player being away for a week. |
 | [`arc`](#arc) | At the start of a storytelling session (list), before writing a story while an arc runs (read: your story belongs inside its current phase), when something the phase counts just happened (count), when an outcome ends a phase early (advance), and when the owner asks to start or stop an arc, or to put it on the roadmap to start by itself. |
 | [`stop`](#stop) | Only when the owner says to stop everything: a scene that got out of hand, an arc that misleads players, an agent that keeps staging things. It is the one call that quiets all of it at once. For one scene use undo; for one arc, arc action=suspend. |
@@ -229,6 +230,7 @@ Give a character something, like the blue frog or QA tool would. Kinds:
 - skill: name = skill name (catalog kind=skill).
 - xp: name = the xp type; count = the amount.
 - buff: name = buff name (catalog kind=buff).
+- badge: name = the badge's collection slot (bdg_community_live_event); a badge is held once, so count is 1.
 - frog: a blue frog (character builder terminal) in the inventory. name not used.
 A blue frog, or a template that is a terminal (its own files say so), is given by the developer's mode only, and no approval changes that: a terminal works from an inventory for whoever holds it.
 Guards: at most 100 objects per call. More than 5 objects, or more than 10000 credits, waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and approval shows how it stands. Tell the player a person is being asked. A change to a character in config protectedCharacters waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and approval shows how it stands.
@@ -247,7 +249,7 @@ Examples:
 | Parameter | Type | Required | |
 |---|---|---|---|
 | `player` | string | yes | The character's first name (as in game; case does not matter). |
-| `kind` | `static_item` / `template` / `credits` / `skill` / `xp` / `buff` / `frog` | yes |  |
+| `kind` | `static_item` / `template` / `credits` / `skill` / `xp` / `buff` / `badge` / `frog` | yes |  |
 | `name` | string |  | What to grant (see kinds). |
 | `count` | integer |  | How many objects, or the amount for credits and xp. |
 
@@ -619,7 +621,7 @@ An arc may name how it can end: data.outcomes, 2 to 6 {id, label} ("held", "Anch
 A phase can end on a fact of the game: until {kind: "resource", type, planet?, days?}: when that resource type is gone (from planet, or from every planet), or, with days, has that many days left or fewer, as the resource report reads it (resources). Use a type the report lists now; one it does not is refused. The last phase of an arc that names outcomes may say onFact, the outcome it gives when it ends so.
 An arc can be a pattern for a resource's life: data.pattern {classes: [the classes whose new types fit, as resources names them: iron_kammris], planet?, rare?, minDays?}. Write {type}, {class}, {planet}, {x}, {z} and {density} where the type's name, its class, its planet and its richest point go (a world change's x and z may be "{x}" and "{z}"). When a person has approved it, this server writes a draft of the arc for each new type that fits, filled in from the report and the richest point; each draft waits for a person. A pattern has no schedule and is never started itself.
 Where it applies: planets, a list of the game's planets the piece is for (tatooine, naboo, corellia, rori, talus, dantooine, lok, yavin4, endor, dathomir, kashyyyk_main, mustafar), such as ["tatooine", "rori"]. Leave it out for everywhere; on a rewrite, leaving it out keeps what the draft had, and [] makes it everywhere. Agents on those planets are told about it and agents elsewhere are not. An arc that names planets keeps every world change, every until and its pattern on them; a draft that places something elsewhere is refused. A place (its planet is data.planet) and a story (its steps name their planets) take none, nor does an event that names a holiday.
-A server event needs starts (and ends when known). An event may be one of the game's own holidays: data.holiday, one of halloween (Galactic Moon Festival), lifeday (Life Day), loveday (Love Day), empireday_ceremony (Empire Day). This server then starts the holiday on starts and stops it on ends, so such an event needs ends; a holiday this game was not started with the key for is refused when you save. Approved content cannot be rewritten by a draft: write a new one and say what it replaces.
+A server event needs starts (and ends when known). An event may be one of the game's own holidays: data.holiday, one of halloween (Galactic Moon Festival), lifeday (Life Day), loveday (Love Day), empireday_ceremony (Empire Day). This server then starts the holiday on starts and stops it on ends, so such an event needs ends; a holiday this game was not started with the key for is refused when you save. An event may count attendance and pay everyone who came the same token: data.attendance = {herald: {planet, x, z, mobile, name}, minutes (10 by default), word (optional), reward: {kind: badge, name: bdg_community_live_event} or a holiday's coin such as {kind: static_item, name: item_event_halloween_coin, count: 20} on an event that names that holiday}. The herald stands there from starts to ends (so it needs ends); whoever stays within 16 m of it for the minutes, or says its word to it, attended, and each account that attended is paid once when it ends. Gear tokens are refused under Official. Approved content cannot be rewritten by a draft: write a new one and say what it replaces.
 Kinds: setting, theme, event, cast, place, story, story_template, scene_template, chronicle_template, arc.
 Names are checked against the game before anything is sent (everything a story names; an arc's creatures, objects and rewards; a cast entry's creature). One the game does not have is refused with close names to choose from, such as `the game has no creature named "crime_lord". Names with "crime": criminal, crimelord_guard.`: pick one and call again. When the game's tables cannot be read the call goes on, and its result says `name not checked`.
 Use when: When a person asks you to write or revise content for their world (a theme, a server event, a character, a place, a template), or when a story you ran produced something worth keeping, such as a character players liked. It is a proposal: a person approves it.
@@ -665,6 +667,24 @@ Examples:
 | `since` | string |  | How far back: 30m, 6h, 2d. |
 | `limit` | integer |  | Most calls to return. Default 20. |
 | `full` | boolean |  | Arguments and results in full. |
+
+## audit
+
+**Audit report**
+
+```text
+Read-only, for the owner alone. What this service knows about what was given and changed on the server over the last days: every gift by who gave it (agents, people, the service's own payouts), every call that changed the game, the changes to the test list, the team's characters by account (the test list and the staff characters, and every character of their accounts, from the game's database) and the team's bazaar listings now.
+It ends with NOT COVERED: which of the game's own logs are off (read from the game's logging configuration, or not known), the admin commands that log nothing even when they are on, and what the game never records. An account is shown as a short label, never its id.
+It names characters and accounts: never paste it into a public place.
+Use when: When the owner asks what was given or changed and by whom, what the team sells on the bazaar, or what the game itself does not record. Read only; the developer's alone.
+Examples:
+- "What did the agents and the team give out this month?" → {}
+- "Anything given or changed in the last week?" → {"days":7}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `days` | integer |  | How far back, in days. Default 30. |
 
 ## story
 

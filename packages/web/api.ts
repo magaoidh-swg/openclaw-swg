@@ -10,7 +10,7 @@
  */
 import { OPERATOR_ROLE } from "../core/roles.js";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { againCheck, OPEN_BY_HAND_REFUSAL, OPEN_PROMPT_REFUSAL, openTestListRefusal, OPEN_PROVIDER_REFUSAL, openKeyRefusal, openPolicyRefusal, openRulesetRefusal } from "./again.js";
+import { againCheck, OPEN_AUDIT_REFUSAL, OPEN_BY_HAND_REFUSAL, OPEN_PROMPT_REFUSAL, openTestListRefusal, OPEN_PROVIDER_REFUSAL, openKeyRefusal, openPolicyRefusal, openRulesetRefusal } from "./again.js";
 import { RulesetProblem, SWITCHES, type RulesetChange, type RulesetPlan } from "../core/ruleset.js";
 import type { WebRuleset } from "../core/ruleset-now.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -372,6 +372,17 @@ export interface WebOptions {
   verifyEvent?: (data: string) => Promise<string[]>;
   /** The game's shipped holidays for the Settings page: its keys, what runs, the events that name each. Unset: this server has none. */
   holidays?: () => Promise<unknown>;
+  /**
+   * An event's attendance (#325): who came, by character (never by account), and what was paid. `close` closes it before
+   * its end, and pays: unset, the page only shows it (the operator's actions are off). Unset: this server counts none.
+   */
+  attendance?: { view: (event: string) => Promise<unknown>; close?: (event: string) => Promise<string> };
+  /**
+   * The owner's audit report (#333): what was given and changed and by whom, the team by account and its listings, and
+   * what the game does not record. Shown only with the password given again; an open deployment never shows it. Unset:
+   * this server has none.
+   */
+  audit?: (days?: number) => Promise<unknown>;
   /** The rehearsals of drafts that are not over (#334), with their own logs. Unset: this server has none. */
   rehearsals?: () => Promise<unknown[]>;
   /** The planets' maps as the game has them. Unset: this server has none (another driver, or no game). */
@@ -1131,6 +1142,25 @@ export function createWeb(o: WebOptions): WebHandler {
       if (typeof many === "number") await store.setSetting(ARCS_AT_ONCE_KEY, String(many), "operator", at);
       return json(res, 200, await scheduleView(store));
     }
+    const closeOf = /^\/api\/events\/([a-z0-9-]{1,80})\/close$/.exec(path);
+    // The owner's audit report (#333): read only, and asked for with the password every time, whatever the session.
+    if (path === "/api/audit" && req.method === "POST") {
+      if (!o.audit) return json(res, 404, { error: "this server has no audit report" });
+      const body = await readBody(req).catch(() => ({}) as Record<string, unknown>);
+      if (!(await asked(res, body.password, "see the audit report", OPEN_AUDIT_REFUSAL))) return true;
+      const days = body.days === undefined || body.days === null || body.days === "" ? undefined : Number(body.days);
+      try {
+        return json(res, 200, await o.audit(days));
+      } catch (e) {
+        return json(res, 400, { error: e instanceof Error ? e.message : String(e) });
+      }
+    }
+    if (closeOf && req.method === "POST") {
+      if (!o.attendance?.close) return json(res, 403, { error: "this server does not let the web application close an event (SWG_MCP_WEB_ACTIONS)" });
+      const event = await store.getContent(closeOf[1] ?? "");
+      if (!event || event.kind !== "event") return json(res, 404, { error: "no such event" });
+      return json(res, 200, { text: await o.attendance.close(event.id) });
+    }
     // A person corrects the outcome an arc ended with, until an arc that follows it has started.
     const outcomeOf = /^\/api\/arcs\/([a-z0-9-]{1,80})\/outcome$/.exec(path);
     if (outcomeOf && req.method === "POST") {
@@ -1565,6 +1595,9 @@ export function createWeb(o: WebOptions): WebHandler {
       });
     }
     if (path === "/api/rehearsals") return json(res, 200, { rehearsals: o.rehearsals ? await o.rehearsals() : [] });
+    // An event's attendance (#325): who came, by character, and what was paid; and closing it before its end.
+    const attendanceOf = /^\/api\/events\/([a-z0-9-]{1,80})\/attendance$/.exec(path);
+    if (attendanceOf) return json(res, 200, { attendance: o.attendance ? ((await o.attendance.view(attendanceOf[1] ?? "")) ?? null) : null, canClose: Boolean(o.attendance?.close) });
     if (path === "/api/holidays") {
       // The game's shipped holidays: the keys it was started with, what runs, and the events of the lore that name each.
       if (!o.holidays) return json(res, 200, { missing: "this server has no game whose holidays it can start", holidays: [], events: [] });
