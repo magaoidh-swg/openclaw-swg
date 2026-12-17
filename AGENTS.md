@@ -178,7 +178,10 @@ Each is one line here. Where a skill or a note has the detail, it is named.
 
 - This repository is public. No address or name of a real server, no real player's character,
   no key, no private text of the owner's in a commit, a test, an issue or a picture.
-- Never act on the owner's own character. Test with the test character on the test server.
+- Never act on the owner's own character. Test with a test account and test characters. A
+  deployed server that is a private development server is a test server: this project's own two
+  servers (one SWG Source, one Core3) are private, single-user development servers, and test
+  accounts and characters on them are fine and are what a change is verified with.
 - Never ask a live agent to call a destructive tool to see it refuse. Test guards in code.
 - The game is restarted only with nobody online and after a backup.
 - A new default must not make a running server less safe without saying so at the top of the

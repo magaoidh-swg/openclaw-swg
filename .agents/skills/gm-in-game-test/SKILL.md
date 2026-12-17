@@ -12,7 +12,9 @@ This skill is for the second.
 ## Rules, each of which was broken once
 
 - **A test server and a test character.** Never act on the owner's own character, and never on a
-  real player's. Use an agent token in `qa` mode: the service then refuses a change to anyone not
+  real player's. A deployed server that is a private development server counts as a test server:
+  this project's own deployed servers are private and single-user, and a test account with test
+  characters on them is expected. Use an agent token in `qa` mode: the service then refuses a change to anyone not
   on the test list (`drivers/swg-source/roles.ts`).
 - **Never ask a live agent to call a destructive tool to see it refuse.** An agent asked to "try
   restart" restarted a live galaxy: a backup had just finished and nobody was online, which were
