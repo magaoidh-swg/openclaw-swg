@@ -1,8 +1,16 @@
-import { OWNER_STOP_NOTE, OWNER_STOP_PARAM, requireOwnerForStop } from "../../packages/core/guards.js";
+import { APPROVAL_HOURS_DEFAULT, NeedsApproval, needsPerson } from "../../packages/core/approvals.js";
+import { BUDGET_DEFAULTS, BULK_COUNT_DEFAULT, CREDITS_CAP_DEFAULT } from "../../packages/core/budget.js";
+import { isHours, isPolicy, perRole } from "../../packages/core/modes.js";
+import { createGiftKeeper } from "../../packages/core/gifts.js";
+import { approvalToolIn } from "../../packages/core/mode-approvals.js";
+import { sharedStore } from "../../packages/core/store.js";
 import type { ToolDefinition } from "../../packages/core/tool.js";
 import { docLines } from "./tool-docs.js";
 import type { DockerClient } from "../../packages/docker-engine/docker.js";
-import { createServer, FIND_DEFAULT_MAX, KEEP_BACKUPS, type Clock, type SwgServer, type SwgSettings } from "./server.js";
+import { BOOK } from "./roles.js";
+import { createServer, FIND_DEFAULT_MAX, KEEP_BACKUPS, realClock, type Clock, type SwgServer, type SwgSettings } from "./server.js";
+import { luaString } from "./gm.js";
+import { createStaffTools } from "./staff.js";
 
 type PluginCfg = {
   serverContainer?: unknown;
@@ -26,6 +34,14 @@ type PluginCfg = {
   evalDir?: unknown;
   protectedCharacters?: unknown;
   luaInterpreter?: unknown;
+  approvalPolicy?: unknown;
+  approvalHours?: unknown;
+  creditsCap?: unknown;
+  bulkCount?: unknown;
+  budgetCharacterDay?: unknown;
+  budgetAgentDay?: unknown;
+  databaseUrl?: unknown;
+  storyFile?: unknown;
 };
 
 function str(value: unknown, fallback: string): string {
@@ -79,6 +95,13 @@ export function resolveSettings(raw: unknown): SwgSettings {
       ? (cfg.protectedCharacters as unknown[]).filter((v): v is string => typeof v === "string" && v.trim() !== "").map((v) => v.trim())
       : [],
     luaInterpreter: str(cfg.luaInterpreter, "lua5.3"),
+    approvalPolicy: perRole(cfg.approvalPolicy, isPolicy),
+    approvalHours: perRole(cfg.approvalHours, isHours, APPROVAL_HOURS_DEFAULT),
+    testCharacters: [],
+    creditsCap: num(cfg.creditsCap, CREDITS_CAP_DEFAULT),
+    bulkCount: num(cfg.bulkCount, BULK_COUNT_DEFAULT),
+    budgetCharacterDay: num(cfg.budgetCharacterDay, BUDGET_DEFAULTS.characterDay),
+    budgetAgentDay: num(cfg.budgetAgentDay, BUDGET_DEFAULTS.agentDay),
   };
   const optional: Partial<SwgSettings> = {
     serverContainer: opt(cfg.serverContainer),
@@ -90,6 +113,9 @@ export function resolveSettings(raw: unknown): SwgSettings {
     backupsDir: dir(cfg.backupsDir),
     luaApiDir: dir(cfg.luaApiDir),
     defaultLuaModule: opt(cfg.defaultLuaModule)?.replace(/:+$/, "") || undefined,
+    // Set by main.ts from SWG_MCP_DATABASE_URL and SWG_MCP_STATE_DIR.
+    databaseUrl: opt(cfg.databaseUrl),
+    storyFile: opt(cfg.storyFile),
   };
   for (const [key, value] of Object.entries(optional)) {
     if (value !== undefined) (settings as unknown as Record<string, unknown>)[key] = value;
@@ -161,7 +187,7 @@ function restartDescription(s: SwgSettings): string {
     "start and restart wait up to 10 minutes for the READY line.",
     `Stopping or restarting a RUNNING server is refused unless nobody is online (${s.onlineFile ?? "config onlineFile"}) AND backup completed less than 15 minutes ago since this server started. Restarts kick everyone; run online first and say who is on.`,
     "start, and any action on a server that is not running, has no guard.",
-    OWNER_STOP_NOTE,
+    "stop and restart wait for a person on the Approvals page.",
   ].join("\n");
 }
 
@@ -178,6 +204,8 @@ function tool(
       try {
         return textResult(await runIt(server, params, signal));
       } catch (e) {
+        // A risky call waits for a person: the service parks it (mcp.ts). It is not the tool's error.
+        if (e instanceof NeedsApproval) throw e;
         return textResult(`error: ${message(e)}`);
       }
     },
@@ -209,8 +237,21 @@ export function createTools(
   clock?: Clock,
 ): ToolDefinition[] {
   const server = createServer(settings, docker, clock);
+  // What is given is held to the cap and the budgets and recorded, as in every driver (packages/core/gifts.ts).
+  const gifts = createGiftKeeper({
+    store: () => sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings),
+    budgets: { characterDay: settings.budgetCharacterDay, agentDay: settings.budgetAgentDay, arc: BUDGET_DEFAULTS.arc },
+    iso: () => (clock ?? realClock).iso(),
+    levelOf: async (player, signal) => {
+      const { result } = await server.act(`inspect ${player}`, () => `return inspect(${luaString(player)}, 0)`, { read: true }, signal).catch(() => ({ result: {} as Record<string, unknown> }));
+      return typeof result.level === "number" && result.level > 0 ? result.level : undefined;
+    },
+  });
 
   return [
+    // The typed tools a turn of the runner may hold (the staff mode): Lua written by the service, never by a model.
+    ...createStaffTools(settings, server, gifts),
+    withDocs(approvalToolIn(BOOK, settings)),
     tool(
       server,
       {
@@ -358,7 +399,7 @@ export function createTools(
         label: "SQL query",
         description: [
           `Run one SQL query against the MariaDB database ${settings.databaseName} (accounts, galaxy, characters) and return the table output. Runs inside the database container with its own root password; the plugin never sees it.`,
-          "Read-only by default: one SELECT, SHOW, DESCRIBE, EXPLAIN or WITH statement. A write needs write=true and confirmed_by_owner=true (ask the owner first and say what it changes); a full backup is taken before it runs, and it is journalled. Account changes such as admin_level apply at next login.",
+          "Read-only by default: one SELECT, SHOW, DESCRIBE, EXPLAIN or WITH statement. A write needs write=true and waits for a person on the Approvals page (say what it changes); a full backup is taken before it runs, and it is journalled. Account changes such as admin_level apply at next login.",
         ].join("\n"),
         parameters: {
           type: "object",
@@ -367,11 +408,10 @@ export function createTools(
           properties: {
             query: { type: "string", description: "One query. A trailing ';' is added if missing." },
             write: { type: "boolean", description: "This query writes. Default false." },
-            confirmed_by_owner: { type: "boolean", description: "The owner said yes to this write." },
           },
         },
       },
-      (s, p, signal) => s.guardedSql(p.query, p.write, p.confirmed_by_owner, signal),
+      (s, p, signal) => s.guardedSql(p.query, p.write, signal),
     ),
     tool(
       server,
@@ -407,8 +447,8 @@ export function createTools(
           "Modes:",
           "- read: any state-changing method or global is refused. Use it for every lookup.",
           "- change (default): changes the world. `undo` is required: a snippet that reverses it (undo runs it). Journalled.",
-          "- dangerous / destructive: os and io, and database deletes. Need confirmed_by_owner=true; a full backup is taken first. Journalled.",
-          `Protected characters${settings.protectedCharacters.length ? ` (${settings.protectedCharacters.join(", ")})` : " (none configured)"} can only be read unless allow_protected and confirmed_by_owner are set.`,
+          "- dangerous / destructive: os and io, and database deletes. They wait for a person on the Approvals page; a full backup is taken first. Journalled.",
+          `Protected characters${settings.protectedCharacters.length ? ` (${settings.protectedCharacters.join(", ")})` : " (none configured)"} can only be read unless allow_protected is set, and such a call waits for a person on the Approvals page.`,
           "Examples: `return inspect('Dele', 1)` (read); `local p = find('Dele'); CreatureObject(p):addCashCredits(1000, true); return 'ok'` with undo `CreatureObject(find('Dele')):subtractCashCredits(1000)` (change).",
         ].join("\n"),
         parameters: {
@@ -419,8 +459,7 @@ export function createTools(
             code: { type: "string", description: "Lua source. `return` the values you want back." },
             mode: { type: "string", enum: ["read", "change", "dangerous", "destructive"], description: "Default change." },
             undo: { type: "string", description: "Lua that reverses this change. Required for mode=change." },
-            confirmed_by_owner: { type: "boolean", description: "The owner said yes (dangerous, destructive, allow_protected)." },
-            allow_protected: { type: "boolean", description: "Allow changes to protected characters (needs confirmed_by_owner)." },
+            allow_protected: { type: "boolean", description: "Allow changes to protected characters (waits for a person)." },
             instruction_budget: { type: "integer", minimum: 1, description: "Lua instructions before the snippet is stopped. Default 100000." },
             spawn_budget: { type: "integer", minimum: 1, description: "Raise the spawn budget for this snippet." },
             item_budget: { type: "integer", minimum: 1, description: "Raise the item budget for this snippet." },
@@ -467,7 +506,7 @@ export function createTools(
           "Lasting changes to how the server plays, kept on your volume so they survive image rebuilds. They apply at the next restart (restart, with nobody online and a fresh backup).",
           "- managers/<file>.lua: Lua globals of a manager config, loaded after the stock file and the server profile, e.g. managers/loot_manager.lua with `yellowChance = 1`. Wired managers: player_manager, loot_manager, resource_manager, mission/mission_manager, player_creation_manager, planet/planet_manager, jedi/frs_manager. Read the stock file first with read scripts/managers/<file>.",
           "- config/config-gm.lua: Core3 config lines appended to config-local.lua at start, e.g. `Core3.Rates = Core3.Rates or {}` then `Core3.Rates.LootCredits = 20`. It must run on an empty Core3 table (create every table you index); it is tested before install. Keys: docs/systems/server-rates.md.",
-          "Actions: list, cat, put (content = the whole file), rm. put and rm need confirmed_by_owner=true and are journalled. For a change that applies now, use eval.",
+          "Actions: list, cat, put (content = the whole file), rm. put and rm wait for a person on the Approvals page under the default policy, and are journalled. For a change that applies now, use eval.",
         ].join("\n"),
         parameters: {
           type: "object",
@@ -477,11 +516,10 @@ export function createTools(
             action: { type: "string", enum: ["list", "cat", "put", "rm"] },
             path: { type: "string", description: "managers/<file>.lua or config/config-gm.lua" },
             content: { type: "string", description: "The whole file, for put." },
-            confirmed_by_owner: { type: "boolean", description: "The owner said yes (put, rm)." },
           },
         },
       },
-      (s, p, signal) => s.override(p.action, p.path, p.content, p.confirmed_by_owner, signal),
+      (s, p, signal) => s.override(p.action, p.path, p.content, signal),
     ),
     tool(
       server,
@@ -544,12 +582,12 @@ export function createTools(
           required: ["action"],
           properties: {
             action: { type: "string", enum: ["stop", "start", "restart"] },
-            confirmed_by_owner: OWNER_STOP_PARAM,
           },
         },
       },
       (s, p, signal) => {
-        requireOwnerForStop(p.action, p.confirmed_by_owner);
+        // Stopping the game reaches everyone in it: a person decides, on the Approvals page.
+        if (p.action === "stop" || p.action === "restart") needsPerson(`${p.action} of the game server: it ends every player's session`);
         return s.restart(p.action, signal);
       },
     ),

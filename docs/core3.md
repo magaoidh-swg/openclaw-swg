@@ -25,16 +25,21 @@ remain are Core3 or upstream image conventions.
 | `lua` | One named Lua function on the server console, and the log lines it produced | `serverContainer`, `consoleCommand` |
 | `console` | One raw console line, and the log lines from the next 5 seconds | `serverContainer`, `consoleCommand` |
 | `script` | The agent's own Lua modules: `list`, `cat`, `put`, `sync`, `rm` | `serverContainer`, `agentScriptsDir`; `put` and `sync` also `scriptsDir`; `put`, `sync` and `rm` also `consoleCommand` |
-| `sql` | One query against the Core3 MariaDB database. Read-only unless `write` and `confirmed_by_owner`; a write takes a backup first and is journalled | `databaseContainer`; a write also what `backup` needs |
+| `sql` | One query against the Core3 MariaDB database. Read-only unless `write`; a write waits for a person on the Approvals page, takes a backup first and is journalled | `databaseContainer`; a write also what `backup` needs |
 | `read` | Read a server file with line numbers, or list a folder: `scripts/`, `doc/` (the Lua API reference), `conf/`, `docs/`. Secret files are refused. Read-only | `serverContainer` |
-| `eval` | Run a Lua snippet on the live server and get its return values as JSON. Modes `read`, `change` (needs an undo snippet), `dangerous` and `destructive` (need `confirmed_by_owner`, take a backup). Fork only | `serverContainer`, `consoleCommand`, `agentScriptsDir` |
+| `eval` | Run a Lua snippet on the live server and get its return values as JSON. Modes `read`, `change` (needs an undo snippet), `dangerous` and `destructive` (wait for a person, take a backup). Fork only | `serverContainer`, `consoleCommand`, `agentScriptsDir` |
 | `undo` | Run the undo snippet of the newest journalled change, or of one by id | as `eval` |
 | `journal` | The newest entries of the change journal. Read-only | `serverContainer`, `agentScriptsDir` |
 | `override` | Lasting manager and config overrides on the agent volume (`managers/*.lua`, `config/config-gm.lua`): `list`, `cat`, `put`, `rm`. Checked before install; applied at the next restart | `serverContainer`, `agentScriptsDir` |
 | `tell` | A system message to an online player, mail to an offline one. Fork only | as `eval` |
 | `save` | Console `save`, waiting for the backup-finished line | `serverContainer`, `consoleCommand` |
 | `backup` | Save, then tar the object databases and dump MariaDB into `<backupsDir>/<time>-<label>/` | `serverContainer`, `databaseContainer`, `consoleCommand`, `backupsDir` |
-| `restart` | The game server container, with a guard on stopping it | `serverContainer`; stopping a running server also `onlineFile` |
+| `restart` | The game server container, with a guard on stopping it; stop and restart wait for a person | `serverContainer`; stopping a running server also `onlineFile` |
+| `inspect` | Where a character is (planet, position, outdoors or inside), their level, credits, HAM. Typed: the service writes the Lua. Read-only | as `eval` |
+| `player` | `warp` a character on the planet they are on, or `revive` them. Typed | as `eval` |
+| `grant` | Credits, or items whose template the scripts define, held to the cap, the bulk count and the budgets and recorded on the Given page. Typed | as `eval` |
+| `spawn` | Creatures the mobile scripts name on a ring around a character (`place`), kept under that character's tag (`list`), and removed (`clear`). Typed | as `eval` |
+| `approval` | How the caller's parked calls stand. Read-only | the store |
 
 A missing key is refused before any Docker call, with the key named:
 
@@ -64,7 +69,13 @@ authority; there is no password in the settings.
 | `luaApiDir` | none (optional) | Directory of a generated Lua API reference in the server container (`globals.json`, `index.json`, `classes/`). Turns on the warnings of the [pre-install check](#pre-install-check) |
 | `docsDir` | `/core3/docs` | The server's documentation in the server container, read by `read docs/...` |
 | `evalDir` | `/tmp/gm-eval` | Scratch directory in the server container for `eval` snippets and results |
-| `protectedCharacters` | none | Character first names `eval` may only read unless `allow_protected` and `confirmed_by_owner` are set |
+| `protectedCharacters` | none | Character first names `eval` may only read unless `allow_protected` is set (which waits for a person); a typed tool's change to one waits for a person |
+| `approvalPolicy` | each mode's own (`risky`) | One policy for every mode, or one per mode (`{"default": "risky", "developer": "none"}`). A person's choice on the Modes page wins. Only the developer may be set to `none` |
+| `approvalHours` | `24` | How long a parked call waits for a person, for every mode or per mode |
+| `creditsCap` | `10000` | Credits one `grant` gives before it waits for a person |
+| `bulkCount` | `5` | Objects one `grant` gives before it is a bulk grant that waits for a person |
+| `budgetCharacterDay` | `100000` | Credits' worth one character is given in a UTC day before a gift waits for a person (an item counts 1,000) |
+| `budgetAgentDay` | `300000` | Credits' worth one agent gives in a UTC day before a gift waits for a person |
 | `luaInterpreter` | `lua5.3` | Lua in the server container; `override` runs `config/config-gm.lua` on an empty `Core3` table before installing it |
 | `socketPath` | `/var/run/docker.sock` | Engine socket visible to the service |
 | `requestTimeoutMs` | `120000` | One Docker API call. Tar (900 s), the dump (300 s) and stop/restart (330 s) have their own |
@@ -328,8 +339,8 @@ image has one at `/core3/bin/doc/lua-api`.
 
 Read-only by default: one `SELECT`, `SHOW`, `DESCRIBE`, `EXPLAIN` or `WITH`
 statement, with no second statement. Anything else is refused unless the call
-sets `write: true` and `confirmed_by_owner: true`; then a full `backup` runs
-first (refused if incomplete) and the query is journalled.
+sets `write: true`. Such a write waits for a person on the Approvals page; once approved, a full
+`backup` runs first (refused if incomplete) and the query is journalled.
 
 Runs `mariadb -u root -p"$<dbPasswordEnv>" --table <databaseName>` inside the
 database container, with the query on stdin (a trailing `;` is added). The
@@ -354,10 +365,10 @@ with Lua that comes back with real results.
   descriptions. Helpers in the snippet: `inspect`, `find`, `datatable`, `str`.
   - `read` refuses every state-changing method and global.
   - `change` needs an `undo` snippet.
-  - `dangerous` (adds `os`, `io`) and `destructive` (database deletes) need
-    `confirmed_by_owner` and take a full backup first.
-  - `protectedCharacters` can only be read unless `allow_protected` and
-    `confirmed_by_owner` are set.
+  - `dangerous` (adds `os`, `io`) and `destructive` (database deletes) wait for
+    a person on the Approvals page, and take a full backup first once approved.
+  - `protectedCharacters` can only be read unless `allow_protected` is set, which
+    waits for a person.
 - Every non-read eval, undo, override, SQL write and tell is appended to
   `<agentScriptsDir>/journal/journal.jsonl`. `journal` reads it; `undo`
   runs the undo snippet of the newest change that has not been undone.
@@ -418,7 +429,8 @@ grace (see [What the server image must provide](#what-the-server-image-must-prov
 `start` and `restart` wait up to 10 minutes for the `READY` line, and give up
 early if the server is still waiting for TRE files after 90 seconds.
 
-Stopping or restarting a **running** server is refused unless:
+`stop` and `restart` wait for a person on the Approvals page. Once approved, stopping or
+restarting a **running** server is still refused unless:
 
 - `onlineFile` is set, readable, and lists nobody online, and
 - `backup` took a complete backup less than 15 minutes ago.
@@ -448,17 +460,43 @@ GM library. None names an account, character, server or deployment.
 | `server-events` | The GCW city landing (Darth Vader or Leia Organa): cities, starting one, the schedule | Core3; `ServerProfile:cityLanding` in the fork |
 | `game-master` | Reading the game with `read` and `eval` read mode; changing it with undo, overrides and the journal; tiers and confirmations; server events | The fork: `GameMaster:eval`, `gm_events` |
 
+## Modes and approvals on a Core3 server
+
+Two modes (`drivers/core3/roles.ts`), with the same machinery as every driver
+(`packages/core/roles.ts`, `modes.ts`, `mode-approvals.ts`):
+
+- **Developer**: the main token, `SWG_MCP_TOKEN`, and a Developer agent's key. Every tool, code
+  and the database included. Its risky calls wait for a person on the Approvals page: a
+  dangerous or destructive eval, `allow_protected`, a database write, an override, stop and
+  restart, a gift over the cap or a budget. No tool takes an argument that says the owner agreed.
+  Its policy is `risky`; the owner may set it to ask nobody (`none`) on the Modes page.
+- **Staff**: the server's team asking in game for themselves. Typed tools only (`inspect`,
+  `player`, `grant`, `spawn` and the reads `status`, `find`, `read`, `journal`, `approval`,
+  `guide`), whose Lua the service writes over the fork's game master module. It never holds
+  `eval`, `lua`, `console`, `sql`, `script`, `override`, `backup` or `restart`. It changes only
+  the character of the one who asked, in a turn of this application's runner (the turn's token
+  names them); from anywhere else it changes nothing. Its policy is `risky` and it cannot ask
+  nobody: the cap, the bulk count, the budgets and the protected characters wait for a person.
+  It is the only mode the runner may answer a name with.
+
+A trip to another planet is not a typed tool yet: the fork's `GameMaster:move` teleports within
+the planet (magaoidh-swg/swgemu-Core3#118).
+
 ## The web application on a Core3 server
 
-The same web application, showing what this driver's tools make possible: the Now page (the
-server, who is online, the latest calls), **Agent activity** (every call an agent or the operator
-made), **Tools** (each tool explained, and run from the page when the operator's actions are on),
-Settings and "What the words mean". The canon, the Studio, arcs, stories, tickets, approvals,
-budgets, modes and agents are not shown: this driver has no tools for them. The tools that run
-code on the game server or stop it (`eval`, `lua`, `console`, `script`, `override`, `restart`)
-are not run from the page; they stay with an agent that holds the token.
+The same web application, showing what this driver's tools and parts make possible: the Now page
+(the server, who is online, the latest calls), **Agent activity** (every call an agent or the
+operator made), **Approvals** (the parked calls, decided by a person), **Given** (every gift, and
+the budgets), **Modes** (the developer and staff modes, their policies), **Agents** (one for each
+mode, with its switch and keys), **Characters**, **Tools** (each tool explained, and run from the
+page when the operator's actions are on), Settings and "What the words mean". The canon, the
+Studio, arcs, stories and tickets are not shown: this driver has no tools for them. The tools
+that run code on the game server or stop it (`eval`, `lua`, `console`, `script`, `override`,
+`restart`) are not run from the page; they stay with an agent that holds the token, and its
+risky calls wait on the Approvals page.
 
-The activity log is kept in the service's store: `SWG_MCP_DATABASE_URL` (PostgreSQL), or
+The activity log, the approvals, the modes' settings, the agents and the gifts are kept in the
+service's store: `SWG_MCP_DATABASE_URL` (PostgreSQL), or
 `stories.db` under `SWG_MCP_STATE_DIR`, or in memory when neither is set. The data API is
 switched on as for every driver ([mcp-server.md](mcp-server.md)).
 

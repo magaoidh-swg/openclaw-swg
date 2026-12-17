@@ -16,6 +16,7 @@ import {
   type JournalEntry,
 } from "./gm.js";
 import type { ExecResult } from "../../packages/docker-engine/docker.js";
+import { asPerson, NeedsApproval } from "../../packages/core/approvals.js";
 
 describe("resolveReadPath", () => {
   it("maps the four roots and refuses everything else", () => {
@@ -136,11 +137,14 @@ describe("createGm", () => {
     expect(f.files.has("/agent/journal/journal.jsonl")).toBe(false);
   });
 
-  it("refuses a change without undo and dangerous without confirmation", async () => {
-    const gm = createGm(fakeDeps().deps);
+  it("refuses a change without undo, and a dangerous or protected eval waits for a person before anything is sent", async () => {
+    const f = fakeDeps();
+    const gm = createGm(f.deps);
     await expect(gm.eval({ code: "x()" })).rejects.toThrow(/needs `undo`/);
-    await expect(gm.eval({ code: "x()", mode: "dangerous" })).rejects.toThrow(/confirmed_by_owner/);
-    await expect(gm.eval({ code: "x()", undo: "y()", allow_protected: true })).rejects.toThrow(/confirmed_by_owner/);
+    await expect(gm.eval({ code: "x()", mode: "dangerous" })).rejects.toThrow(NeedsApproval);
+    await expect(gm.eval({ code: "x()", undo: "y()", allow_protected: true })).rejects.toThrow(NeedsApproval);
+    expect(f.lines).toEqual([]);
+    expect(f.backups).toEqual([]);
   });
 
   it("journals a change and undoes it once", async () => {
@@ -157,7 +161,7 @@ describe("createGm", () => {
 
   it("backs up before a dangerous eval", async () => {
     const f = fakeDeps();
-    const out = await createGm(f.deps).eval({ code: "x()", mode: "destructive", confirmed_by_owner: true });
+    const out = await asPerson("operator", () => createGm(f.deps).eval({ code: "x()", mode: "destructive" }));
     expect(f.backups).toEqual(["pre-eval-destructive"]);
     expect(out).toMatch(/^backup first: backup \/backups\/pre-eval-destructive\n/);
     expect(f.lines[0]).toContain(":dangerous=1:destructive=1");
@@ -172,8 +176,10 @@ describe("createGm", () => {
     const f = fakeDeps();
     const gm = createGm(f.deps);
     expect(await gm.sql("SELECT 1", undefined, undefined)).toBe("rows for SELECT 1");
-    await expect(gm.sql("DELETE FROM x", true, undefined)).rejects.toThrow(/read-only by default/);
-    expect(await gm.sql("DELETE FROM x", true, true)).toBe("backup first: backup /backups/pre-sql-write\nrows for DELETE FROM x");
+    await expect(gm.sql("DELETE FROM x", undefined)).rejects.toThrow(/read-only by default/);
+    await expect(gm.sql("DELETE FROM x", true)).rejects.toThrow(NeedsApproval);
+    expect(f.backups).toEqual([]);
+    expect(await asPerson("operator", () => gm.sql("DELETE FROM x", true))).toBe("backup first: backup /backups/pre-sql-write\nrows for DELETE FROM x");
     expect(f.files.get("/agent/journal/journal.jsonl")).toContain('"kind":"sql"');
   });
 
@@ -182,11 +188,11 @@ describe("createGm", () => {
       exec: async (cmd) => ({ code: cmd[0] === "lua5.3" ? 1 : 0, stdout: "", stderr: "attempt to index a nil value" }) as ExecResult,
     });
     const gm = createGm(bad.deps);
-    await expect(gm.override("put", "config/config-gm.lua", "Core3.X.y = 1", true)).rejects.toThrow(/empty Core3 table/);
-    await expect(gm.override("put", "managers/loot_manager.lua", "x = 1", false)).rejects.toThrow(/confirmed_by_owner/);
-    await expect(gm.override("put", "../etc/x.lua", "x = 1", true)).rejects.toThrow(/path must be/);
+    await expect(asPerson("operator", () => gm.override("put", "config/config-gm.lua", "Core3.X.y = 1"))).rejects.toThrow(/empty Core3 table/);
+    await expect(gm.override("put", "managers/loot_manager.lua", "x = 1")).rejects.toThrow(NeedsApproval);
+    await expect(asPerson("operator", () => gm.override("put", "../etc/x.lua", "x = 1"))).rejects.toThrow(/path must be/);
     const f = fakeDeps();
-    expect(await createGm(f.deps).override("put", "managers/loot_manager.lua", "yellowChance = 1", true)).toMatch(/^installed managers\/loot_manager\.lua/);
+    expect(await asPerson("operator", () => createGm(f.deps).override("put", "managers/loot_manager.lua", "yellowChance = 1"))).toMatch(/^installed managers\/loot_manager\.lua/);
     expect(f.calls.some((c) => c[0] === "luac5.3" && c[1] === "-p")).toBe(true);
   });
 

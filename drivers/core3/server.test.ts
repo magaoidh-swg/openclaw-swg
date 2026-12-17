@@ -6,6 +6,7 @@ import { CORE3_FAKE_DOCKER, TEST_CONFIG, WHO_PATH } from "./test-config.ts";
 import { parseLogLines, parseWho } from "./format.ts";
 import { createServer, dockerSince, includePrefix, luaShow, luaUsage, manualClock, Refusal, type SwgSettings } from "./server.ts";
 import { createTools, OPERATOR_BLOCKED, resolveSettings } from "./tools.ts";
+import { asPerson } from "../../packages/core/approvals.ts";
 
 const STARTED = "2026-12-11T00:00:00.123456789Z";
 const T_BEFORE = "2026-12-11T00:00:00.000000000Z";
@@ -115,6 +116,13 @@ describe("resolveSettings", () => {
       evalDir: "/tmp/gm-eval",
       protectedCharacters: [],
       luaInterpreter: "lua5.3",
+      approvalPolicy: {},
+      approvalHours: { default: 24 },
+      testCharacters: [],
+      creditsCap: 10_000,
+      bulkCount: 5,
+      budgetCharacterDay: 100_000,
+      budgetAgentDay: 300_000,
     });
   });
 
@@ -152,6 +160,13 @@ describe("resolveSettings", () => {
       evalDir: "/tmp/gm-eval",
       protectedCharacters: [],
       luaInterpreter: "lua5.3",
+      approvalPolicy: {},
+      approvalHours: { default: 24 },
+      testCharacters: [],
+      creditsCap: 10_000,
+      bulkCount: 5,
+      budgetCharacterDay: 100_000,
+      budgetAgentDay: 300_000,
     });
     expect(resolveSettings({ consoleCommand: "send-console" }).consoleCommand).toEqual(["send-console"]);
     expect(resolveSettings({ consoleCommand: [] }).consoleCommand).toBeUndefined();
@@ -205,7 +220,7 @@ describe("unconfigured plugin", () => {
 
   it("refuses to stop a running server without onlineFile", async () => {
     const { tools, engine } = await bare({ serverContainer: "game" });
-    expect(await toolText(tools, "restart", { action: "stop", confirmed_by_owner: true })).toBe(
+    expect(await asPerson("operator", () => toolText(tools, "restart", { action: "stop" }))).toBe(
       "error: refused: cannot tell who is online (config onlineFile is not set); stop needs nobody online",
     );
     expect(engine.lifecycle).toEqual([]);
@@ -555,6 +570,11 @@ describe("the tools", () => {
   it("are these, by these names", () => {
     const names = createTools(resolveSettings({ serverContainer: "game" }), createDockerClient({ socketPath: "/var/run/docker.sock", timeoutMs: 1 })).map((tool) => tool.name);
     expect(names).toEqual([
+      "inspect",
+      "player",
+      "grant",
+      "spawn",
+      "approval",
       "status",
       "find",
       "online",

@@ -1679,6 +1679,15 @@ is now:
 
 A risky action waits for a person. No tool takes anyone's yes as an argument: a call that needs
 one is **parked** by the service, and runs when a person approves it in the web application.
+Both drivers park the same way, with their own modes (`drivers/<driver>/roles.ts` over
+`packages/core/mode-approvals.ts`). On Core3 the developer mode asks a person by default
+(`risky`), and its held reasons are a dangerous or destructive eval, a protected character, a
+database write, stopping the server and a gift over the cap or a budget; an override is risky.
+
+A call parked in a turn of the runner keeps the turn (`approval.turn`). When a person approves
+it, it runs as the turn's mode, acting on the turn's player and nobody else, as it would have in
+the turn; and the decision wakes that turn's lane. A turn that is no longer kept leaves the call
+unrun, with the reason.
 
 What waits is decided in code, where the tool checks it, and there are two kinds of reason
 (`packages/core/approvals.ts`):

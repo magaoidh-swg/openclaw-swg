@@ -75,6 +75,9 @@ The Tools page of the web application draws a tool's form from its schema
 
 ## 6. Core3
 
-`drivers/core3/tools.ts` and `drivers/core3/tool-docs.ts` follow steps 1 to 3 only: Core3 has no
-store, so no roles, approvals or budgets. Two drivers give a tool the same name only when it
-behaves the same ([architecture](../../../docs/design/architecture.md)).
+`drivers/core3/tools.ts` (or `drivers/core3/staff.ts` for a typed tool a turn may hold) and
+`drivers/core3/tool-docs.ts` follow steps 1 to 3; then `drivers/core3/roles.ts` (`STAFF.tools`, and
+`changesSomething` for a tool that only reads), `needsApproval` or `needsPerson` for a risky
+action, and the gift keeper (`packages/core/gifts.ts`) for anything given. Core3 has no canon,
+stories, tickets or arcs. Two drivers give a tool the same name only when it behaves the same
+([architecture](../../../docs/design/architecture.md)).

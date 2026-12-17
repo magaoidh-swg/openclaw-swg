@@ -28,9 +28,12 @@ name and keeps it for the rest of the process. The driver does not use Core3's R
 
 **What it means for us.**
 
-- On Core3, Lua is the tool. There is one typed tool for each way in (`lua`, `eval`, `console`,
-  `script`, `override`, `sql`), not one for each job, and the store holds only the activity log: no
-  approvals page, no budgets, no canon. A risky call still takes `confirmed_by_owner`.
+- On Core3, Lua is the developer's tool: one tool for each way in (`lua`, `eval`, `console`,
+  `script`, `override`, `sql`), not one for each job. A risky call waits for a person on the
+  Approvals page. The staff mode, the one a turn of the runner may hold, has typed tools instead
+  (`inspect`, `player`, `grant`, `spawn`), whose Lua the service writes over the fork's game
+  master module (`drivers/core3/staff.ts`). The store holds the activity log, the approvals, the
+  modes' settings, the agents and the gifts; there is no canon.
 - A snippet is linted before it is sent (`drivers/core3/lint.ts`), against the fork's Lua API
   reference when the server has one. A C++ exception can escape `pcall` in Core3, so "wrap it in
   pcall" is not a guard.

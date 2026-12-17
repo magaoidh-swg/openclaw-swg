@@ -1,10 +1,11 @@
 import { readdir, readFile, stat } from "node:fs/promises";
 import { join, posix } from "node:path";
+import type { ApprovalPolicy } from "../../packages/core/approvals.js";
 import type { ContainerState, DockerCall, DockerClient, ExecOptions, ExecResult } from "../../packages/docker-engine/docker.js";
 import { formatOnline, formatStatus, parseWho, type Who } from "./format.js";
 import { dockerSince, parseLogLines, resolveSince } from "../../packages/server-driver/logs.js";
 import { buildReference, destructiveRefusal, formatWarnings, lintLua, type LuaApiReference } from "./lint.js";
-import { createGm, type EvalParams } from "./gm.js";
+import { createGm, type EvalParams, type Gm } from "./gm.js";
 import type { BackupRecordBase, FindOptions, LogsOptions, ServerDriver } from "../../packages/server-driver/driver.js";
 
 export type { FindOptions, LogsOptions };
@@ -90,6 +91,23 @@ export interface SwgSettings {
   luaInterpreter: string;
   /** Lua API reference directory in the server container (globals.json, index.json, classes/). Optional. */
   luaApiDir?: string;
+  /** Each mode's approval policy from the settings file, and `default` for every mode; a person's choice on the Modes page wins. */
+  approvalPolicy: Record<string, ApprovalPolicy>;
+  /** How long a parked call waits for a person, per mode and `default`. */
+  approvalHours: Record<string, number>;
+  /** This driver has no QA mode: always empty, read by the modes' settings. */
+  testCharacters: string[];
+  /** Credits a single grant may give before it waits for a person (default 10,000). */
+  creditsCap: number;
+  /** Objects a single grant may give before it is a bulk grant that waits for a person (default 5). */
+  bulkCount: number;
+  /** Credits' worth one character may be given in a UTC day before a gift waits for a person. */
+  budgetCharacterDay: number;
+  /** Credits' worth one agent may give in a UTC day before a gift waits for a person. */
+  budgetAgentDay: number;
+  /** The store: a PostgreSQL URL (SWG_MCP_DATABASE_URL), else a SQLite file (stories.db under SWG_MCP_STATE_DIR), else memory. Set by main.ts. */
+  databaseUrl?: string;
+  storyFile?: string;
 }
 
 /** What each key without a default is for, quoted in the refusal when it is missing. */
@@ -213,9 +231,15 @@ export interface SwgServer extends ServerDriver<BackupRecord> {
   eval(params: EvalParams, signal?: AbortSignal): Promise<string>;
   undo(id: unknown, signal?: AbortSignal): Promise<string>;
   history(limit: unknown, signal?: AbortSignal): Promise<string>;
-  override(action: unknown, path: unknown, content: unknown, confirmed: unknown, signal?: AbortSignal): Promise<string>;
+  override(action: unknown, path: unknown, content: unknown, signal?: AbortSignal): Promise<string>;
   tell(name: unknown, text: unknown, signal?: AbortSignal): Promise<string>;
-  guardedSql(query: unknown, write: unknown, confirmed: unknown, signal?: AbortSignal): Promise<string>;
+  guardedSql(query: unknown, write: unknown, signal?: AbortSignal): Promise<string>;
+  /** A typed call of the game master module, with Lua the service writes (gm.ts, `act`; staff.ts). */
+  act: Gm["act"];
+  /** Does this file exist under the server's scripts? */
+  scriptExists: Gm["scriptExists"];
+  /** Does a mobile template of this name exist under scripts/mobile? */
+  mobileExists: Gm["mobileExists"];
 }
 
 function clip(text: string, max = 1500): string {
@@ -872,9 +896,12 @@ export function createServer(settings: SwgSettings, docker: DockerClient, clock:
     eval: (params, signal) => gm().eval(params, signal),
     undo: (id, signal) => gm().undo(id, signal),
     history: (limit, signal) => gm().history(limit, signal),
-    override: (action, path, content, confirmed, signal) => gm().override(action, path, content, confirmed, signal),
+    override: (action, path, content, signal) => gm().override(action, path, content, signal),
     tell: (name, text, signal) => gm().tell(name, text, signal),
-    guardedSql: (query, write, confirmed, signal) => gm().sql(query, write, confirmed, signal),
+    guardedSql: (query, write, signal) => gm().sql(query, write, signal),
+    act: (what, code, opts, signal) => gm().act(what, code, opts, signal),
+    scriptExists: (rel, signal) => gm().scriptExists(rel, signal),
+    mobileExists: (name, signal) => gm().mobileExists(name, signal),
   };
 
   return api;

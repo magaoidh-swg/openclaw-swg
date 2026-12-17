@@ -118,7 +118,7 @@ Other `script` actions: `list` (installed modules), `cat <name.lua>`,
 - `read` reads any script, the Lua API reference (`doc/lua-api/index.md`)
   and this server's docs (`docs/`).
 - `sql` queries the Core3 MariaDB database. It is read-only unless you pass
-  `write` and `confirmed_by_owner`. Accounts and the
+  `write`. Accounts and the
   character list live there; skills, items and positions do not (they are in
   the object database, read them from Lua). Useful reads:
 
@@ -127,7 +127,7 @@ Other `script` actions: `list` (installed modules), `cat <name.lua>`,
   SELECT account_id, username, admin_level FROM accounts WHERE account_id = 7;
   ```
 
-  A write needs the owner's yes; it takes a backup first and is journalled.
+  A write waits for a person on the Approvals page; it takes a backup first and is journalled.
   Writes take effect at once; `admin_level` changes apply at next login.
 - `console help` lists the console commands.
 
@@ -153,7 +153,8 @@ Other `script` actions: `list` (installed modules), `cat <name.lua>`,
   a timestamped folder, keeping the newest 10. A part marked `FAILED` makes the
   backup incomplete. Read the report.
 - `save` only writes the world to disk; it is not a backup.
-- `restart` `stop` or `restart` on a running server is refused unless
+- `restart` `stop` or `restart` waits for a person on the Approvals page. Once
+  approved, on a running server it is still refused unless
   nobody is online and a complete `backup` was taken less than 15 minutes
   ago, since the game master service started. That is deliberate: a restart kicks everyone and
   loses anything since the last save. Do not try to work around it. If it

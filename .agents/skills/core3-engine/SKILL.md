@@ -51,12 +51,19 @@ what the driver adds.
 - **`read` reaches four roots** in the container: `scripts/`, `doc/` (the Lua API reference),
   `conf/`, and `docs/` (the fork's documentation). Files that hold secrets are refused
   (`resolveReadPath`).
-- **The store holds the activity log and nothing else of this driver's.** No approvals, no roles
-  beyond the main token, no budgets, no canon, no stories. The web application shows what the
-  tools make possible: the Now page, the activity log, the Tools page
-  ([core3.md](../../../docs/core3.md#the-web-application-on-a-core3-server)). A risky call takes
-  `confirmed_by_owner` as an argument. That is weaker than the `swg-source` driver's approvals
-  ([AGENTS.md](../../../AGENTS.md), principle 2), and it is known.
+- **Two modes, with the machinery every driver shares** (`drivers/core3/roles.ts` over
+  `packages/core/roles.ts`, `modes.ts`, `mode-approvals.ts`): the developer (every tool; its risky
+  calls wait on the Approvals page, `needsApproval` and `needsPerson` as in any driver) and staff
+  (typed tools only, for the one who asked, in a turn of the runner). No tool takes
+  `confirmed_by_owner`. The store holds the activity log, the approvals, the modes' settings,
+  the agents and the gifts; no canon, no stories
+  ([core3.md](../../../docs/core3.md#modes-and-approvals-on-a-core3-server)).
+- **A typed tool writes its own Lua** over the fork's game master module (`drivers/core3/staff.ts`,
+  through `act` in `drivers/core3/gm.ts`): the model gives checked arguments, never code. A
+  template or a creature is checked against the server's scripts first (`scriptExists`,
+  `mobileExists`), a gift goes through the gift keeper (`packages/core/gifts.ts`), and a change
+  names its character as `player`. A turn of the runner never holds `eval`, `lua`, `console` or
+  `sql` (issue #240).
 - **Nothing in the configuration has a default that names a deployment**: `consoleCommand`,
   `scriptsDir`, `agentScriptsDir`, `evalDir` and the others are settings
   ([mcp-server.md](../../../docs/mcp-server.md)); a tool that needs one refuses until it is set.
@@ -78,7 +85,10 @@ in an issue that asks for parity, and ask what the Pre-CU game has instead.
    `UPDATE_DOCS=1 npx vitest run drivers/core3/tool-docs.test.ts` (skill `gm-add-a-tool`,
    steps 1 to 3).
 2. Tests use the fake Docker engine, as the other driver's do: `drivers/core3/server.test.ts`,
-   `gm.test.ts`, `admin.test.ts`, with settings from `drivers/core3/test-config.ts`.
+   `gm.test.ts`, `admin.test.ts`, with settings from `drivers/core3/test-config.ts`. The made-up
+   Core3 server of `drivers/core3/fake-core3.ts` plays the eval hand-over and the game master
+   module's answers for the typed tools (`drivers/core3/staff.test.ts`): extend its `answer` for a
+   new module call, as the real module answers it.
 3. An example in a tool's documentation must name things that exist: two examples once used paths
    the tool does not search ([changelog](../../../docs/history/CHANGELOG.md), server 0.6.2).
 4. Lua that the driver needs on the server side belongs to the fork, in its `custom_scripts`,

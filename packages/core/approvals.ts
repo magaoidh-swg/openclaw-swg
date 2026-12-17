@@ -158,6 +158,8 @@ export interface ApprovalCall {
   role: string;
   client: string;
   agent?: AgentRef;
+  /** The turn of the runner the call was made in (runTool sets it from the turn's token). */
+  turn?: number;
 }
 
 export interface ApprovalsOptions {
@@ -260,7 +262,7 @@ export function createApprovals(o: ApprovalsOptions): Approvals {
     const hours = o.hours(call.role);
     const expires = new Date(now() + hours * 60 * 60 * 1000).toISOString();
     // Asked in a turn of the runner: the decision starts a turn in that lane, and the agent tells the player.
-    const turn = callerNow()?.turn;
+    const turn = call.turn ?? callerNow()?.turn;
     return store.addApproval({ role: call.role, client: call.client, ...(call.agent ? { agent: call.agent.id } : {}), tool: call.tool, args, reason, expires, ...(turn !== undefined ? { turn } : {}) }, iso());
   };
 

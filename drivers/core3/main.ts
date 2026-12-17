@@ -16,7 +16,13 @@
  * (packages/web/api.ts). The web application shows what this driver's tools make possible.
  */
 import { readFileSync } from "node:fs";
+import { createAgents, offText } from "../../packages/core/agents.js";
+import { BUDGET_DEFAULTS } from "../../packages/core/budget.js";
 import { callLog } from "../../packages/core/calllog.js";
+import { withModeApprovals } from "../../packages/core/mode-approvals.js";
+import { modesView, roleContext, saveMode } from "../../packages/core/modes.js";
+import { holds, OPERATOR_ROLE, roleTokensIn, tokenVariable } from "../../packages/core/roles.js";
+import { BOOK, DEVELOPER, MODES, roleOptions } from "./roles.js";
 import { guidePrompts, guideResources, guideTool } from "../../packages/core/guides.js";
 import { runTool, serveHttp, serveStdio, type McpOptions } from "../../packages/core/mcp.js";
 import { sharedStore } from "../../packages/core/store.js";
@@ -61,26 +67,73 @@ function readToken(env: NodeJS.ProcessEnv): string {
   return fail("set SWG_MCP_TOKEN or SWG_MCP_TOKEN_FILE (or run with --stdio)");
 }
 
+/** A role's token from SWG_MCP_TOKEN_<ROLE> or the file SWG_MCP_TOKEN_<ROLE>_FILE; undefined when the role is not switched on. */
+function readRoleToken(env: NodeJS.ProcessEnv, role: string): string | undefined {
+  const key = `SWG_MCP_TOKEN_${role.toUpperCase()}`;
+  if (env[key]) return env[key]?.trim();
+  const file = env[`${key}_FILE`];
+  if (!file) return undefined;
+  try {
+    return readFileSync(file, "utf8").trim();
+  } catch (e) {
+    return fail(`cannot read ${key}_FILE: ${e instanceof Error ? e.message : String(e)}`);
+  }
+}
+
 async function main(): Promise<void> {
   const env = process.env;
-  const settings = resolveSettings(readConfig(env));
+  // Where the activity log, the approvals, the agents and the gifts are kept. Neither set: in memory, and gone with the process.
+  const config = readConfig(env);
+  if (env.SWG_MCP_DATABASE_URL?.trim()) config.databaseUrl = env.SWG_MCP_DATABASE_URL.trim();
+  if (env.SWG_MCP_STATE_DIR) config.storyFile = `${env.SWG_MCP_STATE_DIR.replace(/\/+$/, "")}/stories.db`;
+  const settings = resolveSettings(config);
   const unset = Object.keys(REQUIRED_KEYS).filter((key) => settings[key as keyof typeof REQUIRED_KEYS] === undefined);
   const docker = createDockerClient({ socketPath: settings.socketPath, timeoutMs: settings.requestTimeoutMs });
-  // Where the activity log is kept. Neither set: in memory, and gone with the process.
-  const kept = { databaseUrl: env.SWG_MCP_DATABASE_URL?.trim() || undefined, storyFile: env.SWG_MCP_STATE_DIR ? `${env.SWG_MCP_STATE_DIR.replace(/\/+$/, "")}/stories.db` : undefined };
-  const store = () => sharedStore({ databaseUrl: kept.databaseUrl, file: kept.storyFile }, kept);
-  const options: McpOptions = {
+  // One store for everything this service keeps: the settings object is its key when it is kept in memory.
+  const store = () => sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings);
+  const plain: McpOptions = {
     name: "swg-gamemaster (core3)",
     version: VERSION,
-    // The one token is the developer's, as with every driver: its calls are recorded under that role.
-    role: "developer",
+    // The main token is the developer's, as with every driver: its calls are recorded under that role.
+    role: DEVELOPER.name,
     instructions: instructions(settings),
     tools: [...createTools(settings, docker), withDocs(guideTool("guide", GUIDES))],
     resources: guideResources(GUIDES, SYSTEM_PROMPT),
     prompts: guidePrompts(SYSTEM_PROMPT, "Core3 (SWGEmu, Pre-CU)"),
     // The activity log: every call an agent or the operator makes.
-    onCall: callLog(kept),
+    onCall: callLog(settings),
   };
+  // A risky call is parked in the store and run when a person approves it (packages/core/mode-approvals.ts), in place of
+  // an argument that said the owner agreed. The modes are this driver's (roles.ts): the developer and staff.
+  const context = roleContext(settings);
+  const { options, approvals } = withModeApprovals(BOOK, plain, settings, { context });
+  const views = new Map<string, McpOptions>([[DEVELOPER.name, options]]);
+  const viewOf = (name: string): McpOptions | undefined => {
+    const role = MODES.find((r) => r.name === name);
+    if (role && !views.has(name)) views.set(name, roleOptions(options, role, context));
+    return views.get(name);
+  };
+  // A role's token of the configuration (SWG_MCP_TOKEN_STAFF): its mode's view. The staff mode acts only in a turn of the runner.
+  const tokens: Record<string, { as?: string }> = { [DEVELOPER.name]: {} };
+  const found = roleTokensIn(BOOK, (name) => readRoleToken(env, name));
+  const roles = found.tokens.map(({ role, token }) => {
+    tokens[role.name] = {};
+    return { name: role.name, token, options: viewOf(role.name)! };
+  });
+  // An agent's own key (made on the Agents page) opens the view of the agent's mode, and names the agent in every record.
+  const agents = createAgents({ store, role: (name) => MODES.some((r) => r.name === name) });
+  const agentOf = async (token: string) => {
+    const agent = await agents.find(token);
+    if (agent?.off) return { refused: offText(agent.name) };
+    const view = agent ? viewOf(agent.role) : undefined;
+    return agent && view ? { agent: { id: agent.id, name: agent.name }, options: view } : undefined;
+  };
+  const roleAgent = async (role: string) => {
+    const agent = await agents.ofMode(role);
+    if (!agent) return undefined;
+    return agent.off ? { refused: offText(agent.name) } : { agent: { id: agent.id, name: agent.name } };
+  };
+  void agents.define().catch((e: unknown) => console.error(`[swg-gamemaster] the defined agents were not made yet: ${e instanceof Error ? e.message : String(e)}`));
   // stdout belongs to the protocol in stdio mode: log to stderr only
   console.error(
     `[swg-gamemaster] core3 ${VERSION}: ${options.tools.length} tools, server=${settings.serverContainer ?? "-"} database=${settings.databaseContainer ?? "-"}` +
@@ -94,9 +147,16 @@ async function main(): Promise<void> {
   if (!Number.isInteger(port) || port < 1 || port > 65535) fail("SWG_MCP_PORT must be a port number");
   // Open the store at start, so a wrong database URL is reported now and not on the first call.
   await store().then(
-    (s) => console.error(`[swg-gamemaster] store: ${s.kind} (${s.where})`),
-    (e: unknown) => console.error(`[swg-gamemaster] the store cannot be opened; the activity log is unavailable until it can: ${e instanceof Error ? e.message : String(e)}`),
+    async (s) => {
+      console.error(`[swg-gamemaster] store: ${s.kind} (${s.where})`);
+      // A call a person approved that was still running when the service stopped: it is not run again.
+      const interrupted = await approvals.recover();
+      if (interrupted) console.error(`[swg-gamemaster] approvals: ${interrupted} approved call(s) were running when the service stopped; they are marked failed and are not run again`);
+    },
+    (e: unknown) => console.error(`[swg-gamemaster] the store cannot be opened; the activity log and the approvals are unavailable until it can: ${e instanceof Error ? e.message : String(e)}`),
   );
+  // An approval nobody decided in time is over, whether or not anyone looks.
+  setInterval(() => void approvals.sweep().catch(() => undefined), 60_000).unref();
   // The web application: the same data API as every driver. What it shows is what these tools make possible.
   const { on: webOn, password: webPassword, actions: webActions } = webEnv(env, (file) => readFileSync(file, "utf8"));
   const game = createServer(settings, docker);
@@ -110,15 +170,28 @@ async function main(): Promise<void> {
           version: VERSION,
           driver: "core3",
           tools: options.tools.length,
-          roles: [],
+          roles: roles.map((r) => r.name),
           online: settings.serverContainer && settings.onlineFile ? await game.online().catch((e: unknown) => `unavailable: ${e instanceof Error ? e.message : String(e)}`) : undefined,
         }),
-        tools: () => options.tools.map((t) => ({ name: t.name, label: t.label, description: t.description, parameters: t.parameters, roles: [], blocked: OPERATOR_BLOCKED[t.name] })),
-        // The operator is a person. This driver keeps no approvals: its risky tools ask for confirmed_by_owner, as they do of an agent.
-        runTool: webActions ? (name, args, signal) => runTool(options, name, args, { id: `web-${++runs}`, client: "web", role: "operator", person: "operator", signal }) : undefined,
+        tools: () => options.tools.map((t) => ({ name: t.name, label: t.label, description: t.description, parameters: t.parameters, roles: MODES.filter((r) => holds(r, t.name)).map((r) => r.name), blocked: OPERATOR_BLOCKED[t.name] })),
+        // The operator is a person: what would wait for one runs at once, recorded as approved by them.
+        runTool: webActions ? (name, args, signal) => runTool(options, name, args, { id: `web-${++runs}`, client: "web", role: OPERATOR_ROLE, person: OPERATOR_ROLE, signal }) : undefined,
+        approvals: webActions ? { approve: (id) => approvals.approve(id, OPERATOR_ROLE), refuse: (id, why) => approvals.refuse(id, OPERATOR_ROLE, why) } : undefined,
+        budgets: () => ({ characterDay: settings.budgetCharacterDay, agentDay: settings.budgetAgentDay, arc: BUDGET_DEFAULTS.arc }),
+        // The Modes page: each mode with its tools, limits and policy. Saving is one of the operator's actions.
+        modes: {
+          list: async () => modesView(BOOK, settings, tokens, options.tools.map((t) => t.name), await agents.list().catch(() => [])),
+          save: webActions ? (role, change) => saveMode(BOOK, settings, role, change, OPERATOR_ROLE, new Date().toISOString()) : undefined,
+        },
+        // The Agents page: the server's agents. Switching one, connecting one and withdrawing one are the operator's actions.
+        agents: {
+          list: agents.list,
+          fixed: () => Object.keys(tokens).map((role) => ({ role, variable: tokenVariable(role) })),
+          ...(webActions ? { connect: agents.connect, disconnect: agents.disconnect, setOn: (id: string, on: boolean) => agents.setOn(id, on, OPERATOR_ROLE), withdraw: agents.withdraw } : {}),
+        },
       })
     : undefined;
-  const http = await serveHttp(options, { port, host: env.SWG_MCP_HOST, token: readToken(env), web });
+  const http = await serveHttp(options, { port, host: env.SWG_MCP_HOST, token: readToken(env), roles, agent: agentOf, roleAgent, web });
   console.error(
     `[swg-gamemaster] data API (/api): ${web ? `${webPassword ? "on, behind the operator password" : "on, OPEN: no sign-in"}; the operator's actions (running tools from the web application): ${webActions ? "on" : "off"}` : "off (set SWG_MCP_WEB_PASSWORD, or SWG_MCP_WEB=open on a trusted network)"}`,
   );
