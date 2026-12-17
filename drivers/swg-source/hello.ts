@@ -71,6 +71,12 @@ export const BRIDGE_ANSWERS_SINCE = {
   // what world (kind object) and prop create has its template's scripts detached unless the call says scripts=keep;
   // hello says so with detached=1 (issue #267; swgsource-dsrc pull request 25)
   detached: 7,
+  // ask takes kind=ok: a message with an OK button only, answered "yes" on OK and "closed" otherwise; a playable story's
+  // plain message is shown with it and completed on OK (issue #313; swgsource-dsrc pull request 26)
+  askOk: 8,
+  // hello says whether the game was started with the character builder switched on (builder=) and whether it hands out
+  // credits (builderCredits=) (issue #267; swgsource-dsrc pull request 26)
+  builder: 8,
 } as const;
 
 /** Whether this game's bridge gives that later answer. */
@@ -107,6 +113,13 @@ export interface BridgeInfo {
   scene?: string;
   /** Whether the game says it detaches a template's scripts from what world (kind object) and prop create (`detached=1`, bridge 7 and later); undefined when it did not say. */
   detached?: boolean;
+  /**
+   * Whether the game was started with the character builder switched on (`[CharacterBuilder] builderEnabled`), and
+   * whether it hands out credits (`creditsEnabled`): `builder=` and `builderCredits=`, bridge 8 and later. Undefined
+   * when the game did not say: not known.
+   */
+  builder?: boolean;
+  builderCredits?: boolean;
 }
 
 /** A game that does not answer `hello`: the verbs every bridge had before the scripts carried a version. */
@@ -115,7 +128,8 @@ export function bridgeZero(boot: string): BridgeInfo {
 }
 
 /**
- * The text of a `hello` reply: `protocol=2 bridge=1 verbs=act,actor,… eval=1 scene=tatooine` (bridge 7 adds `detached=1`).
+ * The text of a `hello` reply: `protocol=2 bridge=1 verbs=act,actor,… eval=1 scene=tatooine` (bridge 7 adds `detached=1`,
+ * bridge 8 `builder=<0|1> builderCredits=<0|1>`).
  * Undefined when it is not one (no bridge version, or no verbs).
  */
 export function parseHello(text: string, boot: string): BridgeInfo | undefined {
@@ -127,6 +141,9 @@ export function parseHello(text: string, boot: string): BridgeInfo | undefined {
   const evalOn = field("eval");
   const scene = field("scene");
   const detached = field("detached");
+  const flag = (v: string | undefined) => (v === "1" || v === "0" ? v === "1" : undefined);
+  const builder = flag(field("builder"));
+  const builderCredits = flag(field("builderCredits"));
   return {
     boot,
     hello: true,
@@ -136,6 +153,8 @@ export function parseHello(text: string, boot: string): BridgeInfo | undefined {
     ...(evalOn === "1" || evalOn === "0" ? { eval: evalOn === "1" } : {}),
     ...(scene && /^[a-z0-9_]{1,40}$/.test(scene) ? { scene } : {}),
     ...(detached === "1" || detached === "0" ? { detached: detached === "1" } : {}),
+    ...(builder !== undefined ? { builder } : {}),
+    ...(builderCredits !== undefined ? { builderCredits } : {}),
   };
 }
 
@@ -145,6 +164,19 @@ export function parseHello(text: string, boot: string): BridgeInfo | undefined {
  * their templates say: the service's refusal of working templates is then the only lock.
  */
 export const detachesScripts = (info: BridgeInfo | undefined): boolean => (info?.hello ? (info.detached ?? answers(info, "detached")) : false);
+
+/**
+ * Whether this game shows a message with an OK button only and answers it (`ask kind=ok`, bridge 8 and later). A playable
+ * story's plain message is then completed when the player presses OK; on an older bridge it is completed once shown.
+ */
+export const asksOk = (info: BridgeInfo | undefined): boolean => answers(info, "askOk");
+
+/** The character builder as the game reports it, in a few words; undefined when the game did not say (bridge 7 or older). */
+export function builderSummary(info: BridgeInfo): string | undefined {
+  if (info.builder === undefined) return undefined;
+  if (!info.builder) return "the character builder off";
+  return info.builderCredits ? "the character builder ON, handing out credits" : "the character builder ON (no credits)";
+}
 
 export const hasVerb = (info: BridgeInfo, verb: BridgeMethod): boolean => info.verbs.includes(verb);
 
@@ -177,7 +209,7 @@ export function lacking(info: BridgeInfo): Array<{ verb: BridgeMethod; since: nu
 export function bridgeSummary(info: BridgeInfo): string {
   const lacks = lacking(info);
   const head = info.hello
-    ? `bridge ${info.bridge}, protocol ${info.protocol}, ${info.verbs.length} verbs, eval ${info.eval === undefined ? "unknown" : info.eval ? "on" : "off"}${detachesScripts(info) ? ", the scripts of what it places detached" : ""}`
+    ? `bridge ${info.bridge}, protocol ${info.protocol}, ${info.verbs.length} verbs, eval ${info.eval === undefined ? "unknown" : info.eval ? "on" : "off"}${detachesScripts(info) ? ", the scripts of what it places detached" : ""}${builderSummary(info) ? `, ${builderSummary(info)}` : ""}`
     : "bridge 0 (the game does not answer hello: its scripts are from before the bridge carried a version)";
   if (!lacks.length) return head;
   const need = Math.max(...lacks.map((l) => l.since));
@@ -200,6 +232,9 @@ export function bridgeCheck(info: BridgeInfo | undefined): { ok: boolean; lines:
     info.hello ? `installed: GM bridge ${info.bridge}, protocol ${info.protocol}` : "installed: GM bridge 0 (it does not answer hello: its scripts are from before the bridge carried a version), or none",
     `verbs: ${info.verbs.join(", ")}`,
     ...(info.eval !== undefined ? [`eval: ${info.eval ? "on ([GameServer] gmBridgeEval is set: an agent can run code inside the game)" : "off"}`] : []),
+    ...(info.builder !== undefined
+      ? [`character builder: ${info.builder ? `ON ([CharacterBuilder] builderEnabled): any player at a builder terminal, or holding a blue frog, takes items and skills${info.builderCredits ? ", and credits (creditsEnabled)" : ""}` : "off"}`]
+      : []),
     `this service uses: GM bridge ${BRIDGE_NEWEST}, protocol ${PROTOCOL_SPOKEN}`,
   ];
   const protocolOk = !info.hello || info.protocol === PROTOCOL_SPOKEN;

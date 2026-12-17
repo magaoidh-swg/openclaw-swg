@@ -13,7 +13,8 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { api, studio, type JobSetting, type ProviderSetting, type StudioSettings, type VoiceExam } from "@/lib/api";
+import { api, studio, type JobSetting, type Overview, type ProviderSetting, type StudioSettings, type VoiceExam } from "@/lib/api";
+import { BUILDER_TONE, builderWords } from "@/lib/login";
 import { ScheduleSettings } from "@/components/arc-schedule";
 import { useHas } from "@/lib/server";
 import { holidayRows, type HolidaysView } from "@/lib/holidays";
@@ -377,6 +378,23 @@ function HolidaysSection() {
   );
 }
 
+/**
+ * Whether the game was started with the character builder switched on (issue #267), from what its bridge says (bridge 8
+ * and later). A game the service cannot ask (down, or a server with no GM bridge) shows nothing here.
+ */
+function BuilderSection() {
+  const overview = useLoad(() => api.get<Overview>("overview"), []);
+  const words = builderWords(overview.data?.bridge);
+  if (!words) return null;
+  return (
+    <Section title="The character builder">
+      <p className={`text-sm ${BUILDER_TONE[words.level]}`} role={words.level === "credits" || words.level === "on" ? "alert" : undefined}>
+        {words.text}.
+      </p>
+    </Section>
+  );
+}
+
 export function SettingsPage() {
   const there = useHas();
   const [settings, setSettings] = useState<StudioSettings>();
@@ -386,6 +404,8 @@ export function SettingsPage() {
   }, []);
   return (
     <Page title="Settings" hint="Where the models come from, which model does which job, and whether arcs start by their schedules. Changes apply to the next request; nothing needs a restart.">
+      {/* read from the game: a warning comes first */}
+      <BuilderSection />
       {there("arcs") ? (
         <Section title="Arcs">
           <ScheduleSettings />

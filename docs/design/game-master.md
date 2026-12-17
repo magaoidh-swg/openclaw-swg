@@ -1259,15 +1259,17 @@ stateDiagram-v2
 | What is bridge 0? | A game that answers `ping` and gives no reply line to `hello`: its scripts are from before they carried a version. It is taken to have every verb from before the version, and none after |
 | What does a tool do when the game lacks its verb? | It refuses before anything is sent, with one sentence that names both versions: "this needs bridge 1; the game runs bridge 0 (no hello): update the game's scripts". The table of which bridge first had each verb is code (`BRIDGE_SINCE`, `drivers/swg-source/hello.ts`) |
 | Where is it shown? | `status` has a line for the bridge, and the Now page says what the game lacks. A page that needs a verb says so in the same sentence: the login message card of the News page, the line of a world change that is not on the map |
+| Does the game hand out what the service does not count? | From bridge 8 `hello` says whether the game was started with the character builder switched on, and whether it hands out credits. The Now page's Server card and the Settings page warn when it is on (the strongest warning when it gives credits), and say "not known" for an older bridge; `status` and `--bridge-check` say it too. It is a warning, not a lock: the setting is the game's, and only a restart changes it |
 | What survives a restart of the service? | Nothing needs to: it asks again. A restart of the game makes it ask again too |
 | What if the game is down? | Nothing is assumed. A call that needs the game says that the game is stopped |
 
 ### A question in a window
 
 The game can show a player a window with yes and no, a list to pick from, or a line to type. The
-bridge verb `ask` opens one and writes the answer to the event file. Three things use it: an
-agent (the tool `ask`), a support ticket's "is it fixed?", and a playable story's choice (see "A
-playable story").
+bridge verb `ask` opens one and writes the answer to the event file. Four things use it: an
+agent (the tool `ask`), a support ticket's "is it fixed?", a playable story's choice (see "A
+playable story"), and, from bridge 8, a playable story's plain message, a window with an OK button
+only (`kind=ok`, used by the service alone; the tool does not offer it).
 
 ```mermaid
 stateDiagram-v2
@@ -3264,7 +3266,7 @@ one after the other; a quest is up to ten steps.
 
 | Step | In the journal | When it opens, the service | It is done when |
 |---|---|---|---|
-| `message` | A comm call from a speaker's relic; a plain message is a task only the service completes | a call: does nothing. A plain message: opens a window with its text (`narrate how=box`), then completes the task for the player; again when they log in if they were away, and on `story action=restage` | the call is over; the window has been shown |
+| `message` | A comm call from a speaker's relic; a plain message is a task only the service completes | a call: does nothing. A plain message: opens a window with its text, with an OK button only on a game with bridge 8 ([below](#a-plain-message-in-a-playable-story)); on an older one with `narrate how=box`, and completes the task for the player at once. Again when they log in if they were away, and on `story action=restage` | the call is over. A plain message: the player pressed OK (bridge 8); the window has been shown (bridge 7 or older) |
 | `go` | Travel to a waypoint | does nothing | the player arrives |
 | `hunt` | Defeat N of a creature, with a waypoint | keeps the creatures standing there (a world change) | the game has counted N |
 | `find` | Something to find, with a waypoint | places the thing there | the player opens it; a longer text follows in a window |
@@ -3397,6 +3399,41 @@ sequenceDiagram
 | The game's bridge cannot ask (bridge 0) | The story's log says so with the sentence that names both versions, and the choice's task stays open. `restage` tries again after the game's scripts were updated. Until then a person can complete the task by hand, and the story goes on without a branch |
 | What does a branch pay? | Its own rewards, when its quest completes, like any quest of the story. The budgets count every branch when a story is started for a character, though only one is played |
 | Can two branches be in the journal? | No. A branch is written after the quest before it has completed, and only the one that was picked |
+
+#### A plain message in a playable story
+
+A `message` step with no speaker is a window with the message, and a journal task only the service
+completes (target `gm_message`): the game's own message window was seen not to complete its task
+when OK was pressed (issue #304). How the step is done depends on the game's bridge, read from its
+`hello` each time the window is shown (`asksOk` in `drivers/swg-source/hello.ts`):
+
+- **Bridge 8 or later**: `ask kind=ok`, a window with the message and an OK button only, owned by
+  the player. The step is done when the player presses OK: the `answer` event says `yes`, and the
+  service completes the task (`chronicle action=advance`). Closing the window any other way
+  (`closed`) completes nothing: the message stays the step, the story's log says so, and it is
+  shown again.
+- **Bridge 7 or older**: `narrate how=box`, and the task is completed as soon as the window is
+  shown, read or not. Nothing else changes for such a game.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Shown: the message's task opens, and the window with OK only is shown (bridge 8)
+    Shown --> Done: the player presses OK, and the service completes the task
+    Shown --> Closed: the player closes the window another way
+    Shown --> Shown: the player logs in again (a logout with it open sends nothing), or story action=restage
+    Closed --> Shown: the player arrives (a login, a change of planet) or speaks near one of the game master's characters, or story action=restage
+    Done --> [*]: the game reports the task done, and the next step opens
+```
+
+| Question | Answer |
+|---|---|
+| What does closing the window do? | Nothing to the quest: the message stays the open step, and the story's log and `story action=read` say that it was closed without OK. It is shown again when the player next arrives (a login, a change of planet), when they speak near one of the game master's characters (at most once a minute), and by `story action=restage`. Closing never completes it: the step exists to be read |
+| The player logs out with the window open | The game sends nothing. At their next login the message is still the open step and is shown again. A login within a minute of the window being shown (the story was started at that login) does not open a second one |
+| The game restarts while the window is open | The window is gone with the game and nothing was written. The message is still the open step: it is shown at the player's next login |
+| The service restarts while the window is open | Nothing is lost: the run says the window is open, with its id. The answer is an event in the game's file, read from where the service had reached. Every window of one step carries the same id, so OK in any of them counts, once; a second OK changes nothing |
+| Can the player see two copies? | Only when they arrive on another planet with the window still open, if the game keeps it across the move (*unverified*). Either OK completes the step; the other window then does nothing |
+| A game is updated from bridge 7 to 8 in the middle of a story | A message already completed stays completed. One not yet shown is shown with OK, by the bridge the game runs when it is shown |
+| A run started before #304 | Its journal holds the game's own window, as before: nothing is shown by the service, and `story action=restage` completes the open message |
 
 
 ## 10. How far each part has been tried

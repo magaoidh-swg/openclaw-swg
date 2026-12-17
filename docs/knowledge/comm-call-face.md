@@ -39,8 +39,14 @@ its parameter ([why](client-strings-cannot-be-added.md)).
   lists them, and the names check refuses one the game does not have.
 - A portrait's template is checked the same way before it is sent.
 - A playable story does not use the plain window: its plain message is a task only the service
-  completes, shown with `narrate how=box` and completed with `advance` (`drivers/swg-source/storyrun.ts`,
-  `MESSAGE_TARGET`). A chronicle an agent writes on `relic_comm_message_box` may need `advance`.
+  completes (`drivers/swg-source/storyrun.ts`, `MESSAGE_TARGET`). On bridge 8 it is shown with the
+  bridge's own window with an OK button only (`ask kind=ok`, owned by the player, answered through
+  `gmBridgeAnswer` as the other kinds), and completed with `advance` when the answer is `yes`; on an
+  older bridge with `narrate how=box`, completed at once. A chronicle an agent writes on
+  `relic_comm_message_box` may need `advance`.
+- Bridge 8 also writes a line `ChroniclesMessageBoxCompleted page=… button=… phase=… task=… inDevice=…`
+  to the game server's log (channel `gm_bridge`) when the game's own window answers, to tell apart
+  why it does not complete (issue #313). *Unverified* until read on a game with bridge 8.
 - A comm message task left open at logout never completes by itself
   ([chronicle limits](chronicle-limits.md)).
 - A story started for a character who is offline plays its first steps while the game is still

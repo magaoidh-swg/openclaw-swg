@@ -100,6 +100,15 @@ game:
 - **What an upgrading server sees**: build `origin/main` in a worktree of its own (`git worktree add`,
   with `node_modules` linked), start it on a database of your own, put the old state in through its
   data API, stop it, and start your branch on the same database. Remove the worktree after.
+- **What the game says about itself** (the bridge's `hello`: its version, `detached=`, `builder=`) needs a
+  game that answers. Give the stack a made-up one: a container of `node:24` (it runs the `.ts` file as it is)
+  that starts the repository's fake Docker engine (`startFakeDocker` in `packages/docker-engine/fake-docker.ts`)
+  with `TMPDIR` on a named volume the service's container also mounts, sets a container (the
+  `SWG_MCP_SERVER_CONTAINER` name) whose `onExec` answers the console's `ping`, `game enumerate` and `hello`
+  as `boot()` in `drivers/swg-source/story.test.ts` does, and links its socket to a fixed name; the service reads
+  it from `SWG_MCP_CONFIG` (`{"socketPath": "/<volume>/docker.sock"}`). The service asks `hello` once for each
+  start of the game: give the container a new `startedAt` to make it ask again. Never mount the host's
+  Docker socket into a test stack.
 - **A turn of the runner** has no API to add one either: insert a `queued` row into `turn` in the
   SQLite file, and a Studio started beside the service claims it (with no model set it ends as
   failed, which is enough to see what the turn was given).
