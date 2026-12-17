@@ -40,7 +40,7 @@ class Settings(BaseSettings):
     history_limit: int = Field(default=40, description="Most earlier messages of a conversation sent to the model.")
     runner: bool = Field(
         default=True,
-        description="Run the turns of the names that are answered here (the Names page). Off: they expire.",
+        description="Run the turns of the names of the Names page. Off: they expire.",
     )
 
 

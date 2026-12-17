@@ -107,8 +107,8 @@ export interface SwgSettings {
   /** Credits' worth one agent may give in a UTC day before a gift waits for a person. */
   budgetAgentDay: number;
   /**
-   * Whether this service reads the game's agent inbox (intake.ts): `off` (the default: an agent host
-   * may be reading it, and two readers lose each other's messages), `record`, `answer-refusals`.
+   * Whether this service reads the game's agent inbox and answers it (intake.ts): `off` (the
+   * default: another reader of the inbox, such as an agent host, would lose messages to it) or `on`.
    */
   tellIntake: TellIntakeMode;
   /** The agent's name in game (Core3.AgentChat.Name), for the Names page; the inbox says it too. Default `GM`. */

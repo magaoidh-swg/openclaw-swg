@@ -93,8 +93,13 @@ game:
 - **Wait for `load`, not `networkidle`.** The live tick and Vite's own socket keep the network busy:
   a screenshot that waits for an idle network times out. Wait for a text of the page's own content.
 - **Started from WSL through `wsl -e bash -lc`, a background process dies with that shell** (`&` and
-  `nohup` are not enough): start each with `setsid -f`. From Git Bash on Windows, a path argument such
-  as `/turns` is turned into a Windows path: set `MSYS_NO_PATHCONV=1`.
+  `nohup` are not enough): start each with `setsid -f`. `setsid` forks, so the pid of `setsid cmd &` is
+  not the service's: stop it by the pid that listens on its port (`ss -ltnp`), after checking its
+  working folder is yours. From Git Bash on Windows, a path argument such as `/turns` is turned into a
+  Windows path: set `MSYS_NO_PATHCONV=1`.
+- **What an upgrading server sees**: build `origin/main` in a worktree of its own (`git worktree add`,
+  with `node_modules` linked), start it on a database of your own, put the old state in through its
+  data API, stop it, and start your branch on the same database. Remove the worktree after.
 - **A turn of the runner** has no API to add one either: insert a `queued` row into `turn` in the
   SQLite file, and a Studio started beside the service claims it (with no model set it ends as
   failed, which is enough to see what the turn was given).

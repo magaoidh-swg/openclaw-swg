@@ -199,7 +199,7 @@ export interface Wake {
 export type WakeSkip = "no_name" | "agent_off" | "busy" | "events_per_day" | "day_tokens" | "day_cost";
 
 export const wakeSkipWords: Record<WakeSkip, string> = {
-  no_name: "no name bound to that mode is answered here (an agent host may be answering it)",
+  no_name: "no name bound to that mode is answered here (none is set up, or one kept from before an update waits for a person on the Names page)",
   agent_off: "the mode's agent is switched off",
   busy: "a turn of that player's lane is running, and reads its scene itself",
   events_per_day: "the name's turns started by events for today are used up",

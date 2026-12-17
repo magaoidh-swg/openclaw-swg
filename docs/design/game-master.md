@@ -217,12 +217,14 @@ an id, a name, one mode, a switch, at most one connection key (kept as its SHA-2
 added, when it was last used.
 
 **The product defines its agents.** `DEFINED_AGENTS` holds one for each mode: Game master,
-Support, Narrator, Studio author, QA, Developer, each with what it is for and where it runs. A
-server gets those whose mode it has, made in the store when the service starts; nobody adds one.
-An agent runs **here** (the Studio author, inside the Studio service) or **outside**: a program
-that connects to `/mcp` with a key, such as the agent host or a coding tool. The runner of the
-agents inside ([agents-inside](../proposals/agents-inside.md)) runs a mode's turn as that mode's
-agent, and only while it is on.
+Support, Staff, Narrator, Studio author, Reviewer, QA, Developer, each with what it is for and where
+it runs. A server gets those whose mode it has, made in the store when the service starts; nobody
+adds one. Every agent runs **here**: the runner's turns, the Studio author and the review job, in
+the Studio service ([where the agents run](../proposals/agents-inside.md)). QA and the Developer
+are the two that are programs a person runs, a test runner or a coding agent, which connect to
+`/mcp` with a key. The runner runs a mode's turn as that mode's agent, and only while it is on. A
+key a person made on the Agents page for an agent that runs here (before it did) still opens it
+until a person takes it away there.
 
 **The keys of the configuration belong to their mode's agent.** `SWG_MCP_TOKEN` is the Developer's,
 `SWG_MCP_TOKEN_<MODE>` that mode's agent's: a call made with one is recorded under that agent, and
@@ -1328,11 +1330,10 @@ support fix moved their belongings to.
 
 A player writes `/tell <name> ...`. The game's chat server appends the tell to the inbox file
 ([the protocol](gm-bridge-protocol.md#4-tells-to-the-bridge)), and the game master service takes
-it in: it keeps the tell once, decides from the names table where it would go, and records the
-decision. For most names no model runs and nothing answers: a routed tell is recorded as "would go to
-Support (support)". A tell to a name that is answered here becomes a turn of this application's own
-agent ([a turn of the runner](#a-turn-of-the-runner)). It is the start of [running the agents
-inside](../proposals/agents-inside.md).
+it in: it keeps the tell once, decides from the names table where it goes, and records the
+decision. A routed tell becomes a turn of this application's own agent ([a turn of the
+runner](#a-turn-of-the-runner)): every name is answered here ([where the agents
+run](../proposals/agents-inside.md)).
 
 ```mermaid
 flowchart TB
@@ -1342,17 +1343,17 @@ flowchart TB
         read["Intake (drivers/swg-source/tells.ts)<br/>reads from its saved place, every 3 seconds"]
         route{"Routing (packages/core/route.ts)<br/>is it a name, switched on, has it text,<br/>may this sender use it?"}
         ask["inspect the sender<br/>only for a name for the server's team;<br/>the answer is kept 3 minutes"]
-        answer["One tell back: why it was refused<br/>only with tellIntake answer-refusals,<br/>once per sender in ten minutes"]
+        answer["One tell back: why it was refused<br/>by a name that exists and is answered,<br/>once per sender in ten minutes"]
+        desk["Turn desk (packages/core/desk.ts)<br/>a turn in the player's lane"]
     end
     store[("Store<br/>tell: once, by its key<br/>name: the names<br/>kv: the reader's place")]
-    host["An external host's plugin<br/>reads the same file from its own place"]
-    pages["Tells page, Names page"]
+    pages["Tells page, Names page, Turns page"]
     player --> chat
     chat -- "inbox file" --> read
-    chat -. "the same file" .-> host
     read --> route
     route -- "a staff name" --> ask --> route
-    route -- "routed: would go to Support (support)" --> store
+    route -- "routed: to Support, answered here" --> store
+    route -- "routed" --> desk
     route -- "refused, with one reason" --> store
     route -- "refused, the name exists" --> answer
     store --> pages
@@ -1363,14 +1364,24 @@ flowchart TB
 | The line's reader | `packages/core/tells.ts` | One line of the inbox as a tell, its key, and who is staff out of an `inspect` line. Shared with the OpenClaw channel plugin, so both read a line alike |
 | The rules | `packages/core/route.ts` | For a tell, the names and what is known of the sender: routed to a name and its mode, or refused with one reason. Also what makes a name savable. Pure, with unit tests |
 | The intake | `drivers/swg-source/tells.ts` | Follows the file by byte offset with the tailer that follows the event file, asks the game about a sender, and saves its place |
-| Taking one tell in | `packages/core/intake.ts` | Keeps the tell once, routes it by the names table, hands it to the desk when its name is answered here, and sends the one refusal answer. Every driver's |
+| Taking one tell in | `packages/core/intake.ts` | Keeps the tell once, routes it by the names table, hands a routed tell to the desk, and sends the one refusal answer. Every driver's |
 | The Core3 intake | `drivers/core3/intake.ts`, `drivers/core3/chat.ts` | Long-polls the Core3 fork's REST inbox (`after`, saved in the store as `core3_inbox_after` after each message), takes each staff tell and mail in with the admin level the game reports, passes over the game's own events (`Server`), and starts from 1 again when the game's inbox did. Replies go through the reply endpoint, from the agent's one name; a player who went offline leaves the answer undelivered. Off by default: the inbox is one queue, and two readers lose each other's messages |
 | The store | Tables `tell` and `name` (migration 16); the key `inbox_position` | Each tell once, with its decision; the names; where the reader stands |
 | The pages | Names (Setup), Tells (Records), a count on Now | A name is added and changed with a form. The pages are there when the service reads the inbox: feature `tells`, `names` |
 
-**The names.** A name is what a player types after `/tell`. It is bound to one mode (a role of
-`drivers/swg-source/roles.ts`), says who may use it, can be switched off, and has a greeting line
-that is sent when a name answered here starts a conversation. The game's chat server writes tells for one name today
+**The names.** A name is what a player types after `/tell`. It is bound to one mode that the
+runner can answer (`inside` in `drivers/swg-source/roles.ts`), says who may use it, can be switched
+off, and has a greeting line that is sent when it starts a conversation. Every name is answered
+here.
+
+**A name that waits for a person.** The column `name.answers` says that a person chose to have the
+name answered here, and every save sets it. A row without it is one kept from a version in which a
+name could be left to an agent host, its tells recorded only (issue #229). It waits for a person: its tells
+are refused (`waiting`) and nothing is said to the sender, the game's events start nothing for it,
+no turn of it is queued, and the Names page and the Now page say that a person must choose its
+mode and save it. Nothing starts answering by itself after an update.
+
+The game's chat server writes tells for one name today
 (`agentChatName`); the service's setting `chatNames` lists the names the game writes tells for,
 and the Names page warns about a name that is not on it. A list in the game's chat server, a
 reserved name for each, and the admin level in `inspect` are issue #200.
@@ -1402,6 +1413,7 @@ whose bridge does not report it refuses every sender of such a name, with that r
 | `self` | The sender is one of the names: nothing a name sends may start anything |
 | `no_name` | The tell was sent to a name that is not on the Names page |
 | `off` | The name is switched off |
+| `waiting` | A name kept from before every name was answered here: nothing answers it until a person saves it |
 | `empty` | The tell has no text |
 | `not_allowed` | The name is for the server's team or for a list, and the sender is not one of them, or the game could not confirm it |
 
@@ -1414,9 +1426,8 @@ says it before the form is sent.
 
 | Value | What the service does |
 |---|---|
-| `off` | Does not read the inbox. The Names and Tells pages are not shown |
-| `record` (the default) | Reads, keeps and routes every tell. Says nothing to any player, except through a name answered here |
-| `answer-refusals` | The same, and a refused tell to a name that exists (switched off, or not for this sender) gets one tell back saying why: "Writer answers the server's team only." At most once per sender in ten minutes, and not for a tell that waited more than ten minutes to be read |
+| `off` | Does not read the inbox. The Names, Tells and Turns pages are not shown |
+| `on` (the default on SWG Source) | Reads, keeps and routes every tell, and hands a routed one to the turn desk. A refused tell to a name that exists (switched off, or not for this sender) gets one tell back saying why: "Writer answers the server's team only." At most once per sender in ten minutes, and not for a tell that waited more than ten minutes to be read. `record` and `answer-refusals`, the values from when a name could be answered outside, are read as `on` |
 
 | Question | Answer |
 |---|---|
@@ -1424,20 +1435,18 @@ says it before the form is sent.
 | What survives a restart of the game? | The same. A new container has a new, shorter inbox file: the reader sees the other inode or the smaller size and starts at the file's beginning |
 | What is read at the very first start? | Nothing that was written before it: the reader starts at the end of the file and saves that place at once |
 | What if the store cannot be written? | The reader goes back to where the round began and reads the lines again next time. It says so once in the service's log |
-| What if an external host's plugin reads the inbox too? | Both work. The file is only read, never cut, and each reader keeps its own place, so neither takes a tell from the other. With `record` the service says nothing, so the host's agent is the one voice. With `answer-refusals` both may tell a refused sender why (the plugin by its own `access` setting): keep `record` on such a server. The two decide by different settings: the Tells page shows what this service would do, not what the host did |
-| Does a tell wake an agent? | A tell to a name answered here becomes a turn of this application's runner ([a turn of the runner](#a-turn-of-the-runner)). For any other name, not from here: an external host's plugin still does that |
+| Does a tell wake an agent? | A routed tell becomes a turn of this application's runner ([a turn of the runner](#a-turn-of-the-runner)). A tell to a name that waits for a person wakes nothing |
 | Two tells with the same words in the same second? | From one sender to one name they are one tell: the chat server's time has whole seconds |
 | Where can a person see it? | The Tells page (every tell, by name and by decision), the Names page, and the count of the last day on Now |
 
 ### A turn of the runner
 
-A name can be **answered here**: a switch on the Names page, for a name bound to a mode the runner
-knows (support, the game master, staff, author and narrator: `inside` in `drivers/swg-source/roles.ts`). A routed tell to such a name
+Every name is **answered here**: a name is bound to a mode the runner knows (support, the game
+master, staff, author and narrator: `inside` in `drivers/swg-source/roles.ts`), and a routed tell to it
 becomes a **turn** in that player's lane, and this application answers it with its own agent:
 the runner in the Studio service claims the turn, runs the model with the mode's tools through
 `/mcp`, and reports how it ended. The service sends the answer as tells from the name. Nothing
-here runs for a name that is not answered here: its tells are recorded, and an agent host may
-answer them as before. The runner's side (the model's loop, its limits on time and tokens) is
+runs for a name that waits for a person ([a tell's way in](#a-tells-way-in)). The runner's side (the model's loop, its limits on time and tokens) is
 [the Studio's](#which-model-does-which-job); this section is the service's side, which holds
 every limit a model cannot argue with. The runner's own part is below,
 [the runner in the Studio](#the-runner-in-the-studio).
@@ -1641,8 +1650,8 @@ phase, a large reward, a protected character, a headline). Nothing about the eve
 `risky` it writes quests, stages scenes and gives waypoints, and every held reason waits
 ([a mode that acts alone](#a-mode-that-acts-alone)).
 
-**Only while its agent is on, and never twice.** No name bound to the mode answered here: nothing
-starts (an agent host may be answering that name; a name is answered here or there, never both).
+**Only while its agent is on, and never twice.** No name bound to the mode, or only one that waits
+for a person: nothing starts.
 The mode's agent switched off on the Agents page: nothing starts, and what waited or ran is stopped.
 A name switched off for players' tells still takes the game's events while its agent is on, which is
 how a game master runs with no name for requests (decision document, section 6.6).
@@ -1694,7 +1703,7 @@ is now:
 | `access` `godmode` | Dropped, replaced: a name for the team takes a lowest admin level, which the game's admin table records; god mode is a session switch a staff member turns on and off, not who they are |
 | What cannot be confirmed is refused | Held: an unanswered `inspect` refuses (`route.ts`) |
 | The game's answer about a sender is kept a minute | Held, three minutes (`SENDER_CACHE_MS`, `tells.ts`) |
-| One refusal tell to a sender every five minutes | Held, every ten (`REFUSAL_ANSWER_MS`); and only for a name answered here or with `tellIntake` `answer-refusals` |
+| One refusal tell to a sender every five minutes | Held, every ten (`REFUSAL_ANSWER_MS`); not for a name that waits for a person |
 | A tell handled once | Held: its key is unique in the store (`tell`), and the inbox is read by its saved place |
 | Tells written while nothing read are still answered; one older than ten minutes is kept and not answered | Held (`TELL_FRESH_MS`, `INBOX_POSITION_KEY`) |
 | "On it" after six seconds, "Still working" every 45, at most five; a tell the agent sent itself counts | Held: `startWorkingNotices` in the turn desk, with the agent's own tells noted by `gm.sendTell` (`activity.ts`) |
@@ -3211,7 +3220,8 @@ person is told what was refused and that nothing more was saved.
 
 Every model call the application itself makes is counted: a turn of the authoring agent (the jobs
 chat, story and arc), a character's one line (the job voice), and "try it" on the Settings page.
-The in-game game master is not: it runs on the agent host, with a model set there.
+The turns of the names, the game master's among them, are counted as well, with the model of the
+job "Answering a player in game".
 
 ```mermaid
 flowchart LR

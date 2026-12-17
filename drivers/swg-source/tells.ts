@@ -3,13 +3,9 @@
  * to the inbox file (settings.inboxFile); this reads it the way server.ts reads the bridge's
  * events: one reader, by byte offset, with the position saved in the store, so a restart neither
  * loses a tell nor takes one in twice. Each tell is kept once (its key is unique) with what the
- * names table decides about it (packages/core/route.ts). No model runs here: a routed tell is
- * recorded as "would go to <name> (<mode>)".
- *
- * An external host's channel plugin may read the same file: each reader keeps its own position.
- * So that such a server does not get two voices, this intake says nothing to a player unless
- * `tellIntake` is `answer-refusals`, and then only why a tell to a name that exists was refused,
- * at most once per sender in ten minutes.
+ * names table decides about it (packages/core/route.ts), and a routed tell becomes a turn of the
+ * runner (packages/core/intake.ts). No model runs here. A refused sender is told why only by a name
+ * that exists, at most once in ten minutes.
  */
 import { posix } from "node:path";
 import { tellTaker, type TellIntakeMode } from "../../packages/core/intake.js";
@@ -34,10 +30,7 @@ export interface TellIntakeDeps {
   inspect: (name: string, signal?: AbortSignal) => Promise<string>;
   /** Send a tell to a character, from a name (the game's agent name when none is given). */
   sendTell: (to: string, text: string, signal?: AbortSignal, from?: string) => Promise<unknown>;
-  /**
-   * The turns of this application's runner (turns.ts): a routed tell to a name that this
-   * application answers is handed here. Unset: tells are recorded only.
-   */
+  /** The turns of this application's runner (turns.ts): a routed tell is handed here. Unset (a test of the routing alone): tells are recorded only. */
   turns?: Pick<TurnDesk, "take">;
   now?: () => number;
   log?: (message: string) => void;

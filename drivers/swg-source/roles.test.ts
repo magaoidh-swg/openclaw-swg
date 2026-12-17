@@ -65,8 +65,8 @@ describe("what a role may read", () => {
 describe("modes", () => {
   it("each has its agent, defined by the product, and no agent is defined for a mode that does not exist", () => {
     expect(DEFINED_AGENTS.map((d) => d.mode).sort()).toEqual(MODES.map((r) => r.name).sort());
-    // the agents that run only here: the staff mode's (in-game only), the Studio's author and its review job; a mode the developer holds is never one a tell reaches
-    expect(DEFINED_AGENTS.filter((d) => d.runs === "here").map((d) => d.mode)).toEqual(["staff", "author", "reviewer"]);
+    // every agent runs here (issue #229) but QA and the developer, which are programs a person runs; a mode the developer holds is never one a tell reaches
+    expect(DEFINED_AGENTS.filter((d) => d.runs === "here").map((d) => d.mode)).toEqual(["gamemaster", "support", "staff", "narrator", "author", "reviewer"]);
   });
 
   it("are developer, qa, support, gamemaster, staff, author, reviewer and narrator", () => {

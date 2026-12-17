@@ -314,7 +314,7 @@ async def test_settings_keep_a_key_secret_and_give_each_job_its_model(
         "news": "environment",
         "review": "environment",
     }
-    assert first["elsewhere"][0][0] == "The in-game game master"
+    assert first["elsewhere"][0][0].startswith("A character of a scene")
     # no runner key of its own (#283): the page says the author token is also the runner's, and what to set
     assert len(first["warnings"]) == 1
     assert "GM_RUNNER_KEY" in first["warnings"][0]

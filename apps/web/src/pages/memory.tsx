@@ -182,7 +182,7 @@ export function MemoryPage() {
               return (
                 <Section key={key} title={name ? `The name ${name.name}` : `The name ${key}, not answered here`}>
                   <p className="text-sm text-muted-foreground">
-                    {name ? scopeLine(nameScope(key), mine.filter((l) => l.state === "active").length) : "No turn gets these: this name is not answered here. Answer it here on the Names page, or retire them."}
+                    {name ? scopeLine(nameScope(key), mine.filter((l) => l.state === "active").length) : "No turn gets these: this name is not answered here. Save it on the Names page, or retire them."}
                   </p>
                   <LessonList lessons={mine} actions={d.actions} onChanged={() => list.reload()} toolOfLesson={(l) => toolOf(l.scope, key)} />
                 </Section>

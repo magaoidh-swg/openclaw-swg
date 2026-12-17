@@ -121,7 +121,7 @@ JOBS: dict[JobId, JobKind] = {
     ),
     "answer": JobKind(
         label="Answering a player in game",
-        help="A name the Names page sets to be answered here, such as Support: the model reads the player's tell,"
+        help="Every name of the Names page, such as Support or the game master's: the model reads the player's tell,"
         " calls the mode's tools and writes the answer while the player waits. Use a model that calls tools well;"
         " every turn's tokens count against the name's limits.",
         max_tokens=8000,
@@ -264,16 +264,12 @@ def thinking_off(model: str, effort: Effort) -> dict[str, str]:
     return {"type": "disabled"}
 
 
-# Jobs the application does not do with a model of its own yet. Shown on the page so that nobody looks for them.
+# What uses a model without a job of its own on this page. Shown so that nobody looks for it.
 ELSEWHERE: tuple[tuple[str, str], ...] = (
     (
-        "The in-game game master",
-        "Runs live scenes and answers the names this application does not answer. It is an agent on your agent host"
-        " (OpenClaw), and its model is set there.",
-    ),
-    (
         "A character of a scene the game master stages live, or a placed one that only listens",
-        "The in-game game master is woken and answers through it.",
+        "A turn of the game master's name is woken and answers through it, with the model of"
+        ' "Answering a player in game".',
     ),
 )
 

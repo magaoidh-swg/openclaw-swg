@@ -55,7 +55,13 @@ export function agentState(a: AgentLike): "on" | "off" | "withdrawn" {
 export function connectsWith(a: AgentLike, fixed: ReadonlyArray<{ role: string; variable: string }>): string {
   if (a.revoked) return "Withdrawn: its key is refused, and its calls stay in the log under its name.";
   const configured = a.defined ? fixed.find((f) => f.role === a.defined) : undefined;
-  if (a.runs === "here") return configured ? `It runs in this application. It connects with the key ${configured.variable} of the server's configuration, which the Studio holds: there is nothing to set up.` : "It runs in this application. The server's configuration has no key for it, so it cannot connect.";
+  // The Studio's authoring agent connects with its mode's key of the configuration; every other agent that runs here gets a key for each turn.
+  if (a.runs === "here" && a.defined === "author") return configured ? `It runs in this application. It connects with the key ${configured.variable} of the server's configuration, which the Studio holds: there is nothing to set up.` : "It runs in this application. The server's configuration has no key for it, so it cannot connect.";
+  if (a.runs === "here") {
+    // a key given to a program before every agent ran here (issue #229) still opens it, until a person takes it away
+    const left = [...(a.keyed ? ["a key made here before"] : []), ...(configured ? [`the key ${configured.variable} of the server's configuration`] : [])];
+    return `It runs in this application: each of its turns gets a key of its own, and there is nothing to set up.${left.length ? ` A program can still connect as it with ${left.join(", or with ")}: take it away when nothing outside should act as it.` : ""}`;
+  }
   const ways = [...(a.keyed ? ["a connection key made here"] : []), ...(configured ? [`the key ${configured.variable} of the server's configuration`] : [])];
   if (!ways.length) return "No program connects as it yet. Connect a program to give it a key.";
   return `A program connects as it with ${ways.join(", or with ")}.`;

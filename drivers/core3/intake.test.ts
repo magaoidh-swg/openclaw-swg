@@ -97,7 +97,7 @@ async function boot(o: { answers?: boolean; level?: number; events?: string[]; e
   engine.set("game", game.container({ whoJson }));
   engine.set("game-db", game.container());
   const settings: SwgSettings = {
-    ...resolveSettings({ ...TEST_CONFIG, tellIntake: "record", agentChatName: "Holo", chatUrl: rest.url }),
+    ...resolveSettings({ ...TEST_CONFIG, tellIntake: "on", agentChatName: "Holo", chatUrl: rest.url }),
     socketPath: engine.socketPath,
     requestTimeoutMs: 5_000,
     luaWaitMs: 50,
@@ -123,7 +123,9 @@ async function boot(o: { answers?: boolean; level?: number; events?: string[]; e
   whenDecided((a) => desk.decided(a));
   // The name staff tell in game, bound to the staff mode, for the game's admins of level 1 and up, answered here.
   const s = await store();
-  await s.saveTellName(checkName({ name: "Holo", mode: "staff", access: "staff", level: o.level ?? 1, answers: o.answers ?? true, greeting: "", events: o.events ?? [], ...(o.eventsPerDay !== undefined ? { limits: { eventsPerDay: o.eventsPerDay } } : {}) }, { modes: MODES.map((r) => r.name), ownerOnly: ["developer"], inside: insideModes(BOOK), staffOnly: ["staff"], eventKinds: CORE3_EVENT_KINDS.map((k) => k.kind) }), "operator", "T");
+  const holo = checkName({ name: "Holo", mode: "staff", access: "staff", level: o.level ?? 1, greeting: "", events: o.events ?? [], ...(o.eventsPerDay !== undefined ? { limits: { eventsPerDay: o.eventsPerDay } } : {}) }, { modes: MODES.map((r) => r.name), ownerOnly: ["developer"], inside: insideModes(BOOK), staffOnly: ["staff"], eventKinds: CORE3_EVENT_KINDS.map((k) => k.kind) });
+  // answers: false is only ever a row kept from before every name was answered here (#229): a save always answers
+  await s.saveTellName(o.answers === false ? { ...holo, answers: false } : holo, "operator", "T");
   const server = createServer(settings, docker);
   const logged: string[] = [];
   const intake = createCore3Intake({ settings, store, chat, turns: desk, adminLevel: (name, signal) => server.adminLevel(name, signal), now: () => NOW, waitSeconds: 0, log: (m) => logged.push(m) });
@@ -183,12 +185,14 @@ describe("the Core3 inbox, read by this service", () => {
     expect(await (await store()).turns({ limit: 10 })).toEqual([]);
   });
 
-  it("a name not answered here records the tell and starts nothing", async () => {
-    const { rest, intake, store } = await boot({ answers: false });
+  it("a name kept from before every name was answered here (#229) records the tell, says nothing, and starts nothing, events neither", async () => {
+    const { rest, intake, store } = await boot({ answers: false, events: ["death"] });
     rest.say("Ann", "hello", 2);
+    rest.say("Server", "event death: Ann was killed by a krayt dragon at Tatooine (10, 20)", 0);
     expect(await intake.round()).toBe(1);
     expect(await (await store()).turns({ limit: 10 })).toEqual([]);
     expect(rest.replies).toEqual([]);
+    expect((await (await store()).tells({ limit: 10 }))[0]).toMatchObject({ decision: "refused", reason: "waiting" });
   });
 
   it("the staff agent switched off: nothing runs, and the asker is told", async () => {
@@ -313,10 +317,11 @@ describe("the Core3 server's events start turns (issue #264)", () => {
     expect(await turnsOf(one.store)).toHaveLength(1);
   });
 
-  it("a name chooses only the kinds the driver offers, and only when it is answered here", () => {
+  it("a name chooses only the kinds the driver offers", () => {
     const rules = { modes: MODES.map((r) => r.name), ownerOnly: ["developer"], inside: insideModes(BOOK), staffOnly: ["staff"], eventKinds: CORE3_EVENT_KINDS.map((k) => k.kind) };
     expect(() => checkName({ name: "Holo", mode: "staff", access: "staff", answers: true, events: ["landing"] }, rules)).toThrow(/"landing" is not one of the game's events a turn can start from: login, death, badge, ticket/);
-    expect(checkName({ name: "Holo", mode: "staff", access: "staff", answers: false, events: ["death"] }, rules).events).toBeUndefined();
+    // a form that still sends answers: false saves a name that is answered, with its events (#229)
+    expect(checkName({ name: "Holo", mode: "staff", access: "staff", answers: false, events: ["death"] }, rules)).toMatchObject({ answers: true, events: ["death"] });
     expect(() => checkName({ name: "Holo", mode: "staff", access: "staff", answers: true, events: ["death"] }, { ...rules, eventKinds: [] })).toThrow(/do not choose the game's events/);
   });
 });
