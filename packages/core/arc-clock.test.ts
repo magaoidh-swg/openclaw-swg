@@ -163,6 +163,31 @@ function behaves(name: string, open: () => Promise<Store>) {
       await s.updateArcRun(reprisal.id, { state: "ended", ended: iso(t + 4 * MIN), endCause: "last_phase" }, iso(t + 4 * MIN));
     });
 
+    it("writes next year's draft of a yearly arc that was missed or ended, once: its dates a year on, not armed, a follower following the copy (#191, slice 7)", async () => {
+      const s = await get();
+      const t = T0 + 40 * DAY;
+      const winter = await approved(s, id("yr-winter"), { starts: t - 2 * DAY, data: { schedule: { startBy: iso(t - DAY), repeat: "yearly" } } });
+      const spring = await approved(s, id("yr-spring"), { starts: t - 2 * DAY, data: { schedule: { startBy: iso(t - DAY), follows: [{ arc: [winter.id] }], repeat: "yearly" } } });
+      const once = await approved(s, id("yr-once"), { starts: t - 2 * DAY, data: { schedule: { startBy: iso(t - DAY) } } });
+      for (const a of [winter, spring, once]) await armArc(s, a, "operator", iso(t - 3 * DAY));
+      const moves = (await clock(t)).schedule;
+      expect(await placeOf(winter.id)).toBe("missed");
+      const copyOf = async (arc: string) => (await s.kvGet(`arc.yearly.${arc}`)) ?? "";
+      const winterCopy = await s.getContent(await copyOf(winter.id));
+      const springCopy = await s.getContent(await copyOf(spring.id));
+      expect(winterCopy).toMatchObject({ id: `${winter.id}-y2028`, kind: "arc", state: "draft", title: winter.title, starts: "2028-01-23T12:00:00.000Z" });
+      expect(JSON.parse(winterCopy!.data).schedule).toEqual({ startBy: "2028-01-24T12:00:00.000Z", repeat: "yearly" });
+      // the follower follows the copy of what it followed
+      expect(JSON.parse(springCopy!.data).schedule.follows).toEqual([{ arc: [winterCopy!.id] }]);
+      // not armed: a person approves and arms it
+      expect(await placeOf(winterCopy!.id)).toBeUndefined();
+      expect(moves.filter((m) => m.what === "drafted").map((m) => m.arc)).toEqual(expect.arrayContaining([winter.id, spring.id]));
+      expect(await logOf(winter.id)).toContain(`[schedule] it repeats yearly: next year's draft ${winterCopy!.id} was written, its dates a year on. It is not armed: a person approves and arms it`);
+      // an arc that does not repeat gets none, and the next minute writes nothing twice
+      expect(await s.kvGet(`arc.yearly.${once.id}`)).toBeUndefined();
+      expect((await clock(t + MIN)).schedule.filter((m) => m.what === "drafted" && [winter.id, spring.id].includes(m.arc))).toEqual([]);
+    });
+
     it("misses an arc whose window closed, and says so when it closed while the clock was not running", async () => {
       const s = await get();
       const t = T0 + 20 * DAY;

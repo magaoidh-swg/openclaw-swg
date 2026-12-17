@@ -32,6 +32,8 @@ import { parseEventLine, type AgentEvent } from "./bridge.ts";
 import { isSlot, liveKey, liveText, promptHash } from "../../packages/core/prompts.ts";
 import { LESSONS_HEADING, lessonsFor } from "../../packages/core/lessons.ts";
 import { INSIDE_MODES } from "./roles.ts";
+import { bars as roadmapBars } from "../../packages/core/roadmap.ts";
+import { roadmapArcs } from "../../packages/core/roadmap-read.ts";
 import { createReviewDesk, setReviewServer } from "../../packages/core/review.ts";
 
 const NOW = Date.parse("2026-12-16T12:00:00Z");
@@ -584,6 +586,28 @@ describe("arc", () => {
     await server.gm.arc({ action: "list" });
     tick = was;
     expect(await store.getArcRun(second)).toBeUndefined();
+  });
+
+  it("a season (#191, slice 7): three linked arc drafts pass the checks and stand on the roadmap as drafts, each after the one before", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-season-")), "stories.db");
+    const { server } = await boot(file);
+    const store = await sharedStore({ file }, {});
+    const phases = [{ title: "One", text: "x", days: 14 }];
+    const outcomes = [{ id: "driven-out", label: "Driven out" }, { id: "entrenched", label: "Entrenched" }];
+    // what the author is asked to do by "Write a season": one draft each, the first with its dates, each later one following the one before
+    const saved = (text: string) => /draft (\S+) saved/.exec(text)?.[1] ?? "";
+    const winter = saved(await server.gm.draft({ kind: "arc", title: "Smugglers' Winter", summary: "S", text: "x", starts: "2027-01-05T00:00:00Z", data: { phases, outcomes, schedule: { startBy: "2027-01-20T00:00:00Z" } } }));
+    const reprisal = saved(await server.gm.draft({ kind: "arc", title: "The Reprisal", summary: "S", text: "x", data: { phases, outcomes, schedule: { follows: [{ arc: winter, outcomes: ["driven-out"], afterDays: 3 }] } } }));
+    const port = saved(await server.gm.draft({ kind: "arc", title: "The Smugglers' Port", summary: "S", text: "x", data: { phases, schedule: { follows: [{ arc: reprisal }] } } }));
+    expect([winter, reprisal, port].every((id) => id !== "")).toBe(true);
+    const shown = roadmapBars((await roadmapArcs(store)).filter((a) => [winter, reprisal, port].includes(a.id)), Date.parse("2026-12-16T12:00:00Z"));
+    expect(shown.map((b) => [b.id, b.kind]).sort()).toEqual([
+      [winter, "draft"],
+      [reprisal, "draft"],
+      [port, "draft"],
+    ].sort());
+    // nothing of it runs or is on the roadmap until a person approves and arms it
+    for (const id of [winter, reprisal, port]) expect(await store.getArcSchedule(id)).toBeUndefined();
   });
 
   it("an approved arc starts with the owner's yes, counts, advances on an outcome and ends; every agent reads its phase", async () => {

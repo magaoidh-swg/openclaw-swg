@@ -16,6 +16,7 @@ import { dateWords, type Facts, type RunFact } from "./conditions.js";
 import { appliesNow } from "./content.js";
 import { arcPlanet, headlineFrom, postNews, type NewsOptions } from "./news.js";
 import { holdNow, mayStart, mustEnd, nextSince, runFacts, scheduleOf, type Schedule } from "./schedule.js";
+import { nextYear, yearlyKey, yearOn } from "./yearly.js";
 import type { ArcRun, ArcSchedule, Content, Store, StoredSetting } from "./store.js";
 import { parseOff, switchedOff, ZONES_OFF_KEY } from "./zones.js";
 
@@ -221,7 +222,7 @@ async function put(store: Store, was: ArcSchedule, change: Partial<ArcSchedule>,
 export interface ScheduleMove {
   arc: string;
   title: string;
-  what: "started" | "expired" | "missed" | "disarmed" | "held" | "released";
+  what: "started" | "expired" | "missed" | "disarmed" | "held" | "released" | "drafted";
   text: string;
 }
 
@@ -386,7 +387,44 @@ export async function clockArcs(store: Store, nowMs: number, deps: ClockDeps): P
     }
     await store.kvSet(LAST_RUN_KEY, now);
   }
+  // 6. a year of arcs: next year's draft of a yearly arc that is over. Writing a draft starts nothing,
+  // so it is done while the schedule is held or switched off too.
+  schedule.push(...(await yearlyDrafts(store, now)));
   return { moves, schedule };
+}
+
+/**
+ * Next year's draft of every arc approved with "repeats yearly" that has ended, expired or been
+ * missed, once for each arc (issue #191, slice 7). The draft is not approved and not armed: a
+ * person does both. Its id is kept under the arc (`yearlyKey`), and the arc's log says it.
+ */
+export async function yearlyDrafts(store: Store, now: string): Promise<ScheduleMove[]> {
+  const moves: ScheduleMove[] = [];
+  const missed = new Set((await store.listArcSchedules(["missed"])).map((r) => r.arc));
+  const arcs = (await store.listContent({ kind: "arc" })).filter((a) => a.state === "ended" || a.state === "archived" || (missed.has(a.id) && a.state !== "draft"));
+  const yearly = arcs.filter((a) => scheduleOf(a).repeat === "yearly");
+  if (!yearly.length) return moves;
+  // the copies already written, so a follower's copy follows the copy of what it followed
+  const copies = new Map<string, string>();
+  for (const a of (await store.listContent({ kind: "arc" })).filter((c) => scheduleOf(c).repeat === "yearly")) {
+    const id = await store.kvGet(yearlyKey(a.id));
+    if (id) copies.set(a.id, id);
+  }
+  // Every copy is named first (its id is the arc's and the year's, the same in every process that
+  // shares the store), so that a follower's copy follows the copy of what it followed, in any order.
+  const due = yearly.filter((a) => !copies.has(a.id));
+  for (const arc of due) {
+    const year = new Date(nextYear(arc, copies).starts ?? yearOn(now) ?? now).getUTCFullYear();
+    copies.set(arc.id, `${arc.id.replace(/-y[0-9]{4}$/, "").slice(0, 52)}-y${year}`);
+  }
+  for (const arc of due) {
+    const id = copies.get(arc.id) as string;
+    await store.kvSet(yearlyKey(arc.id), id);
+    await store.saveContent({ id, kind: "arc", ...nextYear(arc, copies) }, "clock", now);
+    await store.addArcLog(arc.id, "schedule", `it repeats yearly: next year's draft ${id} was written, its dates a year on. It is not armed: a person approves and arms it`, now);
+    moves.push({ arc: arc.id, title: arc.title, what: "drafted", text: `"${arc.title}" repeats yearly: next year's draft ${id} waits for a person` });
+  }
+  return moves;
 }
 
 /** How a person sees an arc's place on the roadmap. */

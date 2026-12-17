@@ -16,6 +16,7 @@ import { EFFORT_WORDS, MAKING, THINKING_WORDS, missing, starting, switchJob, swi
 import { ago } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { FeedbackBox } from "@/components/feedback";
+import { SeasonForm } from "./season-form";
 
 interface StoredPart {
   type: string;
@@ -235,9 +236,18 @@ function Chat({ conversation, initial, stored, onTurn, settings }: { conversatio
     onFinish: onTurn,
     onError: (e) => toast.error(e instanceof Error ? e.message : String(e)),
   });
+  // Write a season (issue #191, slice 7): the arc job is chosen for it, and the message is sent as the person's own.
+  const season = (text: string) => {
+    if (!choice || !settings) return;
+    const arc = switchJob(choice, "arc", settings.jobs, settings.providers);
+    chosen.current = arc;
+    setChoice(arc);
+    runtime.thread.append({ role: "user", content: [{ type: "text", text }] });
+  };
   return (
     <AssistantRuntimeProvider runtime={runtime}>
       <ChoiceBar choice={choice} onChange={setChoice} settings={settings} />
+      <SeasonForm onSend={season} disabled={!choice || !settings} />
       <Thread />
     </AssistantRuntimeProvider>
   );

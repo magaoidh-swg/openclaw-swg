@@ -6,6 +6,19 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### A year of arcs (#191, slice 7)
+
+No store migration, nothing to set.
+
+- **A yearly arc repeats as a draft.** When an arc approved with "repeats yearly" has ended, expired
+  or been missed, the clock writes next year's copy as a draft: the same words, phases and rules,
+  its dates a year on, following the next-year copies of what it followed. It is not approved and
+  not armed, and is written once; the arc's log says so. On the first minute after the update, a
+  yearly arc that is already over gets its copy.
+- **Write a season** in the Studio: a theme, the first and the last month and how many arcs (two to
+  six). The arc job is asked to read the roadmap and draft that many linked arcs, the first with its
+  dates and each later one following the one before, and to approve and arm nothing.
+
 ### The review job, the Studio and the Feedback page (#144, slice 7)
 
 No store migration (31 came with the service's side). A new job on the Settings page, **Reviewing
