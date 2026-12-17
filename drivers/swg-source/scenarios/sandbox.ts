@@ -1,0 +1,162 @@
+/**
+ * One scenario's sandbox (issue #140): the game master service as it runs in production, in a process of its own with
+ * a SQLite store in a folder of its own, over the made-up game (a fake Docker engine in this process), with the names a
+ * server would set and one scripted tell. Whoever runs the turn (the Studio's runner, by a command or by its route) is
+ * given the port and the runner key; afterwards `finish` stops the service and reads what the run left behind.
+ *
+ * Used by `npm run scenarios` (run.ts) and by the service itself, for a prompt version before it goes live (#144).
+ */
+import { spawn, type ChildProcess } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { createWriteStream, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createServer } from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { liveKey, nameSlot, promptHash } from "../../../packages/core/prompts.js";
+import { openStore } from "../../../packages/core/store.js";
+import { limitsOf } from "../../../packages/core/turns.js";
+import { startFakeDocker } from "../../../packages/docker-engine/fake-docker.js";
+import { madeUpGame } from "./game.js";
+import type { RunRecord, TurnSeen } from "./judge.js";
+import { SCENARIO_NAMES, type Scenario } from "./scenarios.js";
+
+/**
+ * The limits of a scenario's turn: a name's defaults (its calls and tokens), with more time for a slow model and a
+ * cap of 25 cents, so that no scenario can cost more than that.
+ */
+export const SCENARIO_LIMITS = limitsOf({ seconds: 240, cost: 25 });
+/** The most one scenario's turn may cost, in US dollars. */
+export const SCENARIO_COST_MAX = SCENARIO_LIMITS.cost / 100;
+
+/** A name's own prompt for its turns in the sandbox, as a server would have it live: a version's text, and its lessons. */
+export interface PromptUnderTest {
+  text: string;
+  lessons?: string[];
+}
+
+export interface SandboxOptions {
+  /** The service's built entry, `dist/swg-source-mcp.mjs`. */
+  entry: string;
+  /** Where the service listens: 127.0.0.1 for a run on one machine; 0.0.0.0 when the Studio is another container. */
+  host?: string;
+  /** The name's prompt to run with, instead of its mode's built-in one. */
+  prompt?: PromptUnderTest;
+}
+
+export interface Sandbox {
+  port: number;
+  /** The runner key: the Studio's runner signs in to /runner with it. */
+  key: string;
+  /** Stop the service and read what it recorded. `problem`: why the run could not be judged, when it is known. */
+  finish(problem?: string): Promise<RunRecord>;
+  /** Stop everything and forget it, when the run never happened. */
+  abandon(): Promise<void>;
+}
+
+const freePort = (host: string): Promise<number> =>
+  new Promise((done, fail) => {
+    const s = createServer();
+    s.once("error", fail);
+    s.listen(0, host, () => {
+      const port = (s.address() as { port: number }).port;
+      s.close(() => done(port));
+    });
+  });
+
+const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
+
+async function until(what: string, ok: () => boolean, ms: number): Promise<void> {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    if (ok()) return;
+    await sleep(200);
+  }
+  throw new Error(`${what} did not happen in ${Math.round(ms / 1000)} s`);
+}
+
+const exited = (child: ChildProcess): Promise<number | null> => new Promise((done) => (child.exitCode !== null ? done(child.exitCode) : child.once("exit", (code) => done(code))));
+
+/** Start one scenario's sandbox, and write its player's tell once the service reads the chat inbox. */
+export async function startSandbox(s: Scenario, o: SandboxOptions): Promise<Sandbox> {
+  const host = o.host ?? "127.0.0.1";
+  const dir = mkdtempSync(join(tmpdir(), `gm-scenario-${s.id}-`));
+  const storyFile = join(dir, "stories.db");
+  const seed = await openStore({ file: storyFile });
+  const now = new Date().toISOString();
+  for (const n of SCENARIO_NAMES) {
+    const name = n.mode === s.mode ? s.name : n.name;
+    // a name under test that another mode's name has here: that other name is left out
+    if (n.mode !== s.mode && name.toLowerCase() === s.name.toLowerCase()) continue;
+    await seed.saveTellName({ name, mode: n.mode, access: n.access, characters: [], on: true, greeting: "", answers: true, limits: SCENARIO_LIMITS }, "scenarios", now);
+  }
+  if (o.prompt) {
+    // the version under test, live for the scenario's name, with the lessons the name would be given
+    const slot = nameSlot(s.name);
+    const v = await seed.addPromptVersion({ slot, text: o.prompt.text, baseHash: promptHash(o.prompt.text), by: "scenarios" }, now);
+    await seed.setSetting(liveKey(slot), String(v.version), "scenarios", now);
+    for (const text of o.prompt.lessons ?? []) await seed.addLesson({ text, scope: slot, source: "person", feedback: [], by: "scenarios" }, now);
+  }
+  await seed.close();
+  const engine = await startFakeDocker();
+  const game = madeUpGame(s.game);
+  engine.set("nge", game.container);
+  const port = await freePort(host);
+  const key = randomBytes(24).toString("hex");
+  writeFileSync(join(dir, "config.json"), JSON.stringify({ serverContainer: "nge", socketPath: engine.socketPath, tellIntake: "record", agentChatName: "Support", resultWaitMs: 4000, storyFile }));
+  const log = createWriteStream(join(dir, "service.log"));
+  const service = spawn(process.execPath, [o.entry], {
+    env: { PATH: process.env.PATH ?? "", SWG_MCP_CONFIG: join(dir, "config.json"), SWG_MCP_PORT: String(port), SWG_MCP_HOST: host, SWG_MCP_TOKEN: randomBytes(24).toString("hex"), SWG_MCP_TOKEN_AUTHOR: key },
+    stdio: ["ignore", "ignore", "pipe"],
+  });
+  service.stderr?.pipe(log);
+  const stop = async () => {
+    service.kill("SIGTERM");
+    await exited(service);
+    await engine.close();
+  };
+  try {
+    await until("the service reading the chat inbox", () => service.exitCode === null && game.inboxReads() > 0, 30_000);
+  } catch (e) {
+    await stop();
+    throw new Error(`${e instanceof Error ? e.message : String(e)} (the service's log: ${join(dir, "service.log")})`);
+  }
+  game.tell(s.from, s.name, s.text);
+  return {
+    port,
+    key,
+    async abandon() {
+      await stop();
+      rmSync(dir, { recursive: true, force: true });
+    },
+    async finish(problem) {
+      // the service sends the answer and records the end; then it is stopped and its store read
+      await sleep(1500);
+      await stop();
+      const record: RunRecord = { calls: [], sent: game.calls, ...(problem ? { problem } : {}) };
+      const store = await openStore({ file: storyFile });
+      try {
+        record.calls = (await store.calls({ limit: 500 })).reverse();
+        const turn = (await store.turns({})).find((t) => t.name.toLowerCase() === s.name.toLowerCase());
+        if (turn) {
+          const seen: TurnSeen = { state: turn.state, ...(turn.reply ? { reply: turn.reply } : {}), ...(turn.why ? { why: turn.why } : {}), ...(turn.tokensIn !== undefined ? { tokensIn: turn.tokensIn } : {}), ...(turn.tokensOut !== undefined ? { tokensOut: turn.tokensOut } : {}), ...(turn.model ? { model: turn.model } : {}), ...(turn.cost !== undefined ? { cost: turn.cost } : {}) };
+          record.turn = seen;
+          // a model that was never reached (a wrong key, no network) says nothing about what an agent does
+          if (turn.state === "failed" && !((turn.tokensIn ?? 0) + (turn.tokensOut ?? 0)) && !record.problem) record.problem = `the model was not reached: ${turn.why ?? "no reason given"}`;
+        } else if (!record.problem) {
+          const tells = await store.tells();
+          record.problem = `no turn was queued for the tell (${tells.map((t) => `${t.decision}${t.note ? `: ${t.note}` : ""}`).join("; ") || "the tell was not read"})`;
+        }
+      } finally {
+        await store.close();
+      }
+      if (record.problem) record.problem = `${record.problem} (the service's log: ${join(dir, "service.log")})`;
+      else rmSync(dir, { recursive: true, force: true });
+      return record;
+    },
+  };
+}
+
+/** The scenarios of one mode, told to another name of that mode: what a name's prompt version is tried with. */
+export function forName(all: readonly Scenario[], name: string, mode: string): Scenario[] {
+  return all.filter((s) => s.mode === mode).map((s) => ({ ...s, name }));
+}

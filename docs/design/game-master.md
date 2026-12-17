@@ -3006,6 +3006,46 @@ flowchart TB
 | A name is no longer answered here? | Its versions and lessons stay; no turn reads them. The Memory page lists its lessons as given to nobody |
 | A name is renamed? | A name's prompt and lessons follow its spelling in lower case: a new name starts from its mode's prompt |
 
+### A version's scenarios, before it goes live
+
+A version of a name's prompt can be tried with the scenarios of the name's mode
+([docs/scenarios.md](../scenarios.md)) before a person makes it live (issue #144, slice 9). On the
+Prompts page each version says how its scenarios stand; **Run its scenarios** first says what the
+run costs (how many, the cap of 25 cents each, what the last run here cost) and starts only on a
+second click. **Make live** first says what is not known or failed (not run, still running, cut
+short, or which failed) and goes ahead on a second click: nothing is blocked, and nothing goes live
+unread. The run's code is `drivers/swg-source/scenarios/prompt-runs.ts`.
+
+```mermaid
+sequenceDiagram
+    participant P as A person (Prompts page)
+    participant S as Game master service
+    participant B as A sandbox (the service again, its own process and store, over the made-up game)
+    participant R as Studio (POST /studio/scenarios/turns)
+    participant M as The answer job's model
+    P->>S: run the scenarios of version 2 of Helpdesk
+    S->>S: keep the run as running (scenarios.run.name-helpdesk.v2)
+    loop each scenario of the support mode
+        S->>B: start, with Helpdesk, version 2 live and its lessons, and the scripted tell
+        S->>R: run one turn against the sandbox's port
+        R->>B: claim the turn, call its tools with the turn's token
+        R->>M: the turn
+        R-->>S: how the turn ended
+        S->>B: stop, read its activity log and the game's record
+        S->>S: judge the scenario, keep its result
+    end
+    P->>S: read the run, then make version 2 live (asked once more when a scenario failed)
+```
+
+| Question | Answer |
+|---|---|
+| Where is a run kept? | In the store's key-value table, `scenarios.run.<slot>.v<version>`: who started it, when, each scenario's result and cost. What the last run cost for each scenario is `scenarios.cost.each`, for the next estimate |
+| The service restarts during a run? | The sandboxes are its own child processes and stop with it. The run's row stays `running`; after 45 minutes the page shows it as cut short, and "Make live" says so. Running it again starts it from the beginning |
+| The Studio restarts during a run? | That scenario's turn fails ("the Studio could not be asked" or its time runs out in the sandbox) and is shown as not judged; the run goes on with the next |
+| Who pays? | The Studio's answer job, with the model and key of the Settings page; each turn is on the Model use page as "scenario: <name>" |
+| Can a run change the game or the live prompt? | No: the sandbox is over the made-up game, with its own store; nothing of it reaches the server's store but the run's row |
+| What is not tried? | A Studio job's prompt (no scenario runs a job yet), and a name's tool lessons (only its lessons for every name and its own) |
+
 ### Which model does which job
 
 The Studio service does five jobs with a model: the chat, writing a story, writing an arc, a

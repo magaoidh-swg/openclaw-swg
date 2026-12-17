@@ -16,7 +16,7 @@ import { archivable, bars, chainOf, conflicts, inYear } from "../core/roadmap.js
 import { roadmapArcs } from "../core/roadmap-read.js";
 import { approvalContext, checkFeedback, FEEDBACK_STATES, FeedbackProblem, pauseWhy, storyContext, studioContext, ticketContext, turnContext, type FeedbackState } from "../core/feedback.js";
 import { pausedKey, pauseValue } from "../core/autonomy.js";
-import { checkLesson, LessonProblem, nameScope, roomFor } from "../core/lessons.js";
+import { checkLesson, LessonProblem, lessonsForName, nameScope, roomFor } from "../core/lessons.js";
 import { newIssueUrl, ProposalProblem, stripNames, type ReviewScope } from "../core/proposals.js";
 import { REVIEW_WEEKLY_KEY, ReviewProblem, type ReviewDesk } from "../core/review.js";
 import { NoteProblem, noteCharacter, noteName, noteRoom, noteText } from "../core/notes.js";
@@ -327,6 +327,15 @@ export interface WebOptions {
   groundPlanets?: readonly string[];
   /** Whether a player can stand at a point, as the planet's game server says now. Unset: this server cannot ask. */
   checkPlace?: (planet: string, x: number, z: number) => Promise<PlaceVerdict>;
+  /**
+   * The scenarios of a name's mode, run on a version of its prompt before it is made live (issue #144, slice 9;
+   * drivers/swg-source/scenarios/prompt-runs.ts). Unset: this server has none (another driver).
+   */
+  promptScenarios?: {
+    estimate: (mode: string) => Promise<unknown>;
+    runs: (slot: string, versions: readonly number[]) => Promise<unknown>;
+    start: (o: { slot: string; version: number; name: string; mode: string; prompt: { text: string; lessons: string[] }; by: string }) => Promise<unknown>;
+  };
   /** Whether the news names characters until the News page's switch is set (the server's configuration). Unset: named. */
   newsNames?: boolean;
   /**
@@ -931,8 +940,32 @@ export function createWeb(o: WebOptions): WebHandler {
       await store.setLessonState(l.n, lessonDo[2] === "retire" ? "retired" : "active", "operator", new Date(now()).toISOString());
       return json(res, 200, await store.getLesson(l.n));
     }
+    // A name's scenarios on a version of its prompt (issue #144, slice 9): what a run costs and how each stands; a
+    // person starts one. The version runs with the name's lessons, as its turns would; nothing is made live by it.
+    const scenariosOf = /^\/api\/prompts\/name\/([a-z][a-z0-9'-]{1,39})\/scenarios$/.exec(path);
+    if (scenariosOf) {
+      const ps = o.promptScenarios;
+      if (!ps) return json(res, 404, { error: "this server runs no scenarios" });
+      const name = (await answeredNames(store)).find((n) => nameSlot(n.name) === `name:${scenariosOf[1]}`);
+      if (!name) return json(res, 404, { error: `no name ${scenariosOf[1]} is answered here` });
+      const slot = nameSlot(name.name);
+      const versions = (await store.promptVersions(slot)).map((v) => v.version);
+      if (req.method === "POST") {
+        if (!o.runTool) return json(res, 403, { error: "this server does not let the web application run its scenarios (SWG_MCP_WEB_ACTIONS)" });
+        const body = await readBody(req, 1000).catch(() => undefined);
+        const v = typeof body?.version === "number" ? await store.getPromptVersion(slot, body.version) : undefined;
+        if (!v) return json(res, 400, { error: `version: one of the versions of ${slot}` });
+        const lessons = (await lessonsForName(store, name.name, [])).general.map((l) => l.text);
+        try {
+          await ps.start({ slot, version: v.version, name: name.name, mode: name.mode, prompt: { text: v.text, lessons }, by: "operator" });
+        } catch (e) {
+          return json(res, 409, { error: e instanceof Error ? e.message : String(e) });
+        }
+      }
+      return json(res, 200, { slot, name: name.name, mode: name.mode, estimate: await ps.estimate(name.mode), runs: await ps.runs(slot, versions) });
+    }
     // Prompts on a page (issue #144): a new version of a slot's text, and which version is live. A person's, as approvals are.
-    const promptOf = /^\/api\/prompts\/(job|name)\/([a-z][a-z0-9'-]{0,39})(\/live)?$/.exec(path);
+    const promptOf =/^\/api\/prompts\/(job|name)\/([a-z][a-z0-9'-]{0,39})(\/live)?$/.exec(path);
     if (promptOf && req.method === "POST") {
       if (!o.runTool) return json(res, 403, { error: "this server does not let the web application change its prompts (SWG_MCP_WEB_ACTIONS)" });
       const slot = `${promptOf[1]}:${promptOf[2]}`;

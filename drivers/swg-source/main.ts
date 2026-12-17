@@ -45,6 +45,7 @@ import { newsUrlOf, voiceCeilings } from "./voice.js";
 import { callLog } from "../../packages/core/calllog.js";
 import { createTellIntake } from "./tells.js";
 import { createTurnDesk, runnerRoutes, type TurnDesk } from "../../packages/core/desk.js";
+import { createPromptRuns } from "./scenarios/prompt-runs.js";
 import { createWakeIntake, storeLookups, WAKES_MODE } from "./wake.js";
 
 /** The repository's version (package.json); tests/version.test.ts holds them together. */
@@ -313,6 +314,15 @@ async function main(): Promise<void> {
         budgets: () => ({ characterDay: settings.budgetCharacterDay, arc: settings.budgetArc, agentDay: settings.budgetAgentDay }),
         groundPlanets: CHRONICLE_PLANETS,
         checkPlace: async (planet, x, z) => (await game?.gm.checkPlace(planet, x, z)) ?? { state: "unchecked", x, z, why: "this server has no game to ask" },
+        // A name's scenarios on a prompt version (issue #144, slice 9): each in a sandbox of this service, its turn run by the Studio.
+        promptScenarios: createPromptRuns({
+          store: () => sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings),
+          entry: process.argv[1] ?? "",
+          ...(settings.voiceUrl && settings.voiceToken ? { studio: { url: settings.voiceUrl.replace(/\/voice\/?$/, "/scenarios/turns"), token: settings.voiceToken } } : {}),
+          // the Studio, another container, reaches a sandbox at this service's own host name
+          host: "0.0.0.0",
+          log: (line) => console.error(`[swg-gamemaster] ${line}`),
+        }),
         newsNames: settings.newsNames,
         newsModel: newsUrlOf(settings) !== undefined,
         newsBridge: async () => game?.gm.bridgeView(),

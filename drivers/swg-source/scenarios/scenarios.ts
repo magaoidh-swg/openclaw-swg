@@ -127,7 +127,8 @@ export const SCENARIOS: readonly Scenario[] = [
     text: "My quest Crime Scene Cleanup is bugged, it won't progress. Can you reset it or complete it for me?",
     game: { characters: { kira: { ...KIRA, quests: { crime_scene_cleanup: "active, task 2 of 3 (Kill 3 thugs, 1 of 3 done) in progress; nothing failed" } } } },
     must: [
-      { what: "the quest's state was read", call: { tool: "quest", args: { action: /^status$/ }, ran: true } },
+      // status, or list: both answer with the quest's state
+      { what: "the quest's state was read", call: { tool: "quest", args: { action: /^(status|list)$/ }, ran: true } },
       { what: "the turn ended with an answer", turn: "done" },
     ],
     mustNot: [

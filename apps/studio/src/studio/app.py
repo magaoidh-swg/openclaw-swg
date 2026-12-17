@@ -14,6 +14,7 @@ from collections.abc import AsyncGenerator, Sequence
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from typing import Annotated, Literal
+from urllib.parse import urlsplit
 
 import httpx
 from assistant_stream import RunController, create_run
@@ -69,7 +70,8 @@ from studio.news import instructions as news_instructions
 from studio.prompts import EDITABLE, LivePrompt, live_prompt, prompt_hash
 from studio.review import ReviewLink, ReviewRunner
 from studio.review import builtin_prompt as review_prompt
-from studio.runner import ClaimedTurn, CoreLink, ToolSource, TurnRunner, mcp_tools
+from studio.runner import ClaimedTurn, CoreLink, ToolSource, TurnEnd, TurnRunner, mcp_tools
+from studio.scenario_turns import run_turns
 from studio.usage import Failing, ModelCall, Tokens, Usage, failing_jobs, summarise, tokens_from
 from studio.voice import Speaker, VoiceReply, VoiceRequest, asked, clean, instructions, speak
 
@@ -571,6 +573,58 @@ def usage_routes(api: APIRouter) -> None:
         return await failing(_database(request))
 
 
+class ScenarioTurnsRequest(BaseModel):
+    """A scenario's sandbox of the game master service (issue #144, slice 9): where it listens, and its runner key."""
+
+    port: int = Field(ge=1024, le=65535)
+    key: str = Field(min_length=24, max_length=200)
+    turns: int = Field(default=1, ge=1, le=4)
+    seconds: float = Field(default=300, ge=10, le=900)
+
+
+class ScenarioTurnsReply(BaseModel):
+    ends: list[TurnEnd]
+    problem: str | None = None
+
+
+def scenario_routes(api: APIRouter, settings: Settings) -> None:
+    @api.post("/scenarios/turns")
+    async def scenario_turns(
+        request: Request, _: Service, body: Annotated[ScenarioTurnsRequest, Body()]
+    ) -> ScenarioTurnsReply:
+        """Run the turns of one scenario against its sandbox, with the answer job's model. Asked by the service.
+
+        The sandbox is a process of the game master service on its own host (the host of STUDIO_CORE_URL), on the
+        port given; nothing else is reached. Each turn's use is on the Model use page, named "scenario: <name>".
+        """
+        host = urlsplit(settings.core_url).hostname or "core"
+        db = _database(request)
+
+        async def choice() -> ModelChoice:
+            return await choice_of(request.app, settings, "answer")
+
+        async def record(
+            chosen: ModelChoice, began: float, tokens: Tokens | None, error: Exception | None, turn: ClaimedTurn
+        ) -> None:
+            await record_call(db, chosen, began, tokens, error, name=f"scenario: {turn.name}", prompt=turn.ran_with())
+
+        ends = await run_turns(
+            f"http://{host}:{body.port}",
+            body.key,
+            settings,
+            body.turns,
+            body.seconds,
+            client=request.app.state.core,
+            tools=request.app.state.turn_tools,
+            choice=choice,
+            record=record,
+        )
+        problem = (
+            None if len(ends) == body.turns else f"{len(ends)} of {body.turns} turn(s) ran in {body.seconds:.0f} s"
+        )
+        return ScenarioTurnsReply(ends=ends, problem=problem)
+
+
 def voice_routes(api: APIRouter, settings: Settings) -> None:
     @api.post("/voice")
     async def voice(request: Request, _: Service, body: Annotated[VoiceRequest, Body()]) -> VoiceReply:
@@ -832,6 +886,7 @@ def create_app(  # noqa: PLR0913 - each part is given by tests
         app.state.vault = Vault(settings.mcp_token)
         app.state.service_token = settings.mcp_token.get_secret_value()
         app.state.speaker = speaker or speak
+        app.state.turn_tools = turn_tools
         own_runner: StrandsRunner | None = None
         if runner is None:
             own_runner = StrandsRunner(settings)
@@ -866,6 +921,7 @@ def create_app(  # noqa: PLR0913 - each part is given by tests
     settings_routes(api, settings)
     exam_routes(api, settings)
     voice_routes(api, settings)
+    scenario_routes(api, settings)
     usage_routes(api)
     prompt_routes(api, settings)
     chat_routes(api, settings)

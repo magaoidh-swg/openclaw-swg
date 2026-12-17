@@ -223,6 +223,7 @@ log, the Tools page, the settings and the words ([core3.md](core3.md#the-web-app
 | `SWG_MCP_WEB_PASSWORD` (or `_FILE`), at least 12 characters | The data API is on behind one operator password; the session is a cookie that lasts twelve hours |
 | Neither | The data API is off |
 | `SWG_MCP_VOICE_URL=http://studio:8090/studio/voice` | Where a character that answers by itself gets its line (the Studio service). Unset: no character can answer by itself. The token sent is the author mode's, or `SWG_MCP_VOICE_TOKEN` |
+| (the same address) | The Prompts page's scenarios of a name's prompt version (issue #144) ask the Studio at the address of `SWG_MCP_VOICE_URL` with `/scenarios/turns` for `/voice`, with the same token. Each scenario's sandbox is another process of this service listening on a free port of its own container: the Studio reaches it at the host of its `STUDIO_CORE_URL`, so the two must share a network (the compose stack does); no port is published |
 | `SWG_MCP_NEWS_URL=http://studio:8090/studio/news` | Where a model writes a rule-made headline again in a bulletin's voice (the Studio's job "Writing the news"). Unset: the address of `SWG_MCP_VOICE_URL` with `/news` for `/voice`; with neither, the News page has no switch for it. The same token as the voice |
 | `SWG_MCP_WEB_ACTIONS=on` or `off` | Whether the web application may run tools as the operator. Default: on behind a password, off when open |
 

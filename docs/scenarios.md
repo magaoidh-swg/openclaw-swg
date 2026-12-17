@@ -96,6 +96,11 @@ player got, the calls in order, the tokens and the cost. It is compared with the
 which is how a change to a prompt or a model shows what it broke. The command ends with 1 when a
 scenario failed.
 
+**Before a name's prompt goes live**, the same scenarios run from the Prompts page on a version of
+that name's prompt, with the model of the Settings page
+([the design](design/game-master.md#a-versions-scenarios-before-it-goes-live)): the scenarios of the
+name's mode, told to that name.
+
 **Kept with the release.** The release's run is committed as
 `docs/history/scenarios/v<version>.md` and `.json` in the release pull request, which lists its
 failures.

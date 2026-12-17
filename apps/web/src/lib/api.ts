@@ -3,6 +3,7 @@ import type { LoginView } from "./login";
 import type { FieldSpec } from "@/lib/schema";
 import type { ClosedAs, PlannedCall, TicketState } from "@/lib/tickets";
 import type { ZoneLine } from "@/lib/zones";
+import type { PromptScenarios } from "@/lib/scenarios";
 
 export interface Story {
   id: string;
@@ -1140,6 +1141,10 @@ export const api = {
   savePrompt: (slot: string, version: { text: string; base: string; why?: string }) => post<PromptSlotView>(`/api/prompts/${slot.replace(":", "/")}`, version),
   /** Make a version live; null: back to the built-in one. */
   setLivePrompt: (slot: string, version: number | null) => post<PromptSlotView>(`/api/prompts/${slot.replace(":", "/")}/live`, { version }),
+  /** A name's scenarios: what a run costs, and each version's run (issue #144, slice 9). */
+  promptScenarios: (slot: string) => request<PromptScenarios>(`/api/prompts/${slot.replace(":", "/")}/scenarios`),
+  /** Run the name's scenarios on one version of its prompt. It spends money: the page says how much first. */
+  runPromptScenarios: (slot: string, version: number) => post<PromptScenarios>(`/api/prompts/${slot.replace(":", "/")}/scenarios`, { version }),
   news: (all = false) => request<News>(`/api/news${all ? "?all=1" : ""}`),
   addNews: (headline: { text: string; planet: string; days: number }) => post<Headline>("/api/news", headline),
   editNews: (id: string, change: { text?: string; planet?: string; days?: number }) => post<Headline>(`/api/news/${id}`, change),
