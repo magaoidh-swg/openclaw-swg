@@ -9,6 +9,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { createDockerClient } from "../../packages/docker-engine/docker.ts";
 import { logFrames, startFakeDocker, type ExecReply, type FakeContainer } from "../../packages/docker-engine/fake-docker.ts";
 import { asPerson } from "../../packages/core/approvals.ts";
+import { BRIDGE_ANSWERS_SINCE } from "./hello.ts";
 import { createServer, type NgeSettings } from "./server.ts";
 import { BODY_FIRST_LINE, evalSource, JAVAC_SH, PRUNE_SH, WRITE_SH } from "./eval.ts";
 import { loadJournal } from "./gm.ts";
@@ -270,6 +271,28 @@ describe("inspect and quests", () => {
     expect(calls).toHaveLength(0);
     const text = await server.gm.quest({ player: "kira", action: "complete", name: "legacy_head_start" });
     expect(calls[0]).toMatchObject({ method: "quest", params: { player: "kira", action: "complete", name: "legacy_head_start" } });
+    expect(text).toContain("journalled (not undoable)");
+    expect(server.gm.journalEntries()[0]).toMatchObject({ tool: "quest", player: "kira", undoable: false, ok: true });
+  });
+
+  it("signal wakes a waiting step: checked, guarded, sent as signal, journalled and not undoable (#391)", async () => {
+    // a game whose bridge answers quest action=signal
+    const { server, calls } = await boot({
+      script: (c) =>
+        c.method === "hello"
+          ? { reply: `OK ${c.params.id} protocol=2 bridge=${BRIDGE_ANSWERS_SINCE.questSignal} verbs=hello,quest eval=0` }
+          : { reply: `OK ${c.params.id} accepted`, result: { ok: true, detail: `sent signal ${c.params.signal} to quest ${c.params.name} task 0` } },
+    });
+    const quests = () => calls.filter((c) => c.method === "quest");
+    await expect(server.gm.quest({ player: "kira", action: "signal", name: "corellia_cb_1_pointer" })).rejects.toThrow(/needs signal_name/);
+    await expect(server.gm.quest({ player: "kira", action: "signal", name: "corellia_cb_1_pointer", signal_name: "a.b" })).rejects.toThrow(/needs signal_name/);
+    await expect(server.gm.quest({ player: "kira", action: "signal", name: "corellia_cb_1_pointer", signal_name: "a b;c" })).rejects.toThrow(/needs signal_name/);
+    await expect(server.gm.quest({ player: "kira", action: "signal", signal_name: "cb_pointer_sinis" })).rejects.toThrow(/needs name/);
+    await expect(server.gm.quest({ player: "tobin", action: "signal", name: "corellia_cb_1_pointer", signal_name: "cb_pointer_sinis" })).rejects.toThrow(/protected character/);
+    expect(quests()).toHaveLength(0);
+    const text = await server.gm.quest({ player: "kira", action: "signal", name: "quest/corellia_cb_1_pointer", signal_name: " cb_pointer_sinis " });
+    expect(quests()[0]).toMatchObject({ method: "quest", params: { player: "kira", action: "signal", name: "corellia_cb_1_pointer", signal: "cb_pointer_sinis" } });
+    expect(text).toContain("sent signal cb_pointer_sinis to quest corellia_cb_1_pointer task 0");
     expect(text).toContain("journalled (not undoable)");
     expect(server.gm.journalEntries()[0]).toMatchObject({ tool: "quest", player: "kira", undoable: false, ok: true });
   });

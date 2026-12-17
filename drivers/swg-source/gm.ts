@@ -37,6 +37,7 @@ import {
   SLOT_NAME,
   QUEST_MATCH,
   QUEST_NAME,
+  QUEST_SIGNAL,
   QUEST_READS,
   type QuestAction,
   playerArg,
@@ -114,7 +115,7 @@ import { arcBudgetLine, arcCost, dayStart, fmt, left, payoutAt, rewardGifts, rew
 import type { GameEvent, Gift } from "../../packages/core/store.js";
 import { createStoryRunner, REHEARSAL_MOVES, REHEARSED, SCENE_TARGET } from "./storyrun.js";
 import { WAYPOINT_ACTIONS } from "./bridge.js";
-import { answers, asksOk, hasVerb, missingVerb } from "./hello.js";
+import { answers, asksOk, BRIDGE_ANSWERS_SINCE, bridgeName, hasVerb, missingVerb } from "./hello.js";
 import { createVerbs } from "./verbs.js";
 import { deskOf } from "./tickets.js";
 import { reasonAskerOf } from "./ticketask.js";
@@ -1881,6 +1882,18 @@ export function createGm(d: GmDeps) {
       }
       const name = p.name.trim().toLowerCase().replace(/^quest\//, "");
       if ((QUEST_READS as readonly string[]).includes(action)) return readVerb("quest", { player, action, name }, signal);
+      if (action === "signal") {
+        // the tool's argument is signal_name: `signal` here is the call's AbortSignal
+        if (typeof p.signal_name !== "string" || !QUEST_SIGNAL.test(p.signal_name.trim())) {
+          throw new Refusal("action=signal needs signal_name: the signal the quest's waiting step listens for (letters, digits, _ and -), as quest action=status lists it");
+        }
+        const wake = p.signal_name.trim();
+        guardProtected(player, `quest signal on ${player}`);
+        // an older bridge does not know the action: never sent to find out
+        const info = await verbs.bridgeInfo(signal).catch(() => undefined);
+        if (info && !answers(info, "questSignal")) throw new Refusal(`quest action=signal needs bridge ${BRIDGE_ANSWERS_SINCE.questSignal}; the game runs ${bridgeName(info)}: update the game's scripts`, 4);
+        return asyncVerb("quest", { player, action, name, signal: wake }, { tool: "quest", player, detail: `quest signal ${wake} to ${name} for ${player}`, undoable: false }, signal);
+      }
       guardProtected(player, `quest ${action} on ${player}`);
       return asyncVerb("quest", { player, action, name }, { tool: "quest", player, detail: `quest ${action} ${name} for ${player}`, undoable: false }, signal);
     },

@@ -112,10 +112,11 @@ delivered.
 | `action` | Params | Behaviour |
 |---|---|---|
 | `list` | `state` = `active` (default) or `completed`; `match` = substring | Names without the `quest/` prefix |
-| `status` | `name` | `active=` and `complete=` |
+| `status` | `name` | `active=` and `complete=`; from bridge 9, each step of the quest that waits for a signal: ` | waits task=<n> signals=<name>(<got>/<needed>),…`, read from the objvars the game's `wait_for_signal` script keeps on the player (`quest.wait_for_signal.<quest>.<task>`), the list its handler walks |
 | `grant` | `name` | Activates the quest without the acceptance window; the engine's result code is reported when it refuses |
 | `complete` | `name` | Only an **active** quest. Completes each active task first (a completed task can activate the next), then the quest itself if it is still open. The follow-on quest and the signals hang on the tasks, so this is what lets the game start the next quest; completing the quest alone skips them |
 | `clear` | `name` | Removes the quest, active or completed |
+| `signal` | `name`, `signal` (`[A-Za-z0-9_-]{1,64}`) | Bridge 9. Only an **active** quest with a step that waits for that signal name (its `SIGNAL_NAME` list, split on commas and matched exactly, as the game's handler does). Refused when any other waiting step, of this quest or another, listens for the same name: the game's handler wakes every one. Then `groundquests.sendSignal`, as the game's own senders do; the game counts it and completes the step a moment later (`messageTo`), so the event says what was sent and `status` says what followed |
 
 A name is resolved with `questGetQuestId`, a lookup by checksum in a table loaded at start-up that
 returns 0 for an unknown name; an unknown name is refused before any other quest call. Space quests
@@ -557,6 +558,7 @@ Two numbers, both in `script/gm/gm_bridge.java`, and both in the `hello` reply.
 | 6 | No new verb. `place` answers `v=@` and `v=~` (issue #238): the service reads them from this bridge on (`BRIDGE_ANSWERS_SINCE`) | [swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) pull request 24 |
 | 7 | No new verb. What `world` (`kind=object`) and `prop` place loses its template's scripts unless the call says `scripts=keep`; `hello` answers `detached=1` (issue #267; `BRIDGE_ANSWERS_SINCE`) | [swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) pull request 25 |
 | 8 | No new verb. `ask` takes `kind=ok`, a message with an OK button only (issue #313); `hello` answers `builder=` and `builderCredits=` (issue #267); a line of the game's own message window (`ChroniclesMessageBoxCompleted`) in the game server's log, channel `gm_bridge` (`BRIDGE_ANSWERS_SINCE`: `askOk`, `builder`) | [swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) pull request 26 |
+| 9 | No new verb. `quest` takes `action=signal` and its `status` lists the steps waiting for a signal (issue #391; `BRIDGE_ANSWERS_SINCE`: `questSignal`). Not in the game yet | [swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) pull request 27 |
 
 **What a caller does with it.** The service asks `hello` once for each start of the game, and
 again when the game has restarted (a new image can bring new scripts). It keeps the table above

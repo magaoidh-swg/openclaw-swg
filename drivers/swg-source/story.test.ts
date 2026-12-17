@@ -5330,6 +5330,12 @@ describe("zones that come and go", () => {
     expect(calls.filter((c) => c.method === "lair" && c.params.action === "place")).toHaveLength(1);
   });
 
+  it("a quest signal on a bridge before 9 is refused before anything is sent (#391)", async () => {
+    const { server, calls } = await boot();
+    await expect(server.gm.quest({ player: "kira", action: "signal", name: "corellia_cb_1_pointer", signal_name: "cb_pointer_sinis" })).rejects.toThrow("quest action=signal needs bridge 9; the game runs bridge 1: update the game's scripts");
+    expect(calls.filter((c) => c.method === "quest")).toHaveLength(0);
+  });
+
   it("a lair on a game without the verb is refused, by hand and in an arc's draft (#226)", async () => {
     const { server, calls } = await boot();
     await expect(asPerson("operator", () => server.gm.world({ action: "place", kind: "lair", lair: "bantha_herd", level: 20, planet: "naboo", x: -3000, z: 3000 }))).rejects.toThrow("this needs bridge 5; the game runs bridge 1: update the game's scripts");

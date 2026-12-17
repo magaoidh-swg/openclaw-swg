@@ -276,12 +276,13 @@ Examples:
 ```text
 Read and change an online character's ground quests (the quest journal).
 - list: quest names, state=active (default) or completed, optionally only those containing `match` (e.g. legacy).
-- status: whether `name` is active and whether it is complete.
+- status: whether `name` is active and whether it is complete, and each step of it that waits for a signal: `waits task=<n> signals=<name>(<got>/<needed>)`.
 - grant: start `name` without the acceptance window. The game may refuse (already complete, prerequisites): the refusal carries its result code.
 - complete: finish `name`, which must be active. The quest's own rewards are given and its scripts may start the next quest, as in play.
 - clear: remove `name` from the journal, active or completed, so it can be taken again.
+- signal: wake a step of `name` that waits for a signal (status lists them), as the game's own sender would: `signal_name` is one of the names status shows. The game then moves the step on in a moment, with its own counter, follow-on quest and messages; read status again to see it. Refused when the quest does not wait for that name, or when another waiting step of any quest of the character listens for it too (the game would wake them all). Use it for a player stuck on a waiting step whose sender failed, rather than complete, which skips every remaining step. A signal still skips what the player was meant to do to earn it: the game's sender (a conversation, an object, a place) may also give an item, count a collection or spawn something, which a signal does not. Find the sender first: find the signal name under dsrc/sku.0/sys.server/compiled/game/script/.
 Names are the files under dsrc/sku.0/sys.shared/compiled/game/datatables/questlist/quest/ without .tab (find them with find). To move a character along a chain: list their active quests, complete one, then list again to see what the game started next; repeat. Do not guess the next quest's name and do not skip ahead by granting later quests unless asked. Where a chain branches (faction, light or dark), read the quest's .tab with read and ask if the choice is not already given.
-grant, complete and clear: A change to a character in config protectedCharacters waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and approval shows how it stands. Journalled, not undoable (a completed quest's rewards stay). Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
+grant, complete, clear and signal: A change to a character in config protectedCharacters waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and approval shows how it stands. Journalled, not undoable (a completed quest's rewards stay). signal needs GM bridge 9. Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
 Space quests are a different system and are not covered.
 Names are checked against the game before anything is sent (the quest). One the game does not have is refused with close names to choose from, such as `the game has no creature named "crime_lord". Names with "crime": criminal, crimelord_guard.`: pick one and call again. When the game's tables cannot be read the call goes on, and its result says `name not checked`.
 Use when: For anything about a character's ground quests: what they have, whether one is done, starting, finishing or resetting one. Do not use eval for quests.
@@ -295,10 +296,11 @@ Examples:
 | Parameter | Type | Required | |
 |---|---|---|---|
 | `player` | string | yes | The character's first name (as in game; case does not matter). |
-| `action` | `list` / `status` / `grant` / `complete` / `clear` | yes |  |
+| `action` | `list` / `status` / `grant` / `complete` / `clear` / `signal` | yes |  |
 | `name` | string |  | status, grant, complete, clear: the quest name, e.g. legacy_head_start. |
 | `state` | `active` / `completed` |  | list: which quests (default active). |
 | `match` | string |  | list: only quest names containing this, e.g. legacy. |
+| `signal_name` | string |  | signal: the signal name a waiting step listens for, as status lists it, e.g. cb_pointer_sinis. |
 
 ## faction
 

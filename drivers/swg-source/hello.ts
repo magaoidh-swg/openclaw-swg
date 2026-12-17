@@ -77,6 +77,9 @@ export const BRIDGE_ANSWERS_SINCE = {
   // hello says whether the game was started with the character builder switched on (builder=) and whether it hands out
   // credits (builderCredits=) (issue #267; swgsource-dsrc pull request 26)
   builder: 8,
+  // quest takes action=signal (wake a step that waits for a signal, as the game's own sender does), and its status lists
+  // the steps waiting for a signal (issue #391; swgsource-dsrc pull request 27)
+  questSignal: 9,
 } as const;
 
 /** Whether this game's bridge gives that later answer. */

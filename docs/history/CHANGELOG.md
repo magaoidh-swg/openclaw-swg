@@ -6,6 +6,15 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **Wake a quest step that waits for a signal** (#391). Needs the GM bridge at swgsource-dsrc `gm-bridge-9` or later;
+  an older game refuses the action before anything is sent. `quest action=status` lists each step of a ground
+  quest that waits for a signal (its signal names and how many it has); `quest action=signal name=<quest>
+  signal_name=<name>` sends it the way the game's own sender does (`groundquests.sendSignal`), so the game counts
+  it, completes the step and runs what follows. Refused when the quest does not wait for that name, or when another
+  waiting step of the character listens for it too (the game would wake them all). Journalled, not undoable,
+  guarded for protected characters; Support may propose it in a ticket's plan, which a person approves. A player stuck on a waiting step
+  keeps the rest of the quest, where `complete` skipped it.
+
 - **The audit report counts a god's client housekeeping in one line, and shows an admin command once** (#389).
   While a character is in god mode the game writes every command it runs a second time, the game client's own
   requests included: an inventory open wrote eleven `getAttributesBatch` lines in a minute, and an hour of it
