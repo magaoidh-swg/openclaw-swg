@@ -390,7 +390,9 @@ with Lua that comes back with real results.
 
 The server also reports events to the agent (logins, logouts, badges, deaths,
 help tickets, city landings, and a turn every two hours) as AgentChat messages
-from `Server`. That is the fork's `gm_events` screenplay, not this driver.
+from `Server`. That is the fork's `gm_events` screenplay and `CreateTicketMessageCallback`,
+not this driver; what this service does with them is under
+[the game's events, as turns](#the-games-events-as-turns).
 
 ### save
 
@@ -492,7 +494,30 @@ Names page. A name bound to the staff mode with "Answered here" on becomes a tur
 runner: the Studio's runner (which signs in with `SWG_MCP_RUNNER_KEY`, or `SWG_MCP_TOKEN_AUTHOR` while none is set, as on every driver)
 claims it, the model gets the staff mode's tools for the one who asked, and the answer goes
 back through the reply endpoint. The Turns page shows each turn. The game's own events (from
-`Server`) are not taken in.
+`Server`) start turns only as the next section says.
+
+### The game's events, as turns
+
+The same inbox carries the game's own events (issue #264), one line each from `Server`, only while
+this service polls (`drivers/core3/events.ts` reads them):
+
+| The game's line | On the Names page | A turn when |
+|---|---|---|
+| `event login: Ann logged in at …` | "A login, with something open" | Ann has something open with the name: an approval still waiting that one of its turns asked for her, or a help ticket she filed in the last three days. At most one in twelve hours |
+| `event death: Ann was killed by …` | "A death" | always |
+| `event badge: Ann earned badge …` | "A badge" | always |
+| `event ticket: Ann filed a help ticket: …` | "A help ticket" | always; the turn reads the ticket's text |
+| `event logout`, `event landing`, `event dm_turn` | not offered | never: nothing to do for one who left, and a landing and the game master's turn name no character, while the staff mode acts for one |
+
+A name answered here starts turns from the kinds ticked on its form, and none by default. Each event
+starts at most one turn, of kind `game`, quiet (its answer is a note on the Turns page), in the
+lane of the character it names, of the first name in name order that ticked its kind and that
+**takes a tell from that character**: its access, with the admin level the game's online file
+(`onlineFile`) reports for them. A name for the game's admins starts nothing for a player who is not
+one, because the staff mode gives what it is asked to the one it acts for. And only while the staff
+agent is on, inside the name's turns a day started by events, its tokens and its cents. An event
+older than ten minutes, or read again (the inbox's place is saved after each message, and a turn's
+source is the message's time and number), starts nothing.
 
 To move a server from an agent host to this service, with nothing read twice:
 

@@ -6,13 +6,17 @@
  * the admin level the game reports for the sender, and handed to the turn desk when its name is
  * answered here.
  *
- * The game's own events (from `Server`, admin level 0) are passed over: they are not requests.
+ * The game's own events (from `Server`, admin level 0) are not requests: each one a name answered here chose
+ * (the Names page) starts at most one quiet turn of that name, by the rules of events.ts (issue #264).
  * A mail comes as one message, its text "mail from <name>: <subject>" and the body.
  */
+import type { TurnDesk } from "../../packages/core/desk.js";
 import { tellTaker, type TellIntakeMode, type TellTakerDeps } from "../../packages/core/intake.js";
+import { needsSender, routeTell, TELL_FRESH_MS, type Sender, type TellName } from "../../packages/core/route.js";
 import type { Store } from "../../packages/core/store.js";
-import { TURN_TEXT_MAX } from "../../packages/core/turns.js";
+import { laneOf, TURN_TEXT_MAX } from "../../packages/core/turns.js";
 import type { ChatClient, ChatMessage } from "./chat.js";
+import { eventWake, LOGIN_EVERY_MS, parseEvent, TICKET_OPEN_MS, type Core3Event } from "./events.js";
 
 /** Where the reader of the inbox stands, in the store's key-value table. */
 export const CORE3_INBOX_KEY = "core3_inbox_after";
@@ -21,10 +25,14 @@ export const POLL_WAIT_S = 20;
 /** After a failed poll, the next one waits this long. */
 export const RETRY_MS = 5_000;
 
-export interface Core3IntakeDeps extends Omit<TellTakerDeps, "settings" | "sendTell"> {
+export interface Core3IntakeDeps extends Omit<TellTakerDeps, "settings" | "sendTell" | "turns"> {
   settings: { tellIntake: TellIntakeMode; agentChatName: string };
   store: () => Promise<Store>;
   chat: ChatClient;
+  /** The turn desk: a tell is taken, an event wakes a name (issue #264). Unset: tells are recorded only, events start nothing. */
+  turns?: Pick<TurnDesk, "take" | "wake">;
+  /** An online character's admin level, as the game's online file says; undefined when it cannot be told. */
+  adminLevel?: (name: string, signal?: AbortSignal) => Promise<number | undefined>;
   waitSeconds?: number;
 }
 
@@ -50,6 +58,56 @@ export function createCore3Intake(deps: Core3IntakeDeps): Core3Intake {
     ...(deps.log ? { log: deps.log } : {}),
   });
 
+  /** What a character has open with a name, for a login: undefined when nothing, or when a login turn of theirs is recent. */
+  async function openFor(store: Store, name: TellName, player: string): Promise<string | undefined> {
+    const lane = laneOf(name.name, player);
+    const at = now();
+    const turns = await store.turns({ lane, limit: 50 });
+    const since = (t: { created: string }) => at - Date.parse(t.created);
+    if (turns.some((t) => t.kind === "game" && t.about === "event login" && since(t) < LOGIN_EVERY_MS)) return undefined;
+    for (const a of await store.approvals({ states: ["waiting"], limit: 200 })) {
+      if (a.turn === undefined) continue;
+      if ((await store.getTurn(a.turn))?.lane === lane) return `approval ${a.id} (${a.tool}), asked for them in turn ${a.turn} and still waiting for a person`;
+    }
+    const ticket = turns.find((t) => t.kind === "game" && t.about === "event ticket" && since(t) < TICKET_OPEN_MS);
+    if (ticket) return `the help ticket they filed (turn ${ticket.n}): ${/"([^"]*)"/.exec(ticket.text)?.[1] ?? "read it on the Turns page"}`;
+    return undefined;
+  }
+
+  /** One event of the game: at most one turn, of the first name (in name order) that chose its kind and takes it. */
+  async function event(store: Store, m: ChatMessage, ev: Core3Event, signal?: AbortSignal): Promise<boolean> {
+    if (!deps.turns || !ev.player) return false;
+    // what happened long ago is not acted on (the game queues events only while this service reads)
+    if (m.time !== undefined && now() - m.time * 1000 > TELL_FRESH_MS) return false;
+    const player = ev.player;
+    const names = (await store.tellNames()).filter((n) => n.answers && n.events?.includes(ev.kind)).sort((a, b) => a.name.localeCompare(b.name));
+    let sender: Sender | undefined;
+    for (const name of names) {
+      // The character must be one this name takes a tell from: its access, and the admin level the game reports for them.
+      // A name switched off for players' tells still hears the game's events, as on every driver.
+      const asked = { from: player, to: name.name, text: `event ${ev.kind}` };
+      const one = [{ ...name, on: true }];
+      if (needsSender(asked, one) && sender === undefined) {
+        const level = await deps.adminLevel?.(player, signal).catch(() => undefined);
+        sender = level === undefined ? {} : { admin: level > 0, level };
+      }
+      const routing = routeTell(asked, one, sender ?? {});
+      if (routing.decision !== "routed") {
+        deps.log?.(`event ${ev.kind} of ${player} started no turn of ${name.name}: ${routing.note}`);
+        continue;
+      }
+      const open = ev.kind === "login" ? await openFor(store, name, player) : undefined;
+      const w = eventWake(ev, { name: name.name, mode: name.mode, key: `${m.time ?? 0}-${m.id}`, ...(open ? { open } : {}) });
+      if (!w) continue;
+      const r = await deps.turns.wake(w).catch((e: unknown) => {
+        deps.log?.(`event ${ev.kind} of ${player} started no turn: ${e instanceof Error ? e.message : String(e)}`);
+        return undefined;
+      });
+      if (r?.turn) return r.added === true;
+    }
+    return false;
+  }
+
   async function round(signal?: AbortSignal): Promise<number> {
     if (deps.settings.tellIntake === "off") return 0;
     const store = await deps.store();
@@ -71,6 +129,9 @@ export function createCore3Intake(deps: Core3IntakeDeps): Core3Intake {
         // The game says who the sender is with each message: its account's admin level.
         const level = m.adminLevel ?? 0;
         if (await take(store, tell, async () => ({ admin: level > 0, level }), signal)) kept += 1;
+      } else {
+        const ev = parseEvent(m.text);
+        if (ev) await event(store, m, ev, signal).catch((e: unknown) => deps.log?.(`event ${ev.kind} could not be looked at: ${e instanceof Error ? e.message : String(e)}`));
       }
       after = m.id;
       // Saved after each message: a restart now does not take it in again, and a failure later does not lose it.

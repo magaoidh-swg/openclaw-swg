@@ -1412,6 +1412,13 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
     sqlite: [`alter table content add column scope text`],
     postgres: [`alter table content add column scope text`],
   },
+  // 34: which of the game's events start a turn of a name (issue #264): a JSON list of event kinds the driver offers
+  // (drivers/core3/events.ts); null for none. It adds a column to the table of 16.
+  {
+    id: 34,
+    sqlite: [`alter table name add column events text`],
+    postgres: [`alter table name add column events text`],
+  },
   // 33: what a turn read from the model's cache (issue #140): recorded beside its tokens, which the turn's limit and a
   // name's day count, and not in them. It adds a column to the table of 21.
   {
@@ -2061,7 +2068,7 @@ function toTell(r: TellRow): Tell {
   };
 }
 
-type NameRow = { name: string; mode: string; access: string; characters: string; is_on: number | string; greeting: string; updated: string; updated_by: string; answers: number | string | null; limits: string | null; level: number | string | null };
+type NameRow = { name: string; mode: string; access: string; characters: string; is_on: number | string; greeting: string; updated: string; updated_by: string; answers: number | string | null; limits: string | null; level: number | string | null; events: string | null };
 
 type TurnRow = {
   n: number | string; kind: string; name: string; mode: string; player: string; lane: string; state: string; tells: string; text: string; reply: string | null; why: string | null;
@@ -2136,7 +2143,14 @@ function toName(r: NameRow): TellName {
   } catch {
     // unreadable limits are the defaults
   }
-  return { name: r.name, mode: r.mode, access: r.access as TellName["access"], characters, on: Number(r.is_on) === 1, greeting: r.greeting, answers: Number(r.answers ?? 0) === 1, limits: limitsOf(limits), ...(Number(r.level ?? 0) > 0 ? { level: Number(r.level) } : {}), updated: r.updated, updatedBy: r.updated_by };
+  let events: string[] = [];
+  try {
+    const v: unknown = r.events ? JSON.parse(r.events) : [];
+    if (Array.isArray(v)) events = v.filter((e): e is string => typeof e === "string");
+  } catch {
+    // an unreadable list starts nothing
+  }
+  return { name: r.name, mode: r.mode, access: r.access as TellName["access"], characters, on: Number(r.is_on) === 1, greeting: r.greeting, answers: Number(r.answers ?? 0) === 1, limits: limitsOf(limits), ...(Number(r.level ?? 0) > 0 ? { level: Number(r.level) } : {}), ...(events.length ? { events } : {}), updated: r.updated, updatedBy: r.updated_by };
 }
 
 const clip = (s: string) => (s.length > CALL_TEXT_MAX ? `${s.slice(0, CALL_TEXT_MAX)}…` : s);
@@ -3072,16 +3086,16 @@ function build(db: Db, kind: string, where: string): Store {
     },
 
     async tellNames() {
-      return (await db.all<NameRow>("select name, mode, access, characters, is_on, greeting, updated, updated_by, answers, limits, level from name order by key")).map(toName);
+      return (await db.all<NameRow>("select name, mode, access, characters, is_on, greeting, updated, updated_by, answers, limits, level, events from name order by key")).map(toName);
     },
 
     async saveTellName(name, by, now) {
       await db.run(
-        `insert into name (key, name, mode, access, characters, is_on, greeting, updated, updated_by, answers, limits, level) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `insert into name (key, name, mode, access, characters, is_on, greeting, updated, updated_by, answers, limits, level, events) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          on conflict (key) do update set name = excluded.name, mode = excluded.mode, access = excluded.access, characters = excluded.characters,
            is_on = excluded.is_on, greeting = excluded.greeting, updated = excluded.updated, updated_by = excluded.updated_by,
-           answers = excluded.answers, limits = excluded.limits, level = excluded.level`,
-        [name.name.toLowerCase(), name.name, name.mode, name.access, JSON.stringify(name.characters), name.on ? 1 : 0, name.greeting, now, by, name.answers ? 1 : 0, JSON.stringify(name.limits), name.level ?? 0],
+           answers = excluded.answers, limits = excluded.limits, level = excluded.level, events = excluded.events`,
+        [name.name.toLowerCase(), name.name, name.mode, name.access, JSON.stringify(name.characters), name.on ? 1 : 0, name.greeting, now, by, name.answers ? 1 : 0, JSON.stringify(name.limits), name.level ?? 0, name.events?.length ? JSON.stringify(name.events) : null],
       );
       return { ...name, updated: now, updatedBy: by };
     },

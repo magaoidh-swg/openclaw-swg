@@ -20,9 +20,9 @@ import { ACCESS, ACCESS_WORDS, accessText, accessWords, answeredHere, decisionTe
 import { ActionsOff } from "@/pages/operate";
 
 type Limits = Record<(typeof LIMIT_WORDS)[number]["key"], string>;
-type Form = { name: string; mode: string; access: string; characters: string; on: boolean; greeting: string; answers: boolean; limits: Limits; level: string };
+type Form = { name: string; mode: string; access: string; characters: string; on: boolean; greeting: string; answers: boolean; limits: Limits; level: string; events: string[] };
 const NO_LIMITS: Limits = { seconds: "", calls: "", tokens: "", perDay: "", dayTokens: "", eventsPerDay: "", cost: "", dayCost: "", keepTurns: "", summariseAfter: "", idleHours: "", keepDays: "" };
-const EMPTY: Form = { name: "", mode: "", access: "everyone", characters: "", on: true, greeting: "", answers: false, limits: NO_LIMITS, level: "" };
+const EMPTY: Form = { name: "", mode: "", access: "everyone", characters: "", on: true, greeting: "", answers: false, limits: NO_LIMITS, level: "", events: [] };
 const formOf = (n: TellName): Form => ({
   name: n.name,
   mode: n.mode,
@@ -32,6 +32,7 @@ const formOf = (n: TellName): Form => ({
   greeting: n.greeting,
   answers: n.answers,
   level: n.level ? String(n.level) : "",
+  events: n.events ?? [],
   // a limit the service did not send (an older service) stays empty: the default
   limits: Object.fromEntries(LIMIT_WORDS.map((l) => [l.key, n.limits[l.key] === undefined ? "" : String(n.limits[l.key])])) as Limits,
 });
@@ -50,7 +51,7 @@ function NameForm({ list, old, answer, onSaved, onCancel }: { list: NameList; ol
     e.preventDefault();
     setBusy(true);
     try {
-      await api.saveName({ name: form.name.trim(), mode: form.mode, access: form.access, characters: form.access === "list" ? form.characters : "", on: form.on, greeting: form.greeting, answers: form.answers, limits: limitsOfForm(form.limits), ...(form.access === "staff" && form.level.trim() ? { level: Number(form.level) } : {}) });
+      await api.saveName({ name: form.name.trim(), mode: form.mode, access: form.access, characters: form.access === "list" ? form.characters : "", on: form.on, greeting: form.greeting, answers: form.answers, limits: limitsOfForm(form.limits), ...(form.access === "staff" && form.level.trim() ? { level: Number(form.level) } : {}), ...(list.eventKinds?.length ? { events: form.events } : {}) });
       toast.success(old ? `${form.name} is saved.` : `${form.name.trim()} is added.`);
       // a cents limit that cannot be applied to the model that answers is said now, not found later (#288)
       const unpriced = form.answers ? unpricedLimitText({ ...old?.limits, ...limitsOfForm(form.limits) }, answer) : undefined;
@@ -134,6 +135,21 @@ function NameForm({ list, old, answer, onSaved, onCancel }: { list: NameList; ol
             ? "This application's own agent answers the name's tells, with the mode's tools, for the player who asked and nobody else. Off: its tells are recorded only, and an agent host may answer them."
             : `This application can answer a name only in a mode its runner knows (${list.modes.filter((m) => m.inside).map((m) => m.title).join(", ") || "none"}). Its tells are recorded only.`}
         </p>
+        {form.answers && list.eventKinds?.length && list.modes.find((m) => m.name === form.mode)?.events ? (
+          <fieldset className="flex flex-col gap-2">
+            <legend className="text-sm font-medium">The game's events that start a turn of this name</legend>
+            <p className="text-xs text-muted-foreground">Each event starts at most one turn, about the character it names, only when this name takes a tell from that character and while the mode's agent is on, inside the turns a day started by events below. The turn's answer is not sent to anyone: it is its note on the Turns page. None ticked: events start nothing.</p>
+            {list.eventKinds.map((k) => (
+              <label key={k.kind} className="flex items-start gap-2 text-sm">
+                <input type="checkbox" className="mt-1" checked={form.events.includes(k.kind)} onChange={(e) => set({ events: e.target.checked ? [...form.events, k.kind] : form.events.filter((x) => x !== k.kind) })} />
+                <span>
+                  <span className="font-medium">{k.label}</span>
+                  <span className="block text-xs text-muted-foreground">{k.means}</span>
+                </span>
+              </label>
+            ))}
+          </fieldset>
+        ) : null}
         {form.answers ? (
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
             {LIMIT_WORDS.map((l) => (
@@ -229,6 +245,9 @@ function NameRow({ name, list, answer, onChanged }: { name: TellName; list: Name
           Each answer at most {name.limits.seconds} seconds and {name.limits.calls} tool calls{name.limits.cost ? ` and ${name.limits.cost} cents` : ""}; {name.limits.perDay} answers for one player in a day
           {name.limits.dayTokens ? `; ${name.limits.dayTokens.toLocaleString("en")} tokens a day for the name` : ""}
           {name.limits.dayCost ? `; ${name.limits.dayCost.toLocaleString("en")} cents a day for the name` : ""}
+          {mode?.events && list.eventKinds?.length
+            ? `; the game's events: ${name.events?.length ? name.events.map((e) => list.eventKinds?.find((k) => k.kind === e)?.label.toLowerCase() ?? e).join(", ") : "none chosen"}`
+            : ""}
           {mode?.events
             ? `; ${name.limits.eventsPerDay ? `${name.limits.eventsPerDay} turns a day started by the game's events, while its mode's agent is on${name.on ? "" : " (switched off for players' tells: events still reach it)"}` : "the game's events start no turn (0 a day)"}`
             : ""}

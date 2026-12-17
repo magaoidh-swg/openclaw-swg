@@ -117,6 +117,11 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
           "One answer of a name to one player, run by this application's own agent: from the tell (or the tells the player wrote while they waited) to the reply. A turn gets a key of its own that opens its mode for that player alone and stops working when the turn ends, so Stop is real: its next tool call is refused. It has limits: seconds, tool calls, tokens and cents for one answer, answers for one player in a day. Example: turn 12, kira to Support, 6 tool calls, answered in 40 seconds.",
       },
       {
+        word: "An event of the game",
+        means:
+          "What starts a turn that is not a tell: on a Core3 server, the game's own line about a character (a death, a badge, a help ticket, a login while they have something open), for a name that ticked that kind on the Names page and takes a tell from that character. The turn is quiet: its answer is a note on the Turns page. Example: Ann's death starts one turn of Holo; Bob, who is not an admin, starts none for a name of the game's admins.",
+      },
+      {
         word: "Turn the game started",
         means:
           "A turn that no tell started: a line heard or a fight in a scene, a quest of the game master's finished, something it placed found, a player with an open story back in the game, a player's answer in a window a turn opened, or a person's decision on a call a turn asked for. It runs as the name answered here for that mode, only while the mode's agent is on, at most so many a day, and acts for that one player. The player gets no notices and is sent nothing, unless it answers a turn whose answer was sent: its answer is a note on the Turns page. Each event starts one turn at most. Example: kira says \"Where is Pell?\" to an actor of the game master's scene; turn 31, started by what a scene sensed, has the actor answer her.",

@@ -1586,6 +1586,7 @@ own agent, in the lane of the player it concerns:
 | A player with an open story is back (the event the service asks the game to write at login, at most once in half an hour) | `story` | The same | The same |
 | A player answered, or closed, a window a turn opened (`ask`, or a ticket's "is it fixed?") | `answer` | The turn that opened it: its name, mode and lane | Sent to the player when that turn's was |
 | A person approved or refused a call or a ticket's plan that a turn asked for (`approval.turn`) | `decided` | The turn that asked | The same: Support tells the player the outcome without being asked again |
+| **Core3**: the game's own line in the agent inbox: a death, a badge, a help ticket, a login with something open (`drivers/core3/events.ts`, issue #264) | `game` | The first name answered here that ticked that kind on the Names page (`name.events`, migration 34) and takes a tell from the character, by its access and the admin level of the game's online file | A note on the Turns page |
 
 ```mermaid
 sequenceDiagram
@@ -1662,7 +1663,8 @@ answers a tell's turn is not quiet: its answer is sent as the tell's would be.
 | What survives a restart of the service? | The turns, queued ones too (they run when the runner claims them, unless they waited ten minutes). A turn that was running is `interrupted` and not run again; a quiet one tells nobody. The reader's place in the event file is in the store, and a read is handed on only after it is saved, so no event starts a second turn; `turn.source` is unique besides |
 | What is lost across a restart? | Events written while the service was down are read from the saved place and start their turns then, if their limits allow. A turn's working notices and its running model are memory only |
 | What survives a restart of the Studio? | As for a tell's turn: its token runs out and the sweep ends it as `timed_out`, quietly |
-| What survives a restart of the game? | The turns and the reader's place. A new event file (a new container) is read from its start; a source already kept starts nothing |
+| What survives a restart of the game? | The turns and the reader's place. A new event file (a new container) is read from its start; a source already kept starts nothing. On Core3 the inbox numbers from 1 again after the game starts: its place is read from the start of the new inbox, and an event's source is its time and number, so an old turn's source is never met again |
+| What survives a restart of the service on Core3? | The inbox's place, saved after each message: an event read before starts nothing; an event older than ten minutes starts nothing either. Which events a name chose is a column of `name` (migration 34) |
 | Two events for one story at once? | A story is one player's, and its turns are in that player's lane with the name: one runs at a time. What a scene senses while that lane's turn runs starts nothing: that turn reads `scene_events` itself |
 | An event while the player writes to the same name? | The same lane: they run one after another. A tell and a scene's moments are never merged into one turn |
 | Who may see what started a turn? | The Turns page: its kind, what it is about, the event's text, and its note |

@@ -87,6 +87,8 @@ export interface TellName {
   limits: TurnLimits;
   /** For a name for the server's team: the lowest admin level the game must report. Unset: any admin. */
   level?: number;
+  /** The game's events that start a turn of this name (a Core3 server, issue #264). */
+  events?: string[];
   updated?: string;
   updatedBy?: string;
 }
@@ -192,6 +194,8 @@ export interface NameList {
   /** What a name can be bound to. everyTool: never for a name everyone may use. */
   /** `prompt`: what a name of the mode works from until a version of its own is live; `tools`: the mode's tools, for a lesson about one. */
   modes: Array<{ name: string; title: string; everyTool: boolean; inside?: boolean; forStaff?: boolean; prompt?: string; tools?: string[]; events?: boolean }>;
+  /** The game's events a name may choose to start its turns from (a Core3 server); empty where the driver's own rules decide. */
+  eventKinds?: Array<{ kind: string; label: string; means: string }>;
   /** Every name the game's chat server writes tells for (the service's setting chatNames). */
   chatNames?: string[];
   names: TellName[];
@@ -1208,7 +1212,7 @@ export const api = {
   /** The names players can tell in game, what a name can be bound to, and what the service does with the game's tells. */
   names: () => request<NameList>("/api/names"),
   /** Add a name, or change the one with this name. */
-  saveName: (name: { name: string; mode: string; access: string; characters: string; on: boolean; greeting: string; answers: boolean; limits: Partial<TurnLimits>; level?: number }) => post<{ names: TellName[] }>("/api/names", name),
+  saveName: (name: { name: string; mode: string; access: string; characters: string; on: boolean; greeting: string; answers: boolean; limits: Partial<TurnLimits>; level?: number; events?: string[] }) => post<{ names: TellName[] }>("/api/names", name),
   removeName: (name: string) => post<{ names: TellName[] }>(`/api/names/${encodeURIComponent(name)}/remove`, {}),
   /** The runner's turns, newest first. */
   turns: (filter: { name?: string; state?: string; player?: string } = {}) => {

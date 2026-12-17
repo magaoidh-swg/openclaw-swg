@@ -235,7 +235,7 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
   async function wake(w: Wake): Promise<{ turn?: Turn; added?: boolean; skipped?: WakeSkip }> {
     const store = await deps.store();
     const all = await names();
-    const name = w.of ? findName(all, w.of.name) : all.filter((n) => n.answers && n.mode === w.mode).sort((a, b) => a.name.localeCompare(b.name))[0];
+    const name = w.of ? findName(all, w.of.name) : w.to ? findName(all, w.to) : all.filter((n) => n.answers && n.mode === w.mode).sort((a, b) => a.name.localeCompare(b.name))[0];
     if (!name || !name.answers || name.mode !== (w.of?.mode ?? w.mode)) return skip(w, "no_name");
     const agent = await deps.agentOf(name.mode).catch(() => undefined);
     if (!agent || agent.off || !deps.view(name.mode)) return skip(w, "agent_off");

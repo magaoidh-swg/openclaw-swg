@@ -37,6 +37,11 @@ export interface TellName {
    * of the game's admin table, read by the bridge's `inspect`). 0: any account in the table.
    */
   level?: number;
+  /**
+   * Which of the game's events start a turn of this name (issue #264), by the kinds its driver offers
+   * (drivers/core3/events.ts). None: events start nothing for it. The swg-source driver's events (#211) do not read it.
+   */
+  events?: string[];
   updated?: string;
   updatedBy?: string;
 }
@@ -159,6 +164,8 @@ export interface NameRules {
   inside?: readonly string[];
   /** Modes that give the one who asks what they ask for: never bound to a name everyone may use. */
   staffOnly?: readonly string[];
+  /** The game's events a name may choose to start its turns (issue #264): the driver's own kinds; none for a driver whose events are fixed. */
+  eventKinds?: readonly string[];
 }
 
 /**
@@ -206,5 +213,11 @@ export function checkName(input: Record<string, unknown>, rules: NameRules): Tel
   const wrong = limitsProblem(input.limits);
   if (wrong) throw new NameProblem(wrong);
   const limits = limitsOf(typeof input.limits === "object" && input.limits !== null ? (input.limits as Partial<TurnLimits>) : undefined);
-  return { name, mode, access: access as NameAccess, characters, on: input.on !== false, greeting, answers, limits, ...(level ? { level } : {}) };
+  // which of the game's events start a turn: only kinds this driver offers, and only for a name answered here
+  const offered = rules.eventKinds ?? [];
+  const asked = Array.isArray(input.events) ? input.events.map((e) => (typeof e === "string" ? e.trim().toLowerCase() : "")).filter(Boolean) : [];
+  const unknown = asked.find((e) => !offered.includes(e));
+  if (unknown !== undefined) throw new NameProblem(offered.length ? `"${unknown.slice(0, 40)}" is not one of the game's events a turn can start from: ${offered.join(", ")}.` : "This server's names do not choose the game's events: its driver starts turns from them by its own rules.");
+  const events = answers ? [...new Set(asked)] : [];
+  return { name, mode, access: access as NameAccess, characters, on: input.on !== false, greeting, answers, limits, ...(level ? { level } : {}), ...(events.length ? { events } : {}) };
 }

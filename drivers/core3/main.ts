@@ -27,6 +27,7 @@ import { holds, insideModes, OPERATOR_ROLE, roleTokensIn, tokenVariable } from "
 import { createTurnDesk, runnerRoutes } from "../../packages/core/desk.js";
 import { runnerKeyOf } from "../../packages/core/runner-key.js";
 import { createChatClient } from "./chat.js";
+import { CORE3_EVENT_KINDS } from "./events.js";
 import { createCore3Intake } from "./intake.js";
 import { BOOK, DEVELOPER, MODES, roleOptions } from "./roles.js";
 import { guidePrompts, guideResources, guideTool } from "../../packages/core/guides.js";
@@ -251,7 +252,9 @@ async function main(): Promise<void> {
                 chatName: settings.agentChatName,
                 chatNames: [settings.agentChatName],
                 actions: webActions,
-                modes: MODES.map((r) => ({ name: r.name, title: r.title, everyTool: r.tools === "all", inside: r.inside === true, forStaff: r.forStaff === true, prompt: r.prompt, tools: r.tools === "all" ? options.tools.map((t) => t.name) : [...r.tools], events: false })),
+                modes: MODES.map((r) => ({ name: r.name, title: r.title, everyTool: r.tools === "all", inside: r.inside === true, forStaff: r.forStaff === true, prompt: r.prompt, tools: r.tools === "all" ? options.tools.map((t) => t.name) : [...r.tools], events: r.inside === true })),
+                // the game's events a name answered here may choose (issue #264)
+                eventKinds: CORE3_EVENT_KINDS.map((k) => ({ kind: k.kind, label: k.label, means: k.means })),
               },
         turns: settings.tellIntake === "off" ? undefined : { stop: webActions ? (n: number) => desk.stop(n, OPERATOR_ROLE) : undefined },
       })
@@ -263,7 +266,7 @@ async function main(): Promise<void> {
   if (settings.tellIntake !== "off") {
     if (!chat) console.error("[swg-gamemaster] tellIntake is on, but the game's chat is not set (chatUrl and SWG_MCP_CHAT_TOKEN): the inbox is not read");
     else {
-      createCore3Intake({ settings, store, chat, turns: desk, log: (message) => console.error(`[swg-gamemaster] ${message}`) }).start();
+      createCore3Intake({ settings, store, chat, turns: desk, adminLevel: (name, signal) => game.adminLevel(name, signal), log: (message) => console.error(`[swg-gamemaster] ${message}`) }).start();
       console.error(`[swg-gamemaster] reading the game's agent inbox (${settings.tellIntake}): another reader of the same inbox would lose messages`);
     }
   }
