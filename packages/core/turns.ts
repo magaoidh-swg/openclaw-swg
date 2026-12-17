@@ -7,7 +7,7 @@
  * count the turn's calls, and make Stop real: a call after the end is refused.
  *
  * Pure: no I/O, no clock. The desk that keeps turns, makes tokens and tells players is
- * drivers/swg-source/turns.ts; the runner is apps/studio/src/studio/runner.py.
+ * packages/core/desk.ts; the runner is apps/studio/src/studio/runner.py.
  * Design: docs/proposals/agents-inside.md, section 5.
  */
 import { createHash, randomBytes } from "node:crypto";

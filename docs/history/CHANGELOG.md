@@ -6,6 +6,15 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### The runner's pieces shared by every driver (issue #240, part 1)
+
+Nothing to do for a running server: no store migration, no setting, nothing a person or an agent
+sees changes. The turn desk and the runner's routes (`packages/core/desk.ts`), the working notices
+(`packages/core/notices.ts`), what a mode is and the limits every mode has (`packages/core/roles.ts`),
+the modes' settings (`packages/core/modes.ts`) and the approvals of a driver's modes
+(`packages/core/mode-approvals.ts`) moved out of the swg-source driver, so the Core3 driver's staff
+mode and its turns use the same code (#240).
+
 ### A player's conversation, kept: the store and the window's settings (#217, second part)
 
 Read this before you update a running server: **store migration 30** (table `session_blob`) is

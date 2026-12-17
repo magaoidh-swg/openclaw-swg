@@ -1,0 +1,263 @@
+/**
+ * Modes, as every driver has them. A mode is a role, and a role is four things the service
+ * enforces: the tools it holds, its limits, its approval policy, and who it may act on. A role is
+ * chosen by the bearer token a client connects with: SWG_MCP_TOKEN is the developer's,
+ * SWG_MCP_TOKEN_<ROLE> any other's, an agent's key its agent's mode, a turn's token its name's
+ * mode. An agent is told only about its role's tools, and a call outside the role's limits is
+ * refused here, before the tool runs, whatever the agent's prompt was talked into.
+ *
+ * Each driver defines its own modes (drivers/<driver>/roles.ts) as a `RoleBook`: the roles, which
+ * calls change something, and what its roles may never do beyond the rules below. Everything else
+ * (the limits every role has, a role's view of the server, the settings of the modes in
+ * modes.ts, the approvals in mode-approvals.ts, the turns in desk.ts) is the same for both.
+ */
+import type { ApprovalPolicy } from "./approvals.js";
+import type { Autonomy } from "./autonomy.js";
+import type { McpOptions } from "./mcp.js";
+import type { ToolDefinition } from "./tool.js";
+
+/**
+ * Who a role may act on, as a rule the service checks before a tool that names a character runs:
+ * `anyone`; `test`: only the characters on the test list, and a change must name one; `nobody`:
+ * it changes no character at all; `asker`: only the character whose tell started the turn
+ * (turns.ts), and nothing at all from outside a turn.
+ */
+export type ActsOn = "anyone" | "test" | "nobody" | "asker";
+
+export interface Role {
+  /** Lower-case; the token variable is SWG_MCP_TOKEN_<NAME in upper case>. */
+  name: string;
+  /** What people call it. */
+  title: string;
+  /** One line for people. */
+  summary: string;
+  /** Who it is for, and what for. */
+  purpose: string;
+  /** The tools this role is given; "all" for the developer. */
+  tools: readonly string[] | "all";
+  /** Where read and find may read: the game's data only, or the server's configuration too. */
+  reads: "data" | "all";
+  /**
+   * Of a tool, the values of one argument this role may use; any other is refused. `absent` is
+   * the value the tool takes when the argument is left out.
+   */
+  only?: Readonly<Record<string, { arg: string; values: readonly string[]; absent?: string }>>;
+  /** Its limits in words, for people. Each one is code in the driver's `refusal`, or in `only`. */
+  limits: readonly string[];
+  /** What waits for a person, until the owner sets another on the Modes page or in the settings file. */
+  policy: ApprovalPolicy;
+  /**
+   * This mode may be set to ask nobody (`none`): the developer and QA only. For any other mode a
+   * `none` that was saved or set in the settings file is read as `autonomous` when the mode has a
+   * list of what it may do alone, else as `risky`.
+   */
+  mayAskNobody?: true;
+  /**
+   * What this mode may do alone at the policy `autonomous`, and how many in a UTC day
+   * (autonomy.ts). A mode without it is not offered `autonomous`. It is the role's definition: a
+   * page chooses whether to use it, never what it says.
+   */
+  autonomy?: Autonomy;
+  /** Tools of its that are never parked for being a change, when its policy is `all`: its own words to a player. */
+  free?: readonly string[];
+  /**
+   * `ticket`: it changes the game only as a call of a support ticket's approved plan (ticket
+   * action=act). Any other changing call of its is refused, whatever its policy: a person approves
+   * the plan as a whole, not each call. Its `free` tools are left out.
+   */
+  changes?: "ticket";
+  acts: ActsOn;
+  /** `acts` in words, for people. */
+  actsText: string;
+  /** Names this role had before: a token or a setting under one still means this role. */
+  was?: readonly string[];
+  /** A starting system prompt for an agent in this role. */
+  prompt: string;
+  /**
+   * This application's runner may answer a name bound to this mode (turns.ts). A player's tell
+   * then reaches a model with this role's tools, acting on that player only. Never for a role that
+   * holds every tool, code or the database.
+   */
+  inside?: true;
+  /**
+   * It gives what it is asked for to the one who asks: never bound to a name everyone may use, or
+   * any player could ask it for credits (route.ts, `checkName`).
+   */
+  forStaff?: true;
+}
+
+/** What a role's limits ask of the server around it. */
+export interface RoleContext {
+  /** The characters QA may change, as the settings stand now. */
+  testCharacters(): Promise<readonly string[]> | readonly string[];
+  /**
+   * Do the game's own quest tables name this item? Undefined when the game cannot be asked: then
+   * the item is refused.
+   */
+  questItem?(name: string, signal?: AbortSignal): Promise<boolean | undefined>;
+}
+
+export const NO_CONTEXT: RoleContext = { testCharacters: () => [] };
+
+/** One driver's modes: its roles, and the two rules that differ between drivers. */
+export interface RoleBook {
+  /** Every mode, the developer (the main token) first. */
+  modes: readonly Role[];
+  /** Does this call change something? Anything not known to be a read counts as a change. */
+  changes(tool: string, args: Record<string, unknown>): boolean;
+  /**
+   * What this driver's roles may never do beyond the rules every driver has (`refusal` below):
+   * asked after a role's `only` and before who it may act on. Undefined when it may.
+   */
+  more?(role: Role, tool: string, args: Record<string, unknown>, ctx: RoleContext, signal?: AbortSignal): Promise<string | undefined> | string | undefined;
+  /** The same tool, held to what this role may read (a role that reads the game's data only). Unset: as it is. */
+  reading?(role: Role, tool: ToolDefinition): ToolDefinition;
+}
+
+/** The role name the activity log gives the operator's own calls. */
+export const OPERATOR_ROLE = "operator";
+
+/** The main token's role, in every driver. */
+export const DEVELOPER_NAME = "developer";
+
+/** A role by its name, or by a name it had before. */
+export function roleIn(book: Pick<RoleBook, "modes">, name: string): Role | undefined {
+  return book.modes.find((r) => r.name === name) ?? book.modes.find((r) => r.was?.includes(name));
+}
+
+/** The names a role's rows carry in the log and the approvals: its own, and the ones it had before. */
+export function namesIn(book: Pick<RoleBook, "modes">, role: string): string[] {
+  const r = roleIn(book, role);
+  return r ? [r.name, ...(r.was ?? [])] : [role];
+}
+
+/** The modes this application's runner may answer a name with. */
+export const insideModes = (book: Pick<RoleBook, "modes">): string[] => book.modes.filter((r) => r.inside).map((r) => r.name);
+
+/** The environment variable a role's token is set with. */
+export const tokenVariable = (name: string) => (name === DEVELOPER_NAME ? "SWG_MCP_TOKEN" : `SWG_MCP_TOKEN_${name.toUpperCase()}`);
+
+/**
+ * The tokens of a driver's roles other than the developer's, as `read` finds them by role name. A
+ * token set under a name a role had before opens the role that replaced it, and `notes` says so
+ * for the log: a running server does not break on the rename, and its owner is told what to change.
+ */
+export function roleTokensIn(book: Pick<RoleBook, "modes">, read: (name: string) => string | undefined): { tokens: Array<{ role: Role; token: string; as?: string }>; notes: string[] } {
+  const tokens: Array<{ role: Role; token: string; as?: string }> = [];
+  const notes: string[] = [];
+  for (const role of book.modes.filter((r) => r.name !== DEVELOPER_NAME)) {
+    for (const name of [role.name, ...(role.was ?? [])]) {
+      const token = read(name);
+      if (!token) continue;
+      if (name === role.name) tokens.push({ role, token });
+      else {
+        tokens.push({ role, token, as: tokenVariable(name) });
+        notes.push(`${tokenVariable(name)} is an old name: its token now opens the ${role.name} role (${role.summary}) Rename it to ${tokenVariable(role.name)}; the old name stops working in the release after this one.`);
+      }
+    }
+  }
+  return { tokens, notes };
+}
+
+export function holds(role: Role, tool: string): boolean {
+  return role.tools === "all" || role.tools.includes(tool);
+}
+
+/**
+ * The arguments that name a character a tool acts on. Every tool of every driver uses one of
+ * these; a tool that named a character any other way would slip past a role's target rule.
+ */
+export const PLAYER_ARGS = ["player", "to", "target"] as const;
+
+/** The characters a call names, lower case, without repeats. */
+export function playersNamed(args: Record<string, unknown>): string[] {
+  const out = new Set<string>();
+  for (const key of PLAYER_ARGS) {
+    const v = args[key];
+    if (typeof v === "string" && v.trim()) out.add(v.trim().toLowerCase());
+  }
+  return [...out];
+}
+
+const listed = (names: readonly string[]) => (names.length ? names.join(", ") : "nobody yet");
+
+/**
+ * Why this role may not make this call; undefined when it may. Checked for every call of a role
+ * before its approval policy and before the tool: an approval cannot get a call past it, because
+ * the approved call is run through here again. `planned`: the call is the next call of a support
+ * ticket's approved plan (or is being checked as a call of a plan that is being written).
+ * `asker`: the player whose tell started the turn the call is made in; only a turn's token sets it.
+ */
+export async function refusal(
+  book: RoleBook,
+  role: Role,
+  tool: string,
+  args: Record<string, unknown>,
+  ctx: RoleContext = NO_CONTEXT,
+  signal?: AbortSignal,
+  planned = false,
+  asker?: string,
+): Promise<string | undefined> {
+  const only = role.only?.[tool];
+  if (only) {
+    const given = args[only.arg] === undefined || args[only.arg] === null || args[only.arg] === "" ? only.absent : args[only.arg];
+    if (typeof given !== "string" || !only.values.includes(given)) {
+      return `the ${role.name} role uses ${tool} with ${only.arg}=${only.values.join(", ")} only${typeof given === "string" ? `; ${only.arg}=${given} is not this role's, and no approval changes that` : ""}`;
+    }
+  }
+  const more = await book.more?.(role, tool, args, ctx, signal);
+  if (more !== undefined) return more;
+  const changes = book.changes(tool, args);
+  // A role that works through tickets: a change is made as a call of an approved plan, or not at all.
+  // `planned` is said by the service alone, when it makes the next call of a ticket's approved plan.
+  if (role.changes === "ticket" && !planned && tool !== "ticket" && !role.free?.includes(tool) && changes) {
+    return `the ${role.name} role changes the game only through a ticket, and this call is not the next call of a ticket's approved plan: nothing was done, and it is not kept for approval. Open a ticket (ticket action=open), verify by reading, and write this call into the plan (action=plan); when a person has approved the plan, ticket action=act makes it`;
+  }
+  // A call made in a turn of this application's runner acts on the player who asked and on nobody
+  // else (turns.ts). Only a turn's token sets `asker`. The ticket tool holds it for tickets.
+  if (asker !== undefined && tool !== "ticket" && changes) {
+    const others = playersNamed(args).filter((n) => n !== asker);
+    if (others.length) return `this turn was started by ${asker}, and it acts on ${asker} only: ${tool} for ${others.join(", ")} is refused, and not kept for approval`;
+  }
+  // A role for the one who asks: nothing from outside a turn, and a change names the asker.
+  if (role.acts === "asker" && changes) {
+    if (asker === undefined) return `the ${role.name} role acts only for the member of the team who asked in game, in a turn of this application: this call came from outside one, and nothing was done`;
+    if (!playersNamed(args).length) return `the ${role.name} role acts on ${asker}, who asked, and this call names no character: give ${asker} as the player`;
+  }
+  // Who it may act on. Reads are for everyone a role's tools can read.
+  if ((role.acts === "test" || role.acts === "nobody") && changes) {
+    const who = playersNamed(args);
+    if (role.acts === "nobody") return who.length ? `the ${role.name} role changes no character: ${tool} for ${who.join(", ")} is not this role's` : undefined;
+    const test = (await ctx.testCharacters()).map((n) => n.toLowerCase());
+    if (!who.length) return `the ${role.name} role changes test characters only, and this call names no character: give the test character it is for (the test list: ${listed(test)})`;
+    const others = who.filter((n) => !test.includes(n));
+    if (others.length) return `the ${role.name} role changes test characters only: ${others.join(", ")} ${others.length === 1 ? "is" : "are"} not on the test list (${listed(test)}). It is refused, not kept for approval; a person adds a test character on the Modes page`;
+  }
+  return undefined;
+}
+
+/** The server as one role sees it: its tools, its limits, its prompt, and a first line saying what it is. */
+export function roleView(book: RoleBook, base: McpOptions, role: Role, ctx: RoleContext = NO_CONTEXT): McpOptions {
+  if (role.tools === "all") return { ...base, role: role.name };
+  const mine = role.tools;
+  const tools = base.tools.filter((t) => mine.includes(t.name)).map((t) => book.reading?.(role, t) ?? t);
+  const missing = mine.filter((n) => !base.tools.some((t) => t.name === n));
+  if (missing.length) throw new Error(`role ${role.name} names tools this server does not have: ${missing.join(", ")}`);
+  const prompt = { name: "system_prompt", description: `A starting system prompt for an agent in the ${role.name} role. Replace the <…> parts with your server's names.`, text: role.prompt };
+  return {
+    ...base,
+    name: `${base.name} [${role.name}]`,
+    role: role.name,
+    tools,
+    limits: (tool, args, signal, by) => refusal(book, role, tool, args, ctx, signal, by?.ticket !== undefined, by?.asker),
+    instructions: [
+      `You are connected in the ${role.name} role: ${role.summary}`,
+      `Your tools are ${tools.map((t) => t.name).join(", ")}. Other tools named in the rules and guides below belong to other roles and do not exist for you: do not try to call them; say that it is another role's job.`,
+      `Your limits, which this server enforces: ${role.limits.join(" ")} Who you may act on: ${role.actsText}`,
+      "",
+      base.instructions ?? "",
+    ].join("\n"),
+    prompts: [prompt],
+    resources: (base.resources ?? []).map((r) => (r.uri === "swg://prompts/system" ? { ...r, text: role.prompt, description: prompt.description } : r)),
+  };
+}

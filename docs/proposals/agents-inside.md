@@ -174,7 +174,7 @@ flowchart TB
 | Routing | Game master service | For each tell: which name, is that name switched on, may this sender use it (asked of the game), which lane. Writes a turn or a refusal | New. The access rules are the plugin's (`access.ts`), moved into the service |
 | Turn's token | Game master service, `/mcp` | Makes a token when a turn is claimed: the mode, the asker, the turn, an expiry. Checks it like an agent's token, and carries the asker beside every call | New, beside agents' tokens ([how a token is checked](../design/game-master.md#who-an-agent-is-one-for-each-mode-with-a-switch)) |
 | Runner | Studio service | Claims a turn, builds a plain Strands `Agent` with the session, the name's prompt and the MCP tools the token opens, runs it inside its limits, records what it used | New. The model choice, the keys, the usage records and the MCP client are the Studio's |
-| Replies | Game master service | Sends the turn's answer as tells from the name that was told, split at 512 characters; sends the working notices | New in the service. The notices' code is shared with the plugin already (`drivers/swg-source/activity.ts`) |
+| Replies | Game master service | Sends the turn's answer as tells from the name that was told, split at 512 characters; sends the working notices | New in the service. The notices' code is shared with the plugin already (`packages/core/notices.ts`) |
 | Pages | Web application | Names (Setup): a name, its mode, who may use it, its prompt, its model, on or off. Turns (Records): every turn with who asked, how long, what it used, how it ended, and Stop | New |
 
 The runner does not get a token for a mode from the configuration. The Studio keeps the author

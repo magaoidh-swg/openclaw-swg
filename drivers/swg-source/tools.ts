@@ -1,4 +1,5 @@
-import { APPROVAL_HOURS_DEFAULT, APPROVAL_POLICIES, NeedsApproval, needsPerson, type ApprovalPolicy } from "../../packages/core/approvals.js";
+import { APPROVAL_HOURS_DEFAULT, NeedsApproval, needsPerson } from "../../packages/core/approvals.js";
+import { isHours, isPolicy, perRole } from "../../packages/core/modes.js";
 import { ERROR_PREFIX, textResult, type ToolDefinition } from "../../packages/core/tool.js";
 import { approvalTool } from "./approvals.js";
 import { ticketTool } from "./tickets.js";
@@ -162,24 +163,6 @@ function dir(value: unknown, fallback: string): string {
 function num(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : fallback;
 }
-
-/**
- * A setting that is one value for every role, or an object with a value per role and `default` for
- * the rest: "risky", or { "default": "risky", "support": "all" }. Values that are not valid are left out.
- * Without a fallback there is no `default` unless the file gives one: then each role's own stands.
- */
-function perRole<T>(value: unknown, valid: (v: unknown) => v is T, fallback?: T): Record<string, T> {
-  const out: Record<string, T> = fallback === undefined ? {} : { default: fallback };
-  if (valid(value)) out.default = value;
-  else if (typeof value === "object" && value !== null && !Array.isArray(value)) {
-    for (const [role, v] of Object.entries(value)) if (/^[a-z]{1,20}$/.test(role) && valid(v)) out[role] = v;
-  }
-  return out;
-}
-
-const isPolicy = (v: unknown): v is ApprovalPolicy => typeof v === "string" && (APPROVAL_POLICIES as readonly string[]).includes(v);
-/** A waiting approval lasts from a few minutes to a month. */
-const isHours = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v) && v >= 0.1 && v <= 24 * 31;
 
 /** What every tool that gives says about the table and the budgets, with this server's numbers. */
 const BUDGET_NOTE = (settings: Pick<NgeSettings, "budgetCharacterDay" | "budgetAgentDay">): string =>

@@ -8,7 +8,7 @@
 
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
-import { noteTellSent } from "./activity.js";
+import { noteTellSent } from "../../packages/core/notices.js";
 import {
   formatEvent,
   formatJournalEntry,

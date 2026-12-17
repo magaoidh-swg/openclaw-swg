@@ -1,6 +1,6 @@
 """The runner: this application's own agent answering players in game.
 
-The game master service keeps the turns (``drivers/swg-source/turns.ts``): a routed tell to a name
+The game master service keeps the turns (``packages/core/desk.ts``): a routed tell to a name
 that is answered here waits there in its player's lane. This loop asks for the next one
 (``POST /runner/claim``, with the key this service already holds), runs one plain Strands
 ``Agent`` for it with the mode's tools through ``/mcp`` and the token made for that turn alone,

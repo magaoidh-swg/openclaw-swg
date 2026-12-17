@@ -1393,9 +1393,9 @@ sequenceDiagram
 | Layer | Where | What it does |
 |---|---|---|
 | The rules | `packages/core/turns.ts` | A turn's states, the limits and their defaults, a token's prefix and hash, the session the next turn reads, what the player is told at each end, the system prompt in its parts (`turnSystem`, [a name's prompt and lessons](#a-names-prompt-and-lessons-in-its-turns)). Pure, with unit tests |
-| The desk | `drivers/swg-source/turns.ts` | Queues a routed tell (or says why not), hands the runner the next turn with its token, opens `/mcp` to that token, takes the runner's report and sends the reply, stops turns, ends what a restart interrupted and what waited or ran too long. The runner's routes under `/runner` |
+| The desk | `packages/core/desk.ts` | Queues a routed tell (or says why not), hands the runner the next turn with its token, opens `/mcp` to that token, takes the runner's report and sends the reply, stops turns, ends what a restart interrupted and what waited or ran too long. The runner's routes under `/runner` |
 | The token's door | `packages/core/mcp.ts` (`HttpOptions.turn`) | A bearer token with the prefix `swgt_` is asked of the desk. It opens the turn's mode, names the turn's agent, and carries the asker and the turn with every call |
-| Who it acts on | `refusal` in `drivers/swg-source/roles.ts`, the ticket desk | A changing call that names anyone but the asker is refused, not parked. A ticket is the asker's: opened for them whatever the model wrote, and another player's ticket is not read or worked |
+| Who it acts on | `refusal` in `packages/core/roles.ts`, the ticket desk | A changing call that names anyone but the asker is refused, not parked. A ticket is the asker's: opened for them whatever the model wrote, and another player's ticket is not read or worked |
 | The store | Table `turn`; columns `name.answers`, `name.limits`, `tool_call.turn` (migration 21) | Each turn with its state, its tells, the reply, how it ended, its calls and tokens, the hash of its token while it runs |
 | The pages | Turns (Records), the switch and the limits on Names, a count on Now while one runs | Stop is the operator's action |
 
@@ -1667,7 +1667,7 @@ Layers:
 | The rule | `packages/core/approvals.ts` | Who a risky call stops for; parking, approving, refusing, expiring. No I/O but the store |
 | The caller | `runTool` in `packages/core/mcp.ts` | Says who is behind each call for its whole length (Node's `AsyncLocalStorage`), parks a call that stops, records a person's own risky call |
 | The store | table `approval` (migration 9) in `packages/core/store.ts` | One row per parked call: who asked, the tool, the arguments as sent, the reason, the state, who decided, the result, when it expires; and how it was decided (`how`, migration 23): `autonomy` for a call that ran without asking |
-| The driver | `drivers/swg-source/approvals.ts` | Each role's policy and hours from the settings, which calls change something, the tool `approval`, and running a parked call as the role that asked |
+| A driver's modes | `packages/core/mode-approvals.ts` and `packages/core/modes.ts`, with each driver's modes (`drivers/swg-source/approvals.ts` adds the tickets' plans) | Each role's policy and hours from the settings, which calls change something, the tool `approval`, and running a parked call as the role that asked |
 | The data API | `packages/web/api.ts` | `GET /api/approvals?state=`, `POST /api/approvals/:id/approve`, `POST /api/approvals/:id/refuse` |
 | The page | `apps/web/src/pages/approvals.tsx` | What waits, with who asked, the reason and the arguments as lines to read; Approve and Refuse; what was decided; what ran without asking |
 
@@ -1789,7 +1789,7 @@ stateDiagram-v2
 
 - **Where it is decided.** `runTool` (`packages/core/mcp.ts`) asks, before a call of a mode at
   `autonomous` runs, whether it is on the list, inside its counts and not paused
-  (`autonomyNow` in `drivers/swg-source/modes.ts`, the rule in `packages/core/autonomy.ts`). A
+  (`autonomyNow` in `packages/core/modes.ts`, the rule in `packages/core/autonomy.ts`). A
   risky reason the call then meets passes; a held one parks. A count or a pause that cannot be read
   makes the call wait.
 - **What is recorded.** A call that passed a risky reason this way is a row of `approval`, state
@@ -2756,7 +2756,7 @@ case>`, edited on the **Prompts** page as a job's is, with versions, a live one,
 "Back to the built-in one". Its built-in text is the prompt of the name's mode in
 `drivers/swg-source/roles.ts`, so a name speaks as its mode does until a person makes a version of
 its own live. The service puts each turn's system prompt together when the runner claims it
-(`turnSystem` in `packages/core/turns.ts`, `ranWith` in `drivers/swg-source/turns.ts`), so the
+(`turnSystem` in `packages/core/turns.ts`, `ranWith` in `packages/core/desk.ts`), so the
 Studio never decides what a turn may be told:
 
 ```mermaid

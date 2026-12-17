@@ -15,6 +15,6 @@ to, ...)`, which calls the native `_chatSendInstantMessage` with the same argume
 
 **What it means for us.** "Sent" is not "delivered". Where it matters that a player read
 something, the service asks who is online first: the turn desk
-(`drivers/swg-source/turns.ts`, `online`) keeps a reply for a player who is offline on the turn as
+(`packages/core/desk.ts`, `online`) keeps a reply for a player who is offline on the turn as
 `undelivered` and does not send it, and the Turns page shows it. The working notices and the
 refusal answers are sent without asking: a lost "On it." costs nothing.
