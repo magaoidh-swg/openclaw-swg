@@ -209,6 +209,9 @@ Each is one line here. Where a skill or a note has the detail, it is named.
 - A native that sounds like the answer may be a stub: read its C++ before you trust it, and run
   it against a live game before you claim it
   ([note](docs/knowledge/natives-that-are-stubs.md)).
+- An object placed or given from a template works as its template says: a terminal banks, sells or
+  builds characters for anyone. Outside the developer's mode the service places only what its files
+  say does nothing ([note](docs/knowledge/a-placed-object-works-as-its-template-says.md)).
 - A coordinate a few metres off can be inside a wall, and the place check does not see every
   wall. Place things relative to something known to be good, and look
   ([note](docs/knowledge/a-valid-point-can-be-inside-a-wall.md)).

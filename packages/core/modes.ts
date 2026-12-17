@@ -151,7 +151,7 @@ export async function testCharactersNow(settings: ModeSettings): Promise<string[
 }
 
 /** What the roles' limits ask of this server. */
-export function roleContext(settings: ModeSettings, questItem?: RoleContext["questItem"], game: Pick<RoleContext, "mapPlaces" | "holds"> = {}): RoleContext {
+export function roleContext(settings: ModeSettings, questItem?: RoleContext["questItem"], game: Pick<RoleContext, "mapPlaces" | "holds" | "templateClass"> = {}): RoleContext {
   return { testCharacters: () => testCharactersNow(settings), questItem, ...game };
 }
 

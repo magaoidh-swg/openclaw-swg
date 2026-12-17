@@ -165,6 +165,7 @@ import { ANSWERS_ID, checkWorldSpec, townNear, WorldProblem, worldId, worldText,
 import type { WorldChange } from "../../packages/core/store.js";
 import { createGround, type LiveType } from "./ground.js";
 import { createHolidays } from "./holidays.js";
+import { createTemplateReader } from "./templates.js";
 import { checkHoliday, HOLIDAYS } from "../../packages/core/holidays.js";
 import { sentence as conditionText } from "../../packages/core/conditions.js";
 import type { TypeView } from "../../packages/core/resources.js";
@@ -404,6 +405,8 @@ export function createGm(d: GmDeps) {
   };
   /** Names checked against the game's tables (names.ts): the story check and every tool ask here. */
   const names = createNames({ exec: d.exec, mainPath: d.mainPath, now: d.now });
+  /** What an object template does, from the game's own files (templates.ts): the roles refuse a working one. */
+  const templateClass = createTemplateReader({ exec: d.exec, mainPath: d.mainPath, now: d.now });
 
   /**
    * Do the game's own quest tables name this item (a static item or an object template)? That is
@@ -1605,6 +1608,8 @@ export function createGm(d: GmDeps) {
     journalEntries: (): readonly JournalEntry[] => journal,
 
     questItem,
+
+    templateClass,
 
     /** The places on the planets' own maps, as last read (a support plan's warp must go to one, or to a place of the canon). */
     async mapPlaces(signal?: AbortSignal): Promise<Array<{ planet: string; x: number; z: number }> | undefined> {
@@ -3210,7 +3215,7 @@ export function createGm(d: GmDeps) {
       const player = playerArg(p.player);
       const name = oneLine(p.name, "name (what the object is called, e.g. A dusty crate)", 40);
       const text = p.text === undefined || p.text === null || p.text === "" ? "" : block(p.text, "text (what the finder is told)", 300);
-      const template = p.template === undefined || p.template === null || p.template === "" ? PROP_TEMPLATE : nameArg(p.template, PROP_TEMPLATE_PATTERN, "template: a server object template, object/….iff");
+      const template = p.template === undefined || p.template === null || p.template === "" ? PROP_TEMPLATE : nameArg(p.template, PROP_TEMPLATE_PATTERN, "template: a server object template under object/static/ or object/tangible/, ending in .iff");
       const minutes = wholeIn(p.minutes, "minutes", 1, PROP_MINUTES_MAX, 60);
       const params: Record<string, string | number | undefined> = { player, template, name, text, minutes };
       const placed = [p.x, p.z].filter((v) => v !== undefined && v !== null).length;

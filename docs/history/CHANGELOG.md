@@ -6,6 +6,31 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### World changes, props and gifts refuse working objects (#267)
+
+**Read this before you update a running server.** A call that used to be placed is now refused, in
+every mode but the developer's: no store migration, nothing to set.
+
+- **What a template does is read from the game's own files** before an object is placed: the
+  scripts of its `.tpf` and of each base above it, and its shared template's `gameObjectType`
+  (`drivers/swg-source/templates.ts`, the rules in `packages/core/world.ts`). Scenery, a container
+  and a sign go on as before. A terminal, or anything whose scripts bank, sell, give, build
+  characters, travel, craft or grant, is **working**, and so is a script the service has not read.
+- **`world` (kind object), `prop`, and a draft story's thing to find or a draft arc's world list**
+  refuse a working template with one sentence naming the script or type, for the game master, the
+  author, QA, support and staff alike. It is a refusal in the role: it is asked before the approval
+  policy, so it is refused and not parked, and no approval changes it. When the game's files cannot
+  be read, nothing is placed (a read that failed is tried again on the next call). The developer's
+  mode places what it is asked to.
+- **`grant kind=frog`** (the character builder terminal) and **`grant kind=template`** of a
+  terminal are refused in every mode but the developer's: a terminal works from an inventory for
+  whoever holds it. Other templates are given as before, counted and recorded.
+- **`prop` and a story's thing to find take a template under `object/static/` or
+  `object/tangible/` only**, like `world`: a building is no longer a prop.
+- Not here: the bridge detaching a template's scripts from what it creates (specified on #267 for
+  the next bridge), and the Settings page's warning that the game runs with the character builder
+  switched on, which needs the bridge to report `[CharacterBuilder]` (also specified there).
+
 ### The getting-started document, followed on a clean machine (#175)
 
 No store migration, nothing to set.
@@ -345,8 +370,6 @@ Prompts page says so to a person whose live version was written from the old one
 - **The Studio's author** holds `arc` for list, read and roadmap only, and is told to read the
   roadmap before it drafts an arc and to give it dates that do not overlap what is planned. The
   arcs guide says how to foreshadow a coming arc.
-
-
 
 ### Core3: approvals in place of `confirmed_by_owner`, and a staff mode with typed tools (issue #240, part 2)
 
@@ -1759,7 +1782,6 @@ What is new:
 Left for later: support tickets (issue #136), a token for each agent (issue #141), an undo for QA.
 The day's budget of an agent is counted under its role's name, so on the day of the update what
 the main token gave as `gm` is not counted against `developer`.
-
 
 ### Budgets
 

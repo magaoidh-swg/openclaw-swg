@@ -144,6 +144,7 @@ async function main(): Promise<void> {
   const context = roleContext(settings, (name, signal) => game?.gm.questItem(name, signal) ?? Promise.resolve(undefined), {
     mapPlaces: (signal) => game?.gm.mapPlaces(signal) ?? Promise.resolve(undefined),
     holds: (player, item, signal) => game?.gm.holds(player, item, signal) ?? Promise.resolve(undefined),
+    templateClass: (template, signal) => game?.gm.templateClass(template, signal) ?? Promise.resolve({ class: "unread", why: "the game is not configured" }),
   });
   const { options, approvals, tickets, whenDecided } = withApprovals(plain, settings, undefined, context);
   // --bridge-check: ask the running game what its GM bridge is (hello), say whether it is all this service uses, and

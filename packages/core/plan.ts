@@ -53,7 +53,8 @@ const RELIC = /^relic_[a-z0-9_]{1,74}$/;
 const PLANET = /^[a-z0-9_]{2,32}$/;
 const PERSON = /^[A-Za-z][A-Za-z '-]{1,30}$/;
 const CAST_ID = /^[a-z][a-z0-9_]{0,19}$/;
-const TEMPLATE = /^object\/[a-z0-9_/]{1,150}\.iff$/;
+/** A thing to find is a thing: under object/static/ or object/tangible/. What it does is checked apart (drivers/swg-source/templates.ts). */
+const TEMPLATE = /^object\/(static|tangible)\/[a-z0-9_/]{1,140}\.iff$/;
 const ITEM = /^[A-Za-z0-9_./:-]{1,200}$/;
 
 export interface PlanReward {
@@ -276,7 +277,7 @@ export function checkPlan(data: unknown): Plan {
             }
             const found: { name: string; text: string; letter?: string; template?: string } = { name: line(thing.name, `${s} thing name`, NAME_MAX), text: block(thing.text, `${s} thing text (shown when it is opened)`, THING_TEXT_MAX) };
             if (given(thing.letter)) found.letter = block(thing.letter, `${s} thing letter (a longer text shown in a window after it is opened)`, LETTER_MAX);
-            if (given(thing.template)) found.template = named(thing.template, `${s} thing template`, TEMPLATE, "a server object template, object/….iff");
+            if (given(thing.template)) found.template = named(thing.template, `${s} thing template`, TEMPLATE, "a server object template under object/static/ or object/tangible/, ending in .iff");
             steps.push({ kind: "find", ...base, ...place(step, s), thing: found });
             break;
           }

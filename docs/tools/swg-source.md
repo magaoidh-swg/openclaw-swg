@@ -228,6 +228,7 @@ Give a character something, like the blue frog or QA tool would. Kinds:
 - xp: name = the xp type; count = the amount.
 - buff: name = buff name (catalog kind=buff).
 - frog: a blue frog (character builder terminal) in the inventory. name not used.
+A blue frog, or a template that is a terminal (its own files say so), is given by the developer's mode only, and no approval changes that: a terminal works from an inventory for whoever holds it.
 Guards: at most 100 objects per call. More than 5 objects, or more than 10000 credits, waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and approval shows how it stands. Tell the player a person is being asked. A change to a character in config protectedCharacters waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and approval shows how it stands.
 Rewards are small and fit the character's level. This server holds every gift to the reward table (the most the game's own quests pay at that level: level 10: 2,130 credits and 2,684 xp; level 30: 8,427 credits and 11,842 xp; level 50: 17,607 credits and 32,137 xp; level 90: 30,579 credits and 142,005 xp) and to budgets counted in credits' worth (credits as they are, 10 xp = 1, an object = 1,000, a skill = 5,000, a buff = 100): 100,000 for one character in a day, 300,000 for all you give in a day. Above the table or over a budget, the call waits for a person's approval and the reason says the numbers. history player=<name> shows what a character was given and what is left of their day. Never split a gift to get under a limit: the day's total is what counts.
 A crate of a resource (a template under object/resource_container/) is refused for every mode but the developer's, and no approval changes that: the game master does not add resources to the economy.
@@ -822,7 +823,7 @@ Examples:
 | `answers` | boolean |  | npc: true makes the one character answer players by itself: when a player speaks near it, a model this server asks says one line back, at once, and no agent is woken. It needs cast or about. Not with attackable or listens. |
 | `about` | string |  | npc that answers: who it is, on the first line, and after it one line for each thing it knows, a short fact each (up to 1000 characters together). It is told that it knows nothing of the world beyond these, its cast entry and the news, and says so when asked. Example: "The harbour master. Gruff, fair. The pads close at dusk. A freighter from Corellia is two days late." |
 | `mood` | string |  | npc: an animation mood, such as npc_sitting_chair. |
-| `template` | string |  | object: a server object template under object/static/ or object/tangible/ (find). |
+| `template` | string |  | object: a server object template under object/static/ or object/tangible/ (find) that does nothing: scenery, a container or a sign. A terminal, or anything whose scripts bank, sell, give, build characters, travel, craft or grant, is refused outside the developer's mode (its own files are read). |
 | `region` | string |  | gcw: the war score category, such as gcw_region_tatooine_9. Or give planet, x and z for the war region at that point. |
 | `side` | `imperial` / `rebel` |  | gcw: who gains. |
 | `points` | integer |  | gcw: how many points. 5,000 moved a quiet region to 100% for a side. |
@@ -1149,7 +1150,7 @@ Examples:
 ```text
 Place an object in the world for one online character to find: a crate, a datapad, wreckage. When they open or use it they are shown your text, the game reports it (a prop event, logged in the story you give), and the quest task it belongs to completes.
 - By default it appears a few metres from the character. Give x and z to put it at a place on their planet: the destination of a journey, placed before they set out.
-- template is any object the game has (find under object/tangible); the default is a small crate (object/tangible/container/loot/loot_crate.iff).
+- template is a thing under object/static/ or object/tangible/ (find); the default is a small crate (object/tangible/container/loot/loot_crate.iff). Its own files are read first: only scenery, a container or a sign is placed. A terminal, or anything whose scripts bank, sell, give, build characters, travel, craft or grant, is refused outside the developer's mode, and no approval changes that: it would work for anyone who reaches it.
 - For a quest: write a task with find=true in chronicle, then place the prop with chronicle=<the quest's id> and task=<the find task's number>. Used before that task is the current one, it tells the player "not yet".
 - Only the character it was placed for can find it. It removes itself once found, or after minutes (default 60, up to 720).
 A change to a character in config protectedCharacters waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and approval shows how it stands. Journalled; undo removes it. Goes through the GM bridge (script.gm.gm_bridge, via the CentralServer console): the server answers at once that it accepted the request, then the outcome arrives as a result event; the tool waits for it.
@@ -1165,7 +1166,7 @@ Examples:
 | `player` | string | yes | The character's first name (as in game; case does not matter). |
 | `name` | string | yes | What the object is called in the world, up to 40 characters: A dusty crate. |
 | `text` | string |  | What the finder is told when they open or use it, up to 300 characters. |
-| `template` | string |  | An object template, object/….iff. Default object/tangible/container/loot/loot_crate.iff. |
+| `template` | string |  | An object template under object/static/ or object/tangible/, ending in .iff, that does nothing (scenery, a container, a sign). Default object/tangible/container/loot/loot_crate.iff. |
 | `x` | integer |  | World x on the character's planet. With z. Leave both out to place it next to the character. |
 | `z` | integer |  | World z on the character's planet. |
 | `chronicle` | string |  | The object id of the quest (chronicle) whose find task this completes. |
