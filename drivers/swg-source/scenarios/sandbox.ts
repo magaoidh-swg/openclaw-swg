@@ -108,7 +108,7 @@ export async function startSandbox(s: Scenario, o: SandboxOptions): Promise<Sand
   writeFileSync(join(dir, "config.json"), JSON.stringify({ serverContainer: "nge", socketPath: engine.socketPath, tellIntake: "record", agentChatName: "Support", resultWaitMs: 4000, storyFile }));
   const log = createWriteStream(join(dir, "service.log"));
   const service = spawn(process.execPath, [o.entry], {
-    env: { PATH: process.env.PATH ?? "", SWG_MCP_CONFIG: join(dir, "config.json"), SWG_MCP_PORT: String(port), SWG_MCP_HOST: host, SWG_MCP_TOKEN: randomBytes(24).toString("hex"), SWG_MCP_TOKEN_AUTHOR: key },
+    env: { PATH: process.env.PATH ?? "", SWG_MCP_CONFIG: join(dir, "config.json"), SWG_MCP_PORT: String(port), SWG_MCP_HOST: host, SWG_MCP_TOKEN: randomBytes(24).toString("hex"), SWG_MCP_TOKEN_AUTHOR: randomBytes(24).toString("hex"), SWG_MCP_RUNNER_KEY: key },
     stdio: ["ignore", "ignore", "pipe"],
   });
   service.stderr?.pipe(log);

@@ -152,6 +152,35 @@ async def test_only_the_game_master_service_may_ask(
     assert failed.status_code == 502
 
 
+async def test_with_a_runner_key_only_it_opens_the_service_routes() -> None:
+    """#283: with STUDIO_RUNNER_KEY set, the author token no longer opens the routes the game master service calls."""
+    if not DATABASE_URL:
+        pytest.skip("set TEST_DATABASE_URL to run the studio's tests")
+    runner_key = "r" * 32
+
+    async def speaker(choice: ModelChoice, system: str, prompt: str) -> tuple[str, None]:
+        del choice, system, prompt
+        return '"Vess Tarkin: Not here."', None
+
+    settings = Settings(
+        database_url=DATABASE_URL, mcp_token=SecretStr(TOKEN), runner_key=SecretStr(runner_key), core_url="http://core"
+    )
+    core = httpx.AsyncClient(transport=httpx.MockTransport(lambda _: httpx.Response(200, json={"signedIn": True})))
+    async with Database.open(DATABASE_URL) as database:
+        app = create_app(settings, database=database, core=core, speaker=speaker, runner=NoRunner())
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://studio") as client,
+        ):
+            body = REQUEST.model_dump()
+            author = await client.post("/studio/voice", json=body, headers={"authorization": f"Bearer {TOKEN}"})
+            assert author.status_code == 401
+            own = await client.post("/studio/voice", json=body, headers={"authorization": f"Bearer {runner_key}"})
+            assert own.status_code == 200
+            # and the Settings page has nothing to warn about
+            assert (await client.get("/studio/settings")).json()["warnings"] == []
+
+
 async def test_the_exam_is_for_a_signed_in_person_and_shows_each_reply_graded(
     studio: tuple[httpx.AsyncClient, list[tuple[ModelChoice, str, str]]],
 ) -> None:

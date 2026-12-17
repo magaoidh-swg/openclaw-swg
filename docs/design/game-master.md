@@ -1526,7 +1526,7 @@ player is allowed, as for the mode outside a turn.
 | Two tells from one player before the first is answered? | One lane, one turn at a time. A tell that comes while a turn of the lane waits is added to that turn; one that comes while a turn runs starts the next turn, which waits until the running one ends |
 | Two players at once? | Two lanes, run together, up to four turns at once |
 | The stop switch? | It also stops every running and waiting turn. Tells that come after it are queued as usual: switch the name or its agent off to keep it quiet |
-| Is the Studio's key enough to run tools? | No. The runner signs in to `/runner` with the key the Studio already holds (the author mode's, `SWG_MCP_TOKEN_AUTHOR`), and gets one token for each turn. That token opens one mode, for one player, until the turn ends |
+| Is the Studio's key enough to run tools? | No. The runner signs in to `/runner` with its own key (`SWG_MCP_RUNNER_KEY`, `packages/core/runner-key.ts`; until one is set, the author mode's `SWG_MCP_TOKEN_AUTHOR`, with a warning), and gets one token for each turn. The author token opens `/runner` only while no runner key is set. That token opens one mode, for one player, until the turn ends |
 | Where can a person see it? | The Turns page: who asked, what they wrote, the reply, how it ended and why, the tool calls the service recorded, the tokens. Stop on a running or waiting turn. The Tells page links a routed tell to its turn; Now counts the turns running |
 
 #### The runner in the Studio

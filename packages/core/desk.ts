@@ -587,8 +587,8 @@ export function runnerRoutes(
 ): (req: IncomingMessage, res: ServerResponse, path: string) => Promise<boolean> {
   return async (req, res, path) => {
     if (path !== RUNNER_PATH && !path.startsWith(`${RUNNER_PATH}/`)) return false;
-    if (!secret) return reply(res, 503, { error: "this service has no key for the Studio's runner: set SWG_MCP_TOKEN_AUTHOR, the key the Studio connects with" });
-    if (!timingSafeEqual(digest(req.headers.authorization ?? ""), digest(`Bearer ${secret}`))) return reply(res, 401, { error: "the runner signs in with the Studio's key" });
+    if (!secret) return reply(res, 503, { error: "this service has no key for the Studio's runner: set SWG_MCP_RUNNER_KEY (STUDIO_RUNNER_KEY on the Studio), or SWG_MCP_TOKEN_AUTHOR" });
+    if (!timingSafeEqual(digest(req.headers.authorization ?? ""), digest(`Bearer ${secret}`))) return reply(res, 401, { error: "the runner signs in with its own key (SWG_MCP_RUNNER_KEY), or with the author token while none is set" });
     if (path === `${RUNNER_PATH}/claim` && req.method === "POST") {
       const t = await desk.claim();
       if (!t) {

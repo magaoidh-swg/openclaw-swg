@@ -37,7 +37,7 @@ from studio.agent import (
     builtin_prompt,
 )
 from studio.auth import Operator, Service, SessionChecker
-from studio.config import Settings
+from studio.config import RUNNER_KEY_SHARED, Settings, runner_key_shared, runner_secret
 from studio.db import Conversation, Database, Message
 from studio.exam import CHARACTER, QUESTIONS, ExamResult, Graded, grade, request_for
 from studio.models import (
@@ -195,6 +195,8 @@ class SettingsView(BaseModel):
     providers: list[ProviderView]
     jobs: list[JobView]
     elsewhere: list[tuple[str, str]]
+    # What the person who runs the stack should change in its configuration, each a sentence.
+    warnings: list[str] = []
 
 
 class ProviderChange(BaseModel):
@@ -309,7 +311,7 @@ async def answering(
         return await choice_of(app, settings, "answer")
 
     turns = TurnRunner(
-        CoreLink(client, settings.core_url, settings.mcp_token.get_secret_value()),
+        CoreLink(client, settings.core_url, runner_secret(settings)),
         tools or mcp_tools(settings.core_url),
         choice,
         record,
@@ -327,7 +329,7 @@ async def answering(
         return await choice_of(app, settings, "review")
 
     reviews = ReviewRunner(
-        ReviewLink(client, settings.core_url, settings.mcp_token.get_secret_value()),
+        ReviewLink(client, settings.core_url, runner_secret(settings)),
         tools or mcp_tools(settings.core_url),
         review_choice,
         recorded,
@@ -414,7 +416,8 @@ def settings_routes(api: APIRouter, settings: Settings) -> None:
                     recommended=recommended(job, keyed),
                 )
             )
-        return SettingsView(providers=shown, jobs=rows, elsewhere=list(ELSEWHERE))
+        warnings = [RUNNER_KEY_SHARED] if runner_key_shared(settings) else []
+        return SettingsView(providers=shown, jobs=rows, elsewhere=list(ELSEWHERE), warnings=warnings)
 
     @api.get("/settings")
     async def read_settings(request: Request, _: Operator) -> SettingsView:
@@ -881,7 +884,7 @@ def chat_routes(api: APIRouter, settings: Settings) -> None:
         # The prompt of the job as it is live now, read at the start of the run and recorded with it.
         slot = EDITABLE.get(choice.job)
         live = (
-            await live_prompt(request.app.state.core, settings.core_url, settings.mcp_token.get_secret_value(), slot)
+            await live_prompt(request.app.state.core, settings.core_url, runner_secret(settings), slot)
             if slot
             else None
         )
@@ -909,7 +912,10 @@ def create_app(  # noqa: PLR0913 - each part is given by tests
         app.state.sessions = SessionChecker(client, settings.core_url)
         app.state.core = client
         app.state.vault = Vault(settings.mcp_token)
-        app.state.service_token = settings.mcp_token.get_secret_value()
+        # The key the game master service calls this service's own routes with: the runner's (#283).
+        app.state.service_token = runner_secret(settings)
+        if runner_key_shared(settings):
+            log.warning(RUNNER_KEY_SHARED)
         app.state.speaker = speaker or speak
         app.state.turn_tools = turn_tools
         own_runner: StrandsRunner | None = None

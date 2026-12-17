@@ -20,6 +20,8 @@
  * their mode's agent: recorded under it, and refused while it is off.
  * Modes (roles.ts): SWG_MCP_TOKEN is the developer's token: every tool. SWG_MCP_TOKEN_<ROLE> or
  * SWG_MCP_TOKEN_<ROLE>_FILE gives another role (QA, SUPPORT, GAMEMASTER, AUTHOR, NARRATOR) its own.
+ * SWG_MCP_RUNNER_KEY (or _FILE): the Studio's runner's key for /runner and the Studio's own routes; unset, the
+ * author token does both, with a warning in the log (packages/core/runner-key.ts).
  * A token under a role's old name (DIRECTOR, STAGE, STORYTELLER, COMPANION) opens the role that
  * replaced it, for one release. testCharacters in the settings file: who the QA mode may change.
  */
@@ -48,6 +50,7 @@ import { newsUrlOf, voiceCeilings } from "./voice.js";
 import { callLog } from "../../packages/core/calllog.js";
 import { createTellIntake } from "./tells.js";
 import { createTurnDesk, runnerRoutes, type TurnDesk } from "../../packages/core/desk.js";
+import { runnerKeyOf } from "../../packages/core/runner-key.js";
 import { createPromptRuns } from "./scenarios/prompt-runs.js";
 import { createWakeIntake, storeLookups, WAKES_MODE } from "./wake.js";
 
@@ -74,16 +77,17 @@ function readConfig(env: NodeJS.ProcessEnv): Record<string, unknown> {
   // The journal survives a restart when a state directory is mounted.
   if (env.SWG_MCP_STATE_DIR && config.journalFile === undefined) config.journalFile = `${env.SWG_MCP_STATE_DIR.replace(/\/+$/, "")}/journal.jsonl`;
   if (env.SWG_MCP_DATABASE_URL) config.databaseUrl = env.SWG_MCP_DATABASE_URL;
-  // A character that answers by itself asks the Studio service, with the token the two share.
+  // A character that answers by itself asks the Studio service, with the key the two share: the runner's (#283).
+  const shared = () => runnerKeyOf(env, readRoleToken(env, "author"), (file) => readFileSync(file, "utf8")).key;
   if (env.SWG_MCP_VOICE_URL) {
     config.voiceUrl = env.SWG_MCP_VOICE_URL;
-    const token = env.SWG_MCP_VOICE_TOKEN?.trim() || readRoleToken(env, "author");
+    const token = env.SWG_MCP_VOICE_TOKEN?.trim() || shared();
     if (token) config.voiceToken = token;
   }
   // A model that writes the news again in a bulletin's voice (the News page's switch). Unset: the voice's address with /news.
   if (env.SWG_MCP_NEWS_URL) {
     config.newsUrl = env.SWG_MCP_NEWS_URL;
-    const token = env.SWG_MCP_VOICE_TOKEN?.trim() || readRoleToken(env, "author");
+    const token = env.SWG_MCP_VOICE_TOKEN?.trim() || shared();
     if (token && config.voiceToken === undefined) config.voiceToken = token;
   }
   if (env.SWG_MCP_STATE_DIR && config.storyFile === undefined) config.storyFile = `${env.SWG_MCP_STATE_DIR.replace(/\/+$/, "")}/stories.db`;
@@ -249,7 +253,10 @@ async function main(): Promise<void> {
   const cut = await reviews.recover().catch(() => 0);
   if (cut) console.error(`[swg-gamemaster] reviews: ${cut} review(s) were running when the service stopped; they are marked interrupted, and their drafts are kept`);
   // The Studio's runner, and the live prompt of each of its jobs, read at the start of each run.
-  const runner = runnerRoutes(desk, readRoleToken(env, "author"), {
+  // Its own key (SWG_MCP_RUNNER_KEY), or the author token while none is set (#283).
+  const runnerKey = runnerKeyOf(env, readRoleToken(env, "author"), (file) => readFileSync(file, "utf8"));
+  if (runnerKey.warning) console.error(`[swg-gamemaster] ${runnerKey.warning}`);
+  const runner = runnerRoutes(desk, runnerKey.key, {
     reviews,
     prompt: async (slot) => (isSlot(slot) ? liveText(await sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings), slot) : undefined),
     lessons: async (slot) => {
