@@ -4,7 +4,8 @@ import { Page, Section } from "@/components/rows";
 import { Card, CardContent } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CONTENT_KINDS } from "@/lib/api";
-import { KINDS, kindWhere, NAV, WORDS } from "@/lib/words";
+import { useHas } from "@/lib/server";
+import { KINDS, kindWhere, NAV, WORD_NEEDS, WORDS } from "@/lib/words";
 
 /** The ten kinds of lore entry, each with an example. Also shown on the Lore page. */
 export function KindsTable() {
@@ -39,12 +40,15 @@ export function KindsTable() {
 }
 
 export function WordsPage() {
+  const there = useHas();
+  const pages = NAV.map((g) => ({ ...g, items: g.items.filter((i) => there(i.needs)).map((i) => ({ ...i, ...(i.tabs ? { tabs: i.tabs.filter((tab) => there(tab.needs)) } : {}) })) })).filter((g) => g.items.length);
+  const words = WORDS.map((g) => ({ ...g, words: g.words.filter((x) => there(WORD_NEEDS[x.word])) })).filter((g) => g.words.length);
   return (
-    <Page title="What the words mean" hint="This application's own words, each with what it is and an example.">
+    <Page title="What the words mean" hint="The words this application's pages use, each with what it is and an example: first the pages themselves, then everything else, grouped. Only what this server has is listed.">
       <Section title="The pages">
         <Card>
           <CardContent className="flex flex-col gap-4">
-            {NAV.map((group) => (
+            {pages.map((group) => (
               <div key={group.group} className="flex flex-col gap-1">
                 <div className="text-sm font-medium">
                   {group.group} <span className="font-normal text-muted-foreground">: {group.about}</span>
@@ -66,7 +70,7 @@ export function WordsPage() {
           </CardContent>
         </Card>
       </Section>
-      {WORDS.map((group) => (
+      {words.map((group) => (
         <Section key={group.group} title={group.group}>
           <Card>
             <CardContent>
@@ -82,13 +86,15 @@ export function WordsPage() {
           </Card>
         </Section>
       ))}
-      <Section title="The kinds of lore entry">
-        <Card>
-          <CardContent>
-            <KindsTable />
-          </CardContent>
-        </Card>
-      </Section>
+      {there("lore") ? (
+        <Section title="The kinds of lore entry">
+          <Card>
+            <CardContent>
+              <KindsTable />
+            </CardContent>
+          </Card>
+        </Section>
+      ) : null}
     </Page>
   );
 }
