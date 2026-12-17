@@ -35,6 +35,7 @@ import { LESSONS_HEADING, lessonsFor } from "../../packages/core/lessons.ts";
 import { INSIDE_MODES } from "./roles.ts";
 import { bars as roadmapBars } from "../../packages/core/roadmap.ts";
 import { roadmapArcs } from "../../packages/core/roadmap-read.ts";
+import { answerQuestRead } from "./quest-items.fixture.js";
 import { createReviewDesk, setReviewServer } from "../../packages/core/review.ts";
 
 const NOW = Date.parse("2026-12-16T12:00:00Z");
@@ -66,8 +67,6 @@ const WORKING_TPF: Record<string, string> = {
   "object/tangible/terminal/base/shared_base_terminal": "@class tangible_object_template 0\ngameObjectType = GOT_terminal_misc\n",
 };
 
-/** The items the made-up game's quest tables name. */
-const QUEST_ITEMS = ["item_quest_datapad", "object/tangible/quest/quest_start/terminal.iff"];
 /**
  * Where no player can stand in the made-up game: what its checker says about the point, and the good point it
  * offers instead. Every other point is open ground.
@@ -348,8 +347,9 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
       }
       // a script written, compiled and tidied away in the container (eval, and the reader of the planets' maps)
       if (cmd[0] === "sh" && /cat > |javac|keep=/.test(cmd[2] ?? "")) return { code: 0, stdout: "" };
-      // is this item named by the game's own quest tables? (what makes it a quest item for support)
-      if (cmd[0] === "grep" && cmd[1] === "-rqwF") return { code: QUEST_ITEMS.includes(cmd[3] ?? "") ? 0 : 1, stdout: "" };
+      // the made-up ground quests' tables and strings: which items a quest gives (quest-items.fixture.ts)
+      const questRead = answerQuestRead(cmd, (relative) => `/swg-main/${relative}`);
+      if (questRead) return questRead;
       // an object template's own file (templates.ts reads what it does): the working ones above, scenery for the rest
       if (cmd[0] === "cat" && cmd[2]?.endsWith(".tpf")) {
         if (world.tablesDown) return { code: 1, stdout: "", stderr: "cat: cannot open file" };
@@ -2758,7 +2758,7 @@ describe("approvals: a risky action waits for a person", () => {
       const refused = await agent("grant", { player: "kira", kind: "credits", count: 100 }, "support");
       expect(refused.text).toBe("error: the support role uses grant with kind=static_item, template only; kind=credits is not this role's, and no approval changes that");
       for (const kind of ["skill", "xp", "buff", "frog"]) expect((await agent("grant", { player: "kira", kind, name: "combat_marksman_novice", count: 1 }, "support")).text).toMatch(/^error: the support role uses grant with kind=static_item, template only/);
-      expect((await agent("grant", { player: "kira", kind: "static_item", name: "weapon_rifle_02_01" }, "support")).text).toBe("error: the support role gives quest items only: the game's quest tables do not name weapon_rifle_02_01, and no approval changes that");
+      expect((await agent("grant", { player: "kira", kind: "static_item", name: "weapon_rifle_02_01" }, "support")).text).toBe("error: the support role gives quest items only: no ground quest's task puts weapon_rifle_02_01 into the inventory or asks the player to hand it in (a reward, or something found in the world, is not a quest item; catalog kind=quest_item shows a quest's items), and no approval changes that");
       expect((await agent("grant", { player: "kira", kind: "static_item", name: "item_quest_datapad", count: 5 }, "support")).text).toBe("error: the support role gives one quest item at a time: count must be 1");
       expect((await agent("player", { player: "kira", action: "kill" }, "support")).text).toMatch(/^error: the support role uses player with action=heal, revive, warp, unfreeze, waypoint, waypoint_remove, waypoints only; action=kill/);
       expect((await agent("chronicle", quest("New"), "support")).text).toMatch(/^error: the support role uses chronicle with action=status, advance only/);
@@ -4021,8 +4021,16 @@ describe("approvals: a risky action waits for a person", () => {
       const credits = await ticket({ action: "plan", ticket: 1, text: "Give it back, and something for her trouble.", calls: [GRANT, { tool: "grant", args: { player: "kira", kind: "credits", count: 5000 } }] });
       expect(credits).toBe("error: the plan was not saved and nobody was asked. Call 2 (grant player=kira kind=credits count=5000): the support role uses grant with kind=static_item, template only; kind=credits is not this role's, and no approval changes that");
       const plan = (calls: unknown[]) => ticket({ action: "plan", ticket: 1, text: "Put it right.", calls });
-      expect(await plan([{ tool: "grant", args: { player: "kira", kind: "static_item", name: "weapon_rifle_02_01" } }])).toContain("Call 1 (grant player=kira kind=static_item name=weapon_rifle_02_01): the support role gives quest items only: the game's quest tables do not name weapon_rifle_02_01");
+      expect(await plan([{ tool: "grant", args: { player: "kira", kind: "static_item", name: "weapon_rifle_02_01" } }])).toContain("Call 1 (grant player=kira kind=static_item name=weapon_rifle_02_01): the support role gives quest items only: no ground quest's task puts weapon_rifle_02_01 into the inventory");
       expect(await plan([{ tool: "grant", args: { ...GRANT.args, count: 3 } }])).toContain("the support role gives one quest item at a time: count must be 1");
+      // which items the quest gives is read from its tables, by its name or by the title the player said (issue #339)
+      const items = (await support("catalog", { kind: "quest_item", query: "The Lost Datapad" })).text;
+      expect(items).toContain('quest/lost_datapad ("The Lost Datapad")');
+      expect(items).toContain("task 1 (give_item): puts item_quest_datapad into the inventory when the task starts. A quest item: support may give it back, one (grant kind=static_item name=item_quest_datapad).");
+      expect(items).toContain("when the quest is completed: pays item_reward_medal_01 as a reward. Not a quest item: support does not give it back.");
+      // a quest's reward is not a quest item, and something found in the world was never kept
+      expect(await plan([{ tool: "grant", args: { player: "kira", kind: "static_item", name: "item_reward_medal_01" } }])).toContain("the support role gives quest items only: no ground quest's task puts item_reward_medal_01 into the inventory");
+      expect(await plan([{ tool: "grant", args: { player: "kira", kind: "template", name: "object/tangible/quest/speeder_wiring.iff" } }])).toContain("no ground quest's task puts object/tangible/quest/speeder_wiring.iff into the inventory");
       expect(await plan([{ tool: "player", args: { player: "kira", action: "kill" } }])).toContain("action=kill is not this role's");
       expect(await plan([{ tool: "eval", args: { player: "kira", code: 'return "x";' } }])).toContain("Call 1 (eval player=kira code=\"return \\\"x\\\";\"): the support role has no tool eval");
       // only for the ticket's player, only calls that change something, only whole calls

@@ -1,0 +1,99 @@
+import { describe, expect, it } from "vitest";
+import { answerQuestRead, FAKE_QUESTS, fakeQuestFiles } from "./quest-items.fixture.js";
+import { buildStf, createQuestItems, listItems, parseStf, QUEST_LIST_DIR, QUEST_TASK_DIR, taskItems, titlePattern } from "./quest-items.js";
+
+const at = (relative: string) => `/swg-main/${relative}`;
+const files = fakeQuestFiles();
+const text = (path: string) => String(files.get(path));
+
+/** The reader against the made-up game's quest tables, with every command it sent. */
+function reader(broken?: (cmd: string[]) => boolean) {
+  const sent: string[][] = [];
+  const q = createQuestItems({
+    mainPath: at,
+    exec: async (cmd) => {
+      sent.push(cmd);
+      if (broken?.(cmd)) return { code: 2, stdout: "", stderr: "Permission denied" };
+      return answerQuestRead(cmd, at) ?? { code: 2, stdout: "", stderr: `the made-up game does not answer ${cmd[0]}` };
+    },
+  });
+  return { q, sent };
+}
+
+describe("a quest's items, from its tables", () => {
+  it("tells what each task does with an item, and which support may give back", () => {
+    expect(taskItems(text(`${QUEST_TASK_DIR}/lost_datapad.tab`))).toEqual([
+      { task: 1, taskKind: "give_item", use: "given", name: "item_quest_datapad", support: true },
+      { task: 2, taskKind: "give_item", use: "handed", name: "object/tangible/quest/quest_start/terminal.iff", count: 1, support: true },
+    ]);
+    // the world's object is only counted (retrieve_item.java), and a reward task pays
+    expect(taskItems(text(`${QUEST_TASK_DIR}/speeder_run.tab`))).toEqual([
+      { task: 0, taskKind: "retrieve_item", use: "counted", name: "object/tangible/quest/speeder_wiring.iff", count: 1, support: false },
+      { task: 1, taskKind: "reward", use: "reward", name: "item_deed_speeder_01", count: 1, support: false },
+    ]);
+    expect(listItems(text(`${QUEST_LIST_DIR}/lost_datapad.tab`))).toEqual([{ taskKind: "quest", use: "reward", name: "item_reward_medal_01", count: 1, support: false }]);
+  });
+
+  it("reads the game's string files", () => {
+    const strings = parseStf(buildStf({ journal_entry_title: "A Speeder Run", task01_item_name: "Wiring" }));
+    expect(Object.fromEntries(strings)).toEqual({ journal_entry_title: "A Speeder Run", task01_item_name: "Wiring" });
+    expect(parseStf(Uint8Array.from([1, 2, 3])).size).toBe(0);
+  });
+
+  it("finds a title in UTF-16 with a pattern of plain characters only", () => {
+    expect(titlePattern("A Speeder For Me")).toBe("(?i)A\\x00 \\x00S\\x00p\\x00e\\x00e\\x00d\\x00e\\x00r\\x00 \\x00F\\x00o\\x00r\\x00 \\x00M\\x00e\\x00");
+    expect(titlePattern("Who's there?")).toContain("\\'\\x00s");
+    expect(titlePattern("$(rm -rf /)")).toBeUndefined();
+    expect(titlePattern("a\nb")).toBeUndefined();
+  });
+
+  it("answers by the quest's name, as the journal names it, with its title", async () => {
+    const { q } = reader();
+    const out = await q.lines("quest/lost_datapad");
+    expect(out).toContain('quest/lost_datapad ("The Lost Datapad")');
+    expect(out).toContain("task 1 (give_item): puts item_quest_datapad into the inventory when the task starts. A quest item: support may give it back, one (grant kind=static_item name=item_quest_datapad).");
+    expect(out).toContain("grant kind=template name=object/tangible/quest/quest_start/terminal.iff");
+    expect(out).toContain("when the quest is completed: pays item_reward_medal_01 as a reward. Not a quest item");
+    expect(out).toContain("Support may give back: item_quest_datapad, object/tangible/quest/quest_start/terminal.iff;");
+  });
+
+  it("answers by the title a player gives, and says when nothing can be given back", async () => {
+    const { q, sent } = reader();
+    const out = await q.lines("a speeder run");
+    expect(out).toContain('quest/speeder_run ("A Speeder Run")');
+    expect(out).toContain("finds object/tangible/quest/speeder_wiring.iff in the world and the journal counts it; nothing is kept");
+    expect(out).toContain("Support may give back: nothing of this quest.");
+    // the title is looked for in the strings, and its quest is the one whose row names that string
+    expect(sent.some((cmd) => cmd[0] === "grep" && cmd[1] === "-rlaP")).toBe(true);
+    expect(sent.some((cmd) => cmd[0] === "grep" && cmd[1] === "-rlF" && cmd[3] === "@quest/ground/speeder_run:journal_entry_title")).toBe(true);
+  });
+
+  it("says what to give when no quest has that name or title", async () => {
+    const { q } = reader();
+    expect(await q.lines("The Missing Quest")).toContain('(no ground quest is named or titled "The Missing Quest"');
+    expect(await q.lines("rm -rf $(x)")).toContain("(no ground quest is named rm -rf $(x)");
+  });
+
+  it("holds support's grant to what a quest's task gives or asks for", async () => {
+    const { q } = reader();
+    expect(await q.isQuestItem("item_quest_datapad")).toBe(true);
+    expect(await q.isQuestItem("object/tangible/quest/quest_start/terminal.iff")).toBe(true);
+    // a reward, something only counted, and a name no quest has
+    expect(await q.isQuestItem("item_reward_medal_01")).toBe(false);
+    expect(await q.isQuestItem("item_deed_speeder_01")).toBe(false);
+    expect(await q.isQuestItem("object/tangible/quest/speeder_wiring.iff")).toBe(false);
+    expect(await q.isQuestItem("weapon_rifle_02_01")).toBe(false);
+    // a part of a name is not the name
+    expect(await q.isQuestItem("item_quest")).toBe(false);
+  });
+
+  it("is not sure when the tables cannot be read, so that an unknown is refused", async () => {
+    expect(await reader((cmd) => cmd[0] === "grep").q.isQuestItem("item_quest_datapad")).toBeUndefined();
+    expect(await reader((cmd) => cmd[0] === "awk").q.isQuestItem("item_quest_datapad")).toBeUndefined();
+    expect(await createQuestItems({ exec: async () => ({ code: 0, stdout: "" }) }).isQuestItem("item_quest_datapad")).toBeUndefined();
+  });
+
+  it("keeps the made-up game's quests made up", () => {
+    expect(Object.keys(FAKE_QUESTS)).toEqual(["lost_datapad", "speeder_run"]);
+  });
+});

@@ -40,7 +40,6 @@ import {
   QUEST_READS,
   type QuestAction,
   playerArg,
-  QUEST_TABLES,
   SCENE,
   SCENE_ID,
   SCENE_ACTORS_MAX,
@@ -175,6 +174,7 @@ import { sentence as conditionText } from "../../packages/core/conditions.js";
 import type { TypeView } from "../../packages/core/resources.js";
 import { fillPattern, filledFrom, fits, patternOf, patternText, usesPlace } from "../../packages/core/pattern.js";
 import { cannotReadNow, createZones, isWaiting, notPlacedYet, parseOff, placedIn, sameGame, switchedOff, waitingFor, zoneLines, ZONES_OFF_KEY, type ZoneRow, type ZoneView, type ZoneWait } from "../../packages/core/zones.js";
+import { createQuestItems } from "./quest-items.js";
 import { appliesNow, checkContent, CONTENT_KIND_HELP, ContentProblem, formatContentFull, formatContentLine } from "../../packages/core/content.js";
 import { CANON_STATES, CONTENT_ID, CONTENT_KINDS, type Content, type ContentKind } from "../../packages/core/store.js";
 import { sharedStore, STORY_BRIEF_MAX, STORY_ID, STORY_NOTE_MAX, STORY_OPEN_MAX, STORY_RESULTS, storyId, type Store } from "../../packages/core/store.js";
@@ -428,16 +428,16 @@ export function createGm(d: GmDeps) {
     }
   };
 
+  /** Which items a ground quest gives, asks for, counts or pays, from its own tables (quest-items.ts). */
+  const questItems = createQuestItems({ exec: d.exec, mainPath: d.mainPath });
+
   /**
-   * Do the game's own quest tables name this item (a static item or an object template)? That is
-   * what makes it a quest item for the support role. Undefined when the tables cannot be read.
+   * Does a ground quest's task put this item (a static item or an object template) into the
+   * inventory, or ask the player to hand it in? That is what makes it a quest item for the support
+   * role; a quest's reward is not one. Undefined when the tables cannot be read.
    */
   async function questItem(name: string, signal?: AbortSignal): Promise<boolean | undefined> {
-    const n = name.trim();
-    if (!ITEM_NAME.test(n) || n.length < 4) return false;
-    if (!d.mainPath) return undefined;
-    const r = await d.exec(["grep", "-rqwF", "-e", n, ...QUEST_TABLES.map(d.mainPath)], { allowFail: true }, signal);
-    return r.code === 0 ? true : r.code === 1 ? false : undefined;
+    return questItems.isQuestItem(name, signal);
   }
 
   /** What is wrong with a story's plan as the game is now: names that do not exist, planets that are not running. */
@@ -1640,6 +1640,9 @@ export function createGm(d: GmDeps) {
     journalEntries: (): readonly JournalEntry[] => journal,
 
     questItem,
+
+    /** The answer of catalog kind=quest_item: which items a ground quest gives, asks for, counts or pays, and which support may give back. */
+    questItemLines: (query: string, signal?: AbortSignal): Promise<string> => questItems.lines(query, signal),
 
     templateClass,
 

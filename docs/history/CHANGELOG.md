@@ -6,6 +6,29 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### Support finds which item a quest gives (#339)
+
+**Read this before you update a running server.**
+
+- **Support gives back fewer items.** A quest item is now one a ground quest's task puts into the
+  inventory (`give_item` with `CREATE_ITEM`) or asks the player to hand in (`give_item`), as the
+  game's task tables say. A quest's reward, and an object a `retrieve_item` task only counts, were
+  accepted before because their names are in the tables; they are refused now, whatever a person
+  approves. A plan waiting for approval that gives one is refused when it is run.
+
+What changed:
+
+- `catalog kind=quest_item query=<quest>` lists the items of one ground quest, by its name as
+  `quest action=list` shows it (`quest/speeder_quest`) or by its journal title (`A Speeder For Me`),
+  read from the game's English strings: what each task gives, asks for, only counts or pays, each
+  marked as one Support may give back or not. Support's guide and prompt use it before a plan that
+  gives a quest item back.
+- The check of Support's `grant` and the read share one rule (`drivers/swg-source/quest-items.ts`),
+  and the made-up game of the tests has two ground quests to read
+  (`drivers/swg-source/quest-items.fixture.ts`).
+- Found: "A Speeder For Me" gives no item to keep. Its four parts are found in the world and only
+  counted, so a lost part is fixed with the quest, not an item
+  ([note](../knowledge/a-quest-item-is-what-a-task-gives.md)).
 ### A character that answers by itself knows the world it lives in (#335)
 
 **Read this before you update a running server.** No store migration and no switch: what a

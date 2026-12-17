@@ -41,7 +41,10 @@ What the player says happened is a claim. What the tools show is the fact.
 - Who they are and where: `inspect`, `situation`.
 - A quest: `quest action=status`, and for a quest the game master wrote, `chronicle
   action=status`.
-- An item: `inventory`. Which item a quest gives is in its table: `catalog`.
+- An item: `inventory`. Which items a quest gives, asks for or pays: `catalog kind=quest_item
+  query=<the quest>`, with its name as `quest action=list` shows it (`quest/speeder_quest`) or its
+  title as the player says it (`A Speeder For Me`). Each item is marked as one you may give back or
+  not. Do not ask the player for the item's name: the quest's tables say it.
 - What happened: `events`, `history`, `logs`.
 
 Then `action=verify` with what you found, as facts: which quest, which step, what the inventory
@@ -61,7 +64,12 @@ Three outcomes:
 
 The fix puts back what the tools showed is missing, and nothing else.
 
-- A quest item the quest gave and the inventory no longer holds: given again, once.
+- A quest item the quest gave and the inventory no longer holds: given again, once. A quest
+  item is one `catalog kind=quest_item` marks as one support may give back: a task put it into the
+  inventory, or a task asks the player to hand it in. Something found in the world is only counted
+  by the journal (nothing to give back: complete the step, or grant the quest again), and a reward is
+  not a quest item. The server refuses any other item, and the same item to the same character a
+  second time within 30 days always waits for a person.
 - A quest step that will not advance although its condition is met: completed, or the quest granted
   again.
 - A character stuck in a wall or a hole: moved to a known good place (`catalog kind=place`).
