@@ -60,7 +60,7 @@ async function studioJob(o: RunOptions, s: Scenario, port: number, key: string):
   const last = lines.at(-1);
   if (code !== 0 || !last) return { problem: `the Studio's job stopped with ${code}: ${errors.join("").trim().split("\n").slice(-3).join(" ").slice(0, 400)}` };
   const out = JSON.parse(last) as TurnSeen & { tools?: string[] };
-  const seen: TurnSeen = { state: out.state, ...(out.reply ? { reply: out.reply } : {}), ...(out.why ? { why: out.why } : {}), ...(out.tokensIn !== undefined ? { tokensIn: out.tokensIn } : {}), ...(out.tokensOut !== undefined ? { tokensOut: out.tokensOut } : {}), ...(out.model ? { model: out.model } : {}), ...(out.cost !== undefined ? { cost: out.cost } : {}) };
+  const seen: TurnSeen = { state: out.state, ...(out.reply ? { reply: out.reply } : {}), ...(out.why ? { why: out.why } : {}), ...(out.tokensIn !== undefined ? { tokensIn: out.tokensIn } : {}), ...(out.tokensOut !== undefined ? { tokensOut: out.tokensOut } : {}), ...(out.tokensCached !== undefined ? { tokensCached: out.tokensCached } : {}), ...(out.model ? { model: out.model } : {}), ...(out.cost !== undefined ? { cost: out.cost } : {}) };
   return { seen };
 }
 

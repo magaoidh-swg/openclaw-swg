@@ -122,7 +122,7 @@ describe("the report", () => {
     const before = report({ a: true, b: false, c: true });
     const now = report({ a: false, b: true, c: true, d: true });
     expect(changes(now, before)).toEqual({ broke: ["a"], fixed: ["b"], new: ["d"] });
-    expect(totals(now)).toEqual({ passed: 3, failed: 1, tokensIn: 4000, tokensOut: 40, cost: 0.008 });
+    expect(totals(now)).toEqual({ passed: 3, failed: 1, tokensIn: 4000, tokensOut: 40, tokensCached: 0, cost: 0.008 });
     const md = renderReport(now, before);
     expect(md.split("\n")[0]).toBe("# Scenarios: 3 passed, 1 failed");
     expect(md).toContain("- **Broke:** a");

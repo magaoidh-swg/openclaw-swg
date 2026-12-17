@@ -1499,9 +1499,9 @@ stateDiagram-v2
 |---|---|---|---|
 | Seconds for one answer | 180 | The runner cancels its loop; the token stops working 30 seconds after, whatever the runner does | `timed_out`; the player is told it took too long |
 | Tool calls in one answer | 25 | The service: each call with the token is counted before it runs | The call over the limit is refused, the turn ends as `over_limit`, the player is told |
-| Tokens in one answer | 200,000 | The runner, after each model request (the service never sees the model) | `over_limit` |
+| Tokens in one answer | 200,000 | The runner, after each model request (the service never sees the model). It counts the input sent fresh (a cache write included) and the output; input read from the provider's cache is recorded beside it (`tokens_cached`, migration 33) and not counted: the tool calls and the cents bound it | `over_limit` |
 | Answers for one player in a day (UTC) | 40 | The service, when a tell is queued | Not queued; the player is told to come back tomorrow, at most once in ten minutes |
-| Tokens of the name in a day (UTC) | none (0) | The service, when a tell is queued, from the tokens the turns reported | Not queued; the player is told the name is not available today |
+| Tokens of the name in a day (UTC) | none (0) | The service, when a tell is queued, from the tokens the turns reported (counted as for one answer: fresh input and output) | Not queued; the player is told the name is not available today |
 | Turns at once, every name together | 4 | The service, when the runner claims | The rest wait in their lanes |
 
 **Who it runs as.** A turn runs as its mode's own agent (`DEFINED_AGENTS`): the activity log, the

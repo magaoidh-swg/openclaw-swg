@@ -51,11 +51,11 @@ function behaves(name: string, open: () => Promise<Store>, reopen?: () => Promis
       expect(await s.countTurnCall(one.turn.n)).toBe(1);
       expect(await s.countTurnCall(one.turn.n)).toBe(2);
       // an end is written once, and the token dies with it
-      expect(await s.endTurn(one.turn.n, { state: "done", now: at(4), reply: "answered", tokensIn: 100, tokensOut: 20, model: "m" })).toBe(true);
+      expect(await s.endTurn(one.turn.n, { state: "done", now: at(4), reply: "answered", tokensIn: 100, tokensOut: 20, tokensCached: 4000, model: "m" })).toBe(true);
       expect(await s.endTurn(one.turn.n, { state: "stopped", now: at(5), stoppedBy: "operator" })).toBe(false);
       expect(await s.turnByToken(`hash-a-${run}`)).toBeUndefined();
       expect(await s.countTurnCall(one.turn.n)).toBeUndefined();
-      expect(await s.getTurn(one.turn.n)).toMatchObject({ state: "done", reply: "answered", calls: 2, tokensIn: 100, tokensOut: 20, model: "m", ended: at(4) });
+      expect(await s.getTurn(one.turn.n)).toMatchObject({ state: "done", reply: "answered", calls: 2, tokensIn: 100, tokensOut: 20, tokensCached: 4000, model: "m", ended: at(4) });
       // a reply that could not be sent
       await s.endTurn(tobin.turn.n, { state: "done", now: at(5), reply: "hi" });
       await s.turnUndelivered(tobin.turn.n, "offline", at(5));

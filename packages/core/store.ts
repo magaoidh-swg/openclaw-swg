@@ -143,9 +143,14 @@ export interface Turn {
   expires?: string;
   /** Tool calls it made (counted by the service, which refuses the one over the limit). */
   calls: number;
-  /** Tokens the model used, as the runner reported them at the end. */
+  /**
+   * Tokens the model used, as the runner reported them at the end: the input it was sent fresh (a cache write is fresh
+   * input) and its output. These are what the turn's token limit and a name's day count (issue #140).
+   */
   tokensIn?: number;
   tokensOut?: number;
+  /** Input read from the provider's cache: recorded beside the limit, not counted in it. Bounded by the limits on calls and cost. */
+  tokensCached?: number;
   /** The model that answered, as the runner named it. */
   model?: string;
   /** The agent it ran as (its id): the mode's own agent. */
@@ -853,7 +858,7 @@ export interface Store {
    * End a turn that is queued or running. False when it had ended already: an end is final, and the
    * first one stands. Its token dies with it.
    */
-  endTurn(n: number, end: { state: TurnState; now: string; reply?: string; why?: string; tokensIn?: number; tokensOut?: number; model?: string; stoppedBy?: string; cost?: number }): Promise<boolean>;
+  endTurn(n: number, end: { state: TurnState; now: string; reply?: string; why?: string; tokensIn?: number; tokensOut?: number; tokensCached?: number; model?: string; stoppedBy?: string; cost?: number }): Promise<boolean>;
   /** What a turn was given when it was claimed: its name's prompt ("v2", "built-in") and the lessons' numbers. */
   turnRanWith(n: number, w: { prompt: string; lessons: readonly number[] }): Promise<void>;
   /** A turn that ended as done whose reply could not be sent: it becomes undelivered, with why. */
@@ -1406,6 +1411,13 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
     id: 32,
     sqlite: [`alter table content add column scope text`],
     postgres: [`alter table content add column scope text`],
+  },
+  // 33: what a turn read from the model's cache (issue #140): recorded beside its tokens, which the turn's limit and a
+  // name's day count, and not in them. It adds a column to the table of 21.
+  {
+    id: 33,
+    sqlite: [`alter table turn add column tokens_cached integer`],
+    postgres: [`alter table turn add column tokens_cached bigint`],
   },
   // 27: what a turn of the runner ran with (issue #144): the version of its name's prompt ("v2", "built-in")
   // and the numbers of the lessons it was given. It adds two columns to the table of 21.
@@ -2053,11 +2065,11 @@ type NameRow = { name: string; mode: string; access: string; characters: string;
 
 type TurnRow = {
   n: number | string; kind: string; name: string; mode: string; player: string; lane: string; state: string; tells: string; text: string; reply: string | null; why: string | null;
-  created: string; started: string | null; ended: string | null; expires: string | null; calls: number | string; tokens_in: number | string | null; tokens_out: number | string | null;
+  created: string; started: string | null; ended: string | null; expires: string | null; calls: number | string; tokens_in: number | string | null; tokens_out: number | string | null; tokens_cached: number | string | null;
   model: string | null; agent: string | null; stopped_by: string | null; prompt: string | null; lessons: string | null;
   source: string | null; about: string | null; quiet: number | string | null; cost: number | string | null;
 };
-const TURN_COLUMNS = "n, kind, name, mode, player, lane, state, tells, text, reply, why, created, started, ended, expires, calls, tokens_in, tokens_out, model, agent, stopped_by, prompt, lessons, source, about, quiet, cost";
+const TURN_COLUMNS = "n, kind, name, mode, player, lane, state, tells, text, reply, why, created, started, ended, expires, calls, tokens_in, tokens_out, tokens_cached, model, agent, stopped_by, prompt, lessons, source, about, quiet, cost";
 
 function toTurn(r: TurnRow): Turn {
   let tells: number[] = [];
@@ -2087,6 +2099,7 @@ function toTurn(r: TurnRow): Turn {
     calls: Number(r.calls),
     ...(r.tokens_in !== null ? { tokensIn: num(r.tokens_in) } : {}),
     ...(r.tokens_out !== null ? { tokensOut: num(r.tokens_out) } : {}),
+    ...(r.tokens_cached !== null ? { tokensCached: num(r.tokens_cached) } : {}),
     ...(r.model !== null ? { model: r.model } : {}),
     ...(r.agent !== null ? { agent: r.agent } : {}),
     ...(r.stopped_by !== null ? { stoppedBy: r.stopped_by } : {}),
@@ -3161,9 +3174,9 @@ function build(db: Db, kind: string, where: string): Store {
     async endTurn(n, e) {
       const rows = await db.all(
         `update turn set state = ?, ended = ?, reply = coalesce(?, reply), why = ?, tokens_in = coalesce(?, tokens_in), tokens_out = coalesce(?, tokens_out),
-           model = coalesce(?, model), stopped_by = coalesce(?, stopped_by), cost = coalesce(?, cost), token_hash = null, updated = ?
+           tokens_cached = coalesce(?, tokens_cached), model = coalesce(?, model), stopped_by = coalesce(?, stopped_by), cost = coalesce(?, cost), token_hash = null, updated = ?
          where n = ? and state in ('queued', 'running') returning n`,
-        [e.state, e.now, e.reply ?? null, e.why ?? null, e.tokensIn ?? null, e.tokensOut ?? null, e.model ?? null, e.stoppedBy ?? null, e.cost ?? null, e.now, n],
+        [e.state, e.now, e.reply ?? null, e.why ?? null, e.tokensIn ?? null, e.tokensOut ?? null, e.tokensCached ?? null, e.model ?? null, e.stoppedBy ?? null, e.cost ?? null, e.now, n],
       );
       return rows.length === 1;
     },

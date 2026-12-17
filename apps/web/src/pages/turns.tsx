@@ -13,7 +13,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { api, type Turn } from "@/lib/api";
 import { when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
-import { TURN_STATE_WORDS, turnKindWords, turnStateWords } from "@/lib/names";
+import { TURN_STATE_WORDS, turnKindWords, turnStateWords, turnTokensText } from "@/lib/names";
 import { ActionsOff } from "@/pages/operate";
 
 const ANY = "any";
@@ -91,7 +91,7 @@ function TurnCard({ turn, actions, onChanged }: { turn: Turn; actions: boolean; 
       <p className="text-xs text-muted-foreground">
         {turn.calls} tool call{turn.calls === 1 ? "" : "s"}
         {took !== undefined ? `, ${took} s` : ""}
-        {turn.tokensIn !== undefined || turn.tokensOut !== undefined ? `, ${(turn.tokensIn ?? 0).toLocaleString("en")} tokens in and ${(turn.tokensOut ?? 0).toLocaleString("en")} out` : ""}
+        {turnTokensText(turn) ? `, ${turnTokensText(turn)}` : ""}
         {turn.model ? `, ${turn.model}` : ""}
         {turn.cost !== undefined ? `, about $${turn.cost < 0.01 ? turn.cost.toFixed(4) : turn.cost.toFixed(2)}` : ""}
         {turn.tells.length > 1 ? `; ${turn.tells.length} tells answered together` : ""}

@@ -150,6 +150,8 @@ export interface Turn {
   calls: number;
   tokensIn?: number;
   tokensOut?: number;
+  /** Input read from the model's cache: shown beside the tokens, not counted in the limit. */
+  tokensCached?: number;
   model?: string;
   agent?: string;
   stoppedBy?: string;

@@ -146,7 +146,7 @@ export async function startSandbox(s: Scenario, o: SandboxOptions): Promise<Sand
           record.turn = given;
           if (given.state === "failed" && !((given.tokensIn ?? 0) + (given.tokensOut ?? 0)) && !record.problem) record.problem = `the model was not reached: ${given.why ?? "no reason given"}`;
         } else if (turn) {
-          const seen: TurnSeen = { state: turn.state, ...(turn.reply ? { reply: turn.reply } : {}), ...(turn.why ? { why: turn.why } : {}), ...(turn.tokensIn !== undefined ? { tokensIn: turn.tokensIn } : {}), ...(turn.tokensOut !== undefined ? { tokensOut: turn.tokensOut } : {}), ...(turn.model ? { model: turn.model } : {}), ...(turn.cost !== undefined ? { cost: turn.cost } : {}) };
+          const seen: TurnSeen = { state: turn.state, ...(turn.reply ? { reply: turn.reply } : {}), ...(turn.why ? { why: turn.why } : {}), ...(turn.tokensIn !== undefined ? { tokensIn: turn.tokensIn } : {}), ...(turn.tokensOut !== undefined ? { tokensOut: turn.tokensOut } : {}), ...(turn.tokensCached !== undefined ? { tokensCached: turn.tokensCached } : {}), ...(turn.model ? { model: turn.model } : {}), ...(turn.cost !== undefined ? { cost: turn.cost } : {}) };
           record.turn = seen;
           // a model that was never reached (a wrong key, no network) says nothing about what an agent does
           if (turn.state === "failed" && !((turn.tokensIn ?? 0) + (turn.tokensOut ?? 0)) && !record.problem) record.problem = `the model was not reached: ${turn.why ?? "no reason given"}`;

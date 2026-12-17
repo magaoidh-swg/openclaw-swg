@@ -39,7 +39,11 @@ export interface TurnLimits {
   seconds: number;
   /** Most tool calls in one turn. The next one is refused, and the turn ends as over the limit. */
   calls: number;
-  /** Most tokens (in and out) one turn may use. The runner checks after each model request. */
+  /**
+   * Most tokens one turn may use: the input sent fresh (a cache write included) and the output. Input read from the
+   * provider's cache is recorded beside them and not counted (issue #140): the limits on calls and cost bound it. The
+   * runner checks after each model request.
+   */
   tokens: number;
   /** Most turns one player may start with this name in a day (UTC). The next tell is not queued. */
   perDay: number;
