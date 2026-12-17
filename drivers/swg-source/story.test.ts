@@ -2843,6 +2843,47 @@ describe("approvals: a risky action waits for a person", () => {
       expect(told.slice(heard)).toEqual([]);
     });
 
+    it("a turn a finished quest started acts inside the game master's autonomy: world changes in the running phase run unasked up to the count, then wait (#144, slice 8)", async () => {
+      const { wakes, claim, connect, end, store, told, server, settings, operator } = await inside();
+      const at = new Date().toISOString();
+      await store.saveTellName(keeper(), "operator", at);
+      // an approved arc whose running phase places characters on tatooine, and the game master at autonomous
+      const raiders = { kind: "npc", mobile: "tusken_raider", name: "a sand raider", count: 2, planet: "tatooine", x: 60, z: -5100 };
+      const arc = /draft (\S+) saved/.exec(await server.gm.draft({ kind: "arc", title: "The Raids", summary: "Raiders press the farms.", text: "x", data: { phases: [{ title: "The raids", text: "Raiders come.", world: [raiders] }] } }))?.[1] ?? "";
+      await store.setContentState(arc, "approved", "operator", at);
+      expect((await operator("arc", { action: "start", arc })).text).toContain("started: phase 1 of 1");
+      await saveMode(settings, "gamemaster", { policy: "autonomous" }, "operator", at);
+      const unaskedBefore = (await store.approvals({ unasked: true })).length;
+
+      // a quest the game master wrote is finished: a quiet turn with no tell
+      await store.kvSet("chronicle:710", JSON.stringify({ player: "kira", story: "the-raids-0000", spec: { title: "Hold the Line", rewards: [] } }));
+      expect(await wakes([line({ type: "chronicle", player: "kira", oid: "710", kind: "complete", title: "Hold the Line" })])).toBe(1);
+      const t = (await claim()) as ClaimedTurn;
+      expect(t).toMatchObject({ kind: "quest", mode: "gamemaster", player: "kira" });
+      expect(await store.getTurn(t.n)).toMatchObject({ quiet: true });
+      const heard = told.length;
+
+      // its world changes inside the running phase run without a person, up to the day's count of three; the fourth waits
+      const c = await connect(t);
+      const placed = [];
+      for (const x of [62, 63, 64, 65]) placed.push(await c.call("world", { action: "place", ...raiders, x }));
+      expect(placed.slice(0, 3).every((p) => /^world change w-[a-z0-9]{8}: 2 x tusken_raider/.test(p))).toBe(true);
+      expect(placed[3]).toMatch(/^waiting for approval \d+/);
+      expect(placed[3]).toContain("it waits because the gamemaster mode has used 3 of its 3 world changes placed by hand for today");
+      // the activity log says which ran without asking
+      const logged = (await store.calls({ turn: t.n, limit: 20 })).filter((x) => x.tool === "world").map((x) => x.result);
+      expect(logged.filter((r) => r.startsWith("[ran without asking, by the gamemaster mode's autonomy] world change w-"))).toHaveLength(3);
+      const unasked = (await store.approvals({ unasked: true })).slice(unaskedBefore);
+      expect(unasked).toHaveLength(3);
+      expect(unasked.every((a) => a.role === "gamemaster" && a.how === "autonomy" && a.state === "done")).toBe(true);
+      // what is held still waits in such a turn: a change outside the phase's planet
+      expect(await c.call("world", { action: "place", ...raiders, planet: "naboo", x: 66 })).toMatch(/^waiting for approval/);
+      // every call is under the turn, and the player hears nothing of a quiet turn
+      expect((await store.calls({ turn: t.n, limit: 20 })).filter((x) => x.tool === "world")).toHaveLength(5);
+      await end(t.n, { state: "done", reply: "Three raider bands placed; the fourth waits for a person." });
+      expect(told.slice(heard)).toEqual([]);
+    });
+
     it("a person's decision wakes the turn that asked, and its answer reaches the player; a window's answer wakes the lane that opened it; a day's cost holds", async () => {
       const { tell, claim, connect, end, store, told, approvals, wakes } = await inside();
       await tell("kira", "My datapad for the Legacy quest is gone.");
