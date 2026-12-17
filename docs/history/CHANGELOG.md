@@ -17,7 +17,7 @@ switch the channel off first (`channels.swg-source-nge.enabled` false, as the li
 host has had since 0.39.0), then remove the plugin from the host. The service changes nothing on
 the host by itself.
 
-Removed with it: its tests, its release tag in CI, its install and two-agent set-up documents, and
+Removed with it: its tests, its entry in the release script, its install and two-agent set-up documents, and
 every statement in the README, `docs/stack.md`, `docs/getting-started.md`, `docs/mcp-server.md`,
 `docs/design/architecture.md` and the design document (its layers diagram and the diagram of which
 message reaches which mode) that told a person to run an agent host for that game. The scene guide
