@@ -55,7 +55,7 @@ export interface TurnLimits {
   keepTurns: number;
   /** When a conversation holds more turns than this, everything older than the kept turns becomes one summary. */
   summariseAfter: number;
-  /** A player back after more than this many hours: the earlier turns but the kept ones are summarised first, and they are greeted again. 0: never. */
+  /** A player back after more than this many hours: every earlier turn is summarised first, and they are greeted again. 0: never. */
   idleHours: number;
   /** A conversation nobody used for this many days is forgotten (its rows deleted). At most 30: the keeping rule. */
   keepDays: number;
@@ -83,9 +83,6 @@ export const TURNS_RUNNING_MAX = 4;
 export const TURN_WAIT_MS = 10 * 60_000;
 /** A token lives this long past its turn's time limit, so the runner can still report the end. */
 export const TURN_TOKEN_GRACE_MS = 30_000;
-/** What the service gives the runner as the earlier turns of a lane, until the runner keeps sessions itself (issue #217, its last part). */
-export const SESSION_TURNS = 12;
-export const SESSION_MS = 2 * 3600_000;
 /** Turns are kept this long for people to read. */
 export const TURN_KEEP_DAYS = 30;
 /** Longest reply that is sent to a player: four tells. */
@@ -230,18 +227,6 @@ export function eventHeader(o: { name: string; player: string; kind: Exclude<Tur
 export function dayStart(now: number): string {
   const d = new Date(now);
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate())).toISOString();
-}
-
-/** The earlier turns of a lane, as messages for the model: the player's words and the name's reply. Oldest first. */
-export function sessionMessages(turns: ReadonlyArray<{ text: string; reply?: string; state: string; ended?: string }>, now: number): Array<{ role: "user" | "assistant"; text: string }> {
-  const since = now - SESSION_MS;
-  const kept = turns.filter((t) => isEnd(t.state) && t.state !== "expired" && (t.ended === undefined || Date.parse(t.ended) >= since)).slice(-SESSION_TURNS);
-  const out: Array<{ role: "user" | "assistant"; text: string }> = [];
-  for (const t of kept) {
-    out.push({ role: "user", text: t.text });
-    out.push({ role: "assistant", text: t.reply?.trim() ? t.reply : `(no answer: the turn ended as ${t.state.replace("_", " ")})` });
-  }
-  return out;
 }
 
 /** The first line of a turn's system prompt: what follows it, up to the name's prompt, is the service's. */

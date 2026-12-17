@@ -61,7 +61,7 @@ export const LIMIT_WORDS: ReadonlyArray<{ key: "seconds" | "calls" | "tokens" | 
   { key: "dayCost", label: "Cents this name may cost in a day", means: "0: no limit. Where prices are known, over it the name is not available until midnight UTC, and events start nothing.", min: 0, max: 1_000_000 },
   { key: "keepTurns", label: "Turns of a conversation kept word for word", means: "A player's newest turns with this name, never summarised. Fewer than the next one.", min: 1, max: 30 },
   { key: "summariseAfter", label: "Summarise a conversation after", means: "When it holds more turns than this, everything older than the kept turns becomes one summary the model writes (one more model call).", min: 2, max: 100 },
-  { key: "idleHours", label: "Hours away before a summary", means: "A player back after longer: their earlier turns but the kept ones are summarised before the answer, and the greeting is sent again. 0: never.", min: 0, max: 720 },
+  { key: "idleHours", label: "Hours away before a summary", means: "A player back after longer: every earlier turn is summarised before the answer, and the greeting is sent again. 0: never.", min: 0, max: 720 },
   { key: "keepDays", label: "Days a conversation is kept", means: "A conversation nobody used for longer is forgotten: deleted, as a person can on the character's page. At most 30.", min: 1, max: 30 },
 ];
 

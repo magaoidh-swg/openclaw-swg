@@ -51,6 +51,9 @@ describe("a kept conversation", () => {
     expect(JSON.stringify(read)).not.toContain("secret of the prompt");
     expect(JSON.stringify(read)).not.toContain("thinking");
     expect(turnsIn(read?.lines ?? [])).toBe(2);
+    // a summary the provider wrote server-side is a block of its own
+    const server = JSON.stringify({ data: { messages: [{ role: "assistant", content: [{ summary: { text: "Earlier: a datapad.", provider: "anthropic", signature: "sig" } }] }] } });
+    expect(readSession(server)?.lines).toEqual([{ role: "assistant", kind: "summary", text: "Earlier: a datapad." }]);
     expect(readSession("not json")).toBeUndefined();
     expect(readSession(JSON.stringify({ data: {} }))).toBeUndefined();
   });

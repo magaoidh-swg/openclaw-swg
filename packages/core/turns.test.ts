@@ -9,9 +9,6 @@ import {
   limitsProblem,
   newTurnToken,
   notQueued,
-  sessionMessages,
-  SESSION_MS,
-  SESSION_TURNS,
   TURN_ENDS,
   TURN_LIMITS_DEFAULT,
   TURN_TOKEN_PREFIX,
@@ -19,8 +16,6 @@ import {
   turnTokenHash,
 } from "./turns.ts";
 
-const NOW = Date.parse("2026-12-16T18:00:00Z");
-const ago = (ms: number) => new Date(NOW - ms).toISOString();
 
 describe("a turn's rules", () => {
   it("has a lane for each player and name, whatever the case", () => {
@@ -58,25 +53,6 @@ describe("a turn's rules", () => {
     expect(limitsProblem({ keepTurns: 4, summariseAfter: 5, idleHours: 0, keepDays: 1 })).toBeUndefined();
     expect(limitsProblem({ keepDays: 31 })).toBe("Days a conversation nobody uses is kept: a whole number from 1 to 30.");
     expect(limitsOf({ keepTurns: 20, summariseAfter: 10 })).toMatchObject({ keepTurns: 6, summariseAfter: 12 });
-  });
-
-  it("gives the model the lane's last turns within two hours, the player's words and the name's reply", () => {
-    const turns = [
-      { text: "too old", reply: "x", state: "done", ended: ago(SESSION_MS + 1000) },
-      { text: "my quest is stuck", reply: "I have asked a person.", state: "done", ended: ago(600_000) },
-      { text: "hello?", state: "timed_out", ended: ago(300_000) },
-      { text: "nobody came", state: "expired", ended: ago(200_000) },
-      { text: "still running", state: "running" },
-    ];
-    expect(sessionMessages(turns, NOW)).toEqual([
-      { role: "user", text: "my quest is stuck" },
-      { role: "assistant", text: "I have asked a person." },
-      { role: "user", text: "hello?" },
-      { role: "assistant", text: "(no answer: the turn ended as timed out)" },
-    ]);
-    const many = Array.from({ length: SESSION_TURNS + 5 }, (_, i) => ({ text: `t${i}`, reply: `r${i}`, state: "done", ended: ago(1000) }));
-    expect(sessionMessages(many, NOW)).toHaveLength(SESSION_TURNS * 2);
-    expect(sessionMessages(many, NOW)[0]).toEqual({ role: "user", text: "t5" });
   });
 
   it("tells the player plainly how a turn ended without an answer, and nothing for one that answered", () => {

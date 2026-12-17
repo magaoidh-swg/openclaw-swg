@@ -2538,7 +2538,7 @@ describe("approvals: a risky action waits for a person", () => {
       expect(await tell("Kira", "I lost the datapad for the Legacy quest when I died.")).toBe(1);
       expect((await store.tells())[0]).toMatchObject({ from: "kira", decision: "routed", note: "to Support (support), answered here" });
       const first = await claim();
-      expect(first).toMatchObject({ n: 1, name: "Support", mode: "support", player: "kira", text: "I lost the datapad for the Legacy quest when I died.", history: [], agent: "Support", limits: { calls: 25, seconds: 180 } });
+      expect(first).toMatchObject({ n: 1, name: "Support", mode: "support", player: "kira", text: "I lost the datapad for the Legacy quest when I died.", session: { id: "support.kira", agent: "support", keepTurns: 6, summariseAfter: 12, returning: false }, agent: "Support", limits: { calls: 25, seconds: 180 } });
       expect(first?.token).toMatch(/^swgt_/);
       expect(first?.system).toMatch(/^THE SERVICE'S RULES [^\n]*\nYou answer tells in game as Support\. This turn was started by kira: you act for kira and nobody else/);
       expect(first?.system).toContain("You are the support agent on <server name>");
@@ -2577,13 +2577,11 @@ describe("approvals: a risky action waits for a person", () => {
 
       // a person approves the plan, as on the Approvals page
       await approvals.approve(approval, "operator");
-      // kira asks again: the next turn reads the first as its session, makes the fix, and asks her
+      // kira asks again: the next turn is the same conversation, makes the fix, and asks her
       await tell("kira", "Any news about my datapad?");
       const second = (await claim()) as ClaimedTurn;
-      expect(second.history).toEqual([
-        { role: "user", text: "I lost the datapad for the Legacy quest when I died." },
-        { role: "assistant", text: "I have asked a person to approve giving your datapad back." },
-      ]);
+      // the same conversation: the runner reads it from its Strands session (#217)
+      expect(second.session).toEqual({ id: "support.kira", agent: "support", keepTurns: 6, summariseAfter: 12, returning: false });
       const two = await connect(second);
       expect(await two.call("ticket", { action: "act", ticket: 1 })).toMatch(/^ticket 1: call 1 of 1 ran: grant player=kira/);
       expect(sent("grant").map((c) => c.params)).toMatchObject([{ player: "kira", name: "item_quest_datapad" }]);
@@ -2812,6 +2810,35 @@ describe("approvals: a risky action waits for a person", () => {
       expect((await store.sessions({})).map((r) => r.player)).toEqual(["kira"]);
       expect((await blob(k, { method: "DELETE" })).status).toBe(204);
       expect(await store.sessions({})).toEqual([]);
+    });
+
+    it("a kept conversation (#217): the claim names the session and the window; a player back after the name's hours is returning and greeted again", async () => {
+      const { tell, claim, end, store, told } = await inside();
+      const greeted = () => told.filter((x) => x === "Support -> kira: Support here.").length;
+      const keep = (updated: string) => store.putSessionBlob({ key: "session/support.kira/scopes/agent/support/snapshots/snapshot_latest.json", session: "support.kira", name: "support", player: "kira", agent: "support", data: "{}" }, updated);
+      await tell("Kira", "Hello.");
+      const one = (await claim()) as ClaimedTurn;
+      expect(one.session).toEqual({ id: "support.kira", agent: "support", keepTurns: 6, summariseAfter: 12, returning: false });
+      expect(greeted()).toBe(1);
+      await end(one.n, { state: "done", reply: "Hello, kira." });
+      // the runner kept the conversation a minute ago: the next turn is the same conversation, and nobody is greeted
+      await keep(new Date(Date.now() - 60_000).toISOString());
+      await tell("Kira", "Still there?");
+      const two = (await claim()) as ClaimedTurn;
+      expect(two.session.returning).toBe(false);
+      expect(greeted()).toBe(1);
+      await end(two.n, { state: "done", reply: "Yes." });
+      // three hours later (the name's two hours away): returning, and greeted again
+      await keep(new Date(Date.now() - 3 * 3_600_000).toISOString());
+      await tell("Kira", "I am back.");
+      const three = (await claim()) as ClaimedTurn;
+      expect(three.session.returning).toBe(true);
+      expect(greeted()).toBe(2);
+      await end(three.n, { state: "done", reply: "Welcome back." });
+      // the name's own window, from the Names page; 0 hours: never returning
+      await store.saveTellName({ name: "Support", mode: "support", access: "everyone", characters: [], on: true, greeting: "Support here.", answers: true, limits: limitsOf({ keepTurns: 2, summariseAfter: 4, idleHours: 0 }) }, "operator", new Date().toISOString());
+      await tell("Kira", "Again.");
+      expect(((await claim()) as ClaimedTurn).session).toEqual({ id: "support.kira", agent: "support", keepTurns: 2, summariseAfter: 4, returning: false });
     });
 
     it("notes about a player (#217): a turn keeps them for its asker and its name only, and the next turn of that name is given them", async () => {

@@ -90,6 +90,9 @@ export function readSession(data: string, max = 600): { lines: SessionLine[]; cr
     if (!Array.isArray(content)) continue;
     for (const b of content as Array<Record<string, unknown>>) {
       if (typeof b?.text === "string" && b.text.trim()) lines.push({ role, kind: SUMMARY.test(b.text) ? "summary" : "said", text: clip(b.text.trim(), SUMMARY.test(b.text) ? 4000 : max) });
+      // a summary a provider wrote server-side (Strands' `summary` block)
+      const sum = b?.summary as { text?: unknown } | undefined;
+      if (sum && typeof sum === "object" && typeof sum.text === "string") lines.push({ role, kind: "summary", text: clip(sum.text.trim(), 4000) });
       const use = b?.toolUse as { name?: unknown; input?: unknown } | undefined;
       if (use && typeof use === "object") lines.push({ role, kind: "tool", text: clip(`${String(use.name ?? "?")} ${JSON.stringify(use.input ?? {})}`, max) });
       const res = b?.toolResult as { content?: unknown; status?: unknown } | undefined;

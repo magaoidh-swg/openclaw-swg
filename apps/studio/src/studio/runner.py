@@ -31,6 +31,7 @@ from strands.types.tools import AgentTool, ToolGenerator, ToolSpec, ToolUse
 
 from studio.agent import CLIENT_NAME, REPEATS_MAX, Refusals, _text_of, client_version
 from studio.models import ModelChoice, build_model
+from studio.sessions import ServiceStorage, SessionSpec, SessionWindow, context_manager, plus, session_manager
 from studio.usage import Price, Tokens, cost, price_of, tokens_from
 
 log = logging.getLogger("studio.runner")
@@ -73,7 +74,10 @@ class ClaimedTurn(BaseModel):
     mode: str
     player: str
     text: str
+    # The earlier turns, from a service older than kept conversations; one that keeps them sends `session` instead.
     history: list[Line] = Field(default_factory=list[Line])
+    # The player's conversation with the name (issue #217): a Strands session under this id, and the name's window.
+    session: SessionSpec | None = None
     system: str
     token: str
     limits: Limits = Field(default_factory=Limits)
@@ -113,10 +117,23 @@ class NoRunnerHere(Exception):
 class CoreLink:
     """The game master service, as the runner talks to it."""
 
-    def __init__(self, client: httpx.AsyncClient, core_url: str, key: str) -> None:
+    def __init__(
+        self,
+        client: httpx.AsyncClient,
+        core_url: str,
+        key: str,
+        fresh: Callable[[], httpx.AsyncClient] = httpx.AsyncClient,
+    ) -> None:
         self._client = client
         self._base = f"{core_url.rstrip('/')}/runner"
         self._headers = {"authorization": f"Bearer {key}"}
+        self._core_url = core_url
+        self._key = key
+        self._fresh = fresh
+
+    def storage(self) -> ServiceStorage:
+        """Where a turn's Strands session is kept: the service's store, through its runner route."""
+        return ServiceStorage(self._core_url, self._key, self._fresh)
 
     async def claim(self) -> ClaimedTurn | None:
         """The next turn, or None when there is none. Raises when the service cannot be asked."""
@@ -329,20 +346,46 @@ class TurnRunner:
     async def _turn(self, turn: ClaimedTurn, choice: ModelChoice) -> tuple[TurnEnd, Tokens | None]:
         model = build_model(choice)
         tools, close = await self._tools(turn.token)
+        storage: ServiceStorage | None = None
+        window: SessionWindow | None = None
         try:
-            agent = Agent(
-                model=model,
-                tools=with_lessons(tools, turn.toolLessons),
-                system_prompt=system_prompt(turn, self._server_name),
-                messages=cast(
-                    "Any", [{"role": line.role, "content": [{"text": line.text}]} for line in turn.history if line.text]
-                ),
-                callback_handler=None,
+            prompt = system_prompt(turn, self._server_name)
+            kept: dict[str, Any] = {}
+            if turn.session is not None:
+                # The conversation is Strands': restored when the agent is made, written after each invocation.
+                storage = self._core.storage()
+                manager, window = context_manager(turn.session, ANSWER_NOW)
+                kept = {
+                    "session_manager": session_manager(turn.session, storage),
+                    "context_manager": manager,
+                    "agent_id": turn.session.agent,
+                }
+            else:
+                kept = {
+                    "messages": cast(
+                        "Any",
+                        [{"role": line.role, "content": [{"text": line.text}]} for line in turn.history if line.text],
+                    )
+                }
+            # Made off the event loop: Strands reads the session from its own loop, in another thread.
+            agent = await asyncio.to_thread(
+                lambda: Agent(
+                    model=model,
+                    tools=with_lessons(tools, turn.toolLessons),
+                    system_prompt=prompt,
+                    callback_handler=None,
+                    **kept,
+                )
             )
+            # A restored session brings back the system prompt it was saved with: this turn's is the one that holds.
+            agent.system_prompt = prompt
             stop = threading.Event()
             loop = asyncio.create_task(self._loop(agent, turn, stop, price_of(choice.provider, choice.model)))
             why = await self._watch_over(loop, turn, stop)
             tokens = tokens_from(agent.event_loop_metrics)
+            # and the summaries Strands asked the model for, which its metrics do not count
+            if window is not None and window.summarised:
+                tokens = plus(tokens, window.tokens())
             if why is not None:
                 state: RunnerEnd = "timed_out" if why == "time" else "failed"
                 return TurnEnd(state=state, why="its time ran out" if why == "time" else why), tokens
@@ -350,6 +393,8 @@ class TurnRunner:
                 reply = loop.result()
             except OverLimit as limit:
                 return TurnEnd(state="over_limit", why=str(limit)), tokens
+            if storage is not None and storage.problem:
+                return TurnEnd(state="done", reply=reply, why=f"the model answered; {storage.problem}"), tokens
             return TurnEnd(state="done", reply=reply), tokens
         finally:
             await asyncio.to_thread(close)
