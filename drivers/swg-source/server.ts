@@ -604,6 +604,13 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
       bridge,
       bridgeAt,
       gameBoot,
+      onlineCount: async (signal) => {
+        try {
+          return (await online(signal)).online.length;
+        } catch {
+          return undefined;
+        }
+      },
       waitResult: (id, timeoutMs, signal) => waitForResult(id, timeoutMs, signal),
       actorGone: (oid) => goneActors.get(oid),
       findResult,

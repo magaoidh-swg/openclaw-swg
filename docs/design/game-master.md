@@ -583,7 +583,7 @@ the Canon page has a section "When it runs".
 | The kinds of requirement | `packages/core/conditions.ts` | Each checked against the facts of one moment (the time, every arc's run, the events in force, who is online), and said in a sentence. Met, not met, or unknown; **unknown is never taken for true** |
 | The schedule | `packages/core/schedule.ts` | The fields checked when the arc is saved (dates in order, numbers in range); the arcs and the event it names checked against the canon (`scheduleProblems`): on save of a draft a followed arc may not exist yet, on approval it must; an outcome must be the followed arc's (or `expired`, `cancelled`); **a chain that comes back to the arc is refused, naming the loop**. And the decisions, from facts: may it start (`mayStart`: start, wait with every reason, or missed), must it end (`mustEnd`), is it held (`holdNow`), and since when a timed requirement holds (`nextSince`) |
 | The schedule at work | `packages/core/arc-clock.ts` | Arming and disarming (`armArc`, `disarmArc`), the checks every start makes (`startProblem`: it runs once, it is approved, no zone it needs is switched off, its budget), the start itself (`startArc`, shared by a person's start, an agent's and the clock's), an expiry (`expireArc`), and the clock's part (`clockArcs`) |
-| The pages and the agents | `/api/arcs/<id>`, `arc action=read`, the Settings and Now pages | The schedule in sentences; for an arc on the roadmap, where it stands and the one line the clock stored (why it waits, why it was missed); for one that is not, what it would do now. Who is online is not asked yet (#191, slice 4), so a requirement on players waits, saying it is not known |
+| The pages and the agents | `/api/arcs/<id>`, `arc action=read`, the Settings and Now pages | The schedule in sentences; for an arc on the roadmap, where it stands and the one line the clock stored (why it waits, why it was missed); for one that is not, what it would do now |
 
 **A phase that ends on a fact of the game** (issue #172). A phase may say `until`: a resource
 type is gone (from one planet, or from every planet), or has so many days left or fewer. It is the
@@ -642,7 +642,8 @@ flowchart TD
     t["tick, every 60 s"] --> held{"switched off on the Settings page,<br/>or held by Stop everything?"}
     held -- "yes" --> phases
     held -- "no" --> ends["1. ends: a running or paused run past its end by,<br/>its most days or its event expires"]
-    ends --> phases["3. the phases, as always: on time or count"]
+    ends --> holds["2. holds: a run held or released by its hold rule,<br/>never a person's pause, never on a guess"]
+    holds --> phases["3. the phases: on time, or on count once its least days are over"]
     phases --> gate{"switched on and not held?"}
     gate -- "no" --> rest["payouts, zones, world changes, news"]
     gate -- "yes" --> starts["4. starts: armed arcs, the earliest not before first,<br/>while fewer than arcs at once run and the game answers"]
@@ -656,6 +657,21 @@ flowchart TD
 - **An expiry** queues the payouts of the phase in progress (the arc's budget still holds), writes
   a headline by rule ("… is over: its time has run out"), ends the content, and the next `syncWorld`
   takes its world changes out.
+- **Who is online** is asked at most once a minute, and only when an armed arc in its window needs
+  players or a running arc has a hold rule: the driver's `onlineCount`, from the game's chat log and
+  login events (the same answer as `online`). When it cannot be read it is not known, and unknown
+  is never taken for true.
+- **Players online** (`schedule.players`: at least, at most, for how many minutes): an armed arc
+  starts only after the count has been in range for its minutes, counted from when it first was
+  (`arc_schedule.met_since`, so a restart does not start the count again); a dip starts it again.
+- **A hold rule** (`schedule.hold`: fewer than N online for M minutes): a running arc is suspended
+  with `suspended_by = rule`, its clock standing still, and released when N are back for M minutes,
+  its phase's time moved on by as long as it stood. Since when each held is in the key-value table
+  (`arcs:hold_since:<arc>`). Only the rule releases what the rule held: a person's pause and Stop
+  everything are never released by it, and a person may resume a held arc by hand.
+- **A phase's least days** (`atLeastDays`): a count reached before them does not end the phase; it
+  ends at the first tick after they are over. Its standing says so ("reached: it ends when its 3 least
+  day(s) are over").
 - **Arcs at once** (a setting, 2 unless changed): the schedule starts nothing while that many run;
   arcs started by hand count and are never refused.
 - **The game down**: nothing starts by the schedule (there is nobody to tell); expiries and misses
@@ -685,6 +701,8 @@ flowchart TD
 | The schedule and the phases' least days | The arc's content (`starts`, `ends`, `data`) and its history, as the rest of the arc: across a restart of the service and of the game |
 | Whether it is on the roadmap, by whom, which version, why it waits or was missed | The table `arc_schedule` (migration 20): across a restart of the service and of the game |
 | Who paused a run (a person, Stop everything, a rule) | `arc_run.suspended_by` (migration 20). A run paused before it has none, and is treated as a person's pause: never resumed by a rule |
+| Since when players have been online for an armed arc | `arc_schedule.met_since` (migration 20): a restart keeps the count |
+| Since when a running arc's hold rule has held, or its players are back | The key-value table, `arcs:hold_since:<arc>`: a restart keeps the count |
 | Whether the schedule is on, held, and how many at once | The table `setting`: `arcSchedule`, `arcsAtOnce`, `arcs:schedule_held` |
 | When the schedule last ran | The key-value table, `arcs:schedule_ran`: a date that fell after it is late |
 | What it would wait for, for an arc not on the roadmap | Nowhere: worked out from the rows on each read |

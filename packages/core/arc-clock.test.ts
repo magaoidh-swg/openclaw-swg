@@ -62,8 +62,10 @@ function behaves(name: string, open: () => Promise<Store>) {
     const get = async () => (store ??= await open());
     afterAll(async () => store?.close());
     let up = true;
+    // who is online, as the game says it; undefined: it cannot be said
+    let online: number | undefined = 0;
     const started: string[] = [];
-    const deps: ClockDeps = { budgetArc: 50_000, gameUp: async () => up, started: (arc) => started.push(arc) };
+    const deps: ClockDeps = { budgetArc: 50_000, gameUp: async () => up, started: (arc) => started.push(arc), online: async () => online };
     const clock = async (at: number) => clockArcs(await get(), at, deps);
     const id = (what: string) => `${what}-${run}`;
     const placeOf = async (arc: string) => (await (await get()).getArcSchedule(arc))?.state;
@@ -226,6 +228,66 @@ function behaves(name: string, open: () => Promise<Store>) {
       expect(await placeOf(due.id)).toBe("started");
       expect(await logOf(due.id)).toMatch(/began by its schedule with phase 1 of 1 "Rumours"$/m);
       await s.updateArcRun(due.id, { state: "ended", ended: iso(t + 62 * MIN), endCause: "last_phase" }, iso(t + 62 * MIN));
+    });
+
+    it("starts an arc that needs players only after they have been online for its minutes, and waits while nobody knows (slice 4)", async () => {
+      const s = await get();
+      const t = T0 + 60 * DAY;
+      const crowd = await approved(s, id("crowd"), { data: { schedule: { players: { min: 2, minutes: 10 } } } });
+      await armArc(s, crowd, "operator", iso(t));
+      online = undefined;
+      await clock(t + MIN);
+      expect(await statusOf(crowd.id)).toContain("it is not known who is online");
+      online = 1;
+      await clock(t + 2 * MIN);
+      expect(await statusOf(crowd.id)).toMatch(/^1 character online, and it needs/);
+      online = 2;
+      await clock(t + 3 * MIN);
+      expect(await statusOf(crowd.id)).toMatch(/online for 10 minutes: so far for 0 minutes$/);
+      // the count since they came is kept in the store: nine minutes on, still waiting; ten, it starts
+      await clock(t + 12 * MIN);
+      expect(await placeOf(crowd.id)).toBe("armed");
+      expect(await statusOf(crowd.id)).toMatch(/so far for 9 minutes$/);
+      await clock(t + 13 * MIN);
+      expect(await placeOf(crowd.id)).toBe("started");
+      expect((await s.getArcRun(crowd.id))?.started).toBe(iso(t + 13 * MIN));
+      await s.updateArcRun(crowd.id, { state: "ended", ended: iso(t + 14 * MIN), endCause: "last_phase" }, iso(t + 14 * MIN));
+      online = 0;
+    });
+
+    it("holds a running arc by its rule while too few are online, releases it when they are back, and never releases a person's pause (slice 4)", async () => {
+      const s = await get();
+      const t = T0 + 70 * DAY;
+      const quiet = await approved(s, id("hold"), { data: { phases: [{ title: "Raids", text: "x", days: 3 }], schedule: { hold: { playersBelow: 1, minutes: 10 } } } });
+      await s.startArcRun(quiet.id, iso(t));
+      const state = async () => (await s.getArcRun(quiet.id))?.state;
+      online = 1;
+      await clock(t + MIN);
+      online = 0;
+      await clock(t + 2 * MIN);
+      expect(await state()).toBe("running");
+      const held = await clock(t + 12 * MIN);
+      expect(held.schedule.filter((m) => m.arc === quiet.id).map((m) => m.what)).toEqual(["held"]);
+      expect(await s.getArcRun(quiet.id)).toMatchObject({ state: "suspended", suspendedBy: "rule", suspendedAt: iso(t + 12 * MIN) });
+      expect(await logOf(quiet.id)).toContain("held by its rule: fewer than 1 online for 10 minutes");
+      // not known who is online: nothing changes either way
+      online = undefined;
+      await clock(t + 20 * MIN);
+      expect(await state()).toBe("suspended");
+      online = 1;
+      await clock(t + 21 * MIN);
+      expect(await state()).toBe("suspended");
+      await clock(t + 31 * MIN);
+      // released, and its phase's clock moved on by the 19 minutes it stood still
+      expect(await s.getArcRun(quiet.id)).toMatchObject({ state: "running", phaseStarted: iso(t + 19 * MIN) });
+      expect(await logOf(quiet.id)).toContain("released by its rule: 1 online for 10 minutes, after 19 min held");
+      // a person's pause is the person's: the rule never releases it, however many are online
+      await s.updateArcRun(quiet.id, { state: "suspended", suspendedAt: iso(t + 32 * MIN), suspendedBy: "person" }, iso(t + 32 * MIN));
+      online = 5;
+      await clock(t + 60 * MIN);
+      expect(await s.getArcRun(quiet.id)).toMatchObject({ state: "suspended", suspendedBy: "person" });
+      await s.updateArcRun(quiet.id, { state: "cancelled", ended: iso(t + 61 * MIN), endCause: "cancelled" }, iso(t + 61 * MIN));
+      online = 0;
     });
 
     it("waits, and says once why, when the arc cannot start: over its budget, or out of the canon", async () => {

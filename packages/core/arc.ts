@@ -283,12 +283,16 @@ export function phaseEnds(run: ArcRun, phases: readonly ArcPhase[]): number | un
   return Date.parse(run.phaseStarted) + days * DAY_MS;
 }
 
+/** Whether the phase has not run its least days yet (`atLeastDays`), so its count does not end it. */
+export const beforeLeastDays = (run: ArcRun, phase: ArcPhase, now: number): boolean => phase.atLeastDays !== undefined && now - Date.parse(run.phaseStarted) < phase.atLeastDays * DAY_MS;
+
 /** Whether the current phase is over at `now`, and why. */
 export function phaseOver(run: ArcRun, phases: readonly ArcPhase[], now: number, facts?: ResourceFacts): "time" | "count" | "fact" | undefined {
   if (run.state !== "running") return undefined;
   const phase = phases[run.phase];
   if (!phase) return undefined;
-  if (phase.count !== undefined && run.count >= phase.count) return "count";
+  // a count reached early waits for the phase's least days: pacing, so a busy evening does not finish a month's arc
+  if (phase.count !== undefined && run.count >= phase.count && !beforeLeastDays(run, phase, now)) return "count";
   const ends = phaseEnds(run, phases);
   if (ends !== undefined && ends <= now) return "time";
   // a fact of the game that cannot be read now is not true: the phase waits for a reading that says so
@@ -301,7 +305,7 @@ export function standing(run: ArcRun, phases: readonly ArcPhase[], now: number):
   const phase = phases[run.phase];
   if (!phase) return run.state;
   const parts: string[] = [];
-  if (phase.count !== undefined) parts.push(`${run.count} of ${phase.count} ${phase.counts ?? "counted"}`);
+  if (phase.count !== undefined) parts.push(`${run.count} of ${phase.count} ${phase.counts ?? "counted"}${run.count >= phase.count && beforeLeastDays(run, phase, now) ? `, reached: it ends when its ${phase.atLeastDays} least day(s) are over` : ""}`);
   const ends = phaseEnds(run, phases);
   if (ends !== undefined) {
     const left = ends - now;

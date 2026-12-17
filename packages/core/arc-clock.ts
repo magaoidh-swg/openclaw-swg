@@ -15,7 +15,7 @@ import { arcBudgetLine, arcCost, fmt } from "./budget.js";
 import { dateWords, type Facts, type RunFact } from "./conditions.js";
 import { appliesNow } from "./content.js";
 import { arcPlanet, headlineFrom, postNews, type NewsOptions } from "./news.js";
-import { mayStart, mustEnd, runFacts, scheduleOf, type Schedule } from "./schedule.js";
+import { holdNow, mayStart, mustEnd, nextSince, runFacts, scheduleOf, type Schedule } from "./schedule.js";
 import type { ArcRun, ArcSchedule, Content, Store, StoredSetting } from "./store.js";
 import { parseOff, switchedOff, ZONES_OFF_KEY } from "./zones.js";
 
@@ -32,6 +32,21 @@ const LAST_RUN_KEY = "arcs:schedule_ran";
 /** A start or an expiry this much after its date says how late it is. */
 const LATE_MS = 2 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
+/** Since when a run's hold rule has held (fewer online, or back again), by arc: the key-value table, so a restart keeps the count. */
+const HOLD_SINCE_KEY = (arc: string) => `arcs:hold_since:${arc}`;
+/** Who a run is suspended by when its hold rule holds it: only the rule releases what the rule held. */
+export const HELD_BY_RULE = "rule";
+
+/** A stored "since when" record: each timed requirement's start in ms; empty when it cannot be read. */
+export function sinceOf(raw: string | undefined): Record<string, number> {
+  try {
+    const v: unknown = JSON.parse(raw ?? "{}");
+    if (!v || typeof v !== "object" || Array.isArray(v)) return {};
+    return Object.fromEntries(Object.entries(v as Record<string, unknown>).filter((e): e is [string, number] => typeof e[1] === "number" && Number.isFinite(e[1])));
+  } catch {
+    return {};
+  }
+}
 
 /** The schedule's settings as they stand. */
 export interface ScheduleSettings {
@@ -153,6 +168,12 @@ export interface ClockDeps {
   started?: (arc: string) => void;
   /** The resource report's newest reading, for a phase that ends on a fact of the game (#172). */
   facts?: ResourceFacts;
+  /**
+   * How many characters are online now; undefined when it cannot be said. Asked at most once a
+   * minute, and only when an armed arc in its window needs players, or a running arc has a hold rule.
+   * Unset: never known, and an arc that needs players waits.
+   */
+  online?: () => Promise<number | undefined>;
 }
 
 /** The facts of this minute, as the conditions read them. */
@@ -200,7 +221,7 @@ async function put(store: Store, was: ArcSchedule, change: Partial<ArcSchedule>,
 export interface ScheduleMove {
   arc: string;
   title: string;
-  what: "started" | "expired" | "missed" | "disarmed";
+  what: "started" | "expired" | "missed" | "disarmed" | "held" | "released";
   text: string;
 }
 
@@ -209,7 +230,8 @@ export interface ScheduleMove {
  * start in the minute the other ends:
  *
  * 1. ends: a running, paused or held run past its end by, its most days, or its event expires;
- * 2. (holds: issue #191, slice 4);
+ * 2. holds: a running arc whose hold rule holds (too few online for its minutes) is suspended by the
+ *    rule, and released when they are back for as long; a person's pause and Stop everything are not;
  * 3. the phases (`tickArcs`): on time or count, as before;
  * 4. starts: armed arcs, the earliest not before first, then the one armed first, up to the limit
  *    of arcs at once, while the game answers;
@@ -229,6 +251,16 @@ export async function clockArcs(store: Store, nowMs: number, deps: ClockDeps): P
   // Late only when the date fell in a gap in which the schedule did not run, and after it was armed (`since`).
   const inGap = (due: number | undefined, since?: string): due is number => due !== undefined && !Number.isNaN(last) && due > last && (!since || due > Date.parse(since)) && nowMs - due > LATE_MS;
   const late = (due: number | undefined, since?: string) => (inGap(due, since) ? `, ${lateWords(nowMs - due)} after its date (the service was not running, or the schedule was held or switched off)` : "");
+  // Who is online: asked once this minute at most, and only when something needs it.
+  let asked = false;
+  let onlineNow: number | undefined;
+  const online = async () => {
+    if (!asked) {
+      asked = true;
+      onlineNow = await deps.online?.().catch(() => undefined);
+    }
+    return onlineNow;
+  };
 
   if (runs) {
     // 1. ends
@@ -242,6 +274,33 @@ export async function clockArcs(store: Store, nowMs: number, deps: ClockDeps): P
       if (!end) continue;
       const move = await expireArc(store, arc, run, end.cause, end.why, now, { news: deps.news, late: late(endDue(s, self, contents, end.cause, nowMs)) });
       schedule.push({ arc: arc.id, title: arc.title, what: "expired", text: move.text });
+    }
+
+    // 2. holds: by the rule the arc was approved with; never on a guess, never a person's pause
+    for (const run of await store.listArcRuns(["running", "suspended"])) {
+      const arc = contents.get(run.arc);
+      const s = arc ? scheduleOf(arc) : undefined;
+      if (!arc || !s?.hold) continue;
+      if (run.state === "suspended" && run.suspendedBy !== HELD_BY_RULE) continue;
+      const n = await online();
+      const key = HOLD_SINCE_KEY(arc.id);
+      const was = sinceOf(await store.kvGet(key));
+      const since = nextSince(s, { ...facts, online: n, since: was });
+      if (JSON.stringify(since) !== JSON.stringify(was)) await store.kvSet(key, JSON.stringify(since));
+      const held = run.state === "suspended";
+      const decision = holdNow(s, { ...facts, online: n, since }, held);
+      if (decision === "hold") {
+        await store.updateArcRun(arc.id, { state: "suspended", suspendedAt: now, suspendedBy: HELD_BY_RULE }, now);
+        const why = `fewer than ${s.hold.playersBelow} online for ${s.hold.minutes} minute${s.hold.minutes === 1 ? "" : "s"}`;
+        await store.addArcLog(arc.id, "suspended", `held by its rule: ${why}. Its clock stands still until they are back`, now);
+        schedule.push({ arc: arc.id, title: arc.title, what: "held", text: `"${arc.title}" is held by its rule: ${why}` });
+      } else if (decision === "release") {
+        const stood = run.suspendedAt ? Math.max(0, nowMs - Date.parse(run.suspendedAt)) : 0;
+        await store.updateArcRun(arc.id, { state: "running", phaseStarted: new Date(Date.parse(run.phaseStarted) + stood).toISOString(), suspendedAt: null, suspendedBy: null }, now);
+        const why = `${n} online for ${s.hold.minutes} minute${s.hold.minutes === 1 ? "" : "s"}`;
+        await store.addArcLog(arc.id, "resumed", `released by its rule: ${why}, after ${lateWords(stood)} held`, now);
+        schedule.push({ arc: arc.id, title: arc.title, what: "released", text: `"${arc.title}" is released by its rule: ${why}` });
+      }
     }
   }
 
@@ -258,7 +317,8 @@ export async function clockArcs(store: Store, nowMs: number, deps: ClockDeps): P
       const order = armed
         .map((row) => ({ row, arc: contents.get(row.arc) }))
         .sort((a, b) => (a.arc?.starts ? Date.parse(a.arc.starts) : 0) - (b.arc?.starts ? Date.parse(b.arc.starts) : 0) || (a.row.armedAt ?? "").localeCompare(b.row.armedAt ?? ""));
-      for (const { row, arc } of order) {
+      for (const { row: armedRow, arc } of order) {
+        let row = armedRow;
         // Content that left the canon takes its place on the roadmap with it.
         if (!arc || arc.kind !== "arc" || (arc.state !== "approved" && arc.state !== "active")) {
           const why = arc ? `it is ${arc.state} now, no longer approved` : "it is no longer in the canon";
@@ -273,6 +333,12 @@ export async function clockArcs(store: Store, nowMs: number, deps: ClockDeps): P
         }
         const s = scheduleOf(arc);
         const f: Facts = { ...facts, runs: runsNow };
+        // Players online: asked only for an arc whose window is open, and counted since they first were (met_since).
+        if (s.players && (!s.notBefore || Date.parse(s.notBefore) <= nowMs)) {
+          f.online = await online();
+          f.since = nextSince(s, { ...f, since: sinceOf(row.metSince) });
+          row = await put(store, row, { metSince: JSON.stringify(f.since) }, now);
+        }
         const decision = mayStart(s, f);
         if (decision.what === "missed") {
           const gap = inGap(s.startBy ? Date.parse(s.startBy) : undefined, row.armedAt) ? ", while the service was not running or the schedule was held" : "";
