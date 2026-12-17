@@ -111,6 +111,6 @@ export function keyUnderRules(kind: KeyKind, code: string | undefined, ruleset: 
   if (kind.mode !== "developer") return undefined;
   const which = ruleset === "official" ? "the Official ruleset" : "this server's ruleset";
   if (code === "test") return `Under ${which} a Developer key changes the test characters only: a change that names any other character is refused, and code, a database write or a console command, which name nobody, waits for a person on the Approvals page.`;
-  if (code === "on") return `Under ${which} a Developer key may do everything, as its approval policy on Connect a coding agent says.`;
+  if (code === "on") return `Under ${which} a Developer key may do everything its approval policy below lets through.`;
   return undefined;
 }

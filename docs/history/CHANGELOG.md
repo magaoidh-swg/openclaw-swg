@@ -6,6 +6,18 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **Setup, Settings, Connect a coding agent and Tools in plain words** (#330). No behaviour changes. Settings
+  says what you do there (no arcs on a server without them), explains "job" in one line, keeps the
+  character builder warning on Home only, says less about providers, lists "Set elsewhere" without
+  agents the server does not have, and shows Holidays only where an event can start one. The Studio's
+  sentence for jobs a server lacks no longer speaks of modes. The arcs switch says what switching it off
+  does. The setup's names step lists every agent that has a name (the Sandbox's included) and says
+  "this application"; its last step says its line once. Connect says what you do there, shows the
+  Tester key's how-to and variable only where there is a Tester key, and no longer says a Tester key
+  "opens code in the game". Tools speaks of agents and keys, not modes; its badges are in the pages'
+  words and never show the Developer key, which holds every tool. A tool's page names the Developer key
+  once.
+
 - **Records in plain words** (#330). No behaviour changes. Activity no longer says "nothing here is written by
   a person" above a person's own calls: it says whose calls it lists. Tells shows the line about this
   application reading tells only where it does not (Team has it), links an answered tell to "Its answer,

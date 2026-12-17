@@ -685,9 +685,7 @@ async def test_a_service_with_no_author_mode_gets_no_authoring_agent_and_says_so
     ]
     # the Settings page: only the jobs this stack has, and a sentence for the rest
     assert [job["job"] for job in view["jobs"]] == ["answer"]
-    assert view["jobs_note"].startswith(
-        "This server's game master service has these of the Studio's jobs: Answering a player in game."
-    )
+    assert view["jobs_note"].startswith("This server uses these jobs: Answering a player in game.")
     assert "Studio chat, Writing a story, Writing an arc" in view["jobs_note"]
     assert info["ready"] is False
     assert "no author mode" in info["problem"]

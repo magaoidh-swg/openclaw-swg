@@ -28,13 +28,16 @@ export interface AgainRefusal {
 
 const SET_PASSWORD = "or set SWG_MCP_WEB_PASSWORD on the game master service, and this page asks for it";
 
-/** A connection key for a mode as good as a shell on the host, on a deployment with no password. */
+/** The pages' word for a role in a refusal (as roleWord in apps/web/src/lib/team.ts): "the Game Master", "the Tester key". */
+const ROLE_NAMED: Readonly<Record<string, string>> = { support: "Support", gamemaster: "the Game Master", narrator: "the Game Master", staff: "the Sandbox", author: "the Writer", reviewer: "Review feedback", qa: "the Tester key", developer: "the Developer key" };
+
+/** A connection key that opens the game to whoever holds it, on a deployment with no password. */
 export const openKeyRefusal = (agent: string, variable: string): string =>
-  `This web application has no password, so it never makes a key for ${agent}: that key opens code in the game, the console or a restart. The person who runs the service sets it in the service's configuration (${variable}), ${SET_PASSWORD}.`;
+  `This web application has no password, so it never makes a key for ${agent}: whoever holds that key acts on the game through this application. The person who runs the service sets it in the service's configuration (${variable}), ${SET_PASSWORD}.`;
 
 /** A mode's policy that lets it act with nobody asked, on a deployment with no password. */
 export const openPolicyRefusal = (mode: string): string =>
-  `This web application has no password, so it never lets the ${mode} mode act with nobody asked. The person who runs the service sets approvalPolicy for ${mode} in the service's settings file, ${SET_PASSWORD}.`;
+  `This web application has no password, so it never lets ${ROLE_NAMED[mode] ?? mode} act with nobody asked. The person who runs the service sets approvalPolicy for ${mode} in the service's settings file, ${SET_PASSWORD}.`;
 
 /** The ruleset loosened, on a deployment with no password: what to set instead. */
 export const openRulesetRefusal = (switches: readonly string[]): string =>

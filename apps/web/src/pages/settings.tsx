@@ -12,8 +12,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { api, studio, type JobSetting, type Overview, type ProviderSetting, type StudioSettings, type VoiceExam } from "@/lib/api";
-import { BUILDER_TONE, builderWords } from "@/lib/login";
+import { api, studio, type JobSetting, type ProviderSetting, type StudioSettings, type VoiceExam } from "@/lib/api";
 import { ScheduleSettings } from "@/components/arc-schedule";
 import { useHas } from "@/lib/server";
 import { holidayRows, type HolidaysView } from "@/lib/holidays";
@@ -299,22 +298,6 @@ function HolidaysSection() {
   );
 }
 
-/**
- * Whether the game was started with the character builder switched on (issue #267), from what its bridge says (bridge 8
- * and later). A game the service cannot ask (down, or a server with no GM bridge) shows nothing here.
- */
-function BuilderSection() {
-  const overview = useLoad(() => api.get<Overview>("overview"), []);
-  const words = builderWords(overview.data?.bridge);
-  if (!words) return null;
-  return (
-    <Section title="The character builder">
-      <p className={`text-sm ${BUILDER_TONE[words.level]}`} role={words.level === "credits" || words.level === "on" ? "alert" : undefined}>
-        {words.text}.
-      </p>
-    </Section>
-  );
-}
 
 export function SettingsPage() {
   const there = useHas();
@@ -324,9 +307,10 @@ export function SettingsPage() {
     studio.settings().then(setSettings, (e: unknown) => setProblem(e instanceof Error ? e.message : String(e)));
   }, []);
   return (
-    <Page title="Settings" hint="Where the models come from, which model does which job, and whether arcs start by their schedules. Changes apply to the next request; nothing needs a restart.">
-      {/* read from the game: a warning comes first */}
-      <BuilderSection />
+    <Page
+      title="Settings"
+      hint={`Here you add a provider's key, choose the model for each job${there("arcs") ? ", say whether arcs start by their schedules" : ""}, and open the first-run setup. A change holds from the next request; nothing needs a restart.`}
+    >
       {there("arcs") ? (
         <Section title="Arcs">
           <ScheduleSettings />
@@ -346,7 +330,8 @@ export function SettingsPage() {
         <>
           <Section title="A model for each job">
             <p className="text-sm text-muted-foreground">
-              For the Studio's jobs (Studio chat, a story, an arc) this is what a new conversation starts with: the chat itself can change the provider, the model, the effort and thinking for each conversation. A character answering a player always uses the model chosen here.
+              A job is one kind of work a model does here.
+              {settings.jobs.some((j) => j.job === "chat") ? " For the Studio's jobs this is what a new conversation starts with; a conversation can choose another model." : ""} An agent given a model of its own on the Team page uses that one instead.
             </p>
             {settings.jobs_note ? <p className="text-sm text-muted-foreground">{settings.jobs_note}</p> : null}
             <div className="flex flex-col gap-3">
@@ -358,7 +343,7 @@ export function SettingsPage() {
           </Section>
           <Section title="Providers">
             <p className="text-sm text-muted-foreground">
-              The recommended set-up is a hosted model with an API key: Claude first, xAI when only its key is set. A key is stored on the server, encrypted, and is never shown again: this page only says whether one is set. Signing in with a subscription (Claude, ChatGPT, Grok) instead of a key is not offered: Anthropic does not allow it for an application of your own, and xAI bills its API apart from its subscriptions. A model on your own machine can be used, and is marked on each job it is known to be too small for.
+              A hosted model with an API key is the recommended set-up: Claude first, xAI when only its key is set. A key is stored encrypted and never shown again. A subscription (Claude, ChatGPT, Grok) cannot be used instead of a key. A model on your own machine can be used, and is marked on each job it is known to be too small for.
             </p>
             <div className="grid gap-3 lg:grid-cols-2">
               {settings.providers.map((provider) => (
@@ -369,7 +354,7 @@ export function SettingsPage() {
           <Section title="Set elsewhere">
             <Card>
               <CardContent className="flex flex-col divide-y text-sm">
-                {settings.elsewhere.map(([what, where]) => (
+                {settings.elsewhere.filter(([what]) => there("stories") || !what.startsWith("A character of a scene")).map(([what, where]) => (
                   <div key={what} className="grid gap-1 py-2 md:grid-cols-[18rem_1fr] md:gap-3">
                     <span className="font-medium">{what}</span>
                     <span className="text-muted-foreground">{where}</span>
@@ -381,10 +366,10 @@ export function SettingsPage() {
         </>
       ) : null}
       {/* read from the game, not from the studio: shown when the studio does not answer too */}
-      <HolidaysSection />
+      {there("events") || there("lore") ? <HolidaysSection /> : null}
       <Section title="First-run setup">
         <p className="text-sm text-muted-foreground">
-          The five steps a new installation is led through, from the game to an agent that answers a tell, each with what is true on this server now. A new installation opens it by itself; a server that has names or turns opens it only from here.{" "}
+          Five steps from a new installation to an agent that answers a tell, each with what is true on this server now. A new installation opens it by itself; a server already in use opens it only from here.{" "}
           <Link className="underline underline-offset-4" to="/setup">
             Open the first-run setup
           </Link>

@@ -121,7 +121,7 @@ JOBS: dict[JobId, JobKind] = {
     ),
     "answer": JobKind(
         label="Answering a player in game",
-        help="Every name players write to in game, such as Support's or the Game Master's: the model reads the"
+        help="Every agent's name players write to in game: the model reads the"
         " player's tell, calls the agent's tools and writes the answer while the player waits. An agent given a model"
         " of its own on the Team page uses that one instead. Use a model that calls tools well; every turn's tokens"
         " count against the name's limits.",
@@ -308,7 +308,7 @@ ELSEWHERE: tuple[tuple[str, str], ...] = (
         ' page, or "Answering a player in game" when it has none.',
     ),
     (
-        "One agent answered in game: Support, the Game Master, the Sandbox",
+        "Each agent that answers in game",
         'Its own model and effort, on its card on the Team page; without one, "Answering a player in game".',
     ),
 )

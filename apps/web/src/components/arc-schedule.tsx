@@ -44,7 +44,7 @@ export function ScheduleSettings() {
       <CardHeader>
         <CardTitle className="text-base">Arcs on the roadmap</CardTitle>
         <CardDescription>
-          An arc a person put on the roadmap is started by this server when its schedule allows, ended at its end by date, and marked missed when its window closes first, with nobody connected. Nothing starts until a person puts it there, on the arc&apos;s page.
+          An arc a person put on the roadmap is started by this server when its schedule allows, ended at its end by date, and marked missed when its window closes first, without anyone at the page. Nothing starts until a person puts it there, on the arc&apos;s page.
           {` ${v.armed} arc${v.armed === 1 ? " is" : "s are"} on the roadmap, ${v.running} running or paused.`}
         </CardDescription>
       </CardHeader>
@@ -61,7 +61,7 @@ export function ScheduleSettings() {
           <span>
             Arcs start and end by their schedules
             <span className="block text-muted-foreground">
-              Off: arcs on the roadmap wait, and none expires by its date; running arcs keep their phases. {v.onBy ? `Last changed by ${v.onBy}, ${when(v.onSince ?? "")}.` : "On unless switched off here."}
+              When it is switched off, arcs on the roadmap wait and none expires by its date; running arcs keep their phases. {v.onBy ? `Last changed by ${v.onBy}, ${when(v.onSince ?? "")}.` : "It is on unless someone switches it off here."}
             </span>
           </span>
         </label>
