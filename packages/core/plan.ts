@@ -13,6 +13,7 @@
 // This file is the part that knows no game: what a plan may say, how it reads, and which names in
 // it must exist in a game. A driver checks those names and runs the plan
 // (drivers/swg-source/storyrun.ts).
+import { aboveTable, LEVEL_MAX, rewardGifts, rewardTable } from "./budget.js";
 
 export const PLAN_QUESTS_MAX = 5;
 /** Steps in one quest. A scene takes two journal tasks (the way there, and the scene), so ten steps always fit the game's twelve. */
@@ -134,6 +135,12 @@ export interface PlanQuest {
 export interface Plan {
   /** The character it was written for, when it was written for one. */
   for?: string;
+  /**
+   * The level it is written for (1 to 90). When given, every quest's and branch's rewards must be inside the reward
+   * table for that level when the draft is saved (`planRewardProblems`, issue #112); the table for the character it is
+   * started for holds as well.
+   */
+  level?: number;
   /** Whose name the quests carry in the journal. */
   by?: string;
   quests: PlanQuest[];
@@ -224,6 +231,7 @@ export function checkPlan(data: unknown): Plan {
   const plan: Plan = { quests: [] };
   if (given(root.for)) plan.for = named(typeof root.for === "string" ? root.for.toLowerCase() : root.for, "for", /^[a-z'-]{2,40}$/, "the first name of the character the story is for");
   if (given(root.by)) plan.by = named(root.by, "by", PERSON, "whose name the quests carry in the journal: letters, 2 to 31 characters");
+  if (given(root.level)) plan.level = whole(root.level, "level (the level the story is written for)", 1, LEVEL_MAX);
   if (!Array.isArray(root.quests) || root.quests.length < 1 || root.quests.length > PLAN_QUESTS_MAX) {
     throw new PlanProblem([...problems, `quests: a list of 1 to ${PLAN_QUESTS_MAX} quests, played one after the other`]);
   }
@@ -388,6 +396,21 @@ export function checkPlan(data: unknown): Plan {
   return plan;
 }
 
+/**
+ * What a plan pays above the reward table for the level it is written for, one sentence for each quest or branch that
+ * does; none when it names no level (the table of the character it is started for still holds) or pays inside it.
+ */
+export function planRewardProblems(plan: Plan): string[] {
+  if (plan.level === undefined) return [];
+  const limit = rewardTable(plan.level);
+  const out: string[] = [];
+  plan.quests.forEach((quest, qi) => {
+    out.push(...aboveTable(`quest ${qi + 1} ("${quest.title}")`, "a character", rewardGifts(quest.rewards), limit));
+    choiceOf(quest)?.options.forEach((option, oi) => out.push(...aboveTable(`quest ${qi + 1}'s answer ${oi + 1} ("${option.label}")`, "a character", rewardGifts(option.rewards), limit)));
+  });
+  return out.map((line) => `${line}: lower the reward, or the story's level if it is written for higher`);
+}
+
 /** What a plan names that must exist in the game: a driver looks each one up. */
 export interface PlanRefs {
   planets: string[];
@@ -487,6 +510,7 @@ export function stepOutline(step: PlanStep): string[] {
 export function planOutline(plan: Plan): string {
   const out: string[] = [];
   if (plan.for) out.push(`Written for ${plan.for}.`);
+  if (plan.level !== undefined) out.push(`For level ${plan.level}: its rewards are inside the reward table there.`);
   plan.quests.forEach((quest, qi) => {
     out.push(`QUEST ${qi + 1} of ${plan.quests.length}: ${quest.title}`, `  ${quest.text}`);
     quest.steps.forEach((step, si) => {

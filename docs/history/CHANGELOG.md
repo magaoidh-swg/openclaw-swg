@@ -78,6 +78,27 @@ is listed exactly as before. Nothing to set.
   its own entries and those for everywhere), and each card shows its planets. The data API takes
   `GET /api/content?planet=` and gives each row its `planets`.
 
+### A story's level, and a whole story from one description as a scenario (#112)
+
+**Read this before you update a running server.** No store migration, nothing to set. **A story draft
+that says its level (`data.level`, new) is refused when a quest or an answer pays above the reward
+table for that level**, with the numbers; a story without a level is saved as before (the table of
+the character it is started for still holds). The refusal of a story's save now says it names
+something the game does not have, a place where no player can stand, or such a reward.
+
+- **`data.level`** on a story (1 to 90): the outline says "For level N", and every reward is held to
+  the table there when the draft is saved (`planRewardProblems`, `packages/core/plan.ts`).
+- **The scenario `studio-story-from-one-description`** (`npm run scenarios -- --story`, opt-in):
+  one description of several places, a conversation, an ambush and a letter is given to the
+  Studio's story job (its own authoring agent, `python -m studio.story_once`), and the draft it saves
+  is judged: it passed the check, has a scene with lines, a fight, a letter to find, three places,
+  and rewards inside the table.
+- **Run once with Claude Sonnet 5.5 at low effort: passed, $0.11.** One draft, saved on the first
+  try, with the cantina's lines kept word for word, the ambush, the letter and Bestine; it said what
+  it chose (a thug plays the smuggler: the made-up game has no smuggler) and what the game cannot do
+  as told. Kept as `docs/history/scenarios/2026-12-17-story-from-one-description.md`. Not yet played
+  in game.
+
 ### A year of arcs (#191, slice 7)
 
 No store migration, nothing to set.

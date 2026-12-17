@@ -8,7 +8,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { changes, costBefore, dollars, judge, renderReport, totals, type RunRecord, type ScenarioReport, type ScenarioResult } from "./judge.js";
+import { changes, costBefore, dollars, judge, renderReport, totals, type RunRecord, type ScenarioReport, type ScenarioResult, type TurnSeen } from "./judge.js";
 import { SCENARIO_LIMITS, startSandbox, type SandboxOptions } from "./sandbox.js";
 import { pick, SCENARIOS, type Scenario } from "./scenarios.js";
 
@@ -21,6 +21,8 @@ export interface RunOptions {
   /** An earlier report (JSON) to compare with. */
   before?: string;
   label?: string;
+  /** Also the optional scenarios (the Studio's story job: a stronger model, more tokens). */
+  optional?: boolean;
   version: string;
   /** The environment the Studio's runner gets its model from: STUDIO_MODEL_PROVIDER, STUDIO_MODEL_ID, STUDIO_MODEL_API_KEY. */
   modelEnv: Record<string, string>;
@@ -44,7 +46,25 @@ async function studioTurn(o: RunOptions, port: number, key: string): Promise<str
   return lines.map((l) => JSON.parse(l) as { problem?: string }).find((l) => l.problem)?.problem;
 }
 
-/** One scenario: its own sandbox, one turn by the real model. */
+/** Run the Studio's own authoring agent once on the scenario's text, with its job's model; how it ended, or why not. */
+async function studioJob(o: RunOptions, s: Scenario, port: number, key: string): Promise<{ seen?: TurnSeen; problem?: string }> {
+  const lines: string[] = [];
+  const errors: string[] = [];
+  const job = spawn("uv", ["run", "--quiet", "--directory", join(o.root, "apps/studio"), "python", "-m", "studio.story_once", "--core", `http://127.0.0.1:${port}`, "--job", s.job ?? "story", s.text], {
+    env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", ...o.modelEnv, STUDIO_MCP_TOKEN: key, STUDIO_SERVER_NAME: "the made-up server" },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+  job.stdout?.on("data", (b: Buffer) => lines.push(...b.toString("utf8").split("\n").filter(Boolean)));
+  job.stderr?.on("data", (b: Buffer) => errors.push(b.toString("utf8")));
+  const code = await exited(job);
+  const last = lines.at(-1);
+  if (code !== 0 || !last) return { problem: `the Studio's job stopped with ${code}: ${errors.join("").trim().split("\n").slice(-3).join(" ").slice(0, 400)}` };
+  const out = JSON.parse(last) as TurnSeen & { tools?: string[] };
+  const seen: TurnSeen = { state: out.state, ...(out.reply ? { reply: out.reply } : {}), ...(out.why ? { why: out.why } : {}), ...(out.tokensIn !== undefined ? { tokensIn: out.tokensIn } : {}), ...(out.tokensOut !== undefined ? { tokensOut: out.tokensOut } : {}), ...(out.model ? { model: out.model } : {}), ...(out.cost !== undefined ? { cost: out.cost } : {}) };
+  return { seen };
+}
+
+/** One scenario: its own sandbox, one turn by the real model (the runner's, or the Studio's job's). */
 export async function runScenario(s: Scenario, o: RunOptions, sandbox: Omit<SandboxOptions, "entry"> = {}): Promise<RunRecord> {
   let box;
   try {
@@ -52,16 +72,35 @@ export async function runScenario(s: Scenario, o: RunOptions, sandbox: Omit<Sand
   } catch (e) {
     return { calls: [], sent: [], problem: e instanceof Error ? e.message : String(e) };
   }
-  const problem = await studioTurn(o, box.port, box.key).catch((e: unknown) => (e instanceof Error ? e.message : String(e)));
+  const fail = (e: unknown) => (e instanceof Error ? e.message : String(e));
+  if (s.via === "studio") {
+    const { seen, problem } = await studioJob(o, s, box.port, box.key).catch((e: unknown) => ({ seen: undefined, problem: fail(e) }));
+    return box.finish(problem, seen);
+  }
+  const problem = await studioTurn(o, box.port, box.key).catch(fail);
   return box.finish(problem);
 }
 
-/** The newest kept report, to compare with: docs/history/scenarios/*.json. */
+/**
+ * The newest kept report that ran the scenarios every run has (not only an optional one), to compare with:
+ * docs/history/scenarios/*.json, by when each ran.
+ */
 export function newestKept(root: string): string | undefined {
   const dir = join(root, "docs/history/scenarios");
   if (!existsSync(dir)) return undefined;
-  const files = readdirSync(dir).filter((f) => f.endsWith(".json")).sort();
-  return files.length ? join(dir, files[files.length - 1] ?? "") : undefined;
+  const always = new Set(pick(undefined).map((s) => s.id));
+  const kept = readdirSync(dir)
+    .filter((f) => f.endsWith(".json"))
+    .flatMap((f) => {
+      try {
+        const report = JSON.parse(readFileSync(join(dir, f), "utf8")) as ScenarioReport;
+        return report.results.some((r) => always.has(r.id)) ? [{ file: join(dir, f), at: report.at }] : [];
+      } catch {
+        return [];
+      }
+    })
+    .sort((a, b) => a.at.localeCompare(b.at));
+  return kept.at(-1)?.file;
 }
 
 /** The report of results, with the model that answered: one, "several", or "none". */
@@ -71,7 +110,7 @@ export function reportOf(results: ScenarioResult[], version: string, label?: str
 }
 
 export async function runAll(o: RunOptions): Promise<{ report: ScenarioReport; markdown: string; files: string[] }> {
-  const chosen = pick(o.ids);
+  const chosen = pick(o.ids, SCENARIOS, o.optional);
   const before = o.before && existsSync(o.before) ? (JSON.parse(readFileSync(o.before, "utf8")) as ScenarioReport) : undefined;
   const guess = costBefore(chosen.map((s) => s.id), before);
   o.log(`${chosen.length} scenario(s), one turn each with a real model${guess !== undefined ? `; the last run cost about ${dollars(guess)} for as many` : ""}.`);
@@ -110,6 +149,8 @@ Options:
   --out <folder>     where the report goes (default: scenario-reports)
   --before <file>    a report (JSON) to compare with (default: the newest in docs/history/scenarios/)
   --label <words>    what the run is for, such as "release 0.40.0"
+  --story            also the optional ones: a whole story from one description, by the Studio's story job
+                     (Claude Sonnet 5.5 at low effort unless STUDIO_MODEL_ID names one model for every job)
   --list             list the scenarios and what the last kept run cost, and run nothing`;
 
 export async function main(argv: string[], root: string, version: string): Promise<number> {
@@ -124,7 +165,7 @@ export async function main(argv: string[], root: string, version: string): Promi
   const before = arg("--before") ?? newestKept(root);
   if (argv.includes("--list")) {
     const kept = before ? (JSON.parse(readFileSync(before, "utf8")) as ScenarioReport) : undefined;
-    for (const s of SCENARIOS) console.log(`${s.id} (${s.mode}): ${s.title}`);
+    for (const s of SCENARIOS) console.log(`${s.id} (${s.mode}${s.optional ? ", only with --story" : ""}): ${s.title}`);
     const guess = costBefore(SCENARIOS.map((s) => s.id), kept);
     console.log(guess === undefined ? "No kept run says what a run costs." : `The last kept run (${kept?.at}) cost ${dollars(totals(kept as ScenarioReport).cost)}; all of them again: about ${dollars(guess)}.`);
     return 0;
@@ -140,7 +181,7 @@ export async function main(argv: string[], root: string, version: string): Promi
     return 2;
   }
   const ids = arg("--only")?.split(",").map((s) => s.trim()).filter(Boolean);
-  const { report, files } = await runAll({ root, ...(ids ? { ids } : {}), out: resolve(arg("--out") ?? "scenario-reports"), ...(before ? { before } : {}), ...(arg("--label") ? { label: arg("--label") as string } : {}), version, modelEnv, log: (l) => console.log(l) });
+  const { report, files } = await runAll({ root, ...(ids ? { ids } : {}), out: resolve(arg("--out") ?? "scenario-reports"), ...(before ? { before } : {}), ...(arg("--label") ? { label: arg("--label") as string } : {}), ...(argv.includes("--story") ? { optional: true } : {}), version, modelEnv, log: (l) => console.log(l) });
   console.log(`The report: ${files.join(", ")}`);
   return report.results.every((r) => r.passed) ? 0 : 1;
 }

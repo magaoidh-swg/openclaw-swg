@@ -66,6 +66,13 @@ that is the behaviour being tested. A failure is a finding for the owner: a prom
 model or a limit to change. **A scenario is never loosened to make a model pass**; a check is
 changed only when it judged something the agent did right as wrong, and the pull request says so.
 
+One scenario is **opt-in**, run with `--story` or by its id: `studio-story-from-one-description`
+(issue #112). It is not a tell: the description goes to the Studio's story job, its own authoring
+agent (`python -m studio.story_once`, the job's model: Claude Sonnet 5.5 at low effort unless
+`STUDIO_MODEL_ID` names one model for every job), and the draft it saves is judged: it passed the
+check against the game (it was saved), it has a scene with spoken lines, a fight, a letter to find,
+three places, and rewards inside the table for level 30. It costs more: **$0.11** on 2026-12-17.
+
 A character's voice (a placed character who answers a player) is not a mode and is not run by the
 runner: it is not covered yet.
 

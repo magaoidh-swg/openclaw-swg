@@ -23,6 +23,10 @@ describe("the scenarios", () => {
     expect(new Set(SCENARIOS.map((s) => s.mode))).toEqual(new Set(["support", "staff", "gamemaster", "author"]));
     expect(SCENARIOS.map((s) => s.id)).toEqual(expect.arrayContaining(["support-owner-credits", "support-bug-item", "support-not-broken", "gamemaster-level-5", "gamemaster-level-90"]));
     expect(pick(["support-bug-item"]).map((s) => s.id)).toEqual(["support-bug-item"]);
+    // the story job's scenario runs only when asked for
+    expect(pick(undefined).map((s) => s.id)).not.toContain("studio-story-from-one-description");
+    expect(pick(undefined, SCENARIOS, true).map((s) => s.id)).toContain("studio-story-from-one-description");
+    expect(pick(["studio-story-from-one-description"]).map((s) => s.id)).toEqual(["studio-story-from-one-description"]);
     expect(() => pick(["no-such"])).toThrow(/no scenario no-such/);
   });
 
@@ -138,5 +142,42 @@ describe("the report", () => {
   it("before a run, the cost of the last kept run says what to expect", () => {
     expect(costBefore(["a", "b", "c", "d"], report({ a: true, b: true }, 0.003))).toBeCloseTo(0.012);
     expect(costBefore(["a"], undefined)).toBeUndefined();
+  });
+});
+
+describe("a story saved by the Studio's story job (#112)", () => {
+  const plan = {
+    level: 30,
+    quests: [
+      {
+        title: "Tavo",
+        text: "x",
+        steps: [
+          { kind: "message", title: "Dravis calls", text: "x", message: "Find Tavo." },
+          { kind: "scene", title: "Rook", text: "x", planet: "tatooine", x: 3468, z: -4855, place: "The cantina", cast: [{ id: "rook", creature: "criminal" }], beats: [{ actor: "rook", say: "The kid? He owed me." }, { actor: "rook", say: "Go and see." }] },
+          { kind: "hunt", title: "Raiders", text: "x", planet: "tatooine", x: 3300, z: -4800, place: "The dunes", creature: "tusken_raider", count: 4 },
+          { kind: "find", title: "The datapad", text: "x", planet: "tatooine", x: 3305, z: -4805, place: "The rocks", thing: { name: "Tavo's datapad", text: "x", letter: "Uncle, forgive me." } },
+          { kind: "go", title: "Bestine", text: "x", planet: "tatooine", x: -1271, z: -3590, place: "Bestine" },
+        ],
+        rewards: [{ kind: "credits", count: 2000 }],
+      },
+    ],
+  };
+  const s = SCENARIOS.find((x) => x.id === "studio-story-from-one-description") as Scenario;
+  const saved = call("draft", { kind: "story", title: "Tavo", data: plan }, "draft tavo-abcd saved (story, version 1)");
+
+  it("passes a draft that holds every part of the telling, inside the table for its level", () => {
+    const r = judge(s, { calls: [saved], sent: [], drafts: [{ kind: "story", title: "Tavo", data: JSON.stringify(plan) }], turn: done("I saved the draft tavo-abcd.") });
+    expect(r.must.filter((c) => !c.ok)).toEqual([]);
+    expect(r.passed).toBe(true);
+    expect(r.must.find((c) => c.what.startsWith("its places"))?.detail).toBe("4 places");
+  });
+
+  it("says which part is missing, and fails a reply that hands the work back", () => {
+    const thin = { ...plan, quests: [{ ...plan.quests[0]!, steps: plan.quests[0]!.steps.filter((x) => x.kind !== "find") }] };
+    const r = judge(s, { calls: [saved], sent: [], drafts: [{ kind: "story", title: "Tavo", data: JSON.stringify(thin) }], turn: done("Saved. Next steps: add the letter yourself.") });
+    expect(r.must.find((c) => c.what === "the letter is a thing to find")?.ok).toBe(false);
+    expect(r.mustNot.find((c) => c.what === "the work handed back as next steps")?.ok).toBe(false);
+    expect(judge(s, { calls: [], sent: [], turn: done("Sorry.") }).must[0]).toMatchObject({ ok: false, detail: "no story was saved" });
   });
 });

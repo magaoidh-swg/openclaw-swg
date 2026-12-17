@@ -523,7 +523,7 @@ export function createWeb(o: WebOptions): WebHandler {
         const input = checkContent({ ...body, kind: old ? old.kind : body.kind, scope: "scope" in body ? body.scope : old?.scope }, id, o.groundPlanets);
         if (input.kind === "story" && o.verifyStory) {
           const problems = await o.verifyStory(JSON.parse(input.data) as Plan);
-          if (problems.length) return json(res, 400, { error: `The story names things this game does not have. ${problems.map((p, i) => `${i + 1}. ${p}`).join(" ")}` });
+          if (problems.length) return json(res, 400, { error: `The story cannot be saved as it is: something this game does not have, a place where no player can stand, or a reward above the table for its level. ${problems.map((p, i) => `${i + 1}. ${p}`).join(" ")}` });
         }
         if (input.kind === "event" && o.verifyEvent) {
           const problems = await o.verifyEvent(input.data);
