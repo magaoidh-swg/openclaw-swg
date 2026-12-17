@@ -237,6 +237,7 @@ async function main(): Promise<void> {
     sendTell: (from, to, text) => (game ? game.gm.sendTell(to, text, undefined, from) : Promise.reject(new Error("no game"))),
     online: async (player) => (game ? (await game.onlineNames()).includes(player.toLowerCase()) : undefined),
     where: async (player) => (game ? game.gm.whereNow(player, AbortSignal.timeout(8000)) : undefined),
+    aside: async (player, mode) => (game ? game.gm.rehearsalAside(player, mode) : undefined),
     log: (message) => console.error(`[swg-gamemaster] turns: ${message}`),
   });
   turnDesk = desk;

@@ -76,6 +76,11 @@ export interface TurnDeskDeps {
    * the model before it answers. Undefined: it could not be read. Unset: not asked.
    */
   where?: (player: string) => Promise<string | undefined>;
+  /**
+   * One line about the player a tell's turn is for that only the driver knows, given before the model answers: a
+   * rehearsal of a draft they have running, to a mode that steers it (#357). Undefined: nothing to say. Unset: not asked.
+   */
+  aside?: (player: string, mode: string) => Promise<string | undefined>;
   /** The working notices: after `ackAfterMs` with nothing sent, "On it"; then every `stillWorkingMs`, at most five. */
   notices?: { ackAfterMs: number; stillWorkingMs: number; setTimer?: (fn: () => void, ms: number) => unknown; clearTimer?: (h: unknown) => void };
   now?: () => number;
@@ -374,6 +379,7 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
       const agent = agentOfTurn(t);
       const ran = await ranWith(store, t);
       const where = deps.where ? ((await deps.where(t.player).catch(() => undefined)) ?? null) : undefined;
+      const aside = t.kind === "tell" && deps.aside ? await deps.aside(t.player, t.mode).catch(() => undefined) : undefined;
       // What this name keeps about the player (issue #217): given every turn, so the model need not call notes to read them.
       const notes = await store.playerNotes({ player: t.player.toLowerCase(), name: t.name.toLowerCase() }).catch(() => []);
       const view = deps.view(t.mode);
@@ -381,7 +387,7 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
       const parts = turnParts({
         header:
           t.kind === "tell"
-            ? turnHeader({ name: t.name, player: t.player, limits, ...(where === undefined ? {} : { where }) })
+            ? turnHeader({ name: t.name, player: t.player, limits, ...(where === undefined ? {} : { where }), ...(aside ? { aside } : {}) })
             : eventHeader({ name: t.name, player: t.player, kind: t.kind, quiet: t.quiet, limits }),
         instructions: view?.instructions,
         prompt: ran.text,

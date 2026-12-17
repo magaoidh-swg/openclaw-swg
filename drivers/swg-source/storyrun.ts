@@ -166,6 +166,12 @@ const ACTIVE = "runs:active";
 export const REHEARSAL_ID = /^rh-[a-z0-9]{6,16}$/;
 export const isRehearsal = (story: string): boolean => REHEARSAL_ID.test(story);
 const REHEARSAL_LOG = (story: string) => `rhlog:${story}`;
+/**
+ * The mark of an object a rehearsal put into the game (its quest, a thing to find), by object id, kept after it ends
+ * (#357): the game's events about it are read by nothing that keeps history (a character's history, the wakes of the
+ * game master). Its value is the rehearsal's id.
+ */
+export const REHEARSED = (oid: string) => `rehearsed:${oid}`;
 /** Lines a rehearsal's own log keeps, newest last. */
 export const REHEARSAL_LOG_MAX = 40;
 /** How long a rehearsal lasts before the service ends it, unless a person ends it first. */
@@ -261,6 +267,27 @@ export function createStoryRunner(d: StoryRunDeps) {
       return Array.isArray(list) ? list.filter((x): x is string => typeof x === "string") : [];
     } catch {
       return [];
+    }
+  };
+  /** A rehearsal's draft as the lore holds it now: its plan and version, or why it cannot be played. */
+  const draftNow = async (run: RunState): Promise<{ plan: Plan; version: number } | string> => {
+    const content = await (await d.store()).getContent(run.content);
+    if (!content || content.kind !== "story") return `the story ${run.content} of this rehearsal is no longer in the lore: end the rehearsal`;
+    if (content.state === "archived") return `${content.id} is archived now: end the rehearsal`;
+    try {
+      const plan = JSON.parse(content.data) as Plan;
+      if (Array.isArray(plan.quests) && plan.quests.length) return { plan, version: content.version };
+    } catch {
+      // said below
+    }
+    return `the plan of ${content.id} as it is now cannot be read, so nothing was set up`;
+  };
+  /** Mark an object a rehearsal put into the game, so that nothing that keeps history reads its events (#357). */
+  const markRehearsed = async (oid: string, story: string): Promise<void> => {
+    try {
+      await (await d.store()).kvSet(REHEARSED(oid), story);
+    } catch (e) {
+      console.error(`[swg-gamemaster] rehearsal ${story}: object ${oid} was not marked as a rehearsal's: ${says(e)}`);
     }
   };
   /** A rehearsal's quests that could not be taken out of a journal when it ended (the player was away, the game down): taken out at their next login. */
@@ -525,6 +552,7 @@ export function createStoryRunner(d: StoryRunDeps) {
         const text = await d.prop({ player: run.player, name: step.thing.name, text: step.thing.text, template: step.thing.template, planet: step.planet, x: step.x, z: step.z, ...(run.chronicle ? { chronicle: run.chronicle, task } : {}), minutes: 720, ...(run.rehearsal ? {} : { story: run.story }) });
         run.staged = { task, boot: zone?.mark ?? (await d.boot()), prop: oidsIn(text)[0] };
         await save(run);
+        if (run.rehearsal && run.staged.prop) await markRehearsed(run.staged.prop, run.story);
       } else if (step.kind === "scene") {
         run.staged = { task };
         await save(run);
@@ -562,6 +590,7 @@ export function createStoryRunner(d: StoryRunDeps) {
     run.staged = undefined;
     await save(run);
     await (await d.store()).kvSet(RUN_OF(oid), run.story);
+    if (run.rehearsal) await markRehearsed(oid, run.story);
     await open(run, 1);
     // what the game reported while the quest was being written
     const waiting = early.get(oid) ?? [];
@@ -885,15 +914,31 @@ export function createStoryRunner(d: StoryRunDeps) {
             return `the quest "${questOf(run)?.title}" was written again for ${player}`;
           }
           const task = Math.max(1, run.task);
+          // The draft as it is now (#357): taken when the quest in the journal is the same (its tasks unchanged, so a
+          // changed line or cast is heard); otherwise said, since the journal keeps the quest it was written with.
+          const draft = await draftNow(run);
+          let changed = "";
+          if (typeof draft !== "string" && draft.version !== run.version) {
+            const same = JSON.stringify(questTasks(draft.plan.quests[run.quest] as PlanQuest)) === JSON.stringify(questTasks(questOf(run) as PlanQuest));
+            const problems = same ? await d.verify(draft.plan) : [];
+            if (same && !problems.length) {
+              changed = ` from the draft as it is now (version ${draft.version}; it was version ${run.version})`;
+              run.plan = draft.plan;
+              run.version = draft.version;
+              await save(run);
+            } else {
+              changed = `. The quest in the journal is version ${run.version}'s, and the draft is now version ${draft.version}${same ? ", which cannot be played as the game is now" : ", whose quest has other tasks"}: end this rehearsal and rehearse it again, or try the step alone, to play the new text`;
+            }
+          }
           if (move === "next") {
             await advance(run, task);
-            await note(story, "run", `task ${task} completed for ${player} by ${by}`);
-            return `task ${task} of "${questOf(run)?.title}" was completed for ${player}: the next step opens`;
+            await note(story, "run", `task ${task} completed for ${player} by ${by}${changed}`);
+            return `task ${task} of "${questOf(run)?.title}" was completed for ${player}: the next step opens${changed}`;
           }
           await clear(run, true);
           await open(run, task, true);
-          await note(story, "run", `task ${task} set up again by ${by}`);
-          return `task ${task} of "${questOf(run)?.title}" was set up again for ${player}, where they stand`;
+          await note(story, "run", `task ${task} set up again by ${by}${changed}`);
+          return `task ${task} of "${questOf(run)?.title}" was set up again for ${player}, where they stand${changed}`;
         }
         // one step alone: the next or the step before, across the plan's quests (a choice's branches are not walked)
         const quest = run.plan.quests[run.quest] as PlanQuest;
@@ -908,16 +953,28 @@ export function createStoryRunner(d: StoryRunDeps) {
           else if (q > 0) [q, index] = [q - 1, (run.plan.quests[q - 1]?.steps.length ?? 1) - 1];
           else throw new Refusal(`that was the first step of "${title}"`);
         }
+        // A step alone is set up from the draft as it is now (#357): the point of "again" is to hear the change.
+        const draft = await draftNow(run);
+        if (typeof draft === "string") throw new Refusal(draft);
+        if (!draft.plan.quests[q]?.steps[index]) throw new Refusal(`the draft of "${title}" (version ${draft.version}) has no step ${index + 1} in quest ${q + 1} any more: end the rehearsal and try a step of it as it is now`);
+        if (draft.version !== run.version) {
+          const problems = await d.verify(draft.plan);
+          if (problems.length) throw new Refusal(`the draft as it is now (version ${draft.version}) cannot be played as the game is now, so nothing was set up:\n${problems.map((p, i) => `${i + 1}. ${p}`).join("\n")}`);
+        }
+        const changed = draft.version !== run.version ? ` from the draft as it is now (version ${draft.version}; it was version ${run.version})` : "";
         await clear(run, true);
+        run.plan = draft.plan;
+        run.version = draft.version;
         run.quest = q;
         run.branch = undefined;
         run.chose = undefined;
+        await save(run);
         const now = run.plan.quests[q] as PlanQuest;
         const task = taskOfStep(now, index) ?? 1;
         await open(run, task, true);
         const step = now.steps[index];
-        await note(story, "run", `${move}: step ${index + 1} of quest ${q + 1} set up by ${by}`);
-        return `step ${index + 1} of "${now.title}" (${step?.kind}: ${step?.title}) was set up for ${player}${step?.kind === "scene" ? ", its cast where they stand" : ""}`;
+        await note(story, "run", `${move}: step ${index + 1} of quest ${q + 1} set up by ${by}${changed}`);
+        return `step ${index + 1} of "${now.title}" (${step?.kind}: ${step?.title}) was set up for ${player}${changed}${step?.kind === "scene" ? ", its cast where they stand" : ""}`;
       });
     },
 

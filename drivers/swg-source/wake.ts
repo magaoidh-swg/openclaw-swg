@@ -18,6 +18,7 @@ import { createHash } from "node:crypto";
 import type { Store } from "../../packages/core/store.js";
 import type { Wake } from "../../packages/core/turns.js";
 import type { AgentEvent } from "./bridge.js";
+import { REHEARSED } from "./storyrun.js";
 
 /** The mode whose work a scene, a quest, a find and a returning player are: the game master. An answer and a decision go back to the turn that asked. */
 export const WAKES_MODE = "gamemaster";
@@ -37,9 +38,9 @@ const STORY_ID = /^[a-z0-9-]{3,60}$/;
 
 /** What the intake needs to know of the service's records: which quests and props are the game master's, and who asked a question. */
 export interface WakeLookups {
-  /** A chronicle this server wrote (kept under chronicle:<object id>): its title and story. Undefined: not ours. */
+  /** A chronicle this server wrote (kept under chronicle:<object id>): its title and story. Undefined: not ours, or a rehearsal's (#357). */
   chronicle(oid: string): Promise<{ title: string; story?: string } | undefined>;
-  /** Something a story placed (kept under prop:<object id>). Undefined: not ours. */
+  /** Something a story placed (kept under prop:<object id>). Undefined: not ours, or a rehearsal's (#357). */
   prop(oid: string): Promise<{ name: string; story?: string } | undefined>;
   /** A question asked in a window, and the turn that asked it. Undefined: no such question, or not asked in a turn. */
   question(id: string): Promise<{ turn: number; purpose: string } | undefined>;
@@ -193,13 +194,17 @@ export function storeLookups(store: () => Promise<Pick<Store, "kvGet" | "getTurn
     }
   };
   const str = (v: unknown) => (typeof v === "string" ? v : undefined);
+  const rehearsed = async (oid: string) => (await (await store()).kvGet(REHEARSED(oid))) !== undefined;
   return {
     async chronicle(oid) {
+      // a rehearsal of a draft wakes nobody: its quest is not a story of the character's (#357)
+      if (await rehearsed(oid)) return undefined;
       const r = await kept(`chronicle:${oid}`);
       const spec = r?.spec as Record<string, unknown> | undefined;
       return r ? { title: str(spec?.title) ?? "a quest", ...(str(r.story) ? { story: str(r.story) } : {}) } : undefined;
     },
     async prop(oid) {
+      if (await rehearsed(oid)) return undefined;
       const r = await kept(`prop:${oid}`);
       return r ? { name: str(r.name) ?? "something", ...(str(r.story) ? { story: str(r.story) } : {}) } : undefined;
     },

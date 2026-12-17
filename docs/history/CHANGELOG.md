@@ -6,6 +6,22 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### Rehearsals: again plays the draft as it is now, and a rehearsal leaves no history (#357)
+
+- **Again plays the changed line.** Again, next and back of a step alone (the Lore page's buttons and
+  the Sandbox's `story action=rehearsal`) set the step up from the draft as the lore holds it now,
+  not the plan the rehearsal started with; the answer says "from the draft as it is now (version 2; it
+  was version 1)". A whole rehearsal takes the new version when its quest's tasks are unchanged (a
+  changed line or cast), and otherwise says the journal holds the old version.
+- **A rehearsal is not in the character's history and wakes nobody.** Its quest and the things it
+  placed to find are marked by object id (`rehearsed:<id>` in the key-value rows); `history` leaves
+  them out and their events wake no agent: a whole rehearsal's completed quest woke the Game Master.
+- **The Turns tab marks a turn that steered a rehearsal.** The badge was there since #334, but the
+  store did not read a call's turn back, so no turn was ever marked.
+- **The Sandbox is told when the asker has a rehearsal running** (one line of the turn), so "again,
+  over here" is read as the rehearsal. No migration. A quest of a rehearsal from before this release is
+  not marked, and stays in that character's history.
+
 ### A negative station id is read: an event pays its attendees, and the audit shows the team (#354)
 
 - The game's station ids (accounts) are signed, and a live server's are negative. The account

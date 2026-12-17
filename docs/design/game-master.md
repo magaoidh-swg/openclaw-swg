@@ -3770,13 +3770,16 @@ It is a run of the runner (`drivers/swg-source/storyrun.ts`) with `rehearsal` se
 |---|---|---|
 | Started | **Try this step in game** on the story's Lore page (`story action=rehearse quest=<n> step=<n>`) | **Rehearse from the start** (`story action=rehearse`) |
 | In the journal | Nothing: the step's things are placed as a run would place them (a scene's cast beside the character, the thing to find, the hunt's creatures, the window) | The quests, one after the other, as in a run, written with **no rewards** |
-| Steered | Again (where the character stands), next, back, end | Again, next (the open task completed for the character), end; not back: the journal keeps a completed task |
+| Steered | Again (where the character stands), next, back, end, each set up from the draft as it is now | Again, next (the open task completed for the character), end; not back: the journal keeps a completed task. The draft as it is now is taken when its quest has the same tasks; otherwise the answer says the journal holds the old version |
 | Ends | End, two hours (`REHEARSAL_MINUTES`), or the game restarted | The same, and its last quest completed; an end before that abandons the quest in the journal |
 
 - **Nothing paid, nothing kept.** The quests are written with no rewards, so nothing is promised or
   paid and nothing reaches the Given page or a budget. A rehearsal has no story record (its id is
   `rh-…`): its log is its own (`rhlog:<id>` in the key-value rows), so nothing of it is in the
-  character's history, the stories in play or the news, and no arc's ledger names it.
+  character's history, the stories in play or the news, and no arc's ledger names it. Every object it
+  puts into the game (its quest, a thing to find) is marked `rehearsed:<object id>` and the mark is
+  kept after it ends: `history` leaves those quests and finds out, and the game's events about them
+  wake no agent (`storeLookups` in `drivers/swg-source/wake.ts`).
 - **What a rehearsed scene's characters say** is the voice job's line, as in a run, and is marked:
   the game log records it as kind `rehearsal` (with what it would have been, `answered` or
   `unanswered`), the game log's count on Home leaves it out, and the character's conversation is held
@@ -3790,8 +3793,11 @@ It is a run of the runner (`drivers/swg-source/storyrun.ts`) with `rehearsal` se
 - **Who starts and steers** (`BOOK.more` in `drivers/swg-source/roles.ts`): a person in the web
   application or the Developer key starts one; no agent does. The Sandbox holds `story` with
   `action=rehearsal` alone, for the one who asked (`asker`): "again, I am over here" by a tell is a
-  call the service makes by rule. Under a ruleset where nobody may use the Sandbox, it is steered from
-  the page only.
+  call the service makes by rule. A tell's turn of the Sandbox (or the developer) for a player with a
+  rehearsal running is told so in one line of the turn's own part (`rehearsalAside` in
+  `drivers/swg-source/gm.ts`, `aside` of the turn desk), so that "again, over here" is read as the
+  rehearsal. A turn that steered one is marked "rehearsal" on the Turns tab of Records, from its
+  recorded calls. Under a ruleset where nobody may use the Sandbox, it is steered from the page only.
 
 ```mermaid
 stateDiagram-v2
@@ -3809,7 +3815,7 @@ stateDiagram-v2
 |---|---|
 | The service restarts | Nothing is lost: the run is in the store, and the clock ends it at its time |
 | The game restarts | What was placed is gone with it. At the character's next login the rehearsal ends and its quest is abandoned. A quest that could not be abandoned when it ended (the character away) is abandoned at their next login (`rhleft:<player>`) |
-| The draft is changed while it is rehearsed | The run keeps the plan it started with. A step alone is tried again with **Try this step**, the whole story by ending and starting again |
+| The draft is changed while it is rehearsed | Again, next and back of a step alone set the step up from the draft as it is now (refused, with why, when the step is gone or the new version cannot be played). A whole rehearsal takes the new version at the next again or next when its quest's tasks are unchanged (a changed line or cast); otherwise the answer says to end it and start again |
 | The character abandons the quest | The rehearsal ends, as a run does |
 | What a scene's character says when spoken to | The voice job answers as in a real run |
 

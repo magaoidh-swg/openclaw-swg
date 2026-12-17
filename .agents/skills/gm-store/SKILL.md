@@ -45,7 +45,11 @@ server. The game's own database is read on request and never written.
    Test it as an upgrade: open a store, delete its number from `schema_migration`, put a row in, and open it
    again (`packages/core/store.test.ts`, "migration 35"), on SQLite and on PostgreSQL.
 6. Add the methods to the `Store` interface and to the one implementation behind it; keep SQL out
-   of every other file.
+   of every other file. **A column is read back where it is listed**: a reader names its columns
+   (`select c.n, c.ts, …`) and maps each row by hand, so a new column written but not added to the
+   select and the mapping reads back as nothing, without an error. A `turn` of `tool_call` left out
+   of `calls` kept the Turns page's "rehearsal" badge from ever showing (#357). The test writes
+   the column and reads it back through the method a page uses.
 7. Write the changelog line: "**Store migration N**: …; applied at the first start", under "Read
    this before you update a running server".
 8. Say in the design document where the new state lives and what survives a restart

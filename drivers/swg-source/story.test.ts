@@ -11,7 +11,7 @@ import { createDockerClient } from "../../packages/docker-engine/docker.ts";
 import { logFrames, startFakeDocker, type ExecReply, type FakeContainer } from "../../packages/docker-engine/fake-docker.ts";
 import { asPerson } from "../../packages/core/approvals.ts";
 import { givenTotals } from "../../packages/core/budget.ts";
-import { openStore, sharedStore } from "../../packages/core/store.ts";
+import { openStore, sharedStore, type Store } from "../../packages/core/store.ts";
 import { setNewsModel } from "../../packages/core/news.ts";
 import { checkContent } from "../../packages/core/content.ts";
 import { runTool, type McpOptions } from "../../packages/core/mcp.ts";
@@ -30,7 +30,7 @@ import { limitsOf, PROMPT_HEADING, SERVICE_HEADING, TURN_HEADING } from "../../p
 import { createTellIntake } from "./tells.ts";
 import { answer as resourceAnswer, GAME_TIME, LOWPET, madeUpGame, VENDU } from "../../packages/core/resources.fixture.ts";
 import { createTurnDesk, runnerRoutes, type ClaimedTurn } from "../../packages/core/desk.ts";
-import { createWakeIntake, storeLookups } from "./wake.ts";
+import { createWakeIntake, storeLookups, wakesOf } from "./wake.ts";
 import { parseEventLine, type AgentEvent } from "./bridge.ts";
 import { isSlot, liveKey, liveText, promptHash } from "../../packages/core/prompts.ts";
 import { LESSONS_HEADING, lessonsFor } from "../../packages/core/lessons.ts";
@@ -1271,6 +1271,72 @@ describe("a playable story", () => {
       expect(sent(calls, "chronicle", "abandon").map((c) => c.params.oid)).toEqual(["700"]);
       expect(await server.gm.story({ action: "list", status: "all" })).not.toContain("What Pell Owes");
       expect(await store.giftSum({})).toBe(0);
+    });
+
+    /** Save the draft again with its scene's first line changed: version 2. */
+    const changeTheLine = async (store: Store, id: string, line: string) => {
+      const c = await store.getContent(id);
+      const data = JSON.parse(c?.data ?? "{}") as { quests: Array<{ steps: Array<{ beats?: Array<{ say?: string }> }> }> };
+      const beat = data.quests[0]?.steps[1]?.beats?.[0];
+      if (beat) beat.say = line;
+      const saved = await store.saveContent({ id, kind: "story", title: c?.title ?? "", summary: c?.summary ?? "", text: c?.text ?? "", data: JSON.stringify(data), author: c?.author ?? "human" }, "operator", new Date().toISOString());
+      expect(saved.version).toBe(2);
+    };
+    const spoken = (calls: Array<{ method: string; params: Record<string, string> }>) => calls.filter((c) => c.method === "actor" && c.params.do === "say").map((c) => c.params.text);
+
+    it("again sets a step alone up from the draft as it is now, so a changed line is heard (#357)", async () => {
+      const { server, calls, id, store } = await drafted();
+      await server.gm.story({ action: "rehearse", plan: id, player: "kira", quest: 1, step: 2 });
+      await until(async () => spoken(calls).includes("You. Dravis sent you, did he?"));
+      await changeTheLine(store, id, "So you came after all.");
+      expect(await server.gm.story({ action: "rehearsal", player: "kira", move: "again" })).toContain("was set up for kira from the draft as it is now (version 2; it was version 1), its cast where they stand");
+      await until(async () => spoken(calls).includes("So you came after all."));
+      expect((await server.gm.rehearsals())[0]?.version).toBe(2);
+      // a step the draft no longer has is refused, with what to do
+      const c = await store.getContent(id);
+      const data = JSON.parse(c?.data ?? "{}") as { quests: Array<{ steps: unknown[] }> };
+      data.quests[0]?.steps.splice(1);
+      await store.saveContent({ id, kind: "story", title: c?.title ?? "", summary: c?.summary ?? "", text: c?.text ?? "", data: JSON.stringify(data), author: "human" }, "operator", new Date().toISOString());
+      await expect(server.gm.story({ action: "rehearsal", player: "kira", move: "again" })).rejects.toThrow("has no step 2 in quest 1 any more: end the rehearsal");
+    });
+
+    it("again in a whole rehearsal takes the draft as it is now when its quest's tasks are unchanged (#357)", async () => {
+      const { server, calls, id, store } = await drafted();
+      await server.gm.story({ action: "rehearse", plan: id, player: "kira" });
+      await server.gm.gameEvents([quest("task", { task: 1 }), quest("task", { task: 2 })]);
+      await until(async () => spoken(calls).includes("You. Dravis sent you, did he?"));
+      await changeTheLine(store, id, "So you came after all.");
+      expect(await server.gm.story({ action: "rehearsal", player: "kira", move: "again" })).toContain("from the draft as it is now (version 2; it was version 1)");
+      await until(async () => spoken(calls).includes("So you came after all."));
+    });
+
+    it("a whole rehearsal's quest and finds are not in the character's history, and wake nobody (#357)", async () => {
+      const { server, id, store } = await drafted();
+      await server.gm.story({ action: "rehearse", plan: id, player: "kira" });
+      const done = quest("complete");
+      // as the service stores each read of the event file, then hands it on
+      await store.addEvents([{ ts: done.ts, type: "chronicle", player: "kira", kind: "complete", raw: done.raw }]);
+      await server.gm.gameEvents([done]);
+      expect(await server.gm.rehearsals()).toEqual([]);
+      const history = await server.gm.playerHistory({ player: "kira" });
+      expect(history).toContain("QUESTS OF YOURS\n(none finished or abandoned)");
+      expect(history).not.toContain("What Pell Owes");
+      // the game master is not woken for it
+      const look = storeLookups(async () => store);
+      expect(await look.chronicle("700")).toBeUndefined();
+      expect(await wakesOf([{ ...done, oid: "700" } as AgentEvent], look)).toEqual([]);
+    });
+
+    it("a Sandbox turn of a player with a rehearsal running is told so, and no other (#357)", async () => {
+      const { server, id } = await drafted();
+      expect(await server.gm.rehearsalAside("kira", "staff")).toBeUndefined();
+      await server.gm.story({ action: "rehearse", plan: id, player: "kira", quest: 1, step: 2 });
+      const line = await server.gm.rehearsalAside("Kira", "staff");
+      expect(line).toContain('kira has a rehearsal of the draft story "What Pell Owes" running for them now: step 2 of quest 1 alone (scene: Pell at the cantina)');
+      expect(line).toContain('"over here"');
+      expect(line).toContain("story action=rehearsal player=kira move=again");
+      expect(await server.gm.rehearsalAside("kira", "gamemaster")).toBeUndefined();
+      expect(await server.gm.rehearsalAside("mira", "staff")).toBeUndefined();
     });
 
     it("a restart of the game in the middle ends it at the character's next login, and its quest leaves the journal", async () => {
