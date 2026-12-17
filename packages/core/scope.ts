@@ -138,3 +138,16 @@ export function matchesScope(c: Placed, filter: ScopeFilter | undefined): boolea
   if (filter === "everywhere") return entryPlanets(c).length === 0;
   return inScope(c, filter);
 }
+
+/** Where an entry applies as a label after its line: " [rori, tatooine]"; nothing for everywhere. */
+export const whereLabel = (c: Placed): string => {
+  const planets = entryPlanets(c);
+  return planets.length ? ` [${planets.join(", ")}]` : "";
+};
+
+/** A line with a label put before its trailing "  (<id>)", or at its end when it has none. */
+export function labelled(line: string, label: string): string {
+  if (!label) return line;
+  const m = /^([\s\S]*?)(  \([a-z0-9-]{3,60}\))$/.exec(line);
+  return m ? `${m[1]}${label}${m[2]}` : `${line}${label}`;
+}

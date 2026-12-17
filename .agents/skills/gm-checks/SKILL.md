@@ -30,6 +30,10 @@ error above its last line has failed.
   SQLite file takes seconds and some sixty time out at 5000 ms; in memory the whole suite takes
   seconds. `TMPDIR=/dev/shm` works, but `/dev/shm` holds 64 MB and a run leaves about 25 MB there:
   empty it before each run, or start the container with `--tmpfs /tmp:size=1g` instead.
+- **The Studio's checks without `uv` on the machine**: a container of `python:3.15-slim` with
+  `pip install uv` and `UV_PYTHON_PREFERENCE=only-system`, on a copy of `apps/studio`. The image
+  `ghcr.io/astral-sh/uv:bookworm` carries an older uv whose newest 3.15 is an alpha, and pytest
+  fails to import on it (`NameError: name 'frozendict' is not defined`): not the change.
 - **`tests/eras.test.ts` fails locally on a folder under `plugins/` that git ignores**: an old build
   leaves `plugins/<old id>/dist/` behind after a plugin is renamed or removed, and the test counts
   folders. `git status --ignored plugins` shows it; it is not the change.

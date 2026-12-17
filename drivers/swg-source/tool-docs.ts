@@ -229,6 +229,7 @@ export const TOOL_DOCS: ToolDocs = {
       { ask: "Who are the recurring characters?", args: { kind: "cast" } },
       { ask: "Read the Boonta Eve event in full.", args: { id: "boonta-eve-races-k3f9" } },
       { ask: "Which story arcs has the owner written?", args: { kind: "arc" } },
+      { ask: "Which scene templates fit a scene on Naboo?", args: { kind: "scene_template", planet: "naboo" } },
     ],
   },
   draft: {
@@ -243,7 +244,8 @@ export const TOOL_DOCS: ToolDocs = {
           text: "From Friday evening to Sunday night Mos Espa fills with racing crews, gamblers and Hutt enforcers. Game masters: point players at the arena, colour every scene with the races, and use the missing champion as a hook for smugglers and bounty hunters.",
           starts: "2026-12-19T18:00:00Z",
           ends: "2026-12-21T23:00:00Z",
-          data: { planet: "tatooine", city: "mos_espa" },
+          planets: ["tatooine"],
+          data: { city: "mos_espa" },
         },
       },
       {

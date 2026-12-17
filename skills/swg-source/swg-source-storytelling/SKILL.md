@@ -39,7 +39,9 @@ stage again what their current task needs.
 `canon` first: what the people who run this server have written about its world. The setting,
 the themes in force, server events that are running or near, and how many characters, places and
 templates there are to use (`kind=cast`, `kind=place`, `kind=story_template`, …). Use a character
-who exists before you invent one, and do not contradict a theme or an event.
+who exists before you invent one, and do not contradict a theme or an event. A line that ends with
+planets, such as `[naboo, rori]`, applies only there; `canon planet=<planet>` (with `kind=` too)
+keeps only what applies on that planet.
 
 Then `situation player=<name>`. Read every part.
 
@@ -49,7 +51,7 @@ Then `situation player=<name>`. Read every part.
 | WAR | Who holds this place. Under an Imperial hold, stormtroopers patrol and Rebels whisper; under a Rebel hold the reverse. Contested ground is tense, and a story can be about that |
 | CHARACTER | Who the story is for. Profession, faction, species and what they are doing now |
 | NEARBY | Who would see it. Other players, guards, vendors, hostile creatures |
-| IN FORCE | Themes and server events from the canon that apply now. Colour the story with them. Its `news:` lines are what people on this planet have lately heard (an arc's turn, a story someone finished): a character in your scene can know it and mention it |
+| IN FORCE | Themes, server events and arcs from the canon that apply now on the character's planet (or everywhere), and `setting:` lines true of this planet. Colour the story with them. What is written for other planets is left out; when the planet is not known, everything is listed with where it applies. Its `news:` lines are what people on this planet have lately heard (an arc's turn, a story someone finished): a character in your scene can know it and mention it |
 | SETTING | What the owner says is true of this server's world. It overrides your assumptions |
 
 Add `inspect` and `quest action=list` when the story should pick up what the player has

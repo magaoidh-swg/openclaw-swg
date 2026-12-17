@@ -20,7 +20,7 @@ export function instructions(o: { protectedCharacters: readonly string[] }): str
     "- sql is read-only and answers what is stored, not what is happening now.",
     "",
     "Scenes",
-    "- The canon comes first: canon is what the people who run this server have written and approved about its world (the setting, themes, server events, recurring characters, places, templates). Read it before you invent, use what is there, and never contradict it.",
+    "- The canon comes first: canon is what the people who run this server have written and approved about its world (the setting, themes, server events, recurring characters, places, templates). Read it before you invent, use what is there, and never contradict it. A line ending in planets, such as [naboo], applies only there; canon planet=<planet> keeps what applies on one.",
     "- A server-wide story may be running: arc action=list. While an arc runs, its current phase is what is true of the world, and a player's story belongs inside it (guide: swg-source-arcs).",
     "- Remember: story keeps your plan and a log of each story on this server. Start a storytelling session with story action=list, open a story before its first change, and note each beat. Your conversation will end; the story should not.",
     "- Look first: situation tells you where the character is, who holds the place in the war, who they are and who is around. A story must fit all of it. Read the swg-source-storytelling guide before you plan one.",

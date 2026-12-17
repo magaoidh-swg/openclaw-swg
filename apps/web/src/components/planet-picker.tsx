@@ -80,7 +80,7 @@ export function WhereItApplies({ kind, data, value, onChange, own }: { kind: Con
         )
       ) : null}
       {on && !value.planets.length ? <p className="text-xs text-muted-foreground">Tick at least one planet, or choose Everywhere.</p> : null}
-      <p className="text-xs text-muted-foreground">Picked from this game's planets. Everywhere is the default.</p>
+      <p className="text-xs text-muted-foreground">Agents on these planets are told about it, and agents elsewhere are not. Everywhere is the default.</p>
     </fieldset>
   );
 }
