@@ -3,8 +3,7 @@
 # `gh release create` command. This script does not run that command,
 # does not push, and does not create a GitHub release.
 #
-#   scripts/release.sh                 # swg-emu-precu (the default)
-#   scripts/release.sh swg-source-nge  # once it is more than a scaffold
+#   scripts/release.sh                 # swg-emu-precu (the default, and the one plugin left)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

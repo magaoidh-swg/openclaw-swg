@@ -275,10 +275,10 @@ configuration; the others read the game's data only (`dsrc/`, `serverdata/`).
 
 **The developer's token asks nobody.** Before this release the main token's risky calls waited for
 a person. They no longer do, because the developer mode is for the owner alone: text from a player
-must never reach an agent that holds it. If players can still write to the agent that holds your
-main token, set `"approvalPolicy": { "developer": "risky" }` (or choose "Risky actions wait" for
-Developer on the Modes page) until a second agent answers them
-([two agents](../plugins/swg-source-nge/README.md#two-agents-the-owners-and-everyone-elses)).
+must never reach an agent that holds it, and no name in game can be bound to it: players reach the
+modes this application answers, through the Names page. Set `"approvalPolicy": { "developer": "risky" }`
+(or choose "Risky actions wait" for Developer on the Modes page) to have your own coding agent's
+risky calls wait as well.
 
 **Who it may act on** is one rule, checked for every call of a role before the tool runs
 (`refusal` in `roles.ts`): a call that changes something and names a character (`player`, `to` or
@@ -339,17 +339,15 @@ Any MCP client that speaks Streamable HTTP with a header:
 The token is a key from the Agents page ("Connect a program"), which also prints this entry with
 the key filled in. A token of the server's configuration works here too.
 
-- **OpenClaw**: an entry under `mcp.servers` with `"transport": "streamable-http"`; allow the tools
-  per agent as `<server name>__*`, and deny that pattern for every other agent.
 
 ### How a tool is named
 
 A tool's name says what it does: `status`, `grant`, `story`. It carries nothing about the kind
 of server, because an instance offers one driver's tools only. A host that connects to more than
-one MCP server tells their tools apart itself: OpenClaw and Claude Code show an agent
-`<server name>__<tool>` (`mcp__<server name>__<tool>` in Claude Code), where the server's name is
-the one you gave it in the host's configuration. Write an agent's prompt with the names as that
-host shows them.
+one MCP server tells their tools apart itself: Claude Code shows an agent
+`mcp__<server name>__<tool>`, where the server's name is the one you gave it in its configuration.
+Write a prompt for such a program with the names as it shows them. The turns of this application's
+own agents get the tools by their plain names.
 
 A call by a name with the prefix tools once had (`nge_status`, `precu_status`) is still answered,
 as the tool of that name without it, and is recorded in the activity log under the name of today.
@@ -372,8 +370,8 @@ as they are. An agent on a client with none still reaches them through the guide
 
 ## Limits
 
-- **Tells need a host that can be woken.** MCP is pull-only: a player's `/tell` reaches an agent
-  only through a channel adapter. The OpenClaw plugins in `plugins/` provide one per server.
+- **MCP is pull-only.** A program connected over MCP is not woken by a player's `/tell`: the
+  tells are answered by this application's own agents ([a tell's way in](design/game-master.md#a-tells-way-in)).
 - **A character must be online** for the tools that act on it.
 - **`eval` is off unless the SWG Source server sets `[GameServer] gmBridgeEval=true`.**
 - **Every holder of the token is trusted alike.** Guards apply to the character being changed, not

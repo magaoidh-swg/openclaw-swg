@@ -42,7 +42,7 @@ the authoring agent and a character's voice already run on Strands Agents.
 | | Outside: an agent host over MCP | Inside: the application runs the loop |
 |---|---|---|
 | What a server owner installs | The stack, an agent host, the channel plugin, and the host's Docker socket for the plugin | The stack |
-| What has to agree | Three places: the service's tokens, the host's agents with their tool lists and bindings, the channel's `agentId`, `ownerAgentId` and `owners` ([the set-up](../../plugins/swg-source-nge/README.md#two-agents-the-owners-and-everyone-elses)) | One page: a name in game, its mode, who may use it |
+| What has to agree | Three places: the service's tokens, the host's agents with their tool lists and bindings, the channel's `agentId`, `ownerAgentId` and `owners` | One page: a name in game, its mode, who may use it |
 | Where the model and its key are | On the host, set there | On the Settings page, encrypted in the stack's database, as for the Studio |
 | Who the service knows is asking | Nobody: a token names a mode and an agent, never the player whose tell started the turn | The player, for every call of the turn |
 | A mode for each sender | By the host's bindings: one entry for each character's name | By the service: the name that was told, and the sender's admin standing read from the game |

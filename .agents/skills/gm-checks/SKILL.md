@@ -34,9 +34,10 @@ error above its last line has failed.
   `pip install uv` and `UV_PYTHON_PREFERENCE=only-system`, on a copy of `apps/studio`. The image
   `ghcr.io/astral-sh/uv:bookworm` carries an older uv whose newest 3.15 is an alpha, and pytest
   fails to import on it (`NameError: name 'frozendict' is not defined`): not the change.
-- **`tests/eras.test.ts` fails locally on a folder under `plugins/` that git ignores**: an old build
-  leaves `plugins/<old id>/dist/` behind after a plugin is renamed or removed, and the test counts
-  folders. `git status --ignored plugins` shows it; it is not the change.
+- **A folder under `plugins/` that git ignores** (`git status --ignored plugins`): an old build
+  leaves `plugins/<old id>/dist/` behind after a plugin is renamed or removed. `tests/eras.test.ts`
+  counts only folders with a `package.json`, so it passes in an old clone too; delete the folder
+  if you like.
 - One test file: `npx vitest run drivers/swg-source/roles.test.ts`. One test: add `-t "<name>"`.
 - **Mermaid is not checked by any test.** Parse every block you add or change: load
   `mermaid.min.js` in a headless browser and call `mermaid.parse` on each block of the file. A `;`

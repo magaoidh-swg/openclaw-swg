@@ -26,7 +26,7 @@
   <section class="hero">
     <p class="eyebrow">An add-on for Star Wars Galaxies servers</p>
     <h1>An AI game master that tells stories in the game, with the game's own systems.</h1>
-    <p class="lead">AI agents connect over MCP and act in the game through typed, guarded tools. The people who run the server watch everything the AI does and write the world it works from. The game server itself gets one small bridge, and nothing else.</p>
+    <p class="lead">AI agents run inside the application and act in the game through typed, guarded tools. The people who run the server watch everything the AI does and write the world it works from. The game server itself gets one small bridge, and nothing else.</p>
     <p class="actions">
       <a class="button primary" href="https://github.com/magaoidh-swg/swg-gamemaster#run-it">Run it</a>
       <a class="button" href="https://github.com/magaoidh-swg/swg-gamemaster/blob/main/docs/design/game-master.md">Read the design</a>
@@ -50,7 +50,7 @@
           <li><strong>An add-on.</strong> No client patch, no engine change, no table in the game's database.</li>
           <li><strong>People write the world.</strong> Alone, or in a chat with an authoring AI. Nothing an AI drafts is used until a person approves it.</li>
           <li><strong>Everything visible.</strong> Every tool call an agent makes is recorded with its arguments and result.</li>
-          <li><strong>Any agent.</strong> It is an MCP server; any MCP client can connect.</li>
+          <li><strong>Nothing else to run.</strong> Every agent runs inside, with the model key you enter on a page. The tools are an MCP endpoint, so your own coding agent can use them too.</li>
         </ul>
       </div>
     </div>
@@ -114,14 +114,14 @@
     <div class="layers">
       <div class="row">
         <div class="box people"><h3>People</h3><p>Owner and admins, in a browser</p></div>
-        <div class="box agents"><h3>AI agents</h3><p>Any MCP client: game master, director, stage manager</p></div>
+        <div class="box agents"><h3>Your coding agent</h3><p>Optional: any MCP client, with a key, uses the same tools at /mcp</p></div>
       </div>
       <div class="arrow">one address</div>
       <div class="group">
         <p class="group-title">swg-gamemaster</p>
         <div class="row">
           <div class="box"><h3>Web application</h3><p>What the AI is doing. The canon editor. A chat with an authoring AI.</p><p class="tech">React · shadcn/ui · assistant-ui · Bun</p></div>
-          <div class="box"><h3>Studio service</h3><p>The authoring agent behind the chat. Drafts themes, events, characters, templates.</p><p class="tech">Python 3.15 · FastAPI · Strands Agents</p></div>
+          <div class="box"><h3>Studio service</h3><p>Every AI agent: the game master and support that answer players, and the authoring agent behind the chat.</p><p class="tech">Python 3.15 · FastAPI · Strands Agents</p></div>
           <div class="box strong"><h3>Game master service</h3><p>The MCP endpoint. Typed tools with guards, roles, the activity log.</p><p class="tech">TypeScript · Node · MCP SDK</p></div>
         </div>
         <div class="box store"><h3>PostgreSQL</h3><p>Stories, the activity log, the game's events as reported, the canon, conversations. Never the game's database.</p></div>

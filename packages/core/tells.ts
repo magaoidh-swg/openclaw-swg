@@ -1,8 +1,7 @@
 /**
  * A tell to an agent's name, as the game's chat server writes it to the inbox file
- * (docs/design/gm-bridge-protocol.md, section 4). Shared by the service's own intake
- * (drivers/swg-source/tells.ts) and by the OpenClaw channel plugin (plugins/swg-source-nge),
- * so one line is read the same way by both. No I/O.
+ * (docs/design/gm-bridge-protocol.md, section 4), read by the service's own intake
+ * (drivers/swg-source/tells.ts). No I/O.
  */
 import { createHash } from "node:crypto";
 

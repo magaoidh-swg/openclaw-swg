@@ -6,6 +6,25 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### The SWG Source (NGE) tells-channel plugin is gone (#229)
+
+**Read this before you update a running server.** The OpenClaw plugin `swg-source-nge` is no
+longer in this repository, and no new version of it will be released (the tag family
+`swg-source-nge-v*` ends at 0.13.0). The game master of an NGE server is answered by this
+application ([a tell's way in](../design/game-master.md#a-tells-way-in)). A server whose agent host
+still has that plugin's channel on gets every tell answered twice once its names are saved here:
+switch the channel off first (`channels.swg-source-nge.enabled` false, as the live NGE server's
+host has had since 0.39.0), then remove the plugin from the host. The service changes nothing on
+the host by itself.
+
+Removed with it: its tests, its entry in the release script, its install and two-agent set-up documents, and
+every statement in the README, `docs/stack.md`, `docs/getting-started.md`, `docs/mcp-server.md`,
+`docs/design/architecture.md` and the design document (its layers diagram and the diagram of which
+message reaches which mode) that told a person to run an agent host for that game. The scene guide
+says that the service brings the game master back to a scene. `tests/eras.test.ts` counts only
+folders with a `package.json`, so an old clone with a leftover `plugins/<id>/dist/` passes. The
+Core3 (Pre-CU) plugin `swg-emu-precu` stays until that server's names are answered here.
+
 ### Every name is answered here: the "outside" choice is gone (#229)
 
 **Read this before you update a running server.**

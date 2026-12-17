@@ -228,9 +228,9 @@ does every job:
 | `openai` | `GM_MODEL_API_KEY` and `GM_MODEL_ID`; `GM_MODEL_BASE_URL` for a compatible server |
 | `ollama` | `GM_MODEL_BASE_URL` to the Ollama address and `GM_MODEL_ID` to a model that supports tools: it has no recommended model |
 
-Not set on this page: the in-game game master. It is an agent on your agent host, and its model
-is set there. It also voices the characters of a live scene and placed characters that only
-listen.
+The in-game game master is a name of the Names page like any other: its turns use the model of
+**Answering a player in game**, and so does its voice for the characters of a live scene and for
+placed characters that only listen.
 
 When the same step of a draft is refused three times in a row for the same reason, the Studio
 stops the turn and says so, instead of trying for minutes.
@@ -362,7 +362,9 @@ How it works, and what survives a restart: [a tell's way in](design/game-master.
 ### Connect a program as an agent
 
 The server's agents are on the **Agents** page (under Setup), one for each mode: nothing is added.
-The Studio author runs in the application; the others run outside, as a program you connect.
+Every agent runs in the application but QA and the Developer, which are programs you run (a test
+runner, your own coding agent) and connect over MCP. A key that an agent which runs here was given
+before still works until you take it away on its card.
 
 1. On the agent's card, **Connect a program**.
 2. The page shows the key once, with the entry for the program's MCP configuration and copy
@@ -389,45 +391,26 @@ a key made on the Agents page is the better choice: it can be replaced there, wi
 | `.env` | Mode | Give it to |
 |---|---|---|
 | `GM_TOKEN` | developer | The owner's own agent. Never an agent a player's message can reach |
-| `GM_TOKEN_GAMEMASTER` | game master | The agent that answers players in game with stories |
-| `GM_TOKEN_SUPPORT` | support | An agent that answers players with a problem. It works each as a ticket (the Tickets page): it changes the game only as a call of a ticket's plan, and the plan waits for a person on the Approvals page and on the ticket's own page |
+| `GM_TOKEN_GAMEMASTER` | game master | Nothing, as a rule: the game master runs in this application, each turn with a key of its own. Only a program you run yourself in that mode (a test) |
+| `GM_TOKEN_SUPPORT` | support | Nothing, as a rule: Support runs in this application. It works each problem as a ticket (the Tickets page): it changes the game only as a call of a ticket's plan, and the plan waits for a person on the Approvals page and on the ticket's own page |
 | `GM_TOKEN_QA` | QA | A developer's or tester's agent. Set the test characters on the Modes page first: until then it can change nobody |
 | `GM_TOKEN_AUTHOR` | author | The Studio (the compose file does this) |
-| `GM_TOKEN_NARRATOR` | narrator | An agent that recaps and narrates |
+| `GM_TOKEN_NARRATOR` | narrator | Nothing, as a rule: the Narrator runs in this application |
 
 Each token is its own, at least 24 characters (`openssl rand -hex 32`). A mode with no token
 here and no key made on the Agents page has nothing that can connect in it.
 
-Which mode a message reaches is decided by which agent it reaches:
+Which mode a message reaches:
 
 | A message from | Reaches | In mode |
 |---|---|---|
-| The owner's character, in game | The owner's agent | developer |
-| Any other character, in game | The players' agent | game master, or support |
+| A character in game, with `/tell <name>` | This application's own agent, in a turn of that name | the name's mode (the Names page); never developer or QA |
 | A person in the Studio | The authoring agent | author |
 | A person on a page of the web application | No agent: the tool runs for them | operator (a person; nothing waits) |
 | A player speaking to a placed character | A model with no tools | none |
+| Your coding agent or test runner, over MCP | Itself, with its key | developer or QA |
 
-For the in-game channel that takes two agents on the agent host and three settings that have to
-agree. The complete example is in the channel's
-[README](../plugins/swg-source-nge/README.md#two-agents-the-owners-and-everyone-elses); in short:
-
-1. Two entries under `mcp.servers`, the same URL, one with the token of an agent in developer
-   mode (or `GM_TOKEN`) and one with the token of an agent in game master or support mode (or
-   `GM_TOKEN_GAMEMASTER`, `GM_TOKEN_SUPPORT`).
-2. Two agents. Each allows only its own server's tools (`<server name>__*`), and every other
-   agent on the host denies the developer server's.
-3. `bindings`: one entry with `match.peer` for each of the owner's characters to the owner's
-   agent, and one for the channel to the players' agent.
-4. In `channels.swg-source-nge`: `agentId` (the players' agent), `ownerAgentId` and `owners`
-   (the owner's characters). The channel then refuses to hand a tell from anyone else to the
-   owner's agent, even when a binding says so. `allowFrom` and `access` decide, as before, who may
-   write at all.
-
-**When you update a server that has one in-game agent with the main token:** that agent is now in
-developer mode, and developer mode asks nobody. Before you update, either set up the second agent,
-or keep the old behaviour by adding `"approvalPolicy": { "developer": "risky" }` to the settings
-file (or choosing "Risky actions wait" for Developer on the Modes page straight after). Tokens set
+Tokens set
 as `SWG_MCP_TOKEN_DIRECTOR`, `_STAGE`, `_STORYTELLER` or `_COMPANION` keep working for one release
 as the game master's and the narrator's; the log says so at start.
 

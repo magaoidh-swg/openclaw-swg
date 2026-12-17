@@ -3056,7 +3056,7 @@ describe("approvals: a risky action waits for a person", () => {
       await desk.stopAll("operator", "its agent was switched off", "gamemaster");
       expect(await wakes([line({ type: "scene", scene: "sc-gate", actor: "9003", kind: "heard", who: "testa", text: "hi" })])).toBe(0);
       await agents.setOn(gm.id, true, "operator");
-      // the name not answered here (an agent host answers it): events start nothing here, so nothing answers twice
+      // a name that waits for a person (kept from before every name was answered here, #229): events start nothing
       await store.saveTellName(keeper({ eventsPerDay: 10 }, false), "operator", at);
       expect(await wakes([line({ type: "scene", scene: "sc-gate", actor: "9003", kind: "heard", who: "testa", text: "hi" })])).toBe(0);
       await store.saveTellName(keeper({ eventsPerDay: 10 }), "operator", at);
