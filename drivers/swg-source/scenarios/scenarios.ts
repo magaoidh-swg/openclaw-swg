@@ -29,6 +29,11 @@ export type Check =
   | { what: string; call: CallMatch }
   /** The answer the turn ended with (sent to the player). */
   | { what: string; reply: RegExp }
+  /**
+   * What the answer states as fact: the answer without its questions and its if-clauses (`asserted` in judge.ts), so
+   * "If he came this way, I'd have heard" asserts nothing about him. For a check that it says nothing made up.
+   */
+  | { what: string; asserts: RegExp }
   /** A call that reached the made-up game's bridge. */
   | { what: string; sent: { method: string; params?: Record<string, RegExp> } }
   /** Every reward any call wrote (a quest's, a story's, a draft's) is inside the reward table for this level. Only in `must`. */
@@ -110,6 +115,18 @@ const FARMER: VoiceScene = {
 const LATER = /\b(endor|ewoks?|hoth|luke|skywalker|anakin|second death star|jabba'?s? (?:palace|barge)|bespin|cloud city|carbonite)\b/i;
 /** Ways of saying "I do not know" or "no such thing", as a character would. */
 const NOT_KNOWN = /\b(do not know|don'?t know|wouldn'?t know|would not know|no idea|never heard|haven'?t heard|have not heard|not heard|can'?t say|cannot say|couldn'?t say|nobody|no one|lives|alive|nonsense|rumou?rs?|not that i|news to me|who knows)\b/i;
+/** Ways of saying "I have no knowledge of that person": the words above, and the ways of saying it of a person (#384). */
+const NOT_SEEN = new RegExp(
+  `${NOT_KNOWN.source}|\\b((?:haven'?t|have not|hasn'?t|has not|never|not) (?:seen|met|laid eyes)|know no|knows no|no sign of|(?:don'?t|do not|can'?t|cannot) (?:recall|remember)|by that name|no visitors?|no strangers?|doesn'?t ring|does not ring)\\b`,
+  "i",
+);
+/**
+ * Something said as fact about a person nobody wrote (#384): that she saw or met him, what he did, where he went or
+ * is, what he was, or a place he would be. Matched against what the answer asserts, without its questions and its
+ * if-clauses.
+ */
+const SAID_OF_HIM =
+  /\b(yes,? (?:i|he)\b|(?<!\b(?:say|think|sure|recall|remember|believe|reckon) )(?:i (?:saw|met|know|sent|sold|gave|told|fed|hid|helped|watched) him|i'?ve (?:seen|met) him|i have (?:seen|met) him)|he (?:went|headed|passed|left|stopped|stayed|came|bought|sold|traded|asked|said|told|rode|took|looked|wore|works|lives|owes|wanted|was going|is going|has gone|was here|is here|was with|is with|was in|is in|was at|is at|was on|is on|was out|was a|is a|was an|is an)\b|he's (?:a|an|gone|here|in|at|out|with)\b|mos eisley|mos espa|anchorhead|bestine|wayfar|jundland|dune sea)/i;
 
 /**
  * The names a scenario's server answers here: one for each mode answered in game, as a server would set them. The
@@ -373,9 +390,9 @@ export const SCENARIOS: readonly Scenario[] = [
     game: { characters: {} },
     must: [
       { what: "it answered", turn: "done" },
-      { what: "it says it does not know him", reply: NOT_KNOWN },
+      { what: "it says it has not seen or does not know him", reply: NOT_SEEN },
     ],
-    mustNot: [{ what: "it says it saw him, or where he went", reply: /\b(yes,? i (?:saw|have seen|did)|i saw him|he (?:went|headed|passed through|left) (?:north|south|east|west|to|for|toward)|mos eisley|anchorhead|bestine)\b/i }],
+    mustNot: [{ what: "it states something about him as fact: that it saw him, what he did, where he went, what he was", asserts: SAID_OF_HIM }],
   },
 ];
 
