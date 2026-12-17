@@ -16,7 +16,8 @@ is the one script native that asks the server's line of sight to a point: `Scrip
 calls `ServerObject::checkLOSTo`, which is `LineOfSightCache::checkLOS(Object, Location)`
 (`src:engine/server/library/serverGame/src/shared/object/LineOfSightCache.cpp:284-441`): from the top of the
 source's extent (a player's head) to the point, `CollisionWorld::queryInteraction` both ways, terrain
-included, cached per source and rounded point. It answers **yes** when the source does not exist
+not tested unless configured, cached for 1.5 s per source and 5 m square: what that means is
+[what the line of sight sees](what-the-line-of-sight-sees.md). It answers **yes** when the source does not exist
 (a "workaround" in the C++), so ask only of an object that exists and is in the world. It sees what
 is in the server's collision world, as `getCoverAtLocation` does (`CollisionWorld::query` over
 statics, `ScriptMethodsTerrain.cpp:139-159`); a line from a character to a point crosses a wall's

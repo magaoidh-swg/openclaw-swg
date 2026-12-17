@@ -15,7 +15,8 @@
  *   bounds reach it. A narrow street can be called bad; the middle of a very large hall can pass.
  * - From a known good point the line of sight can be asked: canSee(object, location) runs the
  *   server's own line-of-sight query (ServerObject::checkLOSTo, LineOfSightCache::checkLOS: a
- *   collision query between the object's head and the point, both ways, terrain included). When an
+ *   collision query between the object's head and the point, both ways; terrain only when the server
+ *   is configured for it, which it is not by default). When an
  *   anchor is given (a character who stands in the open), a point it cannot see from where it
  *   stands is bad: something solid is between them, and the point may be inside a wall or behind
  *   one. With no anchor this is not asked. canSee says yes when the anchor does not exist, so the
@@ -24,6 +25,12 @@
  *   plaza that were believed to be inside the palace wall read exactly like the open plaza beside
  *   them (no collision, no building in reach). Either that wall is part of the world's own
  *   geometry, or the points were never in it. The check does not catch that case.
+ * - What the line of sight cannot see (issue #238, docs/knowledge/what-the-line-of-sight-sees.md):
+ *   its answer is cached for 1.5 s for every point in the same 5 m square, so the points of one call
+ *   can share the first one's answer; a point is asked as a point of the open world, so a wall is
+ *   seen only when it is an object's collision in the open world or the line passes a door into a
+ *   building; hills are not seen. A good answer near a building is therefore not proof:
+ *   `placeCautions` says so, and the agents are told to prefer a good spot or a point beside a character.
  */
 
 /** Points asked in one call: the game cuts a reply at 1500 characters, and each point is two lines. */
@@ -293,6 +300,20 @@ export function placeProblems(f: PlaceFacts): string[] {
   return out;
 }
 
+/** How near a building's centre, for its bounds, the line of sight is not trusted to have seen its walls. */
+export const PLACE_SIGHT_BLIND = 1;
+
+/**
+ * What a good answer does not prove, in words (issue #238). Near a building (inside its bounds) the
+ * game's line of sight may not have seen its walls: a point there is good by the check, and may still
+ * be in or behind a wall. Empty: nothing to add.
+ */
+export function placeCautions(f: PlaceFacts): string[] {
+  const b = f.building;
+  if (!b || !(b.radius > 0) || b.distance / b.radius > PLACE_SIGHT_BLIND) return [];
+  return [`it is within the bounds of ${b.name}, and the game's check cannot see every wall of a building: prefer a good spot or a point beside a character there, and look in game`];
+}
+
 /** The questions the game could not answer for a point. */
 export function placeUnknowns(f: PlaceFacts): string[] {
   const out: string[] = [];
@@ -320,7 +341,7 @@ export interface NearPlace {
 }
 
 export type PlaceVerdict =
-  | { state: "ok"; x: number; z: number; height?: number; unknown: string[] }
+  | { state: "ok"; x: number; z: number; height?: number; unknown: string[]; cautions?: string[] }
   | { state: "bad"; x: number; z: number; reasons: string[]; near?: NearPlace; searched: boolean }
   | { state: "unchecked"; x: number; z: number; why: string };
 
@@ -331,7 +352,8 @@ export function judgePlace(answer: PlaceAnswer): PlaceVerdict {
   const unknown = placeUnknowns(f);
   if (!reasons.length) {
     if (unknown.length === 4) return { state: "unchecked", x: f.x, z: f.z, why: "the game answered none of the questions about this point" };
-    return { state: "ok", x: f.x, z: f.z, ...(f.height !== undefined ? { height: f.height } : {}), unknown };
+    const cautions = placeCautions(f);
+    return { state: "ok", x: f.x, z: f.z, ...(f.height !== undefined ? { height: f.height } : {}), unknown, ...(cautions.length ? { cautions } : {}) };
   }
   const n = answer.near;
   if (n !== undefined && n !== "none" && n !== "late" && !placeProblems(n).length) {
@@ -352,7 +374,7 @@ const reach = PLACE_RINGS[PLACE_RINGS.length - 1] ?? 0;
 /** One line for a person or an agent: "a player can stand here", or what is wrong and where the nearest good point is. */
 export function placeSentence(v: PlaceVerdict): string {
   if (v.state === "unchecked") return `not checked: ${v.why}`;
-  if (v.state === "ok") return `a player can stand here${v.unknown.length ? ` (the game could not say: ${v.unknown.join(", ")})` : ""}`;
+  if (v.state === "ok") return `a player can stand here${v.unknown.length ? ` (the game could not say: ${v.unknown.join(", ")})` : ""}${v.cautions?.length ? `; but ${v.cautions.join("; ")}` : ""}`;
   const where = v.near
     ? `nearest good point ${v.near.metres} m ${v.near.direction}: x ${v.near.x}, z ${v.near.z}`
     : v.searched

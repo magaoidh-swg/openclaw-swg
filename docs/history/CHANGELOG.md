@@ -6,6 +6,17 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### What the place check's line of sight cannot see (#238)
+
+No store migration, nothing to set.
+
+- A good point within a building's bounds now says the check cannot see every wall of a building, and
+  to prefer a good spot or a point beside a character there, and look in game (the place picker,
+  the tools' answers).
+- `catalog kind=place`'s description says so to agents. What the engine's line of sight tests, and
+  why a point behind a wall can read as seen (a cache per 5 m square for 1.5 s, the open world, no
+  terrain), is in `docs/knowledge/what-the-line-of-sight-sees.md`.
+
 ### What agents are told about coming arcs (#191, slice 6)
 
 No store migration. **The Studio's built-in prompt changed** (one line about the roadmap): the
