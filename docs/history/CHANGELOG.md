@@ -6,6 +6,61 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+## Server 0.40.0
+
+Bridge 7 on the service's side and working objects refused (issue #267), the runner's key apart
+from the author token (issue #283), four controls refused on an open web application (issue #277),
+Core3's staff tells and mail answered here, its approvals in place of `confirmed_by_owner`, a staff
+mode and the staff warp to another planet (issue #240), the game's events on Core3 (issue #264),
+notes about a player and kept conversations (issue #217), the review job and a prompt version's
+scenarios (issue #144), support plans that run without a person (issue #144), where a canon entry
+applies (issue #197), a year of arcs, the Roadmap page, players online and holds (issue #191), an
+arc's payout held to the reward table (issue #268), a story's level (issue #112), a turn's token
+limit and prompt cache (issues #140, #286), prices from the providers' pages (issue #288), a
+person's decision tells the player (issue #248), a place's direction worked out by the service
+(issue #249), the place verb's line of sight (issue #238), the scenarios run before a release
+(issue #140), and a release of the GM bridge (issues #212, #175, #278).
+
+**Read this before you update a running server.** Each point is in the entry it belongs to, below.
+
+- **Back up the game master's database first.** The service applies **store migrations 29 to 34**
+  at its first start: the table `player_note` (#217), the table `session_blob` (#217), the tables
+  `proposal` and `review_run` (#144), the column `content.scope` (#197), the column
+  `turn.tokens_cached` (#140) and a column on `name` for the game's events on Core3 (#264). No
+  Studio migration.
+- **Set the runner's key (#283):** `GM_RUNNER_KEY` in `.env` (`openssl rand -hex 32`), given to the
+  service as `SWG_MCP_RUNNER_KEY` and to the Studio as `STUDIO_RUNNER_KEY`, on both together, then
+  recreate `core` and `studio`. Without it the author token does everything, as before, and the
+  log and the Settings page say so.
+- **An open web application (`SWG_MCP_WEB=open`, actions on) refuses four controls (#277):** a
+  connection key for the Developer or QA agent, a mode's policy set to "nobody is asked" or "acts
+  alone", making a prompt version live, and saving a provider's key or address. Set them in the
+  configuration (`GM_TOKEN`, `GM_TOKEN_QA`, `approvalPolicy`, `GM_MODEL_PROVIDER` and
+  `GM_MODEL_API_KEY`) or set a password. Keys and choices saved before stay. **Correct a compose
+  comment** that says code, console commands and restarts are never run from the web application.
+- **World changes, props and gifts refuse working objects (#267)** in every mode but the
+  developer's: a terminal, or a template whose scripts bank, sell, give, travel, craft or grant, is
+  refused, as are `grant kind=frog` and a terminal's template. **Bridge 7** (swgsource-dsrc tag
+  `gm-bridge-7`) adds the game's second lock: what is placed loses its template's scripts.
+- **Core3: risky developer calls wait for a person (#240).** `confirmed_by_owner` is gone: a
+  dangerous or destructive `eval`, `allow_protected`, a `sql` write, an `override` and `restart`
+  wait on the Approvals page. Tell the Core3 agent's operator. **Give the Core3 service a store**
+  (`SWG_MCP_DATABASE_URL` or `SWG_MCP_STATE_DIR`), or its approvals are lost at a restart.
+- **Core3: the game's agent inbox is one queue (#240, #264).** Before `tellIntake` is set, turn
+  off any agent host that reads the same inbox (the plugin `swg-emu-precu`), or both lose messages.
+- **A conversation with a name answered here is kept as a Strands session (#217):** the first turn
+  after the update starts a new conversation for every player, and the Studio and the service must
+  run the same release.
+- **A cents limit on a model with no known price now refuses the turn (#288)** where it was
+  skipped; **a turn's token limit no longer counts the cache's reads (#140)**; **an arc's payout
+  still owed is held to the reward table for each character's level (#268)**; **a story draft that
+  gives its level is refused when it pays above the table (#112)**; **what `situation` tells
+  depends on the character's planet, and an arc or a cast member is refused where it does not
+  apply (#197)**.
+- **The support mode's built-in prompt changed twice (#144, #249) and the Studio's once (#191):**
+  the Prompts page flags a live version written from the old one. "Stop everything" now pauses
+  support's autonomy too.
+
 ### The getting-started document: the published bridge release and the fork's own branches (#278, #212)
 
 No store migration, nothing to set. Documents only.
