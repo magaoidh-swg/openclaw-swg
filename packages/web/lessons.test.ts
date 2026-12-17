@@ -12,8 +12,11 @@ describe("the Team page", () => {
   it("says how full a scope is, and who gets it", () => {
     expect(scopeLine("all", 3)).toBe("3 of 10 active: the next run of every job of the Studio gets them, oldest first.");
     expect(scopeLine("job:story", 1)).toBe("1 of 20 active: the next run of the story job gets it, after those for every job, oldest first.");
-    expect(scopeLine("names", 2)).toBe("2 of 10 active: the next turn of every name answered here gets them, oldest first.");
-    expect(scopeLine("name:support", 1)).toMatch(/^1 of 20 active, with its tools': the next turn of support gets it, after those for every name/);
+    expect(scopeLine("names", 2)).toBe("2 of 10 active: the next turn of every name in game gets them, oldest first.");
+    expect(scopeLine("name:support", 1)).toMatch(/^1 of 20 active, with those for one of its tools: the next turn of support gets it, after those for every name/);
+    // a page names the scope as a person reads it (#330): the name as it is spelled, a job by its label
+    expect(scopeLine("name:holocron", 0, "Holocron")).toContain("the next turn of Holocron gets them");
+    expect(scopeLine("job:story", 2, "Writing a story")).toBe('2 of 20 active: the next run of "Writing a story" gets them, after those for every job, oldest first.');
   });
 
   it("a name's scopes are its own and its tools', and the service reads them so", () => {

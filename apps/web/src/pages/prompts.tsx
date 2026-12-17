@@ -17,6 +17,7 @@ import { api, type BuiltInPrompt, type NamePromptView, type PromptSlotView } fro
 import { ago, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
 import { diffLines, diffWords, foldDiff, promptStanding } from "@/lib/prompts";
+import { roleWord } from "@/lib/team";
 import { beforeLive, estimateWords, runWords, type PromptRun } from "@/lib/scenarios";
 import { cn } from "@/lib/utils";
 import { useAgain } from "@/components/password-again";
@@ -61,12 +62,12 @@ export interface Slot {
 }
 
 const JOB_HEADER =
-  "Below a header the Studio writes, which no version changes: the job is connected as the author role, reads the game and the lore, saves drafts, and cannot approve anything or change the game. A text that says otherwise changes nothing it may do.";
+  "The Studio adds a header to this text, which no version changes: the job works with the Writer's tools, reads the game and the lore, saves drafts, and can neither approve anything nor change the game. A text that says otherwise changes nothing it may do.";
 const NAME_HEADER =
-  "Below the service's part, which no version changes: who the turn answers and its limits, the mode's tools and limits, and the rules every agent connected to this server is told, with the list of guides. A text that says otherwise changes nothing the name may do: the service refuses the call.";
+  "This application adds its own part to this text, which no version changes: who the turn answers and its limits, the agent's tools and limits, and the rules every agent is told, with the list of guides. A text that says otherwise changes nothing the name may do: the call is refused.";
 
 export const jobSlot = (b: BuiltInPrompt): Slot => ({ slot: b.slot, id: b.job, label: b.label, text: b.text, hash: b.hash, header: JOB_HEADER, runs: b.runs });
-export const nameSlot = (n: NamePromptView): Slot => ({ slot: n.slot, id: `name-${n.name.toLowerCase()}`, label: `${n.name} (the ${n.mode} mode)`, text: n.text, hash: n.hash, header: NAME_HEADER, runs: n.runs });
+export const nameSlot = (n: NamePromptView): Slot => ({ slot: n.slot, id: `name-${n.name.toLowerCase()}`, label: `${n.name} (${roleWord(n.mode)})`, text: n.text, hash: n.hash, header: NAME_HEADER, runs: n.runs });
 
 export function SlotCard({ builtIn, view, actions, onSaved }: { builtIn: Slot; view: PromptSlotView; actions: boolean; onSaved: (v: PromptSlotView) => void }) {
   const standing = promptStanding(builtIn, view.versions, view.live);
@@ -111,7 +112,7 @@ export function SlotCard({ builtIn, view, actions, onSaved }: { builtIn: Slot; v
           {builtIn.label} <Badge variant={standing.current ? "default" : "secondary"}>{standing.words}</Badge>
         </CardTitle>
         <CardDescription>
-          {view.live ? `Live since ${when(view.live.since)}, made live by ${view.live.by}. ` : "No version is live: the job uses the text this release ships. "}
+          {view.live ? `Live since ${when(view.live.since)}, made live by ${view.live.by}. ` : "No version is in use: it works from the built-in text, the one this release ships. "}
           The next run of the job reads it; a run that has started keeps the text it started with.
         </CardDescription>
       </CardHeader>

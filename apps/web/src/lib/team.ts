@@ -34,6 +34,24 @@ export function teamAgents<T extends TeamAgentLike>(agents: readonly T[]): T[] {
 /** The title of an agent on the Team page: the Team's own, else the agent's name. */
 export const teamTitle = (role: string, name?: string): string => TEAM.find((t) => t.role === role)?.title ?? name ?? role;
 
+/**
+ * Every role id as the pages name it (#330): the four agents by their Team title, and what the others are to a person. The
+ * ids stay in the store, the log and the keys; a page never shows one.
+ */
+export const ROLE_WORDS: Readonly<Record<string, string>> = {
+  support: "Support",
+  gamemaster: "Game Master",
+  narrator: "Game Master (words only)",
+  staff: "Sandbox",
+  author: "Writer",
+  reviewer: "Review feedback",
+  qa: "Tester key",
+  developer: "Developer key",
+};
+
+/** A role id as a page names it: its word, else the name the server gave, else the id. */
+export const roleWord = (role: string, name?: string): string => ROLE_WORDS[role] ?? name ?? role;
+
 /** The names of one agent: those bound to its role, in name order. */
 export function namesOf<T extends { name: string; mode: string }>(names: readonly T[], role: string): T[] {
   return names.filter((n) => n.mode === role).sort((a, b) => a.name.localeCompare(b.name));

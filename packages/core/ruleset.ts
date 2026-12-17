@@ -22,7 +22,7 @@ export const RULESET_WORDS: Record<Ruleset, { label: string; means: string }> = 
   },
   relaxed: {
     label: "Relaxed",
-    means: "Anyone may ask for anything for themselves. The service still holds the reward table's caps, the budgets, and the rule that an agent asked by a player acts on that player only.",
+    means: "Anyone may ask for anything for themselves. This application still holds the reward table's caps, the budgets, and the rule that an agent asked by a player acts on that player only.",
   },
   custom: {
     label: "Custom",
@@ -70,7 +70,7 @@ export const SWITCHES = [
       { value: "everyone", label: "Everyone", means: "A Sandbox name may answer every player: any player may ask it for things for themselves, inside the caps and the budgets." },
     ],
     refuses: "The player, once in ten minutes: \"GM is not available on this server: its rules let nobody ask for things for themselves.\" The Tells page: refused, reason ruleset.",
-    heldWhere: "Where a player's tell is routed to a name, and where a name is saved (issue #324).",
+    heldWhere: "Where a player's tell is sent to a name, and where a name is saved.",
     held: true,
   },
   {
@@ -82,7 +82,7 @@ export const SWITCHES = [
       { value: "yes", label: "Yes", means: "An agent may give what it is asked for, inside the reward table and the budgets; over them it waits for a person." },
     ],
     refuses: "The agent's tool result: \"this server's ruleset gives nothing because it was asked: credits, items, experience and skills come from what a player does.\" Refused, not kept for approval.",
-    heldWhere: "In the rules every call of an agent passes before its approval policy (issue #323).",
+    heldWhere: "On every call of an agent, before anything waits for approval.",
     held: true,
   },
   {
@@ -94,19 +94,19 @@ export const SWITCHES = [
       { value: "free", label: "Free", means: "A person's own grant goes through at once, also over the table and the budgets, and is recorded with the reasons." },
     ],
     refuses: "The Tools page: \"waiting for approval: under this ruleset a grant by hand to a character who is not on the test list waits like an agent's, and is held to the reward table for their level.\"",
-    heldWhere: "Where every gift is held to the reward table and the budgets (issue #323).",
+    heldWhere: "Where every gift is held to the reward table and the budgets.",
     held: true,
   },
   {
     id: "adminLevel",
-    title: "A character's admin level counts",
-    what: "Whether the game's admins have a way to an agent that players do not: a name for the team only.",
+    title: "Names for the team alone",
+    what: "Whether a name in game may answer the game's admins (the team) and nobody else, a way to an agent that players do not have.",
     values: [
-      { value: "no", label: "No", means: "Every name of Support and the Game Master is for everyone: the team's characters are treated as any player's." },
-      { value: "yes", label: "Yes", means: "A name may answer the game's admins only, or the characters it lists." },
+      { value: "no", label: "Not allowed", means: "Every name of Support and the Game Master is for everyone: the team's characters are treated as any player's." },
+      { value: "yes", label: "Allowed", means: "A name may answer the game's admins only, or the characters it lists." },
     ],
     refuses: "The page where names are set: \"Under this ruleset every name is for everyone: a name for the team would give the team a way players do not have.\" A tell to such a name kept from before: refused, reason ruleset.",
-    heldWhere: "Where a name is saved and a tell is routed (issue #324).",
+    heldWhere: "Where a name is saved and where a tell is sent to it.",
     held: true,
   },
   {
@@ -115,22 +115,22 @@ export const SWITCHES = [
     what: "What an agent may give a character at all.",
     values: [
       { value: "earned", label: "Only what was earned", means: "What the game's own systems pay for something done: a quest's own reward, an arc's payout, an event's token, the one quest item of a ticket's plan." },
-      { value: "anything", label: "Anything its tools give", means: "Anything an agent's tools can give, inside the reward table and the budgets." },
+      { value: "anything", label: "Anything its tools give", means: "Held to the reward table and the budgets, like every gift." },
     ],
     refuses: "The agent's tool result: \"this server's ruleset gives only what was earned: credits, items, experience and skills come from what a player does.\"",
-    heldWhere: "Where every gift is held to the reward table and the budgets (issue #323).",
+    heldWhere: "Where every gift is held to the reward table and the budgets.",
     held: true,
   },
   {
     id: "code",
-    title: "Code, SQL and the console over MCP",
-    what: "What a program connected with the Developer key may change.",
+    title: "What the Developer key may change",
+    what: "What a program connected with the Developer key may change: code in the game, the database and the console included.",
     values: [
-      { value: "test", label: "Test characters only", means: "A change that names a character must name one on the test list; code, a database write or a console command, which name nobody, waits for a person; the Developer key's \"nothing waits\" is read as \"risky actions wait\"." },
-      { value: "on", label: "On", means: "The Developer key may do everything, as its approval policy says." },
+      { value: "test", label: "Test characters only", means: "A change that names a character must name one on the test list. Code, a database write or a console command names nobody, so it waits for a person; \"nothing waits\" counts as \"risky actions wait\"." },
+      { value: "on", label: "Everything", means: "The Developer key may do everything its approval policy lets through." },
     ],
     refuses: "The coding agent's tool result: \"this server's ruleset lets a Developer key change test characters only\", or \"waiting for approval\".",
-    heldWhere: "In the rules every call passes, and the developer's approval policy (issue #323).",
+    heldWhere: "On every call, and in the Developer key's approval policy.",
     held: true,
   },
   {
@@ -142,7 +142,7 @@ export const SWITCHES = [
       { value: "on", label: "On", means: "A draft may be rehearsed for one character of the team or on the test list." },
     ],
     refuses: "No button on a draft's page; a call says \"rehearsals are off under this ruleset\".",
-    heldWhere: "Where a rehearsal is started or steered: the story tool and the story runner (issue #334). Ending one is always allowed.",
+    heldWhere: "Where a rehearsal is started or steered. Ending one is always allowed.",
     held: true,
   },
   {
@@ -154,7 +154,7 @@ export const SWITCHES = [
       { value: "free", label: "As any setting", means: "The test list is changed like any other setting." },
     ],
     refuses: "\"Under this ruleset a test character is exempt from every rule: adding one asks for the password again and is recorded.\"",
-    heldWhere: "Where the test list is saved (issue #323).",
+    heldWhere: "Where the test list is saved.",
     held: true,
   },
 ] as const satisfies readonly SwitchDef[];

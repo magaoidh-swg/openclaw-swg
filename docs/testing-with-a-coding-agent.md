@@ -18,7 +18,7 @@ list is refused by the service, before anything reaches the game, and is not kep
 is refused too. The coding agent is never told about a tool its key does not hold.
 
 A **Developer key** opens everything, on every character, and is made only after a warning. Under
-the Official ruleset (or Custom with "Code, SQL and the console over MCP" set to test characters
+the Official ruleset (or Custom with "What the Developer key may change" set to test characters
 only) it is held like a Tester key for what names a character, and code, a database write or a
 console command waits for a person on the Approvals page.
 

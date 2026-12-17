@@ -74,7 +74,7 @@ function ReviewLessons() {
   return (
     <Expand summary={`Its lessons: ${mine.filter((l) => l.state === "active").length} active`}>
       <div className="flex flex-col gap-2">
-        <p className="text-sm text-muted-foreground">{scopeLine("job:review", mine.filter((l) => l.state === "active").length)}</p>
+        <p className="text-sm text-muted-foreground">{scopeLine("job:review", mine.filter((l) => l.state === "active").length, "Reviewing feedback")}</p>
         <LessonList lessons={mine} actions={list.data.actions} onChanged={() => list.reload()} />
         {list.data.actions ? (
           <div className="flex flex-wrap items-center gap-2">

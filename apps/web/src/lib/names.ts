@@ -22,8 +22,8 @@ export function keptNote(name: { name: string; mode: string }, modes: ReadonlyAr
   const mode = modes.find((m) => m.name === name.mode);
   if (!mode || mode.inside) return undefined;
   if (name.mode === "author")
-    return `The Writer works in the web application only and is not reached from the game, so ${name.name} was switched off and kept: its notes, prompt versions and conversations can still be read. The team writes lore, stories, arcs and the roadmap in the Studio, and tries a draft story in game with "Rehearse it in game" on its page on the Lore page. ${name.name} can be bound to another mode, or removed.`;
-  return `${name.name} is bound to a mode no name in game is answered with: it answers nothing. Bind it to another mode, or remove it.`;
+    return `The Writer works in the web application only and is not reached from the game, so ${name.name} was switched off and kept: its notes, prompt versions and conversations can still be read. The team writes lore, stories, arcs and the roadmap in the Studio, and tries a draft story in game with "Rehearse it in game" on its page on the Lore page. Give ${name.name} to another agent, or remove it.`;
+  return `${name.name} belongs to an agent that answers nobody in game: it answers nothing. Give it to another agent, or remove it.`;
 }
 
 /** What a tell to a Game Master name may start (#326). */
@@ -84,21 +84,24 @@ export function decisionText(tell: { decision: string; reason: string; name?: st
 
 /** What the service does with the inbox, from its setting `tellIntake`. */
 export function intakeText(intake: string): string {
-  if (intake === "off") return "This service does not read the game's tells.";
-  return "This service reads the game's tells and records where each went. This application's own agent answers every name, and a refused sender is told why, at most once in ten minutes.";
+  if (intake === "off") return "This application does not read the game's tells.";
+  return "This application reads the game's tells, answers each name with its agent, and records where each tell went. A player who is refused is told why, at most once in ten minutes.";
 }
 
 /** What a name kept from before every name was answered here (issue #229) is, and what a person does about it. */
 export const waitingText = (name: { name: string }) =>
-  `${name.name} was answered outside this application before an update. Nothing answers it now: its tells are recorded and refused without a word, and the game's events start nothing for it, until a person chooses its mode and saves it.`;
+  `${name.name} was answered outside this application before an update. Nothing answers it now: its tells are recorded and refused without a word, and the game's events start nothing for it, until a person chooses its agent and saves it.`;
 
 /** One sentence about every such name, for the top of the Team page and the Now page; undefined when there is none. */
 export function waitingNamesText(names: ReadonlyArray<{ name: string; answers: boolean }>): string | undefined {
   const waiting = names.filter((n) => !n.answers).map((n) => n.name);
   if (!waiting.length) return undefined;
   const which = waiting.length === 1 ? `The name ${waiting[0]} was` : `The names ${waiting.slice(0, -1).join(", ")} and ${waiting[waiting.length - 1]} were`;
-  return `${which} answered outside this application before an update, and nothing answers ${waiting.length === 1 ? "it" : "them"} now. A person must choose a mode for each on the Team page and save it: then this application answers it. Nothing starts answering by itself.`;
+  return `${which} answered outside this application before an update, and nothing answers ${waiting.length === 1 ? "it" : "them"} now. A person must choose an agent for each on the Team page and save it: then this application answers it. Nothing starts answering by itself.`;
 }
+
+/** A limit kept in cents, as a person reads it: 25 → "$0.25", 300 → "$3.00". */
+export const centsAsDollars = (cents: number): string => `$${(cents / 100).toFixed(2)}`;
 
 /** The limits of a name's turns, as the form asks for them. */
 export const LIMIT_WORDS: ReadonlyArray<{ key: "seconds" | "calls" | "tokens" | "perDay" | "dayTokens" | "eventsPerDay" | "cost" | "dayCost" | "keepTurns" | "summariseAfter" | "idleHours" | "keepDays"; label: string; means: string; min: number; max: number }> = [

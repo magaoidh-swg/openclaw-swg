@@ -6,6 +6,18 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **The Team and Rules pages in plain words** (#330). No behaviour changes: words, and what is shown or
+  folded away. The word "mode" leaves both pages: an approval policy is "its default" or "set in the
+  settings file", a prompt card names the agent (`Holocron (Game Master)`), and a role id never shows
+  (`roleWord` in `apps/web/src/lib/team.ts`). Each card says less: the ruleset's part is folded under
+  one line, the keys show only when a program can still connect as the agent, "What it may do alone"
+  says when it is not in use and folds its list, the Writer's policy says its drafts always wait, and a
+  name's cents limits read in dollars. Two switches have new titles, with their ids as before:
+  "Names for the team alone" (`adminLevel`, Allowed or Not allowed) and "What the Developer key may
+  change" (`code`, Test characters only or Everything). Rules says what can be done there, no longer
+  says "never looser" above a button that loosens, names no issue, and on a server without stories or
+  a Tester key leaves out the switches that hold nothing there.
+
 - **The first-run setup says what is true on a server with no game** (#364). Step 1, "Connect the game",
   is done only when the game answered: its GM bridge, or for Core3 the driver's own check. Otherwise it
   stays to do and says why the game cannot be reached (for example the Docker socket that is not

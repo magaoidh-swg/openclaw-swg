@@ -2,7 +2,7 @@
 // model, the ruleset's part of each, when each last answered, the Model use page's lines by agent, and
 // where the old Modes, Agents and Names addresses open.
 import { describe, expect, it } from "vitest";
-import { byAgent, byAgentAndModel, lastAnswered, modelOf, nameAnchor, namesOf, rulesFor, runsRecommended, teamAddress, teamAgents, teamTitle, turnAgent, type UseLineLike } from "../../apps/web/src/lib/team.ts";
+import { byAgent, byAgentAndModel, lastAnswered, modelOf, nameAnchor, namesOf, roleWord, rulesFor, runsRecommended, teamAddress, teamAgents, teamTitle, turnAgent, type UseLineLike } from "../../apps/web/src/lib/team.ts";
 import { SWITCHES } from "../core/ruleset.ts";
 
 const agent = (defined: string | undefined, runs: "here" | "outside" | undefined, more: { revoked?: string } = {}) => ({ id: `a-${defined ?? "hand"}`, name: defined ?? "Holocron", ...(defined ? { defined } : {}), ...(runs ? { runs } : {}), ...more });
@@ -121,5 +121,18 @@ describe("the Team page", () => {
     // a name of the Names page lands on its row
     expect(teamAddress("names", "#holocron")).toBe(`/team#${nameAnchor("Holocron")}`);
     expect(teamAddress("names", "")).toBe("/team");
+  });
+
+  it("names every role id in the words of the pages, never the id (#330)", () => {
+    expect(roleWord("staff")).toBe("Sandbox");
+    expect(roleWord("gamemaster")).toBe("Game Master");
+    expect(roleWord("narrator")).toBe("Game Master (words only)");
+    expect(roleWord("author")).toBe("Writer");
+    expect(roleWord("qa")).toBe("Tester key");
+    expect(roleWord("developer")).toBe("Developer key");
+    expect(roleWord("reviewer")).toBe("Review feedback");
+    // a role the pages do not know: the name the server gave it, else the id
+    expect(roleWord("builder", "Builder")).toBe("Builder");
+    expect(roleWord("builder")).toBe("builder");
   });
 });

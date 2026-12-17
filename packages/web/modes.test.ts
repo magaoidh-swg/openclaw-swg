@@ -30,7 +30,7 @@ describe("the Team page", () => {
     const when = (iso: string) => `on ${iso.slice(0, 10)}`;
     expect(policySource({ policyFrom: "saved", policySavedBy: "operator", policySavedAt: "2026-12-16T12:00:00.000Z" }, when)).toBe("Chosen here by operator, on 2026-12-16.");
     expect(policySource({ policyFrom: "file" }, when)).toContain("settings file");
-    expect(policySource({ policyFrom: "built in" }, when)).toContain("The mode's own");
+    expect(policySource({ policyFrom: "built in" }, when)).toBe("Its default. Choosing another here replaces it.");
   });
 
   it("reads a typed list of first names, and sets apart what cannot be one", () => {

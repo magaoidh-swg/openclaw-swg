@@ -2,7 +2,7 @@
 // decided about a tell, in plain words, and what the form says before the service is asked.
 import { describe, expect, it } from "vitest";
 import { checkName, NAME_ACCESS, NameProblem, routeTell, TELL_REFUSALS } from "../core/route.ts";
-import { ACCESS, ACCESS_WORDS, accessText, accessWords, answeredHere, decisionText, intakeText, keptNote, LIMIT_WORDS, nameProblem, REASON_WORDS, TURN_STATE_WORDS, turnStateWords, turnTokensText, unpricedLimitText, waitingNamesText, waitingText } from "../../apps/web/src/lib/names.ts";
+import { ACCESS, ACCESS_WORDS, accessText, accessWords, answeredHere, centsAsDollars, decisionText, intakeText, keptNote, LIMIT_WORDS, nameProblem, REASON_WORDS, TURN_STATE_WORDS, turnStateWords, turnTokensText, unpricedLimitText, waitingNamesText, waitingText } from "../../apps/web/src/lib/names.ts";
 import { TELL_INTAKE } from "../../drivers/swg-source/tells.ts";
 import { TURN_LIMITS_DEFAULT, TURN_LIMITS_RANGE, TURN_STATES } from "../core/turns.ts";
 
@@ -45,17 +45,19 @@ describe("the Team page", () => {
 
   it("says what the service does with the game's tells, for each setting", () => {
     for (const mode of TELL_INTAKE) expect(intakeText(mode).length).toBeGreaterThan(20);
-    expect(intakeText("on")).toContain("answers every name");
+    expect(intakeText("on")).toContain("answers each name with its agent");
     expect(intakeText("off")).toContain("does not read");
   });
 
   it("says that a name kept from before every name was answered here waits for a person, and that nothing answers by itself (#229)", () => {
     const n = (name: string, answers: boolean) => ({ name, answers });
     expect(waitingNamesText([n("Holocron", true)])).toBeUndefined();
-    expect(waitingNamesText([n("Holocron", true), n("Support", false)])).toMatch(/^The name Support was answered outside this application before an update, and nothing answers it now\. A person must choose a mode for each on the Team page/);
+    expect(waitingNamesText([n("Holocron", true), n("Support", false)])).toMatch(/^The name Support was answered outside this application before an update, and nothing answers it now\. A person must choose an agent for each on the Team page/);
     expect(waitingNamesText([n("Support", false), n("Writer", false), n("GM", false)])).toMatch(/^The names Support, Writer and GM were .* nothing answers them now/);
     expect(waitingNamesText([n("Support", false)])).toContain("Nothing starts answering by itself");
-    expect(waitingText({ name: "Support" })).toContain("until a person chooses its mode and saves it");
+    expect(waitingText({ name: "Support" })).toContain("until a person chooses its agent and saves it");
+    expect(centsAsDollars(25)).toBe("$0.25");
+    expect(centsAsDollars(300)).toBe("$3.00");
   });
 });
 

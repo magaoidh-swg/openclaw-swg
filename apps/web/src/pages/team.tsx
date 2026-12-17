@@ -44,6 +44,10 @@ interface Shared {
   settings?: StudioSettings;
   /** The Studio did not answer: no model can be shown or chosen. */
   studioProblem?: string;
+  /** This server has the Model use page (the Studio's jobs). */
+  usage: boolean;
+  /** This server plays stories, so a rehearsal can be on. */
+  stories: boolean;
   labels: ReadonlyMap<string, string | undefined>;
   reload: () => void;
   setModes: (m: ModeList) => void;
@@ -91,7 +95,7 @@ function ModelPart({ role, title, model, shared }: { role: string; title: string
       {r && !runsRecommended(model) ? (
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="text-muted-foreground">
-            Recommended for {title}: {r.model} ({label(r.provider)}), effort {EFFORT_LABEL[r.effort] ?? r.effort}.
+            Recommended for {title}: {r.model} ({label(r.provider)}) at {r.effort} effort.
           </span>
           <Button size="sm" variant="outline" disabled={busy} onClick={() => void act(() => studio.saveAgentModel(role, { provider: r.provider as never, model: r.model, effort: r.effort as never }), `${title} runs on ${r.model} from its next turn.`)}>
             Use it
@@ -146,7 +150,9 @@ function ModelPart({ role, title, model, shared }: { role: string; title: string
           {tried.text}
         </p>
       ) : null}
-      <p className="text-xs text-muted-foreground">Its turns are still runs of &quot;Answering a player in game&quot;: on the Model use page, on the Turns page with the model that answered, and held to each name&apos;s limits.</p>
+      <p className="text-xs text-muted-foreground">
+        Each turn is listed on the Turns page with the model that answered{shared.usage ? ", and counted on Model use" : ""}. Each name&apos;s limits hold whichever model answers.
+      </p>
     </Part>
   );
 }
@@ -208,7 +214,7 @@ function LessonsOf({ scope, label, tools, shared }: { scope: string; label: stri
   return (
     <div className="flex flex-col gap-2">
       <p className="text-sm text-muted-foreground">
-        {label}: {scopeLine(scope, mine.filter((l) => l.state === "active").length)}
+        {label}: {scopeLine(scope, mine.filter((l) => l.state === "active").length, label)}
       </p>
       <LessonList lessons={mine} actions={all.actions} onChanged={shared.reload} toolOfLesson={forName ? (l) => toolOf(l.scope, key) : undefined} />
       {all.actions ? (
@@ -298,6 +304,17 @@ function OnOff({ agent, title, shared }: { agent: Agent; title: string; shared: 
   );
 }
 
+/**
+ * Whether the card shows its keys: only when a program can connect as the agent, or when something is wrong. An agent that
+ * runs here with no key left to take away, or the Writer with the Studio's key, has nothing to set up.
+ */
+function keysToShow(agent: Agent, mode: Mode | undefined, fixed: ReadonlyArray<{ role: string; variable: string }>): boolean {
+  if (mode?.tokenAs || agent.revoked || agent.runs !== "here") return true;
+  const configured = fixed.some((f) => f.role === agent.defined);
+  if (agent.defined === "author") return !configured;
+  return agent.keyed || configured;
+}
+
 /** How a program could still connect as the agent: the key of the configuration, or a key made before every agent ran here. */
 function Keys({ agent, mode, shared }: { agent: Agent; mode?: Mode; shared: Shared }) {
   const [asking, setAsking] = useState(false);
@@ -380,7 +397,7 @@ function AgentCard({ agent, shared }: { agent: Agent; shared: Shared }) {
   const names = namesOf(shared.names?.names ?? [], role);
   const answer = shared.settings?.jobs.find((j) => j.job === "answer");
   const model = inside ? modelOf(role, shared.settings?.agents, answer) : undefined;
-  const ruled = rulesFor(role, shared.rules);
+  const ruled = rulesFor(role, shared.rules).filter((r) => r.id !== "rehearsals" || shared.stories);
   const last = lastAnswered(shared.turns ?? [], shared.names?.names ?? [], shared.names?.words ?? {}, role);
   const [adding, setAdding] = useState(false);
   const only = new Map((mode?.only ?? []).map((o) => [o.tool, o]));
@@ -398,7 +415,16 @@ function AgentCard({ agent, shared }: { agent: Agent; shared: Shared }) {
       </CardHeader>
       <CardContent className="flex flex-col gap-6">
         <p className="text-sm text-muted-foreground">
-          Last answered a player: <span title={last}>{last ? ago(last) : inside ? "not among the latest turns" : "it answers in the web application, not in game"}</span>. Last used: <span title={agent.lastUsed}>{agent.lastUsed ? ago(agent.lastUsed) : "never"}</span>.{" "}
+          {inside ? (
+            <>
+              Last answered a player: <span title={last}>{last ? ago(last) : "not among the latest turns"}</span>.{" "}
+            </>
+          ) : null}
+          {agent.lastUsed ? (
+            <>
+              Last call with a key of its own: <span title={agent.lastUsed}>{ago(agent.lastUsed)}</span>.{" "}
+            </>
+          ) : null}
           <Link to={`/activity?agent=${agent.id}`}>What it did</Link>
           {agent.waiting ? (
             <>
@@ -416,15 +442,17 @@ function AgentCard({ agent, shared }: { agent: Agent; shared: Shared }) {
             ) : null}
             {ruled.length ? (
               <Part title="The ruleset's part">
-                <ul className="flex flex-col gap-1.5 text-sm">
-                  {ruled.map((r) => (
-                    <li key={r.id}>
-                      <span className="font-medium">{r.title}</span>: {r.label}. <span className="text-muted-foreground">{r.means}</span>
-                    </li>
-                  ))}
-                </ul>
+                <Expand summary={ruled.map((r) => `${r.title}: ${r.label}`).join(" · ")}>
+                  <ul className="flex flex-col gap-1.5 text-sm">
+                    {ruled.map((r) => (
+                      <li key={r.id}>
+                        <span className="font-medium">{r.title}</span>: {r.label}. <span className="text-muted-foreground">{r.means}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </Expand>
                 <p className="text-xs text-muted-foreground">
-                  These are the server&apos;s, for every agent and person alike, and are changed on <Link to="/rules">Rules</Link>, not here.
+                  The same for every agent and every person: changed on <Link to="/rules">Rules</Link>.
                 </p>
               </Part>
             ) : null}
@@ -435,7 +463,7 @@ function AgentCard({ agent, shared }: { agent: Agent; shared: Shared }) {
                     <li key={l}>{l}</li>
                   ))}
                 </ul>
-                <p className="text-xs text-muted-foreground">The service refuses what is outside them, whatever the agent was told and whatever is approved.</p>
+                <p className="text-xs text-muted-foreground">Anything outside them is refused, whatever the agent is told and whatever a person approves.</p>
               </Part>
             ) : null}
             {mode ? (
@@ -467,10 +495,10 @@ function AgentCard({ agent, shared }: { agent: Agent; shared: Shared }) {
             ) : null}
           </div>
           <div className="flex flex-col gap-5">
-            {mode ? <Policy mode={mode} title={title} actions={shared.modes?.actions ?? false} onSaved={shared.setModes} /> : null}
+            {mode ? <Policy mode={mode} title={title} actions={shared.modes?.actions ?? false} onSaved={shared.setModes} {...(role === "author" ? { note: "It saves drafts and changes nothing in the game: every draft waits for you on the Lore page, whatever is chosen here." } : {})} /> : null}
             {mode ? <Autonomy mode={mode} title={title} actions={shared.modes?.actions ?? false} onSaved={shared.setModes} /> : null}
             <OnOff agent={agent} title={title} shared={shared} />
-            <Keys agent={agent} mode={mode} shared={shared} />
+            {keysToShow(agent, mode, shared.agents.fixed) ? <Keys agent={agent} mode={mode} shared={shared} /> : null}
           </div>
         </div>
         {model ? <ModelPart key={`${model.provider}-${model.model}-${model.effort}-${model.own}`} role={role} title={title} model={model} shared={shared} /> : null}
@@ -493,7 +521,7 @@ function AgentCard({ agent, shared }: { agent: Agent; shared: Shared }) {
         ) : null}
         {inside && !listed ? (
           <Part title="Its names in game">
-            <p className="text-sm text-muted-foreground">This server&apos;s service does not read the game&apos;s tells, so no name in game reaches an agent.</p>
+            <p className="text-sm text-muted-foreground">This application does not read this game&apos;s tells, so no name in game reaches an agent.</p>
           </Part>
         ) : inside ? (
           <Part title="Its names in game">
@@ -523,9 +551,9 @@ function AgentCard({ agent, shared }: { agent: Agent; shared: Shared }) {
               )
             ) : null}
             <p className="text-xs text-muted-foreground">
-              A name must be one the game&apos;s chat server writes tells for: {(shared.names?.chatNames?.length ? shared.names.chatNames : [shared.names?.chatName ?? ""]).join(", ")} (the game&apos;s setting agentChatName).
+              Players can write to these names only: {(shared.names?.chatNames?.length ? shared.names.chatNames : [shared.names?.chatName ?? ""]).join(", ")}. Another is added in the game&apos;s own settings (agentChatName).
               {mode?.everyTool ? " An agent that holds every tool can never be given a name everyone may use." : ""}
-              {listed?.forStaff ? " The Sandbox gives the one who asks what they ask for, so its names are only as wide as this server's ruleset lets them (Rules)." : ""}
+              {listed?.forStaff ? " A Sandbox name is never wider than this server's ruleset lets it be (Rules)." : ""}
             </p>
           </Part>
         ) : names.length ? (
@@ -539,7 +567,7 @@ function AgentCard({ agent, shared }: { agent: Agent; shared: Shared }) {
         ) : null}
         {role === "author" && shared.built ? (
           <Part title="Its prompts">
-            <p className="text-sm text-muted-foreground">What each of its jobs works from, in versions. What it may do is not in its prompt: it reads the game and the lore and saves drafts, and cannot approve anything or change the game.</p>
+            <p className="text-sm text-muted-foreground">What each of its jobs works from, in versions. A prompt cannot let it do more: it reads the game and the lore, saves drafts, and can neither approve anything nor change the game.</p>
             {shared.built
               .filter((b) => ["chat", "story", "arc"].includes(b.job))
               .map((b) => (
@@ -593,7 +621,7 @@ export function TeamPage() {
   return (
     <Page
       title="Team"
-      hint="This server's agents, one card each: what each is for, the names players reach it by in game and who may use each, what it may do alone and what waits for you, its limits, its model, and each name's prompt and lessons. The service enforces all of it; nothing here is a sentence in a prompt."
+      hint="This server's agents, one card each. On a card you switch the agent on or off, give it the names players write to in game, choose what waits for your approval, give it a model, and change its prompt and lessons. What every agent may do at all is set on Rules."
     >
       <Loading of={agents}>
         {(list: AgentList) => {
@@ -609,6 +637,8 @@ export function TeamPage() {
             ...(lessons.data ? { lessons: lessons.data } : {}),
             ...(settings ? { settings } : {}),
             ...(studioProblem ? { studioProblem } : {}),
+            usage: there("studio"),
+            stories: there("stories"),
             labels: new Map((tools?.tools ?? []).map((t) => [t.name, t.label])),
             reload,
             setModes: setSavedModes,
@@ -635,7 +665,7 @@ export function TeamPage() {
                   ))}
                 </div>
               ) : (
-                <Empty>This server&apos;s agents are made when the game master service starts. If none is listed, the service could not write to its database: see its log.</Empty>
+                <Empty>This server&apos;s agents are made when this application starts. If none is listed, it could not write to its database: see its log.</Empty>
               )}
               {shared.lessons && team.some((a) => shared.names?.modes.find((m) => m.name === a.defined)?.inside) ? (
                 <Section title="For every name in game">
@@ -643,7 +673,13 @@ export function TeamPage() {
                 </Section>
               ) : null}
               <p className="text-sm text-muted-foreground">
-                A coding agent or a test runner you run connects with a Tester or a Developer key on <Link to="/connect">Connect a coding agent</Link>. Reviewing feedback is a button on the <Link to="/feedback">Feedback page</Link>.
+                A coding agent or a test runner you run connects with {shared.modes?.modes.some((m) => m.name === "qa") ? "a Tester key or a Developer key" : "a Developer key"}, on <Link to="/connect">Connect a coding agent</Link>.
+                {shared.modes?.modes.some((m) => m.name === "reviewer") ? (
+                  <>
+                    {" "}
+                    Review feedback is a button on the <Link to="/feedback">Feedback page</Link>.
+                  </>
+                ) : null}
               </p>
             </>
           );
