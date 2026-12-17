@@ -1,9 +1,9 @@
-// The Memory page's rules (apps/web/src/lib/lessons.ts), held to the service's numbers.
+// The Team page's rules (apps/web/src/lib/lessons.ts), held to the service's numbers.
 import { describe, expect, it } from "vitest";
 import { isNames, LESSON_LIMITS, nameScope, SCOPES, scopeLine, toolOf } from "../../apps/web/src/lib/lessons.ts";
 import { isScope, LESSON_SCOPES, LESSON_TEXT_MAX, LESSONS_MAX_ALL, LESSONS_MAX_SCOPE, nameScope as serviceScope } from "../core/lessons.ts";
 
-describe("the Memory page", () => {
+describe("the Team page", () => {
   it("shows the scopes and the limits the service holds", () => {
     expect(SCOPES.map(([s]) => s)).toEqual([...LESSON_SCOPES]);
     expect(LESSON_LIMITS).toEqual({ text: LESSON_TEXT_MAX, all: LESSONS_MAX_ALL, scope: LESSONS_MAX_SCOPE });

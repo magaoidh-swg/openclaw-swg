@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { byCharacter, characterKey, NOTE_LIMITS, notesLine } from "../../apps/web/src/lib/notes.ts";
 import { noteCharacter, NOTE_TEXT_MAX, NOTES_MAX } from "../core/notes.ts";
 
-describe("the Players section of the Memory page", () => {
+describe("the notes about players on the Characters page", () => {
   it("shows the limits the service holds", () => {
     expect(NOTE_LIMITS).toEqual({ text: NOTE_TEXT_MAX, perName: NOTES_MAX });
   });

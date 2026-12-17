@@ -1177,6 +1177,8 @@ export const api = {
   places: (refresh = false) => request<Places>(`/api/places${refresh ? "?refresh=1" : ""}`),
   placeCheck: (planet: string, x: number, z: number) => request<PlaceCheck>(`/api/places/check?planet=${encodeURIComponent(planet)}&x=${x}&z=${z}`),
   get: <T>(path: string) => request<T>(`/api/${path}`),
+  /** The first-run setup finished or skipped (true), or offered again (false) (#329). */
+  setupDone: (done: boolean) => post<{ offered: boolean; done: boolean }>("/api/setup", { done }),
   roadmap: (year: number, archived = false) => request<RoadmapView>(`/api/roadmap?year=${year}${archived ? "&archived=1" : ""}`),
   me: () => request<{ signedIn: boolean; auth?: boolean }>("/api/me"),
   login: (password: string) => post<{ signedIn: boolean }>("/api/login", { password }),

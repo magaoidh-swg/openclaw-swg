@@ -36,7 +36,7 @@ export interface Lesson {
   text: string;
   scope: string;
   state: LessonState;
-  /** person: written by a person on the Memory page; proposal: approved from a review's proposal (a later slice). */
+  /** person: written by a person on the Team page; proposal: approved from a review's proposal (a later slice). */
   source: string;
   proposal?: number;
   /** The feedback it rests on, by number. */

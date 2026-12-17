@@ -105,13 +105,13 @@ function TurnCard({ turn, actions, onChanged }: { turn: Turn; actions: boolean; 
       {turn.prompt ? (
         <p className="text-xs text-muted-foreground">
           Ran with{" "}
-          <Link className="underline underline-offset-2" to={`/prompts#name-${turn.name.toLowerCase()}`}>
+          <Link className="underline underline-offset-2" to={`/team#${nameAnchor(turn.name)}`}>
             {turn.prompt === "built-in" ? "the built-in prompt" : turn.prompt.startsWith("v") ? `prompt ${turn.prompt}` : turn.prompt}
           </Link>
           {turn.lessons?.length ? (
             <>
               {" and "}
-              <Link className="underline underline-offset-2" to="/memory">
+              <Link className="underline underline-offset-2" to={`/team#${nameAnchor(turn.name)}`}>
                 lessons {turn.lessons.join(", ")}
               </Link>
             </>
@@ -145,7 +145,7 @@ export function TurnsPage() {
     setParams(next);
   };
   const answered = (names.data?.names ?? []).filter((n) => n.answers);
-  // the Feedback and Prompts pages link to one turn
+  // the Feedback and Team pages link to one turn
   useScrollToHash(Boolean(turns.data));
   return (
     <Page

@@ -1,4 +1,4 @@
-// The Prompts page's rules for a version's scenarios (apps/web/src/lib/scenarios.ts, issue #144 slice 9).
+// The Team page's rules for a version's scenarios (apps/web/src/lib/scenarios.ts, issue #144 slice 9).
 import { describe, expect, it } from "vitest";
 import { beforeLive, estimateWords, runWords, type PromptRun, type ScenarioEstimate } from "../../apps/web/src/lib/scenarios.ts";
 
@@ -14,7 +14,7 @@ const run = (passed: boolean[], state: PromptRun["state"] = "done", cost?: numbe
   ...(cost !== undefined ? { cost } : {}),
 });
 
-describe("a version's scenarios on the Prompts page", () => {
+describe("a version's scenarios on the Team page", () => {
   it("says what a run costs before it starts: the cap always, the last run's cost when there was one", () => {
     expect(estimateWords(estimate)).toBe("3 scenarios, one turn of the answer job's model each; at most $0.75 (each turn stops at $0.25)");
     expect(estimateWords({ ...estimate, each: 0.003 })).toBe("3 scenarios, one turn of the answer job's model each; the last run here cost about $0.009 for as many; at most $0.75 (each turn stops at $0.25)");

@@ -108,7 +108,7 @@ function AddNote({ names, actions, player: fixed, onAdded }: { names: string[]; 
 }
 
 /**
- * Notes about players: on the Memory page every character that has notes, or one looked up; on a
+ * Notes about players: on the Characters page every character that has notes, or one looked up; on a
  * character's page (`player`) that character's only.
  */
 export function PlayersSection({ player }: { player?: string } = {}) {

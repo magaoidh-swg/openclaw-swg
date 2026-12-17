@@ -1,4 +1,5 @@
-// Prompts: the text each of the Studio's jobs and each name answered here works from, in versions.
+// A prompt's card: the text a Studio job or a name answered here works from, in versions (shown on
+// an agent's card of the Team page, and the review job's beside Review feedback).
 // A person edits it, saves a version, reads the difference, makes one live, and goes back to an
 // earlier one or the built-in one (a name's is its mode's prompt). Nothing is deleted. What a job or
 // a name may do is not in its prompt: a header no version changes is written above it, and the
@@ -6,14 +7,13 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
-import { Empty, Loading, Page, Section } from "@/components/rows";
+import { Empty } from "@/components/rows";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { useScrollToHash } from "@/hooks/use-scroll-to-hash";
-import { api, studio, type BuiltInPrompt, type NamePromptView, type PromptSlotView, type PromptsView } from "@/lib/api";
+import { api, type BuiltInPrompt, type NamePromptView, type PromptSlotView } from "@/lib/api";
 import { ago, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
 import { diffLines, diffWords, foldDiff, promptStanding } from "@/lib/prompts";
@@ -314,85 +314,5 @@ export function SlotCard({ builtIn, view, actions, onSaved }: { builtIn: Slot; v
         </div>
       </CardContent>
     </Card>
-  );
-}
-
-/** The cards of one section: each slot with its stored versions, kept fresh after a save. */
-function Cards({ slots, views, actions, saved, onSaved }: { slots: Slot[]; views: PromptsView; actions: boolean; saved: Record<string, PromptSlotView>; onSaved: (slot: string, v: PromptSlotView) => void }) {
-  return (
-    <div className="flex flex-col gap-4">
-      {slots.map((b) => {
-        const view = saved[b.slot] ?? [...views.slots, ...views.names].find((s) => s.slot === b.slot) ?? { slot: b.slot, versions: [] };
-        return (
-          <SlotCard
-            // a new version or a new live one starts the editor again from what runs now
-            key={`${b.slot}-${view.live?.version ?? 0}-${view.versions.length}`}
-            builtIn={b}
-            view={view}
-            actions={actions}
-            onSaved={(v) => onSaved(b.slot, v)}
-          />
-        );
-      })}
-    </div>
-  );
-}
-
-export function PromptsPage() {
-  const built = useLoad(() => studio.prompts(), []);
-  const stored = useLoad(() => api.prompts(), []);
-  const [saved, setSaved] = useState<Record<string, PromptSlotView>>({});
-  // the Team page links to a name's card
-  useScrollToHash(Boolean(stored.data));
-  return (
-    <Page
-      title="Prompts"
-      hint="The text each of the Studio's jobs and each name answered here works from. Save an edit as a version, read the difference, and make it live; an earlier version or the built-in one is a click away. What a job or a name may do is not in its prompt: the service holds that."
-    >
-      <Loading of={stored}>
-        {(views: PromptsView) => (
-          <>
-            {!views.actions ? <p className="text-sm text-muted-foreground">This server does not let the web application change its prompts (SWG_MCP_WEB_ACTIONS): they can be read here.</p> : null}
-            <Section title="The names in game">
-              <p className="text-sm text-muted-foreground">
-                What the runner's turns for each name answered here work from. A name starts with its mode's prompt; a version is this server's own. A program connected over MCP is given the mode's prompt, never these.
-              </p>
-              {views.names.length ? (
-                <Cards
-                  slots={views.names.map(nameSlot)}
-                  views={views}
-                  actions={views.actions}
-                  saved={saved}
-                  onSaved={(slot, v) => {
-                    setSaved((s) => ({ ...s, [slot]: v }));
-                    stored.reload();
-                  }}
-                />
-              ) : (
-                <Empty>
-                  No name is answered here. Each name of the <Link to="/team">Team page</Link> gets a prompt of its own.
-                </Empty>
-              )}
-            </Section>
-            <Loading of={built}>
-              {(jobs) => (
-                <Section title="The Studio's jobs">
-                  <Cards
-                    slots={jobs.map(jobSlot)}
-                    views={views}
-                    actions={views.actions}
-                    saved={saved}
-                    onSaved={(slot, v) => {
-                      setSaved((s) => ({ ...s, [slot]: v }));
-                      built.reload();
-                    }}
-                  />
-                </Section>
-              )}
-            </Loading>
-          </>
-        )}
-      </Loading>
-    </Page>
   );
 }

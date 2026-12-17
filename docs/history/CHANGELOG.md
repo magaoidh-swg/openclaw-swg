@@ -6,6 +6,39 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### Fewer pages, and a first-run setup (#329)
+
+**Read this before you update a running server.**
+
+- **The navigation is grouped by what a person came to do:** Home (Home, Approvals, Tickets), In the
+  game (Arcs, Stories, World, News, Resources, Characters), Write (Studio, Lore, Roadmap), Team (Team,
+  Rules), Records, Setup (Settings, Connect a coding agent, What the words mean).
+- **Every old address opens its new place.** Agent activity, Tells, Turns, Changes, Given, Feedback,
+  Model use, the Game log and the Audit are tabs of one page, **Records**, each at its own address as
+  before; `/records` opens the first. Now is **Home**, at `/`. The Prompts and Memory pages are gone:
+  `/prompts#name-<name>` opens that name on the Team page, `/prompts#chat`, `#story`, `#arc` the
+  Writer's card, `#review` the Feedback page, `/prompts` and `/memory` the Team page. Tools is under
+  Connect a coding agent, at `/tools` as before.
+- **Where each control of Prompts and Memory went:** a name's prompt versions and lessons, and the
+  Studio jobs' (chat, story, arc) prompts and lessons, were already on the agents' cards (#328); the
+  lessons "every name in game" at the bottom of the Team page; the review job's prompt in versions and
+  its lessons beside Review feedback on the Feedback tab; notes about players, for every character,
+  on the Characters page (and on each character's page, as before). Nothing stored moves.
+- **A running server never sees the first-run setup uninvited**: it is offered on the first page only
+  while the store holds no name and no turn and nobody finished it (setting `setup.done`). It is
+  reachable from Settings at any time. No store migration.
+
+What changed:
+
+- **The first-run setup** (`/setup`): connect the game and see what its bridge says; choose a
+  ruleset; add a model's key (on an open deployment, what to set instead); name the agents in game
+  ("GM" offered for the Game Master, decision 13.1); a first tell. Each step says what is true on this
+  server and is marked done when it is. The first choice of a ruleset on a fresh store asks for no
+  password again (nothing set is loosened); on an open deployment a looser one is still refused with
+  what to set, as everywhere.
+- Home shows what waits for you: approvals waiting and open tickets, each a link.
+- The data API: `GET /api/setup` (whether it is offered, and why), `POST /api/setup` (`done`).
+
 ### One Team page replaces Modes, Agents and Names; a model for each agent (#328)
 
 **Read this before you update a running server.**

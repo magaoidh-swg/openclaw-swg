@@ -9,7 +9,10 @@ import { Code, Empty, Expand, Loading, Section } from "@/components/rows";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { api, studio, type ModeList, type Proposal, type ProposalList, type ReviewRun } from "@/lib/api";
+import { api, studio, type ModeList, type PromptSlotView, type Proposal, type ProposalList, type ReviewRun } from "@/lib/api";
+import { LESSON_LIMITS, scopeLine } from "@/lib/lessons";
+import { LessonList } from "@/pages/memory";
+import { jobSlot, SlotCard } from "@/pages/prompts";
 import { ago, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
 
@@ -24,6 +27,67 @@ const RUN_WORDS: Record<ReviewRun["state"], string> = {
 };
 
 const fail = (e: unknown) => toast.error(e instanceof Error ? e.message : String(e));
+
+/** The review job's prompt in versions (#329: it was on the Prompts page). */
+function ReviewPrompt() {
+  const built = useLoad(() => studio.prompts().catch(() => undefined), []);
+  const stored = useLoad(() => api.prompts().catch(() => undefined), []);
+  const [saved, setSaved] = useState<PromptSlotView>();
+  const job = built.data?.find((b) => (b.job as string) === "review");
+  if (!job || !stored.data) return null;
+  const view = saved ?? stored.data.slots.find((s) => s.slot === job.slot) ?? { slot: job.slot, versions: [] };
+  return (
+    <Expand summary={`Its prompt: ${view.live ? `version ${view.live.version}, live` : "the built-in one"}`}>
+      <SlotCard
+        key={`${job.slot}-${view.live?.version ?? 0}-${view.versions.length}`}
+        builtIn={jobSlot(job)}
+        view={view}
+        actions={stored.data.actions}
+        onSaved={(v) => {
+          setSaved(v);
+          stored.reload();
+        }}
+      />
+    </Expand>
+  );
+}
+
+/** The review job's lessons, and a line to write one (#329: they were on the Memory page). */
+function ReviewLessons() {
+  const list = useLoad(() => api.lessons().catch(() => undefined), []);
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  if (!list.data) return null;
+  const mine = list.data.lessons.filter((l) => l.scope === "job:review");
+  const add = async () => {
+    setBusy(true);
+    try {
+      await api.addLesson({ text: text.trim(), scope: "job:review" });
+      toast.success("Kept: the next review gets it");
+      setText("");
+      list.reload();
+    } catch (e) {
+      fail(e);
+    }
+    setBusy(false);
+  };
+  return (
+    <Expand summary={`Its lessons: ${mine.filter((l) => l.state === "active").length} active`}>
+      <div className="flex flex-col gap-2">
+        <p className="text-sm text-muted-foreground">{scopeLine("job:review", mine.filter((l) => l.state === "active").length)}</p>
+        <LessonList lessons={mine} actions={list.data.actions} onChanged={() => list.reload()} />
+        {list.data.actions ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <Input className="min-w-0 flex-1" aria-label="A lesson for Review feedback" placeholder="Propose a lesson only when three pieces of feedback agree." maxLength={LESSON_LIMITS.text} value={text} onChange={(e) => setText(e.target.value)} />
+            <Button size="sm" disabled={busy || !text.trim()} onClick={() => void add()}>
+              Keep it
+            </Button>
+          </div>
+        ) : null}
+      </div>
+    </Expand>
+  );
+}
 
 /** What of the review job's calls waits for a person: its approval policy, which was on the Modes page (#328). */
 function ReviewerPolicy() {
@@ -118,14 +182,12 @@ function Review({ data, reload }: { data: ProposalList; reload: () => void }) {
             <Link className="underline underline-offset-4" to="/settings">
               Settings
             </Link>
-            , and its prompt the one of that job on{" "}
-            <Link className="underline underline-offset-4" to="/prompts">
-              Prompts
-            </Link>
-            .
+; its prompt and its lessons are below.
             {reviewer?.off ? ` Switched off ${ago(reviewer.off)}: no review runs until it is switched on.` : ""}
           </p>
           <ReviewerPolicy />
+          <ReviewPrompt />
+          <ReviewLessons />
           {data.runs.length ? (
             <ul className="flex flex-col gap-1">
               {data.runs.slice(0, 5).map((r) => (
@@ -183,7 +245,7 @@ function Draft({ p, actions, reload }: { p: Proposal; actions: boolean; reload: 
     if (p.kind === "prompt" && !p.base && p.scope.startsWith("job:")) {
       base = (await studio.prompts().catch(() => [])).find((b) => b.slot === p.scope)?.hash;
     }
-    const done = p.kind === "lesson" ? "Approved: the lesson is given from the next run of its scope." : p.kind === "prompt" ? "Approved: a new version on the Prompts page. Make it live there after reading the difference." : "Approved: open it on GitHub and file it from your browser.";
+    const done = p.kind === "lesson" ? "Approved: the lesson is given from the next run of its scope." : p.kind === "prompt" ? "Approved: a new version of the prompt, on its agent's card of the Team page (the review job's beside Review feedback). Make it live there after reading the difference." : "Approved: open it on GitHub and file it from your browser.";
     await act("approve", base ? { base } : {}, done);
   };
   return (

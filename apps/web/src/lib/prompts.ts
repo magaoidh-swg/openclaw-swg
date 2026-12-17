@@ -1,4 +1,4 @@
-// The Prompts page's rules, without React: a line diff of two texts, and how a job's prompt stands
+// The Team page's rules, without React: a line diff of two texts, and how a job's prompt stands
 // (built-in or a version, and whether the built-in text changed under the live version). No imports,
 // so it is tested as it is (packages/web/prompts.test.ts).
 

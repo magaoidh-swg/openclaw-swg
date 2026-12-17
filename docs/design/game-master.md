@@ -1648,7 +1648,7 @@ flowchart TD
 | What does a words-only turn hold? | The narrator role's view (`drivers/swg-source/roles.ts`, unchanged): its tools and its `only` (`story` for reading and notes). A tool outside it does not exist for the turn; a call outside its `only` is refused by `refusal`. The turn's row and its calls carry the role id `narrator`, which says which tools it held |
 | Whose agent is it? | The Game Master's: the turn's `agent` is the Game Master's agent, it is refused while that agent is off, and switching that agent off stops its queued and running turns (`desk.ts`, `agentModeOf`) |
 | Do the game's events wake it? | No. An event of the game master's wakes a name whose turns run as the game master; a words-only name runs as the narrator, as a narrator name did before. A person's decision on a call its turn parked wakes it in its own lane, as before |
-| Its prompt and its lessons? | The built-in prompt is the narrator's (the Prompts page shows it for the name); its versions and lessons are the name's (`name:<name>`), as before |
+| Its prompt and its lessons? | The built-in prompt is the narrator's (the Team page shows it for the name); its versions and lessons are the name's (`name:<name>`), as before |
 | A key of the configuration? | `SWG_MCP_TOKEN_NARRATOR` still opens the narrator's words and nothing else. The narrator is not a former name (`was`) of the Game Master: that would open quests and the world to a key that opened words |
 | On the pages? | Nowhere: not on the Team page (its row is kept, `hidden`), not in a name's choice of agent. A Game Master name has "What a tell may start" on the Team page, and its row says "Words only" |
 | A running server's narrator name? | Migration 36 binds it to the Game Master with `words`: the same tools as before, its greeting, limits, prompt versions, lessons, notes and kept conversations (keyed by the name and the role `narrator`) as they were |
@@ -2887,6 +2887,35 @@ flowchart TD
 | What survives a restart? | Nothing is kept: the report is read again each time |
 | Is it recorded? | A call of the tool is in the activity log like any other. The page's reads are not tool calls |
 
+### The first-run setup
+
+A new installation is led from an empty store to an agent that answers a tell (#329). The service
+decides when it is offered (`setupOffered` in `packages/core/setup.ts`), the page says what each step
+finds (`apps/web/src/lib/setup.ts`), and every step is done with the controls of the page it belongs
+to (Rules, Settings, the Team page's name form), through the same routes and guards.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Offered: a fresh store, no names and no turns
+    [*] --> NotOffered: a store with names or turns, a running server
+    Offered --> Game: the first page opens the setup
+    Game --> Ruleset: the bridge answers
+    Ruleset --> ModelKey: a ruleset is chosen
+    ModelKey --> Names: a provider can be reached
+    Names --> FirstTell: an agent has a name switched on
+    FirstTell --> Done: a turn ended done
+    Done --> [*]: setup.done is saved
+    Offered --> Done: Skip it for now
+    NotOffered --> Game: Settings, Open the first-run setup
+```
+
+| Question | Answer |
+|---|---|
+| When is it offered by itself? | On the first page, while the store holds no name and no turn and the setting `setup.done` is not saved. A running server that upgrades has names or turns, so it never sees it uninvited |
+| What does the first choice of a ruleset ask? | Nothing more, on a fresh store with a password: nothing set is loosened (`firstChoiceFree`). On an open deployment a ruleset looser than Official is refused with what to set, as everywhere |
+| What does it save of its own? | Only `setup.done` (a row of `setting`), when a person presses Done or Skip it for now. Every other step saves what its own page saves |
+| What survives a restart? | All of it: each step reads the store and the Studio again, and `setup.done` is in the store |
+
 ## 8. What happens when
 
 **The game server restarts.**
@@ -3166,12 +3195,12 @@ agent did.
 ```mermaid
 flowchart LR
   T[A turn of Support for kira] -- "notes action=add" --> S[(player_note)]
-  P[A person, Memory page, Players] -- "add, change, delete" --> S
+  P[A person, Characters page] -- "add, change, delete" --> S
   S -- "kira's notes for Support" --> N[The next turn's system prompt, service's part]
 ```
 
 - **Written** by the name's agent with the tool `notes` (`action=read|add|remove`), held by the
-  support, staff, game master and narrator modes, or by a person on the character's page or the Memory page, under
+  support, staff, game master and narrator modes, or by a person on the character's page or the Characters page, under
   Players. In a turn of this application's runner the character is the asker and the name is the
   turn's, taken from the turn's token and row: the model's arguments cannot reach another
   character's notes, and a note of another character or name is answered as not there.
@@ -3285,14 +3314,14 @@ sequenceDiagram
   ends, after 20 minutes, or after 80 tool calls. The Studio claims a run with its key, as it claims
   a turn.
 - **A draft** is a row of `proposal` (migration 31) that rests on open feedback rows of its run and
-  says why. Its limits are code (`packages/core/proposals.ts`): a lesson as on the Memory page (one
+  says why. Its limits are code (`packages/core/proposals.ts`): a lesson as on the Team page (one
   line, 200 characters, no character's name); a prompt version of at most 8,000 characters, written
   from the live version and **stale** once another is live; an issue's title and body with every
   character name the store knows and the server's name (said by the Studio) replaced by
   `<character>` and `<server name>`, when it is saved and again when it is shown. At most ten
   drafts in a run.
 - **Approving** a lesson makes it active (the room of its scope is checked); a prompt version
-  becomes a new version, which a person makes live on the Prompts page after reading the
+  becomes a new version, which a person makes live on the Team page after reading the
   difference; an issue draft is approved and nothing is sent: the page opens GitHub's new-issue page
   in the person's browser with the text filled in, and the person files it there and may paste its
   address back. The service keeps no GitHub token. The feedback an approved draft rests on becomes
@@ -3301,7 +3330,7 @@ sequenceDiagram
   on, the service's clock queues a run once a week while feedback is open.
 - **The Studio's job** (`apps/studio/src/studio/review.py`) asks for a queued run every ten seconds,
   beside the runner of the turns and under the same switch (`STUDIO_RUNNER`). It reads the live
-  version of the job's prompt (`job:review`, editable on the Prompts page) and its lessons, says
+  version of the job's prompt (`job:review`, editable beside Review feedback on the Feedback page) and its lessons, says
   them and the server's name when it claims, runs one Strands agent with the model of the job
   "Reviewing feedback" (Settings page; Claude Sonnet 5.5 at low effort is the recommended one), and
   reports the agent's closing summary, its tokens and its cost. Its model call is kept under the job
@@ -3371,7 +3400,7 @@ sequenceDiagram
   anything or change the game. A version that says otherwise changes nothing the job may do: its
   tools are the author role's, held by the service (principle 1).
 - **Which version ran** is recorded with each run, never its text: `studio.model_call.prompt` is
-  `v2`, `built-in`, or `built-in (the live one could not be read: …)`. The Prompts page lists each
+  `v2`, `built-in`, or `built-in (the live one could not be read: …)`. The Team page lists each
   job's latest runs with it.
 - **The built-in one changed.** A version keeps the hash of the built-in text it was written from.
   When a release changes that text, the page says so beside the live version and shows the
@@ -3422,7 +3451,7 @@ flowchart TB
 
 - **Recorded when it starts.** The turn's row keeps which version it ran with (`v2`, `built-in`, or
   why the live one could not be read) and the lessons' numbers (`turn.prompt`, `turn.lessons`,
-  migration 27); each lesson is counted as given. The Turns page shows both, the Prompts page lists
+  migration 27); each lesson is counted as given. The Turns page shows both, the Team page lists
   a name's latest turns with them, and the turn's model-use row says the same
   (`studio.model_call.prompt`).
 - **What a version cannot change.** The service's rules come before it and no version replaces them; every
@@ -3439,14 +3468,14 @@ flowchart TB
 | What survives a restart? | Everything: the versions, the live pointer, the lessons, and what each turn ran with are rows |
 | A version is made live, or a lesson retired, while a turn runs? | The turn keeps what it was given; the next turn of the name reads the new ones |
 | The store cannot be read when a turn is claimed? | The turn gets its mode's prompt and no lessons, and its row says why |
-| A name is no longer answered here? | Its versions and lessons stay; no turn reads them. The Memory page lists its lessons as given to nobody |
+| A name is no longer answered here? | Its versions and lessons stay; no turn reads them. The Team page lists its lessons as given to nobody |
 | A name is renamed? | A name's prompt and lessons follow its spelling in lower case: a new name starts from its mode's prompt |
 
 ### A version's scenarios, before it goes live
 
 A version of a name's prompt can be tried with the scenarios of the name's mode
 ([docs/scenarios.md](../scenarios.md)) before a person makes it live (issue #144, slice 9). On the
-Prompts page each version says how its scenarios stand; **Run its scenarios** first says what the
+Team page each version says how its scenarios stand; **Run its scenarios** first says what the
 run costs (how many, the cap of 25 cents each, what the last run here cost) and starts only on a
 second click. **Make live** first says what is not known or failed (not run, still running, cut
 short, or which failed) and goes ahead on a second click: nothing is blocked, and nothing goes live
@@ -3454,7 +3483,7 @@ unread. The run's code is `drivers/swg-source/scenarios/prompt-runs.ts`.
 
 ```mermaid
 sequenceDiagram
-    participant P as A person (Prompts page)
+    participant P as A person (Team page)
     participant S as Game master service
     participant B as A sandbox (the service again, its own process and store, over the made-up game)
     participant R as Studio (POST /studio/scenarios/turns)

@@ -25,7 +25,7 @@ import { useAgain } from "@/components/password-again";
 const SOURCE_LABEL: Record<string, string> = { settings: "chosen here", inherited: "follows Studio chat", environment: "from the server's own configuration" };
 
 /** One provider: its key and its address. The key field is write-only. */
-function ProviderCard({ provider, onSaved }: { provider: ProviderSetting; onSaved: (s: StudioSettings) => void }) {
+export function ProviderCard({ provider, onSaved }: { provider: ProviderSetting; onSaved: (s: StudioSettings) => void }) {
   const [key, setKey] = useState("");
   const [url, setUrl] = useState(provider.base_url ?? "");
   const [busy, setBusy] = useState(false);
@@ -382,6 +382,14 @@ export function SettingsPage() {
       ) : null}
       {/* read from the game, not from the studio: shown when the studio does not answer too */}
       <HolidaysSection />
+      <Section title="First-run setup">
+        <p className="text-sm text-muted-foreground">
+          The five steps a new installation is led through, from the game to an agent that answers a tell, each with what is true on this server now. A new installation opens it by itself; a server that has names or turns opens it only from here.{" "}
+          <Link className="underline underline-offset-4" to="/setup">
+            Open the first-run setup
+          </Link>
+        </p>
+      </Section>
     </Page>
   );
 }

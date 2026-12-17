@@ -2,7 +2,7 @@
 // (apps/web/src/lib/features.ts, apps/web/src/lib/nav.ts): one application, the pages of this server.
 import { describe, expect, it } from "vitest";
 import { FEATURES as SHOWN, FEATURE_WORDS, has, missingText, navFor, needOf, TOOL_GROUPS, toolGroup } from "../../apps/web/src/lib/features.ts";
-import { NAV } from "../../apps/web/src/lib/nav.ts";
+import { movedTo, NAV, RECORDS } from "../../apps/web/src/lib/nav.ts";
 import { createDockerClient } from "../docker-engine/docker.ts";
 import * as core3 from "../../drivers/core3/tools.ts";
 import * as source from "../../drivers/swg-source/tools.ts";
@@ -62,8 +62,8 @@ describe("the navigation of this server", () => {
   it("the web application knows the features the service answers from, each with its words", () => {
     expect([...SHOWN]).toEqual([...FEATURES]);
     expect(Object.keys(FEATURE_WORDS).sort()).toEqual([...FEATURES].sort());
-    // every page's need is a feature, and every feature but the map and the names (parts of pages: the names are on the Team page, #328) has a page
-    const needed = new Set(NAV.flatMap((g) => g.items.flatMap((i) => (i.needs ? [i.needs] : []))));
+    // every page's need is a feature, a tab of Records included, and every feature but the map and the names (parts of pages: the names are on the Team page, #328) has a page
+    const needed = new Set(NAV.flatMap((g) => g.items.flatMap((i) => [i, ...(i.tabs ?? [])]).flatMap((i) => (i.needs ? [i.needs] : []))));
     expect([...needed].sort()).toEqual(FEATURES.filter((f) => f !== "map" && f !== "names").sort());
   });
 
@@ -75,15 +75,15 @@ describe("the navigation of this server", () => {
   });
 
   it("hides what the server does not have, and a group that is left empty", () => {
-    expect(pages(["lore"])).toEqual(["Lore", "Now", "Agent activity", "Tools", "Settings", "What the words mean"]);
-    expect(navFor(NAV, { features: [] }).map((g) => g.group)).toEqual(["In the game", "Records", "Setup"]);
-    expect(pages(["studio"])).toContain("Model use");
-    // Settings, Tools, the activity log and the words are on every server
-    for (const features of [[], ["lore"], [...FEATURES]]) for (const page of ["Now", "Agent activity", "Tools", "Settings", "What the words mean"]) expect(pages(features)).toContain(page);
+    expect(pages(["lore"])).toEqual(["Home", "Lore", "Records", "Settings", "What the words mean"]);
+    expect(navFor(NAV, { features: [] }).map((g) => g.group)).toEqual(["Home", "Records", "Setup"]);
+    expect(RECORDS.filter((t) => has({ features: ["studio"] }, t.needs)).map((t) => t.label)).toContain("Model use");
+    // Home, Records (with its activity), Settings and the words are on every server
+    for (const features of [[], ["lore"], [...FEATURES]]) for (const page of ["Home", "Records", "Settings", "What the words mean"]) expect(pages(features)).toContain(page);
   });
 
   it("shows only what needs nothing until the service has answered", () => {
-    expect(navFor(NAV, undefined).flatMap((g) => g.items.map((i) => i.label))).toEqual(["Now", "Agent activity", "Tools", "Settings", "What the words mean"]);
+    expect(navFor(NAV, undefined).flatMap((g) => g.items.map((i) => i.label))).toEqual(["Home", "Records", "Settings", "What the words mean"]);
     expect(has(undefined, "lore")).toBe(false);
     expect(has(undefined, undefined)).toBe(true);
     expect(has({ features: ["lore"] }, "lore")).toBe(true);
@@ -103,8 +103,33 @@ describe("the navigation of this server", () => {
     expect(missingText("arcs", { driver: "core3", features: [] })).toBe("This server does not have arcs: its driver (core3) has no tools for it.");
     expect(missingText("lore", {})).toBe("This server does not have lore.");
     expect(needOf(NAV, "/resources")).toBe("resources");
+    // a tab of Records needs its own feature at its own address
+    expect(needOf(NAV, "/turns")).toBe("turns");
+    expect(needOf(NAV, "/activity")).toBeUndefined();
+    expect(needOf(NAV, "/audit")).toBe("audit");
     expect(missingText("resources", { driver: "swg-source", features: [] })).toBe("This server does not have a resource report: the game's database is not set in the service's settings, or it has never been readable.");
     expect(pages(["resources"])).toContain("Resources");
     expect(pages(["news"])).not.toContain("Resources");
+  });
+});
+
+describe("the navigation after #329", () => {
+  it("groups the pages by what a person came to do, with Records one page of tabs", () => {
+    expect(NAV.map((g) => g.group)).toEqual(["Home", "In the game", "Write", "Team", "Records", "Setup"]);
+    expect(NAV.find((g) => g.group === "Records")?.items.map((i) => i.label)).toEqual(["Records"]);
+    expect(RECORDS.map((t) => t.label)).toEqual(["Activity", "Tells", "Turns", "Changes", "Given", "Feedback", "Model use", "Game log", "Audit"]);
+    // the pages that went: Modes, Agents, Names (#328), Prompts, Memory, Tools and Now by that name
+    const labels = NAV.flatMap((g) => g.items.map((i) => i.label));
+    for (const gone of ["Modes", "Agents", "Names", "Prompts", "Memory", "Tools", "Now"]) expect(labels).not.toContain(gone);
+  });
+
+  it("opens every old address at its new place", () => {
+    expect(movedTo("/records", "")).toBe("/activity");
+    expect(movedTo("/memory", "")).toBe("/team");
+    expect(movedTo("/prompts", "")).toBe("/team");
+    expect(movedTo("/prompts", "#name-holocron")).toBe("/team#name-holocron");
+    expect(movedTo("/prompts", "#story")).toBe("/team#author");
+    expect(movedTo("/prompts", "#review")).toBe("/feedback");
+    expect(movedTo("/team", "")).toBeUndefined();
   });
 });
