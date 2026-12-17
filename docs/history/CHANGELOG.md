@@ -17,6 +17,13 @@ ones it speaks of, and for a version the ones it no longer holds. It is a pointe
 decides; the limits stay in the service's code whatever a lesson says. A job's prompt (the Studio's)
 is not read.
 
+### The Model use page names only the providers with no price (#303)
+
+Under "How the cost is estimated" the page said "No OpenAI or xAI price is in the list yet" while its own
+price list priced seven xAI models (since #288). The sentence is now drawn from the list it shows
+(`apps/web/src/lib/usage.ts`): it names a provider that bills by the token only when the list has no
+price of it (today OpenAI), and says that any model with no price in the list shows its cost as unknown.
+
 ### The World page says what the planetary map had at the last look, and when (#298)
 
 A world change listed on the planetary map kept saying "sent to the map …, not there yet: looked at
