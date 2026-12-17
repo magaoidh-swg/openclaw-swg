@@ -6,6 +6,14 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **Write in plain words** (#330). No behaviour changes. The Studio says "the Writer" where it said "the
+  authoring AI" and "agent ready, 14 tools", and its empty page has a heading that names it. Lore says who
+  wrote an entry as "a person" or "the Writer", not "human" or "ai", and no longer shows an entry's id
+  under its title. The new arc's "When it runs" no longer says the roadmap does not start arcs by itself
+  (it does, once a person puts an arc on it), and an arc pattern's blanks are explained where they are
+  asked for. The Roadmap's first line says what you do there, its counts say what "waiting" means, and
+  its first lane is labelled "Server events (lore)".
+
 - **Home and In the game in plain words** (#330). No behaviour changes. Home says what it shows in order;
   the Server card keeps the version and the warnings in sight and folds the driver, the tools, the
   database and the keys of the configuration (named as the Team page names them) under "Details".

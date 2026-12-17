@@ -1,4 +1,4 @@
-// The lore: what people and the authoring AI have written about the world, and its state.
+// The lore: what people and the Writer have written about the world, and its state.
 import { useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { toast } from "sonner";
@@ -20,7 +20,7 @@ import { HOLIDAY_OPTIONS, holidayRows, type HolidaysView } from "@/lib/holidays"
 import { atRichest, outcomeId, PATTERN_SLOTS, patternFrom, setRichest, untilFrom, type Pattern } from "@/lib/arcs";
 import { WhenItRuns } from "@/components/when-it-runs";
 import { api, CONTENT_KINDS, REWARD_KINDS, WORLD_KINDS, WORLD_WEATHERS, type ArcOutcome, type ArcPhase, type ArcReward, type Content, type ContentHistory, type ContentKind, type ContentState, type WorldSpec } from "@/lib/api";
-import { ago, kindLabel, when } from "@/lib/format";
+import { ago, authorWord, kindLabel, when } from "@/lib/format";
 import { isRecord, tidy, type FieldSpec } from "@/lib/schema";
 import { useLoad } from "@/lib/live";
 import { offersSetting, STARTING_SETTING } from "@/lib/setting";
@@ -54,9 +54,9 @@ export function LorePage() {
   return (
     <Page
       title="Lore"
-      hint="Everything written about this server's world: what is true in it, who lives there, and the stories and arcs to play. It is the script, not a record of what happened in the game (that is under Records). You and the authoring AI write it; in-game agents see what you have approved."
+      hint="Everything written about this server's world: what is true in it, who lives there, and the stories and arcs to play. It is the script, not a record of what happened in the game (that is under Records). You and the Writer write it; in-game agents see what you have approved."
       actions={
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Select value={where} onValueChange={(v) => choose("planet", v)}>
             <SelectTrigger className="w-44" aria-label="Where it applies">
               <SelectValue />
@@ -115,7 +115,7 @@ export function LorePage() {
                           </CardHeader>
                           <CardContent className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
                             {planetsBadge(c.planets) ? <Badge variant="secondary">{planetsBadge(c.planets)}</Badge> : null}
-                            <Badge variant="outline">written by {c.author}</Badge>
+                            <Badge variant="outline">written by {authorWord(c.author)}</Badge>
                             {c.starts ? <span>{when(c.starts)}{c.ends ? ` to ${when(c.ends)}` : ""}</span> : null}
                             {c.warnings?.length ? <Badge variant="outline" className="border-amber-500 text-amber-700 dark:text-amber-400">dates overlap what is planned</Badge> : null}
                             <span>updated {ago(c.updated)}</span>
@@ -127,7 +127,7 @@ export function LorePage() {
               </Section>
             ))
           ) : (
-            <Empty>Nothing written yet. Write the first piece here, or ask the authoring AI in the Studio.</Empty>
+            <Empty>Nothing written yet. Write the first piece here, or ask the Writer in the Studio.</Empty>
             )}
           </>
         )}
@@ -518,8 +518,8 @@ function PatternEditor({ data, onChange }: { data: string; onChange: (data: stri
         <Label>A pattern for a resource&apos;s life</Label>
       </label>
       <p className="text-xs text-muted-foreground">
-        A resource type&apos;s name is not known until the game rolls it. A pattern is approved once and never started itself: each time the resource report shows a new type that fits, this server writes this arc as a draft with the slots filled in, and the draft waits for you here. A pattern has no
-        schedule; give a draft one when you approve it.
+        A resource type&apos;s name is made up by the game when the type appears, so an arc about one is written as a pattern, with blanks (slots) for the name, its planet and its richest spot. A pattern is approved once and never runs itself: each time a new type fits, a draft of this arc is
+        written with the blanks filled in, and waits for you here. A pattern has no schedule; give the draft one when you approve it.
       </p>
       {pattern ? (
         <>
@@ -1248,7 +1248,7 @@ export function LoreItemPage() {
           }
           hint={
             <>
-              {kindLabel(c.kind)}{planetsBadge(c.planets) ? ` · ${planetsBadge(c.planets)}` : ""} · version {c.version} · written by {c.author} · updated {ago(c.updated)} · <span className="font-mono text-xs">{c.id}</span>
+              {kindLabel(c.kind)}{planetsBadge(c.planets) ? ` · ${planetsBadge(c.planets)}` : ""} · version {c.version} · written by {authorWord(c.author)} · updated {ago(c.updated)}
             </>
           }
           actions={

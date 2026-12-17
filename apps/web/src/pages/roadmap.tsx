@@ -43,7 +43,7 @@ function YearView({ d }: { d: RoadmapView }) {
           ))}
         </div>
       </div>
-      <Lane title="Events" nowAt={nowAt}>
+      <Lane title="Server events (lore)" nowAt={nowAt}>
         {d.events.map((e) => {
           const p = placeOn({ kind: "scheduled", from: e.from, ...(e.to !== undefined ? { to: e.to } : {}) }, d.year);
           return p ? (
@@ -326,7 +326,7 @@ export function RoadmapPage() {
   return (
     <Page
       title="Roadmap"
-      hint="The arcs of a year: what ran, what runs, what is on the roadmap and what follows what. An arc on the roadmap starts by itself when its schedule allows; a dashed bar is an estimate, never a date the service keeps. The conflicts below are warnings: a person may mean them."
+      hint="The arcs of a year: what ran, what runs, what is on the roadmap and what follows what. Here you put an arc on the roadmap, change its dates, and archive a year. An arc on the roadmap starts by itself when its schedule allows. A dashed bar is only an estimate; the warnings below may be what you meant."
     >
       <div className="flex flex-wrap items-center gap-2">
         <Button size="sm" variant="outline" aria-label="The year before" onClick={() => setYear(year - 1)}>
@@ -345,7 +345,7 @@ export function RoadmapPage() {
           <>
             <p className="text-sm text-muted-foreground">
               {d.schedule.held ? `The schedule is held since ${d.schedule.held.since.slice(0, 16).replace("T", " ")} (${d.schedule.held.why}). ` : d.schedule.on ? "The schedule runs. " : "The schedule is switched off on the Settings page. "}
-              {d.counts.running} running, {d.counts.scheduled} on the roadmap, {d.counts.waiting} in their window and waiting. This server runs {d.schedule.atOnce} at once (Settings).
+              {d.counts.running} running, {d.counts.scheduled} on the roadmap and not started, {d.counts.waiting} free to start but waiting for something. This server runs {d.schedule.atOnce} at once (Settings).
             </p>
             {d.conflicts.length || d.bars.some((b) => b.warnings?.length) ? (
               <Section title="What will not go as planned">

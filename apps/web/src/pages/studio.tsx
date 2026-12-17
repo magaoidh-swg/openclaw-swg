@@ -317,14 +317,13 @@ export function StudioPage() {
         <div className="text-xs text-muted-foreground">
           {info ? (
             <>
-              <Badge variant={info.ready ? "secondary" : "destructive"}>{info.ready ? "agent ready" : "agent not ready"}</Badge>{" "}
-              {info.tools.length} tools
+              <Badge variant={info.ready ? "secondary" : "destructive"}>{info.ready ? "the Writer is ready" : "the Writer is not ready"}</Badge>
               {info.problem ? <div className="mt-1 text-destructive">{info.problem}</div> : null}
             </>
           ) : problem ? (
-            <span className="text-destructive">The studio service is not answering: {problem}</span>
+            <span className="text-destructive">The Studio is not answering: {problem}</span>
           ) : (
-            "Connecting to the studio…"
+            "Connecting to the Studio…"
           )}
         </div>
         <ScrollArea className="min-h-0 flex-1">
@@ -343,7 +342,7 @@ export function StudioPage() {
           </ul>
         </ScrollArea>
         <p className="text-xs text-muted-foreground">
-          The agent reads the game and the lore and writes drafts. It cannot change the game or approve anything: drafts wait for you on the{" "}
+          The Writer reads the game and the lore and writes drafts. It cannot change the game or approve anything: drafts wait for you on the{" "}
           <Link className="underline" to="/lore?state=draft">
             Lore page
           </Link>
@@ -362,9 +361,9 @@ export function StudioPage() {
           )
         ) : (
           <div className="m-auto flex max-w-md flex-col items-center gap-3 p-6 text-center">
-            <h1 className="text-xl font-semibold tracking-tight">Write the world with the authoring AI</h1>
+            <h1 className="text-xl font-semibold tracking-tight">Studio: write with the Writer</h1>
             <p className="text-sm text-muted-foreground">
-              Tell it a story from start to end and it writes a complete, playable one: real places, real creatures, every line of every scene. Or ask for a theme, a server-wide event, an arc, a recurring character or a place. It checks the game for what exists, saves what it writes as a draft, and you approve it.
+              Tell the Writer a story from start to end and it writes a complete, playable one: real places, real creatures, every line of every scene. Or ask it for a theme, a server event, an arc, a recurring character or a place. It checks the game for what exists, saves what it writes as a draft on the Lore page, and you approve it there.
             </p>
             <Button onClick={start}>Start a conversation</Button>
           </div>
