@@ -27,6 +27,8 @@ export const WAKING_KINDS = new Set(["heard", "attacked", "half", "low", "defeat
 const SERVER_RUN_SCENE = /^st-/;
 /** Characters that answer by themselves (a world change's wv-, a story scene's sv-): the service answers them, and nobody is woken. */
 const ANSWERS_BY_ITSELF = /^(wv|sv)-/;
+/** An event's herald (wh-, issue #325): it counts who came, and what is said to it wakes nobody. */
+const HERALD = /^wh-/;
 /** A question an agent asked with ask (qa-), or a ticket's "is it fixed?" (qt-). A story's choice (qs-) is the server's own. */
 const AGENT_QUESTION = /^q[at]-[A-Za-z0-9_-]{1,37}$/;
 export const SPOKEN_MAX = 300;
@@ -86,7 +88,7 @@ export async function wakesOf(events: readonly AgentEvent[], look: WakeLookups):
   for (const ev of events) {
     if (ev.type === "scene") {
       if (!ev.scene || !ev.actor || !ev.who || !ev.kind || !WAKING_KINDS.has(ev.kind)) continue;
-      if (ANSWERS_BY_ITSELF.test(ev.scene)) continue;
+      if (ANSWERS_BY_ITSELF.test(ev.scene) || HERALD.test(ev.scene)) continue;
       if (SERVER_RUN_SCENE.test(ev.scene) && ev.kind !== "heard") continue;
       const who = ev.who.trim().toLowerCase();
       if (!who) continue;

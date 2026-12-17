@@ -27,6 +27,7 @@ import { offersSetting, STARTING_SETTING } from "@/lib/setting";
 import { payoutPreview, type TableRow } from "@/lib/payout";
 import { ActionsOff, act, useTools } from "@/pages/operate";
 import { planSteps, rehearsalLine, rehearsalsOn, type Rehearsal } from "@/lib/rehearsal";
+import { ATTENDANCE_MINUTES, attendanceState, attendeeWords, resultWords, EVENT_TOKEN_OPTIONS, HERALD_REACH, newAttendance, tokensFor, type AttendanceFields, type AttendanceView } from "@/lib/attendance";
 
 /** What a person can do with a piece of content in each state. */
 const NEXT: Record<ContentState, Array<{ to: ContentState; label: string }>> = {
@@ -718,6 +719,170 @@ function HolidayPicker({ value, onChange }: { value: string; onChange: (value: s
   );
 }
 
+/**
+ * An event that counts attendance (#325): a herald placed at its place, the rule (minutes within reach, or a word said to
+ * the herald), and the one token every account that comes gets when it ends.
+ */
+function AttendanceEditor({ value, holiday, onChange }: { value: unknown; holiday?: string; onChange: (value: AttendanceFields | undefined) => void }) {
+  const on = isRecord(value);
+  const a = (on ? value : newAttendance()) as AttendanceFields;
+  const herald = isRecord(a.herald) ? a.herald : {};
+  const reward = isRecord(a.reward) ? a.reward : newAttendance().reward;
+  const set = (next: Partial<AttendanceFields>) => onChange({ ...a, ...next });
+  const tokens = tokensFor(holiday);
+  const token = EVENT_TOKEN_OPTIONS.find((t) => t.kind === reward.kind && t.name === reward.name);
+  return (
+    <div className="flex flex-col gap-3 rounded-md border p-3">
+      <label className="flex items-center gap-2 text-sm font-medium">
+        <input type="checkbox" aria-label="Count attendance" checked={on} onChange={(e) => onChange(e.target.checked ? newAttendance() : undefined)} />
+        Count attendance, and give everyone who came the same token
+      </label>
+      <p className="max-w-2xl text-xs text-muted-foreground">
+        A herald stands at the event&apos;s place from its start to its end. Whoever stays within {HERALD_REACH} m of it for the minutes below, or says its word to it, attended. When the event ends, each account that attended gets the token once, at its next login: two characters of one player are paid once. The event needs an end.
+      </p>
+      {on ? (
+        <>
+          <PlacePicker planet={typeof herald.planet === "string" ? herald.planet : undefined} onPick={(p) => set({ herald: { ...herald, planet: p.planet, x: p.x, z: p.z } })} />
+          <div className="flex flex-wrap gap-4">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="herald-planet">The herald&apos;s planet</Label>
+              <PlanetSelect id="herald-planet" label="The herald's planet" className="w-48" value={typeof herald.planet === "string" ? herald.planet : undefined} onChange={(planet) => set({ herald: { ...herald, planet } })} />
+            </div>
+            {(["x", "z"] as const).map((k) => (
+              <div key={k} className="flex flex-col gap-1.5">
+                <Label htmlFor={`herald-${k}`}>{k}</Label>
+                <Input id={`herald-${k}`} className="w-28" type="number" min={-8000} max={8000} step={1} value={typeof herald[k] === "number" ? herald[k] : ""} onChange={(e) => set({ herald: { ...herald, [k]: e.target.value === "" || Number.isNaN(Number(e.target.value)) ? undefined : Number(e.target.value) } })} />
+              </div>
+            ))}
+          </div>
+          <PlaceCheck planet={herald.planet} x={herald.x} z={herald.z} onUse={(x, z) => set({ herald: { ...herald, x, z } })} />
+          <div className="flex flex-wrap gap-4">
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="herald-mobile">The herald&apos;s creature</Label>
+              <Input id="herald-mobile" className="w-48" placeholder="commoner" value={herald.mobile ?? ""} onChange={(e) => set({ herald: { ...herald, mobile: e.target.value.trim().toLowerCase() } })} />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="herald-name">Its name over its head</Label>
+              <Input id="herald-name" className="w-48" placeholder="Herald" value={herald.name ?? ""} onChange={(e) => set({ herald: { ...herald, name: e.target.value } })} />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="attendance-minutes">Minutes within reach</Label>
+              <Input id="attendance-minutes" className="w-28" type="number" min={1} max={240} value={a.minutes ?? ATTENDANCE_MINUTES} onChange={(e) => set({ minutes: e.target.value === "" ? undefined : Number(e.target.value) })} />
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor="attendance-word">Or its word (optional)</Label>
+              <Input id="attendance-word" className="w-40" placeholder="present" value={a.word ?? ""} onChange={(e) => set({ word: e.target.value.trim() || undefined })} />
+            </div>
+          </div>
+          <div className="flex flex-wrap items-end gap-4">
+            <div className="flex flex-col gap-1.5">
+              <Label>The token every attendee gets</Label>
+              <Select value={`${reward.kind}:${reward.name}`} onValueChange={(v) => {
+                const [kind, name] = v.split(":");
+                set({ reward: { kind: kind ?? "badge", name: name ?? "", count: kind === "badge" ? 1 : (reward.count ?? 1) } });
+              }}>
+                <SelectTrigger className="w-[26rem]" aria-label="The token every attendee gets">
+                  <SelectValue placeholder="Choose a token" />
+                </SelectTrigger>
+                <SelectContent>
+                  {tokens.map((t) => (
+                    <SelectItem key={t.name} value={`${t.kind}:${t.name}`}>
+                      {t.label} (worth {t.worth.toLocaleString("en-US")} each)
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+            {reward.kind === "static_item" ? (
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor="attendance-count">How many each</Label>
+                <Input id="attendance-count" className="w-24" type="number" min={1} max={50} value={reward.count ?? 1} onChange={(e) => set({ reward: { ...reward, count: Number(e.target.value) || 1 } })} />
+              </div>
+            ) : null}
+          </div>
+          <p className="max-w-2xl text-xs text-muted-foreground">
+            {token ? `${token.label} counts ${token.worth.toLocaleString("en-US")} credits' worth each against the budgets; an event's payouts together are held to the budget of an arc.` : "This token is not one this page offers: saving says whether the ruleset allows it."}{" "}
+            A holiday&apos;s currency is offered only when the event names that holiday above. The game&apos;s gear tokens (heroic, battlefield, Galactic Civil War) buy gear with stats: they are not offered here, and Official refuses them.
+          </p>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+/** Who came to an event, by character (never by account), and what was paid; a person may close it before its end. */
+function EventAttendance({ id }: { id: string }) {
+  const loaded = useLoad(() => api.get<{ attendance: AttendanceView | null; canClose: boolean }>(`events/${id}/attendance`), [id]);
+  const [busy, setBusy] = useState(false);
+  const v = loaded.data?.attendance;
+  if (!v) return null;
+  const close = async () => {
+    if (!window.confirm("Close the event now? Its herald leaves, and every account that attended is paid once. It cannot be opened again.")) return;
+    setBusy(true);
+    try {
+      toast.success((await api.closeEvent(id)).text);
+      loaded.reload();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Section title="Attendance">
+      <Card>
+        <CardHeader>
+          <CardTitle className="text-base">
+            {attendanceState(v)} {v.state === "waiting" || v.state === "closed" ? <span className="font-normal">{resultWords(v.result)}</span> : null}
+          </CardTitle>
+          <CardDescription>
+            Counted: {v.rule}. Every account that attended gets {v.reward}, once.{v.herald ? ` The herald: ${v.herald}.` : ""}
+            {v.opened ? ` Opened ${when(v.opened)}.` : ""}
+            {v.closed ? ` Closed ${when(v.closed)}.` : ""}
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="flex flex-col gap-3 text-sm">
+          {v.warning ? <p className="text-amber-700 dark:text-amber-400">{v.warning}.</p> : null}
+          {v.state === "closing" && v.result ? <p className="text-muted-foreground">{v.result}</p> : null}
+          {v.attendees.length ? (
+            <div className="flex flex-col divide-y">
+              {v.attendees.map((a) => (
+                <div key={a.character} className="flex flex-wrap items-center gap-3 py-2">
+                  <Link className="font-medium text-primary underline-offset-4 hover:underline" to={`/characters/${a.character}`}>
+                    {a.character}
+                  </Link>
+                  <span className="text-muted-foreground tabular-nums">{a.minutes} min within reach</span>
+                  {a.said ? <Badge variant="secondary">said the word</Badge> : null}
+                  <Badge variant={a.paid ? "default" : a.attended ? "secondary" : "outline"}>{attendeeWords(a)}</Badge>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p className="text-muted-foreground">Nobody has come near the herald yet.</p>
+          )}
+          {v.payouts.length ? (
+            <div className="flex flex-col gap-1">
+              <p className="font-medium">Paid</p>
+              {v.payouts.map((p) => (
+                <p key={p.character}>
+                  {p.character}: {p.result ?? "waiting for their next login"}
+                </p>
+              ))}
+            </div>
+          ) : null}
+          {loaded.data?.canClose && (v.state === "open" || v.state === "closing") ? (
+            <div>
+              <Button variant="outline" disabled={busy} onClick={() => void close()}>
+                Close it now and pay
+              </Button>
+            </div>
+          ) : null}
+        </CardContent>
+      </Card>
+    </Section>
+  );
+}
+
 function DetailsEditor({ kind, data, onChange }: { kind: ContentKind; data: string; onChange: (data: string) => void }) {
   const held = readDetails(data);
   const lists = LISTS[kind] ?? [];
@@ -731,12 +896,14 @@ function DetailsEditor({ kind, data, onChange }: { kind: ContentKind; data: stri
     else next[key] = value;
     write(next);
   };
-  const fixed = Object.fromEntries(Object.entries(held).filter(([key]) => known.some((k) => k.key === key) || (kind === "event" && key === "holiday")));
-  // an event's holiday has its own picker above
-  const others = Object.fromEntries(Object.entries(held).filter(([key]) => !known.some((k) => k.key === key) && !(kind === "event" && key === "holiday")));
+  const own = (key: string) => kind === "event" && (key === "holiday" || key === "attendance");
+  const fixed = Object.fromEntries(Object.entries(held).filter(([key]) => known.some((k) => k.key === key) || own(key)));
+  // an event's holiday and its attendance have their own fields above
+  const others = Object.fromEntries(Object.entries(held).filter(([key]) => !known.some((k) => k.key === key) && !own(key)));
   return (
     <div className="flex flex-col gap-4">
       {kind === "event" ? <HolidayPicker value={typeof held.holiday === "string" ? held.holiday : ""} onChange={(v) => set("holiday", v || undefined)} /> : null}
+      {kind === "event" ? <AttendanceEditor value={held.attendance} holiday={typeof held.holiday === "string" ? held.holiday : undefined} onChange={(v) => set("attendance", v)} /> : null}
       {kind === "place" ? <PlacePicker planet={typeof held.planet === "string" ? held.planet : undefined} onPick={(p) => write({ ...held, planet: p.planet, x: p.x, z: p.z })} /> : null}
       {kind === "place" ? <PlaceCheck planet={held.planet} x={held.x} z={held.z} onUse={(x, z) => write({ ...held, x, z })} /> : null}
       {fields.length ? (
@@ -1121,6 +1288,7 @@ export function LoreItemPage() {
           ) : null}
           {c.kind === "story" && (c.state === "approved" || c.state === "active") ? <StartStory id={c.id} /> : null}
           {c.kind === "story" && c.state !== "archived" ? <RehearseStory content={c} /> : null}
+          {c.kind === "event" ? <EventAttendance id={c.id} /> : null}
           {c.kind === "story" && outline ? (
             <Section title="What happens, step by step">
               <Card>

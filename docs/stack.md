@@ -66,7 +66,7 @@ application uses, with an example for each.
 | Page | Shows | Can do |
 |---|---|---|
 | Studio | A chat with the authoring agent: it looks things up in the game and saves drafts | Tell it a story, or ask for a theme, a server event, an arc, a character, a place |
-| Lore | Everything written about the world, by kind and state. It is the script, not a record of what happened | Write, edit (each save is a version), approve, switch on, end, archive. Each kind has its own fields: a place its planet and coordinates, a character the creature it appears as and what it knows (short facts, a row each), an arc who it is for and its phases, a playable story its quests and steps |
+| Lore | Everything written about the world, by kind and state. It is the script, not a record of what happened | Write, edit (each save is a version), approve, switch on, end, archive. Each kind has its own fields: a place its planet and coordinates, a character the creature it appears as and what it knows (short facts, a row each), an arc who it is for and its phases, a playable story its quests and steps, an event its holiday and whether it counts attendance. An event that counts attendance shows who came, by character, and what was paid, and can be closed before its end |
 | Arcs, and one arc | Stories for many players at once: who each is for, its phases, which one runs, its count, who took part, the arc's budget with what it has given, the log; when it runs, and where it stands on the roadmap (scheduled, waiting and why, started, missed and why) | Start, put on the roadmap or take off it, count, advance, suspend, resume, cancel |
 
 **In the game**: what is in the game now, and who is playing what.

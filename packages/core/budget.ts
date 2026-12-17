@@ -14,6 +14,7 @@
  * where the gift is made (drivers/swg-source/gm.ts): an agent's call waits for a person, a
  * person's own call goes on and is recorded, the service's own payout from an arc is not paid.
  */
+import { tokenWorth } from "./tokens.js";
 
 /** The three budgets, each in credits' worth (see `creditValue`). */
 export interface Budgets {
@@ -122,11 +123,14 @@ export const BUFF_VALUE = 100;
 
 /**
  * A gift in credits' worth, which is what the budgets count. Credits are their amount; experience
- * is a tenth of its amount, rounded up; an object (an item, a template, the builder terminal) is
- * 1,000 each; a skill is 5,000; a buff is 100.
+ * is a tenth of its amount, rounded up; an object (an item, a template, a badge, the builder
+ * terminal) is 1,000 each, unless it is one of the game's tokens with a worth of its own
+ * (`EVENT_TOKENS` in tokens.ts: 100 for a holiday coin); a skill is 5,000; a buff is 100.
  */
-export function creditValue(kind: string, amount: number): number {
+export function creditValue(kind: string, amount: number, name?: string): number {
   const n = Number.isFinite(amount) && amount > 0 ? amount : 1;
+  const worth = tokenWorth(kind, name);
+  if (worth !== undefined) return worth * Math.round(n);
   switch (kind) {
     case "credits":
       return Math.round(n);
@@ -146,7 +150,7 @@ export function rewardGifts(rewards: ReadonlyArray<{ kind: string; name?: string
   return (rewards ?? []).map((r) => ({ kind: r.kind, ...(r.name ? { name: r.name } : {}), amount: r.count ?? 1 }));
 }
 
-export const totalValue = (gifts: readonly GiftItem[]): number => gifts.reduce((sum, g) => sum + creditValue(g.kind, g.amount), 0);
+export const totalValue = (gifts: readonly GiftItem[]): number => gifts.reduce((sum, g) => sum + creditValue(g.kind, g.amount, g.name), 0);
 
 const sumOf = (gifts: readonly GiftItem[], kind: string) => gifts.filter((g) => g.kind === kind).reduce((sum, g) => sum + g.amount, 0);
 

@@ -178,6 +178,8 @@ import { createQuestItems } from "./quest-items.js";
 import { nearbyPlayers, REHEARSAL_RANGE } from "./rehearsal.js";
 import { parseStaffFlags } from "../../packages/core/tells.js";
 import { RULESET_WORDS } from "../../packages/core/ruleset.js";
+import { checkAttendance, rewardVerdict, rewardWords } from "../../packages/core/attendance.js";
+import { createEvents } from "./events.js";
 import { appliesNow, checkContent, CONTENT_KIND_HELP, ContentProblem, formatContentFull, formatContentLine } from "../../packages/core/content.js";
 import { CANON_STATES, CONTENT_ID, CONTENT_KINDS, type Content, type ContentKind } from "../../packages/core/store.js";
 import { sharedStore, STORY_BRIEF_MAX, STORY_ID, STORY_NOTE_MAX, STORY_OPEN_MAX, STORY_RESULTS, storyId, type Store } from "../../packages/core/store.js";
@@ -1520,16 +1522,47 @@ export function createGm(d: GmDeps) {
    */
   async function holidayCheck(data: string, signal?: AbortSignal): Promise<{ problems: string[]; note: string }> {
     let h;
+    let attendance;
     try {
       h = checkHoliday(JSON.parse(data));
+      // its end was checked with the rest of the entry (checkContent): only the herald and the reward are looked at here
+      attendance = checkAttendance(JSON.parse(data), h, "checked");
     } catch {
       return { problems: [], note: "" }; // checkContent has said what is wrong
     }
-    if (!h) return { problems: [], note: "" };
-    const c = await holidays.check(h, signal);
-    if (c.problem) return { problems: [c.problem], note: "" };
-    return { problems: [], note: c.unknown ? ` ${c.unknown}.` : ` ${HOLIDAYS[h]} starts on its start and stops on its end, by this server's clock.` };
+    const problems: string[] = [];
+    let note = "";
+    if (attendance) {
+      // An event that counts attendance (#325): its herald and its token are the game's, and the ruleset may refuse the token
+      problems.push(...(await verifyWorld([{ title: "the herald", world: [attendance.herald], rewards: [attendance.reward] }])));
+      const verdict = rewardVerdict(attendance.reward, (await rulesetNow(s)).ruleset);
+      if (verdict.refused) problems.push(verdict.refused);
+      note += ` Attendance is counted from its start to its end by its herald, and every account that attends is paid ${rewardWords(attendance.reward)} once.${verdict.warning ? ` WARNING: ${verdict.warning}.` : ""}`;
+    }
+    if (h) {
+      const c = await holidays.check(h, signal);
+      if (c.problem) problems.push(c.problem);
+      else note += c.unknown ? ` ${c.unknown}.` : ` ${HOLIDAYS[h]} starts on its start and stops on its end, by this server's clock.`;
+    }
+    return problems.length ? { problems, note: "" } : { problems, note };
   }
+
+  /** Events that count attendance (events.ts): the herald, the presences, the accounts and the one payout per account. */
+  const eventsOf = createEvents({
+    store: () => stories(),
+    iso: d.iso,
+    gameBoot: async (signal) => (d.gameBoot ? d.gameBoot(signal) : undefined),
+    dbUnset: () => (d.dbUnset ? d.dbUnset() : "this server does not read the game's database"),
+    ...(d.sqlplus ? { sqlplus: d.sqlplus } : {}),
+    ruleset: async () => (await rulesetNow(s)).ruleset,
+    syncWorld: () => void api.syncWorld(),
+    dropWorld: async (key) => {
+      const store = await stories();
+      const boot = (await d.gameBoot?.()) ?? "";
+      for (const c of await store.worldChanges()) if (c.key === key) await takeOut(store, c, specOf(c), boot);
+    },
+    payPending: () => void api.payPending(),
+  });
 
   /** The ground: the bridge verb resource, and players' structures a world change keeps clear of (ground.ts). */
   const ground = createGround({
@@ -1723,7 +1756,10 @@ export function createGm(d: GmDeps) {
       }
       const k = kind as GrantKind;
       let name: string | undefined;
-      if (k !== "frog" && k !== "credits") {
+      if (k === "badge") {
+        name = nameArg(p.name, SLOT_NAME, "kind=badge needs name: the badge's collection slot name (letters, digits, _), such as bdg_community_live_event; find it with find under datatables/collection");
+        if (p.count !== undefined && p.count !== null && p.count !== "" && Number(p.count) !== 1) throw new Refusal("kind=badge: a badge is held once, so count is 1 or left out");
+      } else if (k !== "frog" && k !== "credits") {
         if (typeof p.name !== "string" || !ITEM_NAME.test(p.name.trim())) {
           throw new Refusal(`kind=${k} needs name: ${k === "template" ? "an object template path (object/…/x.iff)" : k === "xp" ? "the xp type" : `the ${k} name`} (letters, digits, _ . / : -); find names with catalog`);
         }
@@ -1747,7 +1783,8 @@ export function createGm(d: GmDeps) {
       const detail = `${k}${name ? ` ${name}` : ""}${count !== undefined ? ` x${count}` : ""} to ${player}`;
       let out: string;
       try {
-        out = await asyncVerb("grant", { player, kind: k, name, count }, { tool: "grant", player, detail, undoable }, signal);
+        // a badge is the game's own verb badge (badge.grantBadge), given through here so that it is counted and recorded
+        out = k === "badge" ? await asyncVerb("badge", { player, action: "grant", name }, { tool: "grant", player, detail, undoable: false }, signal) : await asyncVerb("grant", { player, kind: k, name, count }, { tool: "grant", player, detail, undoable }, signal);
       } catch (e) {
         if (from?.promise !== undefined) await (await stories()).settleGift(from.promise, "dropped", d.iso()).catch(() => undefined);
         throw e;
@@ -2524,6 +2561,10 @@ export function createGm(d: GmDeps) {
           if (!online.get(due.player)) continue;
           const written = JSON.parse(due.rewards) as ChronicleReward[];
           if (!(await store.claimPayout(due.n, d.iso()))) continue;
+          // an event's attendance (#325) is paid the same way, with the event's id where an arc's is: counted to the event
+          const event = (await store.getEventRun(due.arc)) !== undefined;
+          const what = event ? "event" : "arc";
+          const log = async (kind: string, text: string) => (event ? undefined : store.addArcLog(due.arc, kind, text, d.iso()));
           // Held to the reward table for this character's level, like any other gift (#268): what is above it is cut,
           // and the record says so. A level that cannot be read is taken as level 1.
           const level = rewardTable(await levelOf(due.player, signal));
@@ -2533,16 +2574,16 @@ export function createGm(d: GmDeps) {
           const worth = totalValue(rewardGifts(rewards));
           const spent = await store.giftSum({ arc: due.arc });
           if (spent + worth > budgets.arc) {
-            const why = `NOT paid: the arc's budget is ${fmt(budgets.arc)} credits, ${fmt(spent)} of it are given or promised, and this payout is worth ${fmt(worth)}`;
+            const why = `NOT paid: the ${what}'s budget is ${fmt(budgets.arc)} credits, ${fmt(spent)} of it are given or promised, and this payout is worth ${fmt(worth)}`;
             await store.markPayoutPaid(due.n, why, d.iso());
-            await store.addArcLog(due.arc, "budget", `${due.player}, for phase ${due.phase + 1}: ${why}. Nothing more is paid from this arc while it would go over; a person can give it by hand (grant), or raise the setting budgetArc`, d.iso());
+            await log("budget", `${due.player}, for phase ${due.phase + 1}: ${why}. Nothing more is paid from this ${what} while it would go over; a person can give it by hand (grant), or raise the setting budgetArc`);
             continue;
           }
           const done: string[] = [];
           for (const r of rewards) {
             try {
               // The arc was approved by a person, rewards and all: paying them is not asked about again.
-              const out = await asService(() => api.grant({ player: due.player, kind: r.kind, name: r.name, count: r.count }, signal, { source: "arc", arc: due.arc, phase: due.phase, text: `phase ${due.phase + 1}${cut.length ? `, cut to the reward table for level ${level.level}` : ""}` }));
+              const out = await asService(() => api.grant({ player: due.player, kind: r.kind, name: r.name, count: r.count }, signal, event ? { source: "event", arc: due.arc, text: "attended" } : { source: "arc", arc: due.arc, phase: due.phase, text: `phase ${due.phase + 1}${cut.length ? `, cut to the reward table for level ${level.level}` : ""}` }));
               done.push(`${rewardText(r)} ${/result: .* ok /.test(out) ? "paid" : "sent, result not seen"}`);
             } catch (e) {
               done.push(`${rewardText(r)} NOT paid (${e instanceof Error ? e.message : String(e)})`);
@@ -2551,7 +2592,7 @@ export function createGm(d: GmDeps) {
           if (cutNote) done.push(cutNote);
           if (!rewards.length && !cutNote) done.push("nothing to pay");
           await store.markPayoutPaid(due.n, done.join(", "), d.iso());
-          await store.addArcLog(due.arc, "payout", `${due.player}, for phase ${due.phase + 1}: ${done.join(", ")}`, d.iso());
+          await log("payout", `${due.player}, for phase ${due.phase + 1}: ${done.join(", ")}`);
           paid += 1;
         }
       } catch (e) {
@@ -2751,6 +2792,12 @@ export function createGm(d: GmDeps) {
 
     /** The clock's part for the holidays (main.ts, every minute): each named by an approved event runs while one is in force. */
     syncHolidays: (signal?: AbortSignal) => holidays.sync(signal),
+    /** The clock's part for the events that count attendance (main.ts, every minute): open, keep, read accounts, close (events.ts). */
+    syncEvents: (signal?: AbortSignal) => eventsOf.sync(signal),
+    /** A person closes an event that counts attendance before its end; a second close pays nothing. */
+    closeEvent: (id: string, signal?: AbortSignal) => eventsOf.close(id, signal),
+    /** What the Lore page shows of an event's attendance: by character, never by account. */
+    eventView: (id: string) => eventsOf.view(id),
     /** The Settings page's holidays: the keys this game was started with, what runs, the events that name each. */
     holidaysView: (signal?: AbortSignal) => holidays.view(signal),
     /** An event's fields that name a holiday this game cannot start: what is wrong, for the data API's save and approval. */
@@ -3396,6 +3443,8 @@ export function createGm(d: GmDeps) {
      * quest that follows it, once. Called by the event intake; never throws.
      */
     async gameEvents(events: readonly AgentEvent[], signal?: AbortSignal): Promise<void> {
+      // an event's herald and every logout: presences at the events that count attendance (#325)
+      await eventsOf.seen(events);
       for (const ev of events) {
         if (ev.type === "answer") {
           await verbs.answered(ev); // an agent's question or a ticket's; a story's choice is the runner's, below

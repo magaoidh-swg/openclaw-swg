@@ -935,7 +935,7 @@ export interface Gift {
   amount: number;
   /** In credits' worth, which the budgets count. */
   value: number;
-  source: "tool" | "quest" | "arc";
+  source: "tool" | "quest" | "arc" | "event";
   story?: string;
   arc?: string;
   phase?: number;
@@ -1165,6 +1165,8 @@ export const api = {
   logout: () => post<{ signedIn: boolean }>("/api/logout", {}),
   saveContent: (content: Omit<Partial<Content>, "data" | "scope"> & { data?: unknown; scope?: { planets: string[] } | null }) => post<Content>("/api/content", content),
   setContentState: (id: string, state: ContentState) => post<Content>(`/api/content/${id}/state`, { state }),
+  /** Close an event that counts attendance before its end (#325): it pays every account that came, once. */
+  closeEvent: (id: string) => post<{ text: string }>(`/api/events/${id}/close`, {}),
   /** A new draft with the same words: to tell an arc again, or to start from a piece that worked. */
   copyContent: (id: string) => post<Content>(`/api/content/${id}/copy`, {}),
   correctOutcome: (arc: string, outcome: string) => post<ArcRun>(`/api/arcs/${arc}/outcome`, { outcome }),

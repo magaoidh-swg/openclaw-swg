@@ -372,6 +372,11 @@ export interface WebOptions {
   verifyEvent?: (data: string) => Promise<string[]>;
   /** The game's shipped holidays for the Settings page: its keys, what runs, the events that name each. Unset: this server has none. */
   holidays?: () => Promise<unknown>;
+  /**
+   * An event's attendance (#325): who came, by character (never by account), and what was paid. `close` closes it before
+   * its end, and pays: unset, the page only shows it (the operator's actions are off). Unset: this server counts none.
+   */
+  attendance?: { view: (event: string) => Promise<unknown>; close?: (event: string) => Promise<string> };
   /** The rehearsals of drafts that are not over (#334), with their own logs. Unset: this server has none. */
   rehearsals?: () => Promise<unknown[]>;
   /** The planets' maps as the game has them. Unset: this server has none (another driver, or no game). */
@@ -1131,6 +1136,13 @@ export function createWeb(o: WebOptions): WebHandler {
       if (typeof many === "number") await store.setSetting(ARCS_AT_ONCE_KEY, String(many), "operator", at);
       return json(res, 200, await scheduleView(store));
     }
+    const closeOf = /^\/api\/events\/([a-z0-9-]{1,80})\/close$/.exec(path);
+    if (closeOf && req.method === "POST") {
+      if (!o.attendance?.close) return json(res, 403, { error: "this server does not let the web application close an event (SWG_MCP_WEB_ACTIONS)" });
+      const event = await store.getContent(closeOf[1] ?? "");
+      if (!event || event.kind !== "event") return json(res, 404, { error: "no such event" });
+      return json(res, 200, { text: await o.attendance.close(event.id) });
+    }
     // A person corrects the outcome an arc ended with, until an arc that follows it has started.
     const outcomeOf = /^\/api\/arcs\/([a-z0-9-]{1,80})\/outcome$/.exec(path);
     if (outcomeOf && req.method === "POST") {
@@ -1565,6 +1577,9 @@ export function createWeb(o: WebOptions): WebHandler {
       });
     }
     if (path === "/api/rehearsals") return json(res, 200, { rehearsals: o.rehearsals ? await o.rehearsals() : [] });
+    // An event's attendance (#325): who came, by character, and what was paid; and closing it before its end.
+    const attendanceOf = /^\/api\/events\/([a-z0-9-]{1,80})\/attendance$/.exec(path);
+    if (attendanceOf) return json(res, 200, { attendance: o.attendance ? ((await o.attendance.view(attendanceOf[1] ?? "")) ?? null) : null, canClose: Boolean(o.attendance?.close) });
     if (path === "/api/holidays") {
       // The game's shipped holidays: the keys it was started with, what runs, and the events of the lore that name each.
       if (!o.holidays) return json(res, 200, { missing: "this server has no game whose holidays it can start", holidays: [], events: [] });
