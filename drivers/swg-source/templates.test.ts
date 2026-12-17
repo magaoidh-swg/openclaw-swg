@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { templateClass } from "../../packages/core/world.js";
+import { keepsScripts, templateClass } from "../../packages/core/world.js";
 import { createTemplateReader, placedTemplates, readTpf, workingObjects } from "./templates.js";
 
 // The lines below are the game's own files, as SWG Source ships them (dsrc, object/…): a template is read as the game has it.
@@ -108,5 +108,17 @@ describe("what a template does, read from the game's files (issue #267)", () => 
     expect(await workingObjects("grant", { kind: "template", name: "object/tangible/terminal/made_up.iff" }, read)).toContain("a terminal is given by the developer's mode only");
     expect(await workingObjects("grant", { kind: "static_item", name: "item_x" }, read)).toBeUndefined();
     expect(await workingObjects("world", { action: "place", kind: "object", template: "object/static/x.iff" })).toContain("this server cannot read the game's files");
+  });
+});
+
+describe("which placement keeps its template's scripts on bridge 7 (issue #267)", () => {
+  it("only the developer's, and only for a template that does something", () => {
+    const bank = templateClass({ scripts: ["terminal.bank"], type: "GOT_terminal_bank" });
+    expect(keepsScripts(true, bank)).toBe(true);
+    expect(keepsScripts(false, bank)).toBe(false);
+    for (const inert of [templateClass({ scripts: [] }), templateClass({ scripts: ["object.sign"] }), templateClass({ scripts: ["item.container.base.base_container"] })]) expect(keepsScripts(true, inert)).toBe(false);
+    // files that could not be read: nothing says it does something, so its scripts go
+    expect(keepsScripts(true, { class: "unread", why: "x" })).toBe(false);
+    expect(keepsScripts(true, undefined)).toBe(false);
   });
 });

@@ -138,6 +138,16 @@ export function templateClass(facts: TemplateFacts): TemplateVerdict {
   return { class: "scenery", what: "scenery" };
 }
 
+/**
+ * Whether a world object or a prop is placed with its template's scripts kept (`scripts=keep`): bridge 7 and later
+ * otherwise take them off what `world` (kind object) and `prop` create, the second lock of issue #267. Only a call of
+ * the developer's mode keeps them, and only for a template read to do something: scenery, a container or a sign
+ * loses them, and so does a template whose files could not be read. An older bridge ignores the parameter.
+ */
+export function keepsScripts(developer: boolean, read: TemplateRead | undefined): boolean {
+  return developer && read?.class === "working";
+}
+
 /** The sentence a refusal of a working template gives. */
 export function workingRefusal(template: string, verdict: TemplateVerdict): string {
   return `${template} is ${verdict.what}: a working object, which would work for anyone who reaches it, with no gift recorded and no budget counted. Only scenery, containers and signs are placed outside the developer's mode, and no approval changes that`;

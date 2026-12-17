@@ -38,7 +38,7 @@ import {
   type JournalEntry,
   forGameChat,
 } from "./bridge.js";
-import { bridgeSummary, bridgeZero, hasVerb, lacking, missingVerb, parseHello, type BridgeInfo } from "./hello.js";
+import { bridgeSummary, bridgeZero, detachesScripts, hasVerb, lacking, missingVerb, parseHello, type BridgeInfo } from "./hello.js";
 import { Refusal } from "./parse.js";
 import { deskOf } from "./tickets.js";
 import { setReasonAsker, setTicketAsker } from "./ticketask.js";
@@ -634,9 +634,9 @@ export function createVerbs(d: VerbDeps) {
       return info ? bridgeSummary(info) : "unknown (the game does not answer)";
     },
     /** The bridge for the Now page: what it is, and what this service uses that it lacks. Undefined while the game is not up. */
-    async bridgeView(signal?: AbortSignal): Promise<{ text: string; bridge: number; hello: boolean; protocol: number; eval?: boolean; verbs: string[]; lacks: Array<{ verb: string; since: number; use: string }> } | undefined> {
+    async bridgeView(signal?: AbortSignal): Promise<{ text: string; bridge: number; hello: boolean; protocol: number; eval?: boolean; detached: boolean; verbs: string[]; lacks: Array<{ verb: string; since: number; use: string }> } | undefined> {
       const info = await bridgeInfo(signal).catch(() => undefined);
-      return info ? { text: bridgeSummary(info), bridge: info.bridge, hello: info.hello, protocol: info.protocol, ...(info.eval !== undefined ? { eval: info.eval } : {}), verbs: info.verbs, lacks: lacking(info) } : undefined;
+      return info ? { text: bridgeSummary(info), bridge: info.bridge, hello: info.hello, protocol: info.protocol, ...(info.eval !== undefined ? { eval: info.eval } : {}), detached: detachesScripts(info), verbs: info.verbs, lacks: lacking(info) } : undefined;
     },
     need,
     has,

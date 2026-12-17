@@ -34,9 +34,26 @@ export function loginKept(kept: NonNullable<LoginView["kept"]>): string {
 }
 
 /** One line about the game's bridge for the Now page; undefined when the service said nothing (the game is down, or an older service). */
-export function bridgeWords(bridge: { text: string; lacks: Array<{ use: string; since: number }> } | undefined): { text: string; lacks: string[]; needs?: number } | undefined {
+export function bridgeWords(bridge: { text: string; bridge?: number; hello?: boolean; detached?: boolean; lacks: Array<{ use: string; since: number }> } | undefined): { text: string; lacks: string[]; needs?: number; scripts?: { detached: boolean; text: string } } | undefined {
   if (!bridge) return undefined;
   const lacks = bridge.lacks.map((l) => l.use);
   const head = bridge.text.split("; not in this game:")[0] ?? bridge.text;
-  return lacks.length ? { text: head, lacks, needs: Math.max(...bridge.lacks.map((l) => l.since)) } : { text: head, lacks };
+  const scripts = scriptsWords(bridge);
+  return { text: head, lacks, ...(lacks.length ? { needs: Math.max(...bridge.lacks.map((l) => l.since)) } : {}), ...(scripts ? { scripts } : {}) };
+}
+
+/** The bridge that takes a template's scripts off what the game master places (the protocol's version table). */
+export const DETACHING_BRIDGE = 7;
+
+/**
+ * Whether what the game master places works as its template says: the second lock of issue #267. Undefined when the
+ * service did not say (an older service, or the game is down).
+ */
+export function scriptsWords(bridge: { bridge?: number; hello?: boolean; detached?: boolean }): { detached: boolean; text: string } | undefined {
+  if (bridge.detached === undefined) return undefined;
+  if (bridge.detached) {
+    return { detached: true, text: "What the game master places as a world object or a prop has its template's scripts taken off by the game: a terminal placed so cannot bank, sell or build. Only the developer's mode keeps them, for a template that does something" };
+  }
+  const name = bridge.hello ? `bridge ${bridge.bridge ?? "?"}` : "bridge 0";
+  return { detached: false, text: `This game runs ${name}, which does not take a template's scripts off what the game master places: a placed object works as its template says, and this service's refusal of working templates is the only lock. Bridge ${DETACHING_BRIDGE} adds the second: update the game's scripts` };
 }
