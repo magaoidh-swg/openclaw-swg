@@ -263,7 +263,7 @@ export function turnHeader(o: { name: string; player: string; limits: TurnLimits
       ? []
       : [
           o.where ? `Where ${o.player} is now, read from the game as this turn started:\n${o.where}` : `Where ${o.player} is could not be read as this turn started: read it (situation) before you answer a question about places.`,
-          "A distance or a direction you give is one worked out from where they are and a place you looked up. Never guess one.",
+          "A place you look up (catalog kind=place) comes with how far and which way it is from them, worked out by this server: give that distance and direction as they are. Never work one out yourself, and never guess one.",
         ];
   return [
     `You answer tells in game as ${o.name}. This turn was started by ${o.player}: you act for ${o.player} and nobody else, and this server refuses a change to anyone else.`,
