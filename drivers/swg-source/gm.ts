@@ -181,6 +181,7 @@ import { RULESET_WORDS } from "../../packages/core/ruleset.js";
 import { checkAttendance, rewardVerdict, rewardWords } from "../../packages/core/attendance.js";
 import { createEvents } from "./events.js";
 import { auditLines, createAudit } from "./audit.js";
+import { LOG_FILES_SH, parseLogFiles } from "../../packages/core/game-log.js";
 import { appliesNow, checkContent, CONTENT_KIND_HELP, ContentProblem, formatContentFull, formatContentLine } from "../../packages/core/content.js";
 import { CANON_STATES, CONTENT_ID, CONTENT_KINDS, type Content, type ContentKind } from "../../packages/core/store.js";
 import { sharedStore, STORY_BRIEF_MAX, STORY_ID, STORY_NOTE_MAX, STORY_OPEN_MAX, STORY_RESULTS, storyId, type Store } from "../../packages/core/store.js";
@@ -1557,6 +1558,19 @@ export function createGm(d: GmDeps) {
     readFile: async (relative, signal) => {
       if (!d.mainPath) return undefined;
       const r = await d.exec(["cat", "--", d.mainPath(relative)], { allowFail: true }, signal);
+      return r.code === 0 ? r.stdout : undefined;
+    },
+    // the game's own log files (game-log.ts): listed, then read from their end; the path is an argument, never shell text
+    logFiles: async (relative, signal) => {
+      if (!d.mainPath) return "this server does not say where the game's folder is";
+      const base = d.mainPath(relative);
+      const r = await d.exec(["sh", "-c", LOG_FILES_SH, "sh", base], { allowFail: true }, signal);
+      if (r.code !== 0) return `the game's log files could not be listed in its container (exit ${r.code})`;
+      return parseLogFiles(r.stdout, base).map((f) => ({ ...f, path: `${relative}${f.path.slice(base.length)}` }));
+    },
+    logTail: async (relative, bytes, signal) => {
+      if (!d.mainPath) return undefined;
+      const r = await d.exec(["tail", "-c", String(Math.max(0, Math.floor(bytes))), "--", d.mainPath(relative)], { allowFail: true }, signal);
       return r.code === 0 ? r.stdout : undefined;
     },
     testCharacters: () => testCharactersNow(s),

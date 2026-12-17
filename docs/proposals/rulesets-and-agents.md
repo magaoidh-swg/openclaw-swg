@@ -440,9 +440,9 @@ What the design fixes: the report is read only, for the owner only, and says wha
 |---|---|---|
 | Every gift the game master made, by route | The store's `gift` table (the Given page) | Yes, in code |
 | Every call an agent or a person made | The activity log (`tool_call`) | Yes, in code |
-| Admin commands that created or gave something, with who ran them | The game's customer service log: `script/gm/cmd.java` writes to `CustomerServiceLog` ([game-systems.md](game-systems.md)) | It lands nowhere as the game ships: both log targets are commented out ([note](../knowledge/the-game-keeps-no-customer-service-log.md)). Turning it on, and its reader, wait for the owner (#333) |
-| Trades, bank and bazaar transfers from a team or test character to another | The same log (`Trade:`, `Money:`, `Bank:`, `Auction:`); the bazaar's listings now in `market_auctions` | The listings now: read by the report. The rest: in that log, once it is on. Mail that carries an item: none found |
-| The team by account | `players.station_id` for the test list and the staff characters | Read by the report; an admin account with no character on either list is not found |
+| Admin commands that created or gave something, with who ran them | The game's customer service log: the engine writes every admin command a character runs with its target and arguments, and `script/gm/cmd.java` writes what some of them gave; god mode on its own channel ([note](../knowledge/the-game-keeps-no-customer-service-log.md)) | It lands nowhere as the game ships. Three lines in `localOptions.cfg` and a restart turn both logs on (the owner approved it for the NGE server); the report then reads the team's lines from the files' newest end. In the source; not yet seen on a running game |
+| Trades, bank and bazaar transfers from a team or test character to another | The same log (`Trade:`, `Money:`, `Bank:`, `Auction:`); the bazaar's listings now in `market_auctions` | The listings now: read by the report. The rest: read from that log, once it is on. Mail that carries an item: none found |
+| The team by account | `players.station_id` for the test list and the staff characters | Read by the report; an admin account with no character on either list is found only when the game's log shows it using an admin power |
 | The same on Core3 | Core3's logs | Not found |
 | What is not covered | A row of its own, listing each source the game did not give | |
 

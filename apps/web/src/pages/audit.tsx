@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { api, type AuditReport } from "@/lib/api";
-import { AUDIT_DAYS, recordState } from "@/lib/audit";
+import { AUDIT_DAYS, fileRead, LOG_LINES_TO_ADD, logKind, recordState } from "@/lib/audit";
 import { when } from "@/lib/format";
 
 const num = (n: number) => n.toLocaleString("en-US");
@@ -35,7 +35,7 @@ export function AuditPage() {
   return (
     <Page
       title="Audit"
-      hint="For the owner alone. What this application knows about what was given and changed and by whom, the team's characters by account and what they sell on the bazaar, and what the game itself does not record. Read only. It names characters and accounts: nothing of it belongs in a public place."
+      hint="For the owner alone. What this application knows about what was given and changed and by whom, the team's characters by account and what they sell on the bazaar, what the game's own logs say the team did as administrators, and what none of it records. Read only. It names characters and accounts: nothing of it belongs in a public place."
       actions={
         <div className="flex flex-wrap gap-2">
           {AUDIT_DAYS.map((d) => (
@@ -183,12 +183,70 @@ export function AuditPage() {
               </CardContent>
             </Card>
           </Section>
+          <Section title="What the team did, from the game's own logs">
+            <Card>
+              <CardHeader>
+                <CardDescription>
+                  Admin commands, god mode, trades and credits of the team&apos;s characters since {when(report.since)}, read from the newest end of the game&apos;s customer service and god mode logs. A character on neither list shows here when the log shows it using an admin power. No account and no address is shown.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-3 text-sm">
+                {report.gameLog.why ? <p className="text-amber-700 dark:text-amber-400">Not read: {report.gameLog.why}.</p> : null}
+                {report.logging.customerService === "off" && report.logging.godMode === "off" ? (
+                  <div className="flex flex-col gap-1">
+                    <p className="text-muted-foreground">
+                      To turn them on, add these lines to the game&apos;s <span className="font-mono text-xs">exe/linux/localOptions.cfg</span> (on a deployment that adds a custom folder&apos;s .cfg files to it, a .cfg file there), then restart the game with nobody online. Each of the game&apos;s programs then writes the two files itself in its <span className="font-mono text-xs">logs</span> folder, which must exist.
+                    </p>
+                    <pre className="overflow-x-auto rounded-md bg-muted p-2 font-mono text-xs">{LOG_LINES_TO_ADD.join("\n")}</pre>
+                  </div>
+                ) : null}
+                {report.gameLog.problems.map((p) => (
+                  <p key={p} className="text-amber-700 dark:text-amber-400">
+                    Not read: {p}
+                  </p>
+                ))}
+                {report.gameLog.files.length ? (
+                  <>
+                    <p className="text-muted-foreground">
+                      Read: {report.gameLog.files.map((f) => `${fileRead(f)} (${f.log})`).join("; ")}. {num(report.gameLog.team)} of {num(report.gameLog.lines)} lines of the period are the team&apos;s, matched{" "}
+                      {report.gameLog.matched === "account" ? "by character and account" : "by first name, because the game's database was not read"}.
+                    </p>
+                    {report.gameLog.actions.length ? (
+                      <div className="flex flex-col divide-y">
+                        {report.gameLog.actions.map((a, i) => (
+                          <div key={`${a.ts}-${i}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5">
+                            <span className="text-muted-foreground tabular-nums">{when(a.ts)}</span>
+                            <PlayerLink player={a.who} />
+                            {a.outside ? (
+                              <Badge variant="outline" className="border-amber-500 text-amber-700 dark:text-amber-400">
+                                on neither list
+                              </Badge>
+                            ) : null}
+                            <Badge variant={a.kind === "refused" ? "outline" : "secondary"}>{logKind(a.kind)}</Badge>
+                            <span className="min-w-0 break-all font-mono text-xs">{a.what}</span>
+                            {a.on ? <span className="text-muted-foreground">on {a.on}</span> : null}
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-muted-foreground">Nothing of the team in the period.</p>
+                    )}
+                    {report.gameLog.team > report.gameLog.actions.length ? (
+                      <p className="text-muted-foreground">
+                        The newest {num(report.gameLog.actions.length)} of {num(report.gameLog.team)} are shown.
+                      </p>
+                    ) : null}
+                  </>
+                ) : null}
+              </CardContent>
+            </Card>
+          </Section>
           <Section title="Not covered">
             <Card>
               <CardHeader>
                 <CardTitle className="text-base">What this report cannot see</CardTitle>
                 <CardDescription>
-                  Read from the game&apos;s own logging configuration: the game sends its log to its log server: {recordState(report.logging.toLogServer).label}. Turning the game&apos;s logs on is a change to the game, made in its configuration and with a restart.
+                  Read from the game&apos;s own logging configuration and logs. The customer service log is {recordState(report.logging.customerService).label} and the god mode log is {recordState(report.logging.godMode).label}. Turning them on is a change to the game, made in its configuration and with a restart.
                 </CardDescription>
               </CardHeader>
               <CardContent className="flex flex-col divide-y text-sm">

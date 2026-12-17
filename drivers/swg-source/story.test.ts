@@ -40,6 +40,9 @@ import { bars as roadmapBars } from "../../packages/core/roadmap.ts";
 import { roadmapArcs } from "../../packages/core/roadmap-read.ts";
 import { answerQuestRead } from "./quest-items.fixture.js";
 import { createReviewDesk, setReviewServer } from "../../packages/core/review.ts";
+import { LOG_READ_BYTES } from "../../packages/core/game-log.ts";
+import { answerGameLogs } from "./scenarios/game.ts";
+import { CURRENT as LOG_CURRENT, GOD_MODE as LOG_GOD_MODE, ROTATED as LOG_ROTATED, SECRETS as LOG_SECRETS } from "../../packages/core/game-log.fixture.ts";
 
 const NOW = Date.parse("2026-12-16T12:00:00Z");
 let tick = NOW;
@@ -361,6 +364,9 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
         const text = logging?.[cmd[2]?.endsWith("localOptions.cfg") ? "options" : "targets"];
         return text === undefined ? { code: 1, stdout: "", stderr: "cat: No such file or directory" } : { code: 0, stdout: text };
       }
+      // the game's own log files (the audit report, game-log.ts): listed with their rolled-over files, and read from the end
+      const logRead = cmd[0] === "cat" ? undefined : answerGameLogs(cmd, { files: (more.logFiles ?? {}) as Record<string, { text: string; modified: number }> });
+      if (logRead) return logRead;
       // an object template's own file (templates.ts reads what it does): the working ones above, scenery for the rest
       if (cmd[0] === "cat" && cmd[2]?.endsWith(".tpf")) {
         if (world.tablesDown) return { code: 1, stdout: "", stderr: "cat: cannot open file" };
@@ -6033,8 +6039,9 @@ describe("the audit report (#333)", () => {
     const accounts = [...out.matchAll(/^- (account [0-9a-f]{6}): (.*)$/gm)].map((m) => m[2]);
     expect(accounts.sort()).toEqual(["kira, tobin", "zed"]);
     expect(out).toMatch(/- tobin \(account [0-9a-f]{6}\): A fine rifle, buy now 5,000, minimum bid 100/);
-    expect(out).toContain("- The game's customer service log: off: admin commands that create or give something");
+    expect(out).toContain("- The game's customer service log: off: admin commands and their targets, trades");
     expect(out).toContain("- The game's god mode log: off");
+    expect(out).toContain("To turn them on, add these lines to the game's exe/linux/localOptions.cfg (on a deployment that adds a custom folder's .cfg files to it, a .cfg file there) and restart the game with nobody online: [SharedLog] logTarget=file:logs/customerService.log{c-!CustomerService} logTarget=file:logs/godMode.log{c-!GodMode}");
     expect(out).toContain("/grantSkill (gives a skill)");
     // the account's id never leaves the database
     expect(out).not.toMatch(/5001|5002/);
@@ -6050,6 +6057,72 @@ describe("the audit report (#333)", () => {
     const out = await game.server.gm.audit({});
     expect(out).toMatch(/not read: databaseContainer is not set/);
     expect(out).toMatch(/The game's customer service log: not known: exe\/linux\/localOptions\.cfg and exe\/linux\/logServerTargets\.cfg could not be read/);
+    expect(out).toMatch(/THE GAME'S OWN LOGS.*\nnot read: whether the game writes its logs is not known/);
     await expect(game.server.gm.audit({ days: 400 })).rejects.toThrow(/days: how far back, a whole number from 1 to 90/);
+  });
+
+  // the two lines a server adds to localOptions.cfg (a deployment: its custom cfg folder) to turn both logs on
+  const on = { options: `${shipped.options}[SharedLog]\nlogTarget=file:logs/customerService.log{c-!CustomerService}\nlogTarget=file:logs/godMode.log{c-!GodMode}\n`, targets: shipped.targets };
+  const at = Date.parse("2026-12-17T12:30:00Z");
+  const files = {
+    "logs/customerService.log": { text: LOG_CURRENT, modified: at / 1000 - 60 },
+    "logs/customerService.log.1": { text: LOG_ROTATED, modified: at / 1000 - 86_400 },
+    "logs/godMode.log": { text: LOG_GOD_MODE, modified: at / 1000 - 1000 },
+  };
+
+  it("reads what the team did from the game's own logs when they are on: a rotated file, a half-written line, and never a player's line, an account or an address", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "gm-audit-")), "store.db");
+    const game = await boot(file, ["kira"], false, { ...DB, testCharacters: ["kira"], staffCharacters: ["tobin"], team, logging: on, logFiles: files });
+    const was = tick;
+    tick = at;
+    try {
+      const out = await game.server.gm.audit({ days: 1 });
+      expect(out).toContain("THE GAME'S OWN LOGS: WHAT THE TEAM DID (admin commands, god mode, trades, credits)");
+      expect(out).toMatch(/read: logs\/customerService\.log \(all 2 KB\), logs\/customerService\.log\.1 \(all 1 KB\), logs\/godMode\.log \(all 1 KB\); 11 of 14 line\(s\) in the period are the team's \(matched by character and account\)/);
+      expect(out).toContain("- 2026-12-17 12:00Z kira: command: /grantSkill combat_brawler_novice, on tobin");
+      expect(out).toContain("- 2026-12-17 11:59Z kira: god mode: god mode on");
+      expect(out).toContain("- 2026-12-17 12:02Z tobin: trade: tobin received A fine rifle (object/weapon/ranged/rifle/rifle_e11.iff) from zed");
+      expect(out).toContain("- 2026-12-17 12:08Z mara (not on the lists: seen using an admin power): command: /setExperience combat_general 1000, on mara");
+      expect(out).toContain("- 2026-12-16 20:00Z kira: command: /setFaction rebel, on zed");
+      // before the period, the half-written last line, and the players' own lines are left out
+      expect(out).not.toMatch(/badge_old|half writ/);
+      for (const s of LOG_SECRETS) expect(out).not.toContain(s);
+      // Not covered shrinks: the logs are no longer listed as off, and the god mode log starts inside the period
+      const covered = out.slice(out.indexOf("NOT COVERED"));
+      expect(covered).not.toMatch(/customer service log: off|god mode log: off|Bazaar sales and bids before now/);
+      expect(covered).toContain("- The game's god mode log, before 2026-12-17 11:59Z: its files start there");
+      expect(covered).not.toContain("The game's customer service log, before");
+      const report = await game.server.gm.auditReport(1);
+      expect(report.logging.files).toEqual({ customerService: "logs/customerService.log", godMode: "logs/godMode.log" });
+      expect(report.gameLog.files.map((f) => `${f.log}: ${f.path}`)).toEqual(["the customer service log: logs/customerService.log", "the customer service log: logs/customerService.log.1", "the god mode log: logs/godMode.log"]);
+      expect(JSON.stringify(report)).not.toMatch(/kirasecret|10\.20\.30|2233733295/);
+    } finally {
+      tick = was;
+    }
+  });
+
+  it("reads a large log from its end only, and says how far back it reached", async () => {
+    const filler = "20261217100000:SwgGameServer:4242:CustomerService:Bank:Player Vex Orrin(201) StationId(7007) has added NonPlayerObject a crate(9100) object/tangible/crate.iff\n";
+    const big = `${filler.repeat(Math.ceil((LOG_READ_BYTES + 400_000) / filler.length))}${LOG_CURRENT}`;
+    const game = await boot(undefined, ["kira"], false, { ...DB, testCharacters: ["kira"], staffCharacters: ["tobin"], team, logging: on, logFiles: { "logs/customerService.log": { text: big, modified: at / 1000 }, "logs/godMode.log": files["logs/godMode.log"] } });
+    const was = tick;
+    tick = at;
+    try {
+      const out = await game.server.gm.audit({ days: 1 });
+      expect(out).toMatch(/logs\/customerService\.log \(the newest 4 MB of 4\.4 MB\)/);
+      expect(out).toContain("- The game's customer service log, before 2026-12-17 10:00Z: only the newest 4 MB of it is read");
+      // the team's lines at the file's end are all there
+      expect(out).toContain("- 2026-12-17 12:00Z kira: command: /grantSkill combat_brawler_novice, on tobin");
+      expect(out).not.toContain("Vex");
+    } finally {
+      tick = was;
+    }
+  });
+
+  it("says a log that is on and not written yet is not read, and why", async () => {
+    const game = await boot(undefined, ["kira"], false, { ...DB, testCharacters: ["kira"], team, logging: on });
+    const out = await game.server.gm.audit({ days: 1 });
+    expect(out).toContain("not read: the customer service log: the game has not written logs/customerService.log: the game writes it from its first start after the line was added to its configuration");
+    expect(out).toContain("- The game's customer service log: on, but not read: the game has not written logs/customerService.log");
   });
 });
