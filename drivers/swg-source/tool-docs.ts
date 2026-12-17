@@ -338,7 +338,8 @@ export const TOOL_DOCS: ToolDocs = {
     when: "At the start of a storytelling session (list), before writing a story while an arc runs (read: your story belongs inside its current phase), when something the phase counts just happened (count), when an outcome ends a phase early (advance), and when the owner asks to start or stop an arc, or to put it on the roadmap to start by itself.",
     examples: [
       { ask: "Is a server-wide story running?", args: { action: "list" } },
-      { ask: "What is planned for the next months, before I draft an arc for May?", args: { action: "roadmap" } },
+      { ask: "What runs or is planned in the next 90 days?", args: { action: "roadmap" } },
+      { ask: "I am asked for an arc for May next year: what is planned then, before I choose its dates?", args: { action: "roadmap", from: "2027-05-01", to: "2027-05-31" } },
       { ask: "What does the smuggler war arc say right now?", args: { action: "read", arc: "the-smuggler-war-k3f9" } },
       { ask: "Start the smuggler war tonight. (It is parked until a person approves it.)", args: { action: "start", arc: "the-smuggler-war-k3f9" } },
       { ask: "Kira just cleared a raider camp of six.", args: { action: "count", arc: "the-smuggler-war-k3f9", n: 6, player: "kira", text: "the camp north of Anchorhead" } },

@@ -1,6 +1,24 @@
 """The authoring agent's system prompt, and the guard that stops a turn going round in a circle."""
 
-from studio.agent import HEADER, LESSONS_HEADING, REPEATS_MAX, Refusals, builtin_prompt, system_prompt
+import json
+from typing import Any, cast
+
+from strands import Agent
+from strands.tools.tools import PythonAgentTool
+from strands.types.tools import ToolResult, ToolSpec, ToolUse
+from test_runner import ScriptedToolModel, Step
+
+from studio.agent import (
+    HEADER,
+    LESSONS_HEADING,
+    REPEATS_MAX,
+    Refusals,
+    StrandsRunner,
+    TextDelta,
+    ToolFinished,
+    builtin_prompt,
+    system_prompt,
+)
 
 
 def test_the_system_prompt_is_the_services_header_then_the_live_text_or_the_built_in_one() -> None:
@@ -42,3 +60,67 @@ def test_a_different_reason_or_a_success_starts_the_count_again() -> None:
     assert not refusals.stuck("draft", "error: no such planet", failed=True)
     # the same words from another tool are another refusal
     assert not refusals.stuck("canon", "error: no such planet", failed=True)
+
+
+# An arc for May next year (issue #318): the service's two answers, played. The roadmap read for May holds the
+# arc armed there; a draft inside it is saved with a warning; one after it is saved clean.
+MAY = "planned 2027-05-01 to 2027-05-21: The May Watch: A signal from the dunes.  (the-may-watch-0000)"
+WARNING = (
+    "draft the-may-signal-0000 saved (arc, version 1). It is not canon.\n"
+    "WARNING: ITS DATES OVERLAP WHAT IS PLANNED. It was saved all the same, and a person sees this on the"
+    " Canon and Roadmap pages before approving it:\n"
+    "- Its dates (2027-05-10 to 2027-05-17) overlap The May Watch (on the roadmap from 2027-05-01 to 2027-05-21)."
+)
+
+
+def _arc(tool_use: ToolUse, **_: Any) -> ToolResult:
+    args = cast("dict[str, Any]", tool_use["input"])
+    if "from" not in args:
+        text = "ROADMAP, the next 90 days, to 2027-03-16:\n(nothing runs, and nothing is on the roadmap)"
+    else:
+        # the window holds the May arc when it reaches 1 to 21 May
+        holds = str(args["from"]) <= "2027-05-21" and str(args.get("to", "")) >= "2027-05-01"
+        text = f"ROADMAP, from {args['from']} to {args.get('to')}:\n{MAY if holds else '(nothing)'}"
+    return {"toolUseId": tool_use["toolUseId"], "status": "success", "content": [{"text": text}]}
+
+
+def _draft(tool_use: ToolUse, **_: Any) -> ToolResult:
+    starts = str(cast("dict[str, Any]", tool_use["input"]).get("starts", ""))
+    text = (
+        WARNING if "2027-05-01" <= starts[:10] <= "2027-05-21" else "draft the-may-signal-0000 saved (arc, version 2)."
+    )
+    return {"toolUseId": tool_use["toolUseId"], "status": "success", "content": [{"text": text}]}
+
+
+def _spec(name: str) -> ToolSpec:
+    return {"name": name, "description": name, "inputSchema": {"json": {"type": "object"}}}
+
+
+async def test_an_arc_for_may_reads_the_roadmap_for_may_and_the_drafts_warning_reaches_the_model() -> None:
+    model = ScriptedToolModel(
+        [
+            Step(tool="arc", args={"action": "roadmap", "from": "2027-05-01", "to": "2027-05-31"}),
+            Step(tool="draft", args={"kind": "arc", "title": "The May Signal", "starts": "2027-05-10T00:00:00Z"}),
+            Step(tool="draft", args={"id": "the-may-signal-0000", "starts": "2027-05-22T00:00:00Z"}),
+            Step(text="Saved The May Signal from 22 May, after The May Watch."),
+        ]
+    )
+    agent = Agent(
+        model=model,
+        tools=[PythonAgentTool("arc", _spec("arc"), _arc), PythonAgentTool("draft", _spec("draft"), _draft)],
+        system_prompt=system_prompt("Made-up Galaxy"),
+        callback_handler=None,
+    )
+    events = [event async for event in StrandsRunner._turn(agent, "Write an arc for May next year.")]
+    # the built-in prompt tells it to read the dates the draft would occupy, and what to do with a warning
+    told = str(model.prompts[0]["system"])
+    assert "read arc action=roadmap with from and to around the dates the draft would occupy" in told
+    assert "When the draft's reply carries a WARNING" in told
+    # the roadmap answer holds the armed arc, and the draft's warning comes back to the model as a tool's answer
+    finished = [event for event in events if isinstance(event, ToolFinished)]
+    assert MAY in finished[0].result
+    assert finished[1].result.startswith("draft the-may-signal-0000 saved") and "WARNING" in finished[1].result
+    assert not finished[1].is_error
+    assert "WARNING: ITS DATES OVERLAP" in json.dumps(model.prompts[2]["messages"])
+    assert "WARNING" not in finished[2].result
+    assert "".join(event.text for event in events if isinstance(event, TextDelta)).strip().startswith("Saved The May")

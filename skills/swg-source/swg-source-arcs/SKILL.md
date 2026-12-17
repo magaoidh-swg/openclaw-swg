@@ -26,7 +26,8 @@ playable story (`story action=start`) or a story you open for them.
 
 ## What is coming
 
-`arc action=roadmap` lists what runs and what is planned in the next 90 days. An arc on the
+`arc action=roadmap` lists what runs and what is planned in the next 90 days, or between `from`
+and `to` (dates, up to a year and a half ahead). An arc on the
 roadmap that starts within seven days is in `situation` and `canon` as a `coming:` line with
 its title and summary, and nothing of its phases. Foreshadow it (a rumour, a stranger in the
 cantina), never stage what its phases hold before it starts.
@@ -187,6 +188,12 @@ person approves it; then the owner starts it.
   }
 }
 ```
+
+**Its dates.** Before you choose them, read `arc action=roadmap` with `from` and `to` around the
+dates the arc would occupy: asked in December for an arc in May, `from=<next year>-05-01
+to=<next year>-05-31`. A draft whose dates overlap an arc that runs or is on the roadmap is saved
+with a warning, in the draft's reply and on the Canon and Roadmap pages: move its dates, or tell
+the person that those dates are taken.
 
 ## Limits
 

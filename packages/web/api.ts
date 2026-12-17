@@ -13,8 +13,8 @@ import { againCheck, OPEN_PROMPT_REFUSAL, OPEN_PROVIDER_REFUSAL, openKeyRefusal,
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { audienceOf, checkPhases, correctOutcome, followersStarted, OutcomeProblem, outcomesOf, phasesOf, standing, type ArcPhase } from "../core/arc.js";
 import { scheduleOf, scheduleProblemsIn, scheduleRefusal, wouldRun } from "../core/schedule.js";
-import { archivable, bars, chainOf, conflicts, inYear } from "../core/roadmap.js";
-import { roadmapArcs } from "../core/roadmap-read.js";
+import { archivable, bars, chainOf, conflicts, draftOverlaps, inYear } from "../core/roadmap.js";
+import { draftWarnings, roadmapArcs } from "../core/roadmap-read.js";
 import { approvalContext, checkFeedback, FEEDBACK_STATES, FeedbackProblem, pauseWhy, storyContext, studioContext, ticketContext, turnContext, type FeedbackState } from "../core/feedback.js";
 import { pausedKey, pauseValue } from "../core/autonomy.js";
 import { checkLesson, LessonProblem, lessonsForName, nameScope, roomFor } from "../core/lessons.js";
@@ -461,7 +461,11 @@ async function roadmapView(store: Store, year: number, nowMs: number, withArchiv
     now: nowMs,
     schedule: { on: settings.on, atOnce: settings.atOnce, ...(settings.held ? { held: settings.held } : {}) },
     counts: { running: all.filter((b) => b.kind === "running").length, scheduled: all.filter((b) => b.kind === "scheduled" || b.kind === "estimated").length, waiting: arcs.filter((a) => a.place?.state === "armed" && a.schedule.notBefore !== undefined && Date.parse(a.schedule.notBefore) <= nowMs).length },
-    bars: shown,
+    // a draft's dates against what runs or is on the roadmap (#318): shown on its row before a person approves it
+    bars: shown.map((b) => {
+      const warnings = b.kind === "draft" ? draftOverlaps(b.id, arcs, settings.atOnce, nowMs) : [];
+      return warnings.length ? { ...b, warnings } : b;
+    }),
     events,
     conflicts: conflicts(all, arcs, settings.atOnce, nowMs),
     // the approved arcs that follow each arc, and those that follow them: what "arm the chain" offers
@@ -1327,17 +1331,27 @@ export function createWeb(o: WebOptions): WebHandler {
         kind: kind && (CONTENT_KINDS as readonly string[]).includes(kind) ? (kind as ContentKind) : undefined,
         states: state && (CONTENT_STATES as readonly string[]).includes(state) ? [state as ContentState] : undefined,
       });
+      // a draft arc's dates against what runs or is on the roadmap (#318), read once for the list
+      const draftArcs = rows.some((c) => c.kind === "arc" && c.state === "draft");
+      const arcs = draftArcs ? await roadmapArcs(store) : [];
+      const atOnce = draftArcs ? scheduleSettings(await store.settings()).atOnce : 0;
       return json(
         res,
         200,
-        rows.filter((c) => matchesScope(c, planet)).map((c) => ({ ...c, planets: entryPlanets(c) })),
+        rows
+          .filter((c) => matchesScope(c, planet))
+          .map((c) => {
+            const warnings = c.kind === "arc" && c.state === "draft" ? draftOverlaps(c.id, arcs, atOnce, now()) : [];
+            return { ...c, planets: entryPlanets(c), ...(warnings.length ? { warnings } : {}) };
+          }),
       );
     }
     if (path.startsWith("/api/content/")) {
       const id = path.slice("/api/content/".length);
       const content = CONTENT_ID.test(id) ? await store.getContent(id) : undefined;
       if (!content) return json(res, 404, { error: "no such content" });
-      return json(res, 200, { content: { ...content, planets: entryPlanets(content) }, history: await store.contentHistory(id), outline: outlineOf(content.kind, content.data) });
+      const warnings = await draftWarnings(store, content, now());
+      return json(res, 200, { content: { ...content, planets: entryPlanets(content), ...(warnings.length ? { warnings } : {}) }, history: await store.contentHistory(id), outline: outlineOf(content.kind, content.data) });
     }
 
     if (path === "/api/runs") {

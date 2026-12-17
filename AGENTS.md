@@ -231,6 +231,10 @@ Each is one line here. Where a skill or a note has the detail, it is named.
   it never drops one. A story's level put one object too deep vanished, and its reward check with it
   (`PLAN_FIELDS` in `packages/core/plan.ts`). A tool that saves something answers with what was
   saved, read back, so an agent reports the store and not its intention.
+- A read an agent is told to make before it writes something dated covers the dates it writes for,
+  not a fixed horizon from today, and the service checks the saved draft against the same rows: an
+  author asked in December for May read 90 days and drafted over an arc armed in May (#318,
+  `draftOverlaps` in `packages/core/roadmap.ts`).
 - The game's tables have Windows line endings ([note](docs/knowledge/tables-have-crlf.md)).
 
 ## 5. When you learn something

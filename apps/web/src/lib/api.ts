@@ -342,6 +342,8 @@ export interface Content {
   scope?: { planets: string[] };
   /** The planets it applies on as the service reads them: its scope, a place's planet, a story's steps. Empty: everywhere. */
   planets?: string[];
+  /** A draft arc: what its dates overlap of what runs or is on the roadmap, in sentences (#318). Warnings, never refusals. */
+  warnings?: string[];
   created: string;
   updated: string;
   version: number;
@@ -819,6 +821,8 @@ export interface RoadmapBar {
   outcome?: string;
   status: string;
   planets: string[];
+  /** A draft: what its dates overlap of what runs or is on the roadmap (#318). */
+  warnings?: string[];
 }
 
 /** The roadmap of a year (issue #191, slice 5). */

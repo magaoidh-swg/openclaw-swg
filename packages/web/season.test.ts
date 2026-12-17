@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { monthWords, seasonMessage, seasonProblem } from "../../apps/web/src/lib/season.ts";
+import { lastDay, monthWords, seasonMessage, seasonProblem } from "../../apps/web/src/lib/season.ts";
 
 describe('"Write a season" in the Studio (#191, slice 7)', () => {
   const season = { theme: "the smugglers of Tatooine", from: "2027-01", to: "2027-05", arcs: 3 };
@@ -16,7 +16,10 @@ describe('"Write a season" in the Studio (#191, slice 7)', () => {
   it("asks the arc job for linked drafts inside the season, after reading the roadmap, and to arm nothing", () => {
     const m = seasonMessage(season);
     expect(m.split("\n")[0]).toBe("Write a season: the smugglers of Tatooine. It runs from January 2027 to May 2027, as 3 linked arcs, one after the other.");
-    expect(m).toContain("arc action=roadmap");
+    // the roadmap for the season's own months, not the next ninety days (#318)
+    expect(m).toContain("arc action=roadmap from=2027-01-01 to=2027-05-31");
+    expect(lastDay("2028-02")).toBe("2028-02-29");
+    expect(lastDay("2027-04")).toBe("2027-04-30");
     expect(m).toContain("Each later one follows the one before (schedule.follows");
     expect(m).toContain("none starts after May 2027");
     expect(m).toContain("Approve and arm nothing");

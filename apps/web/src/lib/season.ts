@@ -43,13 +43,21 @@ export function seasonProblem(s: Season): string | undefined {
   return undefined;
 }
 
+/** The last day of a month, YYYY-MM-DD. */
+export const lastDay = (m: string): string => {
+  const r = MONTH.exec(m);
+  if (!r) return m;
+  const last = new Date(Date.UTC(Number(r[1]), Number(r[2]), 0)).getUTCDate();
+  return `${m}-${String(last).padStart(2, "0")}`;
+};
+
 /** The message the arc job is sent. */
 export function seasonMessage(s: Season): string {
   const span = s.from === s.to ? `in ${monthWords(s.from)}` : `from ${monthWords(s.from)} to ${monthWords(s.to)}`;
   return [
     `Write a season: ${s.theme.trim()}. It runs ${span}, as ${s.arcs} linked arcs, one after the other.`,
     "",
-    "- Read the roadmap first (arc action=roadmap) and the canon, and do not overlap what is planned.",
+    `- Read the roadmap for the season's months first (arc action=roadmap from=${s.from}-01 to=${lastDay(s.to)}) and the canon, and do not overlap what is planned. A draft whose dates overlap is saved with a warning: move its dates and save it again.`,
     "- Save each arc as its own draft of kind arc, complete: its phases, its outcomes, every place and creature looked up, and when it runs.",
     `- The first arc has its dates inside the season (not before, start by). Each later one follows the one before (schedule.follows with the arc's id from the draft you saved), with the outcome it needs when the story depends on it, and none starts after ${monthWords(s.to)}.`,
     "- Approve and arm nothing: a person reads each draft on the Canon page, approves it, and arms the first with its chain on the Roadmap page.",

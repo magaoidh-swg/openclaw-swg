@@ -712,7 +712,7 @@ Examples:
 An arc is a story for the whole server in phases, over days or weeks. A person writes and approves it in the canon (kind arc, with its phases); this tool runs it. It changes nothing in the game by itself: each phase says what is true now and what to stage, and every agent reads the current phase in situation and canon. Actions:
 - list: arcs that are running or suspended, and approved arcs waiting to start, with their place on the roadmap. all=true adds the ended ones.
 - read: the premise, every phase with the current one marked, and the arc's log.
-- roadmap: what runs now and what is planned in the next 90 days, by date (an estimate says so), with what each follows. Read it before you draft an arc, so a new one does not overlap what is planned. An arc on the roadmap that starts within seven days is also announced in situation and canon as a coming: line, with its summary and not its phases: foreshadow it, do not spoil it.
+- roadmap: what runs and what is planned between from and to (dates; the next 90 days when both are left out, at most a year and a half ahead), by date (an estimate says so), with what each follows. Before you draft an arc, read it for the dates the draft would occupy (an arc for May next year: from=<that year>-05-01 to=<that year>-05-31), so a new one does not overlap what is planned. A draft whose dates overlap what runs or is planned is saved with a warning that the draft tool's reply and the Canon and Roadmap pages show. An arc on the roadmap that starts within seven days is also announced in situation and canon as a coming: line, with its summary and not its phases: foreshadow it, do not spoil it.
 - start: begin an approved arc at its first phase. An arc runs once. It waits for a person's approval: it is parked for a person: you read `waiting for approval <n>`, nothing is done until a person approves it in the web application, and approval shows how it stands.
 - count: add to what the current phase counts (n, default 1), when you saw it happen. Name the player who did it: that puts them in the ledger. The phase ends by itself when its count is reached.
 - credit: put a player in the ledger for the current phase without counting anything: they took part (played the scene, carried the message).
@@ -729,7 +729,8 @@ This server is the clock: a phase with days ends when they are over, and an arc 
 Use when: At the start of a storytelling session (list), before writing a story while an arc runs (read: your story belongs inside its current phase), when something the phase counts just happened (count), when an outcome ends a phase early (advance), and when the owner asks to start or stop an arc, or to put it on the roadmap to start by itself.
 Examples:
 - "Is a server-wide story running?" → {"action":"list"}
-- "What is planned for the next months, before I draft an arc for May?" → {"action":"roadmap"}
+- "What runs or is planned in the next 90 days?" → {"action":"roadmap"}
+- "I am asked for an arc for May next year: what is planned then, before I choose its dates?" → {"action":"roadmap","from":"2027-05-01","to":"2027-05-31"}
 - "What does the smuggler war arc say right now?" → {"action":"read","arc":"the-smuggler-war-k3f9"}
 - "Start the smuggler war tonight. (It is parked until a person approves it.)" → {"action":"start","arc":"the-smuggler-war-k3f9"}
 - "Kira just cleared a raider camp of six." → {"action":"count","arc":"the-smuggler-war-k3f9","n":6,"player":"kira","text":"the camp north of Anchorhead"}
@@ -749,6 +750,8 @@ Examples:
 | `text` | string |  | note: what happened. advance: the outcome that ends the phase. count, suspend, cancel: an optional reason. Up to 600 characters. |
 | `outcome` | string |  | advance: on the last phase of an arc that names outcomes, the id of the one it ends with, such as held. Required there, refused elsewhere. |
 | `all` | boolean |  | list: include ended and cancelled arcs. |
+| `from` | string |  | roadmap: the first day to read, such as 2027-05-01. Default today. |
+| `to` | string |  | roadmap: the last day to read, such as 2027-05-31, at most a year and a half ahead. Default 90 days after from. |
 
 ## stop
 

@@ -97,14 +97,59 @@ describe("the roadmap", () => {
 
 describe("what agents are told (#191, slice 6)", () => {
   it("announces an armed arc seven days before, with its summary, and lists the next ninety days", async () => {
-    const { comingLines, roadmapLines } = await import("./roadmap.ts");
+    const { comingLines, nextDays, roadmapLines } = await import("./roadmap.ts");
     const soon = arc("soon", { summary: "Raiders gather.", schedule: { notBefore: iso(NOW + 5 * DAY) }, place: { state: "armed", status: "" } });
     const far = arc("far", { schedule: { notBefore: iso(NOW + 30 * DAY) }, place: { state: "armed", status: "" } });
     const unarmed = arc("unarmed", { schedule: { notBefore: iso(NOW + 2 * DAY) } });
     const all = [soon, far, unarmed];
     expect(comingLines(all, NOW)).toEqual([`coming: soon, from ${iso(NOW + 5 * DAY).slice(0, 10)}: Raiders gather.  (soon)`]);
-    const lines = roadmapLines(bars(all, NOW), all, NOW);
+    const lines = roadmapLines(bars(all, NOW), all, nextDays(NOW));
     expect(lines.map((l) => l.split(":")[0])).toEqual([`planned ${iso(NOW + 5 * DAY).slice(0, 10)} to ${iso(NOW + 26 * DAY).slice(0, 10)}`, `planned ${iso(NOW + 30 * DAY).slice(0, 10)} to ${iso(NOW + 51 * DAY).slice(0, 10)}`]);
-    expect(roadmapLines(bars(all, NOW), all, NOW, 10)).toHaveLength(1);
+    expect(roadmapLines(bars(all, NOW), all, nextDays(NOW, 10))).toHaveLength(1);
+  });
+});
+
+describe("a draft's dates against the roadmap (#318)", () => {
+  // asked on 10 January for an arc in May: an arc is armed for 1 to 21 May
+  const may = arc("may-watch", { title: "The May watch", summary: "A signal from the dunes.", schedule: { notBefore: iso(at("2027-05-01")) }, phases: [{ days: 20 }], place: { state: "armed", status: "not before 2027-05-01" } });
+  const draft = (from: string, o: Partial<RoadmapArc> = {}) => arc("new-draft", { title: "The new draft", state: "draft", schedule: { notBefore: iso(at(from)) }, phases: [{ days: 7 }], ...o });
+
+  it("reads a window up to a year and a half ahead, and refuses one past it or backwards", async () => {
+    const { roadmapLines, roadmapWindow } = await import("./roadmap.ts");
+    const all = [may];
+    // the next ninety days do not reach May: this is what the author was shown
+    expect(roadmapLines(bars(all, NOW), all, roadmapWindow(undefined, undefined, NOW))).toEqual([]);
+    const window = roadmapWindow("2027-05-01", "2027-05-31", NOW);
+    expect(window).toEqual({ from: at("2027-05-01"), to: at("2027-06-01") - 1 });
+    expect(roadmapLines(bars(all, NOW), all, window)).toEqual(["planned 2027-05-01 to 2027-05-21: The May watch: A signal from the dunes.  (may-watch)"]);
+    // a window that only touches its end still shows it; one after it does not
+    expect(roadmapLines(bars(all, NOW), all, roadmapWindow("2027-05-21", "2027-06-30", NOW))).toHaveLength(1);
+    expect(roadmapLines(bars(all, NOW), all, roadmapWindow("2027-05-22", "2027-06-30", NOW))).toEqual([]);
+    // from alone reads ninety days from it
+    expect(roadmapWindow("2027-04-01", undefined, NOW)).toEqual({ from: at("2027-04-01"), to: at("2027-04-01") + 90 * DAY });
+    expect(() => roadmapWindow("2027-05-31", "2027-05-01", NOW)).toThrow(/comes before from/);
+    expect(() => roadmapWindow("2028-08-01", "2028-08-31", NOW)).toThrow(/at most a year and a half ahead, to 2028-07-11/);
+    expect(() => roadmapWindow("May", undefined, NOW)).toThrow(/from: a date such as/);
+  });
+
+  it("warns of a draft whose dates overlap an armed arc, says whether the arcs at once let both run, and is quiet when they do not overlap", async () => {
+    const { draftOverlaps } = await import("./roadmap.ts");
+    const inside = draft("2027-05-10");
+    const over = draftOverlaps("new-draft", [may, inside], 1, NOW);
+    expect(over).toEqual([
+      "Its dates (2027-05-10 to 2027-05-17) overlap The May watch (on the roadmap from 2027-05-01 to 2027-05-21).  (may-watch)",
+      "With it, 2 arcs would run at once; this server runs 1 at once (Settings): it would wait, and may be missed. Choose other dates, unless a person wants it so.",
+    ]);
+    // two at once is a setting: then both could run, and it is still said
+    expect(draftOverlaps("new-draft", [may, inside], 2, NOW).at(-1)).toBe("This server runs 2 at once (Settings), so it could run beside them; a person decides whether it should.");
+    // after it, before it, no date, not a draft, an unarmed arc: nothing to say
+    expect(draftOverlaps("new-draft", [may, draft("2027-05-21")], 1, NOW)).toEqual([]);
+    expect(draftOverlaps("new-draft", [may, draft("2027-04-20")], 1, NOW)).toEqual([]);
+    expect(draftOverlaps("new-draft", [may, draft("2027-05-10", { schedule: {} })], 1, NOW)).toEqual([]);
+    expect(draftOverlaps("new-draft", [may, draft("2027-05-10", { state: "approved" })], 1, NOW)).toEqual([]);
+    expect(draftOverlaps("new-draft", [{ ...may, place: undefined }, inside], 1, NOW)).toEqual([]);
+    // the same planet is said, and a length not known is held to the days it is known to last
+    const shared = draftOverlaps("new-draft", [{ ...may, planets: ["tatooine"] }, draft("2027-04-28", { planets: ["tatooine"], phases: [{ days: 5 }, { count: 3 } as { days?: number }] })], 1, NOW);
+    expect(shared[0]).toBe("Its dates (2027-04-28 to at least 2027-05-03) overlap The May watch (on the roadmap from 2027-05-01 to 2027-05-21). Both place world changes on tatooine.  (may-watch)");
   });
 });

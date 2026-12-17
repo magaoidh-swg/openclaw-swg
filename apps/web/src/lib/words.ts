@@ -194,6 +194,11 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
           "An arc on the roadmap that starts within seven days, as agents are told it in situation and canon: its title, its date and its summary, never its phases, so an agent foreshadows it and does not spoil it. Example: \"coming: The Raids, from 2027-03-01: Raiders gather in the dunes.\"",
       },
       {
+        word: "Dates overlap what is planned",
+        means:
+          "A warning on a draft arc, on the Canon page and on its row of the Roadmap page: while it would run, another arc runs or is on the roadmap. It says which, and whether this server's arcs at once (Settings) let both run or the draft would wait. It is never a refusal: approve it as it is if both should run, or change its dates. The agent that wrote it was told the same when it saved it. Example: \"Its dates (2027-05-10 to 2027-05-17) overlap The May Watch (on the roadmap from 2027-05-01 to 2027-05-21).\"",
+      },
+      {
         word: "Estimate (on the roadmap)",
         means:
           "Where an arc would run when no date says so: after the arc it follows ends, plus its days after, for as long as its phases' days. Drawn dashed and never a date the service keeps. A phase with only a count or an advance has no length the service can know, so the bar is open-ended from it. Example: \"The Reckoning\", estimated from 1 February because \"The Reprisal\" should end on 29 January.",

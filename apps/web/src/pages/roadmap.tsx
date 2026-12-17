@@ -240,6 +240,13 @@ function Row({ b, d, onChanged }: { b: RoadmapBar; d: RoadmapView; onChanged: ()
         </p>
       ) : null}
       {b.openEnded ? <p className="text-xs text-muted-foreground">{b.openEnded}: no end the service can estimate</p> : null}
+      {b.warnings?.length ? (
+        <ul className="flex list-disc flex-col gap-1 pl-5 text-sm text-amber-700 dark:text-amber-400" aria-label="Its dates overlap what is planned">
+          {b.warnings.map((w) => (
+            <li key={w}>{w}</li>
+          ))}
+        </ul>
+      ) : null}
       {d.actions && (armed || may) ? (
         <div className="flex flex-wrap gap-2">
           {armed ? (
@@ -340,12 +347,17 @@ export function RoadmapPage() {
               {d.schedule.held ? `The schedule is held since ${d.schedule.held.since.slice(0, 16).replace("T", " ")} (${d.schedule.held.why}). ` : d.schedule.on ? "The schedule runs. " : "The schedule is switched off on the Settings page. "}
               {d.counts.running} running, {d.counts.scheduled} on the roadmap, {d.counts.waiting} in their window and waiting. This server runs {d.schedule.atOnce} at once (Settings).
             </p>
-            {d.conflicts.length ? (
+            {d.conflicts.length || d.bars.some((b) => b.warnings?.length) ? (
               <Section title="What will not go as planned">
                 <ul className="flex list-disc flex-col gap-1 pl-5 text-sm text-amber-700 dark:text-amber-400">
                   {d.conflicts.map((c) => (
                     <li key={c}>{c}</li>
                   ))}
+                  {d.bars
+                    .filter((b) => b.warnings?.length)
+                    .map((b) => (
+                      <li key={`draft-${b.id}`}>The draft {b.title}: its dates overlap what is planned. Its row below says what, before anyone approves it.</li>
+                    ))}
                 </ul>
               </Section>
             ) : null}

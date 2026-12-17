@@ -1825,6 +1825,48 @@ describe("world", () => {
     }
   });
 
+  it("an arc for May next year (#318): the roadmap reads the dates asked for, and a draft over an armed arc is saved with a warning the author reads", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-may-")), "stories.db");
+    const { server } = await boot(file);
+    const store = await sharedStore({ file }, {});
+    tick = NOW;
+    try {
+      // approved and armed: 1 to 21 May next year
+      const watch = /draft (\S+) saved/.exec(await server.gm.draft({ kind: "arc", title: "The May Watch", summary: "A signal from the dunes.", text: "x", starts: "2027-05-01T00:00:00Z", data: { phases: [{ title: "Listening", text: "x", days: 20 }] } }))?.[1] ?? "";
+      await store.setContentState(watch, "approved", "operator", new Date(NOW).toISOString());
+      await asPerson("operator", () => server.gm.arc({ action: "schedule", arc: watch }));
+      // the next ninety days end in March: May is not in them, and the reply says how to read further
+      const near = await server.gm.arc({ action: "roadmap" });
+      expect(near.split("\n")[0]).toBe('ROADMAP, the next 90 days, to 2027-03-16 (from and to read other dates, up to a year and a half ahead) (the Roadmap page has the year; dates marked "about" are estimates, never dates the service keeps):');
+      expect(near).not.toContain("The May Watch");
+      // read for May, it is there
+      const may = await server.gm.arc({ action: "roadmap", from: "2027-05-01", to: "2027-05-31" });
+      expect(may.split("\n")).toEqual([
+        'ROADMAP, from 2027-05-01 to 2027-05-31 (the Roadmap page has the year; dates marked "about" are estimates, never dates the service keeps):',
+        `planned 2027-05-01 to 2027-05-21: The May Watch: A signal from the dunes.  (${watch})`,
+      ]);
+      expect(await server.gm.arc({ action: "roadmap", from: "2027-06-01", to: "2027-06-30" })).toContain("(nothing runs, and nothing is on the roadmap, in these dates)");
+      await expect(server.gm.arc({ action: "roadmap", from: "2028-07-01", to: "2028-07-31" })).rejects.toThrow(/at most a year and a half ahead, to 2028-06-16/);
+      // the Studio's author may read any window
+      expect(await refusal(roleNamed("author")!, "arc", { action: "roadmap", from: "2027-05-01", to: "2027-05-31" })).toBeUndefined();
+      // a draft inside it is saved, with a warning in the reply
+      const reply = await server.gm.draft({ kind: "arc", title: "The May Signal", summary: "Someone answers.", text: "x", starts: "2027-05-10T00:00:00Z", data: { phases: [{ title: "Answer", text: "x", days: 7 }] } });
+      const signal = /draft (\S+) saved/.exec(reply)?.[1] ?? "";
+      expect(signal).not.toBe("");
+      expect((await store.getContent(signal))?.state).toBe("draft");
+      expect(reply).toContain("WARNING: ITS DATES OVERLAP WHAT IS PLANNED. It was saved all the same, and a person sees this on the Canon and Roadmap pages before approving it:");
+      expect(reply).toContain(`- Its dates (2027-05-10 to 2027-05-17) overlap The May Watch (on the roadmap from 2027-05-01 to 2027-05-21).  (${watch})`);
+      expect(reply).toContain("- This server runs 2 at once (Settings), so it could run beside them; a person decides whether it should.");
+      expect(reply).toContain(`send the draft again with id=${signal}`);
+      // moved after it: saved with no warning
+      const moved = await server.gm.draft({ id: signal, title: "The May Signal", summary: "Someone answers.", text: "x", starts: "2027-05-22T00:00:00Z", data: { phases: [{ title: "Answer", text: "x", days: 7 }] } });
+      expect(moved).toContain(`draft ${signal} saved`);
+      expect(moved).not.toContain("WARNING");
+    } finally {
+      tick = NOW;
+    }
+  });
+
   it("drops what never reached the game when its arc is cancelled, even with the game down", async () => {
     const file = join(mkdtempSync(join(tmpdir(), "swg-world-")), "stories.db");
     const { server, cluster } = await boot(file);

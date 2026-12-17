@@ -5,9 +5,10 @@
  */
 import { outcomesOf, phasesOf } from "./arc.js";
 import { patternOf } from "./pattern.js";
-import type { RoadmapArc } from "./roadmap.js";
+import { scheduleSettings } from "./arc-clock.js";
+import { draftOverlaps, type RoadmapArc } from "./roadmap.js";
 import { scheduleOf } from "./schedule.js";
-import type { Store } from "./store.js";
+import type { Content, Store } from "./store.js";
 
 const REGION_PLANET = /^gcw_region_([a-z0-9]+?)_\d+$/;
 
@@ -33,4 +34,16 @@ export async function roadmapArcs(store: Store): Promise<RoadmapArc[]> {
       ...(place ? { place: { state: place.state, status: place.status } } : {}),
     };
   });
+}
+
+/**
+ * What a draft arc's dates run into (#318), read from the store: what runs or is on the roadmap
+ * while it would run, and whether this server's arcs at once would let it run beside them. Empty for
+ * anything but a draft arc with a date. The draft tool returns it to the agent that saved it; the
+ * Canon and Roadmap pages show it on the draft. It is read again each time, so it says what the
+ * roadmap holds now, not what it held when the draft was written.
+ */
+export async function draftWarnings(store: Store, content: Pick<Content, "id" | "kind" | "state">, now: number): Promise<string[]> {
+  if (content.kind !== "arc" || content.state !== "draft") return [];
+  return draftOverlaps(content.id, await roadmapArcs(store), scheduleSettings(await store.settings()).atOnce, now);
 }

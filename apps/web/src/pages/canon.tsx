@@ -112,6 +112,7 @@ export function CanonPage() {
                             {planetsBadge(c.planets) ? <Badge variant="secondary">{planetsBadge(c.planets)}</Badge> : null}
                             <Badge variant="outline">written by {c.author}</Badge>
                             {c.starts ? <span>{when(c.starts)}{c.ends ? ` to ${when(c.ends)}` : ""}</span> : null}
+                            {c.warnings?.length ? <Badge variant="outline" className="border-amber-500 text-amber-700 dark:text-amber-400">dates overlap what is planned</Badge> : null}
                             <span>updated {ago(c.updated)}</span>
                           </CardContent>
                         </Card>
@@ -970,6 +971,20 @@ export function CanonItemPage() {
           <p className="text-sm text-muted-foreground">
             {c.state === "draft" ? "A draft: in-game agents do not see it." : c.state === "approved" || c.state === "active" ? "In the canon: in-game agents read it." : "Kept, but not shown to in-game agents."}
           </p>
+          {c.warnings?.length ? (
+            <Section title="Its dates overlap what is planned">
+              <Card className="border-amber-500">
+                <CardContent className="flex flex-col gap-2 text-sm">
+                  <ul className="flex list-disc flex-col gap-1 pl-5 text-amber-700 dark:text-amber-400">
+                    {c.warnings.map((w) => (
+                      <li key={w}>{w}</li>
+                    ))}
+                  </ul>
+                  <p className="text-muted-foreground">A warning, not a refusal: approve it as it is if both should run, or change its dates below (When it runs). The Roadmap page shows it beside the others.</p>
+                </CardContent>
+              </Card>
+            </Section>
+          ) : null}
           {c.kind === "story" && (c.state === "approved" || c.state === "active") ? <StartStory id={c.id} /> : null}
           {c.kind === "story" && outline ? (
             <Section title="What happens, step by step">
