@@ -4,7 +4,9 @@ The `core3` driver gives an agent game-master hands on a SWGEmu (Core3, Pre-CU) 
 Galaxies server that runs in Docker. Run the service with `SWG_MCP_DRIVER=core3`
 ([mcp-server.md](mcp-server.md)); every tool is documented in [tools/core3.md](tools/core3.md).
 Staff reach the agent in game through the fork's agent chat: this service reads it and its own
-runner answers ([staff in game](#staff-in-game-tells-and-mail-answered-here)).
+runner answers ([staff in game](#staff-in-game-tells-and-mail-answered-here)). Its MCP endpoint is
+what that runner uses, and what a coding agent or another program may connect to for tools with a
+Developer key.
 
 The driver talks to the Docker Engine socket itself. It does not shell out to the `docker` CLI.
 

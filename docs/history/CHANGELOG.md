@@ -1,7 +1,7 @@
 # Changelog
 
-Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions are tags
-`<plugin id>-v<version>`. A change that has merged and is not released yet is under "Unreleased";
+Newest first. Server versions are tags `v<version>`; the OpenClaw plugins, now removed,
+were tagged `<plugin id>-v<version>`. A change that has merged and is not released yet is under "Unreleased";
 a release gives that heading its version and starts an empty one.
 
 ## Unreleased
@@ -22,7 +22,9 @@ type shim of the host's SDK, the plugin's tests and README (its upgrade notes st
 server from an agent host" steps of `docs/core3.md` (now how to switch the intake on), and the
 statements about the host in the README, AGENTS.md, the architecture and decision documents, the
 Core3 game master's guide ("Server events") and the skill `core3-engine`. `plugins/` is gone; an old
-clone keeps an ignored `plugins/*/dist/`, which nothing reads.
+clone keeps an ignored `plugins/*/dist/`, which nothing reads. CI packs and releases no plugin:
+the job `check` lost its two plugin steps, the job `release` is gone, and only `v*` tags (the
+images) start the workflow.
 
 ### The decision document says what is true now (#229)
 

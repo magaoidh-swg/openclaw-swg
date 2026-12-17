@@ -2,8 +2,8 @@
 
 An AI game master for Star Wars Galaxies servers.
 
-It sits beside a game server as an add-on. AI agents connect to it over MCP and act in the game
-through its tools; the people who run the server watch what the AI does, and write the world it
+It sits beside a game server as an add-on. Its own AI agents run inside the application and act in
+the game through its tools, over its MCP endpoint; the people who run the server watch what the AI does, and write the world it
 works from, in a web application.
 
 **[Project site](https://magaoidh-swg.github.io/swg-gamemaster/)** · [What it looks like](https://magaoidh-swg.github.io/swg-gamemaster/#seen) · [How it works](docs/design/game-master.md) · [Run the stack](docs/stack.md) · [Tools](docs/tools/swg-source.md)
@@ -84,7 +84,8 @@ docker compose up -d
 ```
 
 - People open `http://<host>:8080/`.
-- Agents connect to `http://<host>:8080/mcp` with `Authorization: Bearer <token>`.
+- The MCP endpoint, `http://<host>:8080/mcp`, is what the application's runner uses for its turns;
+  a coding agent or another program may connect to it for tools, with `Authorization: Bearer <key>`.
 
 Details, the pages, the models and their API keys, sign-in and backup: [docs/stack.md](docs/stack.md).
 Trying it on your own test server, step by step or with a prompt for your coding agent: [docs/getting-started.md](docs/getting-started.md).

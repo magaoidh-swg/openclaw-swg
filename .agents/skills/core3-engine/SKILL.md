@@ -1,6 +1,6 @@
 ---
 name: core3-engine
-description: How Core3 (SWGEmu Pre-CU) works as far as the core3 driver of swg-gamemaster needs - Lua as the tool, the console and runLuaFunction, the eval file hand-over, linting, overrides, what the driver has no store for - with pointers to the Core3 fork's own skills for depth. Use for any change under drivers/core3 or plugins/swg-emu-precu, and when asked whether a swg-source feature can exist on Core3.
+description: How Core3 (SWGEmu Pre-CU) works as far as the core3 driver of swg-gamemaster needs - Lua as the tool, the console and runLuaFunction, the eval file hand-over, linting, overrides, what the driver has no store for - with pointers to the Core3 fork's own skills for depth. Use for any change under drivers/core3 and when asked whether a swg-source feature can exist on Core3.
 ---
 
 # Core3, as far as the driver needs it

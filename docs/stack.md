@@ -43,7 +43,7 @@ what each value is.
 | Address | For |
 |---|---|
 | `http://<host>:8080/` | People: the web application |
-| `http://<host>:8080/mcp` | Agents, with `Authorization: Bearer <a token>` |
+| `http://<host>:8080/mcp` | The MCP endpoint: the runner's turns, and a coding agent or another program you connect for tools, with `Authorization: Bearer <a key>` |
 
 ### A name on your network
 
