@@ -153,6 +153,18 @@ function Draft({ p, actions, reload }: { p: Proposal; actions: boolean; reload: 
           <Code>{p.text}</Code>
         </Expand>
       )}
+      {p.against ? (
+        <div className="flex flex-col gap-1 rounded-md border border-amber-500/50 bg-amber-500/10 p-2" role="note">
+          <span className="font-medium">Read it with the built-in rules of {p.against.of}: it may go against them.</span>
+          {p.against.touches.map((rule) => (
+            <span key={`t-${rule}`}>It speaks of what this rule says: “{rule}”</span>
+          ))}
+          {p.against.drops.map((rule) => (
+            <span key={`d-${rule}`}>This version no longer holds the rule: “{rule}”</span>
+          ))}
+          <span className="text-muted-foreground">What the service holds (what the mode may do, what waits for a person, the budgets) stays in force whatever it says.</span>
+        </div>
+      ) : null}
       {p.decidedBy ? (
         <p className="text-muted-foreground">
           {p.state} by {p.decidedBy}

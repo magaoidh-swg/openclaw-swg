@@ -687,6 +687,8 @@ export interface Proposal {
   result?: string;
   /** An issue: GitHub's new-issue page with its title and body filled in, for your own browser. */
   open?: string;
+  /** A lesson or prompt version of a name: the built-in rules of its mode it may go against (#144). */
+  against?: { of: string; touches: string[]; drops: string[] };
 }
 
 export interface ProposalList {

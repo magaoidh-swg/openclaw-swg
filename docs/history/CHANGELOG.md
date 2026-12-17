@@ -6,6 +6,17 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### A drafted lesson or prompt version shows the built-in rules it may go against (#144)
+
+On the deployed 0.40.0 the review job drafted a lesson for Support ("when giving a compass direction,
+compute it from both coordinates …") that contradicts Support's own built-in prompt ("Never work out
+a distance or a direction yourself"). Now each draft of a lesson or a prompt version for a name is
+read against its mode's built-in rules (the prompt's sentences that forbid or require something),
+by rule and with no model, and the Feedback page shows on the draft the rules it may go against: the
+ones it speaks of, and for a version the ones it no longer holds. It is a pointer for the person who
+decides; the limits stay in the service's code whatever a lesson says. A job's prompt (the Studio's)
+is not read.
+
 ### Core3: the Studio starts quietly and its Settings page lists this stack's jobs (#297)
 
 On a Core3 stack the Studio logged a long `ExceptionGroup` traceback at start: it connected its
