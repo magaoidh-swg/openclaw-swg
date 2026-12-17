@@ -8,7 +8,8 @@
  * speaks to one of a scene's characters.
  *
  *   step      journal task                         when it opens                    done when
- *   message   a comm call or a window              -                                the game shows it
+ *   message   a comm call, or a task this server   a plain message: its window      the call is over, or the
+ *             completes                            is opened by this server         window has been shown
  *   go        travel to a waypoint                 -                                the player arrives
  *   hunt      defeat N of a creature               the creatures are kept there     the game has counted N
  *   find      something to find at a waypoint      the thing is placed there        the player opens it
@@ -35,6 +36,11 @@ import { placedIn, waitSentence, type ZoneChange, type ZoneWait } from "../../pa
 export const RELIC_MESSAGE_BOX = "relic_comm_message_box";
 /** The target of a scene's journal task: no creature has this name, so only this server completes the task. */
 export const SCENE_TARGET = "gm_scene";
+/**
+ * The target of a plain message's journal task: completed by this server once it has shown the window. The game's own
+ * message window (relic_comm_message_box) was seen not to complete its task when OK was pressed (issue #304).
+ */
+export const MESSAGE_TARGET = "gm_message";
 /** The target of a choice's journal task: completed by this server when the player has answered. */
 export const CHOICE_TARGET = "gm_choice";
 /** A window that was closed is opened again at most this often when the player speaks. */
@@ -64,6 +70,11 @@ export interface RunState {
   chose?: number;
   /** The game's object id of the current quest. */
   chronicle?: string;
+  /**
+   * "service": its plain message steps are tasks this server completes after showing their window (MESSAGE_TARGET).
+   * Unset in a run started before that: its journal holds the game's own window, which story action=restage completes.
+   */
+  messages?: "service";
   state: "running" | "done" | "abandoned";
   /** The open task's step is on a zone that is not up, or that a person switched off: nothing is placed, and it is set up when the zone is up. */
   waiting?: { task: number; zone: string; why: ZoneWait; since: string; told?: boolean };
@@ -105,6 +116,7 @@ export interface StoryRunDeps {
   scene: (p: Record<string, unknown>) => Promise<string>;
   /** One action of one actor. False when the actor did not answer. */
   actor: (oid: string, action: string, extra?: { text?: string; target?: string }) => Promise<boolean>;
+  /** Throws when the game answered that it could not show it. */
   narrate: (player: string, how: "message" | "box", text: string, title?: string) => Promise<void>;
   destroy: (oids: string[]) => Promise<void>;
   /** Keep something in the world under a key until it is dropped (packages/core/world.ts). */
@@ -139,7 +151,7 @@ export function questTasks(quest: PlanQuest): Record<string, unknown>[] {
   for (const step of quest.steps) {
     const head = { title: step.title, text: step.text };
     if (step.kind === "message") {
-      tasks.push({ relic: step.speaker ?? RELIC_MESSAGE_BOX, ...head, message: step.message });
+      tasks.push(step.speaker ? { relic: step.speaker, ...head, message: step.message } : { relic: RELIC_FIND, ...head, count: 1, target: MESSAGE_TARGET });
       continue;
     }
     if (step.kind === "choice") {
@@ -378,8 +390,27 @@ export function createStoryRunner(d: StoryRunDeps) {
     if (first) await d.note(run.story, "run", `step "${step.title}" waits: ${waitSentence(planet, why)}. It is set up when ${planet} is up.`);
   }
 
-  /** A task has opened: put into the game what its step needs. */
-  async function open(run: RunState, task: number): Promise<void> {
+  /**
+   * A plain message step: its window, then the task completed for the player. In a run whose journal holds the game's
+   * own window (started before #304), nothing is shown when the task opens (the game shows its window), and a restage
+   * completes the task, since the game opens its window only once.
+   */
+  async function message(run: RunState, task: number, step: Extract<PlanStep, { kind: "message" }>, restage: boolean): Promise<void> {
+    if (run.messages !== "service") {
+      if (restage) await advance(run, task);
+      return;
+    }
+    try {
+      await d.narrate(run.player, "box", step.message, step.title);
+    } catch (e) {
+      await d.note(run.story, "run", `the message "${step.title}" could not be shown: ${says(e)}. It is shown when the player next logs in, and by story action=restage story=${run.story}.`);
+      return;
+    }
+    await advance(run, task);
+  }
+
+  /** A task has opened: put into the game what its step needs. `restage`: a person or an agent asked for it again. */
+  async function open(run: RunState, task: number, restage = false): Promise<void> {
     const quest = questOf(run);
     const at = quest ? stepOfTask(quest, task) : undefined;
     const before = run.waiting?.task === task ? run.waiting : undefined;
@@ -389,6 +420,10 @@ export function createStoryRunner(d: StoryRunDeps) {
     await save(run);
     if (!at || at.journey) return;
     const step: PlanStep = at.step;
+    if (step.kind === "message") {
+      if (!step.speaker) await message(run, task, step, restage);
+      return;
+    }
     const planet = stagedPlanet(step);
     const zone = planet ? await zoneOf(planet, true) : undefined;
     if (planet && zone?.wait) {
@@ -436,6 +471,7 @@ export function createStoryRunner(d: StoryRunDeps) {
     const oid = oidsIn(text)[0];
     if (!oid) throw new Refusal(`the quest "${quest.title}" was sent but the game gave no id for it: ${text.split("\n")[0] ?? ""}`);
     run.chronicle = oid;
+    run.messages = "service";
     run.task = 0;
     run.staged = undefined;
     await save(run);
@@ -486,7 +522,9 @@ export function createStoryRunner(d: StoryRunDeps) {
       const scene = at.step.kind === "scene" && only.player !== undefined && (gone || !staged?.scene || (staged.scene.played && !staged.scene.fighters.length));
       // A choice's window is opened again for the player who is back: it is gone with the game's restart, was closed, or was never opened. One that may still be open is left alone.
       const unasked = at.step.kind === "choice" && only.player !== undefined && (gone || !staged?.ask || staged.ask.state === "closed");
-      const needs = waiting !== undefined || unasked || (at.step.kind === "find" && (gone || !staged?.prop)) || scene;
+      // A plain message this server shows: still the open task, so its window was not shown (the player was away).
+      const unshown = at.step.kind === "message" && !at.step.speaker && run.messages === "service" && only.player !== undefined;
+      const needs = waiting !== undefined || unasked || unshown || (at.step.kind === "find" && (gone || !staged?.prop)) || scene;
       if (!needs) return;
       // what a step places is placed for a player who is there to see it
       if (only.player === undefined && !(await d.online(run.player))) return;
@@ -619,7 +657,7 @@ export function createStoryRunner(d: StoryRunDeps) {
         }
         const task = Math.max(1, run.task);
         await clear(run, true);
-        await open(run, task);
+        await open(run, task, true);
         const at = stepOfTask(questOf(run) as PlanQuest, task);
         return `task ${task} of "${questOf(run)?.title}" (${at ? `${at.step.kind}${at.journey ? ", the way there" : ""}: ${at.step.title}` : "?"}) was set up again for ${run.player}`;
       });
