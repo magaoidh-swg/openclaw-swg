@@ -17,7 +17,7 @@ describe("what an instance has", () => {
     expect(featuresOf({ tools: [] })).toEqual([]);
     expect(featuresOf({ tools: ["story"] })).toEqual(["stories", "characters"]);
     expect(featuresOf({ tools: ["lore"] })).toEqual(["lore"]);
-    expect(featuresOf({ tools: ["lore", "draft"] })).toEqual(["studio", "lore"]);
+    expect(featuresOf({ tools: ["lore", "draft"] })).toEqual(["studio", "lore", "usage"]);
     expect(featuresOf({ tools: ["arc", "world", "news", "ticket", "approval", "grant", "events", "inspect"] })).toEqual(["arcs", "approvals", "tickets", "world", "news", "characters", "events", "budgets"]);
     // the journal is shown only where the service can read it for the page
     expect(featuresOf({ tools: ["undo"] })).toEqual([]);
@@ -26,7 +26,7 @@ describe("what an instance has", () => {
     // the Tells and Team pages come with the service's own intake of the game's inbox
     expect(featuresOf({ tools: ["tell"] })).toEqual([]);
     expect(featuresOf({ tools: [], tells: true })).toEqual(["tells", "names"]);
-    expect(featuresOf({ tools: [], tells: true, turns: true })).toEqual(["tells", "names", "turns"]);
+    expect(featuresOf({ tools: [], tells: true, turns: true })).toEqual(["tells", "names", "turns", "usage"]);
   });
 
   it("the SWG Source driver's tools give every feature, with the parts its service has", () => {
@@ -77,7 +77,7 @@ describe("the navigation of this server", () => {
   it("hides what the server does not have, and a group that is left empty", () => {
     expect(pages(["lore"])).toEqual(["Home", "Lore", "Records", "Settings", "What the words mean"]);
     expect(navFor(NAV, { features: [] }).map((g) => g.group)).toEqual(["Home", "Records", "Setup"]);
-    expect(RECORDS.filter((t) => has({ features: ["studio"] }, t.needs)).map((t) => t.label)).toContain("Model use");
+    expect(RECORDS.filter((t) => has({ features: ["usage"] }, t.needs)).map((t) => t.label)).toContain("Model use");
     // Home, Records (with its activity), Settings and the words are on every server
     for (const features of [[], ["lore"], [...FEATURES]]) for (const page of ["Home", "Records", "Settings", "What the words mean"]) expect(pages(features)).toContain(page);
   });
@@ -131,5 +131,26 @@ describe("the navigation after #329", () => {
     expect(movedTo("/prompts", "#story")).toBe("/team#author");
     expect(movedTo("/prompts", "#review")).toBe("/feedback");
     expect(movedTo("/team", "")).toBeUndefined();
+  });
+});
+
+describe("Model use on a server with a runner and no authoring tools (#370)", () => {
+  it("is a feature of the Studio's jobs or of the runner's turns, never of the driver's name", () => {
+    const core3Tools = [...names(core3.createTools(core3.resolveSettings({}), docker)), "guide"];
+    // a Core3 server whose agents answer players: its turns are answered by the Studio's answer job
+    expect(featuresOf({ tools: core3Tools, modes: true, agents: true, tells: true, turns: true })).toContain("usage");
+    expect(featuresOf({ tools: [], turns: true })).toEqual(["turns", "usage"]);
+    // the authoring tools alone are model calls too
+    expect(featuresOf({ tools: ["lore", "draft"] })).toContain("usage");
+    // neither: nothing calls a model, and nothing is counted
+    expect(featuresOf({ tools: core3Tools, modes: true, agents: true })).not.toContain("usage");
+  });
+
+  it("shows the Model use tab where there are turns and no Studio, and needs that feature at its address", () => {
+    const core3 = { driver: "core3", features: ["approvals", "characters", "budgets", "modes", "agents", "tells", "names", "turns", "usage"] };
+    expect(RECORDS.filter((t) => has(core3, t.needs)).map((t) => t.label)).toEqual(["Activity", "Tells", "Turns", "Given", "Feedback", "Model use"]);
+    expect(needOf(NAV, "/usage")).toBe("usage");
+    // the page by its address gives the reason that is true: nothing here calls a model (#370)
+    expect(missingText("usage", { driver: "core3", features: [] })).toBe("This server does not have a record of what this application's models used: no agent of this application answers players in game here (the service does not read the game's tells), and there is no writing in the Studio.");
   });
 });
