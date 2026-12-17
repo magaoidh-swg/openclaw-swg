@@ -20,6 +20,8 @@ export function yearOn(iso: string | undefined): string | undefined {
 
 /** The key under which the clock keeps the id of an arc's next-year copy, so it is written once. */
 export const yearlyKey = (arc: string) => `arc.yearly.${arc}`;
+/** Set when the copy under `yearlyKey` was archived before it ran: a person said no to that year (issue #305). */
+export const yearlyDeclinedKey = (arc: string) => `arc.yearly.declined.${arc}`;
 
 /**
  * Next year's draft of a yearly arc: the same words, phases and rules, its dates a year on, and
