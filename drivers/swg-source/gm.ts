@@ -3614,6 +3614,8 @@ export function createGm(d: GmDeps) {
 
     /** The rehearsals that are not over, with their own logs (#334). */
     rehearsals: () => runner.rehearsals(),
+    /** The rehearsals that ended, newest first, with their own logs (#379). */
+    endedRehearsals: () => runner.endedRehearsals(),
 
     /**
      * The line a turn of a mode that steers rehearsals (the Sandbox, the developer) is given when the player who asked

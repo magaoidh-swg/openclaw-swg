@@ -1,12 +1,14 @@
 // What the Lore page's rehearsal card shows (#334), without React: the steps a story can try alone, whether this
 // server's ruleset lets a draft be rehearsed, and how a running rehearsal reads. Tested in packages/web/rehearsal.test.ts.
 
-/** A running rehearsal, as /api/rehearsals answers it. */
+/** A rehearsal, as /api/rehearsals answers it: running, or ended (#379). */
 export interface Rehearsal {
   id: string;
   content: string;
   version: number;
   player: string;
+  /** Unset from a service before #379: running. */
+  state?: "running" | "done" | "abandoned";
   mode?: "story" | "step";
   by?: string;
   until?: string;
@@ -42,6 +44,26 @@ export function rehearsalsOn(rules: { ruleset: string; switches: Array<{ id: str
   if (value === "on") return { on: true };
   const label = rules?.rulesets.find((r) => r.id === rules.ruleset)?.label;
   return { on: false, why: label ? `Rehearsals are off under this server's ruleset (${label}): a draft is not played in game. The Rules page changes it.` : "This server does not rehearse drafts in game." };
+}
+
+/** How many ended rehearsals of one draft its page shows, newest first. */
+export const ENDED_SHOWN = 3;
+
+/** The ended rehearsals of one draft, newest first, as many as its page shows (#379). */
+export function endedOf(ended: Rehearsal[] | undefined, content: string): Rehearsal[] {
+  return (ended ?? []).filter((r) => r.content === content && r.state !== "running").slice(0, ENDED_SHOWN);
+}
+
+/**
+ * An ended rehearsal in one line (#379): who, what, and how it ended, from its log's last `closed:` line. `time`
+ * formats a time of day; a log line starts with its time, `2026-12-17T20:17:30Z closed: …`.
+ */
+export function endedLine(r: Rehearsal, time: (iso: string) => string): string {
+  const what = r.mode === "step" ? "a step alone" : "the whole story";
+  const closed = [...r.log].reverse().find((line) => / closed: /.test(line));
+  const at = closed ? /^(\S+Z) /.exec(closed)?.[1] : undefined;
+  const how = closed ? closed.replace(/^\S+ closed: /, "") : r.state === "done" ? "played to the end" : undefined;
+  return `${r.player}: ${what}, ended${at ? ` at ${time(at)}` : ""}${how ? `: ${how}` : ""}.`;
 }
 
 /** A running rehearsal in one line. `time` formats a time of day. */

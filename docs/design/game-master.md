@@ -3804,7 +3804,10 @@ It is a run of the runner (`drivers/swg-source/storyrun.ts`) with `rehearsal` se
 - **Nothing paid, nothing kept.** The quests are written with no rewards, so nothing is promised or
   paid and nothing reaches the Given page or a budget. A rehearsal has no story record (its id is
   `rh-…`): its log is its own (`rhlog:<id>` in the key-value rows), so nothing of it is in the
-  character's history, the stories in play or the news, and no arc's ledger names it. Every object it
+  character's history, the stories in play or the news, and no arc's ledger names it. When it ends its
+  id joins the list of ended rehearsals (`rh:ended`, the last `REHEARSALS_ENDED_MAX` = 20 across every
+  draft), and the story's Lore page shows that draft's last three under "Ended rehearsals of this draft",
+  each with how it ended and its log (#379), read from the store, so they survive a restart. Every object it
   puts into the game (its quest, a thing to find) is marked `rehearsed:<object id>` and the mark is
   kept after it ends: `history` leaves those quests and finds out, and the game's events about them
   wake no agent (`storeLookups` in `drivers/swg-source/wake.ts`).

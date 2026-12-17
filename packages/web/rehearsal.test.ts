@@ -1,6 +1,6 @@
 // The rules behind the rehearsal card of the Lore page (#334): apps/web/src/lib/rehearsal.ts.
 import { describe, expect, it } from "vitest";
-import { planSteps, rehearsalLine, rehearsalsOn } from "../../apps/web/src/lib/rehearsal.ts";
+import { ENDED_SHOWN, endedLine, endedOf, planSteps, rehearsalLine, rehearsalsOn } from "../../apps/web/src/lib/rehearsal.ts";
 
 describe("the rehearsal card", () => {
   it("lists every step of the plan to try alone, and nothing for a plan it cannot read", () => {
@@ -23,5 +23,17 @@ describe("the rehearsal card", () => {
   it("says what a running rehearsal is in one line", () => {
     const r = { id: "rh-abc12345", content: "x", version: 1, player: "kira", mode: "step" as const, by: "operator", until: "2026-12-17T15:00:00.000Z", quest: 1, task: 3, log: [] };
     expect(rehearsalLine(r, (iso) => iso.slice(11, 16))).toBe("kira: a step alone, no quest in the journal, quest 1, started by operator; ends by itself at 15:00.");
+  });
+
+  it("shows the last rehearsals of this draft that ended, with how each ended, from its log (#379)", () => {
+    const log = ["2026-12-17T20:16:15Z run: rehearsal of lore-1 for kira", "2026-12-17T20:17:30Z run: \"Q\" played to its end and taken out of the journal: the game completes no quest of a rehearsal, so it pays no quest experience", "2026-12-17T20:17:30Z closed: played to the end: \"Q\""];
+    const done = { id: "rh-aaa111", content: "lore-1", version: 1, player: "kira", state: "done" as const, mode: "story" as const, quest: 1, task: 4, log };
+    expect(endedLine(done, (iso) => iso.slice(11, 16))).toBe("kira: the whole story, ended at 20:17: played to the end: \"Q\".");
+    const quiet = { ...done, id: "rh-bbb222", state: "abandoned" as const, mode: "step" as const, log: [] };
+    expect(endedLine(quiet, (iso) => iso)).toBe("kira: a step alone, ended.");
+    const many = Array.from({ length: ENDED_SHOWN + 2 }, (_, i) => ({ ...done, id: `rh-ccc00${i}` }));
+    const other = { ...done, id: "rh-ddd333", content: "lore-2" };
+    expect(endedOf([other, ...many], "lore-1").map((r) => r.id)).toEqual(many.slice(0, ENDED_SHOWN).map((r) => r.id));
+    expect(endedOf(undefined, "lore-1")).toEqual([]);
   });
 });
