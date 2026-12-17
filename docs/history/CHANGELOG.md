@@ -64,6 +64,24 @@ No store migration, nothing to set.
   why a point behind a wall can read as seen (a cache per 5 m square for 1.5 s, the open world, no
   terrain), is in `docs/knowledge/what-the-line-of-sight-sees.md`.
 
+### The place verb's line of sight, as bridge 6 answers it (#238)
+
+No store migration, nothing to set. Takes effect with a game image whose bridge is 6
+(swgsource-dsrc pull request 24); an older game answers as before.
+
+- On a game whose `hello` reports bridge 6 or later, `place`'s `v=@` (the point is within a
+  building's bounds) and `v=~` (the engine gave it the cached answer of a point asked just before,
+  with the same x rounded to 5 m) are read. Neither counts as seen or unseen.
+- `@`: the point carries the caution that its line of sight was not counted, in the place picker and
+  the tools' answers. `~`: the answer says "not checked: whether it is in sight".
+- **Points beside a character** (`catalog kind=place query="beside <name>"`) take longer on bridge
+  6: when more than a quarter of the sixteen come back shared, those are asked again after 3.5 s,
+  one per x strip a call, twice at most (about 7 s more). What is still shared, and what is within a
+  building's bounds, is listed with a note instead of as "in their sight".
+- `BRIDGE_ANSWERS_SINCE` (`drivers/swg-source/hello.ts`) holds a verb's later answers by bridge; the
+  protocol's version table has bridge 6.
+- The knowledge note is corrected: the engine's cache key is the x strip alone (5 m), not a square.
+
 ### What agents are told about coming arcs (#191, slice 6)
 
 No store migration. **The Studio's built-in prompt changed** (one line about the roadmap): the

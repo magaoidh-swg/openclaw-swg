@@ -60,8 +60,21 @@ export const BRIDGE_SINCE: Readonly<Record<BridgeMethod, number>> = {
   lair: 5,
 };
 
-/** The newest bridge this service knows verbs of. */
-export const BRIDGE_NEWEST = Math.max(...Object.values(BRIDGE_SINCE));
+/**
+ * What a verb's reply gained after the verb came, with the version of the scripts that first answers it. The
+ * service reads it only from a game whose `hello` reports that bridge or later: an older one keeps its old answers.
+ */
+export const BRIDGE_ANSWERS_SINCE = {
+  // place's v= also answers "@" (within a building's bounds) and "~" (the engine's cached answer of an earlier point)
+  // (issue #238; swgsource-dsrc pull request 24)
+  placeSight: 6,
+} as const;
+
+/** Whether this game's bridge gives that later answer. */
+export const answers = (info: BridgeInfo | undefined, what: keyof typeof BRIDGE_ANSWERS_SINCE): boolean => !!info?.hello && info.bridge >= BRIDGE_ANSWERS_SINCE[what];
+
+/** The newest bridge this service knows verbs or answers of. */
+export const BRIDGE_NEWEST = Math.max(...Object.values(BRIDGE_SINCE), ...Object.values(BRIDGE_ANSWERS_SINCE));
 
 /** What each verb above bridge 0 is for, in a few words: what a person is told is missing. */
 export const VERB_USE: Partial<Record<BridgeMethod, string>> = {

@@ -1,7 +1,7 @@
 // Is a point a place to stand: the reply of the game's checker read into facts, what the facts mean, and what is done with a point.
 import { describe, expect, it } from "vitest";
 import { checkEvalCode } from "../../drivers/swg-source/eval.ts";
-import { decidePlace, direction, placeCautions, draftProblem, judgePlace, parsePlaceReply, PLACE_BATCH, PLACE_EVAL_BODY, PLACE_MOVE_MAX, placeProblems, placeSentence, pointQuery, pointsArg, unchecked, type PlaceVerdict } from "./placecheck.ts";
+import { decidePlace, direction, placeCautions, draftProblem, judgePlace, parsePlaceReply, PLACE_BATCH, PLACE_EVAL_BODY, PLACE_MOVE_MAX, PLACE_SIGHT_SHARED_MS, placeProblems, placeSentence, pointQuery, pointsArg, sharedToAskAgain, sightStrip, unchecked, type PlaceVerdict } from "./placecheck.ts";
 
 const OPEN = "p|-4895.0|4106.0|h=12.3|w=0|d=?|r=0.4|c=6|n=0|b=";
 const WALL = "p|-4900.0|4100.0|h=12.0|w=0|d=?|r=0.2|c=511|n=2|b=naboo/palace_theed:40.5:60.0";
@@ -199,5 +199,45 @@ describe("what the line of sight cannot see (#238)", () => {
     const v = judgePlace({ facts: near });
     expect(v).toMatchObject({ state: "ok", cautions: [expect.stringContaining("cannot see every wall")] });
     expect(placeSentence(v)).toMatch(/^a player can stand here; but it is within the bounds of starport/);
+  });
+});
+
+describe("what the bridge says of its own line of sight, from bridge 6 (#238)", () => {
+  const sixReply = ["scene=naboo n=3", "p|-4894.0|4100.0|h=12.0|w=0|d=-|r=0.2|c=0|n=1|b=starport_naboo:40.0:60.0|v=@", "p|-4893.0|4103.0|h=12.0|w=0|d=-|r=0.2|c=0|n=0|b=|v=~", "s|none", "p|-4890.0|4104.0|h=12.0|w=0|d=-|r=0.2|c=0|n=0|b=|v=1"].join("\n");
+
+  it("reads @ and ~ only when the game reports bridge 6: an older reply keeps its old meaning, no answer about sight", () => {
+    const [inside, shared, seen] = parsePlaceReply(sixReply, { sightMarks: true }).answers;
+    expect(inside?.facts).toMatchObject({ sightNot: "building" });
+    expect(inside?.facts.sight).toBeUndefined();
+    expect(shared?.facts).toMatchObject({ sightNot: "shared" });
+    expect(shared?.facts.sight).toBeUndefined();
+    expect(seen?.facts.sight).toBe(true);
+    expect(seen?.facts.sightNot).toBeUndefined();
+    for (const a of parsePlaceReply(sixReply).answers) expect(a.facts.sightNot).toBeUndefined();
+  });
+
+  it("a point within a building's bounds carries the caution, and a shared answer says the sight was not checked", () => {
+    const [inside, shared] = parsePlaceReply(sixReply, { sightMarks: true }).answers;
+    const a = judgePlace(inside!);
+    expect(a).toMatchObject({ state: "ok", cautions: [expect.stringContaining("within the bounds of starport_naboo, where the game asks its line of sight as if it were open ground")] });
+    expect(placeSentence(a)).toMatch(/^a player can stand here; but it is within the bounds of starport_naboo/);
+    // the bridge called it bad (its engine said 0) and offered nothing: an answer it shared is not counted either way
+    const b = judgePlace(shared!);
+    expect(b).toMatchObject({ state: "ok", notChecked: [expect.stringContaining("whether it is in sight")] });
+    expect(placeSentence(b)).toBe("a player can stand here; not checked: whether it is in sight (the game gave this point the answer of a point asked just before it: ask again in a few seconds)");
+    expect(placeCautions({ x: 1, z: 1, sightNot: "building" })).toEqual([expect.stringContaining("within the bounds of a building")]);
+  });
+
+  it("the x strip is rounded toward zero, as the engine does, and shared points are asked again only when they are too many", () => {
+    expect([12, 4, 0, -3, -5, -7, -4887, -4890].map(sightStrip)).toEqual([10, 0, 0, 0, -5, -5, -4885, -4890]);
+    const pts = (...xs: number[]) => xs.map((x) => ({ x, z: 0 }));
+    // two of sixteen: said to be not checked, no waiting
+    expect(sharedToAskAgain(pts(1, 2), 16, true)).toEqual([]);
+    // eleven of sixteen: asked again, one for each strip
+    expect(sharedToAskAgain(pts(-4886, -4887, -4890, -4893, -4882, -4884, -4898, -4896, -4890, -4893, -4890), 16, true).map((p) => p.x)).toEqual([-4886, -4890, -4882, -4898]);
+    // after the first time, whatever is still shared
+    expect(sharedToAskAgain(pts(1), 16, false)).toEqual([{ x: 1, z: 0 }]);
+    expect(sharedToAskAgain([], 16, false)).toEqual([]);
+    expect(PLACE_SIGHT_SHARED_MS).toBe(3000);
   });
 });

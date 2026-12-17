@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BRIDGE_METHODS } from "./bridge.ts";
-import { BRIDGE_NEWEST, BRIDGE_SINCE, bridgeSummary, bridgeZero, hasVerb, lacking, missingVerb, parseHello } from "./hello.ts";
+import { answers, BRIDGE_ANSWERS_SINCE, BRIDGE_NEWEST, BRIDGE_SINCE, bridgeSummary, bridgeZero, hasVerb, lacking, missingVerb, parseHello } from "./hello.ts";
 
 const BOOT = "2026-12-16T06:00:00.000000000Z";
 const HELLO = "protocol=2 bridge=1 verbs=act,actor,ask,hello,map,motd,news,ping,resource,waypoint,world eval=0 scene=naboo";
@@ -17,7 +17,18 @@ describe("what the bridge says it is", () => {
     // a lair, the game's own hunting ground (issue #226), and the weather (issue #213)
     expect(BRIDGE_SINCE.lair).toBe(5);
     expect(BRIDGE_SINCE.weather).toBe(3);
-    expect(BRIDGE_NEWEST).toBe(5);
+    // what place's line of sight answers from bridge 6 (issue #238) is a later answer of a verb, not a verb
+    expect(BRIDGE_ANSWERS_SINCE.placeSight).toBe(6);
+    expect(BRIDGE_NEWEST).toBe(6);
+  });
+
+  it("reads a later answer of a verb only from a game whose hello reports that bridge or later", () => {
+    const at = (bridge: number) => parseHello(`protocol=2 bridge=${bridge} verbs=hello,place eval=0`, BOOT);
+    expect(answers(at(6), "placeSight")).toBe(true);
+    expect(answers(at(7), "placeSight")).toBe(true);
+    expect(answers(at(5), "placeSight")).toBe(false);
+    expect(answers(bridgeZero(BOOT), "placeSight")).toBe(false);
+    expect(answers(undefined, "placeSight")).toBe(false);
   });
 
   it("lacks the verb place only when its eval is off: with eval the place check asks through it", () => {

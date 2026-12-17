@@ -29,17 +29,22 @@ which is `LineOfSightCache::checkLOS(Object, Location)`
 - **Terrain is not tested**: `ignoreTerrainLos` is true unless configured (`ConfigSharedCollision.cpp:59`),
   and no config of ours sets it. A hill between them does not hide a point.
 - **The answer is cached** for 1.5 s (`lineOfSightCacheDurationMs`, `ConfigServerGame.cpp:342`)
-  under the source and the target **rounded to 5 m** (`lineOfSightLocationRoundValue`,
-  `ConfigServerGame.cpp:344`; `LineOfSightCache.cpp:293-299`). Every point of the same 5 m square
-  (and height band) asked within 1.5 s gets the first one's answer, computed for the first one's
-  exact place. The rounding uses `fmod`, toward zero: the squares that touch 0 are 10 m wide.
+  under the source and the target rounded to 5 m (`lineOfSightLocationRoundValue`,
+  `ConfigServerGame.cpp:344`; `LineOfSightCache.cpp:293-299`). The cache is a map keyed on the
+  source and a `Location` (`LineOfSightCache.cpp:34-36`, `:300`), and `Location::operator<`
+  compares the scene, the cell and **x only** (`sharedUtility/src/shared/Location.cpp:95-102`):
+  every point whose x rounds to the same 5 m, **whatever its z and height**, is one entry, a strip
+  across the planet. Asked within 1.5 s, it gets the first one's answer, computed for the first
+  one's exact place. The rounding uses `fmod`, toward zero: the strip that touches 0 is 10 m wide.
+  Entries expire only at the start of a frame (`LineOfSightCache.cpp:53-71`, `ServerWorld.cpp:2946`),
+  so one script call shares every entry it makes.
 - Two points in one cell of a player's house: always seen (`LineOfSightCache.cpp:322-336`).
 
 **What it means for us.**
 
 - One `place` call asks up to six points and then rings of candidates around a bad one
   (`PLACE_RINGS`), all within the same second: **a point behind a wall can inherit "seen" from a
-  point in front of it in the same 5 m square.** That alone can explain the starport.
+  point in front of it in the same 5 m strip of x.** That alone can explain the starport.
 - A wall is seen only when it is a collision extent of an object in the open world, or when the line
   passes a door into a building (then the point, asked as open world, is a miss and unseen).
   *Unverified*: whether a building's outer walls are in its collision extent in the open world; the
@@ -47,8 +52,14 @@ which is `LineOfSightCache::checkLOS(Object, Location)`
 - So "seen" near a building is not proof. The service says so on a good point within a building's
   bounds (`placeCautions`, `packages/core/placecheck.ts`), the place picker shows it, and the tools
   tell agents to prefer a good spot or a point beside a character there, and to look.
-- What would make it reliable is a change to the bridge, specified on issue #238: report a point
-  whose rounded square was already asked in the call as not trusted, and ask points in different
-  squares (or after 1.5 s).
+- **Bridge 6 says so itself** (swgsource-dsrc pull request 24): `v=~` for a point whose strip the
+  same anchor was asked about first (in the call, or in one less than 3 s ago), and `v=@` for a
+  point within a building's bounds. The service reads them only from a game that reports bridge 6
+  (`BRIDGE_ANSWERS_SINCE`), counts neither as seen, and asks shared points beside a character again
+  after 3.5 s, one per strip a call (`sharedToAskAgain`, `packages/core/placecheck.ts`). Sixteen
+  points around a character fall in about four strips, so most of the first pass comes back `~`.
+- The bridge cannot see an entry another caller made with the same anchor in the last 1.5 s (the
+  eval checker, a game script calling `canSee`): the first point of a strip is then reported as
+  its own answer. Do not run both on one anchor within 3 s.
 
 See also: [a valid point can be inside a wall](a-valid-point-can-be-inside-a-wall.md).

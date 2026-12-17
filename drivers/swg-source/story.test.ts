@@ -73,6 +73,21 @@ const GROUND: Record<string, Record<string, [number, number, number]>> = {
 };
 
 const OUT_OF_SIGHT = new Set(["naboo -4886 4100", "naboo -4882 4100", "naboo -4887 4103", "naboo -4884 4106"]);
+/** Points of the made-up game within a building's bounds, which bridge 6 answers "@" for when an anchor is given. */
+const IN_BOUNDS = new Set(["naboo -4894 4100"]);
+/**
+ * What the made-up game's bridge 6 says of an anchor's line of sight to a point, as gm_bridge does: "@" within a
+ * building's bounds; "~" when another point of the same x strip (x rounded toward zero to 5 m) was asked with the same
+ * anchor in another call less than 3 s ago, or before it in this call; "" when the engine's answer is its own.
+ */
+function sightMark(asked: Map<string, { at: number; call: number; x: number; z: number }>, call: number, anchor: string, planet: string, x: number, z: number): string {
+  for (const [k, v] of asked) if (tick - v.at > 3000) asked.delete(k);
+  const key = `${anchor} ${planet} ${x - (x % 5)}`;
+  const first = asked.get(key);
+  if (!first) asked.set(key, { at: tick, call, x, z });
+  const shared = !!first && (first.call !== call || first.x !== x || first.z !== z);
+  return IN_BOUNDS.has(`${planet} ${x} ${z}`) ? "@" : shared ? "~" : "";
+}
 
 async function boot(storyFile?: string, online: string[] = ["kira"], fast = false, more: Record<string, unknown> = {}) {
   const engine = await startFakeDocker();
@@ -85,7 +100,7 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
   // waypoints: the datapad's, by id; quests: how many quests were started (each gets an id of its own when manyQuests is set)
   // zones: the zones that run, each with the number the game gave its process. A test takes one down by deleting it,
   // and brings it back with a new number: the game never gives the same number twice in one start
-  const world = { next: 9000, gone: new Set<string>(), silent: false, lost: 0, tablesDown: false, lookups: 0, zones: { naboo: "10", tatooine: "13" } as Record<string, string>, made: new Set<string>(), map: new Map<string, { name: string; category: string }>(), motd: undefined as string | undefined, waypoints: new Map<string, string>(), quests: 0, manyQuests: false, holidays: { keys: { halloween: false, lifeday: true, loveday: false, empireday_ceremony: false } as Record<string, boolean>, running: [] as string[] }, weather: new Map<string, string>(), lairs: new Map<string, string>(), lairsDie: false };
+  const world = { next: 9000, gone: new Set<string>(), silent: false, lost: 0, tablesDown: false, lookups: 0, zones: { naboo: "10", tatooine: "13" } as Record<string, string>, made: new Set<string>(), map: new Map<string, { name: string; category: string }>(), motd: undefined as string | undefined, waypoints: new Map<string, string>(), quests: 0, manyQuests: false, holidays: { keys: { halloween: false, lifeday: true, loveday: false, empireday_ceremony: false } as Record<string, boolean>, running: [] as string[] }, weather: new Map<string, string>(), lairs: new Map<string, string>(), lairsDie: false, placeCalls: 0, sight: new Map<string, { at: number; call: number; x: number; z: number }>() };
   const planetOf = (pid: string | undefined) => Object.entries(world.zones).find(([, p]) => p === pid)?.[0] ?? "?";
   /** A character's level, when it is not 34. */
   const levels: Record<string, number> = {};
@@ -168,6 +183,8 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
           h.running = h.running.filter((e) => e !== name);
           return { code: 0, stdout: `OK ${params.id} stopped=${name} ${facts()}\n` };
         }
+        // bridge 6: the verb place says when its line of sight is not to be trusted (issue #238)
+        if (m[1] === "hello" && more.placeSight === true) return { code: 0, stdout: `OK ${params.id} protocol=2 bridge=${more.helloBridge ?? 6} verbs=${[...BRIDGE_ONE, "place"].join(",")} eval=0 scene=tatooine\n` };
         if (m[1] === "hello") return { code: 0, stdout: more.placeVerb === true ? `OK ${params.id} protocol=2 bridge=3 verbs=${[...BRIDGE_ONE, "place"].join(",")} eval=0 scene=tatooine\n` : `OK ${params.id} protocol=2 bridge=1 verbs=${BRIDGE_ONE.join(",")} eval=1 scene=tatooine\n` };
         if (m[1] === "resource") {
           // the ground of the planet whose game server answers: the made-up types are those of GROUND, the density of a point is made up
@@ -250,7 +267,7 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
         if ((m[1] === "eval" || m[1] === "place") && params.pts !== undefined) {
           // is each point a place to stand, from that planet's game server: good, unless the made-up game says otherwise.
           // The verb place answers as the place checker does, on a game whose bridge has it (more.placeVerb)
-          if (m[1] === "place" && more.placeVerb !== true) return { code: 0, stdout: "" };
+          if (m[1] === "place" && more.placeVerb !== true && more.placeSight !== true) return { code: 0, stdout: "" };
           if (world.silent) return { code: 0, stdout: `OK ${params.id} accepted\n` };
           if (world.lost > 0) {
             world.lost -= 1;
@@ -258,12 +275,17 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
           }
           const planet = planetOf(line[1]);
           const points = params.pts.split(";");
+          const call = ++world.placeCalls;
           const lines = points.flatMap((pt) => {
             const [x, z] = pt.split(",").map(Number);
             const bad = BAD_PLACES[`${planet} ${x} ${z}`];
             // the line of sight from an anchor: only the made-up Kira (oid 1) is one, and only when the test says where she stands
-            const sight = params.anchor === undefined ? "" : params.anchor === "1" && more.stands ? `|v=${OUT_OF_SIGHT.has(`${planet} ${x} ${z}`) ? 0 : 1}` : "|v=?";
-            if (sight === "|v=0") return [`p|${x}.0|${z}.0|h=5.0|w=0|d=?|r=0.3|c=0|n=0|b=${sight}`, "s|none"];
+            const seen = params.anchor === undefined ? "" : params.anchor === "1" && more.stands ? `|v=${OUT_OF_SIGHT.has(`${planet} ${x} ${z}`) ? 0 : 1}` : "|v=?";
+            // bridge 6 (the verb only): "@" within a building's bounds, "~" for a later point of an x strip the anchor was
+            // asked about less than 3 s ago (the engine's cached answer); the point is still bad when the engine said 0
+            const untrusted = m[1] === "place" && more.placeSight === true && params.anchor !== undefined ? sightMark(world.sight, call, params.anchor, planet, x ?? 0, z ?? 0) : "";
+            const sight = untrusted ? `|v=${untrusted}` : seen;
+            if (seen === "|v=0") return [`p|${x}.0|${z}.0|h=5.0|w=0|d=?|r=0.3|c=0|n=0|b=${sight}`, "s|none"];
             return bad ? [`p|${x}.0|${z}.0|${bad[0]}${sight}`, bad[1] ?? ""].filter(Boolean) : [`p|${x}.0|${z}.0|h=5.0|w=0|d=?|r=0.3|c=0|n=0|b=${sight}`];
           });
           return { code: 0, stdout: `OK ${params.id} scene=${planet} n=${points.length}\\n${lines.join("\\n")}\\n\n` };
@@ -4419,6 +4441,32 @@ describe("places beside a character, in their sight (issue #138)", () => {
     expect(text.split("\n")).toHaveLength(13);
     expect(checks(calls).map((c) => `${c.method} ${c.params.scene} ${c.params.anchor}`)).toEqual(["place naboo 1", "place naboo 1", "place naboo 1"]);
     expect(calls.some((c) => c.method === "eval")).toBe(false);
+  });
+
+  it("on bridge 6, asks again after the game has forgotten its shared answers, and marks what is still not proved (#238)", async () => {
+    const { server, calls } = await boot(undefined, ["kira"], true, { stands: "open", placeSight: true });
+    const text = await server.gm.besideLines("kira");
+    const lines = text.split("\n");
+    expect(lines[0]).toBe("[place] beside kira on naboo, who stands at -4890, 4100: good points, nearest first, each in their sight unless it says otherwise (use one as x and z):");
+    // the four out of her sight are found out once each is asked first in its x strip, even those that came back shared
+    expect(text).not.toMatch(/-4886 4100|-4882 4100|-4887 4103|-4884 4106/);
+    expect(lines).toHaveLength(13);
+    // the first pass of sixteen in three calls, then twice the shared ones again, one for each x strip a call
+    expect(checks(calls).map((c) => c.params.pts.split(";").length)).toEqual([6, 6, 4, 4, 4]);
+    expect(checks(calls).slice(3).map((c) => c.params.pts)).toEqual(["-4886,4100;-4890,4096;-4882,4100;-4898,4100", "-4887,4097;-4893,4097;-4884,4094;-4896,4106"]);
+    // a point within a building's bounds, and the three still shared after two more asks, say so
+    expect(lines).toContain("  naboo -4894 4100  (4 m west; within a building's bounds, where the game's sight is not counted: look in game)");
+    expect(lines.filter((l) => l.endsWith("; whether it is in their sight was not checked)")).map((l) => l.trim().split("  ")[0])).toEqual(["naboo -4893 4103", "naboo -4890 4108", "naboo -4890 4092"]);
+    expect(lines).toContain("  naboo -4890 4096  (4 m south)");
+  });
+
+  it("reads @ and ~ only from a game that reports bridge 6: an older one is not asked again and nothing is marked", async () => {
+    // made up: a game that says bridge 5 and answers as bridge 6 would. Its @ and ~ are no answer about sight
+    const { server, calls } = await boot(undefined, ["kira"], true, { stands: "open", placeSight: true, helloBridge: 5 });
+    const text = await server.gm.besideLines("kira");
+    expect(text.split("\n")[0]).toBe("[place] beside kira on naboo, who stands at -4890, 4100: good points, nearest first, each in their sight (use one as x and z):");
+    expect(text).not.toContain("not checked");
+    expect(checks(calls)).toHaveLength(3);
   });
 
   it("says why when the character is inside, offline, or nowhere the game will say", async () => {
