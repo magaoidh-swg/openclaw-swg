@@ -103,7 +103,12 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
   // waypoints: the datapad's, by id; quests: how many quests were started (each gets an id of its own when manyQuests is set)
   // zones: the zones that run, each with the number the game gave its process. A test takes one down by deleting it,
   // and brings it back with a new number: the game never gives the same number twice in one start
-  const world = { next: 9000, gone: new Set<string>(), silent: false, lost: 0, tablesDown: false, lookups: 0, zones: { naboo: "10", tatooine: "13" } as Record<string, string>, made: new Set<string>(), map: new Map<string, { name: string; category: string }>(), motd: undefined as string | undefined, waypoints: new Map<string, string>(), quests: 0, manyQuests: false, inventory: new Map<string, string[]>(), holidays: { keys: { halloween: false, lifeday: true, loveday: false, empireday_ceremony: false } as Record<string, boolean>, running: [] as string[] }, weather: new Map<string, string>(), lairs: new Map<string, string>(), lairsDie: false, placeCalls: 0, sight: new Map<string, { at: number; call: number; x: number; z: number }>() };
+  const world = { next: 9000, gone: new Set<string>(), silent: false, lost: 0, tablesDown: false, lookups: 0, zones: { naboo: "10", tatooine: "13" } as Record<string, string>, made: new Set<string>(), map: new Map<string, { name: string; category: string }>(), motd: undefined as string | undefined, waypoints: new Map<string, string>(), quests: 0, manyQuests: false, inventory: new Map<string, string[]>(), holidays: { keys: { halloween: false, lifeday: true, loveday: false, empireday_ceremony: false } as Record<string, boolean>, running: [] as string[] }, weather: new Map<string, string>(), lairs: new Map<string, string>(), lairsDie: false, placeCalls: 0, sight: new Map<string, { at: number; call: number; x: number; z: number }>(), where: new Map<string, string>() };
+  // where a character stands, as the situation report says it: tatooine unless a test sets world.where ("" for a report with no planet line)
+  const situationOf = (player: string): string => {
+    const planet = world.where.has(player) ? world.where.get(player) : "tatooine";
+    return `WHERE\n${planet ? `planet: ${planet}\n` : ""}position: 3470 -4850, day`;
+  };
   const planetOf = (pid: string | undefined) => Object.entries(world.zones).find(([, p]) => p === pid)?.[0] ?? "?";
   /** A character's level, when it is not 34. */
   const levels: Record<string, number> = {};
@@ -309,7 +314,7 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
           file = Buffer.concat([file, Buffer.from(`${JSON.stringify({ ts: new Date(NOW).toISOString(), type: "result", id: params.id, ok: true, detail })}\n`)]);
           return { code: 0, stdout: `OK ${params.id} accepted\n` };
         }
-        const detail = m[1] === "inspect" ? `level=${levels[params.player ?? ""] ?? 34} profession=${params.player === "tobin" ? "medic_1a" : "smuggler_1a"} faction=neutral${where}` : m[1] === "situation" ? "WHERE\nplanet: tatooine\nposition: 3470 -4850, day" : "done";
+        const detail = m[1] === "inspect" ? `level=${levels[params.player ?? ""] ?? 34} profession=${params.player === "tobin" ? "medic_1a" : "smuggler_1a"} faction=neutral${where}` : m[1] === "situation" ? situationOf(params.player ?? "") : "done";
         file = Buffer.concat([file, Buffer.from(`${JSON.stringify({ ts: new Date(NOW).toISOString(), type: "result", id: params.id, ok: true, detail, objects })}\n`)]);
         return { code: 0, stdout: `OK ${params.id} accepted\n` };
       }
@@ -476,6 +481,67 @@ describe("draft and canon", () => {
     await expect(server.gm.draft({ id, title: "x", summary: "y", text: "z", starts: event.starts })).rejects.toThrow(/is approved, not a draft/);
     expect(await server.gm.situation({ player: "kira" })).toContain("upcoming event: Boonta Eve Races (2026-12-16T18:00Z)");
     expect((await store.contentHistory(id)).map((h) => h.what)).toEqual(["draft -> approved", "edited", "created"]);
+  });
+
+  it("tells an agent what applies on the character's planet (#197): situation by planet, canon planet=, and draft planets=", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-canon-")), "stories.db");
+    const { server, world } = await boot(file);
+    const store = await sharedStore({ file }, {});
+    const id = (text: string) => /draft (\S+) saved/.exec(text)?.[1] ?? "";
+    const spice = await server.gm.draft({ kind: "theme", title: "Spice shortage", summary: "Prices up.", text: "Spice is scarce.", planets: ["tatooine", "rori"] });
+    expect(spice).toMatch(/applies on rori, tatooine\./);
+    const harvest = id(await server.gm.draft({ kind: "theme", title: "Harvest fair", summary: "Lanterns in Theed.", text: "The fair is on.", planets: ["naboo"] }));
+    const peace = id(await server.gm.draft({ kind: "theme", title: "The long peace", summary: "Nothing stirs.", text: "Quiet." }));
+    const hutts = id(await server.gm.draft({ kind: "setting", title: "The Hutts", summary: "The Hutts own Mos Eisley.", text: "Jabba's people run the port.", planets: ["tatooine"] }));
+    const fair = id(await server.gm.draft({ kind: "event", title: "Theed fair", summary: "Three days of lanterns.", text: "Stalls in the plaza.", starts: "2026-12-16T18:00:00Z", ends: "2026-12-18T23:00:00Z", planets: ["naboo"] }));
+    for (const c of [id(spice), harvest, peace, hutts, fair]) await store.setContentState(c, "approved", "operator", "2026-12-16T12:10:00.000Z");
+    // a planet the game does not have is refused with the list; a place takes none
+    await expect(server.gm.draft({ kind: "theme", title: "Cold", summary: "Cold.", text: "Cold.", planets: ["hoth"] })).rejects.toThrow(/hoth is not a planet of this game\. Its planets: tatooine, naboo/);
+
+    // on Tatooine: Tatooine's and everywhere's, Naboo's left out, each line with where it applies
+    const onTatooine = await server.gm.situation({ player: "kira" });
+    expect(onTatooine).toContain("IN FORCE on tatooine (canon has the rest; what applies only elsewhere is left out)");
+    expect(onTatooine).toContain("setting: The Hutts [tatooine]: The Hutts own Mos Eisley.");
+    expect(onTatooine).toContain("theme: Spice shortage [rori, tatooine]: Prices up.");
+    expect(onTatooine).toContain("theme: The long peace: Nothing stirs.");
+    expect(onTatooine).not.toContain("Harvest fair");
+    expect(onTatooine).not.toContain("Theed fair");
+    // in orbit over Naboo: Naboo's
+    world.where.set("kira", "space_naboo");
+    const overNaboo = await server.gm.situation({ player: "kira" });
+    expect(overNaboo).toContain("IN FORCE on naboo");
+    expect(overNaboo).toContain("theme: Harvest fair [naboo]: Lanterns in Theed.");
+    expect(overNaboo).toMatch(/event: Theed fair \(2026-12-16T18:00Z to 2026-12-18T23:00Z\) \[naboo\]: Three days of lanterns\./);
+    expect(overNaboo).not.toContain("Spice shortage");
+    expect(overNaboo).not.toContain("The Hutts");
+    // where is not known: nothing is hidden, and each says where it applies
+    world.where.set("kira", "");
+    const unknown = await server.gm.situation({ player: "kira" });
+    expect(unknown).toContain("IN FORCE (canon has the rest; the planet is not known, so everything is listed with where it applies)");
+    for (const line of ["theme: Spice shortage [rori, tatooine]", "theme: Harvest fair [naboo]", "theme: The long peace: Nothing stirs.", "setting: The Hutts [tatooine]"]) expect(unknown).toContain(line);
+
+    // canon: every line says where; planet= keeps what applies there
+    const all = await server.gm.canon({});
+    expect(all).toContain(`Spice shortage: Prices up. [rori, tatooine]  (${id(spice)})`);
+    expect(all).toContain(`The long peace: Nothing stirs.  (${peace})`);
+    expect(all).toContain("The Hutts [tatooine]: Jabba's people run the port.");
+    const naboo = await server.gm.canon({ planet: "naboo" });
+    expect(naboo.split("\n")[0]).toBe("ON naboo (and everywhere): what does not apply there is left out");
+    expect(naboo).toContain("Harvest fair");
+    expect(naboo).toContain("The long peace");
+    expect(naboo).not.toContain("Spice shortage");
+    expect(naboo).not.toContain("The Hutts");
+    expect(await server.gm.canon({ kind: "theme", planet: "rori" })).toMatch(/\[theme\] Spice shortage \[rori, tatooine\]: Prices up\.\n.*\[theme\] The long peace: Nothing stirs\.$|\[theme\] The long peace: Nothing stirs\.\n.*\[theme\] Spice shortage \[rori, tatooine\]: Prices up\.$/);
+    expect(await server.gm.canon({ kind: "setting", planet: "naboo" })).toBe("(no setting in the canon that applies on naboo)");
+    expect(await server.gm.canon({ id: harvest })).toContain("applies on naboo");
+    expect(await server.gm.canon({ id: peace })).toContain("applies everywhere");
+    await expect(server.gm.canon({ planet: "hoth" })).rejects.toThrow(/planet must be one of tatooine, naboo/);
+
+    // a draft rewritten without planets keeps them; planets=[] makes it everywhere
+    const again = id(await server.gm.draft({ kind: "theme", title: "Dust storms", summary: "Storms.", text: "Dust.", planets: ["tatooine"] }));
+    expect(await server.gm.draft({ id: again, title: "Dust storms", summary: "Storms all week.", text: "Dust." })).toMatch(/applies on tatooine\./);
+    expect(await server.gm.draft({ id: again, title: "Dust storms", summary: "Storms all week.", text: "Dust.", planets: [] })).toMatch(/applies everywhere\./);
+    expect((await store.contentHistory(again)).map((h) => h.what)).toEqual(["edited (where: tatooine to everywhere)", "edited", "created"]);
   });
 
   it("lists the setting, themes and other kinds, and refuses a draft that is not well formed", async () => {
@@ -769,7 +835,7 @@ describe("the news", () => {
 
     // an agent that only looks at the situation sees the edition of the planet the character is on, newest first
     const situation = await gm.situation({ player: "kira" });
-    expect(situation).toMatch(/IN FORCE \(canon has the rest\)\nnews: Dravis was caught at the cantina\. The Smuggler War is over\.\nnews: The raids: all 6 raider camps cleared\./);
+    expect(situation).toMatch(/IN FORCE on tatooine \(canon has the rest; what applies only elsewhere is left out\)\nnews: Dravis was caught at the cantina\. The Smuggler War is over\.\nnews: The raids: all 6 raider camps cleared\./);
     const read = await gm.news({ action: "read", planet: "tatooine" });
     expect(read).toContain("Tatooine NewsNet: what a player on tatooine reads, newest first");
     expect(read).toMatch(new RegExp(`n-[a-z0-9]{8}  The Smuggler War has begun: The raids\\.  \\(arc ${id}; news until 2026-12-\\d\\d\\)`));

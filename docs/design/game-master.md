@@ -2704,10 +2704,11 @@ flowchart TD
 | Part | Where | What it does |
 |---|---|---|
 | The rule | `packages/core/scope.ts` (pure) | What a scope is (`checkScope`), the planets an entry applies on (`entryPlanets`: its scope, a place's planet, a story's steps), whether it applies on a planet (`inScope`), the zone a space zone counts as (`groundOf`: `space_<planet>` is the planet) |
-| The check | `checkContent` (`packages/core/content.ts`), with the driver's ground planets | On save from the Canon page and the data API; again on approval (the driver's list could change with a new version). The agents' `draft` keeps the scope a person set |
+| The check | `checkContent` (`packages/core/content.ts`), with the driver's ground planets | On save from the Canon page and the data API; again on approval (the driver's list could change with a new version). The agents' `draft` takes `planets` (left out on a rewrite: kept as it was; `[]`: everywhere) |
 | The store | `content.scope` (migration 32): null for everywhere, or `{"planets":[...]}` | A change of scope alone is an edit: a new version, and a history row `edited (where: everywhere to rori, tatooine)`. A copy and next year's draft of a yearly arc keep it |
 | The data API | `GET /api/content?planet=` (`all`, `everywhere`, or a planet: those for it and those for everywhere); every row carries `planets` | The Canon page's filter and its badges |
 | The page | "Where it applies" on the editor, with the planets from `GET /api/zones` (each marked running, not running or switched off); the filter beside the state; a badge on each card | A planet switched off can be ticked, and says so: words about a planet harm nothing |
+| What agents are told | `situation` and `canon` in the driver (`drivers/swg-source/gm.ts`) | Below |
 
 | Question | Answer |
 |---|---|
@@ -2715,6 +2716,38 @@ flowchart TD
 | What survives a restart of the service? | Everything: it is a column, read on every call. Nothing is cached and nothing runs on it |
 | What survives a restart of the game? | Everything: the game holds nothing of it. A restart changes only which planets the picker marks as running |
 | An entry written before the update? | Everywhere: it is listed under every planet and shows no badge, until a person edits it |
+
+**What an agent is told.** The service filters; no agent is asked to ignore what does not apply.
+
+```mermaid
+sequenceDiagram
+    participant A as Agent
+    participant S as Game master service
+    participant G as Game
+    participant D as Store
+    A->>S: situation player=Kira
+    S->>G: the bridge's situation verb
+    G-->>S: WHERE planet tatooine, CHARACTER, NEARBY
+    S->>D: the canon in force, each entry with its scope
+    S->>S: keep what is for everywhere or for tatooine
+    S-->>A: the report, then IN FORCE on tatooine
+```
+
+- **`situation`**: the planet is the report's `planet:` line; a space zone `space_<planet>` counts as
+  the planet. IN FORCE then lists only the themes, events, running arcs and coming arcs for
+  everywhere or for that planet, and adds `setting:` lines for the settings written for it (a
+  setting for everywhere stays in `canon`). When the planet is not known (no `planet:` line, or
+  a zone that is no ground planet), nothing is hidden and every line says where it applies: hiding
+  on an unknown would take a guess for a fact.
+- **`canon`**: every line ends with where it applies, `[naboo, rori]`, or nothing for everywhere.
+  `planet=<planet>` (alone or with `kind=`) keeps what applies there; `id=` says
+  `applies on …` or `applies everywhere`.
+- **An arc hidden on a planet still runs, counts and pays** wherever a character takes part
+  (decision 5): a scope decides what an agent is told, not who may take part.
+- A character that answers by itself is told no theme or setting, as before: a scope does not widen
+  what it knows. The news is unchanged here (slice 3 makes an arc for one planet that planet's news).
+- **The Studio's author** is told to read `canon planet=` when the person names a planet, and to
+  give the drafts it writes for it `planets`.
 
 ### Feedback
 

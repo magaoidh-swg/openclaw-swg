@@ -8,7 +8,7 @@ import { checkSchedule } from "./schedule.js";
 import { checkPlan, PlanProblem } from "./plan.js";
 import { checkPattern, hasPattern } from "./pattern.js";
 import { checkHoliday, HolidayProblem } from "./holidays.js";
-import { checkScope, ScopeProblem, type Scope } from "./scope.js";
+import { checkScope, entryPlanets, ScopeProblem, whereLabel, type Scope } from "./scope.js";
 import { CONTENT_ID, CONTENT_KINDS, CONTENT_SUMMARY_MAX, CONTENT_TEXT_MAX, CONTENT_TITLE_MAX, type Content, type ContentKind } from "./store.js";
 
 export const CONTENT_DATA_MAX = 8000;
@@ -152,13 +152,14 @@ export function appliesNow(c: Content, now: number): "running" | "upcoming" | "a
 
 export function formatContentLine(c: Content): string {
   const dates = c.starts ? ` (${c.starts.slice(0, 16)}Z${c.ends ? ` to ${c.ends.slice(0, 16)}Z` : ""})` : "";
-  return `${c.id}  [${c.kind}] ${c.title}${dates}: ${c.summary}`;
+  return `${c.id}  [${c.kind}] ${c.title}${dates}${whereLabel(c)}: ${c.summary}`;
 }
 
 export function formatContentFull(c: Content): string {
   return [
     `${c.id}  [${c.kind}, ${c.state}, version ${c.version}, written by ${c.author}] ${c.title}`,
     c.starts ? `runs ${c.starts}${c.ends ? ` to ${c.ends}` : ""}` : undefined,
+    `applies ${entryPlanets(c).length ? `on ${entryPlanets(c).join(", ")}` : "everywhere"}`,
     c.summary,
     "",
     c.text,

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { checkContent, ContentProblem } from "./content.js";
-import { checkScope, entryPlanets, groundOf, inScope, matchesScope, parseScope, sameScope, SCOPED_KINDS, scopeText, scopeWords, ScopeProblem } from "./scope.js";
+import { checkScope, entryPlanets, groundOf, inScope, labelled, matchesScope, parseScope, sameScope, SCOPED_KINDS, scopeText, scopeWords, ScopeProblem, whereLabel } from "./scope.js";
 
 const GROUND = ["tatooine", "naboo", "corellia", "rori", "yavin4", "kashyyyk_main"];
 
@@ -106,5 +106,16 @@ describe("checkContent with where it applies", () => {
     expect(checkContent(event, "life-day-0001", GROUND).scope).toBeUndefined();
     const fair = { ...event, data: {}, title: "Rori fair" };
     expect(checkContent({ ...fair, scope: ["rori"] }, "rori-fair-0001", GROUND).scope).toEqual({ planets: ["rori"] });
+  });
+});
+
+describe("where it applies, as an agent reads it", () => {
+  it("is a label after a line, before its id; nothing for everywhere", () => {
+    const theme = { kind: "theme" as const, data: "{}", scope: { planets: ["naboo", "rori"] } };
+    expect(whereLabel(theme)).toBe(" [naboo, rori]");
+    expect(whereLabel({ kind: "theme", data: "{}" })).toBe("");
+    expect(labelled("Spice: Prices up.  (spice-0001)", " [naboo, rori]")).toBe("Spice: Prices up. [naboo, rori]  (spice-0001)");
+    expect(labelled("coming: Spice, from 2026-12-20: Soon.", " [rori]")).toBe("coming: Spice, from 2026-12-20: Soon. [rori]");
+    expect(labelled("Spice  (spice-0001)", "")).toBe("Spice  (spice-0001)");
   });
 });

@@ -8,7 +8,8 @@ description: Running and writing a server-wide story arc on a SWG Source (NGE) s
 An arc is a story that everyone on the server lives in for days or weeks. It is written as a piece
 of the canon (kind `arc`) and approved by a person. It runs in **phases**, one at a time. While a
 phase runs, its text is what is true of the world, and every agent reads it in `situation`
-("IN FORCE") and `canon` ("ARCS").
+("IN FORCE") and `canon` ("ARCS"). An arc written for some planets ("where it applies") is told
+only to agents on those planets; it still runs, counts and pays wherever a character takes part.
 
 The arc changes nothing in the game by itself. It is the frame; the scenes, quests and narration
 you stage inside it are what players meet.

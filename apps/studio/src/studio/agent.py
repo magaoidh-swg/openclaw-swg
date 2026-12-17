@@ -174,6 +174,10 @@ def builtin_prompt(server_name: str) -> str:
             "OTHER RULES",
             "- Read canon before writing a theme, an event, an arc or a character, and do not contradict"
             " approved content. For a story a person tells you, their telling comes first.",
+            "- Where it applies: when the person names a planet, read canon planet=<it>, and give the drafts you"
+            " write for it planets=[...] (a theme, a setting, an event, a character, a template or an arc that"
+            " belongs to some planets). Leave planets out for what is true everywhere. A place and a story take"
+            " none: their planets are in their details and their steps.",
             "- Before you draft an arc, read arc action=roadmap: what runs and what is planned. Give the new arc"
             " dates that do not overlap what is planned, unless the person asks for that, and say which dates"
             " you chose.",

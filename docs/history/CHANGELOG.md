@@ -6,6 +6,24 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### What agents are told, by planet (#197, slice 2)
+
+**Read this before you update a running server.** No store migration, nothing to set. What
+`situation` tells an agent changes for every entry a person has given planets to (slice 1);
+entries for everywhere are told as before.
+
+- **`situation`** tells only what applies on the character's planet: its IN FORCE header names the
+  planet, themes, events, running and coming arcs for other planets are left out, and settings
+  written for this planet are added as `setting:` lines. A character in orbit counts as on the
+  planet below. When the planet is not known, everything is listed with where it applies.
+- **`canon`** ends every line with where it applies (`[naboo, rori]`); `canon planet=<planet>`, alone
+  or with `kind=`, keeps what applies there; `id=` says it.
+- **`draft planets=[...]`** writes where a draft applies, checked like the page; left out on a
+  rewrite, it keeps what the draft had; `[]` is everywhere.
+- The Studio's author reads `canon planet=` when the person names a planet and gives its drafts
+  `planets`. The guides say how to read the labels.
+- An arc told only on some planets still runs, counts and pays wherever a character takes part.
+
 ### Where a canon entry applies (#197, slice 1)
 
 **Read this before you update a running server.** **Store migration 32**: the column
@@ -24,7 +42,6 @@ is listed exactly as before. Nothing to set.
 - **The Canon page** filters by planet beside the state (All planets, Everywhere only, or a planet:
   its own entries and those for everywhere), and each card shows its planets. The data API takes
   `GET /api/content?planet=` and gives each row its `planets`.
-- What in-game agents are told does not change yet: that is slice 2.
 
 ### A year of arcs (#191, slice 7)
 

@@ -127,6 +127,7 @@ import { pausedKey, pauseValue } from "../../packages/core/autonomy.js";
 import { scheduleProblemsIn, scheduleRefusal, wouldRun } from "../../packages/core/schedule.js";
 import { bars as roadmapBars, comingLines, roadmapLines, ROADMAP_DAYS } from "../../packages/core/roadmap.js";
 import { roadmapArcs } from "../../packages/core/roadmap-read.js";
+import { entryPlanets, groundOf, inScope, labelled, whereLabel } from "../../packages/core/scope.js";
 import { armArc, armProblem, clockArcs, disarmArc, heldValue, roadmapState, SCHEDULE_HELD_KEY, scheduleSettings, startArc, startProblem, type ScheduleMove } from "../../packages/core/arc-clock.js";
 import type { ArcMove } from "../../packages/core/arc.js";
 import { MODES } from "./roles.js";
@@ -169,7 +170,7 @@ import type { TypeView } from "../../packages/core/resources.js";
 import { fillPattern, filledFrom, fits, patternOf, patternText, usesPlace } from "../../packages/core/pattern.js";
 import { cannotReadNow, createZones, isWaiting, notPlacedYet, parseOff, placedIn, sameGame, switchedOff, waitingFor, zoneLines, ZONES_OFF_KEY, type ZoneRow, type ZoneView, type ZoneWait } from "../../packages/core/zones.js";
 import { appliesNow, checkContent, CONTENT_KIND_HELP, ContentProblem, formatContentFull, formatContentLine } from "../../packages/core/content.js";
-import { CANON_STATES, CONTENT_ID, CONTENT_KINDS, type ContentKind } from "../../packages/core/store.js";
+import { CANON_STATES, CONTENT_ID, CONTENT_KINDS, type Content, type ContentKind } from "../../packages/core/store.js";
 import { sharedStore, STORY_BRIEF_MAX, STORY_ID, STORY_NOTE_MAX, STORY_OPEN_MAX, STORY_RESULTS, storyId, type Store } from "../../packages/core/store.js";
 
 /** Entries kept in memory; the oldest go first. */
@@ -797,17 +798,33 @@ export function createGm(d: GmDeps) {
   }
 
   /** One line per arc that is running or suspended: where it stands and what its current phase says. */
-  async function arcLines(store: Store, now: number, textMax: number): Promise<string[]> {
+  /**
+   * The running and suspended arcs, one line each, with where each applies (#197). `keep`: only those for which it
+   * is true (an arc scoped to other planets than the character's is not told there; it still runs and pays).
+   */
+  async function arcLines(store: Store, now: number, textMax: number, keep: (arc: Content) => boolean = () => true): Promise<string[]> {
     const out: string[] = [];
     for (const run of await store.listArcRuns(["running", "suspended"])) {
       const arc = await store.getContent(run.arc);
-      if (!arc) continue;
+      if (!arc || !keep(arc)) continue;
       const phases = phasesOf(arc);
       const text = phases[run.phase]?.text ?? "";
       const audience = audienceOf(arc);
-      out.push(`${arc.title}${audience ? ` [only for: ${audience}]` : ""}, ${standing(run, phases, now)}. ${text.length > textMax ? `${text.slice(0, textMax)}…` : text}  (${arc.id})`);
+      out.push(labelled(`${arc.title}${audience ? ` [only for: ${audience}]` : ""}, ${standing(run, phases, now)}. ${text.length > textMax ? `${text.slice(0, textMax)}…` : text}  (${arc.id})`, whereLabel(arc)));
     }
     return out;
+  }
+
+  /** The arcs on the roadmap that start within seven days (#191), those `keep` allows, each with where it applies (#197). */
+  async function comingFor(store: Store, now: number, keep: (arc: Content) => boolean = () => true): Promise<string[]> {
+    const arcs = new Map((await store.listContent({ kind: "arc" })).map((c) => [c.id, c]));
+    const lines: string[] = [];
+    for (const line of comingLines(await roadmapArcs(store), now)) {
+      const arc = arcs.get(/  \(([a-z0-9-]{3,60})\)$/.exec(line)?.[1] ?? "");
+      if (arc && !keep(arc)) continue;
+      lines.push(arc ? labelled(line, whereLabel(arc)) : line);
+    }
+    return lines;
   }
 
   /** What a character is, in a word, for news that does not name them. Undefined when the game cannot say: they are offline, or it is down. */
@@ -1909,6 +1926,9 @@ export function createGm(d: GmDeps) {
     async canon(p: Record<string, unknown>): Promise<string> {
       const store = await stories();
       const drafts = p.drafts === true;
+      // planet=: what applies there, those for everywhere and those for it (#197). Every line says where it applies.
+      const planet = p.planet === undefined || p.planet === null || p.planet === "" ? undefined : oneOf(typeof p.planet === "string" ? p.planet.trim().toLowerCase() : p.planet, CHRONICLE_PLANETS, "planet");
+      const here = (c: Content) => planet === undefined || inScope(c, planet);
       const states = drafts ? (["draft", ...CANON_STATES] as const) : CANON_STATES;
       if (p.id !== undefined && p.id !== null && p.id !== "") {
         const c = await store.getContent(nameArg(p.id, CONTENT_ID, "id: a content id from canon"));
@@ -1917,29 +1937,31 @@ export function createGm(d: GmDeps) {
       }
       if (p.kind !== undefined && p.kind !== null && p.kind !== "") {
         const kind = oneOf(p.kind, CONTENT_KINDS, "kind");
-        const rows = await store.listContent({ kind, states });
-        if (!rows.length) return `(no ${kind} in the canon${drafts ? " or in draft" : ""})`;
+        const rows = (await store.listContent({ kind, states })).filter(here);
+        if (!rows.length) return `(no ${kind} in the canon${drafts ? " or in draft" : ""}${planet ? ` that applies on ${planet}` : ""})`;
         return rows.map((c) => `${formatContentLine(c)}${c.state === "draft" ? "  (DRAFT: not approved)" : ""}`).join("\n");
       }
       const now = Date.parse(d.iso());
-      const all = await store.listContent({ states: CANON_STATES });
+      const all = (await store.listContent({ states: CANON_STATES })).filter(here);
       const of = (kind: ContentKind) => all.filter((c) => c.kind === kind);
-      const out: string[] = ["SETTING"];
+      const out: string[] = planet ? [`ON ${planet} (and everywhere): what does not apply there is left out`, "SETTING"] : ["SETTING"];
+      const head = out.length;
       if (s.setting) out.push(s.setting);
-      for (const c of of("setting")) out.push(`${c.title}: ${c.text}`);
-      if (out.length === 1) out.push("(nothing written yet)");
+      for (const c of of("setting")) out.push(`${c.title}${whereLabel(c)}: ${c.text}`);
+      if (out.length === head) out.push("(nothing written yet)");
       out.push("THEMES");
-      out.push(...(of("theme").length ? of("theme").map((c) => `${c.title}: ${c.summary}  (${c.id})`) : ["(none)"]));
+      out.push(...(of("theme").length ? of("theme").map((c) => `${c.title}: ${c.summary}${whereLabel(c)}  (${c.id})`) : ["(none)"]));
       out.push("SERVER EVENTS");
       const events = of("event").map((c) => ({ c, at: appliesNow(c, now) })).filter((e) => e.at !== "no");
       out.push(...(events.length ? events.map(({ c, at }) => `${at === "upcoming" ? "upcoming" : "running"}: ${formatContentLine(c)}`) : ["(none running or near)"]));
       out.push("ARCS");
-      const arcs = await arcLines(store, now, 400);
+      const arcs = await arcLines(store, now, 400, here);
       out.push(...(arcs.length ? arcs : ["(none running)"]));
       // what starts within seven days: its title and summary, never its phases (#191)
-      out.push(...comingLines(await roadmapArcs(store), now));
-      const waiting = of("arc").filter((c) => c.state === "approved" && !arcs.some((l) => l.includes(`(${c.id})`)));
-      out.push(...waiting.map((c) => (patternOf(c) ? `pattern (never started; drafts are written from it): ${c.title}  (${c.id})` : `approved, not started: ${c.title}: ${c.summary}  (${c.id})`)));
+      out.push(...(await comingFor(store, now, here)));
+      const running = new Set((await store.listArcRuns(["running", "suspended"])).map((r) => r.arc));
+      const waiting = of("arc").filter((c) => c.state === "approved" && !running.has(c.id));
+      out.push(...waiting.map((c) => labelled(patternOf(c) ? `pattern (never started; drafts are written from it): ${c.title}  (${c.id})` : `approved, not started: ${c.title}: ${c.summary}  (${c.id})`, whereLabel(c))));
       const rest = CONTENT_KINDS.filter((k) => !["setting", "theme", "event", "arc"].includes(k)).map((k) => `${k}: ${of(k).length}`);
       out.push("ALSO IN THE CANON (canon kind=<kind> lists them, id=<id> reads one)", rest.join(", "));
       return out.join("\n");
@@ -1955,8 +1977,8 @@ export function createGm(d: GmDeps) {
       if (old && old.state !== "draft") throw new Refusal(`${id} is ${old.state}, not a draft: only the owner changes approved content. Write a new draft and say which piece it replaces.`);
       let input;
       try {
-        // where it applies is kept as a person set it on the page
-        input = checkContent({ ...p, kind: old ? old.kind : p.kind, scope: old?.scope }, id, CHRONICLE_PLANETS);
+        // where it applies (#197): the planets given (none is everywhere), or as it was when planets is left out
+        input = checkContent({ ...p, kind: old ? old.kind : p.kind, scope: p.planets !== undefined ? p.planets : old?.scope }, id, CHRONICLE_PLANETS);
       } catch (e) {
         if (e instanceof ContentProblem) throw new Refusal(e.message);
         throw e;
@@ -1996,7 +2018,8 @@ export function createGm(d: GmDeps) {
         if (problems.length) throw new Refusal(`${problems.join("\n")}\nNothing was saved. Give the cast entry a creature the game has (data.mobile).`);
       }
       const saved = await store.saveContent({ ...input, author: old && old.author !== "ai" ? "both" : "ai" }, "agent", d.iso());
-      return `draft ${saved.id} saved (${saved.kind}, version ${saved.version}): "${saved.title}".${checked} It is not canon: ${saved.kind === "story" ? "a person approves it on the Canon page, and then it can be started for a character" : "in-game agents see it only after a person approves it"}.`;
+      const where = entryPlanets(saved);
+      return `draft ${saved.id} saved (${saved.kind}, version ${saved.version}): "${saved.title}", applies ${where.length ? `on ${where.join(", ")}` : "everywhere"}.${checked} It is not canon: ${saved.kind === "story" ? "a person approves it on the Canon page, and then it can be started for a character" : "in-game agents see it only after a person approves it"}.`;
     },
 
     /** activity: the tool calls agents have made through this server, newest first. Read-only. */
@@ -2949,16 +2972,22 @@ export function createGm(d: GmDeps) {
       const report = await readVerb("situation", { player, range, full: p.full === true ? 1 : undefined }, signal);
       // What the people who run the server have decided is in force, so an agent that only looks here still sees it.
       const world: string[] = [];
+      // Where the character is, as a ground planet (its space zone counts as it): what applies elsewhere is not told
+      // (#197). Not known: nothing is hidden, and each line says where it applies.
+      const onPlanet = groundOf(/^planet: ([a-z][a-z0-9_]*)/m.exec(report)?.[1], CHRONICLE_PLANETS);
+      const here = (c: Content) => onPlanet === undefined || inScope(c, onPlanet);
       try {
         const now = Date.parse(d.iso());
-        const canon = await (await stories()).listContent({ states: CANON_STATES });
-        for (const c of canon.filter((c) => c.kind === "theme")) world.push(`theme: ${c.title}: ${c.summary}`);
-        world.push(...(await arcLines(await stories(), now, 300)).map((l) => `arc: ${l}`));
+        const canon = (await (await stories()).listContent({ states: CANON_STATES })).filter(here);
+        // a setting for everywhere stays in canon; one written for this planet is told here
+        for (const c of canon.filter((c) => c.kind === "setting" && c.scope)) world.push(`setting: ${c.title}${whereLabel(c)}: ${c.summary}`);
+        for (const c of canon.filter((c) => c.kind === "theme")) world.push(`theme: ${c.title}${whereLabel(c)}: ${c.summary}`);
+        world.push(...(await arcLines(await stories(), now, 300, here)).map((l) => `arc: ${l}`));
         // an arc on the roadmap that starts within seven days: foreshadow it, its phases are not given yet (#191)
-        world.push(...comingLines(await roadmapArcs(await stories()), now));
+        world.push(...(await comingFor(await stories(), now, here)));
         for (const c of canon.filter((c) => c.kind === "event")) {
           const at = appliesNow(c, now);
-          if (at !== "no") world.push(`${at === "upcoming" ? "upcoming event" : "event"}: ${c.title}${c.starts ? ` (${c.starts.slice(0, 16)}Z${c.ends ? ` to ${c.ends.slice(0, 16)}Z` : ""})` : ""}: ${c.summary}`);
+          if (at !== "no") world.push(`${at === "upcoming" ? "upcoming event" : "event"}: ${c.title}${c.starts ? ` (${c.starts.slice(0, 16)}Z${c.ends ? ` to ${c.ends.slice(0, 16)}Z` : ""})` : ""}${whereLabel(c)}: ${c.summary}`);
         }
         // The news as a player on this planet reads it; what is news everywhere when the report names no planet.
         for (const h of await editionFor(/^planet: ([a-z][a-z0-9_]*)/m.exec(report)?.[1])) world.push(`news: ${h.text}`);
@@ -2971,7 +3000,8 @@ export function createGm(d: GmDeps) {
       // Which zones are up: a story is not sent where nothing can be placed now.
       const view = await zones.look(false, signal);
       const up = view.known && view.boot !== undefined ? ["ZONES", ...zoneLines(view, CHRONICLE_PLANETS).map((l) => l.replace(/^zones /, ""))] : [];
-      return [report, ...(world.length ? ["IN FORCE (canon has the rest)", ...world] : []), ...up, ...ground, ...(s.setting ? ["SETTING", s.setting] : [])].join("\n");
+      const head = onPlanet ? `IN FORCE on ${onPlanet} (canon has the rest; what applies only elsewhere is left out)` : "IN FORCE (canon has the rest; the planet is not known, so everything is listed with where it applies)";
+      return [report, ...(world.length ? [head, ...world] : []), ...up, ...ground, ...(s.setting ? ["SETTING", s.setting] : [])].join("\n");
     },
 
     /**

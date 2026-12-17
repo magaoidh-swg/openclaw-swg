@@ -574,6 +574,7 @@ Examples:
 ```text
 Read-only. What the server's owner and admins have written and approved about this world, for you to work from: the setting, the themes in force, server events that are running or near, recurring characters, named places, and templates for stories, scenes and quests.
 Without arguments: the setting, active themes and current server events, and how much else there is. kind=<kind>: that kind, one line each. id=<id>: one piece in full.
+Each line ends with where it applies, such as [naboo, rori]; a line with none applies everywhere. planet=<planet>: only what applies there (its own and everywhere's), alone or with kind=, such as kind=scene_template planet=naboo for the scene templates that fit Naboo.
 Read it before you invent. Use a character who exists before making a new one, and do not contradict a theme or an event in force.
 Kinds: setting (what is true of this server's world); theme (a tone or subject running for a while; colours every story); event (something happening to the whole server, with dates); cast (a recurring character: name, voice, what they want and know); place (a named spot with coordinates; data: planet, x, z); story (a complete, playable story: data.quests lists its quests and their steps (message, go, hunt, find, scene); started for a character once approved); story_template (a story's shape with the names left open: hook, journey, turn, endings); scene_template (a cast, their lines and reactions, and a place); chronicle_template (a quest's tasks with the places and targets left open); arc (a story for the whole server in phases over days or weeks; data.phases lists them).
 Use when: Before you plan a story, stage a scene or write a quest: it is what the people who run this server have decided about its world. Also to find a recurring character, a named place or a template to work from.
@@ -582,6 +583,7 @@ Examples:
 - "Who are the recurring characters?" → {"kind":"cast"}
 - "Read the Boonta Eve event in full." → {"id":"boonta-eve-races-k3f9"}
 - "Which story arcs has the owner written?" → {"kind":"arc"}
+- "Which scene templates fit a scene on Naboo?" → {"kind":"scene_template","planet":"naboo"}
 ```
 
 | Parameter | Type | Required | |
@@ -589,6 +591,7 @@ Examples:
 | `kind` | `setting` / `theme` / `event` / `cast` / `place` / `story` / `story_template` / `scene_template` / `chronicle_template` / `arc` |  | List one kind. |
 | `id` | string |  | Read one piece in full. |
 | `drafts` | boolean |  | Include drafts that are not approved yet (for an author checking its own work). |
+| `planet` | `tatooine` / `naboo` / `corellia` / `rori` / `talus` / `dantooine` / `lok` / `yavin4` / `endor` / `dathomir` / `kashyyyk_main` / `mustafar` |  | Only what applies on this planet: what is for it and what is for everywhere. Example: naboo. |
 
 ## draft
 
@@ -611,12 +614,13 @@ An arc needs data.phases: a list of phases in order, each {title, text, days?, c
 An arc may name how it can end: data.outcomes, 2 to 6 {id, label} ("held", "Anchorhead held"); its last phase then says onCount and onTime, the outcome it gives on its count and when its days run out. When it runs is data.schedule, written with the arc and approved with it (starts is not before, ends is end by): startBy (not started by then, it is missed), maxDays, players {min, max, minutes}, follows [{arc, outcomes, afterDays}] (another arc ended, with one of those outcomes; expired and cancelled count only when named), notWith [arc ids], during (an event's id) with endsWithEvent, hold {playersBelow, minutes}, repeat "yearly". The arcs and the event it names are checked when it is saved, a chain that comes back to itself is refused, and a person still starts the arc.
 A phase can end on a fact of the game: until {kind: "resource", type, planet?, days?}: when that resource type is gone (from planet, or from every planet), or, with days, has that many days left or fewer, as the resource report reads it (resources). Use a type the report lists now; one it does not is refused. The last phase of an arc that names outcomes may say onFact, the outcome it gives when it ends so.
 An arc can be a pattern for a resource's life: data.pattern {classes: [the classes whose new types fit, as resources names them: iron_kammris], planet?, rare?, minDays?}. Write {type}, {class}, {planet}, {x}, {z} and {density} where the type's name, its class, its planet and its richest point go (a world change's x and z may be "{x}" and "{z}"). When a person has approved it, this server writes a draft of the arc for each new type that fits, filled in from the report and the richest point; each draft waits for a person. A pattern has no schedule and is never started itself.
+Where it applies: planets, a list of the game's planets the piece is for (tatooine, naboo, corellia, rori, talus, dantooine, lok, yavin4, endor, dathomir, kashyyyk_main, mustafar), such as ["tatooine", "rori"]. Leave it out for everywhere; on a rewrite, leaving it out keeps what the draft had, and [] makes it everywhere. Agents on those planets are told about it and agents elsewhere are not. A place (its planet is data.planet) and a story (its steps name their planets) take none, nor does an event that names a holiday.
 A server event needs starts (and ends when known). An event may be one of the game's own holidays: data.holiday, one of halloween (Galactic Moon Festival), lifeday (Life Day), loveday (Love Day), empireday_ceremony (Empire Day). This server then starts the holiday on starts and stops it on ends, so such an event needs ends; a holiday this game was not started with the key for is refused when you save. Approved content cannot be rewritten by a draft: write a new one and say what it replaces.
 Kinds: setting, theme, event, cast, place, story, story_template, scene_template, chronicle_template, arc.
 Names are checked against the game before anything is sent (everything a story names; an arc's creatures, objects and rewards; a cast entry's creature). One the game does not have is refused with close names to choose from, such as `the game has no creature named "crime_lord". Names with "crime": criminal, crimelord_guard.`: pick one and call again. When the game's tables cannot be read the call goes on, and its result says `name not checked`.
 Use when: When a person asks you to write or revise content for their world (a theme, a server event, a character, a place, a template), or when a story you ran produced something worth keeping, such as a character players liked. It is a proposal: a person approves it.
 Examples:
-- "Draft a weekend event around the Boonta Eve races." → {"kind":"event","title":"Boonta Eve Races","summary":"Three days of podracing fever in Mos Espa: bets, sabotage and a missing champion.","text":"From Friday evening to Sunday night Mos Espa fills with racing crews, gamblers and Hutt enforcers. Game masters: point players at the arena, colour every scene with the races, and use the missing champion as a hook for smugglers and bounty hunters.","starts":"2026-12-19T18:00:00Z","ends":"2026-12-21T23:00:00Z","data":{"planet":"tatooine","city":"mos_espa"}}
+- "Draft a weekend event around the Boonta Eve races." → {"kind":"event","title":"Boonta Eve Races","summary":"Three days of podracing fever in Mos Espa: bets, sabotage and a missing champion.","text":"From Friday evening to Sunday night Mos Espa fills with racing crews, gamblers and Hutt enforcers. Game masters: point players at the arena, colour every scene with the races, and use the missing champion as a hook for smugglers and bounty hunters.","starts":"2026-12-19T18:00:00Z","ends":"2026-12-21T23:00:00Z","planets":["tatooine"],"data":{"city":"mos_espa"}}
 - "Keep Vess Tarkin as a recurring character." → {"kind":"cast","title":"Vess Tarkin","summary":"A moisture farmer east of Mos Eisley who owes money to the smuggler Dravis.","text":"Nervous, proud, speaks in short sentences. Wants to be left alone and cannot afford to be. Knows which caravans Dravis pays the raiders to hit.","data":{"creature":"commoner","planet":"tatooine","faction":"neutral"}}
 ```
 
@@ -630,6 +634,7 @@ Examples:
 | `data` | object |  | Structured fields for the kind. An arc: phases. A story: quests (and for, by). A place: planet, x, z. A cast member: mobile (a creature name), knows (a list of short facts the character knows; when it answers players by itself, it says it does not know anything beyond them). |
 | `starts` | string |  | Events and arcs: when it begins, e.g. 2026-12-19T18:00:00Z. |
 | `ends` | string |  | Events and arcs: when it ends. |
+| `planets` | array |  | Where it applies: the planets it is for, such as ["tatooine", "rori"]. Leave out for everywhere (on a rewrite: as it was); [] for everywhere. Not for a place, a story, or an event that names a holiday. |
 
 ## activity
 
