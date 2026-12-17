@@ -61,7 +61,7 @@ export function WhenItRuns({
       <div>
         <Label>When it runs</Label>
         <p className="text-xs text-muted-foreground">
-          Optional. Written and approved with the arc. Until the roadmap starts arcs by themselves, these are checked and shown, and a person still starts the arc: the arc&apos;s page says what it would wait for. Times are your browser&apos;s.
+          Optional. Written and approved with the arc. Once a person puts the arc on the roadmap (on its page), it starts by itself when all of this is true; until then a person starts it, and its page says what it would wait for. Times are your browser&apos;s.
         </p>
       </div>
       <div className="grid gap-3 md:grid-cols-3">
