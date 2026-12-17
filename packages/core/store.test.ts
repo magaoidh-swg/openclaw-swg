@@ -226,6 +226,10 @@ function behaves(name: string, open: () => Promise<Store>, reopen?: () => Promis
       await s.tagCalls([], t.id);
       await s.recordCall({ ts: "2026-12-16T12:02:00.000Z", role: "support", client: "c", tool: "ticket", args: "{}", result: "ok", isError: false, ms: 1, ticket: t.id });
       expect((await s.calls({ ticket: t.id })).map((c) => c.tool)).toEqual(["ticket", "inventory"]);
+      // a call made in a turn is read back with its turn: the Turns page marks a turn by its calls (#357)
+      await s.recordCall({ ts: "2026-12-16T12:02:30.000Z", role: "staff", client: "c", tool: "story", args: `{"action":"rehearsal","player":"${who}","move":"again"}`, result: "set up", isError: false, ms: 1, player: who, turn: 95 });
+      expect((await s.calls({ player: who, tool: "story", limit: 1 }))[0]?.turn).toBe(95);
+      expect((await s.calls({ player: who, tool: "inventory", limit: 1 }))[0]?.turn).toBeUndefined();
       await s.addTicketEntry(t.id, { kind: "raised", who: "support", text: "I lost my quest datapad" }, "2026-12-16T12:00:00.000Z");
       await s.addTicketEntry(t.id, { kind: "verified", who: "support", text: "No datapad.", data: '{"calls":[]}' }, "2026-12-16T12:03:00.000Z");
       const plan = '[{"tool":"grant","args":{"player":"x"}}]';

@@ -291,7 +291,7 @@ export const promptWords = (live: { version: number } | undefined, problem?: str
  * `where` is where the player is, read from the game as the turn started (issue #218): a question about places is
  * answered from it, never from a guess. A string: what the game said. null: it could not be read. Unset: not asked.
  */
-export function turnHeader(o: { name: string; player: string; limits: TurnLimits; where?: string | null }): string {
+export function turnHeader(o: { name: string; player: string; limits: TurnLimits; where?: string | null; aside?: string }): string {
   const where =
     o.where === undefined
       ? []
@@ -304,6 +304,7 @@ export function turnHeader(o: { name: string; player: string; limits: TurnLimits
     `Your last message in this turn is sent to ${o.player} as tells from ${o.name}, split at 512 characters: write it for the player, short and plain, with no markup. Do not send it with the tell tool as well.`,
     `This turn may make ${o.limits.calls} tool calls and run ${o.limits.seconds} seconds; it is stopped when it reaches either. A person can stop it at any time.`,
     ...where,
+    ...(o.aside ? [o.aside] : []),
     "",
   ].join("\n");
 }

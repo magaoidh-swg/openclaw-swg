@@ -2460,8 +2460,8 @@ function build(db: Db, kind: string, where: string): Store {
         args.push(f.turn);
       }
       args.push(Math.max(1, Math.min(500, f.limit ?? 50)));
-      const rows = await db.all<{ n: number | string; ts: string; role: string; client: string; tool: string; args: string; result: string; is_error: number; ms: number; story: string | null; player: string | null; agent: string | null; agent_name: string | null; ticket: number | string | null }>(
-        `select c.n, c.ts, c.role, c.client, c.tool, c.args, c.result, c.is_error, c.ms, c.story, c.player, c.agent, ag.name as agent_name, c.ticket from tool_call c left join agent ag on ag.id = c.agent${where.length ? ` where ${where.join(" and ")}` : ""} order by c.n desc limit ?`,
+      const rows = await db.all<{ n: number | string; ts: string; role: string; client: string; tool: string; args: string; result: string; is_error: number; ms: number; story: string | null; player: string | null; agent: string | null; agent_name: string | null; ticket: number | string | null; turn: number | string | null }>(
+        `select c.n, c.ts, c.role, c.client, c.tool, c.args, c.result, c.is_error, c.ms, c.story, c.player, c.agent, ag.name as agent_name, c.ticket, c.turn from tool_call c left join agent ag on ag.id = c.agent${where.length ? ` where ${where.join(" and ")}` : ""} order by c.n desc limit ?`,
         args,
       );
       return rows.map((r) => ({
@@ -2478,6 +2478,8 @@ function build(db: Db, kind: string, where: string): Store {
         ...(r.agent ? { agent: r.agent, ...(r.agent_name ? { agentName: r.agent_name } : {}) } : {}),
         n: Number(r.n),
         ...(r.ticket !== null && r.ticket !== undefined ? { ticket: Number(r.ticket) } : {}),
+        // read back too (#357): the Turns page marks a turn by the calls it made
+        ...(r.turn !== null && r.turn !== undefined ? { turn: Number(r.turn) } : {}),
       }));
     },
 

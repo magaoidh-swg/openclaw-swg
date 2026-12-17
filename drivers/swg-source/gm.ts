@@ -111,8 +111,8 @@ import { Refusal } from "./parse.js";
 import { asService, callerNow, isService, needsApproval, needsPerson } from "../../packages/core/approvals.js";
 import { DEVELOPER_NAME } from "../../packages/core/roles.js";
 import { arcBudgetLine, arcCost, dayStart, fmt, left, payoutAt, rewardGifts, rewardTable, totalValue, type Budgets, type GiftItem } from "../../packages/core/budget.js";
-import type { Gift } from "../../packages/core/store.js";
-import { createStoryRunner, REHEARSAL_MOVES, SCENE_TARGET } from "./storyrun.js";
+import type { GameEvent, Gift } from "../../packages/core/store.js";
+import { createStoryRunner, REHEARSAL_MOVES, REHEARSED, SCENE_TARGET } from "./storyrun.js";
 import { WAYPOINT_ACTIONS } from "./bridge.js";
 import { answers, asksOk, hasVerb, missingVerb } from "./hello.js";
 import { createVerbs } from "./verbs.js";
@@ -124,7 +124,7 @@ import { createNames, guardNames } from "./names.js";
 import { phaseRefs, rewardRefs, worldRefs } from "../../packages/core/names.js";
 import { categoryLabel, hasMap, MAP_EVAL_BODY, MAP_PAGE, MAP_STALE_MS, parseMapPage, placeLine, searchMaps, type MapPlace, type PlanetMap } from "../../packages/core/places.js";
 import { BESIDE_RINGS, COMPASS_STEPS, decidePlace, direction, draftProblem, judgePlace, parsePlaceReply, PLACE_BATCH, PLACE_EVAL_BODY, PLACE_SHARED_MARGIN_MS, PLACE_SHARED_ROUNDS, PLACE_SIGHT_SHARED_MS, placeSentence, pointsArg, sharedToAskAgain, unchecked, type PlaceDecision, type PlaceVerdict } from "../../packages/core/placecheck.js";
-import { everyQuest, planOutline, planRefs, planRewardProblems, unlevelledRewardProblems, type Plan } from "../../packages/core/plan.js";
+import { everyQuest, planOutline, planRefs, planRewardProblems, stepOfTask, unlevelledRewardProblems, type Plan, type PlanQuest } from "../../packages/core/plan.js";
 import { advanceArc, audienceOf, checkPhases, outcomeLabel, outcomesOf, phasePlaces, phasesOf, standing, tickArcs, type ArcPhase, type ResourceFacts } from "../../packages/core/arc.js";
 import { pausedKey, pauseValue } from "../../packages/core/autonomy.js";
 import { scheduleProblemsIn, scheduleRefusal, wouldRun } from "../../packages/core/schedule.js";
@@ -3140,16 +3140,26 @@ export function createGm(d: GmDeps) {
       const out: string[] = [`what the game master knows of ${player}`];
       const all = await store.listStories({ player, archived: "with" });
       out.push("STORIES", ...(all.length ? all.map((st) => `${st.id}  ${st.status}${st.result ? ` (${st.result})` : ""}  "${st.title}"  opened ${st.created.slice(0, 10)}, ${st.notes} note(s)`) : ["(none)"]));
-      const quests = (await store.events({ type: "chronicle", player, limit: 400 })).filter((e) => e.kind === "complete" || e.kind === "abandoned");
-      const title = (raw: string, key: string) => {
+      // What a rehearsal of a draft put into the game is not the character's history (#357): its quest and its finds are left out.
+      const rehearsed = async (raw: string): Promise<boolean> => {
+        const oid = title(raw, "oid");
+        return oid !== "?" && (await store.kvGet(REHEARSED(oid))) !== undefined;
+      };
+      const ours = async (rows: GameEvent[]): Promise<GameEvent[]> => {
+        const out: GameEvent[] = [];
+        for (const e of rows) if (!(await rehearsed(e.raw))) out.push(e);
+        return out;
+      };
+      const quests = await ours((await store.events({ type: "chronicle", player, limit: 400 })).filter((e) => e.kind === "complete" || e.kind === "abandoned"));
+      function title(raw: string, key: string): string {
         try {
           return String((JSON.parse(raw) as Record<string, unknown>)[key] ?? "?");
         } catch {
           return "?";
         }
-      };
+      }
       out.push("QUESTS OF YOURS", ...(quests.length ? quests.slice(0, 20).map((e) => `${e.ts.slice(0, 16)}Z ${e.kind}: "${title(e.raw, "title")}"`) : ["(none finished or abandoned)"]));
-      const finds = (await store.events({ type: "prop", player, limit: 200 })).filter((e) => e.kind === "found");
+      const finds = await ours((await store.events({ type: "prop", player, limit: 200 })).filter((e) => e.kind === "found"));
       if (finds.length) out.push("FOUND", ...finds.slice(0, 10).map((e) => `${e.ts.slice(0, 16)}Z "${title(e.raw, "name")}"`));
       const logins = await store.events({ type: "login", player, limit: 400 });
       const planets = new Map<string, { times: number; last: string }>();
@@ -3590,6 +3600,23 @@ export function createGm(d: GmDeps) {
 
     /** The rehearsals that are not over, with their own logs (#334). */
     rehearsals: () => runner.rehearsals(),
+
+    /**
+     * The line a turn of a mode that steers rehearsals (the Sandbox, the developer) is given when the player who asked
+     * has one running (#357), so that "again" and "over here" are read as the rehearsal. Undefined: none, or another mode.
+     */
+    async rehearsalAside(player: string, mode: string): Promise<string | undefined> {
+      if (mode !== "staff" && mode !== "developer") return undefined;
+      const who = player.toLowerCase();
+      const run = (await runner.rehearsals()).find((r) => r.player === who);
+      if (!run?.rehearsal) return undefined;
+      const quest = run.plan.quests[run.quest] as PlanQuest | undefined;
+      const at = quest ? stepOfTask(quest, Math.max(1, run.task)) : undefined;
+      const title = (await (await stories()).getContent(run.content))?.title ?? quest?.title ?? "a draft";
+      const where = run.rehearsal.mode === "step" ? `step ${(at?.index ?? 0) + 1} of quest ${run.quest + 1} alone${at ? ` (${at.step.kind}: ${at.step.title})` : ""}` : "the whole story, its quest in their journal";
+      const moves = run.rehearsal.mode === "step" ? "again, next, back or end" : "again, next or end";
+      return `${who} has a rehearsal of the draft story "${title}" running for them now: ${where}. When they say "again", "once more", "here", "over here" or "where I stand", they mean this rehearsal: story action=rehearsal player=${who} move=again sets the step up again where they stand now. "next", "back" and "stop" or "end" are the other moves (${moves}).`;
+    },
 
     /** A rehearsal's own log, newest last. */
     rehearsalLog: (story: string) => runner.rehearsalLog(story),

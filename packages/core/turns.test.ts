@@ -93,6 +93,13 @@ describe("a turn's rules", () => {
     const unknown = turnHeader({ name: "Support", player: "kira", limits: TURN_LIMITS_DEFAULT, where: null });
     expect(unknown).toContain("could not be read as this turn started: read it (situation)");
   });
+
+  it("gives the turn the driver's line about the asker, after where they are (#357)", () => {
+    const aside = 'kira has a rehearsal of the draft story "What Pell Owes" running for them now.';
+    const header = turnHeader({ name: "GM", player: "kira", limits: TURN_LIMITS_DEFAULT, where: "planet: tatooine", aside });
+    expect(header.indexOf(aside)).toBeGreaterThan(header.indexOf("planet: tatooine"));
+    expect(turnHeader({ name: "GM", player: "kira", limits: TURN_LIMITS_DEFAULT })).not.toContain("rehearsal");
+  });
 });
 
 describe("a turn's system prompt in two parts (#286)", () => {

@@ -1191,7 +1191,7 @@ function RehearseStory({ content }: { content: Content }) {
               <div className="flex flex-wrap gap-2">
                 {allowed.on ? (
                   <>
-                    <Button size="sm" variant="outline" disabled={busy} onClick={() => void run({ action: "rehearsal", player: r.player, move: "again" })}>
+                    <Button size="sm" variant="outline" disabled={busy} title="The step once more where the character stands now, from the draft as it is saved now" onClick={() => void run({ action: "rehearsal", player: r.player, move: "again" })}>
                       Again, where they stand
                     </Button>
                     <Button size="sm" variant="outline" disabled={busy} onClick={() => void run({ action: "rehearsal", player: r.player, move: "next" })}>
