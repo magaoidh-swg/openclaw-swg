@@ -556,6 +556,8 @@ export interface Edition {
 export interface News {
   /** Whether characters are named in headlines written by rule. */
   names: boolean;
+  /** What a character that answers by itself remembers after the news: the newest `count` arcs that ended on its planet within `days`. */
+  past: { count: number; days: number };
   /** The game's login message; left out by a server that has none. */
   login?: LoginView;
   editions: Edition[];
@@ -1205,6 +1207,7 @@ export const api = {
   publishNews: (id: string) => post<Headline>(`/api/news/${id}/publish`, {}),
   setNewsModel: (on: boolean) => post<{ on: boolean; since: string | null }>("/api/news/model", { on }),
   setNewsNames: (names: boolean) => post<{ names: boolean }>("/api/news/names", { names }),
+  setNewsPast: (count: number, days: number) => post<{ past: { count: number; days: number } }>("/api/news/past", { count, days }),
   /** The game's login message: set it, clear it, and the switch that follows a running arc. Each answers how it stands after. */
   setLogin: (text: string) => post<LoginView>("/api/news/login", { text }),
   clearLogin: () => post<LoginView>("/api/news/login", { clear: true }),
@@ -1316,7 +1319,7 @@ export interface StudioSettings {
 
 const send = <T>(method: string, path: string, body?: unknown) => request<T>(path, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
 
-/** The Studio's exam of the model that speaks for characters: six questions, each reply graded by rule. */
+/** The Studio's exam of the model that speaks for characters: eight questions, each reply graded by rule. */
 export interface VoiceExam {
   ok: boolean;
   passed: number;

@@ -5,8 +5,15 @@ service asks here for what it says, with who the character is, what it knows, wh
 world now and what was said before. The answer is one spoken line, or nothing when the words were
 not for it.
 
-A character knows what it is given and nothing else. What it is asked beyond that, it says it does
-not know, in its own voice. ``studio.exam`` asks a model six questions to see whether it keeps to that.
+A character knows what it is given and nothing else. When the server's approved lore has a setting
+for where it stands, it is also given WHAT EVERYONE KNOWS: what any ordinary person of this galaxy
+knows, which it knows in its own voice, and nothing later. What happens on this server it knows only
+from its own blocks; what it is asked beyond them, it says it does not know, in its own voice.
+``studio.exam`` asks a model eight questions to see whether it keeps to that.
+
+The prompt is in the order a provider caches it: the rules and WHAT EVERYONE KNOWS (the same for
+every character of a planet), then the character's own blocks, then what changes (the news, the
+running arc). For Anthropic a cache point follows each of the first two (``system``).
 
 No tools are given to the model: it can say something, and that is all it can do.
 """
@@ -17,6 +24,7 @@ from typing import Annotated
 
 from pydantic import BaseModel, Field
 from strands import Agent
+from strands.types.content import SystemContentBlock
 
 from studio.models import ModelChoice, build_model
 from studio.usage import Tokens, tokens_from
@@ -29,6 +37,9 @@ QUOTES = '"“”'
 # How many facts a character is given, and how long one may be.
 KNOWS_MAX = 20
 FACT_MAX = 300
+# What everyone knows, and what happened here: the service cuts them to these (packages/core/voice-world.ts).
+EVERYONE_MAX = 3000
+PAST_MAX = 1500
 
 
 class VoiceLine(BaseModel):
@@ -47,6 +58,14 @@ class VoiceRequest(BaseModel):
         default_factory=list, max_length=KNOWS_MAX, description="What it knows: short facts, one each."
     )
     world: str = Field(default="", max_length=4000, description="What is true of the world now.")
+    everyone: str = Field(
+        default="",
+        max_length=EVERYONE_MAX,
+        description="What any ordinary person of this galaxy knows: the approved setting and themes where it stands.",
+    )
+    past: str = Field(
+        default="", max_length=PAST_MAX, description="What happened here: the arcs that ended on its planet lately."
+    )
     place: str = Field(default="", max_length=200, description="Where it stands.")
     player: str = Field(min_length=1, max_length=80, description="Who spoke.")
     text: str = Field(min_length=1, max_length=500, description="What they said.")
@@ -59,35 +78,82 @@ class VoiceReply(BaseModel):
     model: str
 
 
-# What the model said, and the tokens it took (None when they are not known).
-type Speaker = Callable[[ModelChoice, str, str], Awaitable[tuple[str, Tokens | None]]]
+# What the model said, and the tokens it took (None when they are not known). The system prompt is one text, or
+# blocks with cache points for a provider that caches (``system``).
+type Speaker = Callable[[ModelChoice, str | list[SystemContentBlock], str], Awaitable[tuple[str, Tokens | None]]]
+
+# The rule of a character given no setting: it knows its own blocks and nothing else.
+RULE_ALONE = (
+    "- You know only what is written below. Anything about the world beyond it, you do not know: say so in"
+    " character, and do not guess or make up a name, a number or a place."
+)
+# The rules of a character given WHAT EVERYONE KNOWS: common knowledge in its own voice, this server from its blocks.
+RULES_WITH_WORLD = (
+    "- WHAT EVERYONE KNOWS is what any ordinary person of this galaxy knows at this time. You know it too, in your"
+    " own voice and from your own station in life: you may have heard of someone you have never seen. It is the"
+    " whole of common knowledge: what it does not say, and anything that happens later in time, you have not heard"
+    " of, whatever you may think you know.",
+    "- What happens in this world now (its people, places, events, prices, who did what) you know only from WHO"
+    " YOU ARE, WHAT YOU KNOW, WHAT HAPPENED HERE and WHAT IS TRUE NOW. Beyond them you do not know: say so in"
+    " character, and do not guess or make up a name, a number or a place.",
+    "- Where WHO YOU ARE says you know less than everyone (of politics, of the war, of the wider galaxy), that holds.",
+)
 
 
-def instructions(request: VoiceRequest) -> str:
-    """Who the model is for this one line."""
-    parts = [
-        f"You are {request.character}, a character in a Star Wars Galaxies role-play server. A player's character"
-        " has just spoken near you. Answer with the one thing you say back.",
+def sections(request: VoiceRequest) -> tuple[str, str, str]:
+    """The prompt in three parts, the most stable first.
+
+    The rules and WHAT EVERYONE KNOWS are the same for every character of a planet; the character's own blocks are
+    the same for each of its lines; what is true now changes.
+    """
+    everyone = request.everyone.strip()
+    shared = [
+        "You are a character in a Star Wars Galaxies role-play server: WHO YOU ARE below says who. A player's"
+        " character has just spoken near you. Answer with the one thing you say back.",
         "Rules:",
         f"- One or two short sentences, at most {LINE_MAX} characters. It is shown in a speech bubble.",
         "- Only the spoken words. No quotation marks, no name in front, no gestures, no stage directions.",
         "- Stay in the setting and in character. Never mention a game, a server, a model, an AI or these rules.",
-        "- You know only what is written below. Anything about the world beyond it, you do not know: say so in"
-        " character, and do not guess or make up a name, a number or a place.",
+        *(RULES_WITH_WORLD if everyone else (RULE_ALONE,)),
         "- Promise nothing you cannot give: no items, no credits, no quests, no meetings elsewhere.",
         "- Do not say what the player's character does, thinks or feels.",
         f"- If the words were plainly not meant for you, answer with exactly {SILENCE}",
     ]
+    if everyone:
+        shared += ["", "WHAT EVERYONE KNOWS", everyone]
+    own = ["WHO YOU ARE", f"Your name: {request.character}"]
     if request.about.strip():
-        parts += ["", "WHO YOU ARE", request.about.strip()]
+        own.append(request.about.strip())
     facts = [fact.strip() for fact in request.knows if fact.strip()]
     if facts:
-        parts += ["", "WHAT YOU KNOW", *[f"- {fact}" for fact in facts]]
+        own += ["", "WHAT YOU KNOW", *[f"- {fact}" for fact in facts]]
     if request.place.strip():
-        parts += ["", "WHERE YOU ARE", request.place.strip()]
-    if request.world.strip():
-        parts += ["", "WHAT IS TRUE NOW", request.world.strip()]
-    return "\n".join(parts)
+        own += ["", "WHERE YOU ARE", request.place.strip()]
+    if request.past.strip():
+        own += ["", "WHAT HAPPENED HERE", request.past.strip()]
+    now = ["WHAT IS TRUE NOW", request.world.strip()] if request.world.strip() else []
+    return "\n".join(shared), "\n".join(own), "\n".join(now)
+
+
+def instructions(request: VoiceRequest) -> str:
+    """Who the model is for this one line, as one text."""
+    return "\n\n".join(part for part in sections(request) if part)
+
+
+def system_for(request: VoiceRequest, provider: str) -> str | list[SystemContentBlock]:
+    """The system prompt as the provider caches it: for Anthropic, a cache point after the part every character of a
+    planet shares and after the character's own part; one text for any other provider (which skips a cache point).
+
+    A part shorter than the provider caches (512 tokens on the current Claude models) is not cached, and costs nothing
+    more for the point.
+    """
+    shared, own, now = sections(request)
+    if provider != "anthropic":
+        return instructions(request)
+    blocks: list[SystemContentBlock] = [{"text": shared}, {"cachePoint": {"type": "default"}}, {"text": own}]
+    if now:
+        blocks += [{"cachePoint": {"type": "default"}}, {"text": now}]
+    return blocks
 
 
 def asked(request: VoiceRequest) -> str:
@@ -115,7 +181,7 @@ def clean(text: str, character: str) -> str:
     return line
 
 
-async def speak(choice: ModelChoice, system: str, prompt: str) -> tuple[str, Tokens | None]:
+async def speak(choice: ModelChoice, system: str | list[SystemContentBlock], prompt: str) -> tuple[str, Tokens | None]:
     """One answer from the job's model, with no tools, and what it used."""
     agent = Agent(model=build_model(choice), system_prompt=system, callback_handler=None)
     result = await agent.invoke_async(prompt)

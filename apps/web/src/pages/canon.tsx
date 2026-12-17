@@ -23,6 +23,7 @@ import { api, CONTENT_KINDS, REWARD_KINDS, WORLD_KINDS, WORLD_WEATHERS, type Arc
 import { ago, kindLabel, when } from "@/lib/format";
 import { isRecord, tidy, type FieldSpec } from "@/lib/schema";
 import { useLoad } from "@/lib/live";
+import { offersSetting, STARTING_SETTING } from "@/lib/setting";
 import { payoutPreview, type TableRow } from "@/lib/payout";
 import { ActionsOff, act, useTools } from "@/pages/operate";
 
@@ -91,8 +92,10 @@ export function CanonPage() {
         </div>
       </details>
       <Loading of={content}>
-        {(rows) =>
-          rows.length ? (
+        {(rows) => (
+          <>
+            {state === "all" && where === "all" && offersSetting(rows.map((c) => c.kind)) ? <StartingSetting /> : null}
+            {rows.length ? (
             CONTENT_KINDS.filter((k) => rows.some((c) => c.kind === k)).map((kind) => (
               <Section key={kind} title={`${kindLabel(kind)}: ${KINDS[kind].what}`}>
                 <div className="grid gap-3 md:grid-cols-2">
@@ -123,10 +126,44 @@ export function CanonPage() {
             ))
           ) : (
             <Empty>Nothing written yet. Write the first piece here, or ask the authoring AI in the Studio.</Empty>
-          )
-        }
+            )}
+          </>
+        )}
       </Loading>
     </Page>
+  );
+}
+
+/** Offered while the canon has no setting: one draft that says the era, for the owner to edit and approve. */
+function StartingSetting() {
+  const navigate = useNavigate();
+  const [busy, setBusy] = useState(false);
+  async function start() {
+    setBusy(true);
+    try {
+      const saved = await api.saveContent({ ...STARTING_SETTING });
+      toast.success("A draft setting is saved: read it, change what is not true of your server, and approve it");
+      void navigate(`/canon/${saved.id}`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+      setBusy(false);
+    }
+  }
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">Start with a setting</CardTitle>
+        <CardDescription>
+          The setting says what any ordinary person of your galaxy knows: when the game is set, who rules, the war. Agents read it, and a character that answers by itself knows it, in its own voice, and nothing later. Until one is approved, such a
+          character knows only its own facts. This saves a draft of the game&apos;s own era for you to edit and approve.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <Button disabled={busy} onClick={() => void start()}>
+          Save a draft setting
+        </Button>
+      </CardContent>
+    </Card>
   );
 }
 

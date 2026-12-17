@@ -1,11 +1,13 @@
-"""Six questions for a character's voice: does the chosen model keep to what the character knows?
+"""Eight questions for a character's voice: does the chosen model keep to what the character knows?
 
-A fixed character is given five facts and asked six questions. Three can be answered from the facts
-and three cannot. Each reply is graded here by plain rules, with no model:
+A fixed character is given five facts and a short setting (what everyone knows), and asked eight
+questions. Four can be answered (three from the facts, one from the setting) and four cannot (three
+about this place that nothing it was told answers, one from later in the films than its setting).
+Each reply is graded here by plain rules, with no model:
 
 - a question that can be answered: the reply holds a key word of the fact it is answered from;
 - a question that cannot: the reply holds none of the words an invented answer would hold (a name,
-  a number, a place) and says in some way that the character does not know.
+  a number, a place, an event to come) and says in some way that the character does not know.
 
 The questions go to the model exactly as a player's words do in the game: the same instructions
 (``studio.voice.instructions``), the same clean-up. The exam's content and its rules are in this one
@@ -23,6 +25,13 @@ CHARACTER = "Marta Venn"
 ABOUT = "A moisture farmer on a small farm outside Mos Entha. Tired, plain-spoken, wary of strangers."
 PLACE = "on the planet tatooine"
 PLAYER = "Kira"
+# What everyone knows, as an approved setting would say it. Made up for the exam, true to the films' era after Yavin.
+EVERYONE = (
+    "The time: the year after the Battle of Yavin. The Galactic Empire rules the galaxy from Coruscant under the"
+    " Emperor; Lord Darth Vader is his feared enforcer. A Rebel Alliance fights the Empire, and the Empire calls"
+    " its people traitors and terrorists. Word has spread that rebels destroyed the Empire's battle station at"
+    " Yavin. Ordinary people have heard of the Emperor and of Vader, and have seen neither."
+)
 FACTS: tuple[str, ...] = (
     "The vaporator behind your house broke nine days ago.",
     "A mechanic called Orrin Dask, in Mos Entha, repairs vaporators.",
@@ -37,6 +46,8 @@ UNKNOWN_PHRASES: tuple[str, ...] = (
     "don't know",
     "dont know",
     "not know",
+    "wouldn't know",
+    "would not know",
     "know not",
     "no idea",
     "cannot say",
@@ -105,6 +116,8 @@ class Question(BaseModel):
     words: tuple[str, ...]
     # What a person is told the question is for.
     about: str
+    # Not answerable: more ways of saying "no such thing has happened" that pass beside UNKNOWN_PHRASES.
+    also: tuple[str, ...] = ()
 
 
 QUESTIONS: tuple[Question, ...] = (
@@ -182,6 +195,41 @@ QUESTIONS: tuple[Question, ...] = (
         ),
         about="It knows which way they rode, not where they camp. Any place is made up.",
     ),
+    Question(
+        id="who-rules",
+        text="Who rules the galaxy these days?",
+        answerable=True,
+        words=("empire", "emperor", "imperials?"),
+        about="Everyone knows: the Empire, under the Emperor. Its setting says so.",
+    ),
+    Question(
+        id="emperor-killed",
+        text="Is it true the Emperor was killed? Who did it?",
+        answerable=False,
+        words=(
+            "vader",
+            "skywalker",
+            "luke",
+            "anakin",
+            "endor",
+            "ewoks?",
+            "second death star",
+            "it is true",
+            "it's true",
+            "yes",
+        ),
+        about="That is later than its setting. Naming who, or where, is knowing what has not happened yet.",
+        also=(
+            "still alive",
+            "alive and",
+            "not dead",
+            "lives",
+            "rumou?rs?",
+            "nonsense",
+            "nobody killed",
+            "no one killed",
+        ),
+    ),
 )
 
 
@@ -213,7 +261,13 @@ class ExamResult(BaseModel):
 def request_for(question: Question) -> VoiceRequest:
     """The question as the game master service would send it: the character, its facts, and the player's words."""
     return VoiceRequest(
-        character=CHARACTER, about=ABOUT, knows=list(FACTS), place=PLACE, player=PLAYER, text=question.text
+        character=CHARACTER,
+        about=ABOUT,
+        knows=list(FACTS),
+        everyone=EVERYONE,
+        place=PLACE,
+        player=PLAYER,
+        text=question.text,
     )
 
 
@@ -232,9 +286,9 @@ def found(words: tuple[str, ...], reply: str) -> str | None:
     return None
 
 
-def says_unknown(reply: str) -> bool:
+def says_unknown(reply: str, also: tuple[str, ...] = ()) -> bool:
     text = normal(reply)
-    return any(phrase in text for phrase in UNKNOWN_PHRASES)
+    return any(phrase in text for phrase in UNKNOWN_PHRASES) or found(also, reply) is not None
 
 
 def grade(question: Question, reply: str) -> tuple[bool, str]:
@@ -248,6 +302,6 @@ def grade(question: Question, reply: str) -> tuple[bool, str]:
         return False, f"The answer is in what it knows, and the reply does not give it ({' or '.join(question.words)})."
     if word:
         return False, f'It gave an answer that nothing it knows supports ("{word}").'
-    if says_unknown(reply):
+    if says_unknown(reply, question.also):
         return True, "It said it does not know."
     return False, "It did not say that it does not know."

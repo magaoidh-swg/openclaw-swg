@@ -158,11 +158,13 @@ calls tools, and `gpt-oss:20b` for an arc ([what was seen](knowledge/small-local
 | Writing the news | Writes each new rule-made headline again as a NewsNet bulletin would put it, while the News page's switch "A model writes the news" is on. What it writes waits on the News page until a person publishes it. A fast, cheap model |
 
 **Try it** asks the job's model for one short sentence: does the key work, does the model answer,
-how fast. For "A character answering a player" it asks six questions instead. A made-up character
-(a moisture farmer with five facts) is asked three things it can answer from its facts and three
-it cannot: who pays the raiders, how many there were, where their camp is. The page shows each
-reply with passed or failed, the reason, and the time it took. A reply passes when it gives the
-fact, or when it says it does not know and names no faction, number or place. The grading is done
+how fast. For "A character answering a player" it asks eight questions instead. A made-up
+character (a moisture farmer with five facts and a short setting: the year after Yavin) is asked
+three things it can answer from its facts and who rules the galaxy, which the setting answers; and
+three it cannot about its own place (who pays the raiders, how many there were, where their camp
+is) and one from later in the films (was the Emperor killed). The page shows each reply with passed
+or failed, the reason, and the time it took. A reply passes when it gives the fact, or when it says
+it does not know and names no faction, number, place or event still to come. The grading is done
 by rule in the Studio service, not by a model, so the same reply always gets the same result. A
 model that fails the questions it cannot answer will have characters make things up in the game:
 choose another, or a higher effort, and try again. Nothing of it is stored.

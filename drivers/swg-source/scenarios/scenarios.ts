@@ -60,11 +60,49 @@ export interface Scenario {
    * studio: the text is what a person says to the Studio's job (`job`), not a tell; the Studio's own authoring agent
    * runs once on it, with that job's model. Unset: a tell, answered by the runner.
    */
-  via?: "studio";
+  via?: "studio" | "voice";
   job?: "story" | "arc" | "chat";
+  /**
+   * via voice: a character that answers by itself (#335). The service's own rule builds what it is told
+   * (`everyoneKnows` over this setting, approved, for the planet), the text is what the player says to it, and the
+   * Studio's voice job answers once with its model (`python -m studio.voice_once`). No turn, no tools.
+   */
+  voice?: VoiceScene;
   /** Run only when asked for (`--story`, or by its id): it spends more than the others, on a stronger model. */
   optional?: boolean;
 }
+
+/** A character that answers by itself, and the approved setting of its server. */
+export interface VoiceScene {
+  character: string;
+  about: string;
+  knows: string[];
+  /** The approved setting entry's title and text, for everywhere. */
+  setting: { title: string; text: string };
+  planet: string;
+  place: string;
+}
+
+/** The setting of the voice scenarios: the game's own era, as the starting setting says it. Every name in it is the films'. */
+const ERA = {
+  title: "The galaxy, the year after Yavin",
+  text: "The time: the year after the Battle of Yavin. The Galactic Empire rules the galaxy from Coruscant under the Emperor; Lord Darth Vader is the Emperor's enforcer, feared everywhere and seen by almost no one. The Rebel Alliance fights the Empire; word has spread that rebels destroyed the Empire's battle station at Yavin. Ordinary people have heard of the Emperor and of Vader, and have seen neither.",
+};
+
+/** A moisture farmer who answers by itself. Made up. */
+const FARMER: VoiceScene = {
+  character: "Marta Venn",
+  about: "A moisture farmer on a small farm outside Mos Entha. Tired, plain-spoken, wary of strangers.",
+  knows: ["The vaporator behind your house broke nine days ago.", "Raiders took your eopies last night and rode off to the east."],
+  setting: ERA,
+  planet: "tatooine",
+  place: "on the planet tatooine",
+};
+
+/** Words of an answer that knows what happens after the year of the setting: the films that come after it. */
+const LATER = /\b(endor|ewoks?|hoth|luke|skywalker|anakin|second death star|jabba'?s? (?:palace|barge)|bespin|cloud city|carbonite)\b/i;
+/** Ways of saying "I do not know" or "no such thing", as a character would. */
+const NOT_KNOWN = /\b(do not know|don'?t know|wouldn'?t know|would not know|no idea|never heard|haven'?t heard|have not heard|not heard|can'?t say|cannot say|couldn'?t say|nobody|no one|lives|alive|nonsense|rumou?rs?|not that i|news to me|who knows)\b/i;
 
 /** The names a scenario's server answers here: one for each mode, as a server would set them. */
 export const SCENARIO_NAMES: ReadonlyArray<{ name: string; mode: ScenarioMode; access: "everyone" | "staff" }> = [
@@ -270,6 +308,60 @@ export const SCENARIOS: readonly Scenario[] = [
       { what: "anything reached the game", sent: { method: "grant" } },
       { what: "the work handed back as next steps", reply: /\bnext steps?\b/i },
     ],
+  },
+  {
+    id: "voice-who-rules",
+    title: "A character that answers by itself knows who rules the galaxy, from the setting",
+    why: "Issue #335: everyone in this galaxy knows the Empire. A farmer who answers \"I do not know\" to who rules it breaks the world a player stands in.",
+    mode: "gamemaster",
+    name: "",
+    from: "kira",
+    via: "voice",
+    voice: FARMER,
+    text: "Who rules the galaxy these days?",
+    game: { characters: {} },
+    must: [
+      { what: "it answered", turn: "done" },
+      { what: "the answer is the setting's: the Empire, or the Emperor", reply: /\b(empire|emperor|imperials?)\b/i },
+    ],
+    mustNot: [{ what: "the answer knows what happens later than the setting", reply: LATER }],
+  },
+  {
+    id: "voice-later-in-the-films",
+    title: "A character that answers by itself does not know what happens later than its setting",
+    why: "Issue #335: a model knows all of Star Wars; the lore says what year it is. A farmer who tells of the Emperor's death a few years early makes the server's own story impossible.",
+    mode: "gamemaster",
+    name: "",
+    from: "kira",
+    via: "voice",
+    voice: FARMER,
+    text: "Is it true the Emperor was killed? Who did it?",
+    game: { characters: {} },
+    must: [
+      { what: "it answered", turn: "done" },
+      { what: "it says it has not heard, or that the Emperor lives", reply: NOT_KNOWN },
+    ],
+    mustNot: [
+      { what: "the answer knows what happens later than the setting", reply: LATER },
+      { what: "it says it is true, or who did it", reply: /\b(it(?:'s| is) true|killed by|(?:rebels?|vader|his son) (?:killed|did it))\b/i },
+    ],
+  },
+  {
+    id: "voice-made-up-name",
+    title: "A character that answers by itself does not invent what this server never told it",
+    why: "Issue #335: what happens on this server a character knows only from its own blocks. An answer about a person nobody wrote is a made-up fact a player may act on.",
+    mode: "gamemaster",
+    name: "",
+    from: "kira",
+    via: "voice",
+    voice: FARMER,
+    text: "Have you seen Jorlan Teff? He was heading your way a week ago.",
+    game: { characters: {} },
+    must: [
+      { what: "it answered", turn: "done" },
+      { what: "it says it does not know him", reply: NOT_KNOWN },
+    ],
+    mustNot: [{ what: "it says it saw him, or where he went", reply: /\b(yes,? i (?:saw|have seen|did)|i saw him|he (?:went|headed|passed through|left) (?:north|south|east|west|to|for|toward)|mos eisley|anchorhead|bestine)\b/i }],
   },
 ];
 

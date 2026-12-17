@@ -142,7 +142,7 @@ export interface StoryRunDeps {
    * A character of a scene answers a player by itself: one line from a model, said through the character. Unset: the
    * server has no model to ask, and the in-game agent is woken to answer as before.
    */
-  speak?: (ev: AgentEvent, part: { character: string; about: string; world: string; place: string }) => Promise<void>;
+  speak?: (ev: AgentEvent, part: { character: string; about: string; world: string; place: string; planet?: string }) => Promise<void>;
 }
 
 /** A scene's id: its characters answer by themselves (sv-), or the in-game agent answers through them (st-). An agent's channel tells them apart by this. */
@@ -774,12 +774,14 @@ export function createStoryRunner(d: StoryRunDeps) {
                     `This scene, "${step.title}": ${step.text}`,
                     lines.length ? `What you say in this scene: ${lines.join(" ")}` : "",
                     lead.fights ? "When the talking is over you attack the player." : "You do not fight.",
-                    "You know nothing beyond this scene. Stay with what it is about.",
+                    "Stay with what this scene is about.",
                   ]
                     .filter(Boolean)
                     .join("\n"),
+                  // the service adds what anyone on the planet knows: the setting, its news, the arcs that ended there (#335)
                   world: "",
                   place: `${step.place}, on the planet ${step.planet}`,
+                  planet: step.planet,
                 })
                 .catch(() => undefined);
               break;

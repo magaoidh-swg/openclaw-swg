@@ -7,19 +7,23 @@
  * the character say it.
  *
  *   player speaks → the game writes `heard` → the event intake → heard() here
- *     → who the character is (its cast entry), what it knows, what is true now (the arc's phase, the news on its planet), what was said
+ *     → who the character is (its cast entry), what it knows, what everyone in its galaxy knows (the approved setting and
+ *       themes for its planet), what happened here (arcs that ended), what is true now (the arc's phase, the planet's
+ *       news as a NewsNet terminal shows it), what was said
  *     → the Studio's model answers one line, or nothing → the character says it
  *
  * The model is given no tools. All it can do is have this one character speak.
  *
  * What a character knows is a list of short facts: a cast entry's detail `knows`, and every line
- * after the first of a world change's `about` (the first line says who it is). The model is told
- * that it knows nothing of the world beyond what it is given, and to say so in character. Whether
- * a model keeps to that is tried from the Settings page (the Studio's exam, apps/studio/src/studio/exam.py).
+ * after the first of a world change's `about` (the first line says who it is). What everyone knows and what happened
+ * here are read for its planet by rule (packages/core/voice-world.ts). The model is told that what happens on this
+ * server it knows only from its own blocks, and to say so in character otherwise. Whether a model keeps to that is
+ * tried from the Settings page (the Studio's exam, apps/studio/src/studio/exam.py).
  */
 import { phasesOf } from "../../packages/core/arc.js";
 import type { WriteNews } from "../../packages/core/news.js";
-import type { Store } from "../../packages/core/store.js";
+import { CANON_STATES, type Store } from "../../packages/core/store.js";
+import { everyoneKnows, happenedHere, PAST_KEY, pastOf, type Ended } from "../../packages/core/voice-world.js";
 import { ANSWERS_ID, type WorldSpec } from "../../packages/core/world.js";
 import { forGameChat, type AgentEvent } from "./bridge.js";
 
@@ -76,6 +80,10 @@ export interface VoiceAsk {
   /** What it knows, one short fact each. Beyond these, and who it is and what is true now, it says it does not know. */
   knows: string[];
   world: string;
+  /** What any ordinary person of this galaxy knows where it stands: the approved setting and themes. Empty: none applies. */
+  everyone: string;
+  /** What happened here: the arcs that ended on its planet lately, one a line. */
+  past: string;
   place: string;
   player: string;
   text: string;
@@ -180,6 +188,8 @@ export interface VoicePart {
   knows?: string[];
   world: string;
   place: string;
+  /** The ground planet it stands on: what everyone knows, the news and what happened here are read for it. */
+  planet?: string;
 }
 
 export interface Voice {
@@ -256,20 +266,45 @@ export function createVoice(d: VoiceDeps): Voice {
       const phase = arc && run ? phasesOf(arc)[run.phase] : undefined;
       if (arc) world = [`${arc.title}: ${arc.summary}`, phase ? `Now: ${phase.title}. ${phase.text}` : ""].filter(Boolean).join("\n");
     }
-    // what anyone in town might have heard: the edition of the planet it stands on
-    const news = d.news ? await d.news(spec.planet).catch(() => "") : "";
-    if (news) world = [world, `The news here lately, which you have heard like anyone else:\n${news}`].filter(Boolean).join("\n\n");
     // what anyone near a bazaar terminal can read: the types on this planet, and what is asked for them
     const ground = d.resources && spec.planet ? await d.resources(spec.planet, asked).catch(() => []) : [];
     if (ground.length) world = [world, ground.join("\n")].filter(Boolean).join("\n\n");
-    return { character, about, knows, world, place: `on the planet ${spec.planet}` };
+    return { character, about, knows, world, place: `on the planet ${spec.planet}`, planet: spec.planet };
+  }
+
+  /**
+   * What a character on a planet knows like anyone there: what everyone in the galaxy knows (the approved setting and
+   * themes that apply there), the news (the edition a NewsNet terminal there shows) and what happened here (arcs that
+   * ended). Read for each line, so an approval or a headline counts from the next one. Never throws: what cannot be
+   * read is left out.
+   */
+  async function common(planet: string | undefined): Promise<{ everyone: string; past: string; news: string }> {
+    const store = await d.store();
+    const everyone = await (async () => {
+      const canon = [...(await store.listContent({ kind: "setting", states: CANON_STATES })), ...(await store.listContent({ kind: "theme", states: CANON_STATES }))];
+      return everyoneKnows(canon, planet);
+    })().catch(() => "");
+    const past = await (async () => {
+      const kept = pastOf(await store.kvGet(PAST_KEY));
+      if (!kept.count) return "";
+      const since = d.now() - kept.days * 86_400_000;
+      const ended: Ended[] = [];
+      for (const run of await store.listArcRuns(["ended"])) {
+        if (!run.ended || Date.parse(run.ended) < since) continue;
+        const arc = await store.getContent(run.arc);
+        if (arc) ended.push({ arc, run });
+      }
+      return happenedHere(ended, planet, d.now(), kept).join("\n");
+    })().catch(() => "");
+    const news = d.news ? await d.news(planet).catch(() => "") : "";
+    return { everyone, past, news };
   }
 
   async function answer(ev: AgentEvent, given?: VoicePart): Promise<void> {
     const change = ev.scene as string;
     const part = given ?? (await placed(change, typeof ev.text === "string" ? ev.text : ""));
     if (!part) return;
-    const { character, about, world } = part;
+    const { character, about } = part;
 
     const now = d.now();
     const lately = (answers.get(change) ?? []).filter((t) => t > now - 3_600_000);
@@ -287,10 +322,14 @@ export function createVoice(d: VoiceDeps): Voice {
     const upTo = lines.map((l) => l.who === ev.who && l.text === ev.text).lastIndexOf(true);
     const said = lines.filter((_, i) => i !== upTo).slice(-VOICE_HISTORY_MAX).map((l) => ({ who: l.who, text: l.text }));
 
+    const { everyone, past, news } = await common(part.planet);
+    // what anyone there might have heard: the edition of the planet it stands on, for a placed character and a scene's alike
+    const world = [part.world, news ? `The news here lately, which you have heard like anyone else:\n${news}` : ""].filter(Boolean).join("\n\n");
+
     let reply: VoiceAnswer;
     try {
       reply = await d.ask(
-        { character, about: about.slice(0, 6000), knows: facts(part.knows ?? []), world: world.slice(0, 4000), place: part.place, player: ev.who as string, text: (ev.text as string).slice(0, 500), said },
+        { character, about: about.slice(0, 6000), knows: facts(part.knows ?? []), world: world.slice(0, 4000), everyone, past: past.slice(0, 1500), place: part.place, player: ev.who as string, text: (ev.text as string).slice(0, 500), said },
         AbortSignal.timeout(VOICE_TIMEOUT_MS),
       );
     } catch (e) {

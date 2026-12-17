@@ -53,6 +53,9 @@ describe("a character that answers by itself", () => {
       about: "A moisture farmer.\nNervous. Talks fast.\nowes: a smuggler\ndebt: 5000",
       knows: [],
       world: "The Smuggler War: Someone pays raiders.\nNow: The raids. Camps ring Anchorhead.",
+      // no setting is approved, no arc has ended: the voice keeps to its own facts as before
+      everyone: "",
+      past: "",
       place: "on the planet naboo",
       player: "Kira",
       text: "Who is paying the raiders?",
@@ -215,6 +218,86 @@ describe("the hourly ceiling, for the Now page's warning", () => {
       { scene: "wv-aaaa1111", character: "The fair warden", ts: at(40) },
     ]);
     expect(await voiceCeilings(store, START + 3 * 3_600_000)).toEqual([]);
+    await store.close();
+  });
+});
+
+describe("a character knows the world it lives in (#335)", () => {
+  const ISO = new Date(START).toISOString();
+  const DAY = 86_400_000;
+
+  /** A real store with an approved setting for everywhere and one for another planet, a theme, and arcs that ended. */
+  async function world() {
+    const store = await openStore({});
+    const save = async (c: Omit<Content, "state" | "created" | "updated" | "version" | "author">, state: Content["state"] = "approved") => {
+      await store.saveContent({ ...c, author: "person" } as Omit<Content, "state" | "created" | "updated" | "version">, "person", ISO);
+      if (state !== "draft") await store.setContentState(c.id, state, "person", ISO);
+    };
+    await save({ id: "the-era-a1b2", kind: "setting", title: "The year after Yavin", summary: "The era.", text: "The Empire rules the galaxy. Lord Vader is its enforcer.", data: "{}" });
+    await save({ id: "tatooine-life-c3d4", kind: "setting", title: "Life on Tatooine", summary: "Water.", text: "Water is worth more than credits.", data: "{}", scope: { planets: ["tatooine"] } });
+    await save({ id: "fear-e5f6", kind: "theme", title: "Fear of the Empire", summary: "People whisper about patrols.", text: "...", data: "{}" }, "active");
+    await save({ id: "a-draft-g7h8", kind: "setting", title: "Unapproved", summary: "Not yet.", text: "The Hutts rule.", data: "{}" }, "draft");
+    const arcData = (planet: string) => JSON.stringify({ phases: [{ title: "Raids", text: "Raids.", world: [{ kind: "npc", planet, x: 0, z: 0, mobile: "commoner" }] }], outcomes: [{ id: "held", label: "Theed held" }, { id: "fell", label: "Theed fell" }] });
+    await save({ id: "the-raids-i9j0", kind: "arc", title: "The Raids", summary: "Secretly paid by the governor.", text: "x", data: arcData("naboo") });
+    await save({ id: "the-dunes-k1l2", kind: "arc", title: "The Dunes", summary: "x", text: "x", data: arcData("tatooine") });
+    for (const [arc, daysAgo] of [["the-raids-i9j0", 20], ["the-dunes-k1l2", 2]] as const) {
+      await store.startArcRun(arc, ISO);
+      await store.updateArcRun(arc, { state: "ended", ended: new Date(START - daysAgo * DAY).toISOString(), endCause: "last_phase", outcome: "held" }, ISO);
+    }
+    return store;
+  }
+
+  function voiceOn(store: Store, asked: VoiceAsk[], planets: Array<string | undefined>) {
+    return createVoice({
+      store: async () => store,
+      now: () => START,
+      ask: async (ask) => {
+        asked.push(ask);
+        return { line: "The Empire, as ever.", seconds: 1, model: "test model" };
+      },
+      news: async (planet) => {
+        planets.push(planet);
+        return planet === "naboo" ? "The harvest fair opens in Theed." : "";
+      },
+      say: async () => true,
+    });
+  }
+
+  it("a placed character is told what everyone knows on its planet, what happened there, and its news", async () => {
+    const store = await world();
+    await store.addWorldChange({ id: CHANGE, key: CHANGE, kind: "npc", spec: JSON.stringify({ kind: "npc", name: "The fair warden", about: "Keeps the fair in order.", answers: true, planet: "naboo", x: 0, z: 0 }) }, ISO);
+    await store.updateWorldChange(CHANGE, { state: "applied", objects: "[9001]" }, ISO);
+    const asked: VoiceAsk[] = [];
+    const planets: Array<string | undefined> = [];
+    await voiceOn(store, asked, planets).heard({ ts: "t", type: "scene", scene: CHANGE, actor: "9002", kind: "heard", who: "kira", text: "Who rules the galaxy?", raw: "{}" });
+    // the setting for everywhere and the theme; not tatooine's setting, not a draft
+    expect(asked[0]?.everyone).toBe("The year after Yavin: The Empire rules the galaxy. Lord Vader is its enforcer.\nFear of the Empire: People whisper about patrols.");
+    // the arc that ended on naboo, by the sentence it ended on; not the one on tatooine, and nothing of its summary
+    expect(asked[0]?.past).toBe("The Raids ended: Theed held. 20 days ago.");
+    expect(asked[0]?.world).toBe("The news here lately, which you have heard like anyone else:\nThe harvest fair opens in Theed.");
+    expect(planets).toEqual(["naboo"]);
+
+    // a person sets it to remember none
+    await store.kvSet("voice:past", JSON.stringify({ count: 0, days: 90 }));
+    await voiceOn(store, asked, planets).heard({ ts: "t", type: "scene", scene: CHANGE, actor: "9002", kind: "heard", who: "kira", text: "And the raids?", raw: "{}" });
+    expect(asked[1]?.past).toBe("");
+    await store.close();
+  });
+
+  it("a story scene's character is told the same for the planet the scene is on, where before it was told nothing of the world", async () => {
+    const store = await world();
+    const asked: VoiceAsk[] = [];
+    const planets: Array<string | undefined> = [];
+    const scene = "sv-ab12-0-1";
+    await voiceOn(store, asked, planets).heardAs({ ts: "t", type: "scene", scene, actor: "9003", kind: "heard", who: "kira", text: "Any news?", raw: "{}" }, { character: "Old Rell", about: "A character in the story.", world: "", place: "the cantina, on the planet tatooine", planet: "tatooine" });
+    expect(asked[0]).toMatchObject({
+      character: "Old Rell",
+      everyone: "The year after Yavin: The Empire rules the galaxy. Lord Vader is its enforcer.\nLife on Tatooine: Water is worth more than credits.\nFear of the Empire: People whisper about patrols.",
+      past: "The Dunes ended: Theed held. 2 days ago.",
+      // no news on tatooine: the block is left out
+      world: "",
+    });
+    expect(planets).toEqual(["tatooine"]);
     await store.close();
   });
 });

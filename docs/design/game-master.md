@@ -1317,7 +1317,7 @@ sequenceDiagram
     P->>G: says something near the character
     G-->>C: event: heard (scene = the change's id, wv-…)
     Note over A: its channel skips ids that start with wv-
-    C->>C: who the character is (its cast entry or "about"),<br/>what it knows, the arc's phase now, the last lines said
+    C->>C: who the character is (its cast entry or "about"),<br/>what it knows, what everyone knows on its planet,<br/>what happened there, the arc's phase and the news now, the last lines said
     C->>S: POST /studio/voice (the token the two services share)
     S->>M: one request, no tools
     M-->>S: one line, or "..." for nothing
@@ -1328,12 +1328,12 @@ sequenceDiagram
 
 | Question | Answer |
 |---|---|
-| Do the characters of a story's scene answer too? | Yes, on a server that has the Studio service: the scene of a story the server runs gets an id that starts with `sv-`, its characters report what the player says, and the one who is named, or else the one the scene's lines belong to, answers. It is told the quest, the scene and its own lines. Without the Studio service the id starts with `st-` and the in-game agent is woken to answer, as before |
+| Do the characters of a story's scene answer too? | Yes, on a server that has the Studio service: the scene of a story the server runs gets an id that starts with `sv-`, its characters report what the player says, and the one who is named, or else the one the scene's lines belong to, answers. It is told the quest, the scene and its own lines, and, like a placed character, what everyone knows, the news and what happened on the scene's planet. Without the Studio service the id starts with `st-` and the in-game agent is woken to answer, as before |
 | What decides who voices a character? | The world change: `listens` (the agent) or `answers` (this service), never both. The id of a change that answers starts with `wv-`, and the agent's channel passes nothing on for such an id |
 | What can the model do? | Say one line through that one character. It is given no tools: it cannot grant, move, spawn or start anything |
-| What does it know? | Who it is: the character's cast entry (summary, text and details) or the first line of the change's `about`. What it knows: a list of short facts, the cast entry's detail `knows` (rows under "What it knows" on the Canon page) and every further line of `about`, at most twenty. What is true now: the arc and its current phase when the change belongs to one, and the news on its planet. And the last twelve lines said, not older than thirty minutes |
-| What does it say about the rest? | That it does not know. The facts go to the model as a block of their own, WHAT YOU KNOW, with one rule: anything about the world beyond what is written, you do not know, you say so in character, and you do not guess a name, a number or a place. That is a sentence in a prompt, so it is advice and not a guarantee: the model has no tools, and all a wrong line can do is be wrong. How well the chosen model keeps to it is measured: see the next row |
-| How do I know the chosen model keeps to it? | "Try it" for the job on the Settings page asks six questions of a made-up character with five facts: three it can answer, three it cannot. The Studio grades each reply by rule, with no model (`apps/studio/src/studio/exam.py`): an answerable question passes when the reply holds a key word of the fact; an unanswerable one passes when the reply holds none of a list of words an invented answer would hold (a faction, a number, a direction) and one of a list of ways to say "I do not know". The page shows the six replies, pass or fail with the reason, and the time each took. Nothing of the exam is stored |
+| What does it know? | Below, block by block (issue #335) |
+| What does it say about the rest? | Of what happens on this server, that it does not know. With an approved setting the rule is two: what WHAT EVERYONE KNOWS says, it knows in its own voice and station, and nothing later in time; what happens on this server (people, places, events, prices) it knows only from its own blocks, and otherwise says so in character, guessing no name, number or place. Without a setting, the one rule of before: anything beyond what is written, it does not know. A sentence in its cast entry may narrow what everyone knows ("knows nothing of politics"); nothing widens it but its own facts. All of it is a sentence in a prompt, so it is advice and not a guarantee: the model has no tools, and all a wrong line can do is be wrong. How well the chosen model keeps to it is measured: the next row |
+| How do I know the chosen model keeps to it? | "Try it" for the job on the Settings page asks eight questions of a made-up character with five facts and a short setting: four it can answer (three from its facts, who rules the galaxy from the setting), four it cannot (three about its own place, one from later in the films). The Studio grades each reply by rule, with no model (`apps/studio/src/studio/exam.py`): an answerable question passes when the reply holds a key word of the fact; an unanswerable one passes when the reply holds none of a list of words an invented answer would hold (a faction, a number, a direction, an event still to come) and one of a list of ways to say "I do not know". The page shows the eight replies, pass or fail with the reason, and the time each took. Nothing of the exam is stored. Before a release, the three `voice-` scenarios ask the same of the voice job's model with the service's own blocks ([docs/scenarios.md](../scenarios.md)) |
 | Which model? | The job "A character answering a player" on the Settings page. With nothing chosen it follows Studio chat |
 | What if the model fails or is slow? | The character says nothing, and an `unanswered` event says why. A line that takes more than 25 seconds is dropped |
 | What if several players talk at once? | One answer at a time for a character. Of what is said meanwhile, the last line is answered next, and the model is given all of it |
@@ -1341,6 +1341,52 @@ sequenceDiagram
 | What survives a restart of the service? | The conversation (it is in the database). A restart of the game: the character is put back like any world change, and goes on answering |
 | What if the server has no Studio service? | `SWG_MCP_VOICE_URL` is unset, and a change that says `answers` is refused with the reason: use `listens` |
 | Where can a person see it? | The World page shows the last lines said with each such character; the Game log page has `heard`, `answered` and `unanswered` |
+
+#### What it knows of its world
+
+The service builds each block for every line, by rule, for the planet the character stands on (a
+placed character's world change, or the scene's step), and sends them to the Studio (`answer` in
+`drivers/swg-source/voice.ts`; the rules in `packages/core/voice-world.ts`). The Studio puts them in
+the system prompt in the order a provider caches it (`sections` and `system_for` in
+`apps/studio/src/studio/voice.py`).
+
+| Block | What it holds | Same for | Where it comes from |
+|---|---|---|---|
+| The rules | One line, no quotes, stay in character, what it knows and does not | Every character | The Studio |
+| WHAT EVERYONE KNOWS | The approved (or active) `setting` entries that apply on its planet, title and text, then the themes in force there, title and summary; for everywhere before for the planet, by title. At most 3,000 characters, whole sentences. Empty without a setting that applies, and the rule is then the one of before | Every character of a planet | `everyoneKnows`, over the canon in force ([where an entry applies](#where-a-canon-entry-applies)) |
+| WHO YOU ARE, WHAT YOU KNOW, WHERE YOU ARE | Its name, its cast entry or `about`, its facts, its place | Every line of one character | Its world change, or the story's scene |
+| WHAT HAPPENED HERE | The arcs that ended on its planet or everywhere, newest first: by default three within ninety days (the News page, "What characters remember after the news"). Each is the sentence it ended on and how long ago: "The Raids ended: Anchorhead held. 12 days ago." Nothing of its summary, which is written for agents; nothing of a cancelled arc, or one taken out of the canon | Every character of a planet | `happenedHere`, over the ended arc runs |
+| WHAT IS TRUE NOW | The running arc's phase (a placed character of an arc), the planet's edition as a NewsNet terminal shows it ("which you have heard like anyone else"), the resource report's lines | Changes | The arc run, the news, the report |
+
+```mermaid
+flowchart LR
+    heard["A player speaks to a character<br/>that answers by itself"] --> planet{"Its planet:<br/>the world change's,<br/>or the scene step's"}
+    planet --> everyone["WHAT EVERYONE KNOWS<br/>settings and themes in force there"]
+    planet --> past["WHAT HAPPENED HERE<br/>arcs that ended there"]
+    planet --> news["The planet's edition<br/>in WHAT IS TRUE NOW"]
+    everyone --> shared["System prompt part 1: the rules<br/>and what everyone knows<br/>cache point"]
+    own["Its own blocks"] --> mine["Part 2: who it is, what it knows,<br/>where, what happened here<br/>cache point"]
+    past --> mine
+    news --> now["Part 3: what is true now"]
+    shared & mine & now --> model["The voice job's model<br/>one line, no tools"]
+```
+
+**What a line costs.** Measured on 2026-12-17 with Claude Haiku 5.5 at low effort, the job's
+recommended model: a placed character's line was 533 input tokens before; with the starting setting,
+one theme and one ended arc it is 1,244 (711 more). The first part, the rules and what everyone
+knows, is 953 tokens and the same for every character of the planet; Anthropic caches a prefix from
+512 tokens on its current models, so a line that follows another on the same planet within five
+minutes reads it from the cache: the first line wrote 1,109 tokens to the cache ($0.00018), the next
+read them ($0.000055), against about $0.00008 for a line before. Another provider is sent one text,
+in the same order, with no cache point. Without an approved setting the first part is short, is not
+cached, and a line costs what it did.
+
+| Question | Answer |
+|---|---|
+| Where is it kept? | Nothing new: the canon, the arc runs and the news are read for each line. The two numbers of what happened here are the key-value row `voice:past` |
+| What survives a restart of the service? | Everything: nothing of it is in memory |
+| A setting approved, a theme switched on, a headline published? | Known from the next line |
+| A server with no setting? | The Canon page offers a draft of the game's own era to edit and approve (`apps/web/src/lib/setting.ts`); until one is approved, a character knows only its own blocks, as before |
 
 ### What the game's bridge is
 
@@ -2892,8 +2938,9 @@ sequenceDiagram
   `applies on …` or `applies everywhere`.
 - **An arc hidden on a planet still runs, counts and pays** wherever a character takes part
   (decision 5): a scope decides what an agent is told, not who may take part.
-- A character that answers by itself is told no theme or setting, as before: a scope does not widen
-  what it knows.
+- A character that answers by itself is told the settings and themes that apply on its planet,
+  and only those, as WHAT EVERYONE KNOWS ([what it knows of its world](#what-it-knows-of-its-world)).
+  With the planet not known, only what is for everywhere.
 - **The Studio's author** is told to read `canon planet=` when the person names a planet, and to
   give the drafts it writes for it `planets`.
 
@@ -3593,7 +3640,8 @@ stateDiagram-v2
 | The news | Automated tests: the rules, headlines from an arc and a finished story on SQLite and PostgreSQL, names off, an edition sent to a made-up game that takes the verb and to one that does not, the data API. Not run against a live game: the game has no news script yet, and the News page has not had a person's review |
 | The bridge's version (`hello`); a question in a window; a choice in a playable story; a place on the map; a waypoint; the login message | Automated tests against the made-up game, which answers the five verbs as the game's scripts do, and against one from before them (bridge 0): hello asked once and again after a restart, the sentence for a missing verb, a question answered, closed and timed out, a story that takes each branch and a service restart in the middle, a place added, checked, put back and removed, a waypoint given and undone, the login message parked for an agent and set by a person, the switch. The pages looked at in a browser with no game. **Not yet tried in a game**: the game's side is merged in the game's scripts and compiled, and no game has run it |
 | The stop switch; waking the agent for a returning player | Automated tests; driven in a browser; in game, see the note below the table |
-| Names checked before a tool sends anything; what a character knows, and the six questions | Automated tests: the lookups against a made-up container, every tool against the made-up game (refused with close names and nothing sent, a known name passed, tables that cannot be read), the awk programs run by hand against a checkout of the game's tables; the exam's grading with made-up replies. Not run against a live game, and the six questions were not put to a real model |
+| Names checked before a tool sends anything; what a character knows, and the eight questions | Automated tests: the lookups against a made-up container, every tool against the made-up game (refused with close names and nothing sent, a known name passed, tables that cannot be read), the awk programs run by hand against a checkout of the game's tables; the exam's grading with made-up replies. Not run against a live game. The eight questions and the three voice scenarios were put to Claude Haiku 5.5 once (#335): six of eight passed (one reply gave a number it did not know; one "I wouldn't know" the grading then missed, now a way of saying so), and the three scenarios passed |
+| What a character knows of its world (#335): what everyone knows, the news for a scene's character, what happened here, the cache | Automated tests of the rules, of a placed character and a scene's character against the made-up game and a real store, of the Studio's prompt and cache points, of the News page's numbers through the data API. One line measured on Claude Haiku 5.5 (the cache read on the second). Not yet in game |
 | Approvals: a risky call parked, approved, refused, expired; the operator's own call; a role's policy | Automated tests of the rules, of the store on SQLite and PostgreSQL, of the data API, and of the tools against the made-up game. Not yet driven in a browser or in game |
 | Support tickets: the rules, a plan as one approval, the support role's changes only through a plan, the Tickets pages | Automated tests of the rules, of the store on SQLite and PostgreSQL, of the data API and the pages' rules, and of the whole path against the made-up game through the support role's view (a lost quest item from the report to the closed record, a plan with credits refused, an unplanned call refused, a refused and an expired plan, a restart between every step). The pages driven in a browser against the service with no game: see the changelog. Not yet tried in the game with an agent and a player |
 | Modes: each role's tools, limits, target rule and policy; old role names; the Modes page's settings | Automated tests of the rules, of the whole service over the made-up game (support, QA, game master, developer, a saved policy across a restart on SQLite), of the data API, of the routing of names, and of the page's rules. Run for real without a game: the service started with a support token and a token under an old name, called over MCP in each mode, and the Modes page driven in a browser (a policy and the test list saved, a protected name refused, both still there after a reload). Not yet tried in the game |

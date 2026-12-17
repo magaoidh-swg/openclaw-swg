@@ -74,7 +74,7 @@ from studio.review import builtin_prompt as review_prompt
 from studio.runner import ClaimedTurn, CoreLink, ToolSource, TurnEnd, TurnRunner, mcp_tools
 from studio.scenario_turns import run_turns
 from studio.usage import Failing, ModelCall, Tokens, Usage, failing_jobs, price_of, summarise, tokens_from
-from studio.voice import Speaker, VoiceReply, VoiceRequest, asked, clean, instructions, speak
+from studio.voice import Speaker, VoiceReply, VoiceRequest, asked, clean, speak, system_for
 
 log = logging.getLogger("studio")
 
@@ -518,7 +518,7 @@ async def try_model(db: Database, choice: ModelChoice) -> Tried:
 def exam_routes(api: APIRouter, settings: Settings) -> None:
     @api.post("/settings/jobs/voice/exam")
     async def exam(request: Request, _: Operator) -> ExamResult:
-        """Six questions for the model that speaks for characters: does it keep to what a character knows?"""
+        """Eight questions for the model that speaks for characters: does it keep to what a character knows?"""
         choice = await choice_for(request, settings, "voice")
         return await sit_exam(choice, request.app.state.speaker, _database(request))
 
@@ -535,7 +535,7 @@ async def sit_exam(choice: ModelChoice, speaker: Speaker, db: Database | None = 
         body = request_for(question)
         asked_at = time.monotonic()
         try:
-            said, tokens = await speaker(choice, instructions(body), asked(body))
+            said, tokens = await speaker(choice, system_for(body, choice.provider), asked(body))
         except Exception as error:  # noqa: BLE001 - the person is shown what the provider said
             # a model that cannot be asked is not asked five more times
             if db is not None:
@@ -683,7 +683,7 @@ def voice_routes(api: APIRouter, settings: Settings) -> None:
         speaker: Speaker = request.app.state.speaker
         began = time.monotonic()
         try:
-            said, tokens = await speaker(choice, instructions(body), asked(body))
+            said, tokens = await speaker(choice, system_for(body, choice.provider), asked(body))
         except Exception as error:
             await record_call(_database(request), choice, began, None, error)
             raise HTTPException(status.HTTP_502_BAD_GATEWAY, explain(error)) from error

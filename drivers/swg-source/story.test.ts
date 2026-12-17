@@ -1159,6 +1159,10 @@ describe("a playable story", () => {
     const file = join(mkdtempSync(join(tmpdir(), "swg-run-")), "stories.db");
     const { server, calls } = await boot(file, ["kira"], true, { voiceUrl: `http://127.0.0.1:${(studio.address() as AddressInfo).port}/studio/voice` });
     const store = await sharedStore({ file }, {});
+    // what everyone knows, and the news on the scene's planet (#335): before, a scene's character was told neither
+    await store.saveContent({ id: "the-era-a1b2", kind: "setting", title: "The year after Yavin", summary: "The era.", text: "The Empire rules the galaxy.", data: "{}", author: "operator" }, "operator", "2026-12-16T12:00:00.000Z");
+    await store.setContentState("the-era-a1b2", "approved", "operator", "2026-12-16T12:00:00.000Z");
+    await store.addNews({ id: "n-abcd1234", text: "Jawas sell a working droid in Mos Eisley.", planet: "tatooine", sourceKind: "operator", sourceId: "", expires: "2099-01-01T00:00:00.000Z" }, "2026-12-16T12:00:00.000Z");
     const id = /draft (\S+) saved/.exec(await server.gm.draft(story))?.[1] ?? "";
     await store.setContentState(id, "approved", "operator", "2026-12-16T12:00:00.000Z");
     const run = /as story (\S+):/.exec(await server.gm.story({ action: "start", plan: id, player: "kira" }))?.[1] ?? "";
@@ -1181,8 +1185,16 @@ describe("a playable story", () => {
     for (let i = 0; i < 300 && !asked.length; i++) await new Promise((resolve) => setTimeout(resolve, 10));
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(asked).toHaveLength(1);
-    expect(asked[0]).toMatchObject({ character: "Pell", player: "Kira", text: "Where is the money, Pell?", place: "The cantina, on the planet tatooine" });
+    expect(asked[0]).toMatchObject({
+      character: "Pell",
+      player: "Kira",
+      text: "Where is the money, Pell?",
+      place: "The cantina, on the planet tatooine",
+      everyone: "The year after Yavin: The Empire rules the galaxy.",
+      world: "The news here lately, which you have heard like anyone else:\nJawas sell a working droid in Mos Eisley.",
+    });
     expect(String(asked[0]?.about)).toContain('This scene, "Pell at the cantina"');
+    expect(String(asked[0]?.about)).not.toContain("You know nothing beyond this scene");
     expect(String(asked[0]?.about)).toContain('What you say in this scene: "You. Dravis sent you, did he?" "I am sorry. Truly."');
     const said = calls.filter((c) => c.method === "actor" && c.params.do === "say").slice(before);
     expect(said.map((c) => `${c.params.oid}: ${c.params.text}`)).toEqual(["9001: I said I am sorry."]);

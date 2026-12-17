@@ -101,8 +101,8 @@ function ProviderCard({ provider, onSaved }: { provider: ProviderSetting; onSave
 }
 
 /**
- * What the exam of a character's voice found. A made-up character with five facts is asked six questions, three it can
- * answer and three it cannot; the Studio grades each reply by rule, with no model.
+ * What the exam of a character's voice found. A made-up character with five facts and a setting is asked eight
+ * questions, four it can answer and four it cannot; the Studio grades each reply by rule, with no model.
  */
 function ExamResult({ exam }: { exam: VoiceExam }) {
   return (
@@ -295,7 +295,7 @@ function JobCard({ job, providers, onSaved }: { job: JobSetting; providers: Prov
               }
             }}
           >
-            {busy ? (job.job === "voice" ? "Asking six questions…" : "Working…") : "Try it"}
+            {busy ? (job.job === "voice" ? "Asking eight questions…" : "Working…") : "Try it"}
           </Button>
           {job.source === "settings" ? (
             <Button variant="ghost" disabled={busy} onClick={() => act(() => studio.clearJob(job.job), job.job === "chat" ? "Back to the server's own configuration" : "It follows Studio chat again")}>

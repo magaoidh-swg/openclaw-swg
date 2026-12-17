@@ -11,6 +11,7 @@ from psycopg import AsyncConnection
 from pydantic import SecretStr
 from strands import Agent
 from strands.models import Model
+from strands.types.content import SystemContentBlock
 
 from studio.agent import ChatEvent, RunnerInfo, TextDelta, Turn, Used
 from studio.app import create_app
@@ -252,7 +253,9 @@ async def stack() -> AsyncGenerator[tuple[httpx.AsyncClient, CountingRunner, Dat
     if not DATABASE_URL:
         pytest.skip("set TEST_DATABASE_URL to run the studio's tests")
 
-    async def speaker(choice: ModelChoice, system: str, prompt: str) -> tuple[str, Tokens | None]:
+    async def speaker(
+        choice: ModelChoice, system: str | list[SystemContentBlock], prompt: str
+    ) -> tuple[str, Tokens | None]:
         del choice, system
         if "FAIL" in prompt:
             raise TimeoutError("no answer")

@@ -6,6 +6,7 @@ from collections.abc import AsyncGenerator, AsyncIterator, Sequence
 import httpx
 import pytest
 from pydantic import SecretStr
+from strands.types.content import SystemContentBlock
 
 from studio.agent import ChatEvent, RunnerInfo, Turn
 from studio.app import create_app
@@ -71,8 +72,8 @@ async def studio() -> AsyncGenerator[tuple[httpx.AsyncClient, list[tuple[ModelCh
         pytest.skip("set TEST_DATABASE_URL to run the studio's tests")
     asked_of_the_model: list[tuple[ModelChoice, str, str]] = []
 
-    async def speaker(choice: ModelChoice, system: str, prompt: str) -> tuple[str, None]:
-        asked_of_the_model.append((choice, system, prompt))
+    async def speaker(choice: ModelChoice, system: str | list[SystemContentBlock], prompt: str) -> tuple[str, None]:
+        asked_of_the_model.append((choice, str(system), prompt))  # the news is one text
         if "FAIL" in prompt:
             raise RuntimeError("the model went away")
         return '"Bulletin: Smuggler Dravis taken at the cantina with help from Kira and Tobin."', None
