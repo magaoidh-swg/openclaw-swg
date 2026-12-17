@@ -32,6 +32,10 @@ DATABASE_URL = os.environ.get("TEST_DATABASE_URL")
 pytestmark = pytest.mark.skipif(not DATABASE_URL, reason="set TEST_DATABASE_URL to run the studio's tests")
 
 GOOD_COOKIE = "a-valid-session"
+# The web application's password, as the game master service checks it again for a provider's key (#277).
+WEB_PASSWORD = "correct horse battery"
+# When set, the game master service has no password: it refuses every control that asks again.
+CORE_OPEN: list[bool] = []
 
 
 class ScriptedRunner:
@@ -92,7 +96,16 @@ def core_service() -> httpx.AsyncClient:
             body = {"slot": f"job:{job}", "version": live[0], "text": live[1]} if live else {"slot": f"job:{job}"}
             lessons = [{"n": n, "text": text} for n, text in LESSONS.get(job, [])]
             return httpx.Response(200, json=body | ({} if live else {"version": None}) | {"lessons": lessons})
-        signed_in = f"gm_session={GOOD_COOKIE}" in request.headers.get("cookie", "")
+        signed_in = f"gm_session={GOOD_COOKIE}" in request.headers.get("cookie", "") or bool(CORE_OPEN)
+        if request.url.path == "/api/again":
+            if not signed_in:
+                return httpx.Response(401, json={"error": "sign in first"})
+            if CORE_OPEN:
+                return httpx.Response(403, json={"error": "no password: set STUDIO_MODEL_API_KEY", "open": True})
+            given = json.loads(request.content or b"{}").get("password")
+            if given != WEB_PASSWORD:
+                return httpx.Response(403, json={"error": "Type the password again.", "again": True})
+            return httpx.Response(200, json={"ok": True})
         return httpx.Response(200, json={"signedIn": signed_in})
 
     return httpx.AsyncClient(transport=httpx.MockTransport(handle))
@@ -304,7 +317,9 @@ async def test_settings_keep_a_key_secret_and_give_each_job_its_model(
     assert first["elsewhere"][0][0] == "The in-game game master"
 
     key = "sk-ant-api03-abcdefghijklmnop"
-    saved = (await client.put("/studio/settings/providers/anthropic", json={"api_key": key})).json()
+    saved = (
+        await client.put("/studio/settings/providers/anthropic", json={"api_key": key, "password": WEB_PASSWORD})
+    ).json()
     anthropic = next(p for p in saved["providers"] if p["id"] == "anthropic")
     assert (anthropic["has_key"], anthropic["key_hint"]) == (True, "…mnop")
     assert anthropic["key_source"] == "settings"
@@ -361,12 +376,57 @@ async def test_settings_keep_a_key_secret_and_give_each_job_its_model(
     assert next(p for p in cleared["providers"] if p["id"] == "anthropic")["has_key"] is False
 
 
+async def test_a_provider_key_or_address_asks_for_the_password_again(
+    stack: tuple[httpx.AsyncClient, ScriptedRunner],
+) -> None:
+    client, _ = stack
+    signed_in(client)
+    await client.put("/studio/settings/providers/openai", json={"clear_key": True})
+    await client.put("/studio/settings/providers/compatible", json={"base_url": "", "clear_key": True})
+
+    def has_key(view: object) -> bool:
+        assert isinstance(view, dict)
+        providers = view["providers"]
+        assert isinstance(providers, list)
+        return next(p for p in providers if p["id"] == "openai")["has_key"]
+
+    key = "sk-proj-abcdefghijklmnop"
+    asked = await client.put("/studio/settings/providers/openai", json={"api_key": key})
+    assert asked.status_code == 403
+    assert asked.json() == {"detail": {"error": "Type the password again.", "again": True}}
+    wrong = await client.put("/studio/settings/providers/openai", json={"api_key": key, "password": "nope"})
+    assert wrong.status_code == 403
+    assert has_key((await client.get("/studio/settings")).json()) is False
+    # a new address is asked again too: every request with the key would go there
+    moved = await client.put("/studio/settings/providers/compatible", json={"base_url": "http://elsewhere:8000/v1"})
+    assert moved.status_code == 403
+    # what cannot hand a turn to another program is not asked: clearing a key, the address it has
+    assert (await client.put("/studio/settings/providers/openai", json={"clear_key": True})).status_code == 200
+    assert (await client.put("/studio/settings/providers/compatible", json={"base_url": ""})).status_code == 200
+    saved = await client.put("/studio/settings/providers/openai", json={"api_key": key, "password": WEB_PASSWORD})
+    assert saved.status_code == 200
+    assert has_key(saved.json()) is True
+    assert key not in saved.text
+
+    # an open deployment never saves one, and says what to set instead
+    CORE_OPEN.append(True)
+    try:
+        refused = await client.put("/studio/settings/providers/openai", json={"api_key": key, "password": WEB_PASSWORD})
+        assert refused.status_code == 403
+        assert refused.json()["detail"]["open"] is True
+        assert "STUDIO_MODEL_API_KEY" in refused.json()["detail"]["error"]
+    finally:
+        CORE_OPEN.clear()
+    await client.put("/studio/settings/providers/openai", json={"clear_key": True})
+
+
 async def test_the_chat_chooses_the_model_for_its_conversation(
     stack: tuple[httpx.AsyncClient, ScriptedRunner],
 ) -> None:
     client, runner = stack
     signed_in(client)
-    await client.put("/studio/settings/providers/anthropic", json={"api_key": "sk-ant-api03-abcdefghijklmnop"})
+    key = {"api_key": "sk-ant-api03-abcdefghijklmnop", "password": WEB_PASSWORD}
+    await client.put("/studio/settings/providers/anthropic", json=key)
     await client.put("/studio/settings/providers/ollama", json={"base_url": ""})
     shown = (await client.get("/studio/settings")).json()
     assert {p["id"]: p["thinking"] for p in shown["providers"]}["anthropic"] is True

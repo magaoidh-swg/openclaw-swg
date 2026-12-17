@@ -20,7 +20,7 @@ import httpx
 from assistant_stream import RunController, create_run
 from assistant_stream.modules.tool_call import ToolCallController
 from assistant_stream.serialization import DataStreamResponse
-from fastapi import APIRouter, Body, FastAPI, HTTPException, Query, Request, status
+from fastapi import APIRouter, Body, Cookie, FastAPI, HTTPException, Query, Request, status
 from pydantic import BaseModel, Field, JsonValue
 from strands import Agent
 
@@ -201,6 +201,11 @@ class ProviderChange(BaseModel):
     base_url: str | None = Field(default=None, max_length=300)
     api_key: str | None = Field(default=None, max_length=500, description="A new key. Leave out to keep the one set.")
     clear_key: bool = False
+    password: str | None = Field(
+        default=None,
+        max_length=500,
+        description="The web application's password, asked again to save a key or a new address (#277).",
+    )
 
 
 class JobChange(BaseModel):
@@ -338,6 +343,20 @@ async def answering(
                 await running
 
 
+async def _asked_again(
+    request: Request, body: ProviderChange, before: str | None, after: str | None, cookie: str | None
+) -> None:
+    """A key, or a new address its requests would go to, could hand every turn to another program.
+
+    The web application's password is asked again, and an open deployment never saves one (#277).
+    Clearing a key, or keeping the address it has, is not asked.
+    """
+    setting_key = not body.clear_key and body.api_key is not None and bool(body.api_key.strip())
+    if setting_key or (after is not None and after != before):
+        checker: SessionChecker = request.app.state.sessions
+        await checker.again(cookie, body.password)
+
+
 def settings_routes(api: APIRouter, settings: Settings) -> None:
     async def view(request: Request) -> SettingsView:
         jobs, providers = await stored(_database(request))
@@ -403,11 +422,16 @@ def settings_routes(api: APIRouter, settings: Settings) -> None:
 
     @api.put("/settings/providers/{provider}")
     async def save_provider(
-        request: Request, _: Operator, provider: ProviderId, body: Annotated[ProviderChange, Body()]
+        request: Request,
+        _: Operator,
+        provider: ProviderId,
+        body: Annotated[ProviderChange, Body()],
+        gm_session: Annotated[str | None, Cookie()] = None,
     ) -> SettingsView:
         db = _database(request)
         vault: Vault = request.app.state.vault
         base_url, key = (await db.providers()).get(provider, (None, None))
+        before = base_url
         if body.base_url is not None:
             address = body.base_url.strip()
             if address and not address.startswith(("http://", "https://")):
@@ -415,6 +439,7 @@ def settings_routes(api: APIRouter, settings: Settings) -> None:
                     status.HTTP_422_UNPROCESSABLE_CONTENT, "the address starts with http:// or https://"
                 )
             base_url = address or None
+        await _asked_again(request, body, before, base_url, gm_session)
         if body.clear_key:
             key = None
         elif body.api_key is not None and body.api_key.strip():

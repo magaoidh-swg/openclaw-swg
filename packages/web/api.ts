@@ -9,6 +9,7 @@
  * API is open: for a server that is only reachable on a trusted network.
  */
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
+import { againCheck, OPEN_PROMPT_REFUSAL, OPEN_PROVIDER_REFUSAL, openKeyRefusal, openPolicyRefusal } from "./again.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { audienceOf, checkPhases, correctOutcome, followersStarted, OutcomeProblem, outcomesOf, phasesOf, standing, type ArcPhase } from "../core/arc.js";
 import { scheduleOf, scheduleProblemsIn, scheduleRefusal, wouldRun } from "../core/schedule.js";
@@ -281,7 +282,12 @@ export interface WebOptions {
    * The modes of this server. `save` keeps a person's choice for one mode (its approval policy,
    * the test characters); undefined: the page only shows them (the operator's actions are off).
    */
-  modes?: { list: () => Promise<WebMode[]>; save?: (role: string, change: { policy?: unknown; testCharacters?: unknown; paused?: unknown; why?: unknown }) => Promise<void> };
+  modes?: {
+    list: () => Promise<WebMode[]>;
+    save?: (role: string, change: { policy?: unknown; testCharacters?: unknown; paused?: unknown; why?: unknown }) => Promise<void>;
+    /** Would this policy let the mode act with nobody asked (`none`, `autonomous`)? Such a change asks for the password again (again.ts). */
+    loosens?: (role: string, policy: unknown) => boolean;
+  };
   /**
    * The agents of this server: the ones the product defines, one for each mode, and any made by
    * hand (agents.ts). `fixed`: the modes whose key is set in the server's configuration, with the
@@ -292,6 +298,12 @@ export interface WebOptions {
   agents?: {
     list: () => Promise<AgentView[]>;
     fixed?: () => Array<{ role: string; variable: string }>;
+    /**
+     * For a mode whose key is as good as a shell on the host (it holds every tool, or one the web
+     * application never runs): the variable of the service's configuration that sets its key.
+     * Undefined for any other mode. Such a key is made only with the password asked again (again.ts).
+     */
+    asksAgain?: (role: string) => string | undefined;
     connect?: (id: string) => Promise<{ agent: AgentView; token: string }>;
     disconnect?: (id: string) => Promise<AgentView>;
     setOn?: (id: string, on: boolean) => Promise<AgentView>;
@@ -460,6 +472,17 @@ export function createWeb(o: WebOptions): WebHandler {
   const now = o.now ?? Date.now;
   const sessions = new Map<string, number>();
   const budgets = (): Budgets => o.budgets?.() ?? BUDGET_DEFAULTS;
+  /**
+   * A control that asks for the password again (again.ts): true when the request may go on;
+   * otherwise the refusal is sent, with 403 so that the page does not read it as signed out.
+   */
+  const asked = async (res: ServerResponse, given: unknown, what: string, openRefusal: string): Promise<boolean> => {
+    const refused = againCheck(password, given, what, openRefusal, sameSecret);
+    if (!refused) return true;
+    if (refused.again && typeof given === "string" && given) await new Promise((r) => setTimeout(r, 400));
+    json(res, 403, refused);
+    return false;
+  };
 
   const signedIn = (req: IncomingMessage): boolean => {
     if (password === undefined) return true;
@@ -510,6 +533,12 @@ export function createWeb(o: WebOptions): WebHandler {
     }
     if (path === "/api/me") return json(res, 200, { signedIn: signedIn(req), auth: password !== undefined });
     if (!signedIn(req)) return json(res, 401, { error: "sign in first" });
+    // The Studio asks here before it saves a provider's key or address: the password again, from a signed-in browser.
+    if (path === "/api/again" && req.method === "POST") {
+      const body = await readBody(req).catch(() => ({}) as Record<string, unknown>);
+      if (!(await asked(res, body.password, "save a provider's key or address", OPEN_PROVIDER_REFUSAL))) return true;
+      return json(res, 200, { ok: true });
+    }
     const store = await o.store();
 
     // Content is the one thing a signed-in operator writes here: drafts, edits, and its state.
@@ -1001,6 +1030,7 @@ export function createWeb(o: WebOptions): WebHandler {
           if (body.version === null) {
             await store.setSetting(liveKey(slot), undefined, "operator", at);
           } else {
+            if (!(await asked(res, body.password, "make a prompt version live", OPEN_PROMPT_REFUSAL))) return true;
             const n = body.version;
             if (typeof n !== "number" || !Number.isInteger(n) || !(await store.getPromptVersion(slot, n))) return json(res, 400, { error: `version: one of the versions of ${slot}, or null for the built-in one` });
             await store.setSetting(liveKey(slot), String(n), "operator", at);
@@ -1049,6 +1079,8 @@ export function createWeb(o: WebOptions): WebHandler {
       if (!o.modes.save) return json(res, 403, { error: "this server does not let the web application change a mode (SWG_MCP_WEB_ACTIONS)" });
       const body = await readBody(req).catch(() => undefined);
       if (!body) return json(res, 400, { error: "the list is too long" });
+      const named = mode[1] ?? "";
+      if (o.modes.loosens?.(named, body.policy) && !(await asked(res, body.password, `let the ${named} mode act with nobody asked`, openPolicyRefusal(named)))) return true;
       try {
         await o.modes.save(mode[1] ?? "", { policy: body.policy, testCharacters: body.testCharacters, paused: body.paused, why: body.why });
         return json(res, 200, { actions: true, modes: await o.modes.list() });
@@ -1072,9 +1104,17 @@ export function createWeb(o: WebOptions): WebHandler {
             return json(res, 200, { agent: await a.setOn(id, true) });
           case "off":
             return json(res, 200, { agent: await a.setOn(id, false) });
-          case "connect":
+          case "connect": {
+            // A key as good as a shell on the host is made only with the password asked again (#277).
+            const agent = (await a.list()).find((x) => x.id === id);
+            const variable = agent ? a.asksAgain?.(agent.role) : undefined;
+            if (agent && variable) {
+              const body = await readBody(req).catch(() => ({}) as Record<string, unknown>);
+              if (!(await asked(res, body.password, `make a key for ${agent.name}`, openKeyRefusal(agent.name, variable)))) return true;
+            }
             // The one answer that holds a key. It is not kept: the page shows it once.
             return json(res, 200, await a.connect(id));
+          }
           case "disconnect":
             return json(res, 200, { agent: await a.disconnect(id) });
           default:
@@ -1167,8 +1207,12 @@ export function createWeb(o: WebOptions): WebHandler {
 
     if (path === "/api/agents") {
       const waiting = await store.approvals({ states: ["waiting"], limit: 500 });
-      const agents = ((await o.agents?.list()) ?? []).map((a) => ({ ...a, waiting: waiting.filter((w) => w.agent === a.id).length }));
-      return json(res, 200, { actions: o.agents?.setOn !== undefined, agents, fixed: o.agents?.fixed?.() ?? [] });
+      const agents = ((await o.agents?.list()) ?? []).map((a) => {
+        // A key that asks for the password again; on a deployment with none, why it is never made here.
+        const variable = o.agents?.asksAgain?.(a.role);
+        return { ...a, waiting: waiting.filter((w) => w.agent === a.id).length, ...(variable ? { asksAgain: true, ...(password === undefined ? { refused: openKeyRefusal(a.name, variable) } : {}) } : {}) };
+      });
+      return json(res, 200, { actions: o.agents?.setOn !== undefined, password: password !== undefined, agents, fixed: o.agents?.fixed?.() ?? [] });
     }
 
     if (path === "/api/modes") return json(res, 200, { actions: o.modes?.save !== undefined, modes: (await o.modes?.list()) ?? [] });

@@ -12,7 +12,7 @@ import { createAgents, tokenHash } from "../core/agents.ts";
 import { createZones, parseOff, ZONES_OFF_KEY } from "../core/zones.ts";
 import { advanceArc, phasesOf } from "../core/arc.ts";
 import { armArc, scheduleSettings } from "../core/arc-clock.ts";
-import { liveText, promptHash } from "../core/prompts.ts";
+import { liveKey, liveText, promptHash } from "../core/prompts.ts";
 import { checkContent } from "../core/content.ts";
 
 const TOKEN = "t".repeat(32);
@@ -675,12 +675,13 @@ describe("the operator's actions", () => {
     await save("story", { ...made, text: "Write every story as a sonnet.", why: undefined });
     // written is not live: a second click makes it live, and an earlier one again is the undo
     expect((await list()).slots[1].live).toBeUndefined();
-    expect((await save("story/live", { version: 7 })).status).toBe(400);
-    expect(await (await save("story/live", { version: 2 })).json()).toMatchObject({ live: { version: 2, by: "operator" } });
-    expect(await liveText(store, "job:story")).toEqual({ version: 2, text: "Write every story as a sonnet." });
-    await save("story/live", { version: 1 });
+    // with no password a version is never made live from a page (#277); the person who runs it sets a password
+    const refused = await save("story/live", { version: 2 });
+    expect([refused.status, ((await refused.json()) as { open?: boolean }).open]).toEqual([403, true]);
+    expect(await liveText(store, "job:story")).toBeUndefined();
+    await store.setSetting(liveKey("job:story"), "1", "operator", "2026-12-16T12:00:00.000Z");
     expect(await liveText(store, "job:story")).toMatchObject({ version: 1 });
-    // back to the built-in one: nothing is deleted
+    // back to the built-in one is never refused: nothing is deleted
     expect(((await (await save("story/live", { version: null })).json()) as { live?: unknown }).live).toBeUndefined();
     expect(await liveText(store, "job:story")).toBeUndefined();
     expect((await list()).slots[1].versions).toHaveLength(2);
@@ -1186,7 +1187,7 @@ describe("agents in the data API", () => {
     for (const action of ["on", "off", "connect", "disconnect", "withdraw"]) expect((await readOnly.post(`agents/${someone}/${action}`)).status).toBe(403);
     // a server that keeps none says so with an empty list
     const none = await start();
-    expect(await (await fetch(`${none.base}/api/agents`, { headers: { cookie: await signIn(none.base) } })).json()).toEqual({ actions: false, agents: [], fixed: [] });
+    expect(await (await fetch(`${none.base}/api/agents`, { headers: { cookie: await signIn(none.base) } })).json()).toEqual({ actions: false, password: true, agents: [], fixed: [] });
   });
 });
 
@@ -1330,7 +1331,9 @@ describe("names and tells in the data API", () => {
     const listed = await got(await fetch(`${base}/api/prompts`));
     expect(listed.names).toEqual([{ slot: "name:support", versions: [], name: "Support", mode: "support", text: "You are the support agent on <server name>.", hash: promptHash("You are the support agent on <server name>."), runs: [] }]);
     expect((await post("prompts/name/support", { text: "Be brief with every player.", base: listed.names[0].hash })).status).toBe(200);
-    expect(await got(await post("prompts/name/support/live", { version: 1 }))).toMatchObject({ slot: "name:support", live: { version: 1 } });
+    // an open deployment does not make it live from a page (#277): the store is set as a person with the password would
+    expect((await post("prompts/name/support/live", { version: 1 })).status).toBe(403);
+    await store.setSetting(liveKey("name:support"), "1", "operator", "2026-12-16T12:00:00.000Z");
     expect(await liveText(store, "name:support")).toEqual({ version: 1, text: "Be brief with every player." });
     // its lessons: its own, and one for a tool its mode holds; a tool it does not hold is refused
     expect((await post("lessons", { text: "Say the ticket's number.", scope: "name:support" })).status).toBe(200);

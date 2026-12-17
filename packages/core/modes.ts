@@ -85,6 +85,19 @@ export function policyRead(book: Pick<RoleBook, "modes">, name: string, policy: 
   return policy;
 }
 
+/**
+ * Would saving this policy for a mode let it act with nobody asked: `none` or `autonomous` as the
+ * mode is held to it? Such a change asks for the web application's password again (#277); an open
+ * deployment cannot make it from a page. `null` (the page's choice taken back, so that the settings
+ * file's or the built-in policy holds) is never asked: it returns to what the person who runs the
+ * service configured, which is also the way an open deployment sets one of these.
+ */
+export function loosens(book: Pick<RoleBook, "modes">, name: string, policy: unknown): boolean {
+  if (!isPolicy(policy) || !roleIn(book, name)) return false;
+  const read = policyRead(book, name, policy);
+  return read === "none" || read === "autonomous";
+}
+
 /** The policies a person may choose for a mode on the Modes page. */
 export function policiesOffered(role: Role): ApprovalPolicy[] {
   return APPROVAL_POLICIES.filter((p) => (p === "none" ? role.mayAskNobody === true : p === "autonomous" ? role.autonomy !== undefined : true));

@@ -132,6 +132,18 @@ export function roleIn(book: Pick<RoleBook, "modes">, name: string): Role | unde
   return book.modes.find((r) => r.name === name) ?? book.modes.find((r) => r.was?.includes(name));
 }
 
+/**
+ * For a mode whose key is as good as a shell on the host: it holds every tool, or one the web
+ * application never runs (`blocked`, the driver's OPERATOR_BLOCKED: code in the game, QA commands,
+ * a restart). The variable of the configuration that sets its key; undefined for any other mode.
+ * The web application makes such a key only with its password asked again (#277).
+ */
+export function hostKeyVariable(book: Pick<RoleBook, "modes">, blocked: Readonly<Record<string, string>>, name: string): string | undefined {
+  const role = roleIn(book, name);
+  if (!role) return undefined;
+  return role.tools === "all" || role.tools.some((t) => t in blocked) ? tokenVariable(role.name) : undefined;
+}
+
 /** The names a role's rows carry in the log and the approvals: its own, and the ones it had before. */
 export function namesIn(book: Pick<RoleBook, "modes">, role: string): string[] {
   const r = roleIn(book, role);

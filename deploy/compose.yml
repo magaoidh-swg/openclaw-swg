@@ -48,7 +48,10 @@ services:
       SWG_MCP_WEB: ${GM_WEB:-open}
       # Whether a person in the web application may run tools (add a note to a story, end a scene,
       # undo a change, try a tool). Each run is guarded and logged like an agent's call. With no
-      # sign-in, whoever can reach the port can do it: on only for a network you trust.
+      # sign-in, whoever can reach the port can do it: on only for a network you trust. Code in the
+      # game, the console and a restart are never run from there, and with no password the pages
+      # never make a Developer or QA key, never let a mode act with nobody asked, never make a
+      # prompt version live and never save a provider's key: set those here and in .env.
       SWG_MCP_WEB_ACTIONS: ${GM_WEB_ACTIONS:-off}
     volumes:
       # How the game master reaches the game server: console, logs, script compiler.

@@ -19,6 +19,7 @@ import { useLoad } from "@/lib/live";
 import { diffLines, diffWords, foldDiff, promptStanding } from "@/lib/prompts";
 import { beforeLive, estimateWords, runWords, type PromptRun } from "@/lib/scenarios";
 import { cn } from "@/lib/utils";
+import { useAgain } from "@/components/password-again";
 
 /** Two texts line by line: what was taken out, and what was added. */
 function Diff({ before, after, label }: { before: string; after: string; label: string }) {
@@ -100,7 +101,9 @@ function SlotCard({ builtIn, view, actions, onSaved }: { builtIn: Slot; view: Pr
     const every = setInterval(() => reload.current(), 4000);
     return () => clearInterval(every);
   }, [anyRunning]);
-  const makeLive = (version: number) => act(() => api.setLivePrompt(builtIn.slot, version), `Version ${version} is live: the next run uses it`);
+  // Making a version live asks for the web application's password again (#277).
+  const again = useAgain();
+  const makeLive = (version: number) => act(() => again((password) => api.setLivePrompt(builtIn.slot, version, password)), `Version ${version} is live: the next run uses it`);
   return (
     <Card id={builtIn.id} className="scroll-mt-4">
       <CardHeader>

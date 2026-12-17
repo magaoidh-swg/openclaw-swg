@@ -18,6 +18,7 @@ import { ago, when } from "@/lib/format";
 import { useScrollToHash } from "@/hooks/use-scroll-to-hash";
 import { useLoad } from "@/lib/live";
 import { ActionsOff } from "@/pages/operate";
+import { useAgain } from "@/components/password-again";
 
 async function copy(text: string, what: string) {
   try {
@@ -77,6 +78,9 @@ function AgentCard({ agent, list, title, onChanged, onKey }: { agent: Agent; lis
   const [busy, setBusy] = useState(false);
   const [asking, setAsking] = useState<"off" | "key" | "disconnect">();
   const state = agentState(agent);
+  // A key as good as a shell on the host asks for the web application's password again (#277).
+  const again = useAgain();
+  const connect = async () => onKey(await again((password) => api.connectAgent(agent.id, password)));
   const run = async (work: () => Promise<unknown>, done: string) => {
     setBusy(true);
     try {
@@ -120,6 +124,7 @@ function AgentCard({ agent, list, title, onChanged, onKey }: { agent: Agent; lis
             </>
           ) : null}
         </p>
+        {agent.refused && list.actions ? <p className="rounded-md border border-dashed p-3 text-sm text-muted-foreground">{agent.refused}</p> : null}
         {list.actions ? (
           asking ? (
             <div className="flex flex-col gap-2 rounded-md border p-3">
@@ -140,7 +145,7 @@ function AgentCard({ agent, list, title, onChanged, onKey }: { agent: Agent; lis
                     size="sm"
                     disabled={busy}
                     onClick={() =>
-                      void run(async () => onKey(await api.connectAgent(agent.id)), "A new key is made: copy it now.")
+                      void run(connect, "A new key is made: copy it now.")
                     }
                   >
                     Make a new key
@@ -167,7 +172,7 @@ function AgentCard({ agent, list, title, onChanged, onKey }: { agent: Agent; lis
                 </Button>
               )}
               {agent.runs === "outside" ? (
-                agent.keyed ? (
+                agent.refused ? null : agent.keyed ? (
                   <>
                     <Button size="sm" variant="outline" onClick={() => setAsking("key")}>
                       Make a new key
@@ -177,7 +182,7 @@ function AgentCard({ agent, list, title, onChanged, onKey }: { agent: Agent; lis
                     </Button>
                   </>
                 ) : (
-                  <Button size="sm" variant="outline" disabled={busy} onClick={() => void run(async () => onKey(await api.connectAgent(agent.id)), "A key is made: copy it now.")}>
+                  <Button size="sm" variant="outline" disabled={busy} onClick={() => void run(connect, "A key is made: copy it now.")}>
                     Connect a program
                   </Button>
                 )

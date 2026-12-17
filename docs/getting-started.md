@@ -197,7 +197,10 @@ Then open `http://<host>:8080/`:
 
 On the Agents page, choose an agent, **Connect a program**, and copy its key: it is shown once.
 For a first try choose **QA**, and put your test character on the test list on the Modes page:
-that agent can change only that character.
+that agent can change only that character. A QA or Developer key can run code in the game, so the
+page makes one only behind a password (`SWG_MCP_WEB_PASSWORD`), and asks for it again. With the
+web application open, set `GM_TOKEN_QA` in `.env` instead (`openssl rand -hex 32`) and run
+`docker compose up -d core`: that value is the key.
 
 ```bash
 claude mcp add --transport http swg http://<host>:8080/mcp --header "Authorization: Bearer <the token>"
@@ -296,7 +299,7 @@ STEP 3: CHECK
 - docker compose ps: four services, all running, the database healthy.
 - curl http://localhost:8080/healthz and http://localhost:8080/studio/health (the port of GM_PORT).
 - Ask me to open http://<host>:8080/ and run "status" on the Tools page, or connect yourself
-  over MCP if I give you a QA key from the Agents page (not the main token), and call status.
+  over MCP if I give you a QA key (GM_TOKEN_QA in .env, not the main token), and call status.
   Read every line of the answer: a part that says unknown has a reason; fix what it names.
 - docker compose exec core node /app/swg-source-mcp.mjs --bridge-check, and show me its output.
 - If the bridge is there: ask me to log in with my test character, then run "inspect" for it.

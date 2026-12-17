@@ -225,7 +225,7 @@ log, the Tools page, the settings and the words ([core3.md](core3.md#the-web-app
 | `SWG_MCP_VOICE_URL=http://studio:8090/studio/voice` | Where a character that answers by itself gets its line (the Studio service). Unset: no character can answer by itself. The token sent is the author mode's, or `SWG_MCP_VOICE_TOKEN` |
 | (the same address) | The Prompts page's scenarios of a name's prompt version (issue #144) ask the Studio at the address of `SWG_MCP_VOICE_URL` with `/scenarios/turns` for `/voice`, with the same token. Each scenario's sandbox is another process of this service listening on a free port of its own container: the Studio reaches it at the host of its `STUDIO_CORE_URL`, so the two must share a network (the compose stack does); no port is published |
 | `SWG_MCP_NEWS_URL=http://studio:8090/studio/news` | Where a model writes a rule-made headline again in a bulletin's voice (the Studio's job "Writing the news"). Unset: the address of `SWG_MCP_VOICE_URL` with `/news` for `/voice`; with neither, the News page has no switch for it. The same token as the voice |
-| `SWG_MCP_WEB_ACTIONS=on` or `off` | Whether the web application may run tools as the operator. Default: on behind a password, off when open |
+| `SWG_MCP_WEB_ACTIONS=on` or `off` | Whether the web application may run tools as the operator. Default: on behind a password, off when open. Four controls also ask for the password again, and are refused with none: a Developer or QA key, a policy of "nobody is asked" or "acts alone", a prompt version made live, a provider's key or address ([stack.md](stack.md#what-asks-for-the-password-again)) |
 
 It answers what the store holds: an overview, stories, tool calls, events, characters, the canon,
 the tools, the modes (`GET /api/modes`), the agents (`GET /api/agents`), and the change journal. It
@@ -264,7 +264,7 @@ prompt was talked into and whatever a person approves. `swg-source` driver.
 | `narrator` | `SWG_MCP_TOKEN_NARRATOR` | canon, catalog, history, events, story, narrate, situation, inspect, online, guide, approval | Words only: narration, a comm call, a mail. Does not start a story | The risky actions | Any player, with words |
 
 A token for a mode comes from one of two places: a key made for the mode's agent on the Agents page
-(below), or the mode's variable (or `<variable>_FILE`) in the server's configuration, where each token must be its
+(below; for the developer and QA only behind the web application's password, asked again), or the mode's variable (or `<variable>_FILE`) in the server's configuration, where each token must be its
 own, at least 24 characters. The main token is always needed. An agent in a mode receives instructions that begin
 with what the mode is, which tools it has and what its limits are, and the MCP prompt
 `system_prompt` is a starting prompt written for it (`drivers/swg-source/roles.ts`). The modes

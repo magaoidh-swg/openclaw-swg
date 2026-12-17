@@ -19,6 +19,7 @@ import { useHas } from "@/lib/server";
 import { holidayRows, type HolidaysView } from "@/lib/holidays";
 import { useLoad } from "@/lib/live";
 import { Link } from "react-router";
+import { useAgain } from "@/components/password-again";
 
 const EFFORT_LABEL: Record<string, string> = { default: "the provider's default", low: "low: fastest, cheapest", medium: "medium", high: "high", xhigh: "extra high", max: "maximum: slowest, dearest" };
 const SOURCE_LABEL: Record<string, string> = { settings: "chosen here", inherited: "follows Studio chat", environment: "from the server's own configuration" };
@@ -28,10 +29,12 @@ function ProviderCard({ provider, onSaved }: { provider: ProviderSetting; onSave
   const [key, setKey] = useState("");
   const [url, setUrl] = useState(provider.base_url ?? "");
   const [busy, setBusy] = useState(false);
+  // A key, or a new address its requests go to, asks for the web application's password again (#277).
+  const again = useAgain();
   const save = async (change: { api_key?: string; base_url?: string; clear_key?: boolean }, done: string) => {
     setBusy(true);
     try {
-      onSaved(await studio.saveProvider(provider.id, change));
+      onSaved(await again((password) => studio.saveProvider(provider.id, { ...change, ...(password ? { password } : {}) })));
       setKey("");
       toast.success(done);
     } catch (e) {

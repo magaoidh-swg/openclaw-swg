@@ -200,6 +200,10 @@ Each is one line here. Where a skill or a note has the detail, it is named.
 - A store migration has a number that is taken in the issue, is never renumbered once merged,
   and is higher than the migration that creates the table it alters
   ([`gm-store`](.agents/skills/gm-store/SKILL.md)).
+- A control of the web application that could open the server to whoever reaches the page (a key
+  as good as a shell, a mode that acts with nobody asked, a prompt made live, a provider's key) asks
+  for the password again in the service (`asked` in `packages/web/api.ts`, the rules in
+  `packages/web/again.ts`), and an open deployment refuses it with what to set instead.
 - The service's own work calls a guarded tool inside `asService`. A call with nobody known behind
   it stops at `needsApproval`: that is the safe default, and a test that calls a guarded function
   directly wraps it in `asPerson`.

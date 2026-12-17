@@ -254,6 +254,23 @@ the activity and write the canon. That is for a home network. To require a passw
 `SWG_MCP_WEB_PASSWORD` on `core` in place of `SWG_MCP_WEB`; the web application then asks for it,
 and the studio accepts whoever `core` accepts. Agents always need a token for `/mcp`.
 
+### What asks for the password again
+
+Four controls could open the server to whoever reaches the page, so the service asks for the
+password with each of them, every time, whatever the session (a dialog on the page), and a web
+application with no password refuses them with a sentence that says what to set instead:
+
+| Control | Page | With no password, set it here instead |
+|---|---|---|
+| A connection key for the Developer or the QA agent | Agents | `GM_TOKEN` or `GM_TOKEN_QA` in `.env`, then recreate `core` |
+| A mode's approval policy set to "nobody is asked" or "acts alone" | Modes | `approvalPolicy` in the service's settings file ([mcp-server.md](mcp-server.md)); take back any choice saved on the page, which wins over the file |
+| A prompt version made live | Prompts | Nothing: set a password |
+| A provider's key, or a new address | Settings | `GM_MODEL_PROVIDER`, `GM_MODEL_API_KEY`, `GM_MODEL_BASE_URL` in `.env` (`STUDIO_MODEL_*` on `studio`), then recreate `studio` |
+
+The service holds this (`packages/web/again.ts`); a page only shows the answer. At start, an open
+web application with actions on writes one line to the service's log saying what a visitor can do.
+Whoever holds a Developer key holds the host's Docker, through the service's socket.
+
 ### Acting from the web application
 
 The actions in the table above are tool calls. A person's action goes through the same tool as an

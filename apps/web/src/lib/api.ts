@@ -58,6 +58,10 @@ export interface Agent {
   runs?: "here" | "outside";
   /** It has a connection key made on the Agents page. */
   keyed: boolean;
+  /** Its key is as good as a shell on the host: made only with the web application's password asked again (#277). */
+  asksAgain?: boolean;
+  /** On a deployment with no password: why such a key is never made here, and how the person who runs the service sets one. */
+  refused?: string;
   /** When it was switched off, and by whom. */
   off?: string;
   offBy?: string;
@@ -211,6 +215,8 @@ export interface Tell {
 export interface AgentList {
   /** Whether this server lets the web application switch agents and make or take away their keys. */
   actions: boolean;
+  /** Whether the web application has a password: without one, a key as good as a shell on the host is never made here. */
+  password?: boolean;
   /** The defined agents first, then any made by hand, newest first, withdrawn ones too. */
   agents: Agent[];
   /** The modes whose key is set in the server's configuration, with the variable: that key is the mode's own agent's. */
@@ -1084,12 +1090,19 @@ export interface ToolRun {
 
 export class SignedOut extends Error {}
 
+/** A control that asks for the web application's password again (#277): the message says what for. The page asks, and sends it again with `password`. */
+export class AskAgain extends Error {}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, { credentials: "same-origin", ...init });
   if (response.status === 401) throw new SignedOut("signed out");
   const body: unknown = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const message = typeof body === "object" && body !== null && "error" in body ? String((body as { error: unknown }).error) : typeof body === "object" && body !== null && "detail" in body ? String((body as { detail: unknown }).detail) : `request failed (${response.status})`;
+    // The Studio answers with its refusal under `detail`: a sentence, or the same object the data API sends.
+    const detail = typeof body === "object" && body !== null && "detail" in body ? (body as { detail: unknown }).detail : undefined;
+    const said = typeof detail === "object" && detail !== null ? detail : body;
+    const message = typeof said === "object" && said !== null && "error" in said ? String((said as { error: unknown }).error) : detail !== undefined ? String(detail) : `request failed (${response.status})`;
+    if (typeof said === "object" && said !== null && (said as { again?: unknown }).again === true) throw new AskAgain(message);
     throw new Error(message);
   }
   return body as T;
@@ -1144,7 +1157,7 @@ export const api = {
   /** Keep an edit of a slot (`job:story`, `name:support`) as a new version, not live yet. `base`: the hash of the built-in text it was written from. */
   savePrompt: (slot: string, version: { text: string; base: string; why?: string }) => post<PromptSlotView>(`/api/prompts/${slot.replace(":", "/")}`, version),
   /** Make a version live; null: back to the built-in one. */
-  setLivePrompt: (slot: string, version: number | null) => post<PromptSlotView>(`/api/prompts/${slot.replace(":", "/")}/live`, { version }),
+  setLivePrompt: (slot: string, version: number | null, password?: string) => post<PromptSlotView>(`/api/prompts/${slot.replace(":", "/")}/live`, { version, ...(password ? { password } : {}) }),
   /** A name's scenarios: what a run costs, and each version's run (issue #144, slice 9). */
   promptScenarios: (slot: string) => request<PromptScenarios>(`/api/prompts/${slot.replace(":", "/")}/scenarios`),
   /** Run the name's scenarios on one version of its prompt. It spends money: the page says how much first. */
@@ -1172,7 +1185,7 @@ export const api = {
   /** Every mode of this server: its tools, limits, approval policy, who it may act on, and whether a token is set. */
   modes: () => request<ModeList>("/api/modes"),
   /** Save a person's choice for one mode. policy null: back to the settings file's or the mode's own. testCharacters (QA): the whole list, or null for the settings file's. */
-  saveMode: (name: string, change: { policy?: string | null; testCharacters?: string[] | null; paused?: boolean; why?: string }) => post<ModeList>(`/api/modes/${name}`, change),
+  saveMode: (name: string, change: { policy?: string | null; testCharacters?: string[] | null; paused?: boolean; why?: string; password?: string }) => post<ModeList>(`/api/modes/${name}`, change),
   /** The calls that wait for a person ("waiting"), or the ones already decided ("decided"). */
   approvals: (state: "waiting" | "decided" | "unasked") => request<ApprovalList>(`/api/approvals?state=${state}`),
   /** Say yes: the parked call runs now, with the arguments it was parked with. Returns how it ended. */
@@ -1185,7 +1198,7 @@ export const api = {
   /** Switch an agent on or off. Off: every request of it is refused. */
   switchAgent: (id: string, on: boolean) => post<{ agent: Agent }>(`/api/agents/${id}/${on ? "on" : "off"}`, {}),
   /** A new connection key for an agent: shown once; a key it had before stops working. */
-  connectAgent: (id: string) => post<NewAgent>(`/api/agents/${id}/connect`, {}),
+  connectAgent: (id: string, password?: string) => post<NewAgent>(`/api/agents/${id}/connect`, password ? { password } : {}),
   /** Take an agent's connection key away. */
   disconnectAgent: (id: string) => post<{ agent: Agent }>(`/api/agents/${id}/disconnect`, {}),
   /** Withdraw the key of an agent made by hand: its next request is refused. */
@@ -1272,7 +1285,7 @@ export interface VoiceExam {
 
 export const studio = {
   settings: () => request<StudioSettings>("/studio/settings"),
-  saveProvider: (id: ProviderId, change: { api_key?: string; base_url?: string; clear_key?: boolean }) => send<StudioSettings>("PUT", `/studio/settings/providers/${id}`, change),
+  saveProvider: (id: ProviderId, change: { api_key?: string; base_url?: string; clear_key?: boolean; password?: string }) => send<StudioSettings>("PUT", `/studio/settings/providers/${id}`, change),
   models: (id: ProviderId) => request<{ models: string[]; problem: string | null }>(`/studio/settings/providers/${id}/models`),
   saveJob: (job: JobId, choice: { provider: ProviderId; model: string; effort: Effort }) => send<StudioSettings>("PUT", `/studio/settings/jobs/${job}`, choice),
   clearJob: (job: JobId) => send<StudioSettings>("DELETE", `/studio/settings/jobs/${job}`),
