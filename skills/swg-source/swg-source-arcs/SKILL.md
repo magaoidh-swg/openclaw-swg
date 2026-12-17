@@ -10,6 +10,8 @@ of the canon (kind `arc`) and approved by a person. It runs in **phases**, one a
 phase runs, its text is what is true of the world, and every agent reads it in `situation`
 ("IN FORCE") and `canon` ("ARCS"). An arc written for some planets ("where it applies") is told
 only to agents on those planets; it still runs, counts and pays wherever a character takes part.
+Its world changes must lie on its planets, and a recurring character written for some planets is
+placed only there: the service refuses the rest.
 
 The arc changes nothing in the game by itself. It is the frame; the scenes, quests and narration
 you stage inside it are what players meet.

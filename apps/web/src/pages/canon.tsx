@@ -4,8 +4,8 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { Empty, Loading, Page, Section, StateBadge } from "@/components/rows";
 import { PlaceCheck, PlacePicker } from "@/components/place-picker";
-import { usePlanets, WhereItApplies } from "@/components/planet-picker";
-import { planetsBadge, scopeFor, whereOptions } from "@/lib/scope";
+import { PlanetSelect, usePlanets, WhereItApplies } from "@/components/planet-picker";
+import { outsidePlanets, planetsBadge, scopeFor, whereOptions } from "@/lib/scope";
 import { Group, Pairs } from "@/components/schema-form";
 import { KindsTable } from "@/pages/words";
 import { KINDS } from "@/lib/words";
@@ -257,7 +257,7 @@ function PhasesEditor({ data, onChange }: { data: string; onChange: (data: strin
               <Input aria-label={`Phase ${i + 1} until days`} className="w-20" type="number" min={1} max={21} step={1} value={p.until.days} onChange={(e) => change(i, { until: untilFrom(p.until?.type ?? "", "days", number(e.target.value), p.until?.planet ?? "") })} />
             ) : null}
             <span className="text-muted-foreground">on</span>
-            <Input aria-label={`Phase ${i + 1} until planet`} className="w-32" placeholder="every planet" disabled={!p.until} value={p.until?.planet ?? ""} onChange={(e) => change(i, { until: untilFrom(p.until?.type ?? "", p.until?.days !== undefined ? "days" : "gone", p.until?.days, e.target.value) })} />
+            <PlanetSelect label={`Phase ${i + 1} until planet`} none="every planet" className="w-36" disabled={!p.until} value={p.until?.planet} onChange={(planet) => change(i, { until: untilFrom(p.until?.type ?? "", p.until?.days !== undefined ? "days" : "gone", p.until?.days, planet ?? "") })} />
             <span className="text-muted-foreground">, as the resource report reads it.</span>
           </div>
           <div className="flex flex-col gap-2 text-sm">
@@ -348,7 +348,7 @@ function PhasesEditor({ data, onChange }: { data: string; onChange: (data: strin
                     </>
                   ) : w.kind === "weather" ? (
                     <>
-                      {text("planet", "planet", "w-28")}
+                      <PlanetSelect label={label("planet")} className="w-36" value={w.planet} onChange={(planet) => world(i, n, { planet })} />
                       <Select value={w.weather ?? "heavy"} onValueChange={(v) => world(i, n, { weather: v as WorldSpec["weather"] })}>
                         <SelectTrigger className="w-32" aria-label={label("weather")}>
                           <SelectValue />
@@ -379,7 +379,7 @@ function PhasesEditor({ data, onChange }: { data: string; onChange: (data: strin
                       {w.kind === "lair" ? null : text("name", "name shown", "w-40")}
                       {pattern && atRichest(w) ? null : (
                         <>
-                          {text("planet", "planet", "w-28")}
+                          <PlanetSelect label={label("planet")} className="w-36" value={w.planet} onChange={(planet) => world(i, n, { planet })} />
                           {num("x", "x")}
                           {num("z", "z")}
                         </>
@@ -487,7 +487,7 @@ function PatternEditor({ data, onChange }: { data: string; onChange: (data: stri
               }}
             />
             <span className="text-muted-foreground">on</span>
-            <Input aria-label="Pattern planet" className="w-32" placeholder="any planet" value={pattern.planet ?? ""} onChange={(e) => update({ planet: e.target.value })} />
+            <PlanetSelect label="Pattern planet" none="any planet" className="w-36" value={pattern.planet} onChange={(planet) => update({ planet: planet ?? "" })} />
             <label className="flex items-center gap-1">
               <input type="checkbox" aria-label="Pattern rare only" checked={pattern.rare === true} onChange={(e) => update({ rare: e.target.checked })} />
               rare only
@@ -671,7 +671,6 @@ function HolidayPicker({ value, onChange }: { value: string; onChange: (value: s
 }
 
 function DetailsEditor({ kind, data, onChange }: { kind: ContentKind; data: string; onChange: (data: string) => void }) {
-  const tools = useTools();
   const held = readDetails(data);
   const lists = LISTS[kind] ?? [];
   // a list has rows of its own below: it is not one of the "other details"
@@ -684,7 +683,6 @@ function DetailsEditor({ kind, data, onChange }: { kind: ContentKind; data: stri
     else next[key] = value;
     write(next);
   };
-  const planets = tools?.tools.find((t) => t.name === "chronicle")?.parameters.properties?.tasks?.items?.properties?.planet?.enum ?? [];
   const fixed = Object.fromEntries(Object.entries(held).filter(([key]) => known.some((k) => k.key === key) || (kind === "event" && key === "holiday")));
   // an event's holiday has its own picker above
   const others = Object.fromEntries(Object.entries(held).filter(([key]) => !known.some((k) => k.key === key) && !(kind === "event" && key === "holiday")));
@@ -698,19 +696,16 @@ function DetailsEditor({ kind, data, onChange }: { kind: ContentKind; data: stri
           {fields.map((field) => (
             <div key={field.key} className="flex min-w-40 flex-col gap-1.5">
               <Label htmlFor={`detail-${field.key}`}>{field.label}</Label>
-              {field.number ? (
+              {field.key === "planet" ? (
+                <PlanetSelect id={`detail-${field.key}`} label={field.label} className="w-56" value={typeof held.planet === "string" ? held.planet : undefined} onChange={(planet) => set("planet", planet)} />
+              ) : field.number ? (
                 <Input id={`detail-${field.key}`} className="w-32" type="number" min={-8000} max={8000} step={1} value={typeof held[field.key] === "number" ? (held[field.key] as number) : ""} onChange={(e) => set(field.key, e.target.value === "" || Number.isNaN(Number(e.target.value)) ? undefined : Number(e.target.value))} />
               ) : (
-                <Input id={`detail-${field.key}`} className="w-56" list={field.key === "planet" ? "detail-planets" : undefined} placeholder={field.placeholder} value={typeof held[field.key] === "string" ? (held[field.key] as string) : ""} onChange={(e) => set(field.key, e.target.value.trim().toLowerCase())} />
+                <Input id={`detail-${field.key}`} className="w-56" placeholder={field.placeholder} value={typeof held[field.key] === "string" ? (held[field.key] as string) : ""} onChange={(e) => set(field.key, e.target.value.trim().toLowerCase())} />
               )}
               <p className="max-w-64 text-xs text-muted-foreground">{field.help}</p>
             </div>
           ))}
-          <datalist id="detail-planets">
-            {planets.map((p) => (
-              <option key={p} value={p} />
-            ))}
-          </datalist>
         </div>
       ) : null}
       {lists.map((list) => {
@@ -808,6 +803,11 @@ function Editor({ initial, id, own, onSaved }: { initial: Draft; id?: string; ow
           <p className="text-xs text-muted-foreground">One or two sentences. This is what an agent sees when it skims the canon.</p>
         </div>
         <WhereItApplies kind={draft.kind} data={draft.data} value={draft.where} own={own} onChange={(where) => set("where", where)} />
+        {draft.kind === "arc" && draft.where.on && outsidePlanets(draft.data, draft.where.planets).length ? (
+          <div role="alert" className="text-xs text-destructive">
+            Outside the planets ticked, so it would be refused on save: {outsidePlanets(draft.data, draft.where.planets).join("; ")}. Move it, or tick its planet.
+          </div>
+        ) : null}
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="text">Text</Label>
           <Textarea id="text" rows={12} maxLength={8000} value={draft.text} onChange={(e) => set("text", e.target.value)} />

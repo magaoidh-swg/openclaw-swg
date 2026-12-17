@@ -544,6 +544,30 @@ describe("draft and canon", () => {
     expect((await store.contentHistory(again)).map((h) => h.what)).toEqual(["edited (where: tatooine to everywhere)", "edited", "created"]);
   });
 
+  it("keeps an arc and the cast inside their planets (#197, slice 3): draft, the world tool, and an arc for one planet is its news", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-canon-")), "stories.db");
+    const { server } = await boot(file);
+    const store = await sharedStore({ file }, {});
+    const at = "2026-12-16T12:10:00.000Z";
+    // an arc for Tatooine with a change on Naboo is refused by the agents' draft, naming it
+    const arc = (world: unknown[], planets: string[]) => ({ kind: "arc", title: "Dust", summary: "Storms.", text: "Dust everywhere.", data: { phases: [{ title: "Storm", text: "It blows.", world }] }, planets });
+    await expect(server.gm.draft(arc([{ kind: "weather", planet: "naboo", weather: "heavy" }], ["tatooine"]))).rejects.toThrow(/it is placed outside where it applies\. Nothing was saved\.\n1\. phase 1 "Storm", world change 1 \(weather\) is on naboo, outside where the arc applies \(tatooine\)/);
+    // a character written for Naboo: the world tool does not place them on Tatooine
+    const vess = /draft (\S+) saved/.exec(await server.gm.draft({ kind: "cast", title: "Vess Tarkin", summary: "A farmer.", text: "Proud.", data: { mobile: "noble" }, planets: ["naboo"] }))?.[1] ?? "";
+    await store.setContentState(vess, "approved", "operator", at);
+    await expect(asPerson("operator", () => server.gm.world({ action: "place", kind: "npc", cast: vess, planet: "tatooine", x: 3470, z: -4850 }))).rejects.toThrow(new RegExp(`the character ${vess} is for naboo, not tatooine: nothing was placed`));
+    // nor does an arc
+    await expect(server.gm.draft(arc([{ kind: "npc", cast: vess, planet: "tatooine", x: 3470, z: -4850 }], []))).rejects.toThrow(new RegExp(`places the character ${vess} on tatooine; that character is for naboo`));
+    // an arc for Rori with nothing placed: its news is Rori's edition
+    const rori = /draft (\S+) saved/.exec(await server.gm.draft({ kind: "arc", title: "The Rori fair", summary: "A fair.", text: "Stalls.", data: { phases: [{ title: "Stalls", text: "Stalls go up." }] }, planets: ["rori"] }))?.[1] ?? "";
+    expect(rori).not.toBe("");
+    await store.setContentState(rori, "approved", "operator", at);
+    await asPerson("operator", () => server.gm.arc({ action: "start", arc: rori }));
+    const news = (await store.listNews()).filter((h) => h.sourceId === rori);
+    expect(news.length).toBeGreaterThan(0);
+    expect(news.every((h) => h.planet === "rori")).toBe(true);
+  });
+
   it("lists the setting, themes and other kinds, and refuses a draft that is not well formed", async () => {
     const file = join(mkdtempSync(join(tmpdir(), "swg-canon-")), "stories.db");
     const { server } = await boot(file);
@@ -4950,6 +4974,8 @@ describe("a phase that ends on a fact of the game, and an arc pattern (issue #17
     const [id] = await game.server.gm.draftFromPatterns();
     const draft = await store.getContent(id ?? "");
     expect(draft).toMatchObject({ kind: "arc", state: "draft", title: "The Oxaxis rush on naboo", author: "both" });
+    // the planet its slots were filled with is where it applies (#197)
+    expect(draft?.scope).toEqual({ planets: ["naboo"] });
     const filled = JSON.parse(draft?.data ?? "{}") as { phases: Array<{ text: string; until: unknown; world?: Array<Record<string, unknown>> }>; from: unknown };
     // the richest point of Oxaxis on naboo, asked of naboo's game server
     expect(filled.phases[0]?.text).toBe("A vein of Oxaxis, a iron_kammris, on naboo: richest at -4100, 3900 (87 %).");

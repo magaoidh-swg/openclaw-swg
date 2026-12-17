@@ -182,6 +182,46 @@ describe("web application", () => {
     expect(copy.scope).toEqual({ planets: ["rori", "tatooine"] });
   });
 
+  it("keeps an arc's world changes and a character of the cast inside their planets (#197, slice 3)", async () => {
+    const store = await openStore({});
+    const web = createWeb({ store: async () => store, info: async () => ({ version: "9.9.9" }), groundPlanets: ["tatooine", "naboo", "rori"] });
+    const http = await serveHttp(OPTIONS, { port: 0, host: "127.0.0.1", token: TOKEN, web });
+    closers.push(() => new Promise((r) => http.close(r)));
+    closers.push(() => store.close());
+    const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+    const save = (body: unknown) => fetch(`${base}/api/content`, { method: "POST", body: JSON.stringify(body) });
+    const approve = (id: string) => fetch(`${base}/api/content/${id}/state`, { method: "POST", body: JSON.stringify({ state: "approved" }) });
+    const error = async (r: Response) => ((await r.json()) as { error: string }).error;
+    const arc = (world: unknown[]) => ({ kind: "arc", title: "Dust", summary: "Storms.", text: "Dust everywhere.", data: { phases: [{ title: "Storm", text: "It blows.", world }] }, scope: { planets: ["tatooine"] } });
+
+    // a weather change on Naboo in an arc for Tatooine is refused, naming it; on Tatooine it saves
+    const outside = await save({ ...arc([{ kind: "weather", planet: "naboo", weather: "heavy" }]), id: "dust-0000" });
+    expect(outside.status).toBe(400);
+    expect(await error(outside)).toBe('It is placed outside where it applies, so nothing was saved. 1. phase 1 "Storm", world change 1 (weather) is on naboo, outside where the arc applies (tatooine)');
+    expect((await save({ ...arc([{ kind: "weather", planet: "tatooine", weather: "heavy" }]), id: "dust-0000" })).status).toBe(200);
+
+    // a character written for Naboo is not placed on Tatooine by an arc
+    await store.saveContent({ id: "vess-0000", kind: "cast", title: "Vess", summary: "A farmer.", text: "Proud.", data: JSON.stringify({ mobile: "commoner" }), scope: { planets: ["naboo"] }, author: "human" }, "operator", "2026-12-16T12:00:00.000Z");
+    await store.setContentState("vess-0000", "approved", "operator", "2026-12-16T12:00:00.000Z");
+    const placed = await save({ ...arc([{ kind: "npc", cast: "vess-0000", planet: "tatooine", x: 1, z: 2 }]), id: "vess-arc-0000", scope: undefined });
+    expect(placed.status).toBe(400);
+    expect(await error(placed)).toContain("places the character vess-0000 on tatooine; that character is for naboo");
+    // an arc saved before, checked again on approval
+    await store.saveContent({ id: "old-arc-0000", kind: "arc", title: "Old", summary: "Old.", text: "Old.", data: JSON.stringify({ phases: [{ title: "P", text: "x", world: [{ kind: "npc", cast: "vess-0000", planet: "tatooine", x: 1, z: 2 }] }] }), author: "human" }, "operator", "2026-12-16T12:00:00.000Z");
+    const held = await approve("old-arc-0000");
+    expect(held.status).toBe(400);
+    expect(await error(held)).toMatch(/^It is placed outside where it applies, so it was not approved\. 1\. phase 1 "P", world change 1 places the character vess-0000 on tatooine/);
+
+    // the character's planets do not shrink under an approved arc that places them elsewhere
+    await store.saveContent({ id: "vess-1000", kind: "cast", title: "Vess Two", summary: "A farmer.", text: "Proud.", data: JSON.stringify({ mobile: "commoner" }), author: "human" }, "operator", "2026-12-16T12:00:00.000Z");
+    await store.saveContent({ id: "rori-arc-0000", kind: "arc", title: "Rori fair", summary: "A fair.", text: "Stalls.", data: JSON.stringify({ phases: [{ title: "P", text: "x", world: [{ kind: "npc", cast: "vess-1000", planet: "rori", x: 1, z: 2 }] }] }), author: "human" }, "operator", "2026-12-16T12:00:00.000Z");
+    await store.setContentState("rori-arc-0000", "approved", "operator", "2026-12-16T12:00:00.000Z");
+    const shrink = await save({ id: "vess-1000", kind: "cast", title: "Vess Two", summary: "A farmer.", text: "Proud.", data: { mobile: "commoner" }, scope: { planets: ["naboo"] } });
+    expect(shrink.status).toBe(400);
+    expect(await error(shrink)).toContain('the approved arc "Rori fair" (rori-arc-0000): phase 1 "P", world change 1 places the character vess-1000 on rori; that character is for naboo');
+    expect((await save({ id: "vess-1000", kind: "cast", title: "Vess Two", summary: "A farmer.", text: "Proud.", data: { mobile: "commoner" }, scope: { planets: ["naboo", "rori"] } })).status).toBe(200);
+  });
+
   it("with no password, everyone who can reach it is the operator", async () => {
     const store = await openStore({});
     const web = createWeb({ store: async () => store, info: async () => ({ version: "9.9.9" }) });

@@ -151,3 +151,87 @@ export function labelled(line: string, label: string): string {
   const m = /^([\s\S]*?)(  \([a-z0-9-]{3,60}\))$/.exec(line);
   return m ? `${m[1]}${label}${m[2]}` : `${line}${label}`;
 }
+
+// ---------------------------------------------------------------- arcs and the cast (#197, slice 3)
+
+const REGION_PLANET = /^gcw_region_([a-z0-9]+?)_\d+$/;
+
+interface PhaseLike {
+  title?: unknown;
+  world?: unknown;
+  until?: unknown;
+}
+interface SpecLike {
+  kind?: unknown;
+  planet?: unknown;
+  region?: unknown;
+  cast?: unknown;
+}
+
+function readData(data: string): { phases: PhaseLike[]; pattern?: { planet?: unknown } } {
+  try {
+    const v = JSON.parse(data || "{}") as { phases?: unknown; pattern?: unknown };
+    return {
+      phases: Array.isArray(v.phases) ? (v.phases.filter((p) => typeof p === "object" && p !== null) as PhaseLike[]) : [],
+      ...(typeof v.pattern === "object" && v.pattern !== null ? { pattern: v.pattern as { planet?: unknown } } : {}),
+    };
+  } catch {
+    return { phases: [] };
+  }
+}
+
+/** The planet a world change is on: its planet, or its war region's. Undefined for a slot of a pattern ("{planet}"). */
+function specPlanet(spec: SpecLike): string | undefined {
+  const planet = typeof spec.planet === "string" && spec.planet ? spec.planet : typeof spec.region === "string" ? REGION_PLANET.exec(spec.region)?.[1] : undefined;
+  return planet && !planet.startsWith("{") ? planet.toLowerCase() : undefined;
+}
+
+const specsOf = (phase: PhaseLike): SpecLike[] => (Array.isArray(phase.world) ? (phase.world.filter((w) => typeof w === "object" && w !== null) as SpecLike[]) : []);
+const phaseName = (phase: PhaseLike, i: number): string => `phase ${i + 1}${typeof phase.title === "string" && phase.title ? ` "${phase.title}"` : ""}`;
+
+/**
+ * What of an arc lies outside the planets it applies on: a world change on another planet (a war push by its region's
+ * planet), a phase's `until` on another planet, a pattern's planet. None for an arc that applies everywhere. A phase's
+ * `until` with no planet reads a fact of every planet and places nothing: it is allowed.
+ */
+export function arcOutside(data: string, scope: Scope | undefined): string[] {
+  if (!scope?.planets.length) return [];
+  const inside = (p: string) => scope.planets.includes(p);
+  const where = scopeWords(scope);
+  const out: string[] = [];
+  const { phases, pattern } = readData(data);
+  phases.forEach((phase, i) => {
+    specsOf(phase).forEach((spec, w) => {
+      const planet = specPlanet(spec);
+      if (planet && !inside(planet)) out.push(`${phaseName(phase, i)}, world change ${w + 1} (${typeof spec.kind === "string" ? spec.kind : "?"}) is on ${planet}, outside where the arc applies (${where})`);
+    });
+    const until = typeof phase.until === "object" && phase.until !== null ? (phase.until as { planet?: unknown }) : undefined;
+    if (until && typeof until.planet === "string" && until.planet && !until.planet.startsWith("{") && !inside(until.planet.toLowerCase())) {
+      out.push(`${phaseName(phase, i)} ends on a resource on ${until.planet}, outside where the arc applies (${where})`);
+    }
+  });
+  if (pattern && typeof pattern.planet === "string" && pattern.planet && !inside(pattern.planet.toLowerCase())) out.push(`the pattern is for ${pattern.planet}, outside where the arc applies (${where})`);
+  return out;
+}
+
+/** The cast entries an arc's world changes place, by id. */
+export function castsPlaced(data: string): string[] {
+  return [...new Set(readData(data).phases.flatMap((phase) => specsOf(phase).map((spec) => (typeof spec.cast === "string" ? spec.cast : "")).filter(Boolean)))];
+}
+
+/**
+ * The world changes of an arc that place a cast entry on a planet the entry is not for (decision 6 of #197). `castScope`
+ * gives an entry's planets; an entry for everywhere, or one that is not known, is placed anywhere.
+ */
+export function castOutside(data: string, castScope: (id: string) => Scope | undefined): string[] {
+  const out: string[] = [];
+  readData(data).phases.forEach((phase, i) => {
+    specsOf(phase).forEach((spec, w) => {
+      if (typeof spec.cast !== "string" || !spec.cast) return;
+      const planet = specPlanet(spec);
+      const scope = castScope(spec.cast);
+      if (planet && scope?.planets.length && !scope.planets.includes(planet)) out.push(`${phaseName(phase, i)}, world change ${w + 1} places the character ${spec.cast} on ${planet}; that character is for ${scopeWords(scope)}`);
+    });
+  });
+  return out;
+}

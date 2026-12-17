@@ -179,6 +179,14 @@ describe("a headline made by rule", () => {
     expect(arcPlanet([{ title: "A", text: "x", world: [npc("naboo")] }, { title: "B", text: "y", world: [npc("naboo"), { kind: "gcw", side: "rebel", points: 100, region: "gcw_region_naboo_3" }] }])).toBe("naboo");
     expect(arcPlanet([{ title: "A", text: "x", world: [npc("naboo")] }, { title: "B", text: "y", world: [npc("tatooine")] }])).toBe("");
   });
+
+  it("an arc that applies on one planet is that planet's news; on several or everywhere, by its world changes (#197)", () => {
+    const npc = (planet: string) => ({ kind: "npc" as const, mobile: "thug", planet, x: 0, z: 0 });
+    expect(arcPlanet([{ title: "A", text: "x" }], { planets: ["rori"] })).toBe("rori");
+    expect(arcPlanet([{ title: "A", text: "x", world: [npc("naboo")] }], { planets: ["naboo", "rori"] })).toBe("naboo");
+    expect(arcPlanet([{ title: "A", text: "x" }], { planets: ["naboo", "rori"] })).toBe("");
+    expect(arcPlanet([{ title: "A", text: "x", world: [npc("naboo")] }], undefined)).toBe("naboo");
+  });
 });
 
 describe("an edition", () => {

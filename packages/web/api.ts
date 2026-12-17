@@ -26,6 +26,7 @@ import { ARCS_AT_ONCE_KEY, ARCS_AT_ONCE_MAX, disarmArc, roadmapState, SCHEDULE_O
 import { placeSentence, unchecked, type PlaceVerdict } from "../core/placecheck.js";
 import { checkContent, ContentProblem } from "../core/content.js";
 import { checkScope, entryPlanets, matchesScope, ScopeProblem } from "../core/scope.js";
+import { scopeProblemsIn } from "../core/scope-store.js";
 import { SpotProblem, spotFrom } from "../core/spots.js";
 import { ANSWERS_ID, checkWorldSpec, worldText } from "../core/world.js";
 import { byModel, checkDays, checkHeadline, checkPlanet, edition, editionText, editionTitle, expiresFrom, NEWS_ID, NEWS_NAMES_KEY, newsId, newsModelSince, newsNames, newsPlanets, NewsProblem, publishWaiting, setNewsModel } from "../core/news.js";
@@ -532,6 +533,9 @@ export function createWeb(o: WebOptions): WebHandler {
           const problems = await o.verifyArc(arcPhases(input.data));
           if (problems.length) return json(res, 400, { error: `The arc names something this game does not have, or puts something where no player can stand. ${problems.map((p, i) => `${i + 1}. ${p}`).join(" ")}` });
         }
+        // Where it applies: an arc's world changes inside its planets, a character placed only on theirs (#197)
+        const outside = await scopeProblemsIn(store, input);
+        if (outside.length) return json(res, 400, { error: `It is placed outside where it applies, so nothing was saved. ${outside.map((p, i) => `${i + 1}. ${p}`).join(" ")}` });
         // When it runs: the arcs and the event it names, and no chain that comes back to it. A followed arc may be written later.
         if (input.kind === "arc") {
           const problems = await scheduleProblemsIn(store, { id, data: input.data, starts: input.starts, ends: input.ends }, false);
@@ -585,6 +589,10 @@ export function createWeb(o: WebOptions): WebHandler {
           if (e instanceof ScopeProblem) return json(res, 400, { error: `It was not approved: ${e.message}` });
           throw e;
         }
+      }
+      if (body.state === "approved") {
+        const outside = await scopeProblemsIn(store, held);
+        if (outside.length) return json(res, 400, { error: `It is placed outside where it applies, so it was not approved. ${outside.map((p, i) => `${i + 1}. ${p}`).join(" ")}` });
       }
       // A story is checked again as it is approved: a zone it needs may have been switched off since it was saved.
       if (held.kind === "story" && body.state === "approved" && o.verifyStory) {

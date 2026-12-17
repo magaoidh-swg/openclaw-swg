@@ -130,7 +130,7 @@ export async function startArc(store: Store, arc: Content, o: { now: string; by:
   await store.addArcLog(arc.id, "started", o.log ?? `the arc began with phase 1 of ${phases.length} "${phases[0]?.title}"`, o.now);
   if (arc.state !== "active") await store.setContentState(arc.id, "active", o.by, o.now);
   try {
-    await postNews(store, headlineFrom({ what: "arc_started", arc: arc.id, title: arc.title, phase: phases[0]?.title ?? "" }, true), arcPlanet(phases), o.now);
+    await postNews(store, headlineFrom({ what: "arc_started", arc: arc.id, title: arc.title, phase: phases[0]?.title ?? "" }, true), arcPlanet(phases, arc.scope), o.now);
   } catch (e) {
     // the news is not worth an arc that cannot start: the log says it started
     console.error(`[swg-gamemaster] the news of arc ${arc.id} could not be written: ${e instanceof Error ? e.message : String(e)}`);
@@ -149,7 +149,7 @@ export async function expireArc(store: Store, arc: Content, run: ArcRun, cause: 
   const phases = phasesOf(arc);
   await queuePayouts(store, arc, run, phases, now);
   try {
-    await postNews(store, headlineFrom({ what: "arc_expired", arc: arc.id, title: arc.title }, o.news?.names !== false), arcPlanet(phases), now);
+    await postNews(store, headlineFrom({ what: "arc_expired", arc: arc.id, title: arc.title }, o.news?.names !== false), arcPlanet(phases, arc.scope), now);
   } catch (e) {
     console.error(`[swg-gamemaster] the news of arc ${arc.id} could not be written: ${e instanceof Error ? e.message : String(e)}`);
   }
