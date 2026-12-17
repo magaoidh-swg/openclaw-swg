@@ -17,6 +17,7 @@ import { ago, eventText, pretty, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
 import { stepWaits } from "@/lib/zones";
 import { useHas } from "@/lib/server";
+import { useWaitingApprovals } from "./approvals";
 import { waitingNamesText } from "@/lib/names";
 import { teamAddress } from "@/lib/team";
 import { CharacterActions, StopSwitch, StoryActions } from "@/pages/operate";
@@ -121,6 +122,29 @@ function Warnings({ failing, ceilings, waiting }: { failing: FailingJob[]; ceili
   );
 }
 
+/** What waits for a person (#329): approvals and open tickets, each a link; nothing when nothing waits. */
+function WaitsForYou() {
+  const there = useHas();
+  const waiting = useWaitingApprovals();
+  const tickets = useLoad(() => (there("tickets") ? api.tickets("open").catch(() => undefined) : Promise.resolve(undefined)), [there("tickets")]);
+  const open = tickets.data?.tickets.length ?? 0;
+  if (!waiting && !open) return null;
+  return (
+    <div className="flex flex-wrap gap-3" role="status">
+      {waiting ? (
+        <Link to="/approvals" className="rounded-lg border border-amber-500/60 bg-amber-500/10 px-3 py-2 text-sm font-medium">
+          {waiting === 1 ? "1 approval waits for you" : `${waiting} approvals wait for you`}
+        </Link>
+      ) : null}
+      {open ? (
+        <Link to="/tickets" className="rounded-lg border px-3 py-2 text-sm font-medium">
+          {open === 1 ? "1 open ticket" : `${open} open tickets`}
+        </Link>
+      ) : null}
+    </div>
+  );
+}
+
 export function NowPage() {
   // What this server has: a section for something it does not have is left out, and not asked for.
   const there = useHas();
@@ -133,7 +157,8 @@ export function NowPage() {
   const modes = useLoad(() => (there("modes") ? api.modes() : Promise.resolve(undefined)), [there("modes")]);
   const names = useLoad(() => (there("names") ? api.names().catch(() => undefined) : Promise.resolve(undefined)), [there("names")]);
   return (
-    <Page title="Now" hint="What the game master is doing on this server.">
+    <Page title="Home" hint="What the game master is doing on this server, and what waits for you.">
+      <WaitsForYou />
       <Loading of={overview}>
         {(o) => (
           <>
@@ -373,6 +398,7 @@ export function StoryPage() {
 }
 
 export function CharactersPage() {
+  const there = useHas();
   const characters = useLoad(() => api.get<Character[]>("characters"), []);
   return (
     <Page title="Characters" hint="Characters the game master has dealt with: named in a story, a tool call or a game event.">
@@ -415,6 +441,8 @@ export function CharactersPage() {
           )
         }
       </Loading>
+      {/* what the names answered here remember about each character (#329: it was on the Team page) */}
+      {there("studio") ? <PlayersSection /> : null}
     </Page>
   );
 }

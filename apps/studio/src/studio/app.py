@@ -263,7 +263,7 @@ class PromptRun(BaseModel):
 
 
 class BuiltInPrompt(BaseModel):
-    """A job's prompt as this release writes it, with its hash: the versions on the Prompts page are made from it."""
+    """A job's prompt as this release writes it, with its hash: the versions on the Team page are made from it."""
 
     slot: str
     job: JobId

@@ -45,8 +45,8 @@ const limitsOfForm = (l: Limits) => Object.fromEntries(Object.entries(l).filter(
  * whose card it is on (#328): the name is that agent's, and no other is offered. `answer`: the model the agent's turns
  * run on, for the price check of a cents limit (#288).
  */
-export function NameForm({ list, old, agent, answer, onSaved, onCancel }: { list: NameList; old?: TellName; agent?: string; answer?: { provider: string; model: string; priced?: boolean }; onSaved: () => void; onCancel?: () => void }) {
-  const [form, setForm] = useState<Form>(old ? { ...formOf(old, list.modes), ...(agent ? { mode: agent } : {}) } : { ...EMPTY, mode: agent ?? "", name: list.names.length ? "" : list.chatName });
+export function NameForm({ list, old, agent, suggest, answer, onSaved, onCancel }: { list: NameList; old?: TellName; agent?: string; suggest?: string; answer?: { provider: string; model: string; priced?: boolean }; onSaved: () => void; onCancel?: () => void }) {
+  const [form, setForm] = useState<Form>(old ? { ...formOf(old, list.modes), ...(agent ? { mode: agent } : {}) } : { ...EMPTY, mode: agent ?? "", name: suggest ?? (list.names.length ? "" : list.chatName) });
   const [busy, setBusy] = useState(false);
   const set = (change: Partial<Form>) => setForm((f) => ({ ...f, ...change }));
   const problem = nameProblem(form, list.modes, list.rules);

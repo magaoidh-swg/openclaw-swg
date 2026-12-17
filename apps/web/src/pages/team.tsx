@@ -163,7 +163,7 @@ function JobLine({ job, shared, why }: { job: string; shared: Shared; why: strin
   );
 }
 
-/** A prompt, in versions: the card of the Prompts page, for one slot. */
+/** A prompt, in versions: the card of the Team page, for one slot. */
 function PromptOf({ slot, shared }: { slot: ReturnType<typeof nameSlot>; shared: Shared }) {
   const [saved, setSaved] = useState<PromptSlotView>();
   const views = shared.prompts;

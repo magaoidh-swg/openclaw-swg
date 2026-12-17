@@ -46,6 +46,7 @@ import { entryData, planOf, TICKET_STATES, TicketProblem, type Ticket, type Tick
 import { featuresOf } from "./features.js";
 import { checkName, findName, NameProblem, NAMES_MAX, TELL_DECISIONS, turnMode, type TellDecision, type TellName } from "../core/route.js";
 import { TURN_STATES, type TurnState } from "../core/turns.js";
+import { firstChoiceFree, SETUP_DONE_KEY, setupOffered, type SetupState } from "../core/setup.js";
 import { patternOf, patternPhases, patternText } from "../core/pattern.js";
 import { arcCost, BUDGET_DEFAULTS, dayStart, fmt, givenTotals, left, LEVEL_MAX, rewardTable, type Budgets } from "../core/budget.js";
 
@@ -608,6 +609,20 @@ export function createWeb(o: WebOptions): WebHandler {
       return json(res, 200, { ok: true });
     }
     const store = await o.store();
+    /** What the first-run setup is decided from (#329): names and turns in the store, and whether a person finished it. */
+    const setupState = async (): Promise<SetupState> => ({
+      names: (await store.tellNames()).length,
+      turns: (await store.turns({ limit: 1 })).length,
+      done: (await store.settings())[SETUP_DONE_KEY]?.value === "done",
+    });
+    // The first-run setup finished or skipped, or offered again from the Settings page.
+    if (path === "/api/setup" && req.method === "POST") {
+      const body = await readBody(req).catch(() => ({}) as Record<string, unknown>);
+      if (typeof body.done !== "boolean") return json(res, 400, { error: "done: true when the setup is finished or skipped, false to offer it again" });
+      await store.setSetting(SETUP_DONE_KEY, body.done ? "done" : undefined, "operator", new Date(now()).toISOString());
+      const s = await setupState();
+      return json(res, 200, { ...s, offered: setupOffered(s), open: password === undefined });
+    }
 
     // Content is the one thing a signed-in operator writes here: drafts, edits, and its state.
     if (path === "/api/content" && req.method === "POST") {
@@ -1186,7 +1201,9 @@ export function createWeb(o: WebOptions): WebHandler {
       try {
         const plan = await o.ruleset.plan(change);
         const loosens = plan.loosens.map((id) => SWITCHES.find((s) => s.id === id)?.title ?? id);
-        if (!plan.cleared && loosens.length && !(await asked(res, body.password, `loosen this server's ruleset (${loosens.join("; ")})`, openRulesetRefusal(loosens)))) return true;
+        // the first choice on a fresh store loosens nothing that was set: it asks for no password again (#329)
+        const first = firstChoiceFree({ ...(await setupState()), rulesetFrom: (await o.ruleset.view()).from, password: password !== undefined });
+        if (!plan.cleared && loosens.length && !first && !(await asked(res, body.password, `loosen this server's ruleset (${loosens.join("; ")})`, openRulesetRefusal(loosens)))) return true;
         const saved = await o.ruleset.save(change);
         return json(res, 200, { actions: true, open: password === undefined, ...saved.view, line: saved.line });
       } catch (e) {
@@ -1690,6 +1707,10 @@ export function createWeb(o: WebOptions): WebHandler {
       return json(res, 200, { actions: o.runTool !== undefined, slots: await Promise.all(PROMPT_SLOTS.map((slot) => promptsView(store, slot))), names });
     }
     if (path === "/api/schedule") return json(res, 200, { ...(await scheduleView(store)), actions: o.runTool !== undefined });
+    if (path === "/api/setup") {
+      const s = await setupState();
+      return json(res, 200, { ...s, offered: setupOffered(s), open: password === undefined });
+    }
     if (path === "/api/roadmap") {
       const thisYear = new Date(now()).getUTCFullYear();
       const y = Number(q.get("year") ?? thisYear);

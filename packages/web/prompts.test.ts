@@ -1,8 +1,8 @@
-// The Prompts page's rules (apps/web/src/lib/prompts.ts).
+// The Team page's rules (apps/web/src/lib/prompts.ts).
 import { describe, expect, it } from "vitest";
 import { diffLines, diffWords, foldDiff, promptStanding } from "../../apps/web/src/lib/prompts.ts";
 
-describe("the Prompts page", () => {
+describe("the Team page", () => {
   it("shows a version against another line by line", () => {
     const d = diffLines("one\ntwo\nthree", "one\n2\nthree\nfour");
     expect(d).toEqual([

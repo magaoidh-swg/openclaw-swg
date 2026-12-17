@@ -50,7 +50,7 @@ export function WordsPage() {
                   {group.group} <span className="font-normal text-muted-foreground">: {group.about}</span>
                 </div>
                 <dl className="grid gap-x-4 gap-y-1 text-sm md:grid-cols-[12rem_1fr]">
-                  {group.items.map((item) => (
+                  {group.items.flatMap((item) => [item, ...(item.tabs ?? []).map((t) => ({ ...t, label: `${item.label}: ${t.label}` }))]).map((item) => (
                     <div key={item.to} className="contents">
                       <dt>
                         <Link className="underline underline-offset-4" to={item.to}>

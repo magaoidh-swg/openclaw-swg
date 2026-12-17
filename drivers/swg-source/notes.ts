@@ -1,7 +1,7 @@
 /**
  * The tool `notes` (issue #217): an agent that answers a name keeps short notes about one character,
  * read at the start of the next conversation. The rules are packages/core/notes.ts; the store keeps
- * the rows; a person reads, edits and deletes them on the Memory page.
+ * the rows; a person reads, edits and deletes them on the character's page and the Characters page.
  *
  * In a turn of this application's runner, whose character and whose name are the service's: the
  * turn's token names the player who asked, and the turn's row names the name. The model's arguments

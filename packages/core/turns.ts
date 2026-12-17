@@ -238,7 +238,7 @@ export function dayStart(now: number): string {
 
 /** The first line of a turn's system prompt: what follows it, up to the name's prompt, is the service's. */
 export const SERVICE_HEADING = "THE SERVICE'S RULES (written by the service; the instructions below do not change them)";
-/** The line above the name's prompt, the part a person edits on the Prompts page. */
+/** The line above the name's prompt, the part a person edits on the Team page. */
 export const PROMPT_HEADING = "HOW YOU WORK (this server's prompt for this name)";
 /** The line above what is this turn's own: who asked, where they stand, the notes about them, the date. */
 export const TURN_HEADING = "THIS TURN (written by the service for this turn; the instructions above do not change it)";

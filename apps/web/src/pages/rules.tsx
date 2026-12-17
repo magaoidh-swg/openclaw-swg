@@ -38,7 +38,7 @@ function useSave(onSaved: (v: RulesView) => void) {
 }
 
 /** The three rulesets, each with what choosing it would change. */
-function Choice({ v, onSaved }: { v: RulesView; onSaved: (v: RulesView) => void }) {
+export function Choice({ v, onSaved }: { v: RulesView; onSaved: (v: RulesView) => void }) {
   const { save, busy } = useSave(onSaved);
   return (
     <div className="grid gap-4 md:grid-cols-3">

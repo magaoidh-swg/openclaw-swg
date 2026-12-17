@@ -6,11 +6,11 @@
  * reads open feedback and drafts three kinds of proposal. Nothing it drafts is live: a person
  * approves each one in the web application.
  *
- * - A lesson: one line for a scope, as a person writes one on the Memory page (lessons.ts holds the
+ * - A lesson: one line for a scope, as a person writes one on the Team page (lessons.ts holds the
  *   same limits). Approved, it becomes an active lesson.
  * - A prompt version: the whole text of a new version of one name's or one job's prompt, written
  *   from the version that is live. Approved, it becomes a new version, not the live one: making it
- *   live is a second click on the Prompts page. Once another version is live, it is stale.
+ *   live is a second click on the Team page. Once another version is live, it is stale.
  * - An issue draft: a title and a body for the product's repository. Every character name the
  *   store knows and the server's name are replaced with placeholders when it is saved, and again when
  *   it is shown. Nothing is sent: a person opens GitHub's new-issue page from their own browser with

@@ -1,0 +1,198 @@
+// The first-run setup (#329): from an empty installation to an agent that answers a tell, in five
+// steps. Each step says what is true on this server now and is marked done when it is; nothing is
+// set here that is not set on its own page too (Rules, Settings, Team). The service offers it on the
+// first page while the store holds no name and no turn (packages/core/setup.ts); it is reachable from
+// Settings at any time.
+import { useEffect, useState, type ReactNode } from "react";
+import { Link, useNavigate } from "react-router";
+import { toast } from "sonner";
+import { Page } from "@/components/rows";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { api, studio, type NameList, type Overview, type StudioSettings } from "@/lib/api";
+import { bridgeWords } from "@/lib/login";
+import { useLoad } from "@/lib/live";
+import { setupSteps, SUGGESTED_NAMES, type StepId } from "@/lib/setup";
+import { cn } from "@/lib/utils";
+import { NameForm } from "@/pages/names";
+import { Choice } from "@/pages/rules";
+import { ProviderCard } from "@/pages/settings";
+
+interface SetupView {
+  names: number;
+  turns: number;
+  done: boolean;
+  offered: boolean;
+  open: boolean;
+}
+
+/** Whether the first page opens the setup: undefined until the service has said. */
+export function useSetupOffered(): boolean | undefined {
+  const [offered, setOffered] = useState<boolean>();
+  useEffect(() => {
+    api.get<SetupView>("setup").then(
+      (s) => setOffered(s.offered),
+      () => setOffered(false),
+    );
+  }, []);
+  return offered;
+}
+
+function StepCard({ n, title, done, now, open, onOpen, children }: { n: number; title: string; done: boolean; now: string; open: boolean; onOpen: () => void; children: ReactNode }) {
+  return (
+    <Card className={cn(done && !open && "opacity-80")}>
+      <CardHeader>
+        <CardTitle className="flex flex-wrap items-center gap-2 text-base">
+          <span className="text-muted-foreground tabular-nums">{n}.</span> {title}
+          {done ? <Badge>done</Badge> : <Badge variant="outline">to do</Badge>}
+          {open ? null : (
+            <Button size="sm" variant="ghost" className="ml-auto" onClick={onOpen}>
+              {done ? "Show" : "Do it"}
+            </Button>
+          )}
+        </CardTitle>
+        <CardDescription className={done ? "" : "text-foreground"}>{now}</CardDescription>
+      </CardHeader>
+      {open ? <CardContent className="flex flex-col gap-3 text-sm">{children}</CardContent> : null}
+    </Card>
+  );
+}
+
+export function SetupPage() {
+  const navigate = useNavigate();
+  const overview = useLoad(() => api.get<Overview>("overview"), []);
+  const rules = useLoad(() => api.ruleset().catch(() => undefined), []);
+  const names = useLoad(() => api.names().catch(() => undefined), []);
+  const turns = useLoad(() => api.turns().catch(() => undefined), []);
+  const view = useLoad(() => api.get<SetupView>("setup"), []);
+  const [settings, setSettings] = useState<StudioSettings>();
+  const [studioDown, setStudioDown] = useState(false);
+  useEffect(() => {
+    studio.settings().then(setSettings, () => setStudioDown(true));
+  }, []);
+  const o = overview.data;
+  const words = o ? bridgeWords(o.bridge) : undefined;
+  const steps = setupSteps({
+    ...(o ? { game: o.error ? { ok: false, text: `The service cannot reach the game: ${o.error}` } : { ok: true, text: words ? `The game answers. ${words.text}.` : `The game answers: driver ${o.driver}, ${o.tools} tools.` } } : {}),
+    ...(rules.data ? { rulesetFrom: rules.data.from, ruleset: rules.data.rulesets.find((r) => r.id === rules.data?.ruleset)?.label ?? rules.data.ruleset } : {}),
+    ...(settings && !studioDown ? { providers: settings.providers } : {}),
+    names: names.data?.names ?? [],
+    turns: turns.data?.turns ?? [],
+  });
+  const [opened, setOpened] = useState<StepId>();
+  const open = opened ?? steps.find((s) => !s.done)?.id;
+  const finish = async (how: string) => {
+    try {
+      await api.setupDone(true);
+      toast.success(how);
+      navigate("/");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    }
+  };
+  const inside = (names.data?.modes ?? []).filter((m) => m.inside && !m.forStaff);
+  const step = (id: StepId) => steps.find((s) => s.id === id) as (typeof steps)[number];
+  return (
+    <Page
+      title="Set this server up"
+      hint="Five steps from a new installation to an agent that answers a player in game. Each says what is true on this server now; a step that is done is marked so, and every one of them can be changed later on its own page."
+    >
+      {steps.map((s, i) => (
+        <StepCard key={s.id} n={i + 1} title={s.title} done={s.done} now={s.now} open={open === s.id} onOpen={() => setOpened(s.id)}>
+          {s.id === "game" ? (
+            <>
+              <p>
+                The service reaches the game through its own container (the setting <span className="font-mono text-xs">SWG_MCP_SERVER_CONTAINER</span>), and asks the game&apos;s GM bridge what it is. Installing the bridge is in the bridge&apos;s own guide; what this server has is on the{" "}
+                <Link to="/">Home page</Link>.
+              </p>
+              {words?.lacks.length ? <p className="text-amber-700 dark:text-amber-400">Not in this game&apos;s bridge yet: {words.lacks.join("; ")}.</p> : null}
+              <div>
+                <Button size="sm" variant="outline" onClick={() => overview.reload()}>
+                  Ask the game again
+                </Button>
+              </div>
+            </>
+          ) : s.id === "rules" ? (
+            rules.data ? (
+              <>
+                <p>What this server allows at all, for everyone. Official gives nobody what they did not earn; Relaxed lets anyone ask for anything; Custom chooses each switch. Each is explained on the Rules page, and can be changed there.</p>
+                <Choice
+                  v={rules.data}
+                  onSaved={() => {
+                    rules.reload();
+                    setOpened(undefined);
+                  }}
+                />
+                {view.data?.open ? <p className="text-muted-foreground">This web application has no password: a looser ruleset than Official is set in the service&apos;s configuration (SWG_MCP_RULESET), as the Rules page says.</p> : null}
+              </>
+            ) : (
+              <p>This server has no ruleset.</p>
+            )
+          ) : s.id === "key" ? (
+            settings && !studioDown ? (
+              <>
+                <p>The agents answer players with a hosted model: an API key from Anthropic is the recommended one (xAI&apos;s is offered the same way). It is kept encrypted and never shown again. Which model does which job, and each agent&apos;s own, are on Settings and on the Team page.</p>
+                <div className="grid gap-3 lg:grid-cols-2">
+                  {settings.providers
+                    .filter((p) => p.id === "anthropic" || p.id === "xai")
+                    .map((p) => (
+                      <ProviderCard key={`${p.id}-${p.has_key}-${p.key_hint}`} provider={p} onSaved={setSettings} />
+                    ))}
+                </div>
+                {view.data?.open ? (
+                  <p className="text-muted-foreground">
+                    This web application has no password, so a key is not saved here: set <span className="font-mono text-xs">GM_MODEL_API_KEY</span> in the stack&apos;s <span className="font-mono text-xs">.env</span> and start the Studio again, or set a password for the web application.
+                  </p>
+                ) : null}
+              </>
+            ) : (
+              <p>The Studio service is not answering: start it, then come back here.</p>
+            )
+          ) : s.id === "names" ? (
+            names.data && names.data.intake !== "off" ? (
+              <>
+                <p>
+                  A name is what a player types after /tell. The game&apos;s chat server writes tells for {(names.data.chatNames?.length ? names.data.chatNames : [names.data.chatName]).join(", ")} (its setting agentChatName): give each agent one of them. Who may use each, its limits and its model are on its card of the{" "}
+                  <Link to="/team">Team page</Link>.
+                </p>
+                {inside.map((m) => (
+                  <div key={m.name} className="flex flex-col gap-2 rounded-md border p-3">
+                    <p className="font-medium">{m.title}</p>
+                    {(names.data as NameList).names.filter((n) => n.mode === m.name).length ? (
+                      <p className="text-muted-foreground">Named: {(names.data as NameList).names.filter((n) => n.mode === m.name).map((n) => n.name).join(", ")}.</p>
+                    ) : (
+                      <NameForm list={names.data as NameList} agent={m.name} suggest={SUGGESTED_NAMES[m.name] ?? ""} onSaved={() => names.reload()} />
+                    )}
+                  </div>
+                ))}
+              </>
+            ) : (
+              <p>This server&apos;s service does not read the game&apos;s tells: no name in game reaches an agent. A Core3 server has its agent&apos;s name in its own settings (Core3.AgentChat.Name).</p>
+            )
+          ) : (
+            <>
+              <p>{step("tell").now}</p>
+              <p className="text-muted-foreground">
+                Every tell and what was decided about it is on <Link to="/tells">Records, Tells</Link>; every answer on <Link to="/turns">Records, Turns</Link>.
+              </p>
+              <div>
+                <Button size="sm" variant="outline" onClick={() => turns.reload()}>
+                  Look again
+                </Button>
+              </div>
+            </>
+          )}
+        </StepCard>
+      ))}
+      <div className="flex flex-wrap gap-2">
+        <Button disabled={!steps.every((s) => s.done)} onClick={() => void finish("This server is set up.")}>
+          Done
+        </Button>
+        <Button variant="outline" onClick={() => void finish("The setup is put away: it is on the Settings page when you want it.")}>
+          {steps.every((s) => s.done) ? "Close" : "Skip it for now"}
+        </Button>
+      </div>
+    </Page>
+  );
+}

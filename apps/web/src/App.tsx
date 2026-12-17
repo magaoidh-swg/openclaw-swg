@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
-import { BrowserRouter, NavLink, Navigate, Route, Routes, useLocation } from "react-router";
+import { BrowserRouter, NavLink, Navigate, Outlet, Route, Routes, useLocation } from "react-router";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -13,6 +13,8 @@ import { Page } from "@/components/rows";
 import { AgainProvider } from "@/components/password-again";
 import { cn } from "@/lib/utils";
 import { NAV } from "@/lib/words";
+import { movedTo, RECORDS } from "@/lib/nav";
+import { SetupPage, useSetupOffered } from "@/pages/setup";
 import { WordsPage } from "@/pages/words";
 import { ArcPage, ArcsPage } from "@/pages/arcs";
 import { WorldPage } from "@/pages/world";
@@ -20,9 +22,7 @@ import { ApprovalsPage, useWaitingApprovals } from "@/pages/approvals";
 import { NewsPage } from "@/pages/news";
 import { ResourcesPage } from "@/pages/resources";
 import { SettingsPage } from "@/pages/settings";
-import { PromptsPage } from "@/pages/prompts";
 import { FeedbackPage } from "@/pages/feedback";
-import { MemoryPage } from "@/pages/memory";
 import { RulesPage } from "@/pages/rules";
 import { LoreItemPage, LoreNewPage, LorePage } from "@/pages/lore";
 import { TicketPage, TicketsPage } from "@/pages/tickets";
@@ -80,9 +80,47 @@ function OldLoreItem() {
   return <Navigate to={`/lore/${id}`} replace />;
 }
 
+/** Home: the first-run setup while a new installation has nothing set up yet (#329), else what happens now. */
+function Home() {
+  const offered = useSetupOffered();
+  if (offered === undefined) return null;
+  return offered ? <Navigate to="/setup" replace /> : <NowPage />;
+}
+
 /** The Modes, Agents and Names pages' old addresses (#328): the Team page, at the card or the name they pointed at. */
 function ToTeam({ page }: { page: "modes" | "agents" | "names" }) {
   return <Navigate to={teamAddress(page, useLocation().hash)} replace />;
+}
+
+/** An address of a page that became a part of another (#329): Records, Prompts, Memory. */
+function Moved() {
+  const { pathname, hash } = useLocation();
+  return <Navigate to={movedTo(pathname, hash) ?? "/"} replace />;
+}
+
+/** Records (#329): one page with a tab for each record this server keeps; each tab keeps its own address. */
+function RecordsLayout() {
+  const server = useServer();
+  const { pathname } = useLocation();
+  const tabs = RECORDS.filter((t) => has(server, t.needs));
+  return (
+    <div className="flex min-w-0 flex-1 flex-col">
+      <nav aria-label="Records" className="flex flex-wrap gap-1 border-b px-4 pt-4 md:px-6">
+        <span className="mr-2 self-center text-sm font-semibold">Records</span>
+        {tabs.map((t) => (
+          <NavLink
+            key={t.to}
+            to={t.to}
+            title={t.about}
+            className={({ isActive }) => cn("-mb-px rounded-t-md border border-transparent px-3 py-1.5 text-sm text-muted-foreground hover:text-foreground", (isActive || pathname.startsWith(`${t.to}/`)) && "border-border border-b-background bg-background font-medium text-foreground")}
+          >
+            {t.label}
+          </NavLink>
+        ))}
+      </nav>
+      <Outlet />
+    </div>
+  );
 }
 
 /** The page at this address, or why this server does not have it. Nothing until the service has said what the server has. */
@@ -105,6 +143,7 @@ function ForThisServer({ children }: { children: ReactNode }) {
 }
 
 function Shell({ onSignOut }: { onSignOut?: () => void }) {
+  const { pathname } = useLocation();
   const { connected } = useLive();
   const server = useServer();
   // how many calls wait for a person: shown beside "Approvals", so it is seen from every page
@@ -133,7 +172,7 @@ function Shell({ onSignOut }: { onSignOut?: () => void }) {
                     to={item.to}
                     end={item.to === "/"}
                     title={item.about}
-                    className={({ isActive }) => cn("rounded-md py-1 text-muted-foreground transition-colors hover:text-foreground md:-mx-2 md:px-2", isActive && "font-medium text-foreground md:bg-muted")}
+                    className={({ isActive }) => cn("rounded-md py-1 text-muted-foreground transition-colors hover:text-foreground md:-mx-2 md:px-2", (isActive || item.tabs?.some((tab) => pathname === tab.to || pathname.startsWith(`${tab.to}/`))) && "font-medium text-foreground md:bg-muted")}
                   >
                     {item.label}
                     {item.to === "/approvals" && waiting > 0 ? (
@@ -158,7 +197,8 @@ function Shell({ onSignOut }: { onSignOut?: () => void }) {
       <main className="flex min-h-0 min-w-0 flex-1 flex-col">
         <ForThisServer>
         <Routes>
-          <Route path="/" element={<NowPage />} />
+          <Route path="/" element={<Home />} />
+          <Route path="/setup" element={<SetupPage />} />
           <Route path="/author" element={<StudioPage />} />
           <Route path="/author/:conversation" element={<StudioPage />} />
           <Route path="/lore" element={<LorePage />} />
@@ -181,9 +221,6 @@ function Shell({ onSignOut }: { onSignOut?: () => void }) {
           <Route path="/stories/:id" element={<StoryPage />} />
           <Route path="/characters" element={<CharactersPage />} />
           <Route path="/characters/:name" element={<CharacterPage />} />
-          <Route path="/activity" element={<ActivityPage />} />
-          <Route path="/events" element={<EventsPage />} />
-          <Route path="/changes" element={<ChangesPage />} />
           <Route path="/rules" element={<RulesPage />} />
           <Route path="/team" element={<TeamPage />} />
           {/* the pages the Team page replaced (#328) */}
@@ -191,17 +228,25 @@ function Shell({ onSignOut }: { onSignOut?: () => void }) {
           <Route path="/agents" element={<ToTeam page="agents" />} />
           <Route path="/names" element={<ToTeam page="names" />} />
           <Route path="/connect" element={<ConnectPage />} />
-          <Route path="/tells" element={<TellsPage />} />
-          <Route path="/turns" element={<TurnsPage />} />
-          <Route path="/usage" element={<ModelUsePage />} />
-          <Route path="/given" element={<GivenPage />} />
-          <Route path="/audit" element={<AuditPage />} />
           <Route path="/tools" element={<ToolsPage />} />
           <Route path="/settings" element={<SettingsPage />} />
-          <Route path="/prompts" element={<PromptsPage />} />
-          <Route path="/feedback" element={<FeedbackPage />} />
-          <Route path="/memory" element={<MemoryPage />} />
           <Route path="/words" element={<WordsPage />} />
+          {/* Records (#329): a tab for each, at its own address */}
+          <Route element={<RecordsLayout />}>
+            <Route path="/activity" element={<ActivityPage />} />
+            <Route path="/tells" element={<TellsPage />} />
+            <Route path="/turns" element={<TurnsPage />} />
+            <Route path="/changes" element={<ChangesPage />} />
+            <Route path="/given" element={<GivenPage />} />
+            <Route path="/feedback" element={<FeedbackPage />} />
+            <Route path="/usage" element={<ModelUsePage />} />
+            <Route path="/events" element={<EventsPage />} />
+            <Route path="/audit" element={<AuditPage />} />
+          </Route>
+          {/* pages that became a part of another (#329) */}
+          <Route path="/records" element={<Moved />} />
+          <Route path="/prompts" element={<Moved />} />
+          <Route path="/memory" element={<Moved />} />
           <Route path="/tools/:name" element={<ToolPage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

@@ -1,7 +1,7 @@
 /**
  * Notes about a player (issue #217): short lines an agent that answers a name keeps about one
  * character ("prefers to be called Captain", "reported the same bug twice"), so that the next
- * conversation starts knowing them. A person reads, edits, adds and deletes them on the Memory page.
+ * conversation starts knowing them. A person reads, edits, adds and deletes them on the character's page and the Characters page.
  *
  * A note is advice to the agent, as a lesson is: it changes nothing the service allows. A note that
  * says a player is staff gives them no tool and no right; who a name serves is decided by the Names

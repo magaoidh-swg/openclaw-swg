@@ -1,4 +1,4 @@
-"""The prompts of the Studio's jobs that a person edits on the Prompts page (issue #144).
+"""The prompts of the Studio's jobs that a person edits on the Team page (issue #144).
 
 The versions live in the game master's store, with one live version for each job; none is the
 built-in text in ``agent.py``. A run asks the game master service, with the Studio's key, which

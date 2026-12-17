@@ -55,8 +55,11 @@ export function navFor<Item extends { needs?: Feature }, G extends Group<Item>>(
 }
 
 /** The feature the page at an address needs: that of the navigation's entry it belongs to (`/arcs/some-arc` belongs to `/arcs`). */
-export function needOf<Item extends { to: string; needs?: Feature }>(nav: ReadonlyArray<Group<Item>>, path: string): Feature | undefined {
-  const items = nav.flatMap((g) => g.items).filter((item) => (item.to === "/" ? path === "/" : path === item.to || path.startsWith(`${item.to}/`)));
+export function needOf<Item extends { to: string; needs?: Feature; tabs?: ReadonlyArray<{ to: string; needs?: Feature }> }>(nav: ReadonlyArray<Group<Item>>, path: string): Feature | undefined {
+  // a page that is a tab of another (Records) has its own address and its own need
+  const items = nav
+    .flatMap((g) => g.items.flatMap((item): Array<{ to: string; needs?: Feature }> => [item, ...(item.tabs ?? [])]))
+    .filter((item) => (item.to === "/" ? path === "/" : path === item.to || path.startsWith(`${item.to}/`)));
   return items.sort((a, b) => b.to.length - a.to.length)[0]?.needs;
 }
 
