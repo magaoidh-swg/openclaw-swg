@@ -46,6 +46,10 @@ This skill is section 4 as steps.
     number.
 11. **Wait for CI.** If `main` moved and there is a conflict, merge `origin/main` into the branch
     and resolve; do not rebase a branch someone is reviewing.
+    Pull requests made side by side each add their entry at the top of `## Unreleased`, so each
+    conflicts in `docs/history/CHANGELOG.md` once another merges: keep both entries. A pull request
+    with a conflict runs **no CI** (`gh pr checks` says "no checks reported"): fetch, merge `origin/main`
+    and push before waiting for it.
 12. **Merge is a squash merge, and the owner's decision.** Do not merge your own pull request
     unless you were told to.
 13. **Verify it where it runs, then close the issue.** The issue stays open after the merge. It
