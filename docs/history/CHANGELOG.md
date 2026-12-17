@@ -26,6 +26,32 @@ a release gives that heading its version and starts an empty one.
   earlier turns is labelled as the name's memory and not the record, and is asked to write a ticket's state as
   what was last read.
 
+## Server 0.47.0
+
+A web application only its owner can reach can be declared private (#386). An answer that says it acted
+with no call behind it is caught before it is sent (#383). The audit report counts a god's client
+housekeeping in one line and shows an admin command once (#389). The menu names only what the server has
+(#388). The scenario `voice-made-up-name` judges what is invented, not one phrase (#384). Changes are
+verified on a test stack (#377, documents only). No game change: any GM bridge from 8 works as with 0.46.0.
+**No store or Studio migration** (the store stays at 41, the Studio at 6).
+
+**Read this before you update a running server.**
+
+- **Update the service and the Studio together**, and the web image with them. A Studio from before does
+  no check of a promised action; a service from before names no tool that only looks, so a promise made
+  after only a look at the character is not caught until both are 0.47.0 (#383).
+- **A caught answer costs one more model request** in its turn: the model is told once what it said and
+  that nothing happened (#383). Such a turn is marked "said it would act, made no call" on the Turns page.
+- **Nothing changes until `SWG_MCP_WEB=private` is set** (#386). An open deployment refuses what it
+  refused, with one more clause in each refusal; behind a password everything asks as before. Set
+  `private` only where nobody but the owner can reach the port of the service and of the web
+  application: whoever reaches it can then make a Developer key. With a password as well, the service
+  does not start. A service before 0.47.0 reads `private` as "no web application".
+- **The audit report's game log section has a new count line**: a god's client housekeeping (an
+  item's attributes, a crafting window's slots, the character sheet) is counted by character and command
+  in "N client housekeeping commands not shown", listed with `housekeeping=true` or **Show them**; an
+  admin command written twice by the game is shown once; "on" reads "target" (#389).
+
 - **The audit report counts a god's client housekeeping in one line, and shows an admin command once** (#389).
   While a character is in god mode the game writes every command it runs a second time, the game client's own
   requests included: an inventory open wrote eleven `getAttributesBatch` lines in a minute, and an hour of it
