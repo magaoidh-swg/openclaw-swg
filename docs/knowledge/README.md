@@ -84,6 +84,7 @@ in `swgsource-src`.
 | [A completed chronicle always pays experience](a-completed-chronicle-always-pays-experience.md) | The game pays its quest experience at completion, at least level 1 and weight 5, more than a level; only a quest that never completes pays nothing |
 | [What a chronicle cannot do](chronicle-limits.md) | Twelve tasks, text fixed at creation, no word when it completes, and why it carries the player's own account id |
 | [A shipped quest's follow-on hangs on its tasks](quest-follow-on-hangs-on-tasks.md) | Complete the tasks, then the quest, or the next quest never starts |
+| [A quest signal wakes every step that listens for it](a-quest-signal-wakes-every-listener.md) | One signal counts on every waiting step of every quest that lists the name: send one only when the step you mean is the only listener |
 | [A quest item is what a task gives, and most quests give none](a-quest-item-is-what-a-task-gives.md) | Only a `give_item` task puts an item into the inventory; a retrieved object is counted, a reward is paid; a journal title is a UTF-16 string |
 | [Every credit is paid from `betaTest`](credits-paid-from-betatest.md) | The game has 48 named accounts; the bridge uses one |
 | [The face of a comm call](comm-call-face.md) | An object template for a narration; a comm relic for a chronicle's message task |
