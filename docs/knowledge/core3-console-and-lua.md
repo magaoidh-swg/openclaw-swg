@@ -9,7 +9,8 @@ server's container, calls `runLuaFunction GameMaster:eval:<args>`, and reads the
 it. A fork built before the module took that name has it as the global `DungeonMaster` (the
 present fork keeps that name as an alias of the same table): the console answers
 `Failed to runLuaFunction GameMaster:eval: not defined`, and the driver then calls the older
-name and keeps it for the rest of the process. The driver does not use Core3's REST API.
+name and keeps it for the rest of the process. The console is the driver's only path for Lua: the
+REST server is used for the agent chat alone, its inbox and its reply endpoint (`drivers/core3/chat.ts`).
 
 **How it was found.**
 

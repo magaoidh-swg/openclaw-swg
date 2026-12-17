@@ -6,6 +6,17 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### What the gap analyses found wrong, corrected (#295)
+
+No store migration, nothing to set. Two tool descriptions agents read changed: `ticket` (a yes/no
+window and a player's report both work) and the reward table in `grant` (three destroy missions'
+top pay, and a tier 3 quest's experience). The documents corrected: game-systems.md (regions,
+NewsNet, who owns a structure, what `situation full` reads, what the game keeps of a player),
+living-world.md's table of what survives a restart, the bridge protocol's version (7, with its row),
+the planetary map and stubs notes, the arc form's help on an audience, the proposals index, and
+what the README and the Core3 skills say about Core3. The Core3 fork's own documents:
+magaoidh-swg/swgemu-Core3#123.
+
 ## Server 0.40.0
 
 Bridge 7 on the service's side and working objects refused (issue #267), the runner's key apart

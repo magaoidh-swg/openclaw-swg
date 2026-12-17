@@ -36,12 +36,13 @@ the game's database. Quests the AI writes are ordinary quests the game runs and 
 | Server | Driver | What is supported |
 |---|---|---|
 | **SWG Source** (NGE; C++ engine, Java scripts, Oracle) | `swg-source` | Everything: 51 tools ([reference](docs/tools/swg-source.md)), storytelling, the web application and the studio |
-| **Core3** (SWGEmu Pre-CU; C++ engine, Lua scripts, MariaDB) | `core3` | Game-master support: 23 tools ([reference](docs/tools/core3.md)) that read the server and run Lua on it, each change with its undo; a staff mode with typed tools only (look up, warp on their planet or to another the server has loaded, revive, grant within the budgets, spawn and clear) for the team's own requests, answered in game by this application's runner when the service reads the game's agent inbox; the game's own events (a death, a badge, a help ticket, a login with something open) start quiet turns of a name that chose them; risky calls wait on the Approvals page; the web application with the activity log, approvals, what was given, modes, agents and the Tools page ([the driver](docs/core3.md)) |
+| **Core3** (SWGEmu Pre-CU; C++ engine, Lua scripts, MariaDB) | `core3` | Game-master support: 23 tools ([reference](docs/tools/core3.md)) that read the server and run Lua on it, each `eval` change with its undo (the staff mode's typed tools are journalled, with no undo); a staff mode with typed tools only (look up, warp on their planet or to another the server has loaded, revive, grant within the budgets, spawn and clear) for the team's own requests, answered in game by this application's runner when the service reads the game's agent inbox; the game's own events (a death, a badge, a help ticket, a login with something open) start quiet turns of a name that chose them; risky calls wait on the Approvals page; the web application with the activity log, approvals, what was given, modes, agents and the Tools page ([the driver](docs/core3.md)) |
 
 Core3 is an emulator of an earlier version of the game, and several systems the storytelling side
-builds on are not in it: the Chronicles quest builder, collections, and regional war scores. The
-Core3 driver therefore covers support and events run by Lua, not the journal quests, the canon or
-the studio. A CU-hybrid server built on the SWG Source engine uses the `swg-source` driver.
+builds on are not in it: the Chronicles quest builder, collections, and war scores by region (Core3
+has one per planet, which Lua reads and cannot push). The canon, the Studio, stories and arcs are the
+service's own and need none of them; what the Core3 driver lacks is the game-facing end, a quest the
+game runs and the events that count it, so today it covers support and events run by Lua. A CU-hybrid server built on the SWG Source engine uses the `swg-source` driver.
 
 **One instance of the application serves one game server.** It runs one driver and offers that
 driver's tools and no others; a second game server gets a second instance. So a tool's name says

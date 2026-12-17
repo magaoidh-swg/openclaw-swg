@@ -15,5 +15,6 @@ keeps what is specific to this product.
   (`packages/core/places.ts`). It is read again after a day, or at once on request.
 - A place on the map is where players are sent, beside the building, not inside it. The place
   check must pass such a point.
-- Putting the game master's own places on a player's map would use the same native
-  (`addPlanetaryMapLocation`); it is not built, and the entry would be gone with a restart.
+- The game master's own places are on every player's map through the same native
+  (`addPlanetaryMapLocation`): the bridge verb `map` (bridge 1) and `onMap` on a world change. An
+  entry is gone with a restart, and the service adds it again.

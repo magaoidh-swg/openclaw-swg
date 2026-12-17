@@ -33,8 +33,8 @@ what the driver adds.
   [How](../../../docs/knowledge/core3-console-and-lua.md). The driver runs the configured
   `consoleCommand` in the server's container with one line, usually
   `runLuaFunction <Module>:<function>:<args>`, and reads the server's log for the result line
-  (`drivers/core3/server.ts`). It does not use Core3's REST API; files under `rest/` are among the
-  secrets `read` refuses.
+  (`drivers/core3/server.ts`). Of Core3's REST server it uses the agent chat only (the inbox and the
+  reply endpoint, `drivers/core3/chat.ts`); files under `rest/` are among the secrets `read` refuses.
 - **A snippet is handed over as a file** and run by `GameMaster:eval`, a Lua module of the
   fork. A stock Core3 does not have it, and the driver says so when no result file appears
   (`drivers/core3/gm.ts`). A fork built before the module took that name has it as the global
@@ -78,10 +78,13 @@ what the driver adds.
 
 ## What Core3 does not have
 
-Chronicles (player-made quests), collections, and the regional war score do not exist before the
-NGE. The storytelling side of the `swg-source` driver rests on them. So a story, an arc or a
-chronicle is not "ported" by adding a Core3 tool; on Core3 an event is Lua (a screenplay). Say so
-in an issue that asks for parity, and ask what the Pre-CU game has instead.
+Chronicles (player-made quests), collections, and a war score by region do not exist before the
+NGE; Core3 has a score per planet, which Lua reads (`getControllingFaction`, `getImperialScore`,
+`getRebelScore`) and cannot push. The canon, the Studio, stories and arcs are the service's own and
+need no Chronicles: what Core3 lacks is the game-facing end, a quest the game runs and the events
+that count it ([gap-analysis-core3.md](../../../docs/proposals/gap-analysis-core3.md), sections 4
+and 6). On Core3 an event is Lua (a screenplay). Say so in an issue that asks for parity, and ask
+what the Pre-CU game has instead.
 
 ## Changing the driver
 

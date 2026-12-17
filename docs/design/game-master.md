@@ -3442,9 +3442,7 @@ Not built, from the [proposal](../proposals/living-world.md):
 
 - changing what the game's own town spawners spawn, named regions with their own rules;
 - a scene put back by rule after a restart (today an agent is woken to do it);
-- an arc run over days with players who are not its author;
-- the news on the NewsNet terminals (the game's side, step 2 of issue #131), and a model that
-  writes the news in a bulletin's voice with a person's approval (step 3).
+- an arc run over days with players who are not its author.
 
 The safe way to write a story that survives an absence is still to make every task something the
 game can finish alone, and to keep scenes as the optional live layer on top.
