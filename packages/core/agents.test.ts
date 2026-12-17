@@ -301,6 +301,12 @@ describe("the agents the product defines", () => {
     // nothing a defined agent with no key holds is a token
     expect(await store.agentTokens()).toEqual([]);
     expect(DEFINED_AGENTS.map((d) => d.mode).sort()).toEqual(["author", "developer", "gamemaster", "narrator", "qa", "reviewer", "staff", "support"]);
+    // the narrator's agent is made and kept, and never listed (#326): a Game Master name set to words only is the Game Master's
+    const all = createAgents({ store: async () => store, role: () => true });
+    await all.define();
+    expect((await store.agents()).some((a) => a.defined === "narrator")).toBe(true);
+    expect((await all.list()).map((a) => a.defined)).not.toContain("narrator");
+    expect((await all.ofMode("narrator"))?.name).toBe("Narrator");
     // every agent of the product runs in this application but the two a person runs as programs (issue #229)
     expect(DEFINED_AGENTS.filter((d) => d.runs === "outside").map((d) => d.mode).sort()).toEqual(["developer", "qa"]);
   });

@@ -90,6 +90,8 @@ export interface TellName {
   level?: number;
   /** The game's events that start a turn of this name (a Core3 server, issue #264). */
   events?: string[];
+  /** What a tell to it may start (#326): words only (a recap, a letter, the news), or stories and quests too. Unset: stories. */
+  starts?: "words" | "stories";
   updated?: string;
   updatedBy?: string;
 }
@@ -203,6 +205,8 @@ export interface NameList {
   modes: Array<{ name: string; title: string; everyTool: boolean; inside?: boolean; forStaff?: boolean; prompt?: string; tools?: string[]; events?: boolean }>;
   /** The game's events a name may choose to start its turns from (a Core3 server); empty where the driver's own rules decide. */
   eventKinds?: Array<{ kind: string; label: string; means: string }>;
+  /** The modes whose names may be set to start words only, and the role such a name's turns run as (#326): `{ gamemaster: "narrator" }`. */
+  words?: Record<string, string>;
   /** The ruleset's switches about names (the Rules page): the widest a Sandbox name may be, and whether a name may be the team's alone. */
   rules?: NameRules;
   /** Every name the game's chat server writes tells for (the service's setting chatNames). */
@@ -1248,7 +1252,7 @@ export const api = {
   /** The names players can tell in game, what a name can be bound to, and what the service does with the game's tells. */
   names: () => request<NameList>("/api/names"),
   /** Add a name, or change the one with this name. */
-  saveName: (name: { name: string; mode: string; access: string; characters: string; on: boolean; greeting: string; limits: Partial<TurnLimits>; level?: number; events?: string[] }) => post<{ names: TellName[] }>("/api/names", name),
+  saveName: (name: { name: string; mode: string; access: string; characters: string; on: boolean; greeting: string; limits: Partial<TurnLimits>; level?: number; events?: string[]; starts?: string }) => post<{ names: TellName[] }>("/api/names", name),
   removeName: (name: string) => post<{ names: TellName[] }>(`/api/names/${encodeURIComponent(name)}/remove`, {}),
   /** The runner's turns, newest first. */
   turns: (filter: { name?: string; state?: string; player?: string } = {}) => {

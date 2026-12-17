@@ -122,7 +122,8 @@ application shows them and lets a person choose each mode's approval policy and 
 characters.
 
 The agents are the product's own, one for each mode, listed on the Agents page: the Game master,
-Support, the Sandbox, the Narrator, the Studio author and the Reviewer. Each can be switched off, and
+Support, the Sandbox, the Studio author and the Reviewer; the narrator is a setting of a Game Master
+name, "words only" (#326). Each can be switched off, and
 is then refused whatever key it comes with. Every one of them runs inside the application, on the
 Strands Agents SDK in the Studio service, with the model key entered on the Settings page; players
 reach them through the names of the Names page. A coding agent or a test runner you run is not one
@@ -141,7 +142,7 @@ mode's agent's. The activity log, the approvals and the budgets name the agent.
 | `staff` | The server's team, asking in game for themselves (a name such as GM) | Reads; move, heal, revive, clear buffs, a waypoint; grant, spawn, collection, badge, faction, quest, lots; `tell`. No code, database, world, arc or story | A gift over the reward table, a cap or a budget; a protected character | The one who asked, only, in a turn of this application |
 | `gamemaster` | Every player, as story | Stories, scenes, actors, chronicles, props, narration, arcs, the world, the lore, a headline for the news (with a person's approval) | The risky and held actions; with "acts alone inside its list", a world change inside a running arc's phase does not wait (3 a day) | Any player |
 | `author` | The studio's authoring agent | Reads, the lore, drafts | Nothing it can do | Nobody |
-| `narrator` | Recaps, and a player's questions about their own story | Reads, the lore, the story memory, narration | The risky actions | Any player, with words |
+| `narrator` | The role of a Game Master name set to start words only (#326): recaps, and a player's questions about their own story. On no page | Reads, the lore, the story memory, narration | The risky actions | Any player, with words |
 
 Only the developer and QA can run code in the game or read the database; only the developer can
 stop the server. A player's message must never reach an agent in developer mode: no name in game

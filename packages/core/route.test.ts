@@ -1,6 +1,6 @@
 // Where a tell goes (route.ts), and how its line is read (tells.ts). Pure rules, no game.
 import { describe, expect, it } from "vitest";
-import { checkName, NameProblem, needsSender, refusalAnswer, routeTell, type TellName, type TellRules } from "./route.ts";
+import { checkName, NameProblem, needsSender, refusalAnswer, routeTell, turnMode, type TellName, type TellRules } from "./route.ts";
 import { parseInboxLine, parseStaffFlags, tellKey } from "./tells.ts";
 import { limitsOf, TURN_LIMITS_DEFAULT } from "./turns.ts";
 
@@ -98,6 +98,23 @@ describe("saving a name", () => {
     expect(() => checkName({ name: "Testers", mode: "qa", access: "list", characters: ["kira"] }, inside)).toThrow(NameProblem);
     expect(() => checkName({ name: "Support", mode: "support", access: "everyone" }, { ...RULES, inside: [] })).toThrow(/this server has no mode its runner can answer/);
     expect(() => checkName({ name: "Support", mode: "support", access: "everyone", limits: { seconds: 2 } }, inside)).toThrow("Seconds for one turn: a whole number from 30 to 900.");
+  });
+
+  it("says what a tell may start (#326): words only for a mode that has a words-only role, stories otherwise", () => {
+    const words = { modes: ["gamemaster", "support", "narrator"], ownerOnly: [], inside: ["gamemaster", "support"], words: { gamemaster: "narrator" } };
+    // stories is the default, and is not written out
+    expect(checkName({ name: "Holocron", mode: "gamemaster", access: "everyone" }, words).starts).toBeUndefined();
+    expect(checkName({ name: "Holocron", mode: "gamemaster", access: "everyone", starts: "stories" }, words).starts).toBeUndefined();
+    expect(checkName({ name: "Holocron", mode: "gamemaster", access: "everyone", starts: "words" }, words).starts).toBe("words");
+    expect(() => checkName({ name: "Support", mode: "support", access: "everyone", starts: "words" }, words)).toThrow(/Support cannot be set to words only: the support mode has no words-only part/);
+    expect(() => checkName({ name: "Holocron", mode: "gamemaster", access: "everyone", starts: "quests" }, words)).toThrow(/stories \(stories and quests too\) or words/);
+    // the narrator is no mode a name is bound to: it is not inside for a name
+    expect(() => checkName({ name: "Chronicler", mode: "narrator", access: "everyone" }, words)).toThrow(/cannot answer Chronicler in the narrator mode/);
+    // the role a turn runs as
+    expect(turnMode({ mode: "gamemaster", starts: "words" }, words.words)).toBe("narrator");
+    expect(turnMode({ mode: "gamemaster" }, words.words)).toBe("gamemaster");
+    // words only where the mode has no words-only role: nothing runs, never the whole mode
+    expect(turnMode({ mode: "support", starts: "words" }, words.words)).toBeUndefined();
   });
 
   it("refuses a mode for the team (staff) for everyone, and keeps a lowest admin level for a team's name", () => {

@@ -22,7 +22,7 @@ import { notesBlock } from "./notes.js";
 import { agentOfKey, SESSION_BLOB_MAX, sessionIdOf, sessionOfKey, sessionOfPrefix, sessionParts } from "./sessions.js";
 import { characterKey } from "./tells.js";
 import { liveText, nameSlot } from "./prompts.js";
-import { findName, type TellName } from "./route.js";
+import { findName, turnMode, type TellName } from "./route.js";
 import type { Approval, Store, Tell, Turn } from "./store.js";
 import {
   dayStart,
@@ -59,6 +59,11 @@ export interface TurnDeskDeps {
   view: (mode: string) => McpOptions | undefined;
   /** The mode's own prompt (roles.ts). */
   prompt: (mode: string) => string;
+  /**
+   * The modes that have a words-only role, and that role (#326): a turn of a name set to start words only runs as
+   * it (its tools, its limits), and is still its mode's agent's: counted for it, refused while it is off. Unset: none.
+   */
+  words?: Readonly<Record<string, string>>;
   /** Send a tell to a player, from a name. Throws when it was not sent (the player is offline, the game is down). */
   sendTell: (from: string, to: string, text: string) => Promise<unknown>;
   /**
@@ -165,6 +170,11 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
   const notices = new Map<number, () => void>();
 
   const names = async () => (await deps.store()).tellNames();
+  const words = deps.words ?? {};
+  /** The role a name's turns run as: its mode, or its mode's words-only role (#326). */
+  const runsAs = (n: TellName) => turnMode(n, words);
+  /** The agent a turn belongs to: its name's mode's. A turn whose name is gone keeps the role it ran as. */
+  const agentModeOf = (all: readonly TellName[], t: Pick<Turn, "name" | "mode">) => findName(all, t.name)?.mode ?? t.mode;
   const limitsFor = async (name: string) => findName(await names(), name)?.limits ?? limitsOf(undefined);
   const told = (from: string, to: string, text: string) =>
     deps.sendTell(from, to, text).then(
@@ -235,10 +245,12 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
   async function wake(w: Wake): Promise<{ turn?: Turn; added?: boolean; skipped?: WakeSkip }> {
     const store = await deps.store();
     const all = await names();
-    const name = w.of ? findName(all, w.of.name) : w.to ? findName(all, w.to) : all.filter((n) => n.answers && n.mode === w.mode).sort((a, b) => a.name.localeCompare(b.name))[0];
-    if (!name || !name.answers || name.mode !== (w.of?.mode ?? w.mode)) return skip(w, "no_name");
+    // A name set to words only runs as its mode's words-only role: an event of its mode does not wake it (#326).
+    const name = w.of ? findName(all, w.of.name) : w.to ? findName(all, w.to) : all.filter((n) => n.answers && runsAs(n) === w.mode).sort((a, b) => a.name.localeCompare(b.name))[0];
+    if (!name || !name.answers || runsAs(name) !== (w.of?.mode ?? w.mode)) return skip(w, "no_name");
+    const mode = runsAs(name) as string;
     const agent = await deps.agentOf(name.mode).catch(() => undefined);
-    if (!agent || agent.off || !deps.view(name.mode)) return skip(w, "agent_off");
+    if (!agent || agent.off || !deps.view(mode)) return skip(w, "agent_off");
     const player = (w.of?.player ?? w.player).trim().toLowerCase();
     const lane = w.of?.lane ?? laneOf(name.name, player);
     if (w.kind === "scene" && (await store.turns({ lane, state: "running", limit: 1 })).length) return skip(w, "busy");
@@ -250,7 +262,7 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
       {
         kind: w.kind,
         name: name.name,
-        mode: name.mode,
+        mode,
         player,
         lane,
         text: w.text,
@@ -273,14 +285,15 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
   return {
     async take(tell, name) {
       const store = await deps.store();
+      const mode = runsAs(name);
       const agent = await deps.agentOf(name.mode).catch(() => undefined);
-      if (!agent || agent.off || !deps.view(name.mode)) return { refused: notQueued("agent_off", name.name) };
+      if (mode === undefined || !agent || agent.off || !deps.view(mode)) return { refused: notQueued("agent_off", name.name) };
       const lane = laneOf(name.name, tell.from);
       const since = dayStart(now());
       if ((await store.laneTurnsSince(lane, since)) >= name.limits.perDay) return { refused: notQueued("per_day", name.name) };
       if (name.limits.dayTokens > 0 && (await store.nameTokensSince(name.name, since)) >= name.limits.dayTokens) return { refused: notQueued("day_tokens", name.name) };
       if (name.limits.dayCost > 0 && (await store.nameCostSince(name.name, since)) * 100 >= name.limits.dayCost) return { refused: notQueued("day_cost", name.name) };
-      const { turn } = await store.queueTurn({ kind: "tell", name: name.name, mode: name.mode, player: tell.from, lane, tell: tell.n, text: tell.text }, iso());
+      const { turn } = await store.queueTurn({ kind: "tell", name: name.name, mode, player: tell.from, lane, tell: tell.n, text: tell.text }, iso());
       return { turn };
     },
 
@@ -315,18 +328,19 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
       const store = await deps.store();
       const at = now();
       const all = await names();
-      // Which modes may run now: their agent is on, and the runner may run them.
+      // Which turns may run now: their name's agent is on, and the runner may run the role they run as.
       const agents = new Map<string, AgentIdentity | undefined>();
-      for (const n of all) if (!agents.has(n.mode)) agents.set(n.mode, deps.view(n.mode) ? await deps.agentOf(n.mode).catch(() => undefined) : undefined);
+      for (const n of all) if (!agents.has(n.mode)) agents.set(n.mode, await deps.agentOf(n.mode).catch(() => undefined));
+      const agentOfTurn = (q: Pick<Turn, "name" | "mode">) => (deps.view(q.mode) ? agents.get(agentModeOf(all, q)) : undefined);
       const token = newTurnToken();
       const t = await store.claimTurn({
         now: new Date(at).toISOString(),
         running: TURNS_RUNNING_MAX,
         tokenHash: turnTokenHash(token),
         expires: (q) => new Date(at + (findName(all, q.name)?.limits ?? limitsOf(undefined)).seconds * 1000 + TURN_TOKEN_GRACE_MS).toISOString(),
-        agent: (q) => agents.get(q.mode)?.id,
+        agent: (q) => agentOfTurn(q)?.id,
         may: (q) => {
-          const a = agents.get(q.mode);
+          const a = agentOfTurn(q);
           return a !== undefined && !a.off && at - Date.parse(q.created) <= TURN_WAIT_MS;
         },
       });
@@ -354,7 +368,7 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
         onError: () => undefined,
       });
       notices.set(t.n, stop);
-      const agent = agents.get(t.mode);
+      const agent = agentOfTurn(t);
       const ran = await ranWith(store, t);
       const where = deps.where ? ((await deps.where(t.player).catch(() => undefined)) ?? null) : undefined;
       // What this name keeps about the player (issue #217): given every turn, so the model need not call notes to read them.
@@ -399,7 +413,7 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
         await close(t, "timed_out", "its time ran out");
         return undefined;
       }
-      const agent = await deps.agentOf(t.mode).catch(() => undefined);
+      const agent = await deps.agentOf(agentModeOf(await names(), t)).catch(() => undefined);
       if (agent?.off) return { refused: offText(agent.name) };
       const view = deps.view(t.mode);
       if (!view) return undefined;
@@ -466,9 +480,10 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
     async stopAll(by, why, mode) {
       const store = await deps.store();
       let count = 0;
+      const all = mode === undefined ? [] : await names();
       for (const state of ["running", "queued"] as const) {
         for (const t of await store.turns({ state, limit: 1000 })) {
-          if (mode !== undefined && t.mode !== mode) continue;
+          if (mode !== undefined && agentModeOf(all, t) !== mode) continue;
           if (await close(t, "stopped", why, by)) count += 1;
         }
       }

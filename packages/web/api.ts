@@ -44,7 +44,7 @@ import { ApprovalProblem } from "../core/approvals.js";
 import { AgentProblem, type AgentView } from "../core/agents.js";
 import { entryData, planOf, TICKET_STATES, TicketProblem, type Ticket, type TicketEntry, type TicketState } from "../core/ticket.js";
 import { featuresOf } from "./features.js";
-import { checkName, findName, NameProblem, NAMES_MAX, TELL_DECISIONS, type TellDecision } from "../core/route.js";
+import { checkName, findName, NameProblem, NAMES_MAX, TELL_DECISIONS, turnMode, type TellDecision, type TellName } from "../core/route.js";
 import { TURN_STATES, type TurnState } from "../core/turns.js";
 import { patternOf, patternPhases, patternText } from "../core/pattern.js";
 import { arcCost, BUDGET_DEFAULTS, dayStart, fmt, givenTotals, left, LEVEL_MAX, rewardTable, type Budgets } from "../core/budget.js";
@@ -345,7 +345,17 @@ export interface WebOptions {
    * `everyTool` marks a mode that is never bound to a name everyone may use. `actions` false: the
    * page only shows the names (the operator's actions are off).
    */
-  names?: { intake: string; chatName: string; chatNames?: string[]; actions: boolean; modes: Array<{ name: string; title: string; everyTool: boolean; inside?: boolean; forStaff?: boolean; prompt?: string; tools?: string[]; events?: boolean }>; eventKinds?: Array<{ kind: string; label: string; means: string }> };
+  names?: {
+    intake: string;
+    chatName: string;
+    chatNames?: string[];
+    actions: boolean;
+    /** Every mode a turn may run as. `folded`: the words-only part of another mode (#326), on no list and bound to no name. */
+    modes: Array<{ name: string; title: string; everyTool: boolean; inside?: boolean; forStaff?: boolean; folded?: string; prompt?: string; tools?: string[]; events?: boolean }>;
+    /** The modes that have a words-only role, and that role (#326): a name of such a mode may be set to start words only. */
+    words?: Readonly<Record<string, string>>;
+    eventKinds?: Array<{ kind: string; label: string; means: string }>;
+  };
   /**
    * The turns of this application's runner (packages/core/desk.ts). Unset: this server has no
    * Turns page. `stop` undefined: the page only shows them (the operator's actions are off).
@@ -516,8 +526,11 @@ export function createWeb(o: WebOptions): WebHandler {
     return false;
   };
 
+  /** The mode a name's turns run as (#326): its mode, or its words-only role. Its tools and its built-in prompt are that mode's. */
+  const runsAs = (n: Pick<TellName, "mode" | "starts">) => o.names?.modes.find((m) => m.name === turnMode(n, o.names?.words ?? {}));
+
   /** The ruleset's switches about names (#324): the widest a Sandbox name may be, and whether a name may be the team's alone. */
-  const nameRulesOf = async (): Promise<{ sandbox?: "nobody" | "team" | "everyone"; adminLevel?: "yes" | "no" }> => {
+  const nameRulesOf =async (): Promise<{ sandbox?: "nobody" | "team" | "everyone"; adminLevel?: "yes" | "no" }> => {
     const v = await o.ruleset?.view();
     const of = (id: string) => v?.switches.find((s) => s.id === id)?.value;
     const sandbox = of("sandbox");
@@ -898,7 +911,7 @@ export function createWeb(o: WebOptions): WebHandler {
         if (one) {
           const name = (await answeredNames(store)).find((n) => nameSlot(n.name) === `name:${one.name}`);
           if (!name) return json(res, 400, { error: `scope: no name ${one.name} is answered here. A name's lessons are for a name of the Names page` });
-          const tools = o.names?.modes.find((m) => m.name === name.mode)?.tools ?? [];
+          const tools = runsAs(name)?.tools ?? [];
           if (one.tool && !tools.includes(one.tool)) return json(res, 400, { error: `scope: ${name.name} answers in the ${name.mode} mode, which has no tool ${one.tool}${tools.length ? ` (its tools: ${tools.join(", ")})` : ""}` });
         }
         const full = roomFor(l.scope, await store.listLessons({ states: ["active"] }));
@@ -1016,7 +1029,7 @@ export function createWeb(o: WebOptions): WebHandler {
           const from = p.base ? await store.getPromptVersion(p.scope, p.base) : undefined;
           // a name's built-in text is its mode's prompt, which this service has; a job's is the Studio's, which the page sends
           const named = p.scope.startsWith("name:") ? (await answeredNames(store)).find((n) => nameSlot(n.name) === p.scope) : undefined;
-          const own = named ? o.names?.modes.find((m) => m.name === named.mode)?.prompt : undefined;
+          const own = named ? runsAs(named)?.prompt : undefined;
           const version = await store.addPromptVersion({ slot: p.scope, text: checkPromptText(p.text), baseHash: from?.baseHash ?? (own !== undefined ? promptHash(own) : checkBase(body.base)), by: "operator", why: `proposal ${p.n}: ${p.why}`.slice(0, 300), proposal: p.n }, at);
           result = `version ${version.version} of ${p.scope}`;
         } else {
@@ -1233,7 +1246,8 @@ export function createWeb(o: WebOptions): WebHandler {
       try {
         const body = await readBody(req).catch(() => ({}) as Record<string, unknown>);
         const rules = await nameRulesOf();
-        const name = checkName(body, { ...rules, modes: o.names.modes.map((m) => m.name), ownerOnly: o.names.modes.filter((m) => m.everyTool).map((m) => m.name), inside: o.names.modes.filter((m) => m.inside).map((m) => m.name), staffOnly: o.names.modes.filter((m) => m.forStaff).map((m) => m.name), eventKinds: (o.names.eventKinds ?? []).map((k) => k.kind) });
+        const listed = o.names.modes.filter((m) => !m.folded);
+        const name = checkName(body, { ...rules, modes: listed.map((m) => m.name), ownerOnly: listed.filter((m) => m.everyTool).map((m) => m.name), inside: listed.filter((m) => m.inside).map((m) => m.name), staffOnly: listed.filter((m) => m.forStaff).map((m) => m.name), eventKinds: (o.names.eventKinds ?? []).map((k) => k.kind), words: o.names.words ?? {} });
         const held = await store.tellNames();
         if (!findName(held, name.name) && held.length >= NAMES_MAX) throw new NameProblem(`This server keeps at most ${NAMES_MAX} names. Remove one first.`, 409);
         await store.saveTellName(name, "operator", new Date(now()).toISOString());
@@ -1274,7 +1288,7 @@ export function createWeb(o: WebOptions): WebHandler {
 
     if (path === "/api/names") {
       if (!o.names) return json(res, 200, { actions: false, intake: "off", chatName: "", chatNames: [], modes: [], names: [] });
-      return json(res, 200, { actions: o.names.actions, intake: o.names.intake, chatName: o.names.chatName, chatNames: o.names.chatNames ?? [o.names.chatName], modes: o.names.modes, ...(await nameRulesOf().then((r) => (Object.keys(r).length ? { rules: r } : {}))), ...(o.names.eventKinds?.length ? { eventKinds: o.names.eventKinds } : {}), names: await store.tellNames() });
+      return json(res, 200, { actions: o.names.actions, intake: o.names.intake, chatName: o.names.chatName, chatNames: o.names.chatNames ?? [o.names.chatName], modes: o.names.modes.filter((m) => !m.folded), words: o.names.words ?? {}, ...(await nameRulesOf().then((r) => (Object.keys(r).length ? { rules: r } : {}))), ...(o.names.eventKinds?.length ? { eventKinds: o.names.eventKinds } : {}), names: await store.tellNames() });
     }
     if (path === "/api/tells") {
       const decision = q.get("decision");
@@ -1563,7 +1577,8 @@ export function createWeb(o: WebOptions): WebHandler {
       const names = await store.tellNames();
       const ruleBook = (scope: string) => {
         const one = nameScope(scope);
-        const mode = one ? o.names?.modes.find((m) => m.name === names.find((n) => n.name.toLowerCase() === one.name)?.mode) : undefined;
+        const named = one ? names.find((n) => n.name.toLowerCase() === one.name) : undefined;
+        const mode = named ? runsAs(named) : undefined;
         return mode?.prompt ? { of: mode.title, rules: mode.prompt } : undefined;
       };
       const shown = (await store.listProposals({ limit: 200 })).map((p) => {
@@ -1612,7 +1627,7 @@ export function createWeb(o: WebOptions): WebHandler {
       // The names this server answers here have a prompt each, starting as their mode's; its latest turns say what they ran with.
       const names = await Promise.all(
         (await answeredNames(store)).map(async (n) => {
-          const builtIn = o.names?.modes.find((m) => m.name === n.mode)?.prompt ?? "";
+          const builtIn = runsAs(n)?.prompt ?? "";
           const turns = await store.turns({ name: n.name, limit: 8 });
           return {
             ...(await promptsView(store, nameSlot(n.name))),

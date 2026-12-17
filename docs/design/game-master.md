@@ -65,7 +65,7 @@ flowchart TB
 
 | Layer | What it is | What it knows | Status |
 |---|---|---|---|
-| Agent | A language model run by the Studio service on Strands Agents: a turn of the runner for a name of the Names page (game master, support, staff, author, narrator), the authoring agent, the review job. Each holds only its role's tools, inside that role's limits (section 4), through `/mcp`. The owner's coding agent or a test runner may connect over MCP as well, with a developer or QA key | The story: premise, cast, what has happened in this conversation, the kept conversation of a player | Built |
+| Agent | A language model run by the Studio service on Strands Agents: a turn of the runner for a name of the Names page (game master, support, staff, author; a Game Master name set to words only runs as the narrator's role), the authoring agent, the review job. Each holds only its role's tools, inside that role's limits (section 4), through `/mcp`. The owner's coding agent or a test runner may connect over MCP as well, with a developer or QA key | The story: premise, cast, what has happened in this conversation, the kept conversation of a player | Built |
 | Guides | Skills served by this server, in the instructions and the guide tool | How to read a situation, plan, write a chronicle, run a scene | Built |
 | Game master service | TypeScript on Node, one instance per game server with one driver: the MCP endpoint, that driver's tools (named for what they do, with no prefix for the kind of server) and their guards, and a data API for the web application | It validates, forwards, reports, and journals changes | Built |
 | Store | PostgreSQL, or one SQLite file when the game master service runs alone | Stories (`story`), every tool call (`activity`), every event the game reported, the lore (`lore`, `draft`) | Built |
@@ -248,7 +248,7 @@ game master service (`drivers/swg-source/roles.ts`) and none of them a sentence 
 | **Sandbox** (id `staff`) | Whoever the server's ruleset lets ask for themselves (a name such as GM): nobody under Official, the team, or everyone | Reads; move, heal, revive, clear buffs, a waypoint; grant, spawn, collection, badge, faction, quest, lots; `tell` | No code, database, console, restart, backup, broadcast, arc, world or story; never kill, freeze or strip skills. Bound no wider than the ruleset's "Who may use the Sandbox"; a name's own access may be narrower. Its policy is never `none` | A gift over the reward table, a cap or a budget; a protected character | The one who asked, in a turn of this application; outside a turn it changes nothing |
 | **Game master** | Every player, as story | Stories, scenes, actors, chronicles, props, narration, arcs, the world, the lore, the catalog, history, events | No grant, no change to a character, no code, no database, no restart | The risky actions: a protected character, a large reward, an arc, the world | Any player |
 | **Author** | The people who write the world | The lore, drafts, the catalog | Drafts only | Nothing it can do is risky | Nobody |
-| **Narrator** | A player who asks where they stand | The lore, history, stories as reads and notes, narration | Words only | The risky actions | Any player, with words |
+| **Narrator** (on no list: the words-only part of the Game Master, #326) | A player who asks where they stand, through a Game Master name set to start words only | The lore, history, stories as reads and notes, narration | Words only | The risky actions | Any player, with words |
 
 A character's voice (a placed character that answers by itself) is not a mode: it is a model with
 no token and no tools, asked for one line.
@@ -316,7 +316,8 @@ an id, a name, one mode, a switch, at most one connection key (kept as its SHA-2
 added, when it was last used.
 
 **The product defines its agents.** `DEFINED_AGENTS` holds one for each mode: Game master,
-Support, Sandbox, Narrator, Studio author, Reviewer, QA, Developer, each with what it is for and where
+Support, Sandbox, Studio author, Reviewer, QA, Developer, and the Narrator, which is kept and never
+listed (#326, [below](#a-game-master-name-that-starts-words-only)), each with what it is for and where
 it runs. A server gets those whose mode it has, made in the store when the service starts; nobody
 adds one. Every agent runs **here**: the runner's turns, the Studio author and the review job, in
 the Studio service ([where the agents run](../proposals/agents-inside.md)). QA and the Developer
@@ -1619,10 +1620,42 @@ says it before the form is sent.
 | Two tells with the same words in the same second? | From one sender to one name they are one tell: the chat server's time has whole seconds |
 | Where can a person see it? | The Tells page (every tell, by name and by decision), the Names page, and the count of the last day on Now |
 
+### A Game Master name that starts words only
+
+The narrator is folded into the Game Master (#326). A Game Master name says **what a player's tell
+may start**: *stories and quests too* (the default), or *words only* (a recap, a letter, what an
+item is called, the news). The column `name.starts` (`stories` or `words`, migration 36) holds it;
+`checkName` takes `words` only for a mode with a words-only role (`folded` in a role:
+`WORDS_ROLES` is `{ gamemaster: "narrator" }` on swg-source, nothing on Core3).
+
+```mermaid
+flowchart TD
+    tell["A tell to a Game Master name"] --> starts{"name.starts"}
+    starts -- "stories" --> gm["A turn as gamemaster<br/>quests, scenes, the world"]
+    starts -- "words" --> words["A turn as narrator<br/>its tools and its only:<br/>narrate, history, story read"]
+    words --> agent["Counted for the Game Master's agent,<br/>refused while it is off"]
+    gm --> agent
+    event["The game's events"] --> wakes{"A name that starts stories?"}
+    wakes -- yes --> gm
+    wakes -- "no: words only" --> none["Nothing is woken"]
+```
+
+| Question | Answer |
+|---|---|
+| What does a words-only turn hold? | The narrator role's view (`drivers/swg-source/roles.ts`, unchanged): its tools and its `only` (`story` for reading and notes). A tool outside it does not exist for the turn; a call outside its `only` is refused by `refusal`. The turn's row and its calls carry the role id `narrator`, which says which tools it held |
+| Whose agent is it? | The Game Master's: the turn's `agent` is the Game Master's agent, it is refused while that agent is off, and switching that agent off stops its queued and running turns (`desk.ts`, `agentModeOf`) |
+| Do the game's events wake it? | No. An event of the game master's wakes a name whose turns run as the game master; a words-only name runs as the narrator, as a narrator name did before. A person's decision on a call its turn parked wakes it in its own lane, as before |
+| Its prompt and its lessons? | The built-in prompt is the narrator's (the Prompts page shows it for the name); its versions and lessons are the name's (`name:<name>`), as before |
+| A key of the configuration? | `SWG_MCP_TOKEN_NARRATOR` still opens the narrator's words and nothing else. The narrator is not a former name (`was`) of the Game Master: that would open quests and the world to a key that opened words |
+| On the pages? | Nowhere: not on the Modes page, not on the Agents page (its row is kept, `hidden`), not in a name's choice of mode. A Game Master name has "What a tell may start" on the Names page, and its row says "Words only" |
+| A running server's narrator name? | Migration 36 binds it to the Game Master with `words`: the same tools as before, its greeting, limits, prompt versions, lessons, notes and kept conversations (keyed by the name and the role `narrator`) as they were |
+| What survives a restart? | Everything: `starts` is a column of the name, read for each tell |
+
 ### A turn of the runner
 
 Every name is **answered here**: a name is bound to a mode the runner knows (support, the game
-master, staff, author and narrator: `inside` in `drivers/swg-source/roles.ts`), and a routed tell to it
+master, staff and author: `inside` in `drivers/swg-source/roles.ts`, less the narrator, which is a
+setting of a Game Master name), and a routed tell to it
 becomes a **turn** in that player's lane, and this application answers it with its own agent:
 the runner in the Studio service claims the turn, runs the model with the mode's tools through
 `/mcp`, and reports how it ended. The service sends the answer as tells from the name. Nothing

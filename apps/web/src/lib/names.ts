@@ -13,6 +13,20 @@ export const ACCESS_WORDS: Record<Access, { label: string; means: string }> = {
 
 export const accessWords = (access: string) => ACCESS_WORDS[(ACCESS as readonly string[]).includes(access) ? (access as Access) : "everyone"];
 
+/** What a tell to a Game Master name may start (#326). */
+export const STARTS = ["stories", "words"] as const;
+export type Starts = (typeof STARTS)[number];
+
+export const STARTS_WORDS: Record<Starts, { label: string; means: string }> = {
+  stories: { label: "Stories and quests too", means: "A tell may start everything the Game Master does: a quest in the player's journal, a scene, their part of an arc. The game's events wake this name too." },
+  words: {
+    label: "Words only",
+    means: "A tell gets words and nothing else: a recap of the player's story, a letter, what an item is called, the news. The service gives such a turn only the tools of words, so it cannot start a quest or change the game, whatever it is asked. The game's events do not wake it.",
+  },
+};
+
+export const startsWords = (starts: string) => STARTS_WORDS[starts === "words" ? "words" : "stories"];
+
 /** Who may use this name, as one phrase: "everyone", "the server's team", "kira and tobin". */
 export function accessText(name: { access: string; characters: readonly string[]; level?: number }): string {
   if (name.access === "staff") return name.level ? `the server's team, admin level ${name.level} and above` : "the server's team";

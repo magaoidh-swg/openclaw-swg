@@ -313,14 +313,15 @@ token, which cannot change the game.
 ## Modes, and which message reaches which
 
 An agent connects with one token, and the token carries its mode: developer (every tool), QA,
-support, game master, author or narrator. What each may do is on the **Modes** page and in
+support, game master, author, or narrator (its key only: no page lists it). What each may do is on the **Modes** page and in
 [mcp-server.md](mcp-server.md#modes).
 
 ### Tells and names
 
 The service reads the tells players send to the game's agent name (the chat server's
 `agentChatName`) and keeps each one with where it went. Open **Names** (under Setup), add that
-name and bind it to a mode (support, the game master, staff, author or narrator); from then on
+name and bind it to a mode (support, the game master, staff or author; a Game Master name may be set
+to start **words only**: a recap, a letter, the news, and never a quest); from then on
 **Tells** (under Records) shows each tell as "to Support, answered here" or as refused, with the
 reason. Every name is **answered here**: its tells become turns of this application's own agent,
 each with the limits set on the name's form, and each answer is on **Turns** (under Records), with
@@ -405,7 +406,7 @@ a key made on the Agents page is the better choice: it can be replaced there, wi
 | `GM_TOKEN_SUPPORT` | support | Nothing, as a rule: Support runs in this application. It works each problem as a ticket (the Tickets page): it changes the game only as a call of a ticket's plan, and the plan waits for a person on the Approvals page and on the ticket's own page |
 | `GM_TOKEN_QA` | qa (the Tester key) | A coding agent's automated tests. Set the test characters on the Modes page first: until then it can change nobody |
 | `GM_TOKEN_AUTHOR` | author | The Studio (the compose file does this) |
-| `GM_TOKEN_NARRATOR` | narrator | Nothing, as a rule: the Narrator runs in this application |
+| `GM_TOKEN_NARRATOR` | narrator | Nothing, as a rule: a Game Master name set to words only runs with the narrator's tools in this application |
 
 Each token is its own, at least 24 characters (`openssl rand -hex 32`). A mode with no token
 here and no key made on the Agents page has nothing that can connect in it.

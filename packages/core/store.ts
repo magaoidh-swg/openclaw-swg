@@ -1534,6 +1534,16 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
     sqlite: [rulesetUpgrade(`strftime('%Y-%m-%dT%H:%M:%fZ', 'now')`)],
     postgres: [rulesetUpgrade(`to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`)],
   },
+  // 36: what a tell to a name may start (issue #326): `stories` (its mode's whole role) or `words` (the mode's
+  // words-only role). The narrator is folded into the game master: every name bound to the narrator is bound to the
+  // game master with `words`, which runs as the narrator's role, so it holds the same tools as before and nothing it
+  // could start changes. Its prompt versions, lessons, notes and kept conversations are keyed by the name and stay.
+  // It adds a column to the table of 16.
+  {
+    id: 36,
+    sqlite: [`alter table name add column starts text not null default 'stories'`, `update name set mode = 'gamemaster', starts = 'words' where mode = 'narrator'`],
+    postgres: [`alter table name add column starts text not null default 'stories'`, `update name set mode = 'gamemaster', starts = 'words' where mode = 'narrator'`],
+  },
   // 38: the product's agent of the staff mode is shown as the Sandbox (issue #324). Its row of the table of 15 is renamed
   // while it still carries the name the product gave it; the id `staff` stays everywhere it is recorded.
   {
@@ -2119,7 +2129,7 @@ function toTell(r: TellRow): Tell {
   };
 }
 
-type NameRow = { name: string; mode: string; access: string; characters: string; is_on: number | string; greeting: string; updated: string; updated_by: string; answers: number | string | null; limits: string | null; level: number | string | null; events: string | null };
+type NameRow = { name: string; mode: string; access: string; characters: string; is_on: number | string; greeting: string; updated: string; updated_by: string; answers: number | string | null; limits: string | null; level: number | string | null; events: string | null; starts?: string | null };
 
 type TurnRow = {
   n: number | string; kind: string; name: string; mode: string; player: string; lane: string; state: string; tells: string; text: string; reply: string | null; why: string | null;
@@ -2201,7 +2211,7 @@ function toName(r: NameRow): TellName {
   } catch {
     // an unreadable list starts nothing
   }
-  return { name: r.name, mode: r.mode, access: r.access as TellName["access"], characters, on: Number(r.is_on) === 1, greeting: r.greeting, answers: Number(r.answers ?? 0) === 1, limits: limitsOf(limits), ...(Number(r.level ?? 0) > 0 ? { level: Number(r.level) } : {}), ...(events.length ? { events } : {}), updated: r.updated, updatedBy: r.updated_by };
+  return { name: r.name, mode: r.mode, access: r.access as TellName["access"], characters, on: Number(r.is_on) === 1, greeting: r.greeting, answers: Number(r.answers ?? 0) === 1, limits: limitsOf(limits), ...(Number(r.level ?? 0) > 0 ? { level: Number(r.level) } : {}), ...(events.length ? { events } : {}), ...(r.starts === "words" ? { starts: "words" as const } : {}), updated: r.updated, updatedBy: r.updated_by };
 }
 
 const clip = (s: string) => (s.length > CALL_TEXT_MAX ? `${s.slice(0, CALL_TEXT_MAX)}…` : s);
@@ -3137,16 +3147,16 @@ function build(db: Db, kind: string, where: string): Store {
     },
 
     async tellNames() {
-      return (await db.all<NameRow>("select name, mode, access, characters, is_on, greeting, updated, updated_by, answers, limits, level, events from name order by key")).map(toName);
+      return (await db.all<NameRow>("select name, mode, access, characters, is_on, greeting, updated, updated_by, answers, limits, level, events, starts from name order by key")).map(toName);
     },
 
     async saveTellName(name, by, now) {
       await db.run(
-        `insert into name (key, name, mode, access, characters, is_on, greeting, updated, updated_by, answers, limits, level, events) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        `insert into name (key, name, mode, access, characters, is_on, greeting, updated, updated_by, answers, limits, level, events, starts) values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          on conflict (key) do update set name = excluded.name, mode = excluded.mode, access = excluded.access, characters = excluded.characters,
            is_on = excluded.is_on, greeting = excluded.greeting, updated = excluded.updated, updated_by = excluded.updated_by,
-           answers = excluded.answers, limits = excluded.limits, level = excluded.level, events = excluded.events`,
-        [name.name.toLowerCase(), name.name, name.mode, name.access, JSON.stringify(name.characters), name.on ? 1 : 0, name.greeting, now, by, name.answers ? 1 : 0, JSON.stringify(name.limits), name.level ?? 0, name.events?.length ? JSON.stringify(name.events) : null],
+           answers = excluded.answers, limits = excluded.limits, level = excluded.level, events = excluded.events, starts = excluded.starts`,
+        [name.name.toLowerCase(), name.name, name.mode, name.access, JSON.stringify(name.characters), name.on ? 1 : 0, name.greeting, now, by, name.answers ? 1 : 0, JSON.stringify(name.limits), name.level ?? 0, name.events?.length ? JSON.stringify(name.events) : null, name.starts === "words" ? "words" : "stories"],
       );
       return { ...name, updated: now, updatedBy: by };
     },

@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { describeUrl, MIGRATION_IDS, numbered, openStore, SCHEMA_VERSION, sharedStore, storyId, type Store } from "./store.ts";
 import { laneOf, TURN_LIMITS_DEFAULT } from "./turns.ts";
+import type { TellName } from "./route.ts";
 
 const BRIEF = "For: kira, smuggler 34. Here: Mos Eisley. Premise: a farmer is being bled by raiders.";
 const run = `${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`;
@@ -487,7 +488,7 @@ if (url) {
   });
 }
 if (url) {
-  describe("migration 35 on PostgreSQL", () => {
+  describe("migrations 35 and 36 on PostgreSQL", () => {
     it("gives a store that holds something the ruleset Custom as it behaved, and a fresh store none", async () => {
       const { default: pg } = await import("pg");
       const admin = new pg.Client({ connectionString: url });
@@ -514,11 +515,18 @@ if (url) {
         expect(saved["ruleset.testList"]?.value).toBe("free");
         expect(saved.ruleset?.updated).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
         await s.close();
+        // migration 36 (#326): a narrator name is the Game Master's, words only; the others are as they were
+        await admin.query(`alter table ${used}.name drop column starts`);
+        await admin.query(`delete from ${used}.schema_migration where id = 36`);
+        await admin.query(`insert into ${used}.name (key, name, mode, access, characters, is_on, greeting, updated, updated_by, answers, limits, level) values ('chronicler', 'Chronicler', 'narrator', 'everyone', '[]', 1, '', 't', 'kira', 1, null, 0), ('holocron', 'Holocron', 'gamemaster', 'everyone', '[]', 1, '', 't', 'kira', 1, null, 0)`);
+        const n = await openStore({ databaseUrl: at(used) });
+        expect((await n.tellNames()).map((x) => `${x.name} ${x.mode} ${x.starts ?? "stories"}`)).toEqual(["Chronicler gamemaster words", "Holocron gamemaster stories"]);
+        await n.close();
       } finally {
         for (const schema of schemas) await admin.query(`drop schema if exists ${schema} cascade`);
         await admin.end();
       }
-    });
+    }, 30_000);
   });
 }
 if (url) behaves("store on PostgreSQL", () => openStore({ databaseUrl: url }), () => openStore({ databaseUrl: url }));
@@ -592,6 +600,34 @@ describe("store helpers", () => {
     });
     expect(saved.ruleset).toMatchObject({ by: "upgrade" });
     expect(saved.ruleset?.updated).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
+    await s.close();
+  }, 30_000);
+
+  it("binds a narrator name to the Game Master, words only, and leaves every other name as it was (migration 36)", async () => {
+    const sqlite = process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
+    const f = join(mkdtempSync(join(tmpdir(), "swg-store-")), "names.db");
+    await (await openStore({ file: f })).close();
+    // as the release before #326 made it: no column starts, 36 not applied, a narrator name among others
+    const db = new sqlite.DatabaseSync(f);
+    db.exec("alter table name drop column starts");
+    db.exec("delete from schema_migration where id = 36");
+    const row = (name: string, mode: string, access: string) =>
+      db.prepare("insert into name (key, name, mode, access, characters, is_on, greeting, updated, updated_by, answers, limits, level) values (?, ?, ?, ?, '[]', 1, 'Hello.', 't', 'kira', 1, '{\"perDay\":7}', 0)").run(name.toLowerCase(), name, mode, access);
+    row("Chronicler", "narrator", "everyone");
+    row("Holocron", "gamemaster", "everyone");
+    row("Support", "support", "everyone");
+    db.close();
+    const s = await openStore({ file: f });
+    const names = Object.fromEntries((await s.tellNames()).map((n) => [n.name, n]));
+    // the same tools as before (the narrator's), its greeting, limits and who saved it kept
+    expect(names.Chronicler).toMatchObject({ mode: "gamemaster", starts: "words", access: "everyone", on: true, greeting: "Hello.", updatedBy: "kira", limits: expect.objectContaining({ perDay: 7 }) });
+    // a Game Master name starts stories as before: nothing starts answering more than it did
+    expect(names.Holocron?.starts).toBeUndefined();
+    expect(names.Support).toMatchObject({ mode: "support" });
+    expect(names.Support?.starts).toBeUndefined();
+    // saved again, a name keeps what it starts
+    await s.saveTellName({ ...(names.Holocron as TellName), starts: "words" }, "operator", "t2");
+    expect((await s.tellNames()).find((n) => n.name === "Holocron")?.starts).toBe("words");
     await s.close();
   }, 30_000);
 

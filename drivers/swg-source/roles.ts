@@ -9,6 +9,8 @@ import {
   DEVELOPER_NAME,
   holds,
   insideModes,
+  listedModes,
+  wordsRoles,
   roleTokensIn,
   namesIn,
   NO_CONTEXT,
@@ -287,7 +289,9 @@ export const ROLES: readonly Role[] = [
     acts: "anyone",
     actsText: "Any player, with words only.",
     was: ["storyteller", "companion"],
-    // A name in the world that recaps a player's story: it holds nothing that changes the game.
+    // The Game Master's words-only part (#326): a Game Master name set to start words only runs as this role. No name
+    // is bound to it and no page lists it; SWG_MCP_TOKEN_NARRATOR still opens it, and only it (never a `was` of gamemaster).
+    folded: "gamemaster",
     inside: true,
     prompt: [
       "You are the narrator on <server name>, a Star Wars Galaxies server. You tell players what has happened and help them with what they are doing: a recap of their story so far, a letter from a character they met, a rumour about what is coming, where they are and what their story asked of them, what an item or a creature is called.",
@@ -304,8 +308,14 @@ export const ROLES: readonly Role[] = [
 /** Every mode: the developer (the main token), then the roles with a token of their own. */
 export const MODES: readonly Role[] = [DEVELOPER, ...ROLES];
 
-/** The modes this application's runner may answer a name with. */
+/** The modes this application's runner may run a turn as. */
 export const INSIDE_MODES: readonly string[] = insideModes({ modes: MODES });
+
+/** The modes a page lists and a name is bound to: every mode but the narrator, which is a setting of a Game Master name (#326). */
+export const LISTED_MODES: readonly Role[] = listedModes({ modes: MODES });
+
+/** The words-only role of a mode, for a name set to start words only (#326): the Game Master's is the narrator's. */
+export const WORDS_ROLES: Readonly<Record<string, string>> = wordsRoles({ modes: MODES });
 
 /** A role by its name, or by a name it had before. */
 export function roleNamed(name: string): Role | undefined {

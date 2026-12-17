@@ -1314,7 +1314,7 @@ describe("names and tells in the data API", () => {
 
   it("adds a name with a form's fields, changes it, and removes it", async () => {
     const { get, post } = await startWith(true);
-    expect(await get("names")).toEqual({ actions: true, intake: "on", chatName: "Holocron", chatNames: ["Holocron"], modes: MODES, names: [] });
+    expect(await get("names")).toEqual({ actions: true, intake: "on", chatName: "Holocron", chatNames: ["Holocron"], modes: MODES, words: {}, names: [] });
     expect((await get("tools")).features).toEqual(["tells", "names", "turns"]);
     const made = await post("names", { name: "Holocron", mode: "support", access: "everyone", greeting: "Hello. What is the problem?" });
     expect(made.status).toBe(200);
@@ -1326,6 +1326,34 @@ describe("names and tells in the data API", () => {
     expect((await post("names/Holocron/remove")).status).toBe(200);
     expect((await post("names/Holocron/remove")).status).toBe(404);
     expect((await get("names")).names).toEqual([]);
+  });
+
+  it("a Game Master name is set to start words only; the narrator is listed nowhere and no name is bound to it (#326)", async () => {
+    const store = await openStore({});
+    const modes = [
+      { name: "gamemaster", title: "Game master", everyTool: false, inside: true, prompt: "You are the game master.", tools: ["chronicle", "narrate"] },
+      { name: "support", title: "Support", everyTool: false, inside: true },
+      { name: "narrator", title: "Narrator", everyTool: false, inside: true, folded: "gamemaster", prompt: "You are the narrator.", tools: ["narrate"] },
+    ];
+    const web = createWeb({ store: async () => store, info: async () => ({}), tools: () => [], now: () => Date.parse("2026-12-16T13:00:00.000Z"), names: { intake: "on", chatName: "Holocron", actions: true, modes, words: { gamemaster: "narrator" } } });
+    const http = await serveHttp(OPTIONS, { port: 0, host: "127.0.0.1", token: TOKEN, web });
+    closers.push(() => new Promise((r) => http.close(r)));
+    closers.push(() => store.close());
+    const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+    const get = async (path: string) => (await fetch(`${base}/api/${path}`)).json() as Promise<Record<string, unknown>>;
+    const post = (path: string, body: unknown = {}) => fetch(`${base}/api/${path}`, { method: "POST", body: JSON.stringify(body) });
+    const list = await get("names");
+    expect((list.modes as Array<{ name: string }>).map((m) => m.name)).toEqual(["gamemaster", "support"]);
+    expect(list.words).toEqual({ gamemaster: "narrator" });
+    const saved = await post("names", { name: "Holocron", mode: "gamemaster", access: "everyone", starts: "words" });
+    expect(saved.status).toBe(200);
+    expect((await get("names")).names).toMatchObject([{ name: "Holocron", mode: "gamemaster", starts: "words" }]);
+    // its prompt starts as the narrator's: what its turns run as
+    const prompts = (await get("prompts")).names as Array<{ name: string; text: string }>;
+    expect(prompts.find((p) => p.name === "Holocron")?.text).toBe("You are the narrator.");
+    // words only is a Game Master name's setting; nothing is bound to the narrator
+    expect(((await (await post("names", { name: "Help", mode: "support", access: "everyone", starts: "words" })).json()) as { error: string }).error).toMatch(/the support mode has no words-only part/);
+    expect(((await (await post("names", { name: "Chronicler", mode: "narrator", access: "everyone" })).json()) as { error: string }).error).toMatch(/Choose the mode Chronicler is bound to: gamemaster, support/);
   });
 
   it("refuses the developer mode for a name everyone may use, with a sentence, and saves nothing", async () => {

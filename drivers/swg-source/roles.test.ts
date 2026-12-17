@@ -10,7 +10,8 @@ import { changesSomething, PLAYER_ARGS, playersNamed } from "./changes.ts";
 import { guidePrompts, guideResources } from "./guides.ts";
 import { instructions } from "./instructions.ts";
 import { DEFINED_AGENTS } from "../../packages/core/agents.ts";
-import { DEVELOPER, holds, INSIDE_MODES, MODES, refusal, roleNamed, roleOptions, ROLES, roleTokens, tokenVariable } from "./roles.ts";
+import { DEVELOPER, holds, INSIDE_MODES, LISTED_MODES, MODES, refusal, roleNamed, roleOptions, ROLES, roleTokens, tokenVariable, WORDS_ROLES } from "./roles.ts";
+import { roleTokensIn } from "../../packages/core/roles.ts";
 import { createTools, resolveSettings } from "./tools.ts";
 
 const settings = resolveSettings({ serverContainer: "nge" });
@@ -67,6 +68,20 @@ describe("modes", () => {
     expect(DEFINED_AGENTS.map((d) => d.mode).sort()).toEqual(MODES.map((r) => r.name).sort());
     // every agent runs here (issue #229) but QA and the developer, which are programs a person runs; a mode the developer holds is never one a tell reaches
     expect(DEFINED_AGENTS.filter((d) => d.runs === "here").map((d) => d.mode)).toEqual(["gamemaster", "support", "staff", "narrator", "author", "reviewer"]);
+  });
+
+  it("fold the narrator into the Game Master (#326): off every list, the words-only role of a Game Master name, and its own key opens it alone", () => {
+    expect(LISTED_MODES.map((r) => r.name)).toEqual(["developer", "qa", "support", "gamemaster", "staff", "author", "reviewer"]);
+    expect(WORDS_ROLES).toEqual({ gamemaster: "narrator" });
+    // its agent is kept, and listed nowhere
+    expect(DEFINED_AGENTS.find((d) => d.mode === "narrator")?.hidden).toBe(true);
+    // the runner still runs it, for a Game Master name set to words only
+    expect(INSIDE_MODES).toContain("narrator");
+    // SWG_MCP_TOKEN_NARRATOR keeps opening the narrator's words: never a former name of the Game Master, which would open quests and the world
+    expect(role("gamemaster").was ?? []).not.toContain("narrator");
+    expect(roleNamed("narrator")?.name).toBe("narrator");
+    const { tokens } = roleTokensIn({ modes: MODES }, (name) => (name === "narrator" ? "a-narrator-token" : undefined));
+    expect(tokens.map((t) => t.role.name)).toEqual(["narrator"]);
   });
 
   it("are developer, qa, support, gamemaster, staff, author, reviewer and narrator", () => {

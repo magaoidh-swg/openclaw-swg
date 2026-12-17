@@ -114,7 +114,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Agent",
         means:
-          "One AI with a job and the tools of one mode. This server has one for each mode, made by the product, on the Agents page: the Game master, Support, the Sandbox, the Narrator, the Studio author and the Reviewer. Each can be switched off, and the activity log, the approvals and the budgets name it. A coding agent you run connects as the Tester or the Developer, which are keys on Connect a coding agent, not agents players talk to. Example: the Game master runs in this application and answers players' tells to its name; the Studio author runs here too, behind the Studio chat.",
+          "One AI with a job and the tools of one mode. This server has one for each mode, made by the product, on the Agents page: the Game master, Support, the Sandbox, the Studio author and the Reviewer. Each can be switched off, and the activity log, the approvals and the budgets name it. A coding agent you run connects as the Tester or the Developer, which are keys on Connect a coding agent, not agents players talk to. Example: the Game master runs in this application and answers players' tells to its name; the Studio author runs here too, behind the Studio chat.",
       },
       {
         word: "Coding agent",
@@ -205,7 +205,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Mode",
         means:
-          "What one kind of agent may do, as four things the service enforces: its tools, its limits, what of its calls waits for a person, and who it may act on. There are eight. Developer: everything, for the owner alone. QA: reads everything and changes only the test characters. Support: works a player's problem as a ticket: it reads their state and proposes a fix, such as restoring a quest step, as a plan that waits for you; it can never give credits. Game master: stories, quests and scenes for every player. Staff: the team's own requests in game, for the one who asked. Author: drafts only. Reviewer: reads feedback and drafts lessons, prompt versions and issue texts for you to approve. Narrator: words only. A player's message must never reach an agent in developer mode.",
+          "What one kind of agent may do, as four things the service enforces: its tools, its limits, what of its calls waits for a person, and who it may act on. There are eight. Developer: everything, for the owner alone. QA: reads everything and changes only the test characters. Support: works a player's problem as a ticket: it reads their state and proposes a fix, such as restoring a quest step, as a plan that waits for you; it can never give credits. Game master: stories, quests and scenes for every player. Staff: the team's own requests in game, for the one who asked. Author: drafts only. Reviewer: reads feedback and drafts lessons, prompt versions and issue texts for you to approve. A Game Master name may be set to words only (the narrator role). A player's message must never reach an agent in developer mode.",
       },
       {
         word: "Ticket",
@@ -217,7 +217,8 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
         word: "Report (a player's /report)",
         means: "The game's own command for reporting another player. This server makes each report a support ticket for the player who reported, with the chat the game attached, and asks them once in a window what happened when they typed no reason. Nothing is done to the reported player unless a person decides. Example: /report Bob opens a ticket with Bob's last tells to the reporter.",
       },
-      { word: "Role", means: "The same thing as a mode, as the log names it: developer, qa, support, gamemaster, staff, author, reviewer, narrator. An agent holds one token, the token carries one role, and the agent is never told about tools outside it." },
+      { word: "Role", means: "The same thing as a mode, as the log names it: developer, qa, support, gamemaster, staff, author, reviewer, narrator. An agent holds one token, the token carries one role, and the agent is never told about tools outside it. narrator is the role of a Game Master name set to words only: its turns and calls carry it, and no page lists it." },
+      { word: "What a tell may start", means: "A setting of a Game Master name. Stories and quests too: a tell may start a quest, a scene, a player's part of an arc, and the game's events wake the name. Words only: a recap, a letter, what an item is called, the news, with the tools of words alone, so no quest is started whatever the player asks; the game's events do not wake it. Either way the turn is the Game Master's. Example: a name Chronicler set to words only answers \"where was I?\" with a recap and cannot write a quest." },
       {
         word: "When it runs (an arc's schedule)",
         means:
