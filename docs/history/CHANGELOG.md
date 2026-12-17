@@ -6,6 +6,17 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### The getting-started document: the published bridge release and the fork's own branches (#278, #212)
+
+No store migration, nothing to set. Documents only.
+
+- **Step 1** downloads `gm-bridge-6` from the releases of swgsource-dsrc, where it is published; the
+  paragraph that cut the release from clones of the forks, and Node.js 22 under "What you need", are
+  gone (cutting one stays in `bridge/README.md`).
+- **The build from the forks**: swgsource-main's `build.properties` on `magaoidh` names the forks'
+  `magaoidh` branches of `src` and `dsrc` (swgsource-main `d3da16c`), so the two lines a reader had to
+  add to `docker/swg.properties` are gone, with their explanation.
+
 ### Bridge 7: what the game master places loses its template's scripts (#267)
 
 No store migration, nothing to set. **Needs the GM bridge at swgsource-dsrc `1485e08` (tag
@@ -205,12 +216,10 @@ No store migration, nothing to set.
   pulled with no sign-in; the stack up under its own project name; its health; the Now page; `status`
   from the Tools page; a QA agent's key from the Agents page and a first tool call over MCP with it;
   the bridge release cut from fresh clones and installed onto today's upstream `SWG-Source/dsrc`.
-- The document now lists `curl`, `openssl`, `git` (and Node.js 22 while the bridge's release is not
-  published); says the images need no sign-in; warns that the compose file's project name is
+- The document now lists `curl`, `openssl`, `git`; says the images need no sign-in; warns that the compose file's project name is
   `swg-gamemaster`, so a second stack on one host needs `-p` and its own port; gives the game's
-  build its real time (hours); says how to build a server when there is none; tells that the
-  build from the forks checks out `master` submodules and has no bridge without two lines
-  (issue #278); and says `--bridge-check` needs an image newer than 0.39.0. The agent prompt
+  build its real time (hours); says how to build a server when there is none; says that the build from
+  the forks takes the forks' `magaoidh` branches of `src` and `dsrc` and so has the bridge (issue #278); and says `--bridge-check` needs an image newer than 0.39.0. The agent prompt
   checks the same.
 - `scripts/bridge-release.mjs` takes a branch a fresh clone has only as `origin/<branch>`
   (`--ref magaoidh`, as the document writes it).
@@ -234,8 +243,7 @@ No store migration, nothing to set. Nothing changes for a running server.
   --bridge-check`) asks the running game `hello` and says whether its bridge is everything the
   service uses: exit code 0, 1 or 2.
 - The getting-started document installs the bridge from the release and checks it with `hello`.
-- Not done here, and the forks' to do: the tag `gm-bridge-6` on both forks and the GitHub release of
-  the archive (bridge/README.md, "Cut a release").
+- The forks are tagged `gm-bridge-6` and the release is published on swgsource-dsrc's releases page.
 
 ### Core3: the staff warp to another planet (#240)
 
