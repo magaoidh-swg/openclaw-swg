@@ -6,6 +6,14 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **The first-run setup says what is true on a server with no game** (#364). Step 1, "Connect the game",
+  is done only when the game answered: its GM bridge, or for Core3 the driver's own check. Otherwise it
+  stays to do and says why the game cannot be reached (for example the Docker socket that is not
+  mounted), where it said "The game answers" before. Step 2 offers **Keep Official** on a store with no
+  ruleset, so the step can be finished with Official, also on an open deployment; the Rules page has the
+  same button. The overview's `bridge` is `null` (not left out) when the SWG Source game or its bridge
+  does not answer.
+
 - **Model use shows which model each agent answered on** (#363). "By agent answered in game" has a
   Model column: one row for each agent and model it ran on in the period, each with its own runs,
   tokens and cost, so a Game Master on a model of its own and Support on the job's model are told apart.

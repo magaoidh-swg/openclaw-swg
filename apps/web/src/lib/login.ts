@@ -34,7 +34,7 @@ export function loginKept(kept: NonNullable<LoginView["kept"]>): string {
 }
 
 /** One line about the game's bridge for the Now page; undefined when the service said nothing (the game is down, or an older service). */
-export function bridgeWords(bridge: { text: string; bridge?: number; hello?: boolean; detached?: boolean; lacks: Array<{ use: string; since: number }> } | undefined): { text: string; lacks: string[]; needs?: number; scripts?: { detached: boolean; text: string } } | undefined {
+export function bridgeWords(bridge: { text: string; bridge?: number; hello?: boolean; detached?: boolean; lacks: Array<{ use: string; since: number }> } | null | undefined): { text: string; lacks: string[]; needs?: number; scripts?: { detached: boolean; text: string } } | undefined {
   if (!bridge) return undefined;
   const lacks = bridge.lacks.map((l) => l.use);
   const head = bridge.text.split("; not in this game:")[0] ?? bridge.text;
@@ -66,7 +66,7 @@ export const BUILDER_BRIDGE = 8;
  * the Settings page: `credits` (it hands out credits too) is the strongest warning, `on` a warning, `off` and `unknown`
  * are plain. Undefined when the service said nothing of the bridge (an older service, or the game is down).
  */
-export function builderWords(bridge: { bridge?: number; hello?: boolean; builder?: boolean; builderCredits?: boolean } | undefined): { level: "credits" | "on" | "off" | "unknown"; text: string } | undefined {
+export function builderWords(bridge: { bridge?: number; hello?: boolean; builder?: boolean; builderCredits?: boolean } | null | undefined): { level: "credits" | "on" | "off" | "unknown"; text: string } | undefined {
   if (!bridge) return undefined;
   const fix = "Switch [CharacterBuilder] builderEnabled off in the game's configuration and restart the game, with nobody online and after a backup, unless you want that";
   if (bridge.builder === true && bridge.builderCredits === true) {

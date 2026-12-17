@@ -384,8 +384,8 @@ export interface Overview {
   roles?: string[];
   setting?: string;
   online?: string;
-  /** What the game's bridge said it is (its hello), and what this service uses that it lacks. Left out while the game is not up. */
-  bridge?: {
+  /** What the game's bridge said it is (its hello), and what this service uses that it lacks. Null while the game or its bridge does not answer; left out by a driver with no bridge. */
+  bridge?: null | {
     text: string;
     bridge: number;
     hello: boolean;

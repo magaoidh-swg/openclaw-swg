@@ -8,7 +8,8 @@ import { sharedStore } from "../core/store.ts";
 import { rulesetPlan, rulesetView, saveRuleset, type RulesetSettings } from "../core/ruleset-now.ts";
 import { firstChoiceFree, setupOffered } from "../core/setup.ts";
 import { limitsOf } from "../core/turns.ts";
-import { nextStep, setupSteps, SUGGESTED_NAMES } from "../../apps/web/src/lib/setup.ts";
+import { gameStep, nextStep, setupSteps, SUGGESTED_NAMES } from "../../apps/web/src/lib/setup.ts";
+import { choiceButton, type RulesView } from "../../apps/web/src/lib/rules.ts";
 import { createWeb } from "./api.ts";
 
 const TOKEN = "t".repeat(32);
@@ -89,8 +90,9 @@ describe("the first-run setup in the data API", () => {
     const r = await post("/api/ruleset", { ruleset: "relaxed" });
     expect(r.status).toBe(403);
     expect((await json(r)).error).toContain("SWG_MCP_RULESET");
-    // Official is tighter than nothing chosen: it asks nothing
+    // Official is tighter than nothing chosen: it asks nothing, and the ruleset is then chosen (#364)
     expect((await post("/api/ruleset", { ruleset: "official" })).status).toBe(200);
+    expect(await get("/api/ruleset")).toMatchObject({ ruleset: "official", from: "saved" });
   });
 });
 
@@ -130,6 +132,39 @@ describe("the setup page's steps", () => {
     expect(steps.find((s) => s.id === "key")?.now).toContain("not answering");
     // a local model needs its address, not a key
     expect(setupSteps({ providers: [{ ...providers[1]!, base_url: "http://ollama:11434" }], names: [], turns: [] }).find((s) => s.id === "key")?.done).toBe(true);
+  });
+
+  it("marks the game connected only when the game answered, and otherwise says why it cannot be reached (#364)", () => {
+    const bridge = { text: "bridge 8, protocol 2", bridge: 8, hello: true, protocol: 2, verbs: [], lacks: [] };
+    // the error of the whole overview
+    expect(gameStep({ error: "connect ECONNREFUSED" })).toEqual({ ok: false, text: "The service cannot reach the game: connect ECONNREFUSED." });
+    // a fresh stack whose game container does not exist: the overview has no error, its online says why
+    const missing = gameStep({ driver: "swg-source", tools: 53, online: "unavailable: docker inspect failed: connect ENOENT /var/run/docker.sock", bridge: null });
+    expect(missing.ok).toBe(false);
+    expect(missing.text).toBe("The service cannot reach the game: docker inspect failed: connect ENOENT /var/run/docker.sock.");
+    expect(missing.text).not.toContain("answers");
+    // the game runs, and its GM bridge said nothing
+    expect(gameStep({ driver: "swg-source", tools: 53, online: "2 online", bridge: null })).toMatchObject({ ok: false, text: expect.stringContaining("its GM bridge does not answer") });
+    // no game set at all
+    expect(gameStep({ driver: "swg-source", tools: 53, bridge: null })).toMatchObject({ ok: false, text: expect.stringContaining("no game to ask") });
+    expect(gameStep({ driver: "core3", tools: 40 })).toMatchObject({ ok: false, text: expect.stringContaining("no game to ask") });
+    // the bridge said hello
+    expect(gameStep({ driver: "swg-source", tools: 53, online: "2 online", bridge }, "bridge 8")).toEqual({ ok: true, text: "The game answers. bridge 8." });
+    // a driver with no bridge: its own check passed
+    expect(gameStep({ driver: "core3", tools: 40, online: "Kira  account=7 admin=0  tatooine  ip=10.0.0.9" })).toEqual({ ok: true, text: "The game answers: the service reads who is online." });
+    expect(setupSteps({ game: missing, names: [], turns: [] })[0]).toMatchObject({ done: false, now: missing.text });
+  });
+
+  it("lets a store with no ruleset keep Official, and offers every other one as before (#364)", () => {
+    const view = (ruleset: RulesView["ruleset"], from: RulesView["from"], actions = true) => ({ actions, ruleset, from }) as Pick<RulesView, "actions" | "ruleset" | "from">;
+    expect(choiceButton(view("official", "unset"), { id: "official", label: "Official" })).toBe("Keep Official");
+    expect(choiceButton(view("official", "unset"), { id: "relaxed", label: "Relaxed" })).toBe("Choose Relaxed");
+    expect(choiceButton(view("official", "unset"), { id: "custom", label: "Custom" })).toBe("Choose Custom");
+    // chosen already: no button for the one this server has
+    expect(choiceButton(view("official", "saved"), { id: "official", label: "Official" })).toBeUndefined();
+    expect(choiceButton(view("custom", "configuration"), { id: "custom", label: "Custom" })).toBeUndefined();
+    // running tools from the pages is off: no button at all
+    expect(choiceButton(view("official", "unset", false), { id: "official", label: "Official" })).toBeUndefined();
   });
 
   it("offers GM for the Game Master and Support for Support (decision 13.1)", () => {

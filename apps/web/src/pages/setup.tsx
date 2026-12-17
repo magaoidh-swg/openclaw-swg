@@ -13,7 +13,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { api, studio, type NameList, type Overview, type StudioSettings } from "@/lib/api";
 import { bridgeWords } from "@/lib/login";
 import { useLoad } from "@/lib/live";
-import { setupSteps, SUGGESTED_NAMES, type StepId } from "@/lib/setup";
+import { gameStep, setupSteps, SUGGESTED_NAMES, type StepId } from "@/lib/setup";
 import { cn } from "@/lib/utils";
 import { NameForm } from "@/pages/names";
 import { Choice } from "@/pages/rules";
@@ -74,7 +74,7 @@ export function SetupPage() {
   const o = overview.data;
   const words = o ? bridgeWords(o.bridge) : undefined;
   const steps = setupSteps({
-    ...(o ? { game: o.error ? { ok: false, text: `The service cannot reach the game: ${o.error}` } : { ok: true, text: words ? `The game answers. ${words.text}.` : `The game answers: driver ${o.driver}, ${o.tools} tools.` } } : {}),
+    ...(o ? { game: gameStep(o, words?.text) } : {}),
     ...(rules.data ? { rulesetFrom: rules.data.from, ruleset: rules.data.rulesets.find((r) => r.id === rules.data?.ruleset)?.label ?? rules.data.ruleset } : {}),
     ...(settings && !studioDown ? { providers: settings.providers } : {}),
     names: names.data?.names ?? [],

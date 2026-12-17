@@ -44,7 +44,7 @@ export function setupSteps(f: SetupFacts): Step[] {
       id: "rules",
       title: "Choose a ruleset",
       done: f.rulesetFrom !== undefined && f.rulesetFrom !== "unset",
-      now: f.rulesetFrom === undefined ? "This server has no ruleset to choose." : f.rulesetFrom === "unset" ? "No ruleset is chosen yet: until one is, this server is held to Official, the strictest." : `This server's ruleset is ${f.ruleset ?? "chosen"}.`,
+      now: f.rulesetFrom === undefined ? "This server has no ruleset to choose." : f.rulesetFrom === "unset" ? "No ruleset is chosen yet: until one is, this server is held to Official, the strictest. Keep Official, or choose another." : `This server's ruleset is ${f.ruleset ?? "chosen"}.`,
     },
     {
       id: "key",
@@ -65,6 +65,35 @@ export function setupSteps(f: SetupFacts): Step[] {
       now: told ? `${told.name} answered a tell.` : answered.length ? `In game, a test character writes /tell ${answered[0]?.name} hello: the answer shows here.` : "Once an agent has a name, a tell to it is answered here.",
     },
   ];
+}
+
+/** What the overview (/api/overview) says of the game: as much of it as step 1 reads. */
+export interface GameOverview {
+  driver?: string;
+  tools?: number;
+  /** The driver's own check of the game: who is online, or "unavailable: <why>". Unset when no game is set. */
+  online?: string;
+  /** What the game's GM bridge said it is; null from a driver with a bridge that did not answer, unset from one with none. */
+  bridge?: object | null;
+  error?: string;
+}
+
+const UNAVAILABLE = "unavailable: ";
+const sentence = (text: string) => (/[.!?]$/.test(text) ? text : `${text}.`);
+
+/**
+ * Step 1 from the overview (#364): done only when the game answered, its GM bridge (the overview's bridge) or, for a
+ * driver with no bridge, the driver's own check (online). Otherwise why it cannot be reached. `bridgeText`: the bridge's
+ * own words, for one that answered.
+ */
+export function gameStep(o: GameOverview, bridgeText?: string): { ok: boolean; text: string } {
+  if (o.error) return { ok: false, text: sentence(`The service cannot reach the game: ${o.error}`) };
+  if (o.bridge) return { ok: true, text: sentence(`The game answers. ${bridgeText ?? "Its GM bridge said what it is"}`) };
+  if (o.online?.startsWith(UNAVAILABLE)) return { ok: false, text: sentence(`The service cannot reach the game: ${o.online.slice(UNAVAILABLE.length)}`) };
+  if (o.online === undefined) return { ok: false, text: "The service has no game to ask: the game's container is not set in its configuration." };
+  // what online says is not repeated: on some drivers it lists characters with their accounts and addresses
+  if (o.bridge === null) return { ok: false, text: "The game's server runs, but its GM bridge does not answer: install the bridge, or check that it is compiled and loaded." };
+  return { ok: true, text: "The game answers: the service reads who is online." };
 }
 
 /** The step to open first: the first that is not done; none when all are. */

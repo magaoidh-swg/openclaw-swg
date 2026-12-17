@@ -15,7 +15,7 @@ import { useScrollToHash } from "@/hooks/use-scroll-to-hash";
 import { api, type ModeList } from "@/lib/api";
 import { when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
-import { loosens, rulesSource, wouldChange, type RulesView } from "@/lib/rules";
+import { choiceButton, loosens, rulesSource, wouldChange, type RulesView } from "@/lib/rules";
 import { ActionsOff } from "@/pages/operate";
 
 type Change = { ruleset?: string | null; switches?: Record<string, string> };
@@ -71,9 +71,9 @@ export function Choice({ v, onSaved }: { v: RulesView; onSaved: (v: RulesView) =
               ) : (
                 <p className="text-sm">Choosing it changes no switch: they are already as it sets them.</p>
               )}
-              {v.actions && !current ? (
+              {choiceButton(v, r) ? (
                 <Button size="sm" variant={r.id === "relaxed" ? "outline" : "default"} disabled={busy} onClick={() => void save({ ruleset: r.id })}>
-                  Choose {r.label}
+                  {choiceButton(v, r)}
                 </Button>
               ) : null}
             </CardContent>
