@@ -182,9 +182,12 @@ kept. A character answering a player always uses the model chosen here.
 
 What the jobs used is on the **Model use** page: each run with its tokens in and out, by job, by
 model and by day, for the last 7 or 30 days, with the failures. The cost shown is an estimate:
-tokens times a price list the application carries, with the day it was written. Anthropic's models
-are in the list; a model on your own machine costs nothing per token; OpenAI, xAI and a compatible
-server show as "unknown" until their prices are added, and are never guessed. What was asked of a
+tokens times a price list the application carries, with the day it was read from the providers' own
+pages. Anthropic's and xAI's models are in the list; a model on your own machine costs nothing per
+token; OpenAI and a compatible server show as "unknown" until their prices are added, and are never
+guessed. A name with a cents limit on the Names page cannot be held to it on a model with no known
+price: every turn of that name is then refused before it starts (the Turns page says why), and the
+Names page says so beside the name and when the limit is saved. What was asked of a
 model and what it answered are not recorded. The **Now** page warns when a job has failed three
 times in a row, and when a character that answers by itself has reached its ceiling for the hour.
 

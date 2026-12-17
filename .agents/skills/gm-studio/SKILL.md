@@ -77,7 +77,12 @@ source for how Strands is used, and this skill does not repeat it.
   reply (`record_call` in `app.py`, `usage.py`).
 - **A price is data with a date.** Never write one into `PRICES` from memory: take it from the
   provider's own list and change `PRICES_WRITTEN` and `PRICES_SOURCE`. An unknown price is shown
-  as unknown.
+  as unknown. The pages: Anthropic's `docs.claude.com/en/docs/about-claude/pricing` (now at
+  `platform.claude.com/docs/en/about-claude/pricing`; its footnotes give the cache-hit multiplier of
+  each model, which is not a tenth for every one), xAI's `docs.x.ai/docs/models` (now
+  `docs.grok.com/docs/models`: input, cached input, output, and a doubled price over 200,000
+  tokens of prompt). A cents limit on a model with no price refuses the turn (`unpriced_limit` in
+  `runner.py`): adding a model to `RECOMMENDED` without its price makes such a name stop answering.
 - **A running agent is stopped** with `stream_async(..., cancel_signal=threading.Event())`: it
   stops at its next safe point. A model that sends nothing at all is not reached by it: cancel the
   task after a grace period, as `runner.py` does.

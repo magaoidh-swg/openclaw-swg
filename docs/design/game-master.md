@@ -1561,7 +1561,7 @@ flowchart TD
 | The turn's seconds | It watches the clock beside the loop. At the limit it sets the agent's `cancel_signal` (Strands stops at its next safe point: between two events of the model, before a tool, inside an MCP call) and, if the model sends nothing at all for ten seconds more, cancels the task. The service's token dies 30 seconds after the limit anyway |
 | A person's Stop | The same watch reads `GET /runner/turns/<n>`: a turn that is not running any more is cancelled the same way. The service has already told the player and killed the token |
 | Tokens in one turn | Read from the agent's metrics after each message of the model; over the name's limit, the turn ends as `over_limit` |
-| The cost of a turn | Where the model's price is known (`price_of` in `usage.py`), its cost is read after each message of the model: over the name's cents for one turn, the turn ends as `over_limit`. The cost is reported with the end (`turn.cost`), and the service counts a name's day from it. An unknown price is never guessed: then only the tokens hold |
+| The cost of a turn | Where the model's price is known (`price_of` in `usage.py`), its cost is read after each message of the model: over the name's cents for one turn, the turn ends as `over_limit`. The cost is reported with the end (`turn.cost`), and the service counts a name's day from it. An unknown price is never guessed: a name with a cents limit (a turn's or a day's) on a model with no price is refused before any model request, as `failed` with a sentence that says the limit cannot be applied (`unpriced_limit` in `runner.py`, #288) |
 | The same refusal three times | As the authoring agent: `Refusals` in `agent.py` |
 | What the model cost | One row in `studio.model_call` for each turn, job `answer`, with the name and the turn (Studio migration 5), also for a turn that failed. The tokens are also reported to the service with the end, which counts a name's day from them |
 
@@ -1649,8 +1649,8 @@ how a game master runs with no name for requests (decision document, section 6.6
 | Limit | Default | Held by | When it is reached |
 |---|---|---|---|
 | Turns the game's events start in a day (UTC) | 60 | The service, when an event would queue one | The event starts nothing; the log says why |
-| Cents one turn may cost | none (0) | The runner, after each message, where the model's price is known | `over_limit` |
-| Cents the name may cost in a day (UTC) | none (0) | The service, from the costs the turns reported, when a tell or an event would queue one | A tell is answered "not available any more today"; an event starts nothing |
+| Cents one turn may cost | none (0) | The runner, after each message; on a model with no known price the turn is refused before it starts | `over_limit`; `failed` before it starts when the price is unknown |
+| Cents the name may cost in a day (UTC) | none (0) | The service, from the costs the turns reported, when a tell or an event would queue one; the runner refuses a turn whose model has no known price | A tell is answered "not available any more today"; an event starts nothing |
 | Seconds, tool calls, tokens for one turn; tokens for the day | as for a tell | as for a tell | as for a tell |
 
 **What the player sees.** Nothing of a quiet turn: no greeting, no "On it", no answer, no notice of
@@ -3228,8 +3228,8 @@ flowchart LR
 | What is never recorded? | What was asked of the model and what it answered. Of a failure only the class of the error is kept (`RateLimitError`), not its message |
 | Is a failed run counted? | Yes, with what it had used before it broke, and it has been paid for |
 | How is the cost worked out? | Tokens times the price of the model's family in `PRICES` (`apps/studio/src/studio/usage.py`), per million tokens, with the day the list was written. It is an estimate, and the page says so |
-| Which prices are known? | Anthropic's models, by family (a snapshot date at the end of a model's id is the same family). A model on the owner's machine (Ollama) costs nothing per token. No OpenAI or xAI price is in the list, and a compatible server may be free or paid: all three show as "unknown", never as a guess. A model with a name the list does not have is unknown too, not priced as its nearest neighbour |
-| And the cache? | Where the list has a cache price for a model it is used. Else reading counts a tenth of the input price and writing a quarter more than it, the provider's general rule |
+| Which prices are known? | Anthropic's and xAI's models, by family (a snapshot date at the end of a model's id is the same family), read from each provider's own page on the day the list says. A model on the owner's machine (Ollama) costs nothing per token. No OpenAI price is in the list, and a compatible server may be free or paid: both show as "unknown", never as a guess. A model with a name the list does not have is unknown too, not priced as its nearest neighbour |
+| And the cache? | Where the list has a cache price for a model it is used (Fable and Mythos 5.1 and 5.2 read at a fortieth of the input, Opus and Sonnet 5.5 at a twentieth; xAI's cached input, and a write at the input price). Else reading counts a tenth of the input price and writing a quarter more than it, Anthropic's general rule for the five-minute cache, which is the one Strands asks for |
 | What survives a restart? | Every row: they are in the database. Nothing is kept in memory |
 | What if the row cannot be written? | The run is not failed by it: the turn or the line goes on, and the Studio's log says the use was not recorded |
 | When does the Now page warn? | When a job's newest three runs, within a week, all failed; and when a character that answers by itself reached its ceiling of answers for the hour (the service records an `unanswered` event for that, and the page reads the last hour of the game log) |

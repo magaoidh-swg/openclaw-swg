@@ -23,7 +23,17 @@ from strands.types.content import SystemContentBlock
 from strands.types.tools import ToolSpec
 
 from studio.models import ModelChoice, build_model
-from studio.runner import ANSWER_NOW, TOOL_LESSONS_HEADING, ClaimedTurn, CoreLink, TurnEnd, TurnRunner, system_prompt
+from studio.runner import (
+    ANSWER_NOW,
+    TOOL_LESSONS_HEADING,
+    ClaimedTurn,
+    CoreLink,
+    Limits,
+    TurnEnd,
+    TurnRunner,
+    system_prompt,
+    unpriced_limit,
+)
 from studio.usage import Tokens, cost, price_of
 
 USAGE = {"inputTokens": 1000, "outputTokens": 50, "totalTokens": 1050}
@@ -406,6 +416,43 @@ async def test_a_turn_over_its_cost_ends_over_its_limit_and_its_cost_is_reported
     over = await tight.runner.run(ClaimedTurn.model_validate(a_turn(limits=limits)))
     assert over.state == "over_limit"
     assert over.why == "it cost more than its 1 cents"
+
+
+async def test_a_cents_limit_on_a_model_with_no_price_refuses_the_turn_before_it_starts(monkeypatch: Any) -> None:
+    """#288: a limit that cannot be applied is never skipped in silence."""
+    unpriced = ModelChoice(job="answer", provider="openai", model="gpt-made-up", api_key=SecretStr("made-up"))
+    assert price_of(unpriced.provider, unpriced.model) is None
+    s = setup([Step(text="Never asked.")], choice=unpriced)
+    with_model(s, monkeypatch)
+    limits = {"seconds": 30, "calls": 25, "tokens": 200000, "cost": 25, "dayCost": 300}
+    end = await s.runner.run(ClaimedTurn.model_validate(a_turn(limits=limits)))
+    assert end.state == "failed"
+    assert end.model == "openai gpt-made-up"
+    assert end.why is not None
+    assert end.why.startswith(
+        "its cents limit (a turn's and a day's) cannot be applied: openai gpt-made-up has no price in this"
+        " application's list, so the turn was not started."
+    )
+    # whole within the 300 characters the service keeps of a why, even with a long model id
+    long = ModelChoice(job="answer", provider="compatible", model="x" * 60, base_url="http://nowhere")
+    assert len(unpriced_limit(Limits(cost=10_000, dayCost=1_000_000), long) or "") <= 300
+    assert s.core.ends[7]["state"] == "failed"
+    # no model request, no tool connection, no model-use row
+    assert s.model.prompts == []
+    assert s.opened == []
+    assert s.recorded == []
+    # a day's limit alone does it too; with no cents limit the same model runs
+    alone = setup([], choice=unpriced)
+    day = {"seconds": 30, "calls": 25, "tokens": 200000, "cost": 0, "dayCost": 300}
+    said = (await alone.runner.run(ClaimedTurn.model_validate(a_turn(limits=day)))).why or ""
+    assert "(a day's)" in said
+    free = setup([Step(text="Hello.")], choice=unpriced)
+    with_model(free, monkeypatch)
+    assert (await free.runner.run(ClaimedTurn.model_validate(a_turn()))).state == "done"
+    # a model on the owner's machine has a price, nothing, and a cents limit holds on it
+    local = setup([Step(text="Hello.")])
+    with_model(local, monkeypatch)
+    assert (await local.runner.run(ClaimedTurn.model_validate(a_turn(limits=limits)))).state == "done"
 
 
 async def test_no_key_fails_the_turn_with_a_sentence_and_the_player_is_not_shown_it() -> None:

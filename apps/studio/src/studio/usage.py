@@ -73,8 +73,11 @@ class Price(BaseModel):
 
 
 # The day the list below was written. A price changes without this file knowing: check the provider's own page.
-PRICES_WRITTEN = date(2026, 12, 16)
-PRICES_SOURCE = "Anthropic's published first-party API rates, as listed on 2026-11-03"
+PRICES_WRITTEN = date(2026, 12, 17)
+PRICES_SOURCE = (
+    "Anthropic's pricing page (platform.claude.com/docs/en/about-claude/pricing, the first-party API's standard"
+    " rates) and xAI's models page (docs.grok.com/docs/models), both read on 2026-12-17"
+)
 
 # Where a model has no cache price of its own in the list: a read costs a tenth of the input
 # price, a write a quarter more than it (the five-minute cache). Both are the provider's general
@@ -84,20 +87,28 @@ CACHE_WRITE_SHARE = 1.25
 
 FREE = Price(input=0, output=0, cache_read=0, cache_write=0, note="A model on your own machine: no price per token.")
 
+GROK_LONG = (
+    "For prompts under 200,000 tokens. A prompt of 200,000 tokens or more costs twice as much for the whole request,"
+    " which is not counted."
+)
+
 # By provider, then by model family: the id a model is chosen by, without a date at its end.
 # Only what is known for certain is here. A model that is missing is "unknown", never a guess.
 PRICES: dict[str, dict[str, Price]] = {
     "anthropic": {
         "claude-fable-5-2": Price(input=8, output=40, cache_read=0.20),
         "claude-mythos-5-2": Price(input=8, output=40, cache_read=0.20),
-        "claude-fable-5-1": Price(input=10, output=50),
-        "claude-mythos-5-1": Price(input=10, output=50),
+        # a cache hit on Fable 5.1 and Mythos 5.1 is a fortieth of the input, as on 5.2 (the page's footnote)
+        "claude-fable-5-1": Price(input=10, output=50, cache_read=0.25),
+        "claude-mythos-5-1": Price(input=10, output=50, cache_read=0.25),
         "claude-fable-5": Price(input=10, output=50),
+        "claude-mythos-5": Price(input=10, output=50),
         "claude-opus-5-5": Price(input=4, output=20, cache_read=0.20),
         "claude-opus-5": Price(input=5, output=25),
         "claude-opus-4-8": Price(input=5, output=25),
         "claude-opus-4-7": Price(input=5, output=25),
         "claude-opus-4-6": Price(input=5, output=25),
+        "claude-opus-4-5": Price(input=5, output=25),
         "claude-sonnet-5-5": Price(input=2, output=10, cache_read=0.10),
         "claude-sonnet-5": Price(input=2, output=10),
         "claude-sonnet-4-6": Price(input=3, output=15),
@@ -108,10 +119,22 @@ PRICES: dict[str, dict[str, Price]] = {
         ),
         "claude-haiku-4-5": Price(input=1, output=5),
     },
-    # No price is written for these: their lists were not at hand when this was written, and a
-    # wrong price is worse than none. Their tokens are counted; their cost is shown as unknown.
+    # xAI's page lists input and cached input only: a token not read from the cache is input, so a
+    # write costs the input price. Each price is for a prompt under 200,000 tokens.
+    "xai": {
+        "grok-4.7": Price(input=2.00, output=6.00, cache_read=0.50, cache_write=2.00, note=GROK_LONG),
+        "grok-4.6": Price(input=2.00, output=6.00, cache_read=0.50, cache_write=2.00, note=GROK_LONG),
+        "grok-4.5": Price(input=2.00, output=6.00, cache_read=0.30, cache_write=2.00, note=GROK_LONG),
+        "grok-4.3": Price(input=1.25, output=2.50, cache_read=0.20, cache_write=1.25, note=GROK_LONG),
+        "grok-4.20-multi-agent-0309": Price(input=1.25, output=2.50, cache_read=0.20, cache_write=1.25, note=GROK_LONG),
+        "grok-4.20-0309-reasoning": Price(input=1.25, output=2.50, cache_read=0.20, cache_write=1.25, note=GROK_LONG),
+        "grok-4.20-0309-non-reasoning": Price(
+            input=1.25, output=2.50, cache_read=0.20, cache_write=1.25, note=GROK_LONG
+        ),
+    },
+    # No price is written for these: their lists were not read, and a wrong price is worse than none.
+    # Their tokens are counted; their cost is shown as unknown.
     "openai": {},
-    "xai": {},
     # Another OpenAI-compatible server may be a paid service or a machine of your own: not known.
     "compatible": {},
 }
@@ -120,7 +143,7 @@ LOCAL: frozenset[str] = frozenset({"ollama"})
 
 UNKNOWN_WHY: dict[str, str] = {
     "openai": "No OpenAI price is in this application's list yet.",
-    "xai": "No xAI price is in this application's list yet.",
+    "xai": "This xAI model is not in this application's price list.",
     "compatible": "An OpenAI-compatible server may be free or paid: this application cannot tell.",
     "anthropic": "This Claude model is not in this application's price list.",
 }

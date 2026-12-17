@@ -72,7 +72,7 @@ from studio.review import ReviewLink, ReviewRunner
 from studio.review import builtin_prompt as review_prompt
 from studio.runner import ClaimedTurn, CoreLink, ToolSource, TurnEnd, TurnRunner, mcp_tools
 from studio.scenario_turns import run_turns
-from studio.usage import Failing, ModelCall, Tokens, Usage, failing_jobs, summarise, tokens_from
+from studio.usage import Failing, ModelCall, Tokens, Usage, failing_jobs, price_of, summarise, tokens_from
 from studio.voice import Speaker, VoiceReply, VoiceRequest, asked, clean, instructions, speak
 
 log = logging.getLogger("studio")
@@ -189,6 +189,8 @@ class JobView(BaseModel):
     warning: str | None = None
     # What this product recommends for the job with a key that is set, or None when no such key is set.
     recommended: Recommended | None = None
+    # Whether the model has a price in this application's list (usage.PRICES): a name's cents limit needs one (#288).
+    priced: bool = False
 
 
 class SettingsView(BaseModel):
@@ -414,6 +416,7 @@ def settings_routes(api: APIRouter, settings: Settings) -> None:
                     problem=problem,
                     warning=too_small(choice.model, job),
                     recommended=recommended(job, keyed),
+                    priced=price_of(choice.provider, choice.model) is not None,
                 )
             )
         warnings = [RUNNER_KEY_SHARED] if runner_key_shared(settings) else []

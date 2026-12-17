@@ -21,7 +21,9 @@ from studio.usage import (
     CACHE_READ_SHARE,
     CACHE_WRITE_SHARE,
     FREE,
+    GROK_LONG,
     PRICES,
+    PRICES_WRITTEN,
     ModelCall,
     Price,
     Sum,
@@ -130,6 +132,22 @@ def test_a_model_is_priced_by_its_family_and_an_unknown_one_is_not_guessed() -> 
     assert price_of("anthropic", "claude-opus-5-5-fast") is None
     assert price_of("openai", "gpt-anything") is None
     assert price_of("xai", "grok-anything") is None
+    # xAI's page, read 2026-12-17 (#288): its models by id, the cached input as the read, the input as a write
+    assert price_of("xai", "grok-4.3") == Price(
+        input=1.25, output=2.50, cache_read=0.20, cache_write=1.25, note=GROK_LONG
+    )
+    assert price_of("xai", "grok-4.7") == Price(
+        input=2.00, output=6.00, cache_read=0.50, cache_write=2.00, note=GROK_LONG
+    )
+    assert price_of("xai", "grok-4.20-0309-reasoning") is not None
+    assert price_of("xai", "grok-4.30") is None
+    assert price_of("xai", "grok-4") is None
+    # Anthropic's page, read 2026-12-17: a cache hit on Fable 5.1 and Mythos 5.1 is $0.25 a million, not a tenth
+    for model in ("claude-fable-5-1", "claude-mythos-5-1"):
+        price = price_of("anthropic", model)
+        assert price is not None
+        assert cost(Tokens(cache_read=1_000_000), price) == pytest.approx(0.25)
+    assert date(2026, 12, 17) == PRICES_WRITTEN
     assert price_of("compatible", "something-local") is None
     assert price_of("no-such-provider", "x") is None
     # a model on the owner's machine costs nothing, whatever it is called

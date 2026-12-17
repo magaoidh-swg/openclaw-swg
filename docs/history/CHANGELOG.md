@@ -6,6 +6,23 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### Prices from the providers' pages, xAI priced, and a cents limit never skipped in silence (#288)
+
+**Read this before you update a running server.** No store migration. A name answered here that has
+a cents limit ("Cents one answer may cost" or "Cents this name may cost in a day") on a model with no
+known price no longer answers: every turn of it is refused before any model request, as `failed`, with
+a sentence on the Turns page that says the limit cannot be applied; the player hears that the name
+cannot answer right now. Before, the limit was skipped and the turn ran with no money limit at all.
+The Names page says so beside such a name and when such a limit is saved. Choose a model with a price
+for "Answering a player in game", or set the cents to 0.
+
+- **Prices** (`PRICES` in `apps/studio/src/studio/usage.py`), read on 2026-12-17 from Anthropic's
+  pricing page and xAI's models page: a cache hit on Claude Fable 5.1 and Mythos 5.1 is $0.25 a
+  million (it was counted at $1.00); Claude Mythos 5 and Opus 4.5 are added; xAI's `grok-4.7`,
+  `grok-4.6`, `grok-4.5`, `grok-4.3` and the three `grok-4.20` models are priced (under 200,000
+  tokens of prompt; a longer prompt costs twice as much and is not counted). OpenAI stays unknown.
+- The Settings page's jobs say whether their model is priced (`priced`), which the Names page reads.
+
 ### A turn's token limit counts what the model was sent fresh and what it wrote (#140)
 
 **Read this before you update a running server.** Store migration 33 (a column on `turn`). A turn's
