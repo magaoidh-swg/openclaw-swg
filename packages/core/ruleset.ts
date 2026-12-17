@@ -150,10 +150,10 @@ export const SWITCHES = [
     title: "Who may be put on the test list",
     what: "A test character is exempt from these rules, so adding one is itself a rule.",
     values: [
-      { value: "held", label: "Held", means: "Adding a test character asks for the web application's password again, and is recorded for the audit report." },
+      { value: "held", label: "Held", means: "Adding a test character asks for the web application's password again (an open one refuses it; one declared private does not ask), and is recorded for the audit report." },
       { value: "free", label: "As any setting", means: "The test list is changed like any other setting." },
     ],
-    refuses: "\"Under this ruleset a test character is exempt from every rule: adding one asks for the password again and is recorded.\"",
+    refuses: "\"Under this ruleset a test character is exempt from every rule: adding one asks for the password again (unless the web application is declared private) and is recorded.\"",
     heldWhere: "Where the test list is saved.",
     held: true,
   },

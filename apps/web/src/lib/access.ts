@@ -15,14 +15,14 @@ export interface AccessWords {
 
 /** The eight controls an open web application refuses and a password asks for again (packages/web/again.ts). */
 export const OWNER_CONTROLS = [
-  "a Developer or Tester key",
-  "an agent that acts with nobody asked",
-  "a prompt version made live",
-  "a looser ruleset",
-  "a test character added while the ruleset holds the list",
-  "a grant by hand the ruleset held, approved",
-  "the audit report",
-  "a provider's key or address",
+  "making a Developer or Tester key",
+  "letting an agent act with nobody asked",
+  "making a prompt version live",
+  "loosening the ruleset",
+  "adding a test character the ruleset holds",
+  "approving a grant by hand the ruleset held",
+  "showing the audit report",
+  "saving a provider's key or address",
 ] as const;
 
 const LIST = `${OWNER_CONTROLS.slice(0, -1).join(", ")} and ${OWNER_CONTROLS[OWNER_CONTROLS.length - 1]}`;

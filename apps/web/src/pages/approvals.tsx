@@ -269,7 +269,7 @@ export function ApprovalsPage() {
           </CardHeader>
           <CardContent className="flex flex-col gap-2 text-sm text-muted-foreground">
             {there("tickets") ? <p>A support ticket&apos;s plan waits as one approval for all its calls. Approving it runs nothing by itself: the agent then makes exactly those calls.</p> : null}
-            <p>What you do yourself in this application runs at once and is listed below as decided by a person, except a grant to a character who is not on the test list while the ruleset holds a grant by hand (Rules): that waits here too, and approving it asks for the password again.</p>
+            <p>What you do yourself in this application runs at once and is listed below as decided by a person, except a grant to a character who is not on the test list while the ruleset holds a grant by hand (Rules): that waits here too, and approving it asks for the password again (unless this web application is declared private).</p>
           </CardContent>
         </Card>
       </Section>

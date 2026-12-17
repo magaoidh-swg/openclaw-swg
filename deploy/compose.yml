@@ -58,7 +58,8 @@ services:
       # game, the console and a restart are never run from there, and open with no password the pages
       # never make a Developer or QA key, never let a mode act with nobody asked, never make a
       # prompt version live and never save a provider's key: set those here and in .env (or declare
-      # the web application private above, when nobody but the owner can reach it).
+      # the web application private above, when nobody but the owner can reach it). This file sets
+      # it off unless GM_WEB_ACTIONS=on: with GM_WEB=private, set GM_WEB_ACTIONS=on too.
       SWG_MCP_WEB_ACTIONS: ${GM_WEB_ACTIONS:-off}
       # The ruleset (official, relaxed or custom) until a person chooses one on the Rules page. Unset: Official
       # for a new installation; a server upgraded from before rulesets keeps Custom, as it behaved.

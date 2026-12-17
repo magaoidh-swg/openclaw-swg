@@ -200,7 +200,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Grant by hand",
         means:
-          "A gift a person makes on the Tools page, or a program with the Developer key. Under a ruleset that holds it (Official), one to a character who is not on the test list waits on the Approvals page like an agent's; approving it asks for the password again, and over the reward table it is refused. Example: 500 credits to kira from the Tools page waits as approval 12; the same to a test character goes through at once.",
+          "A gift a person makes on the Tools page, or a program with the Developer key. Under a ruleset that holds it (Official), one to a character who is not on the test list waits on the Approvals page like an agent's; approving it asks for the password again (not when the web application is declared private), and over the reward table it is refused. Example: 500 credits to kira from the Tools page waits as approval 12; the same to a test character goes through at once.",
       },
       {
         word: "Earned (what an agent may give)",
