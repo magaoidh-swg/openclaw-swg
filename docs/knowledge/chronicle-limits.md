@@ -23,7 +23,8 @@ master writes quests with. Its limits:
 - **The quest carries the player's own account id.** The game decides "someone else's quest" by
   comparing account ids, and for someone else's quest it opens a rating window whose payout goes
   to the author's object id, which is the player. With the player's own id there is no rating and
-  no tokens, and quest experience is half.
+  no tokens, and quest experience is half. Half, not none: a completed chronicle
+  [always pays quest experience](a-completed-chronicle-always-pays-experience.md).
 
 **How it was found.** Read in the game's scripts and C++, and played in game with a test
 character. The detail, with the status of each task kind, is

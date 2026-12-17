@@ -3769,9 +3769,9 @@ It is a run of the runner (`drivers/swg-source/storyrun.ts`) with `rehearsal` se
 | | A step alone | The whole story |
 |---|---|---|
 | Started | **Try this step in game** on the story's Lore page (`story action=rehearse quest=<n> step=<n>`) | **Rehearse from the start** (`story action=rehearse`) |
-| In the journal | Nothing: the step's things are placed as a run would place them (a scene's cast beside the character, the thing to find, the hunt's creatures, the window) | The quests, one after the other, as in a run, written with **no rewards** |
+| In the journal | Nothing: the step's things are placed as a run would place them (a scene's cast beside the character, the thing to find, the hunt's creatures, the window) | The quests, one after the other, as in a run, written with **no rewards** and one task more, which the game never completes (below) |
 | Steered | Again (where the character stands), next, back, end, each set up from the draft as it is now | Again, next (the open task completed for the character), end; not back: the journal keeps a completed task. The draft as it is now is taken when its quest has the same tasks; otherwise the answer says the journal holds the old version |
-| Ends | End, two hours (`REHEARSAL_MINUTES`), or the game restarted | The same, and its last quest completed; an end before that abandons the quest in the journal |
+| Ends | End, two hours (`REHEARSAL_MINUTES`), or the game restarted | The same, and its last quest played to its end; an end before that abandons the quest in the journal |
 
 - **Nothing paid, nothing kept.** The quests are written with no rewards, so nothing is promised or
   paid and nothing reaches the Given page or a budget. A rehearsal has no story record (its id is
@@ -3780,6 +3780,15 @@ It is a run of the runner (`drivers/swg-source/storyrun.ts`) with `rehearsal` se
   puts into the game (its quest, a thing to find) is marked `rehearsed:<object id>` and the mark is
   kept after it ends: `history` leaves those quests and finds out, and the game's events about them
   wake no agent (`storeLookups` in `drivers/swg-source/wake.ts`).
+- **No quest experience either** (#362). The game pays a chronicle's quest experience by itself when
+  its last task completes, whatever its reward list says, and never nothing
+  ([the note](../knowledge/a-completed-chronicle-always-pays-experience.md)). So a whole rehearsal's
+  quest is never let complete: it is written with one task more than the story's
+  (`REHEARSAL_HELD_TASK`, a task with the target `gm_rehearsal` that only this server could complete,
+  and never does). When the story's own tasks are done the game opens it, and the service takes the
+  quest out of the journal (`abandon`, which pays nothing) and goes on with the next quest or ends.
+  A quest with twelve journal tasks has no room for it, and its whole rehearsal is refused with why;
+  its steps are rehearsed one at a time.
 - **What a rehearsed scene's characters say** is the voice job's line, as in a run, and is marked:
   the game log records it as kind `rehearsal` (with what it would have been, `answered` or
   `unanswered`), the game log's count on Home leaves it out, and the character's conversation is held
@@ -3805,7 +3814,7 @@ stateDiagram-v2
     Placed --> Placed: again, here (the page or a tell to the Sandbox)
     Placed --> Placed: next or back
     Placed --> Ended: End rehearsal, or two hours
-    Placed --> Ended: its last quest completed
+    Placed --> Ended: its last quest played to its end and taken out of the journal
     Placed --> Leftover: the game restarts
     Leftover --> Ended: the character logs in, its quest is abandoned
     Ended --> [*]: nothing placed, nothing paid, nothing in the news or history

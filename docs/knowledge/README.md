@@ -81,6 +81,7 @@ in `swgsource-src`.
 | Finding | In one line |
 |---|---|
 | [A quest cannot branch](a-quest-cannot-branch.md) | A task cannot be hidden or skipped, only completed: a story's choice ends its quest, and the branch taken is a new quest |
+| [A completed chronicle always pays experience](a-completed-chronicle-always-pays-experience.md) | The game pays its quest experience at completion, at least level 1 and weight 5, more than a level; only a quest that never completes pays nothing |
 | [What a chronicle cannot do](chronicle-limits.md) | Twelve tasks, text fixed at creation, no word when it completes, and why it carries the player's own account id |
 | [A shipped quest's follow-on hangs on its tasks](quest-follow-on-hangs-on-tasks.md) | Complete the tasks, then the quest, or the next quest never starts |
 | [A quest item is what a task gives, and most quests give none](a-quest-item-is-what-a-task-gives.md) | Only a `give_item` task puts an item into the inventory; a retrieved object is counted, a reward is paid; a journal title is a UTF-16 string |

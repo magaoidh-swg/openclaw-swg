@@ -360,7 +360,7 @@ put one on any task (**used**). On another planet it lights up when the player g
 
 | Reward | How it is paid | Status |
 |---|---|---|
-| Quest experience | By the game, by the quest's level and weight, in the type that fits the class (combat, crafting, social) | **used** (half the normal amount; see below) |
+| Quest experience | By the game, by the quest's level and weight, in the type that fits the class (combat, crafting, social), at every completion and never nothing ([note](../knowledge/a-completed-chronicle-always-pays-experience.md)) | **used** (half the normal amount; see below). A rehearsal's quest is never completed, so it pays none (#362) |
 | A reward list on the quest | By the service when the quest completes: an item, credits, experience, a buff | **used** |
 | Items inside the quest | Up to five, placed before activation; claimed from the quest's menu on completion | **bridge work**, and not wanted (see the catch) |
 | Chronicle tokens | Silver always, gold by chance, for quests made by someone else | Deliberately off |
