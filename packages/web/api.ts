@@ -429,6 +429,8 @@ async function roadmapView(store: Store, year: number, nowMs: number, withArchiv
   });
   const all = bars(arcs, nowMs);
   const shown = all.filter((b) => (withArchived || arcs.find((a) => a.id === b.id)?.state !== "archived") && (inYear(b, year) || (b.from === undefined && b.kind !== "ran")));
+  // by when they start, those with no date last
+  shown.sort((x, y) => (x.from ?? Number.POSITIVE_INFINITY) - (y.from ?? Number.POSITIVE_INFINITY) || x.title.localeCompare(y.title));
   const events = (await store.listContent({ kind: "event" }))
     .filter((e) => e.state !== "draft" && e.state !== "archived" && e.starts)
     .map((e) => ({ id: e.id, title: e.title, from: Date.parse(e.starts as string), ...(e.ends ? { to: Date.parse(e.ends) } : {}) }))
