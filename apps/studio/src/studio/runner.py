@@ -56,8 +56,33 @@ class Limits(BaseModel):
     seconds: int = 180
     calls: int = 25
     tokens: int = 200_000
-    # Most one turn may cost, in US cents, where the model's price is known; 0: no limit.
+    # Most one turn may cost, in US cents; 0: no limit.
     cost: int = 0
+    # Most all of the name's turns may cost in a day, in US cents; 0: no limit. The service holds it.
+    dayCost: int = 0
+
+
+def unpriced_limit(limits: Limits, choice: ModelChoice) -> str | None:
+    """Why a turn cannot run: its name has a cents limit and its model has no known price (#288).
+
+    A limit that cannot be applied is never skipped in silence: the turn is refused before any model
+    request, and the Turns page says why. None: it may run.
+    """
+    if (limits.cost <= 0 and limits.dayCost <= 0) or price_of(choice.provider, choice.model) is not None:
+        return None
+    which = (
+        "a turn's and a day's"
+        if limits.cost > 0 and limits.dayCost > 0
+        else "a turn's"
+        if limits.cost > 0
+        else "a day's"
+    )
+    # short enough for the service's 300 characters of why, with a model id of 60
+    return (
+        f"its cents limit ({which}) cannot be applied: {choice.provider} {choice.model} has no price in this"
+        " application's list, so the turn was not started. Choose a priced model for answering players on Settings,"
+        " or set this name's cents to 0"
+    )
 
 
 class Line(BaseModel):
@@ -368,13 +393,18 @@ class TurnRunner:
         choice: ModelChoice | None = None
         tokens: Tokens | None = None
         failure: Exception | None = None
+        refused: str | None = None
         try:
             choice = await self._choice()
-            end, tokens = await self._turn(turn, choice)
+            refused = unpriced_limit(turn.limits, choice)
+            if refused is None:
+                end, tokens = await self._turn(turn, choice)
+            else:
+                end = TurnEnd(state="failed", why=refused, model=f"{choice.provider} {choice.model}")
         except Exception as error:  # noqa: BLE001 - the person reads what went wrong on the Turns page
             failure = error
             end = TurnEnd(state="failed", why=explain(error))
-        if choice is not None:
+        if choice is not None and refused is None:
             end.model = f"{choice.provider} {choice.model}"
             await self._record(choice, began, tokens, failure, turn)
         if tokens is not None:

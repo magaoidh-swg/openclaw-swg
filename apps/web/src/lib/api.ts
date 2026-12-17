@@ -1263,6 +1263,8 @@ export interface JobSetting {
   warning?: string | null;
   /** What this product recommends for the job with a key that is set, or null when none is set. */
   recommended?: { provider: ProviderId; model: string; effort: Effort } | null;
+  /** The model has a price in the Studio's list: a name's cents limit needs one (#288). */
+  priced?: boolean;
 }
 
 export interface StudioSettings {

@@ -13,10 +13,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { api, studio, type NameList, type Tell, type TellName } from "@/lib/api";
+import { api, studio, type JobSetting, type NameList, type Tell, type TellName } from "@/lib/api";
 import { when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
-import { ACCESS, ACCESS_WORDS, accessText, accessWords, answeredHere, decisionText, intakeText, LIMIT_WORDS, nameProblem } from "@/lib/names";
+import { ACCESS, ACCESS_WORDS, accessText, accessWords, answeredHere, decisionText, intakeText, LIMIT_WORDS, nameProblem, unpricedLimitText } from "@/lib/names";
 import { ActionsOff } from "@/pages/operate";
 
 type Limits = Record<(typeof LIMIT_WORDS)[number]["key"], string>;
@@ -39,7 +39,7 @@ const formOf = (n: TellName): Form => ({
 const limitsOfForm = (l: Limits) => Object.fromEntries(Object.entries(l).filter(([, v]) => v.trim() !== "").map(([k, v]) => [k, Number(v)]));
 
 /** The form a name is added and changed with. `old`: the name being changed, whose name stays as it is. */
-function NameForm({ list, old, onSaved, onCancel }: { list: NameList; old?: TellName; onSaved: () => void; onCancel?: () => void }) {
+function NameForm({ list, old, answer, onSaved, onCancel }: { list: NameList; old?: TellName; answer?: JobSetting; onSaved: () => void; onCancel?: () => void }) {
   const [form, setForm] = useState<Form>(old ? formOf(old) : { ...EMPTY, name: list.names.length ? "" : list.chatName });
   const [busy, setBusy] = useState(false);
   const set = (change: Partial<Form>) => setForm((f) => ({ ...f, ...change }));
@@ -52,6 +52,9 @@ function NameForm({ list, old, onSaved, onCancel }: { list: NameList; old?: Tell
     try {
       await api.saveName({ name: form.name.trim(), mode: form.mode, access: form.access, characters: form.access === "list" ? form.characters : "", on: form.on, greeting: form.greeting, answers: form.answers, limits: limitsOfForm(form.limits), ...(form.access === "staff" && form.level.trim() ? { level: Number(form.level) } : {}) });
       toast.success(old ? `${form.name} is saved.` : `${form.name.trim()} is added.`);
+      // a cents limit that cannot be applied to the model that answers is said now, not found later (#288)
+      const unpriced = form.answers ? unpricedLimitText({ ...old?.limits, ...limitsOfForm(form.limits) }, answer) : undefined;
+      if (unpriced) toast.warning(`${form.name.trim()}: ${unpriced}`);
       if (!old) setForm(EMPTY);
       onSaved();
     } catch (err) {
@@ -162,7 +165,7 @@ function NameForm({ list, old, onSaved, onCancel }: { list: NameList; old?: Tell
   );
 }
 
-function NameRow({ name, list, onChanged }: { name: TellName; list: NameList; onChanged: () => void }) {
+function NameRow({ name, list, answer, onChanged }: { name: TellName; list: NameList; answer?: JobSetting; onChanged: () => void }) {
   const [editing, setEditing] = useState(false);
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -233,6 +236,14 @@ function NameRow({ name, list, onChanged }: { name: TellName; list: NameList; on
           {name.limits.idleHours ? `, or when a player is back after ${name.limits.idleHours} hours` : ""}; one nobody used for {name.limits.keepDays} days is forgotten.
         </p>
       ) : null}
+      {name.answers && unpricedLimitText(name.limits, answer) ? (
+        <p className="text-sm text-amber-700 dark:text-amber-400" role="alert">
+          {unpricedLimitText(name.limits, answer)}{" "}
+          <Link className="underline underline-offset-4" to="/settings">
+            Settings
+          </Link>
+        </p>
+      ) : null}
       {name.greeting ? <p className="text-sm text-muted-foreground">Greeting: {name.greeting}</p> : null}
       {written ? null : (
         <p className="text-sm text-amber-700 dark:text-amber-400">
@@ -247,6 +258,7 @@ function NameRow({ name, list, onChanged }: { name: TellName; list: NameList; on
         <NameForm
           list={list}
           old={name}
+          answer={answer}
           onSaved={() => {
             setEditing(false);
             onChanged();
@@ -305,6 +317,9 @@ function AnswerModelWarning({ list }: { list: NameList }) {
 
 export function NamesPage() {
   const loaded = useLoad(() => api.names(), []);
+  // The model that answers players here: whether it has a price, for the names' cents limits (#288). The Studio may not answer.
+  const settings = useLoad(() => studio.settings().catch(() => undefined), []);
+  const answer = settings.data?.jobs.find((j) => j.job === "answer");
   return (
     <Page title="Names" hint="The names players can tell in game. Each is bound to one mode and says who may use it: the service decides where a tell goes from this page and from what the game says about the sender, never from the tell's words.">
       <Loading of={loaded}>
@@ -322,7 +337,7 @@ export function NamesPage() {
               {list.names.length ? (
                 <ul className="flex flex-col divide-y rounded-lg border">
                   {list.names.map((n) => (
-                    <NameRow key={n.name} name={n} list={list} onChanged={loaded.reload} />
+                    <NameRow key={n.name} name={n} list={list} answer={answer} onChanged={loaded.reload} />
                   ))}
                 </ul>
               ) : (
@@ -340,7 +355,7 @@ export function NamesPage() {
                   </CardDescription>
                 </CardHeader>
                 <CardContent>
-                  <NameForm list={list} onSaved={loaded.reload} />
+                  <NameForm list={list} answer={answer} onSaved={loaded.reload} />
                 </CardContent>
               </Card>
             ) : (

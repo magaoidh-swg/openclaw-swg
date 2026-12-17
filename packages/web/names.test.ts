@@ -2,7 +2,7 @@
 // decided about a tell, in plain words, and what the form says before the service is asked.
 import { describe, expect, it } from "vitest";
 import { checkName, NAME_ACCESS, NameProblem, routeTell, TELL_REFUSALS } from "../core/route.ts";
-import { ACCESS, ACCESS_WORDS, accessText, accessWords, answeredHere, decisionText, intakeText, LIMIT_WORDS, nameProblem, REASON_WORDS, TURN_STATE_WORDS, turnStateWords, turnTokensText } from "../../apps/web/src/lib/names.ts";
+import { ACCESS, ACCESS_WORDS, accessText, accessWords, answeredHere, decisionText, intakeText, LIMIT_WORDS, nameProblem, REASON_WORDS, TURN_STATE_WORDS, turnStateWords, turnTokensText, unpricedLimitText } from "../../apps/web/src/lib/names.ts";
 import { TELL_INTAKE } from "../../drivers/swg-source/tells.ts";
 import { TURN_LIMITS_DEFAULT, TURN_LIMITS_RANGE, TURN_STATES } from "../core/turns.ts";
 
@@ -111,5 +111,18 @@ describe("a turn's tokens on the Turns page (issue #140)", () => {
     expect(turnTokensText({})).toBe("");
     // the Names page says it too
     expect(LIMIT_WORDS.find((l) => l.key === "tokens")?.means).toContain("not counted here");
+  });
+});
+
+describe("a cents limit on a model with no price (#288)", () => {
+  const unpriced = { provider: "openai", model: "gpt-made-up", priced: false };
+  it("is said for a name with a cents limit, and only then", () => {
+    expect(unpricedLimitText({ cost: 25, dayCost: 0 }, unpriced)).toMatch(/^Its cents limits cannot be applied: the model that answers players here, openai gpt-made-up, has no price/);
+    expect(unpricedLimitText({ cost: 0, dayCost: 300 }, unpriced)).toContain("refused before it starts");
+    expect(unpricedLimitText({ cost: 0, dayCost: 0 }, unpriced)).toBeUndefined();
+    expect(unpricedLimitText({ cost: 25 }, { ...unpriced, priced: true })).toBeUndefined();
+    // a Studio that does not say (older, or not answering) is not read as unpriced
+    expect(unpricedLimitText({ cost: 25 }, { provider: "anthropic", model: "claude-haiku-5-5" })).toBeUndefined();
+    expect(unpricedLimitText({ cost: 25 }, undefined)).toBeUndefined();
   });
 });
