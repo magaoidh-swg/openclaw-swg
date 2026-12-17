@@ -24,6 +24,7 @@ import {
 } from "../../packages/core/roles.js";
 import { changesSomething } from "./changes.js";
 import { CRATE_REFUSAL, isResourceCrate, RESOURCE_CRATE_FOLDER } from "../../packages/core/resources.js";
+import { workingObjects } from "./templates.js";
 import { SYSTEM_PROMPT } from "./guides.generated.js";
 import { SUPPORT_ALONE, SUPPORT_ALONE_RULES, SUPPORT_MAY } from "../../packages/core/support-alone.js";
 
@@ -158,6 +159,7 @@ export const ROLES: readonly Role[] = [
       "A reward is only what a quest it writes pays; one above the cap, the reward table for the character's level or a budget waits for a person.",
       "It reads the game's data, not the server's configuration.",
       "It reads the resource report and adds nothing to the economy: no tool of its gives, ends, buys or sells a resource.",
+      "An object it places (world, prop, a story's thing to find, an arc's world list) is scenery, a container or a sign, as the game's own files say: a terminal or anything that banks, sells, gives, builds characters, travels, crafts or grants is refused, not parked.",
     ],
     policy: "risky",
     autonomy: {
@@ -203,6 +205,7 @@ export const ROLES: readonly Role[] = [
       "A player is moved, healed, revived, cleared of buffs or given a waypoint; never killed, frozen, made invulnerable or stripped of skills. Creatures are spawned around the one who asked.",
       "No code in the game, no database, no console, no backup, no restart, no broadcast, no arc, no change to the world, no story.",
       "A gift is counted on the Given page under the one who asked. One over the reward table, a cap or a budget waits for a person, and so does anything for a protected character.",
+      "Never the blue frog or a terminal (the game's files say which templates are): a terminal works from an inventory for whoever holds it.",
     ],
     // Not `none`: the budgets, the caps and the protected characters wait for a person, as for every agent.
     policy: "risky",
@@ -366,6 +369,12 @@ export const BOOK: RoleBook = {
   async more(role, tool, args, ctx, signal) {
     // A crate of a resource is worth what crafters pay for it, which no budget can see: only the developer makes one.
     if (tool === "grant" && role.name !== DEVELOPER.name && isResourceCrate(args)) return `${CRATE_REFUSAL}: a template under ${RESOURCE_CRATE_FOLDER} is a crate of a resource, and no approval changes that`;
+    // A working object (a terminal, anything that banks, sells, gives, builds characters, travels, crafts or grants)
+    // works for whoever reaches it, with nothing recorded: only the developer places or gives one (issue #267).
+    if (role.name !== DEVELOPER.name) {
+      const working = await workingObjects(tool, args, ctx.templateClass?.bind(ctx), signal);
+      if (working) return working;
+    }
     if (tool === "news" && !NEWS_WRITERS.includes(role.name) && changesSomething(tool, args)) return "writing or removing a headline is not this role's: the game master does it, or a person on the News page";
     if (role.name === "support" && tool === "grant") {
       // What is left after `only`: one object. It has to be a quest item, and one of it.

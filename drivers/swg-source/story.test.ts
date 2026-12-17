@@ -50,6 +50,21 @@ const BRIDGE_ONE = ["act", "actor", "ask", "badge", "broadcast", "chronicle", "c
 /** The names the made-up game's tables do not have; everything else exists. */
 const UNKNOWN = ["no_such_creature", "crime_lord", "item_made_up", "no_such_lair"];
 
+/**
+ * The made-up game's object templates that work, as their .tpf files say (the same lines as the game's own): a bank
+ * terminal, the character builder, a mission terminal, and a statue with a script nobody here has read. Every other
+ * template is scenery: a file with no scripts. Their shared templates give the type.
+ */
+const WORKING_TPF: Record<string, string> = {
+  "object/tangible/terminal/terminal_bank": '@base object/tangible/terminal/base/base_terminal.iff\n@class tangible_object_template 0\n@class object_template 2\nsharedTemplate = "object/tangible/terminal/shared_terminal_bank.iff"\nscripts = +["terminal.bank","planet_map.map_loc"]\n',
+  "object/tangible/terminal/terminal_character_builder": '@base object/tangible/terminal/base/base_terminal.iff\n@class tangible_object_template 0\n@class object_template 2\nscripts = +["terminal.terminal_character_builder"]\n',
+  "object/tangible/terminal/terminal_mission": '@base object/tangible/terminal/base/base_terminal.iff\n@class tangible_object_template 0\n@class object_template 2\nscripts = +["systems.missions.base.mission_terminal","planet_map.map_loc"]\n',
+  "object/tangible/terminal/base/base_terminal": '@base object/tangible/base/tangible_base.iff\n@class tangible_object_template 0\n@class object_template 2\nsharedTemplate = "object/tangible/terminal/base/shared_base_terminal.iff"\nscripts = [ ]\n',
+  "object/tangible/made_up/humming_statue": '@class tangible_object_template 0\n// a script the service has never read\nscripts = ["made_up.hum"]\n',
+  "object/tangible/terminal/shared_terminal_bank": "@base object/tangible/terminal/base/shared_base_terminal.iff\n@class tangible_object_template 0\ngameObjectType = GOT_terminal_bank\n",
+  "object/tangible/terminal/base/shared_base_terminal": "@class tangible_object_template 0\ngameObjectType = GOT_terminal_misc\n",
+};
+
 /** The items the made-up game's quest tables name. */
 const QUEST_ITEMS = ["item_quest_datapad", "object/tangible/quest/quest_start/terminal.iff"];
 /**
@@ -322,6 +337,13 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
       if (cmd[0] === "sh" && /cat > |javac|keep=/.test(cmd[2] ?? "")) return { code: 0, stdout: "" };
       // is this item named by the game's own quest tables? (what makes it a quest item for support)
       if (cmd[0] === "grep" && cmd[1] === "-rqwF") return { code: QUEST_ITEMS.includes(cmd[3] ?? "") ? 0 : 1, stdout: "" };
+      // an object template's own file (templates.ts reads what it does): the working ones above, scenery for the rest
+      if (cmd[0] === "cat" && cmd[2]?.endsWith(".tpf")) {
+        if (world.tablesDown) return { code: 1, stdout: "", stderr: "cat: cannot open file" };
+        if (UNKNOWN.some((unknown) => cmd[2]?.includes(unknown))) return { code: 1, stdout: "", stderr: "cat: No such file or directory" };
+        const key = Object.keys(WORKING_TPF).find((k) => cmd[2]?.endsWith(`/${k}.tpf`));
+        return { code: 0, stdout: key ? (WORKING_TPF[key] ?? "") : "@class object_template 0\n" };
+      }
       if (cmd[0] === "awk" || cmd[0] === "test" || cmd[0] === "ls") {
         // a lookup in one of the game's tables or folders: is the name there, or which names are like it
         world.lookups += 1;
@@ -2020,7 +2042,7 @@ describe("approvals: a risky action waits for a person", () => {
     let gm: Awaited<ReturnType<typeof boot>>["server"]["gm"] | undefined;
     const tools = createTools(game.settings, game.docker, game.clock, { onServer: (s) => (gm = s.gm) });
     const plain: McpOptions = { name: "test", version: "0.0.0", instructions: "", role: "developer", tools, onCall: callLog(game.settings, (done) => logged.push(done)) };
-    const context = roleContext(game.settings, async (name, signal) => gm?.questItem(name, signal), { mapPlaces: async (signal) => gm?.mapPlaces(signal), holds: async (player, item, signal) => gm?.holds(player, item, signal) });
+    const context = roleContext(game.settings, async (name, signal) => gm?.questItem(name, signal), { mapPlaces: async (signal) => gm?.mapPlaces(signal), holds: async (player, item, signal) => gm?.holds(player, item, signal), templateClass: async (template, signal) => gm?.templateClass(template, signal) ?? { class: "unread", why: "no game" } });
     const { options, approvals, tickets, whenDecided } = withApprovals(plain, game.settings, () => tick, context);
     const store = await sharedStore({ file: storyFile }, game.settings);
     /** An agent: with the main token (the developer), or with a role's. */
@@ -2270,6 +2292,44 @@ describe("approvals: a risky action waits for a person", () => {
       const old = await store.addApproval({ role: "gm", client: "openclaw", tool: "grant", args: '{"player":"kira","kind":"credits","count":7}', reason: "asked before the modes", expires: new Date(tick + 3_600_000).toISOString() }, iso());
       expect((await agent("approval", { action: "list" })).text).toMatch(/^1 waiting for a person:/);
       expect((await agent("approval", { action: "read", id: old.id })).text).toContain(`approval ${old.id}: waiting.`);
+    });
+
+    it("a working object is refused in every mode but the developer's, not parked; scenery still goes on (issue #267)", async () => {
+      const { agent, sent, store, world } = await service(undefined, { approvalPolicy: {} });
+      const bank = "object/tangible/terminal/terminal_bank.iff";
+      const tent = "object/static/structure/general/camp_tent_s01.iff";
+      const at = { planet: "tatooine", x: 64, z: -5104 };
+      const refusedFor = (template: string, what: string) => `error: ${template} is ${what}: a working object, which would work for anyone who reaches it, with no gift recorded and no budget counted. Only scenery, containers and signs are placed outside the developer's mode, and no approval changes that`;
+      expect((await agent("world", { action: "place", kind: "object", template: bank, ...at }, "gamemaster")).text).toBe(refusedFor(bank, "a bank terminal (script terminal.bank)"));
+      const mission = "object/tangible/terminal/terminal_mission.iff";
+      expect((await agent("world", { action: "place", kind: "object", template: mission, ...at }, "gamemaster")).text).toBe(refusedFor(mission, "a mission terminal (script systems.missions.base.mission_terminal)"));
+      const builder = "object/tangible/terminal/terminal_character_builder.iff";
+      expect((await agent("prop", { player: "kira", name: "A terminal", text: "Use me.", template: builder }, "gamemaster")).text).toBe(refusedFor(builder, "the character builder terminal, which hands out items, skills and credits (script terminal.terminal_character_builder)"));
+      // a script nobody here has read is not vouched for
+      expect((await agent("prop", { player: "kira", name: "A statue", text: "It hums.", template: "object/tangible/made_up/humming_statue.iff" }, "gamemaster")).text).toContain("the script made_up.hum, which this service has not read and so cannot vouch for");
+      // a building is not a prop at all
+      expect((await agent("prop", { player: "kira", name: "A house", text: "x", template: "object/building/player/player_house_generic_small_style_01.iff" }, "gamemaster")).text).toContain("template: a server object template under object/static/ or object/tangible/");
+      // a draft arc whose phase would place one, and a story whose thing to find is one, are refused before they are saved
+      const arc = await agent("draft", { kind: "arc", title: "A bank in the desert", summary: "x", text: "x", data: { phases: [{ title: "One", text: "x", world: [{ kind: "object", template: bank, ...at }] }] } }, "author");
+      expect(arc.text).toBe(refusedFor(bank, "a bank terminal (script terminal.bank)"));
+      const story = await agent("draft", { kind: "story", title: "The lost terminal", summary: "x", text: "x", data: JSON.stringify({ title: "x", steps: [{ kind: "find", title: "Find it", planet: "naboo", place: "x", x: 1, z: 2, thing: { name: "Terminal", text: "x", template: mission } }] }) }, "author");
+      expect(story.text).toBe(refusedFor(mission, "a mission terminal (script systems.missions.base.mission_terminal)"));
+      // the staff mode gives to the one who asked: never the blue frog, never a terminal
+      expect((await agent("grant", { player: "kira", kind: "frog" }, "staff")).text).toContain("error: the blue frog is the character builder terminal (object/tangible/terminal/terminal_character_builder.iff)");
+      expect((await agent("grant", { player: "kira", kind: "template", name: bank }, "staff")).text).toBe(`error: ${bank} is a bank terminal (script terminal.bank), which works from an inventory too: only the developer's mode gives one, and no approval changes that`);
+      expect((await agent("grant", { player: "testa", kind: "frog" }, "qa")).text).toContain("error: the blue frog is the character builder terminal");
+      expect([...sent("world"), ...sent("prop"), ...sent("grant")]).toEqual([]);
+      expect(await store.approvals({})).toEqual([]);
+      expect((await store.listContent({ kind: "arc" })).length + (await store.listContent({ kind: "story" })).length).toBe(0);
+      // scenery goes on as before: the game master's world change by hand waits for a person
+      expect((await agent("world", { action: "place", kind: "object", template: tent, ...at }, "gamemaster")).text).toMatch(/^waiting for approval/);
+      // when the game's files cannot be read, nothing says the object does nothing: refused, and tried again later
+      world.tablesDown = true;
+      expect((await agent("world", { action: "place", kind: "object", template: "object/static/structure/general/camp_fire.iff", ...at }, "gamemaster")).text).toContain("could not be read from the game's files");
+      world.tablesDown = false;
+      // the developer's mode places what it is asked to
+      expect((await agent("world", { action: "place", kind: "object", template: bank, ...at })).text).not.toContain("working object");
+      expect(sent("world")).toHaveLength(1);
     });
 
     it("support cannot give credits, skills, experience or any item that is not a quest item, even when a person approves", async () => {

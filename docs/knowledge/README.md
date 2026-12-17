@@ -51,6 +51,7 @@ in `swgsource-src`.
 | [The limits of one console call](console-call-limits.md) | A request is one line of 2,000 bytes; a reply from a console handler is cut at 1,500 characters |
 | [Planets start when first visited](planets-start-when-first-visited.md) | A planet nobody has travelled to has no game server: nothing to read, check or place |
 | [A zone's restart is told by its process number](a-zones-restart-is-a-new-process-number.md) | `game enumerate` lists a number the central server never gives twice; there is no start time |
+| [A placed object works as its template says](a-placed-object-works-as-its-template-says.md) | A terminal placed by the bridge banks, sells or builds characters for anyone; the service reads a template's files and places only scenery, containers and signs |
 | [Nothing the bridge places is saved](nothing-placed-is-saved.md) | Actors, world changes, a place on the map and a planet's news are gone with a restart; the service places them again. A waypoint and the login message are the game's own, and are saved |
 | [The weather is not saved, and no native reads it](weather-is-not-saved-or-read.md) | `setWeatherData` is real, every planet starts clear, nothing reads it back or resets it: the service sets it again and keeps what was there for the undo |
 | [A verb the game does not have answers nothing](a-missing-verb-answers-nothing.md) | Ask the bridge what it is (`hello`) and never guess from silence; a window says nothing when its player logs out |

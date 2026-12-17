@@ -41,8 +41,107 @@ const PLANET = /^[a-z0-9_]{2,32}$/;
 const MOBILE = /^[a-z0-9_]{1,64}$/;
 const MOOD = /^[a-z0-9_]{1,40}$/;
 const CAST = /^[a-z0-9-]{3,60}$/;
-/** What may be placed as an object: scenery and things, never a building, a creature or a player. */
+/**
+ * The shape of a template an object may be placed from: a path under object/static/ or object/tangible/, so never a
+ * building, a creature, a ship or a player. The shape says nothing of what the object does: a bank terminal is under
+ * object/tangible/ too. What it does is read from the game's own files (templateClass below, read by the driver), and
+ * every mode but the developer's places only what is read to do nothing (drivers/swg-source/templates.ts).
+ */
 export const WORLD_TEMPLATE = /^object\/(static|tangible)\/[a-z0-9_/]{1,140}\.iff$/;
+
+// ---------------------------------------------------------------- what a template does (issue #267)
+
+/**
+ * What an object made from a template does, as its own files say. `scenery`, `container` and `readable` do nothing a
+ * player could take anything from; `working` is a terminal or anything whose scripts bank, sell, give, build
+ * characters, travel, craft or grant, or a script nobody here has read.
+ */
+export type TemplateClass = "scenery" | "container" | "readable" | "working";
+
+/** What the game's files say of one template: the scripts its object gets, and its shared template's game object type. */
+export interface TemplateFacts {
+  scripts: readonly string[];
+  /** gameObjectType of its shared template, such as GOT_terminal_bank; undefined when none is set in its chain. */
+  type?: string;
+}
+
+export interface TemplateVerdict {
+  class: TemplateClass;
+  /** What it is, in a few words a person reads: "a bank terminal (script terminal.bank)". */
+  what: string;
+  /** A terminal: it works from an inventory too, for the one who holds it (the blue frog is one). */
+  terminal?: true;
+}
+
+/** What the driver could tell of a template: its verdict, or why its files could not be read. */
+export type TemplateRead = TemplateVerdict | { class: "unread"; why: string };
+
+/**
+ * Scripts read and found to do nothing a player can take from (the game's dsrc, script/…). Every other script on a
+ * template makes it working, because nobody here has read what it does.
+ */
+export const INERT_SCRIPTS: Readonly<Record<string, Exclude<TemplateClass, "working">>> = {
+  // opens the container and lists what is inside; the bridge puts nothing inside (item/container/base/base_container.java)
+  "item.container.base.base_container": "container",
+  // OnAttach only, which does nothing (item/container/loot_crate_opened.java:10-13); the cash and loot objvars of
+  // loot_crate.tpf are read by item.container.loot_crate, which that template does not list
+  "item.container.loot_crate_opened": "container",
+  // names itself after the city it stands in (object/sign.java)
+  "object.sign": "readable",
+};
+
+/** Scripts that work, by what a person would call them. Read in the game's templates and scripts. */
+const WORKING_SCRIPTS: ReadonlyArray<[RegExp, string]> = [
+  // every menu is open to anyone when [CharacterBuilder] builderEnabled is on (terminal/terminal_character_builder.java:2059-2083)
+  [/^terminal\.terminal_character_builder$/, "the character builder terminal, which hands out items, skills and credits"],
+  [/^terminal\.bank$/, "a bank terminal"],
+  [/^terminal\.bazaar$/, "a bazaar terminal"],
+  [/^terminal\./, "a terminal"],
+  [/^systems\.missions\./, "a mission terminal"],
+  [/^(systems\.crafting|space\.crafting|item\.tool)\./, "a crafting station or tool"],
+  [/^(item\.structure_deed|player_structure\.deed|npc\.pet_deed)\b/, "a deed"],
+  [/^item\.travel_ticket\./, "a travel ticket"],
+  [/^(structure|player_structure)\./, "a structure"],
+  [/^(npc\.junk_dealer|npc\.jawa_traders|vendor)\b/, "a vendor"],
+  [/^systems\.(event_perk|veteran_reward)\./, "a reward or perk"],
+];
+
+/** Game object types that work whatever scripts a template lists (shared templates, gameObjectType). */
+const WORKING_TYPES: ReadonlyArray<[RegExp, string]> = [
+  [/^GOT_terminal/, "a terminal"],
+  [/^GOT_vendor/, "a vendor"],
+  [/^GOT_deed/, "a deed"],
+  [/^GOT_(building|installation)/, "a structure"],
+  [/^GOT_ship/, "a ship or a part of one"],
+  [/^GOT_(misc_crafting_station|tool_crafting|misc_community_crafting_project)/, "a crafting station or tool"],
+  [/^GOT_resource_container/, "a crate of a resource"],
+  [/^GOT_(camp|tool_camp_kit)$/, "a camp"],
+  [/^GOT_lair$/, "a lair, which spawns creatures (place it as kind lair)"],
+];
+
+/** What a template does, from its facts. A template is working unless every script it lists is read to do nothing. */
+export function templateClass(facts: TemplateFacts): TemplateVerdict {
+  const terminal = /^GOT_terminal/.test(facts.type ?? "") || facts.scripts.some((s) => /^(terminal|systems\.missions)\./.test(s));
+  const mark = terminal ? { terminal: true as const } : {};
+  // a script names what it is better than its type: "a bank terminal" before "a terminal"
+  for (const script of facts.scripts) {
+    const known = WORKING_SCRIPTS.find(([re]) => re.test(script));
+    if (known) return { class: "working", what: `${known[1]} (script ${script})`, ...mark };
+  }
+  const type = facts.type ? WORKING_TYPES.find(([re]) => re.test(facts.type ?? "")) : undefined;
+  if (type) return { class: "working", what: `${type[1]} (type ${facts.type})`, ...mark };
+  const unread = facts.scripts.find((s) => !INERT_SCRIPTS[s]);
+  if (unread) return { class: "working", what: `an object with the script ${unread}, which this service has not read and so cannot vouch for`, ...mark };
+  const kinds = facts.scripts.map((s) => INERT_SCRIPTS[s]);
+  if (kinds.includes("readable") || facts.type === "GOT_misc_sign") return { class: "readable", what: "a sign" };
+  if (kinds.includes("container") || /^GOT_misc_container/.test(facts.type ?? "")) return { class: "container", what: "a container" };
+  return { class: "scenery", what: "scenery" };
+}
+
+/** The sentence a refusal of a working template gives. */
+export function workingRefusal(template: string, verdict: TemplateVerdict): string {
+  return `${template} is ${verdict.what}: a working object, which would work for anyone who reaches it, with no gift recorded and no budget counted. Only scenery, containers and signs are placed outside the developer's mode, and no approval changes that`;
+}
 
 export interface WorldSpec {
   kind: WorldKind;

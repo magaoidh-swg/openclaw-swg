@@ -15,6 +15,7 @@ import type { ApprovalPolicy } from "./approvals.js";
 import type { Autonomy } from "./autonomy.js";
 import type { McpOptions } from "./mcp.js";
 import type { ToolDefinition } from "./tool.js";
+import type { TemplateRead } from "./world.js";
 
 /**
  * Who a role may act on, as a rule the service checks before a tool that names a character runs:
@@ -99,6 +100,8 @@ export interface RoleContext {
   mapPlaces?(signal?: AbortSignal): Promise<ReadonlyArray<{ planet: string; x: number; z: number }> | undefined>;
   /** Does this character's inventory hold this static item now? Undefined when it cannot be told. */
   holds?(player: string, item: string, signal?: AbortSignal): Promise<boolean | undefined>;
+  /** What an object template does, read from the game's own files (issue #267). Unset: nothing can be read, and a placement is refused. */
+  templateClass?(template: string, signal?: AbortSignal): Promise<TemplateRead>;
 }
 
 export const NO_CONTEXT: RoleContext = { testCharacters: () => [] };

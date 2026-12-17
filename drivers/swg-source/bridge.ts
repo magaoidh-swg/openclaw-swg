@@ -316,7 +316,8 @@ export const RELIC_FIND = "relic_destroy_tusken_raider";
 export const FIND_TARGET = "gm_find";
 /** What a prop is when no template is given: a small crate, which a player opens. */
 export const PROP_TEMPLATE = "object/tangible/container/loot/loot_crate.iff";
-export const PROP_TEMPLATE_PATTERN = /^object\/[a-z0-9_/]{1,150}\.iff$/;
+/** A prop is a thing, as a world object is: never a building, a creature or a ship. What it does is checked apart (templates.ts). */
+export const PROP_TEMPLATE_PATTERN = /^object\/(static|tangible)\/[a-z0-9_/]{1,140}\.iff$/;
 export const PROP_MINUTES_MAX = 720;
 /** Most tasks the game keeps open together (its "phase"). */
 export const CHRONICLE_TOGETHER_MAX = 4;
