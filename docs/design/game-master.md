@@ -2899,7 +2899,7 @@ stateDiagram-v2
     [*] --> Offered: a fresh store, no names and no turns
     [*] --> NotOffered: a store with names or turns, a running server
     Offered --> Game: the first page opens the setup
-    Game --> Ruleset: the bridge answers
+    Game --> Ruleset: the game answers (its bridge, or the driver's own check)
     Ruleset --> ModelKey: a ruleset is chosen
     ModelKey --> Names: a provider can be reached
     Names --> FirstTell: an agent has a name switched on
@@ -2912,6 +2912,8 @@ stateDiagram-v2
 | Question | Answer |
 |---|---|
 | When is it offered by itself? | On the first page, while the store holds no name and no turn and the setting `setup.done` is not saved. A running server that upgrades has names or turns, so it never sees it uninvited |
+| When is the game connected? | When the game answered (`gameStep` in `apps/web/src/lib/setup.ts`, #364): its GM bridge said what it is (the overview's `bridge`), or, for a driver with no bridge, its own check of who is online passed (`online`). Otherwise the step stays to do and says why: the overview's `error`, the reason in `online` (`unavailable: …`), no game set in the configuration, or a game whose bridge does not answer (the swg-source driver sends `bridge: null` then). What `online` lists is not repeated: on Core3 it holds accounts and addresses |
+| Can the step be done with Official? | Yes: on a store with no ruleset, Official's card has **Keep Official** (`choiceButton` in `apps/web/src/lib/rules.ts`, #364), which saves Official. It loosens nothing, so it asks for no password, on an open deployment too |
 | What does the first choice of a ruleset ask? | Nothing more, on a fresh store with a password: nothing set is loosened (`firstChoiceFree`). On an open deployment a ruleset looser than Official is refused with what to set, as everywhere |
 | What does it save of its own? | Only `setup.done` (a row of `setting`), when a person presses Done or Skip it for now. Every other step saves what its own page saves |
 | What survives a restart? | All of it: each step reads the store and the Studio again, and `setup.done` is in the store |

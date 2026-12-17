@@ -298,8 +298,9 @@ async function main(): Promise<void> {
           roles: [...new Set(roles.map((r) => r.name))],
           setting: settings.setting,
           online: game ? await game.online().catch((e: unknown) => `unavailable: ${e instanceof Error ? e.message : String(e)}`) : undefined,
-          // What the game's bridge said it is (hello), and what this service uses that it lacks. Undefined while the game is not up.
-          bridge: await game?.gm.bridgeView().catch(() => undefined),
+          // What the game's bridge said it is (hello), and what this service uses that it lacks. Null while the game or its
+          // bridge does not answer: the setup page tells that from a driver with no bridge (#364).
+          bridge: (await game?.gm.bridgeView().catch(() => undefined)) ?? null,
           // What the Now page warns about: a character that answers by itself and has said all it may this hour.
           voiceCeilings: await sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings)
             .then((store) => voiceCeilings(store, Date.now()))

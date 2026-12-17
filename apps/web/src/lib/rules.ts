@@ -49,6 +49,17 @@ export function wouldChange(v: RulesView, to: "official" | "relaxed"): Array<{ t
     .map((s) => ({ title: s.title, from: s.values.find((x) => x.value === s.value)?.label ?? s.value, to: s.values.find((x) => x.value === s[to])?.label ?? s[to] }));
 }
 
+/**
+ * The button of a ruleset's card (#364): "Choose" one this server does not have, and "Keep" the one it is held to while
+ * nobody has chosen (a store with no ruleset is held to Official, and keeping it saves the choice; it loosens nothing, so
+ * it asks for no password). None while running tools from the pages is off.
+ */
+export function choiceButton(v: Pick<RulesView, "actions" | "ruleset" | "from">, r: { id: RulesView["ruleset"]; label: string }): string | undefined {
+  if (!v.actions) return undefined;
+  if (v.ruleset !== r.id) return `Choose ${r.label}`;
+  return v.from === "unset" ? `Keep ${r.label}` : undefined;
+}
+
 /** Would this value loosen the switch: further toward Relaxed's than the one it has? */
 export function loosens(s: RulesView["switches"][number], value: string): boolean {
   const at = (x: string) => s.values.findIndex((v) => v.value === x);
