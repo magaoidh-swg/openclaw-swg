@@ -7,8 +7,7 @@
  * The turn desk (turns.ts) decides whether it starts a turn: a name answered here for that mode, its
  * agent on, the name's limits for the day.
  *
- * These are the rules the OpenClaw channel plugin held while the game master ran on an agent host
- * (plugins/swg-source-nge/chat/scene.ts), now the service's: only what a player caused, one turn for
+ * The rules (docs/design/game-master.md, "What a tells channel must do"): only what a player caused, one turn for
  * each player and scene per read, at most six moments, nothing for a lane whose turn runs (it reads
  * the scene itself), nothing from before the service started reading, and characters that answer by
  * themselves wake nobody.

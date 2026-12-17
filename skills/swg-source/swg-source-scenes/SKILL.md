@@ -44,9 +44,8 @@ starts and when it ends.
 ## When your turn has ended and the scene has not
 
 Stay in the loop while the player is talking or fighting: a scene with nobody listening is a
-statue. When you do end your turn with actors still standing, a channel that follows the game
-(the OpenClaw tells channel does) brings you back: a message that starts with `(scene <id>)` is
-what your actors sensed after you left, not a tell from the player.
+statue. When you do end your turn with actors still standing, the service brings you back: a turn
+that starts with what your actors sensed after you left is not a tell from the player.
 
 - Read it as events, then `scene_events scene=<id> wait_seconds=0` for anything else new.
 - Answer through the actor (`actor do=say`), never with a tell. What you write as your

@@ -91,7 +91,7 @@ around it.
 | Game master service | `packages/core`, `packages/web`, `drivers/swg-source` (SWG Source, NGE), `drivers/core3` (SWGEmu Pre-CU) | TypeScript on Node. The MCP endpoint, the guards, the store (PostgreSQL or SQLite), the data API |
 | Web application | `apps/web` | React, shadcn/ui, built with Bun |
 | Studio service | `apps/studio` | Python 3.15, FastAPI, Strands Agents. Holds the models and their keys; the authoring agent, a character's voice, and the runner that answers the names answered here |
-| OpenClaw channel plugins | `plugins/` | In-game tells to an agent. No tools |
+| The Core3 server's OpenClaw channel plugin | `plugins/swg-emu-precu` | In-game tells to an agent host, for the Pre-CU server until its names are answered here (issue #229). No tools. Nothing new is built on it |
 | Guides for in-game agents | `skills/<driver>/`, `prompts/` | Served with the tools by the product. `npm run gen` after editing. Not the skills below |
 | The game's side | The GM bridge scripts live with the game's scripts, in the SWG Source forks; `bridge/` here says which files they are and cuts a release of them with an install step (`bridge/README.md`) | A change there needs a new game image and a restart, and a new release |
 

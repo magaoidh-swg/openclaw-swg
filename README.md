@@ -121,10 +121,14 @@ application shows them and lets a person choose each mode's approval policy and 
 characters.
 
 The agents are the product's own, one for each mode, listed on the Agents page: the Game master,
-Support, the Narrator, the Studio author, QA and the Developer. Each can be switched off, and is
-then refused whatever key it comes with. A program outside the application (an agent host, a
-coding tool) connects as one with a key made there, shown once; the service keeps only a hash of
-it ([how](docs/stack.md#connect-a-program-as-an-agent)). A key set as an environment variable is its
+Support, Staff, the Narrator, the Studio author, the Reviewer, QA and the Developer. Each can be
+switched off, and is then refused whatever key it comes with. Every one of them runs inside the
+application, on the Strands Agents SDK in the Studio service, with the model key entered on the
+Settings page; players reach them through the names of the Names page. QA and the Developer are the
+exception: a test runner or your own coding agent, a program that connects to the MCP endpoint as
+one with a key made there, shown once; the service keeps only a hash of it
+([how](docs/stack.md#connect-a-program-as-an-agent)). The MCP endpoint is also what the runner's own
+turns use. A key set as an environment variable is its
 mode's agent's. The activity log, the approvals and the budgets name the agent.
 
 | Mode | For | Holds | Waits for a person | Acts on |
@@ -138,9 +142,8 @@ mode's agent's. The activity log, the approvals and the budgets name the agent.
 | `narrator` | Recaps, and a player's questions about their own story | Reads, the canon, the story memory, narration | The risky actions | Any player, with words |
 
 Only the developer and QA can run code in the game or read the database; only the developer can
-stop the server. A player's message must never reach an agent in developer mode: in game, the
-owner's characters are bound to one agent and everyone else to another
-([the set-up](plugins/swg-source-nge/README.md#two-agents-the-owners-and-everyone-elses)).
+stop the server. A player's message must never reach an agent in developer mode: no name in game
+can be bound to it ([a tell's way in](docs/design/game-master.md#a-tells-way-in)).
 
 A person in the web application acts through the same tools, recorded as `operator`
 ([docs/stack.md](docs/stack.md#acting-from-the-web-application)).
@@ -245,15 +248,20 @@ is, and the detail of how far it was tried:
 | News and voices from the resource report: headlines by rule (a type of rare quality found or leaving, a worked type gone and what came, a price that moved), two at most in an edition; the asking prices in what a character that answers is told; nobody named | Built as a first version; tested against a made-up database. Not yet tried with a real database or players |
 | The resource report: the game's database read every 15 minutes with constant, read-only queries; live resource types by planet with days left, what is rare, harvesters and asking prices as aggregates behind a floor of three owners; the tool `resources`, two lines in the situation report, the Resources page; `grant` refuses a resource crate | Built as a first version; tested against a made-up database, and the page looked at in a browser. **The queries have not been run against a real database yet** |
 
-## In-game tells (OpenClaw)
+## In-game tells
 
-MCP is pull-only: a server cannot wake an agent when a player sends a tell. For OpenClaw, the
-plugins in `plugins/` add that as a channel, so players talk to the agent with `/tell`:
+A player talks to the game master with `/tell <name>`. The service reads the game's tells itself,
+routes each by the Names page, and this application's own agent answers it: a turn of the runner
+in the Studio, with the name's mode's tools through the MCP endpoint and a key made for that turn
+([a tell's way in](docs/design/game-master.md#a-tells-way-in),
+[a turn of the runner](docs/design/game-master.md#a-turn-of-the-runner)). Nothing else has to be
+installed or run. The game's events (a line heard in a scene, a finished quest, a returning player)
+start turns the same way.
 
-| Plugin | Server | |
-|---|---|---|
-| [`swg-source-nge`](plugins/swg-source-nge) | SWG Source | The tells channel. Tools come from the MCP server |
-| [`swg-emu-precu`](plugins/swg-emu-precu) | Core3 | The tells channel. Tools come from the MCP server |
+On Core3 (Pre-CU) the service reads the game's agent inbox when `tellIntake` is `on`
+([docs/core3.md](docs/core3.md)). Until that server is moved to it, its OpenClaw channel plugin
+[`swg-emu-precu`](plugins/swg-emu-precu) is kept in `plugins/` for the agent host that still reads
+that inbox.
 
 ## Layout
 
@@ -268,7 +276,7 @@ apps/web/                the web application (React, Bun) and the stack's entry
 apps/studio/             the studio service (Python)
 deploy/                  the stack as a compose file
 bridge/                  the game's side (the GM bridge): which files of the SWG Source forks, its install step, its release
-plugins/                 OpenClaw adapters: in-game tells channels
+plugins/                 the Core3 server's OpenClaw tells channel, until that server is answered here
 skills/                  how-to guides for in-game agents, baked into each driver
 prompts/                 system prompt examples
 site/                    the project site (GitHub Pages)

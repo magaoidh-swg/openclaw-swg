@@ -8,7 +8,8 @@ not written). Built parts differ in how far they have been tried, and section 10
 
 ## 1. The short version
 
-- An AI agent plans a story and directs it through this MCP server's tools.
+- An AI agent plans a story and directs it through this MCP server's tools. Every agent of the
+  product runs inside the application, on the Strands Agents SDK in the Studio service.
 - A **quest** the AI writes becomes an ordinary game object in the player's journal. From then on
   the **game** runs it and saves it. The AI is not needed for the player to progress, and the
   quest survives restarts and absences like any other quest.
@@ -27,13 +28,10 @@ not written). Built parts differ in how far they have been tried, and section 10
 ```mermaid
 flowchart TB
     people["Owner, admins<br/>browser"]
-    subgraph host["Agent host (any MCP client)"]
-        agent["In-game AI agents<br/>plan, write, decide"]
-        guides["Guides they load:<br/>storytelling, chronicles, scenes"]
-    end
+    coder["The owner's coding agent, a test runner<br/>any MCP client, developer or QA key"]
     subgraph stack["swg-gamemaster (this repository)"]
         web["Web application<br/>React: pages, Canon editor, Studio chat"]
-        studio["Studio service<br/>Python: the authoring agent"]
+        studio["Studio service<br/>Python, Strands: the authoring agent,<br/>the runner that answers the names"]
         core["Game master service<br/>Node: MCP endpoint, tools, guards, data API"]
         store[("PostgreSQL<br/>stories, activity, events, tells, canon, conversations")]
         journal[("Change journal<br/>file on disk")]
@@ -49,11 +47,11 @@ flowchart TB
     people --> web
     web -- "/api" --> core
     web -- "/studio" --> studio
-    studio -- "/mcp, role author" --> core
+    studio -- "/mcp, role author, or a turn's token" --> core
+    studio -- "/runner: claim a turn, report its end" --> core
     studio --> model
     studio --> store
-    agent -- "/mcp (stateless HTTP)" --> core
-    guides -.-> agent
+    coder -. "/mcp (stateless HTTP)" .-> core
     core --> store
     core --> journal
     core -- "one console line per call" --> bridge
@@ -67,8 +65,8 @@ flowchart TB
 
 | Layer | What it is | What it knows | Status |
 |---|---|---|---|
-| Agent | A language model on any MCP client. One with the main token is in developer mode and holds every tool; one with another mode's token (QA, support, game master, author, narrator) holds only that role's tools, inside that role's limits (section 4) | The story: premise, cast, what has happened in this conversation | Built (the host's part) |
-| Guides | Three skills served by this server | How to read a situation, plan, write a chronicle, run a scene | Built |
+| Agent | A language model run by the Studio service on Strands Agents: a turn of the runner for a name of the Names page (game master, support, staff, author, narrator), the authoring agent, the review job. Each holds only its role's tools, inside that role's limits (section 4), through `/mcp`. The owner's coding agent or a test runner may connect over MCP as well, with a developer or QA key | The story: premise, cast, what has happened in this conversation, the kept conversation of a player | Built |
+| Guides | Skills served by this server, in the instructions and the guide tool | How to read a situation, plan, write a chronicle, run a scene | Built |
 | Game master service | TypeScript on Node, one instance per game server with one driver: the MCP endpoint, that driver's tools (named for what they do, with no prefix for the kind of server) and their guards, and a data API for the web application | It validates, forwards, reports, and journals changes | Built |
 | Store | PostgreSQL, or one SQLite file when the game master service runs alone | Stories (`story`), every tool call (`activity`), every event the game reported, the canon (`canon`, `draft`) | Built |
 | Web application | React, shadcn/ui and assistant-ui, built with Bun; served by the stack's entry, which also routes `/api`, `/studio` and `/mcp`. One application for every driver: it shows the pages this server has ([how that is known](architecture.md#one-instance-one-driver-plain-tool-names)) | Nothing of its own: it shows the store, edits the canon, and holds the chat | Built |
@@ -83,7 +81,8 @@ flowchart TB
 |---|---|
 | **MCP** as the interface | Any agent can connect, not one product. Tools describe themselves; guides and instructions travel with the server |
 | **Stateless HTTP** for MCP | No per-client session: every call stands alone, so clients and agents can come and go. The server's own data sits behind the interface, as with any web service |
-| **Modes by token** | The agent that answers players gets a token that opens only a game master's tools, with its limits and its approval policy; the owner's agent gets another. The limit is in the server, not in the prompt |
+| **Modes by token** | A turn that answers a player gets a token made for it that opens only its name's mode, for that player, with the mode's limits and approval policy; the owner's coding agent gets another. The limit is in the server, not in the prompt |
+| **Every agent inside, on Strands** | One place answers a name, with one set of prompts, its model and key on the Settings page, its cost recorded, and nothing else to install ([where the agents run](../proposals/agents-inside.md)) |
 | **A second service in Python for the chat's agent** | The authoring agent is not on the tool path and gains from the Python agent libraries. It knows the game only through `/mcp`, with a role that can read and write drafts, so nothing about the game exists twice and the guards and the activity log apply to it |
 | **Drafts need a person** | An agent's draft becomes canon only when a person approves it. An authoring agent that could publish by itself could change the tone of a server on a misread request |
 | **React, shadcn/ui, assistant-ui, Bun** for the web application | Components the repository owns, and a chat thread that shows text and tool calls as they stream |
@@ -155,24 +154,24 @@ game master service (`drivers/swg-source/roles.ts`) and none of them a sentence 
 A character's voice (a placed character that answers by itself) is not a mode: it is a model with
 no token and no tools, asked for one line.
 
-**Which message reaches which mode.** The mode is the token an agent connects with. Which agent a
-player's message reaches is decided where the agent runs, and checked by the channel:
+**Which message reaches which mode.** The mode is the token an agent's calls carry. A player's
+message reaches the mode of the name it was sent to, decided by the service from the Names page and
+what the game says about the sender ([a tell's way in](#a-tells-way-in)):
 
 ```mermaid
 flowchart LR
-    owner["The owner's character<br/>/tell Holocron ..."]
-    player["Any other character<br/>/tell Holocron ..."]
+    player["A character in game<br/>/tell Holocron ..."]
     person["A person in the<br/>web application"]
     studiochat["A person in the Studio"]
-    subgraph channel["In-game channel (OpenClaw plugin)"]
-        allow["allowFrom, access:<br/>may this character write at all?"]
-        route["The host's bindings<br/>choose the agent"]
-        check["owners, ownerAgentId:<br/>is that agent allowed<br/>for this sender?"]
+    coder["The owner's coding agent<br/>or a test runner, over MCP"]
+    subgraph routing["Game master service: the names"]
+        allow["access, lowest admin level:<br/>may this character use the name?"]
+        bound["The name's mode:<br/>one the runner can answer,<br/>never developer or QA"]
     end
-    subgraph agents["Agents, one token each"]
-        dev["Owner's agent<br/>developer token"]
-        gm["Players' agent<br/>game master or support token"]
+    subgraph agents["Agents"]
+        turn["A turn of the runner<br/>a token for this turn and this player"]
         authoragent["Authoring agent<br/>author token"]
+        keyed["Developer or QA key"]
     end
     subgraph service["Game master service"]
         view["The token's view:<br/>its tools"]
@@ -180,15 +179,12 @@ flowchart LR
         policy["Its approval policy"]
         tool["The tool, and its guards"]
     end
-    owner --> allow
     player --> allow
     allow -- "refused" --> drop["Not passed on"]
-    allow --> route --> check
-    check -- "the owner, to the owner's agent" --> dev
-    check -- "anyone, to the players' agent" --> gm
-    check -- "a player, to the owner's agent" --> drop
+    allow --> bound --> turn
     studiochat --> authoragent
-    dev & gm & authoragent --> view --> limits
+    coder --> keyed
+    turn & authoragent & keyed --> view --> limits
     limits -- "outside the role" --> refused["Refused: not parked"]
     limits --> policy
     policy -- "waits" --> approvals["Approvals page"]
@@ -199,8 +195,7 @@ flowchart LR
 
 | Question | Answer |
 |---|---|
-| What stops a player's tell from reaching an agent with `eval`, `sql`, `grant` or `restart`? | Three things, each enough alone to refuse: the players' agent holds a token whose role has none of those tools; the host allows the developer server's tools for the owner's agent only; and the channel does not dispatch a tell to the owner's agent unless its sender is in `owners` ([the set-up](../../plugins/swg-source-nge/README.md#two-agents-the-owners-and-everyone-elses)) |
-| And if only one agent is set up, with the main token? | Then players reach developer mode, which is what this design removes. Until a second agent exists, set the developer's policy to "Risky actions wait" on the Modes page: that is how the main token behaved before the modes |
+| What stops a player's tell from reaching an agent with `eval`, `sql`, `grant` or `restart`? | Two things, each enough alone to refuse: no name can be bound to a mode that holds them (`checkName`: only a mode the runner can answer, and a mode with every tool never for everyone), and a turn's token opens only its name's mode, for the player who asked. The developer's and QA's keys are given to programs the owner runs, which no tell reaches |
 | Can a person's approval get a call past a role's limits? | No. An approved call is run through the asker's role, and the limits are asked again. Support's grant of credits fails when run, as it does when asked |
 | How does support give back a quest item without becoming a shop? | `grant` in that role takes one `static_item` or `template` whose name the game's own quest tables contain (`datatables/questlist`, `datatables/questtask`), one at a time, and only as a call of a ticket's plan, which waits for a person who sees what the agent read and why it proposes this. Whether this player lost it is for the agent to show by reading, and for the person to judge |
 | Where are the policy of a mode and the test characters kept? | In the store's `setting` table once a person saves them on the Modes page; until then the settings file's value stands, and after it the mode's own. They are read from the store for every call |
@@ -1304,7 +1299,7 @@ sequenceDiagram
 | Question | Answer |
 |---|---|
 | Why a tool of its own, and not a way of `narrate`? | `narrate` is words one way, and the narrator role holds it for exactly that. A question has an answer to read, a state and a time limit, and reading the answer is a read while asking is a change: on `narrate` the two could not be told apart by the roles and the approval policy |
-| How does the agent get the answer? | It reads it (`ask action=answer`, which waits like `scene_events`). The OpenClaw channel also wakes the agent with a message when the answer event is written, as it does for a scene event |
+| How does the agent get the answer? | It reads it (`ask action=answer`, which waits like `scene_events`). The answer also starts a turn in the lane of the turn that asked ([turns the game starts](#turns-the-game-starts)), as a scene event does |
 | What if the player logs out with the window open? | The game writes nothing. The service records "no answer" when the question's minutes are over (the clock looks every minute, and whenever an answer is read) |
 | What survives a restart of the service? | The question and its state are in the store. An answer written while the service was down is read from the event file when it is back, from the place it had reached |
 | What survives a restart of the game? | Not the window: it is gone with the game, and nothing is written. The question ends as "no answer" when its time is over |
@@ -1361,7 +1356,7 @@ flowchart TB
 
 | Layer | Where | What it does |
 |---|---|---|
-| The line's reader | `packages/core/tells.ts` | One line of the inbox as a tell, its key, and who is staff out of an `inspect` line. Shared with the OpenClaw channel plugin, so both read a line alike |
+| The line's reader | `packages/core/tells.ts` | One line of the inbox as a tell, its key, and who is staff out of an `inspect` line |
 | The rules | `packages/core/route.ts` | For a tell, the names and what is known of the sender: routed to a name and its mode, or refused with one reason. Also what makes a name savable. Pure, with unit tests |
 | The intake | `drivers/swg-source/tells.ts` | Follows the file by byte offset with the tailer that follows the event file, asks the game about a sender, and saves its place |
 | Taking one tell in | `packages/core/intake.ts` | Keeps the tell once, routes it by the names table, hands a routed tell to the desk, and sends the one refusal answer. Every driver's |
@@ -1691,12 +1686,12 @@ The owner's four expectations for the agents that run inside (issue #211), and w
 | **Plugins** | Further tools come through the MCP endpoint, as code in this service (a tool in `tools.ts`, held to the roles and approvals), so every agent, inside or outside, gets the same guarded tool. Inside a turn the Studio could add Strands tools or hooks; it adds none: the turn's tools are exactly what its token opens | Deliberately not offered: a shell, files, the web, another MCP server, or a Strands tool or hook a server adds, because none of it would pass through the roles, the approvals, the budgets or the log (principles 1 and 7) |
 | **The same personas** | A name speaks as its prompt (#144): a live version or its mode's built-in prompt from `roles.ts`. A turn the game started uses the same name, prompt and lessons as that name's tells, so the game master is one character whether a tell or an event wakes it | An external agent gets the mode's built-in prompt and no lesson; a name answered here is the one place its edited prompt is used |
 
-#### The channel plugin's rules, held by the service
+#### What a tells channel must do, and where the service does it
 
-Every rule of the OpenClaw channel plugin (`plugins/`, decision document section 4.2), and where it
-is now:
+Every rule a channel that hands players' tells to an agent needs (the list the decision document
+keeps, section 4.2), and where the service holds it:
 
-| The plugin's rule | Now |
+| The rule | Where |
 |---|---|
 | `allowFrom`: who may tell the agent | Held: a name's access, everyone, the server's team or a list of characters (`route.ts`, the Names page) |
 | `access` `admins`: the game's admins only | Held: access `staff`, asked of the game through `inspect` (`route.ts`, `tells.ts`) |
@@ -1715,10 +1710,9 @@ is now:
 | An answer in a window an agent opened (`qa-`, `qt-`) wakes it | Held: the window keeps the turn that opened it, and the answer starts a turn in that lane |
 | Characters that answer by themselves (`wv-`, `sv-`) wake nobody | Held (`wake.ts`) |
 | A scene message gets no notices and no reply as a tell | Held: a turn the game started is quiet |
-| The host's own notices are not sent to players | Not needed: there is no host |
 | An owner's tells reach the developer's agent, and no one else's do (`ownerAgentId`, `owners`, the route check) | Dropped on purpose: no name leads to the developer mode, and a mode that holds every tool cannot be bound to a name everyone may use (`checkName`) |
 | Text only; a player must be online; `/reply` does not work | The game's: unchanged. An answer to an offline player is kept as `undelivered` |
-| The host's durable queue of tells, and its retention | Held: turns are rows, kept thirty days |
+| A durable queue of tells, and its retention | Held: turns are rows, kept thirty days |
 | (Added) A person's decision on a call or a plan wakes the turn that asked | New: `approval.turn`, a `decided` turn |
 
 ### An approval
@@ -3407,7 +3401,7 @@ sequenceDiagram
 | Names checked before a tool sends anything; what a character knows, and the six questions | Automated tests: the lookups against a made-up container, every tool against the made-up game (refused with close names and nothing sent, a known name passed, tables that cannot be read), the awk programs run by hand against a checkout of the game's tables; the exam's grading with made-up replies. Not run against a live game, and the six questions were not put to a real model |
 | Approvals: a risky call parked, approved, refused, expired; the operator's own call; a role's policy | Automated tests of the rules, of the store on SQLite and PostgreSQL, of the data API, and of the tools against the made-up game. Not yet driven in a browser or in game |
 | Support tickets: the rules, a plan as one approval, the support role's changes only through a plan, the Tickets pages | Automated tests of the rules, of the store on SQLite and PostgreSQL, of the data API and the pages' rules, and of the whole path against the made-up game through the support role's view (a lost quest item from the report to the closed record, a plan with credits refused, an unplanned call refused, a refused and an expired plan, a restart between every step). The pages driven in a browser against the service with no game: see the changelog. Not yet tried in the game with an agent and a player |
-| Modes: each role's tools, limits, target rule and policy; old role names; the Modes page's settings | Automated tests of the rules, of the whole service over the made-up game (support, QA, game master, developer, a saved policy across a restart on SQLite), of the data API, of the channel's routing check, and of the page's rules. Run for real without a game: the service started with a support token and a token under an old name, called over MCP in each mode, and the Modes page driven in a browser (a policy and the test list saved, a protected name refused, both still there after a reload). Not yet tried in the game, or on an agent host with two agents |
+| Modes: each role's tools, limits, target rule and policy; old role names; the Modes page's settings | Automated tests of the rules, of the whole service over the made-up game (support, QA, game master, developer, a saved policy across a restart on SQLite), of the data API, of the routing of names, and of the page's rules. Run for real without a game: the service started with a support token and a token under an old name, called over MCP in each mode, and the Modes page driven in a browser (a policy and the test list saved, a protected name refused, both still there after a reload). Not yet tried in the game |
 
 Played on a live server with a test character on 2026-12-16 (0.23.0 and 0.23.1):
 

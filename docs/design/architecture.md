@@ -3,7 +3,8 @@
 ## Layers
 
 ```
- agent (OpenClaw, Claude, Codex, custom)                speaks MCP only
+ agent: the application's own (the Studio's runner),     speaks MCP only
+        or your coding agent (Claude Code, Codex)
         |
         v
  MCP server  (this repository, one instance per game server)
@@ -144,15 +145,17 @@ Three places, all of which travel with the server to any client:
 3. **Tool results**: the next step, at the moment it matters ("player offline").
 
 Skills cover what no single tool can say: the order of work across tools, how the game's data is
-laid out, what to do when something breaks. A persona and an owner's preferences belong to the
-host, not here; `prompts/` holds a starting point for each kind of server.
+laid out, what to do when something breaks. A persona and an owner's preferences are a name's
+prompt on the Prompts page; `prompts/` holds a starting point for each kind of server.
 
-## Adapters (`plugins/`)
+## Tells
 
-MCP is pull-only, so a tell from a player cannot wake an agent. The OpenClaw plugins add an
-in-game `/tell` channel per server. They are the only code that imports a host's SDK. On SWG Source
-the channel can restrict who may talk to the agent (`access`: all, admins, or god mode), by asking
-the game who the sender is.
+MCP is pull-only, so a tell from a player cannot wake an agent connected over it. The service reads
+the game's tells itself and hands each to this application's runner, which answers it as a turn of
+the name it was sent to ([a tell's way in](game-master.md#a-tells-way-in)). Who may use a name is
+decided by the service, asking the game who the sender is. The one adapter left in `plugins/` is the
+Core3 server's OpenClaw channel, kept until that server's names are answered here; it is the only
+code that imports a host's SDK.
 
 ## Deployment
 

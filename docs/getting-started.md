@@ -16,10 +16,10 @@ edited by hand. If one fails for you, that is worth an issue.
 | | |
 |---|---|
 | A web application at `http://<host>:8080/` | See what agents did, write and approve the world's canon, chat with an authoring agent, approve what waits |
-| An MCP endpoint at `http://<host>:8080/mcp` | Any MCP client (a coding agent, an agent host) gets the tools, with a token that carries its mode |
+| An MCP endpoint at `http://<host>:8080/mcp` | The application's own agents use it; your coding agent can too, with a key that carries its mode |
 | Tools that read your server | `status`, `online`, `logs`, `find`, `read`, `catalog`, `sql`. These work without the bridge |
 | Tools that act in the game | Everything else. These need the bridge in your game (step 1) |
-| Players talking to an agent with `/tell` | Not part of this guide's first run. It needs a changed chat server and an agent host with a plugin (step 7) |
+| Players talking to the game master with `/tell` | Not part of this guide's first run. It needs a changed chat server and a name on the Names page (step 7) |
 
 ## What you need
 
@@ -195,18 +195,18 @@ on the Agent activity page under the name you gave it.
 
 ### 7. Players talking to an agent in game (rough, and not needed to try the product)
 
-A player's `/tell` reaches an agent only when three more things are there:
+A player's `/tell` reaches the game master when three more things are there:
 
 1. A chat server built with the change in
    [magaoidh-swg/swgsource-src](https://github.com/magaoidh-swg/swgsource-src) (branch
    `magaoidh`, the commits that add the agent chat inbox), and `[ChatServer] agentChatName=<a
    name>` in the game's configuration. This is C++: it needs a build of the server.
-2. An agent host that can be woken by a message. The plugin in this repository is written for
-   OpenClaw ([plugins/swg-source-nge](../plugins/swg-source-nge/README.md)).
-3. That host's configuration: the MCP server entry, the agent, the channel.
+2. On the **Names** page, that name, bound to a mode (the game master, or Support) and to who may
+   use it. This application's own agent answers it: nothing else is installed.
+3. On the **Settings** page, a model and its key for **Answering a player in game** (**Try it**
+   says whether it works), and `GM_RUNNER_KEY` in `.env` ([stack.md](stack.md#tells-and-names)).
 
-A design that removes the second and third is in
-[proposals/agents-inside.md](proposals/agents-inside.md). It is not built.
+How it works: [a tell's way in](design/game-master.md#a-tells-way-in).
 
 ### Stopping, and removing it
 

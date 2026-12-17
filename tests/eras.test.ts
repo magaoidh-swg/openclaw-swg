@@ -8,15 +8,20 @@ import { describe, expect, it } from "vitest";
 
 const ERAS = {
   "swg-emu-precu": { era: "SWGEmu Pre-CU (Core3)" },
-  "swg-source-nge": { era: "SWG Source pure NGE" },
 } as const;
 
 const root = new URL("../plugins/", import.meta.url);
 const json = (path: string) => JSON.parse(readFileSync(new URL(path, root), "utf8"));
+/**
+ * The plugins of this checkout: a folder with a package.json. A build leaves `plugins/<id>/dist/`
+ * behind, ignored by git, after a plugin is renamed or removed (swg-source-cuh, swg-source-nge):
+ * an old clone still has that folder, and it is no plugin.
+ */
+const plugins = () => readdirSync(root).filter((id) => existsSync(new URL(`${id}/package.json`, root)));
 
 describe("per-era plugins", () => {
-  it("plugins/ holds exactly one folder per era", () => {
-    expect(readdirSync(root).sort()).toEqual(Object.keys(ERAS).sort());
+  it("plugins/ holds exactly one plugin per era", () => {
+    expect(plugins().sort()).toEqual(Object.keys(ERAS).sort());
   });
 
   for (const id of Object.keys(ERAS)) {

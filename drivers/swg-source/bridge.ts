@@ -210,7 +210,7 @@ export function completeLines(body: string): { lines: string[]; bytes: number } 
 
 // ---------------------------------------------------------------- inbox (tells to the agent)
 
-// One line of agent-inbox.jsonl (§4). Its reader is shared with the OpenClaw channel plugin: packages/core/tells.ts.
+// One line of agent-inbox.jsonl (§4). Its reader is packages/core/tells.ts.
 export { parseInboxLine, type InboxTell } from "../../packages/core/tells.js";
 
 // ---------------------------------------------------------------- arguments
