@@ -14,7 +14,7 @@
 import { accountKey } from "../../packages/core/attendance.js";
 import { accountLabel, AUDIT_DAYS_DEFAULT, AUDIT_DAYS_MAX, LOG_LINES_TO_ADD, notCovered, parseLogging, parseTeam, teamScript, type LoggingFacts, type LogReadOutcome, type NotCovered, type TeamRead } from "../../packages/core/audit.js";
 import { fmt } from "../../packages/core/budget.js";
-import { LOG_READ_BYTES, LOG_ROWS_MAX, parseLogChunk, readGameLog, safeLogPath, teamIndex, type GameLogAction, type LogFile, type TeamIndex } from "../../packages/core/game-log.js";
+import { joinHousekeeping, LOG_READ_BYTES, LOG_ROWS_MAX, parseLogChunk, readGameLog, safeLogPath, teamIndex, type GameLogAction, type Housekeeping, type LogFile, type TeamIndex } from "../../packages/core/game-log.js";
 import type { Store } from "../../packages/core/store.js";
 import { changesSomething } from "./changes.js";
 import { accountSecret } from "./events.js";
@@ -81,6 +81,11 @@ export interface GameLogView {
   why?: string;
   /** Why one log that is on could not be read. */
   problems: string[];
+  /**
+   * The client's own requests of the team's characters in god mode (#389), counted by character and command and not in
+   * `actions`. Their lines are given only when asked for (`housekeeping`); otherwise `actions` is empty.
+   */
+  housekeeping: Housekeeping;
 }
 
 const ROWS = 50;
@@ -167,8 +172,8 @@ export function createAudit(d: AuditDeps) {
   }
 
   /** The game's two logs: each that is on is read once (both may be one file), and their team's lines put together. */
-  async function gameLog(log: LoggingFacts, index: TeamIndex, matched: GameLogView["matched"], since: string, signal?: AbortSignal): Promise<{ view: GameLogView; reads: { customerService?: LogReadOutcome; godMode?: LogReadOutcome } }> {
-    const empty = { files: [], actions: [], lines: 0, team: 0, matched, problems: [] };
+  async function gameLog(log: LoggingFacts, index: TeamIndex, matched: GameLogView["matched"], since: string, shown: boolean, signal?: AbortSignal): Promise<{ view: GameLogView; reads: { customerService?: LogReadOutcome; godMode?: LogReadOutcome } }> {
+    const empty = { files: [], actions: [], lines: 0, team: 0, matched, problems: [], housekeeping: joinHousekeeping([]) };
     const on = (["customerService", "godMode"] as const).filter((k) => log[k] === "on" && log.files?.[k]);
     if (!on.length) {
       const why =
@@ -184,6 +189,7 @@ export function createAudit(d: AuditDeps) {
     }
     const reads: { customerService?: LogReadOutcome; godMode?: LogReadOutcome } = {};
     const view: GameLogView = { ...empty, files: [], actions: [], problems: [] };
+    const kept: Housekeeping[] = [];
     for (const [path, keys] of byPath) {
       const r = await readLog(path, index, since, signal);
       for (const k of keys) reads[k] = r.read ? { read: r.read } : { why: r.why ?? "not read" };
@@ -194,16 +200,22 @@ export function createAudit(d: AuditDeps) {
       }
       for (const f of r.files ?? []) view.files.push({ log: names, ...f });
       view.actions.push(...r.read.actions);
+      kept.push(r.read.housekeeping);
       view.lines += r.read.lines;
       view.team += r.read.team;
     }
     view.actions = view.actions.sort((a, b) => (a.ts < b.ts ? 1 : a.ts > b.ts ? -1 : 0)).slice(0, LOG_ROWS_MAX);
+    const housekeeping = joinHousekeeping(kept);
+    view.housekeeping = shown ? housekeeping : { ...housekeeping, actions: [] };
     return { view, reads };
   }
 
   return {
-    /** The report, from the store, the game's database, its configuration and its logs. Read only; never throws for the game's part. */
-    async report(days: number = AUDIT_DAYS_DEFAULT, signal?: AbortSignal): Promise<AuditReport> {
+    /**
+     * The report, from the store, the game's database, its configuration and its logs. Read only; never throws for the
+     * game's part. `housekeeping`: give the lines of the client's own requests too, not only their count (#389).
+     */
+    async report(days: number = AUDIT_DAYS_DEFAULT, signal?: AbortSignal, o: { housekeeping?: boolean } = {}): Promise<AuditReport> {
       if (!Number.isInteger(days) || days < 1 || days > AUDIT_DAYS_MAX) throw new Refusal(`days: how far back, a whole number from 1 to ${AUDIT_DAYS_MAX}`);
       const store = await d.store();
       const since = new Date(Date.parse(d.iso()) - days * 86_400_000).toISOString();
@@ -220,7 +232,7 @@ export function createAudit(d: AuditDeps) {
       const log = await logging(signal);
       const theTeam = await team(store, signal);
       const index = teamIndex(theTeam.read?.characters ?? [], theTeam.view.from);
-      const game = await gameLog(log, index, theTeam.read ? "account" : "name", since, signal);
+      const game = await gameLog(log, index, theTeam.read ? "account" : "name", since, o.housekeeping === true, signal);
       return {
         since,
         days,
@@ -252,7 +264,7 @@ const KB = (n: number) => (n >= 1024 * 1024 ? `${Math.round((n / 1024 / 1024) * 
 
 /** One line of the game's log about the team, in words. */
 export function gameLogLine(a: GameLogAction): string {
-  return `${a.ts.slice(0, 16).replace("T", " ")}Z ${a.who}${a.outside ? " (not on the lists: seen using an admin power)" : ""}: ${a.kind}: ${a.what}${a.on ? `, on ${a.on}` : ""}`;
+  return `${a.ts.slice(0, 16).replace("T", " ")}Z ${a.who}${a.outside ? " (not on the lists: seen using an admin power)" : ""}: ${a.kind}: ${a.what}${a.on ? `, target ${a.on}` : ""}`;
 }
 
 /** The report as the tool answers it: plain lines. */
@@ -284,6 +296,14 @@ export function auditLines(r: AuditReport): string {
     if (!g.actions.length) out.push("none");
     for (const a of g.actions) out.push(`- ${gameLogLine(a)}`);
     if (g.team > g.actions.length) out.push(`(the newest ${g.actions.length} of ${fmt(g.team)})`);
+    const h = g.housekeeping;
+    if (h.count) {
+      out.push(
+        `${fmt(h.count)} client housekeeping command(s) not shown above: the game client's own requests for what a window shows (an item's attributes, a crafting window's slots), written because the character was in god mode; they change nothing (${h.by.map((b) => `${b.who} ${fmt(b.count)}: ${Object.entries(b.commands).sort(([c1, n1], [c2, n2]) => n2 - n1 || c1.localeCompare(c2)).map(([c, n]) => `${c} ${fmt(n)}`).join(", ")}`).join("; ")}).${h.actions.length ? "" : " housekeeping=true lists them."}`,
+      );
+      for (const a of h.actions) out.push(`  ${gameLogLine(a)}`);
+      if (h.actions.length && h.count > h.actions.length) out.push(`  (the newest ${h.actions.length} of ${fmt(h.count)})`);
+    }
   }
   out.push("", "NOT COVERED");
   for (const n of r.notCovered) out.push(`- ${n.source}: ${n.what}`);

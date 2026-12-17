@@ -49,5 +49,26 @@ export const GOD_MODE = [
   "",
 ].join("\n");
 
+/**
+ * Kira in god mode for a minute (#389): the game writes every command of hers a second time (forceExecuteCommand,
+ * `Avatar: <account> executed command: (<target>) <command>:<arguments>`), her client's own requests among them.
+ * She opens her inventory (the client asks for the items' attributes), creates an item twice in one second while
+ * Tobin is her target, says something, opens Tobin's container, and opens a crafting window.
+ */
+export const GOD_MINUTE = [
+  `20261217130000:SwgGameServer:4242:CustomerService:Avatar: ${KIRA} executed command: (0) getAttributesBatch:9001 0 9002 3`,
+  `20261217130001:SwgGameServer:4242:CustomerService:Avatar: ${KIRA} executed command: (0) getAttributesBatch:9003 0`,
+  `20261217130010:SwgGameServer:4242:CustomerService:Avatar:${KIRA} has executed command createStaticItem >102:item_stimpack_a`,
+  `20261217130010:SwgGameServer:4242:CustomerService:Avatar: ${KIRA} executed command: (102) createStaticItem:item_stimpack_a`,
+  `20261217130010:SwgGameServer:4242:CustomerService:Avatar:${KIRA} has executed command createStaticItem >102:item_stimpack_a`,
+  `20261217130011:SwgGameServer:4242:CustomerService:Avatar: ${KIRA} executed command: (102) createStaticItem:item_stimpack_a`,
+  `20261217130020:SwgGameServer:4242:CustomerService:Avatar: ${KIRA} executed command: (0) spatialChatInternal:0 0 0 0 0 hello there`,
+  `20261217130030:SwgGameServer:4242:CustomerService:Avatar: ${KIRA} executed command: (9004) openContainer`,
+  `20261217130040:SwgGameServer:4242:CustomerService:Avatar: ${KIRA} executed command: (0) GETATTRIBUTES:4`,
+  `20261217130041:SwgGameServer:4242:CustomerService:Avatar: ${KIRA} executed command: (0) requestDraftSlotsBatch:1234 5678`,
+  `20261217130050:SwgGameServer:4242:CustomerService:Avatar: ${VEX} executed command: (0) getAttributesBatch:9005 0`,
+  "",
+].join("\n");
+
 /** What a report must never show of these files. */
 export const SECRETS = ["kirasecret", "vexsecret", "10.20.30.4", "2233733295", "2061234001", "5002", "7007", "7008", "9009", "Vex", "Rhen"];

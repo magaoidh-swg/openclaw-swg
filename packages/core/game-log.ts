@@ -22,6 +22,9 @@
  *     command (Client.cpp:978, CommandCppFuncs.cpp:645); `Avatar:<account> denied command …`
  *     (ServerCommandPermissionManager.cpp:83); `CheatChannel:<account> tried to execute a console command but they are
  *     not a god` (Client.cpp:983).
+ *   - `Avatar: <account> executed command: (<target oid>) <command>`, with `:<arguments>` when it has some: every
+ *     command a god runs while in god mode, whatever its god level (TangibleObject.cpp:3766-3779, forceExecuteCommand),
+ *     so an admin command is written twice (this line and the one above) and the client's own requests are written too.
  *   - `<account>` is `Player <name>(<oid>) StationId(<n>[ isGod| isSecure][ isFreeTrial])` (PlayerObject.cpp:4739-4783),
  *     the station id printed unsigned (`%u`), so a negative id of the database is written plus 2^32.
  *   - The god mode channel: `[<account name> : <character> : <oid> : <IP address>] /setGodMode on success.` and the
@@ -32,6 +35,30 @@
  *     `Money: … transfer from <account|named account> to <account|named account>, amount <n>, total <n>`
  *     (ServerObject.cpp:4805-4936).
  */
+
+/**
+ * The client's own housekeeping (#389): commands the game client sends by itself to fill a window, which change nothing.
+ * Each is of god level 0 (no god level in datatables/command/command_table.tab, swgsource-dsrc) and its handler only
+ * answers the asking client (swgsource-src CommandCppFuncs.cpp): an object's attributes for a tooltip or the examine
+ * window (`commandFuncGetAttributes`, `commandFuncGetAttributesBatch`: a TaskGetAttributes that sends them back),
+ * the crafting window's slots and resource weights (`commandFuncRequestDraftSlots`, `…Batch`,
+ * `commandFuncRequestResourceWeights`, `…Batch`, `commandFuncRequestManfSchematicSlots`), and the character sheet
+ * (`commandFuncRequestCharacterSheetInfo`). A god in god mode writes a line for each (the `executed command:` form
+ * above): an inventory open writes a dozen a minute. They are counted, not listed, unless asked for. Only that form is
+ * folded, only for these names: an admin command is written in its own form first (`has executed command`), and
+ * anything not on this list is shown. A command that opens or moves something (a container, an item) is not on it.
+ */
+export const CLIENT_HOUSEKEEPING: readonly string[] = [
+  "getAttributes",
+  "getAttributesBatch",
+  "requestDraftSlots",
+  "requestDraftSlotsBatch",
+  "requestResourceWeights",
+  "requestResourceWeightsBatch",
+  "requestManfSchematicSlots",
+  "requestCharacterSheetInfo",
+];
+const HOUSEKEEPING = new Set(CLIENT_HOUSEKEEPING.map((c) => c.toLowerCase()));
 
 /** A log line's channel this report reads. */
 export type GameLogChannel = "CustomerService" | "GodMode";
@@ -197,7 +224,7 @@ export function teamIndex(characters: ReadonlyArray<{ oid: string; station: stri
 
 // ---------------------------------------------------------------- what the team did
 
-export type GameLogKind = "command" | "refused" | "console" | "god mode" | "trade" | "credits" | "script" | "other";
+export type GameLogKind = "command" | "in god mode" | "refused" | "console" | "god mode" | "trade" | "credits" | "script" | "other";
 
 /** One line of the game's log about the team, in words: no account name, no station id, no address. */
 export interface GameLogAction {
@@ -210,12 +237,17 @@ export interface GameLogAction {
   on?: string;
   /** Not on the test list or the staff list: found because the game's log shows them using an admin power. */
   outside?: boolean;
+  /** The client's own request for what a window shows (CLIENT_HOUSEKEEPING), written because its character was in god mode. */
+  housekeeping?: boolean;
 }
 
 /** A character as the game's log describes an account (PlayerObject::getAccountDescription). */
 const ACCOUNT = /Player (.+?)\((\d{1,20})\) StationId\((\d{1,20})([^)]*)\)/g;
 const ACCOUNT_ONE = new RegExp(ACCOUNT.source);
 const GOD = /^\[(.*?) : (.*?) : (\d{1,20}) : (.*?)\] (.*)$/;
+/** An admin command as the command queue writes it, and every command of a god in god mode as forceExecuteCommand does. */
+const QUEUED = /^Avatar:(.*?) has executed command ([^\s:]+) >(-?\d{1,20})(?::(.*))?$/;
+const FORCED = /^Avatar: ?(.*?) executed command: \((-?\d{1,20})\) ([^\s:]+)(?::(.*))?$/;
 const IPV4 = /\b\d{1,3}(?:\.\d{1,3}){3}\b/g;
 
 interface Actor {
@@ -322,10 +354,17 @@ export function teamAction(line: GameLogLine, team: TeamIndex, gods: Map<string,
 
   const t = line.text;
   // the target is an object id (NetworkId::getValueString); the arguments follow it after ":" (FileLogObserver.cpp:102-106)
-  const avatar = /^Avatar:(.*?) has executed command (\S+) >(-?\d{1,20})(?::(.*))?$/.exec(t);
+  const avatar = QUEUED.exec(t);
   if (avatar) {
     const args = cleanText(avatar[4] ?? "", team);
     return base(mine, "command", `/${avatar[2]}${args ? ` ${args}` : ""}`, targetOf(avatar[3] ?? "", team, gods));
+  }
+  // every command of a god in god mode, written again by forceExecuteCommand; the client's own requests among them
+  const forced = FORCED.exec(t);
+  if (forced) {
+    const args = cleanText(forced[4] ?? "", team);
+    const command = forced[3] ?? "";
+    return { ...base(mine, "in god mode", `/${command}${args ? ` ${args}` : ""}`, targetOf(forced[2] ?? "", team, gods)), ...(HOUSEKEEPING.has(command.toLowerCase()) ? { housekeeping: true } : {}) };
   }
   const console = /^Avatar:(.*?) executing command: (.*)$/.exec(t);
   if (console) return base(mine, "console", cleanText(console[2] ?? "", team));
@@ -365,6 +404,64 @@ export interface GameLogRead {
   starts?: string;
   /** The read stopped at LOG_READ_BYTES before it reached the period's start: the oldest time it reached. */
   reached?: string;
+  /** The client's own requests of the team's characters in god mode (CLIENT_HOUSEKEEPING): not in `actions`. */
+  housekeeping: Housekeeping;
+}
+
+/** The client's housekeeping of a read: how many, by character and command, and the lines, newest first. */
+export interface Housekeeping {
+  count: number;
+  by: Array<{ who: string; count: number; commands: Record<string, number> }>;
+  /** At most LOG_ROWS_MAX, newest first. */
+  actions: GameLogAction[];
+}
+
+/** Put the housekeeping of several reads together (both logs may be read apart). */
+export function joinHousekeeping(parts: readonly Housekeeping[]): Housekeeping {
+  const by = new Map<string, { who: string; count: number; commands: Record<string, number> }>();
+  for (const h of parts) {
+    for (const b of h.by) {
+      const row = by.get(b.who) ?? { who: b.who, count: 0, commands: {} };
+      row.count += b.count;
+      for (const [c, n] of Object.entries(b.commands)) row.commands[c] = (row.commands[c] ?? 0) + n;
+      by.set(b.who, row);
+    }
+  }
+  return {
+    count: parts.reduce((n, h) => n + h.count, 0),
+    by: [...by.values()].sort((a, b) => b.count - a.count || a.who.localeCompare(b.who)),
+    actions: parts.flatMap((h) => h.actions).sort(newestFirst).slice(0, LOG_ROWS_MAX),
+  };
+}
+
+const newestFirst = (a: { ts: string }, b: { ts: string }) => (a.ts < b.ts ? 1 : a.ts > b.ts ? -1 : 0);
+
+/**
+ * The lines that write again an admin command the command queue wrote (#389): forceExecuteCommand's line of the same
+ * character, command, target and arguments, within a second. Paired one to one, so a command run twice is shown twice.
+ */
+export function echoes(lines: readonly GameLogLine[]): Set<number> {
+  const keyOf = (oidOf: string, command: string, target: string, args: string) => `${oidOf}|${command.toLowerCase()}|${target}|${args}`;
+  const oid = (account: string) => ACCOUNT_ONE.exec(account)?.[2] ?? "";
+  const queued = new Map<string, number[]>();
+  lines.forEach((l, i) => {
+    const q = l.channel === "CustomerService" ? QUEUED.exec(l.text) : null;
+    if (!q) return;
+    const k = keyOf(oid(q[1] ?? ""), q[2] ?? "", q[3] ?? "", q[4] ?? "");
+    queued.set(k, [...(queued.get(k) ?? []), Date.parse(l.ts)]);
+  });
+  const out = new Set<number>();
+  lines.forEach((l, i) => {
+    const f = l.channel === "CustomerService" ? FORCED.exec(l.text) : null;
+    if (!f) return;
+    const times = queued.get(keyOf(oid(f[1] ?? ""), f[3] ?? "", f[2] ?? "", f[4] ?? ""));
+    const at = times?.findIndex((t) => Math.abs(t - Date.parse(l.ts)) <= 1000) ?? -1;
+    if (times && at >= 0) {
+      times.splice(at, 1);
+      out.add(i);
+    }
+  });
+  return out;
 }
 
 /**
@@ -390,10 +487,24 @@ export function readGameLog(
   const oldest = all.reduce<string | undefined>((o, l) => (o === undefined || l.ts < o ? l.ts : o), undefined);
   const inPeriod = all.filter((l) => l.ts >= since);
   const gods = godsOf(inPeriod);
-  const actions = inPeriod
+  // an admin command written twice is shown once: the command queue's line, which is written first
+  const echoed = echoes(inPeriod);
+  const listed = inPeriod
+    .filter((_l, i) => !echoed.has(i))
     .map((l) => teamAction(l, team, gods))
     .filter((a): a is GameLogAction => a !== undefined)
-    .sort((a, b) => (a.ts < b.ts ? 1 : a.ts > b.ts ? -1 : 0));
+    .sort(newestFirst);
+  const actions = listed.filter((a) => !a.housekeeping);
+  const kept = listed.filter((a) => a.housekeeping);
+  const by = new Map<string, { who: string; count: number; commands: Record<string, number> }>();
+  for (const a of kept) {
+    const row = by.get(a.who) ?? { who: a.who, count: 0, commands: {} };
+    const command = /^\/(\S+)/.exec(a.what)?.[1] ?? a.what;
+    row.count += 1;
+    row.commands[command] = (row.commands[command] ?? 0) + 1;
+    by.set(a.who, row);
+  }
+  const housekeeping = joinHousekeeping([{ count: kept.length, by: [...by.values()], actions: kept }]);
   const reachedStart = !bounded;
   return {
     files: chunks.map((c) => ({ path: c.path, bytes: c.bytes, read: Math.min(c.bytes, c.read) })),
@@ -402,6 +513,7 @@ export function readGameLog(
     team: actions.length,
     torn,
     unreadable,
+    housekeeping,
     ...(reachedStart && oldest !== undefined && oldest > since ? { starts: oldest } : {}),
     ...(!reachedStart && oldest !== undefined && oldest > since ? { reached: oldest } : {}),
   };

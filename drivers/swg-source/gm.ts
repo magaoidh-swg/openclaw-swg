@@ -2827,10 +2827,10 @@ export function createGm(d: GmDeps) {
     /** The tool audit: the report as lines. Read only. */
     async audit(p: Record<string, unknown>, signal?: AbortSignal): Promise<string> {
       const days = p.days === undefined || p.days === null || p.days === "" ? undefined : Number(p.days);
-      return auditLines(await audit.report(days, signal));
+      return auditLines(await audit.report(days, signal, { housekeeping: p.housekeeping === true }));
     },
-    /** The Audit page's report (behind the password, asked again). */
-    auditReport: (days?: number, signal?: AbortSignal) => audit.report(days, signal),
+    /** The Audit page's report (behind the password, asked again), with the client's housekeeping lines for the page to show on request. */
+    auditReport: (days?: number, signal?: AbortSignal) => audit.report(days, signal, { housekeeping: true }),
     /** A person closes an event that counts attendance before its end; a second close pays nothing. */
     closeEvent: (id: string, signal?: AbortSignal) => eventsOf.close(id, signal),
     /** What the Lore page shows of an event's attendance: by character, never by account. */

@@ -7,11 +7,33 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { api, type AuditReport } from "@/lib/api";
-import { AUDIT_DAYS, fileRead, LOG_LINES_TO_ADD, logKind, recordState } from "@/lib/audit";
+import { api, type AuditReport, type GameLogRow } from "@/lib/api";
+import { AUDIT_DAYS, fileRead, housekeepingLine, LOG_LINES_TO_ADD, logKind, recordState } from "@/lib/audit";
 import { when } from "@/lib/format";
 
 const num = (n: number) => n.toLocaleString("en-US");
+
+/** Lines of the game's own log about the team, newest first. */
+function GameLogRows({ rows }: { rows: readonly GameLogRow[] }) {
+  return (
+    <div className="flex flex-col divide-y">
+      {rows.map((a, i) => (
+        <div key={`${a.ts}-${i}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5">
+          <span className="text-muted-foreground tabular-nums">{when(a.ts)}</span>
+          <PlayerLink player={a.who} />
+          {a.outside ? (
+            <Badge variant="outline" className="border-amber-500 text-amber-700 dark:text-amber-400">
+              on neither list
+            </Badge>
+          ) : null}
+          <Badge variant={a.kind === "refused" ? "outline" : "secondary"}>{a.housekeeping ? "client housekeeping" : logKind(a.kind)}</Badge>
+          <span className="min-w-0 break-all font-mono text-xs">{a.what}</span>
+          {a.on ? <span className="text-muted-foreground">target: {a.on}</span> : null}
+        </div>
+      ))}
+    </div>
+  );
+}
 
 export function AuditPage() {
   const again = useAgain();
@@ -19,6 +41,8 @@ export function AuditPage() {
   const [report, setReport] = useState<AuditReport>();
   const [refused, setRefused] = useState<string>();
   const [busy, setBusy] = useState(false);
+  // the client's own requests in god mode (#389): counted, listed only when asked
+  const [chores, setChores] = useState(false);
   const show = async (d: number) => {
     setBusy(true);
     setDays(d);
@@ -212,22 +236,7 @@ export function AuditPage() {
                       {report.gameLog.matched === "account" ? "by character and account" : "by first name, because the game's database was not read"}.
                     </p>
                     {report.gameLog.actions.length ? (
-                      <div className="flex flex-col divide-y">
-                        {report.gameLog.actions.map((a, i) => (
-                          <div key={`${a.ts}-${i}`} className="flex flex-wrap items-center gap-x-3 gap-y-1 py-1.5">
-                            <span className="text-muted-foreground tabular-nums">{when(a.ts)}</span>
-                            <PlayerLink player={a.who} />
-                            {a.outside ? (
-                              <Badge variant="outline" className="border-amber-500 text-amber-700 dark:text-amber-400">
-                                on neither list
-                              </Badge>
-                            ) : null}
-                            <Badge variant={a.kind === "refused" ? "outline" : "secondary"}>{logKind(a.kind)}</Badge>
-                            <span className="min-w-0 break-all font-mono text-xs">{a.what}</span>
-                            {a.on ? <span className="text-muted-foreground">on {a.on}</span> : null}
-                          </div>
-                        ))}
-                      </div>
+                      <GameLogRows rows={report.gameLog.actions} />
                     ) : (
                       <p className="text-muted-foreground">Nothing of the team in the period.</p>
                     )}
@@ -235,6 +244,22 @@ export function AuditPage() {
                       <p className="text-muted-foreground">
                         The newest {num(report.gameLog.actions.length)} of {num(report.gameLog.team)} are shown.
                       </p>
+                    ) : null}
+                    {report.gameLog.housekeeping?.count ? (
+                      <div className="flex flex-col gap-1 border-t pt-2">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="min-w-0 flex-1 text-muted-foreground">{housekeepingLine(report.gameLog.housekeeping, chores)}</p>
+                          <Button size="sm" variant="outline" onClick={() => setChores(!chores)} aria-expanded={chores}>
+                            {chores ? "Hide them" : "Show them"}
+                          </Button>
+                        </div>
+                        {chores ? <GameLogRows rows={report.gameLog.housekeeping.actions} /> : null}
+                        {chores && report.gameLog.housekeeping.count > report.gameLog.housekeeping.actions.length ? (
+                          <p className="text-muted-foreground">
+                            The newest {num(report.gameLog.housekeeping.actions.length)} of {num(report.gameLog.housekeeping.count)} are shown.
+                          </p>
+                        ) : null}
+                      </div>
                     ) : null}
                   </>
                 ) : null}

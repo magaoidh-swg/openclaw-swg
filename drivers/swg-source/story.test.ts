@@ -43,7 +43,7 @@ import { answerQuestRead } from "./quest-items.fixture.js";
 import { createReviewDesk, setReviewServer } from "../../packages/core/review.ts";
 import { LOG_READ_BYTES } from "../../packages/core/game-log.ts";
 import { answerGameLogs } from "./scenarios/game.ts";
-import { CURRENT as LOG_CURRENT, GOD_MODE as LOG_GOD_MODE, ROTATED as LOG_ROTATED, SECRETS as LOG_SECRETS } from "../../packages/core/game-log.fixture.ts";
+import { CURRENT as LOG_CURRENT, GOD_MINUTE as LOG_GOD_MINUTE, GOD_MODE as LOG_GOD_MODE, ROTATED as LOG_ROTATED, SECRETS as LOG_SECRETS } from "../../packages/core/game-log.fixture.ts";
 
 const NOW = Date.parse("2026-12-16T12:00:00Z");
 let tick = NOW;
@@ -6105,11 +6105,11 @@ describe("the audit report (#333)", () => {
       const out = await game.server.gm.audit({ days: 1 });
       expect(out).toContain("THE GAME'S OWN LOGS: WHAT THE TEAM DID (admin commands, god mode, trades, credits)");
       expect(out).toMatch(/read: logs\/customerService\.log \(all 2 KB\), logs\/customerService\.log\.1 \(all 1 KB\), logs\/godMode\.log \(all 1 KB\); 11 of 14 line\(s\) in the period are the team's \(matched by character and account\)/);
-      expect(out).toContain("- 2026-12-17 12:00Z kira: command: /grantSkill combat_brawler_novice, on tobin");
+      expect(out).toContain("- 2026-12-17 12:00Z kira: command: /grantSkill combat_brawler_novice, target tobin");
       expect(out).toContain("- 2026-12-17 11:59Z kira: god mode: god mode on");
       expect(out).toContain("- 2026-12-17 12:02Z tobin: trade: tobin received A fine rifle (object/weapon/ranged/rifle/rifle_e11.iff) from zed");
-      expect(out).toContain("- 2026-12-17 12:08Z mara (not on the lists: seen using an admin power): command: /setExperience combat_general 1000, on mara");
-      expect(out).toContain("- 2026-12-16 20:00Z kira: command: /setFaction rebel, on zed");
+      expect(out).toContain("- 2026-12-17 12:08Z mara (not on the lists: seen using an admin power): command: /setExperience combat_general 1000, target mara");
+      expect(out).toContain("- 2026-12-16 20:00Z kira: command: /setFaction rebel, target zed");
       // before the period, the half-written last line, and the players' own lines are left out
       expect(out).not.toMatch(/badge_old|half writ/);
       for (const s of LOG_SECRETS) expect(out).not.toContain(s);
@@ -6127,6 +6127,33 @@ describe("the audit report (#333)", () => {
     }
   });
 
+  it("counts a god's client housekeeping in one line and lists it only when asked; an admin command written twice is shown once (#389)", async () => {
+    const minute = { "logs/customerService.log": { text: LOG_GOD_MINUTE, modified: at / 1000 }, "logs/godMode.log": files["logs/godMode.log"] };
+    const game = await boot(undefined, ["kira"], false, { ...DB, testCharacters: ["kira"], staffCharacters: ["tobin"], team, logging: on, logFiles: minute });
+    const was = tick;
+    tick = Date.parse("2026-12-17T13:30:00Z");
+    try {
+      const out = await game.server.gm.audit({ days: 1 });
+      expect(out).toContain("4 client housekeeping command(s) not shown above: the game client's own requests for what a window shows");
+      expect(out).toContain("(kira 4: getAttributesBatch 2, GETATTRIBUTES 1, requestDraftSlotsBatch 1). housekeeping=true lists them.");
+      expect(out).not.toContain("getAttributesBatch 9001");
+      // what she typed or clicked is shown; the item created twice in a second is shown twice, not four times
+      expect(out).toContain("kira: in god mode: /spatialChatInternal 0 0 0 0 0 hello there");
+      expect(out).toContain("kira: in god mode: /openContainer, target object 9004");
+      expect(out.split("kira: command: /createStaticItem item_stimpack_a, target tobin").length - 1).toBe(2);
+      const listed = await game.server.gm.audit({ days: 1, housekeeping: true });
+      expect(listed).toContain("  2026-12-17 13:00Z kira: in god mode: /getAttributesBatch 9001 0 9002 3");
+      expect(listed).not.toContain("housekeeping=true lists them");
+      // the page gets the lines with the report, to show them on request
+      const report = await game.server.gm.auditReport(1);
+      expect(report.gameLog.housekeeping.count).toBe(4);
+      expect(report.gameLog.housekeeping.actions).toHaveLength(4);
+      for (const s of LOG_SECRETS) expect(listed).not.toContain(s);
+    } finally {
+      tick = was;
+    }
+  });
+
   it("reads a large log from its end only, and says how far back it reached", async () => {
     const filler = "20261217100000:SwgGameServer:4242:CustomerService:Bank:Player Vex Orrin(201) StationId(7007) has added NonPlayerObject a crate(9100) object/tangible/crate.iff\n";
     const big = `${filler.repeat(Math.ceil((LOG_READ_BYTES + 400_000) / filler.length))}${LOG_CURRENT}`;
@@ -6138,7 +6165,7 @@ describe("the audit report (#333)", () => {
       expect(out).toMatch(/logs\/customerService\.log \(the newest 4 MB of 4\.4 MB\)/);
       expect(out).toContain("- The game's customer service log, before 2026-12-17 10:00Z: only the newest 4 MB of it is read");
       // the team's lines at the file's end are all there
-      expect(out).toContain("- 2026-12-17 12:00Z kira: command: /grantSkill combat_brawler_novice, on tobin");
+      expect(out).toContain("- 2026-12-17 12:00Z kira: command: /grantSkill combat_brawler_novice, target tobin");
       expect(out).not.toContain("Vex");
     } finally {
       tick = was;

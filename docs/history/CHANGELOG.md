@@ -6,6 +6,17 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **The audit report counts a god's client housekeeping in one line, and shows an admin command once** (#389).
+  While a character is in god mode the game writes every command it runs a second time, the game client's own
+  requests included: an inventory open wrote eleven `getAttributesBatch` lines in a minute, and an hour of it
+  pushed the admin commands that matter out of the report's 200 lines. Now the client's own requests for what a
+  window shows (an item's attributes, a crafting window's slots and weights, the character sheet: a list read
+  from their handlers in the game's source, each of which changes nothing) are counted by character and command
+  in one line, "N client housekeeping commands not shown", and listed with `housekeeping=true` on the tool or
+  **Show them** on the Audit page. An admin command written twice is shown once. Every other command of a god in
+  god mode is shown, labelled "command in god mode" (it was "other"). A command's target reads "target", no
+  longer "on": `/createStaticItem` creates the item in the admin's own inventory, whoever is targeted.
+
 - **Changes are verified on a test stack; the deployed server gets health and one smoke check** (#377).
   `AGENTS.md` (section 4 step 9, "Rules that have cost us before", section 6), the skills `gm-workflow` and
   `gm-in-game-test`, and `docs/stack.md`: a change is seen working on a second game and game master stack beside

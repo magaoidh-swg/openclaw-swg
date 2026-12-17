@@ -1223,7 +1223,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
         label: "Audit report",
         description: [
           "Read-only, for the owner alone. What this service knows about what was given and changed on the server over the last days: every gift by who gave it (agents, people, the service's own payouts), every call that changed the game, the changes to the test list, the team's characters by account (the test list and the staff characters, and every character of their accounts, from the game's database) and the team's bazaar listings now.",
-          "When the game writes its own customer service and god mode logs, the team's lines of them in the period: admin commands with their targets and arguments, god mode on and off, trades and credits, read from the newest end of the files (at most 4 MB of each, 200 lines shown), also of a character on neither list the log shows using an admin power.",
+          "When the game writes its own customer service and god mode logs, the team's lines of them in the period: admin commands with their targets and arguments, god mode on and off, trades and credits, read from the newest end of the files (at most 4 MB of each, 200 lines shown), also of a character on neither list the log shows using an admin power. The game writes an admin command twice: it is shown once. The game client's own requests for what a window shows (an item's attributes, a crafting window's slots), written while a character is in god mode, are counted in one line, not listed, unless housekeeping=true.",
           "It ends with NOT COVERED: which of the game's own logs are off (read from the game's logging configuration, or not known, with the lines that turn them on), where a log's files start, what an admin command did beyond its arguments, and what the game never records. An account is shown as a short label, never its id or login name; no address is shown.",
           "It names characters and accounts: never paste it into a public place.",
         ].join("\n"),
@@ -1232,6 +1232,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           additionalProperties: false,
           properties: {
             days: { type: "integer", minimum: 1, maximum: 90, description: "How far back, in days. Default 30." },
+            housekeeping: { type: "boolean", description: "Also list the game client's own requests a god's character made in god mode (an item's attributes for a window, a crafting window's slots), which change nothing. Default false: they are counted in one line." },
           },
         },
       },
