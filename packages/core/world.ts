@@ -347,6 +347,24 @@ export function checkWorld(value: unknown, what: string, max = WORLD_CHANGES_MAX
 }
 
 /** One line a person can read: `3 x tusken_raider "Sand raiders" on tatooine at -1300 -3600 (can be fought, walking 12 m around)`. */
+/**
+ * The last look at a world change's place on the planetary map, by the minute's loop (issue #298): whether the game
+ * had it (`on`: null when the game did not answer) and when it was looked at. Kept in the store's key-value table.
+ */
+export interface MapLook {
+  on: boolean | null;
+  at: string;
+}
+export const MAP_LOOK_KEY = (change: string) => `world.map.${change}`;
+
+/** The words a change's result has while the game has not yet shown its place on the map. */
+const NOT_THERE = /sent to the map as ("[^"]*") \(([^)]*)\), not there yet: looked at again in a minute/;
+
+/** A change's result once the game has its place on the map: "not there yet" becomes "on the map". Unchanged otherwise. */
+export function mapSeen(result: string): string {
+  return result.replace(NOT_THERE, "on the map as $1 ($2)");
+}
+
 export function worldText(spec: WorldSpec): string {
   const where = `on ${spec.planet} at ${spec.x} ${spec.z}`;
   if (spec.kind === "weather") return `${spec.weather} weather on ${spec.planet}`;

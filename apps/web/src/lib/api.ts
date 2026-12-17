@@ -497,6 +497,8 @@ export interface WorldChange {
   text: string;
   /** A character that answers by itself: the last lines said with it. */
   said?: Array<{ t: number; who: string; text: string }>;
+  /** A change with a place on the planetary map: whether the game had it at the last look (null: it did not answer), and when. */
+  map?: { on: boolean | null; at: string };
 }
 
 /** One phase of an arc: what is true while it runs, and what ends it. */

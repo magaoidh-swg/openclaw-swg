@@ -118,7 +118,7 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
   // waypoints: the datapad's, by id; quests: how many quests were started (each gets an id of its own when manyQuests is set)
   // zones: the zones that run, each with the number the game gave its process. A test takes one down by deleting it,
   // and brings it back with a new number: the game never gives the same number twice in one start
-  const world = { next: 9000, gone: new Set<string>(), silent: false, lost: 0, tablesDown: false, lookups: 0, zones: { naboo: "10", tatooine: "13" } as Record<string, string>, made: new Set<string>(), map: new Map<string, { name: string; category: string }>(), motd: undefined as string | undefined, waypoints: new Map<string, string>(), quests: 0, manyQuests: false, inventory: new Map<string, string[]>(), holidays: { keys: { halloween: false, lifeday: true, loveday: false, empireday_ceremony: false } as Record<string, boolean>, running: [] as string[] }, weather: new Map<string, string>(), lairs: new Map<string, string>(), lairsDie: false, placeCalls: 0, sight: new Map<string, { at: number; call: number; x: number; z: number }>(), where: new Map<string, string>() };
+  const world = { next: 9000, gone: new Set<string>(), silent: false, mapLate: 0, late: new Map<string, number>(), lost: 0, tablesDown: false, lookups: 0, zones: { naboo: "10", tatooine: "13" } as Record<string, string>, made: new Set<string>(), map: new Map<string, { name: string; category: string }>(), motd: undefined as string | undefined, waypoints: new Map<string, string>(), quests: 0, manyQuests: false, inventory: new Map<string, string[]>(), holidays: { keys: { halloween: false, lifeday: true, loveday: false, empireday_ceremony: false } as Record<string, boolean>, running: [] as string[] }, weather: new Map<string, string>(), lairs: new Map<string, string>(), lairsDie: false, placeCalls: 0, sight: new Map<string, { at: number; call: number; x: number; z: number }>(), where: new Map<string, string>() };
   // where a character stands, as the situation report says it: tatooine unless a test sets world.where ("" for a report with no planet line)
   const situationOf = (player: string): string => {
     const planet = world.where.has(player) ? world.where.get(player) : "tatooine";
@@ -227,7 +227,10 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
           const oid = params.oid ?? "";
           if (!world.made.has(oid) || world.gone.has(oid)) return { code: 0, stdout: `ERROR ${params.id} oid: not an object the world verb placed on this game server\n` };
           if (params.action === "check") {
-            const on = world.map.get(oid);
+            // world.mapLate: the planet's map is kept by another process, so a place just added is not there for that many looks
+            const late = world.late.get(oid) ?? 0;
+            if (late > 0) world.late.set(oid, late - 1);
+            const on = late > 0 ? undefined : world.map.get(oid);
             return { code: 0, stdout: `OK ${params.id} ${on ? `on=1 category=${on.category} x=10 z=20 name=${on.name}` : "on=0"}\n` };
           }
           if (params.action === "remove") {
@@ -236,6 +239,7 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
           }
           if (!["poi", "camp", "city", "cantina"].includes(params.category ?? "")) return { code: 0, stdout: `ERROR ${params.id} category and sub: rows of planet_map_cat (poi, camp, city, cantina, ...)\n` };
           world.map.set(oid, { name: params.name ?? "", category: params.category ?? "" });
+          if (world.mapLate > 0) world.late.set(oid, world.mapLate);
           return { code: 0, stdout: `OK ${params.id} added=${oid} category=${params.category} x=10 z=20\n` };
         }
         if (m[1] === "motd") {
@@ -4368,6 +4372,32 @@ describe("a world change on the planetary map", () => {
     expect(await asPerson("operator", () => server.gm.world({ action: "remove", change: id }))).toContain(`removed ${id}`);
     expect(maps(calls).slice(before)).toEqual(["13 map remove 9002", "13 world remove"]);
     expect(world.map.size).toBe(0);
+  });
+
+  it("a place the game's map shows a little later stops saying \"not there yet\" at the next look, and the look and its time are kept for the page; a place really missing still says so (#298)", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-map-")), "stories.db");
+    const { server, world } = await boot(file);
+    const store = await sharedStore({ file }, {});
+    world.mapLate = 1;
+    const placed = await asPerson("operator", () => server.gm.world(tent));
+    const id = /world change (w-[a-z0-9]{8})/.exec(placed)?.[1] ?? "";
+    const resultOf = async () => (await store.getWorldChange(id))?.result ?? "";
+    const look = async () => JSON.parse((await store.kvGet(`world.map.${id}`)) ?? "null") as { on: boolean | null; at: string } | null;
+    expect(await resultOf()).toBe('placed; sent to the map as "The raiders\' camp" (Camp), not there yet: looked at again in a minute');
+    expect(await look()).toBeNull();
+    // the next look: the game has it now, the result says so, and the look is kept with its time
+    expect(await server.gm.syncWorld()).toEqual([]);
+    expect(await resultOf()).toBe('placed; on the map as "The raiders\' camp" (Camp)');
+    expect(await look()).toMatchObject({ on: true });
+    expect(await server.gm.world({ action: "list" })).not.toContain("not there yet");
+    // the place is lost, and put back late: the look says it is not there, with a newer time
+    const first = (await look())?.at ?? "";
+    world.map.delete("9001");
+    world.mapLate = 5;
+    expect(await server.gm.syncWorld()).toEqual([]);
+    expect(await look()).toMatchObject({ on: false });
+    expect((await look())?.at).not.toBe(first);
+    expect(await resultOf()).toBe('placed; on the map as "The raiders\' camp" (Camp)');
   });
 
   it("names one of the game's map categories, belongs to a character or an object, and on a game without the verb the change is placed and says it is not on the map", async () => {
