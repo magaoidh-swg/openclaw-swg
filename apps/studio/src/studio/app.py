@@ -79,6 +79,9 @@ from studio.voice import Speaker, VoiceReply, VoiceRequest, asked, clean, instru
 log = logging.getLogger("studio")
 
 TITLE_FROM_FIRST_MESSAGE = 60
+# How often, and how many times, the service is asked which jobs it has while it is starting (#297).
+JOBS_ASKED = 30
+JOBS_ASKED_EVERY_S = 2.0
 STORED_RESULT_MAX = 4000
 # The longest span the Model use page asks for.
 USAGE_DAYS_MAX = 90
@@ -914,6 +917,28 @@ def chat_routes(api: APIRouter, settings: Settings) -> None:
         return DataStreamResponse(create_run(run))
 
 
+def settle_runner(runner: StrandsRunner, jobs: frozenset[JobId] | None) -> None:
+    """Connect the authoring agent where the service has its jobs; where it has none, say so once (#297)."""
+    if has_authoring(jobs):
+        runner.connect()
+        return
+    runner.absent(NO_AUTHOR)
+    log.info("%s.", NO_AUTHOR[0].upper() + NO_AUTHOR[1:])
+
+
+async def settle_jobs(app: FastAPI, settings: Settings, client: httpx.AsyncClient, runner: StrandsRunner) -> None:
+    """Ask the service which jobs it has until it says, for about a minute, then connect the agent or not."""
+    jobs: frozenset[JobId] | None = None
+    for _ in range(JOBS_ASKED):
+        await asyncio.sleep(JOBS_ASKED_EVERY_S)
+        jobs = await service_jobs(client, settings.core_url, runner_secret(settings))
+        if jobs is not None:
+            break
+    if getattr(app.state, "jobs", None) is None:
+        app.state.jobs = jobs
+    await asyncio.to_thread(settle_runner, runner, jobs)
+
+
 def create_app(  # noqa: PLR0913 - each part is given by tests
     settings: Settings,
     *,
@@ -940,14 +965,15 @@ def create_app(  # noqa: PLR0913 - each part is given by tests
         # Which of the Studio's jobs this stack has (#297): a service with no author mode gets no authoring agent.
         app.state.jobs = await service_jobs(client, settings.core_url, runner_secret(settings))
         own_runner: StrandsRunner | None = None
+        settling: asyncio.Task[None] | None = None
         if runner is None:
             own_runner = StrandsRunner(settings)
-            if has_authoring(app.state.jobs):
-                # The game master service may still be starting: the agent connects again on first use.
-                own_runner.connect()
+            if app.state.jobs is None:
+                # The game master service may still be starting: asked again for a minute, then the agent is connected
+                # or not; until then it connects on first use, as before.
+                settling = asyncio.create_task(settle_jobs(app, settings, client, own_runner))
             else:
-                own_runner.absent(NO_AUTHOR)
-                log.info("%s.", NO_AUTHOR[0].upper() + NO_AUTHOR[1:])
+                settle_runner(own_runner, app.state.jobs)
         app.state.runner = runner or own_runner
         try:
             if database is not None:
@@ -960,6 +986,8 @@ def create_app(  # noqa: PLR0913 - each part is given by tests
                     async with answering(app, settings, client, turn_tools):
                         yield
         finally:
+            if settling is not None:
+                settling.cancel()
             if own_runner is not None:
                 own_runner.close()
             if core is None:

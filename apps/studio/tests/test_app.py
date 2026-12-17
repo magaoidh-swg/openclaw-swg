@@ -660,3 +660,44 @@ async def test_a_service_that_says_nothing_about_its_jobs_shows_every_job() -> N
             view = (await signed_in(client).get("/studio/settings")).json()
     assert [job["job"] for job in view["jobs"]] == ["chat", "story", "arc", "voice", "answer", "news", "review"]
     assert view["jobs_note"] == ""
+
+
+async def test_a_service_that_starts_after_the_studio_is_asked_again_before_the_agent_connects(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The service is not up when the Studio starts (#297): asked again, and no agent connects where it has none."""
+    assert DATABASE_URL
+    monkeypatch.setattr("studio.app.JOBS_ASKED_EVERY_S", 0.01)
+    asked: list[str] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.path)
+        if request.url.path == "/runner/jobs":
+            # down for the first two asks, as a service that is still starting
+            if asked.count("/runner/jobs") <= 2:
+                return httpx.Response(503, json={"error": "starting"})
+            return httpx.Response(200, json={"jobs": ["answer"]})
+        return httpx.Response(200, json={"signedIn": True})
+
+    settings = Settings(
+        database_url=DATABASE_URL,
+        mcp_token=SecretStr("t" * 32),
+        runner_key=SecretStr("r" * 32),
+        core_url="http://core",
+        runner=False,
+    )
+    async with Database.open(DATABASE_URL) as database:
+        app = create_app(settings, database=database, core=httpx.AsyncClient(transport=httpx.MockTransport(handle)))
+        async with (
+            app.router.lifespan_context(app),
+            httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://studio") as client,
+        ):
+            for _ in range(200):
+                if app.state.jobs is not None and not (await client.get("/studio/health")).json()["agent"]:
+                    break
+                await asyncio.sleep(0.01)
+            client.cookies.set("gm_session", GOOD_COOKIE)
+            view = (await client.get("/studio/settings")).json()
+    assert asked.count("/runner/jobs") == 3
+    assert "/mcp" not in asked
+    assert [job["job"] for job in view["jobs"]] == ["answer"]
