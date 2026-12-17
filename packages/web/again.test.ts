@@ -3,6 +3,7 @@
 // (the Studio asks /api/again). On an open deployment each is refused with what to set instead;
 // behind a password each needs the password in the request, whatever the session.
 import type { AddressInfo } from "node:net";
+import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it } from "vitest";
 import { serveHttp, type McpOptions } from "../core/mcp.ts";
 import { openStore } from "../core/store.ts";
@@ -13,8 +14,11 @@ import { liveText } from "../core/prompts.ts";
 import { MODES, OPERATOR_BLOCKED } from "../../drivers/swg-source/roles.ts";
 import { BOOK as CORE3, MODES as CORE3_MODES } from "../../drivers/core3/roles.ts";
 import { OPERATOR_BLOCKED as CORE3_BLOCKED } from "../../drivers/core3/tools.ts";
-import { againCheck, openKeyRefusal } from "./again.ts";
-import { createWeb } from "./api.ts";
+import { accessOf, againCheck, openKeyRefusal, openWebLine, PRIVATE_NOT_JSON, privateWebLine, webStartLines } from "./again.ts";
+import { createWeb, webEnv } from "./api.ts";
+import { OPERATOR_ROLE } from "../core/roles.ts";
+import type { RulesetPlan } from "../core/ruleset.ts";
+import type { WebRuleset } from "../core/ruleset-now.ts";
 
 const TOKEN = "t".repeat(32);
 const PASSWORD = "correct horse battery";
@@ -53,6 +57,11 @@ describe("which controls ask again", () => {
   it("the check: open is refused with what to set, a missing or wrong password is asked again", () => {
     const same = (a: string, b: string) => a === b;
     expect(againCheck(undefined, PASSWORD, "do it", "set it", same)).toEqual({ error: "set it", open: true });
+    // declared private (#386): a JSON request goes on with no password; another is refused; a password deployment is not changed by it
+    expect(againCheck(undefined, undefined, "do it", "set it", same, { private: true, json: true })).toBeUndefined();
+    expect(againCheck(undefined, undefined, "do it", "set it", same, { private: true, json: false })).toEqual({ error: PRIVATE_NOT_JSON });
+    expect(againCheck(undefined, undefined, "do it", "set it", same, { private: false, json: true })).toEqual({ error: "set it", open: true });
+    expect(againCheck(PASSWORD, undefined, "do it", "set it", same, { private: true, json: true })).toMatchObject({ again: true });
     expect(againCheck(PASSWORD, undefined, "do it", "set it", same)).toEqual({ error: "Type the web application's password again to do it.", again: true });
     expect(againCheck(PASSWORD, "nope", "do it", "set it", same)).toMatchObject({ again: true });
     expect(againCheck(PASSWORD, PASSWORD, "do it", "set it", same)).toBeUndefined();
@@ -193,5 +202,148 @@ describe("the data API, open and behind a password", () => {
     expect((await post("again", {})).body).toMatchObject({ again: true });
     expect((await post("again", { password: "wrong" })).status).toBe(403);
     expect(await post("again", { password: PASSWORD })).toEqual({ status: 200, body: { ok: true } });
+  });
+});
+
+describe("declared private (#386): only the owner can reach it, so the owner's controls work with no password", () => {
+  it("is set only by SWG_MCP_WEB=private, never with a password, and says so at start", () => {
+    const read = () => "";
+    expect(webEnv({ SWG_MCP_WEB: "private" }, read)).toEqual({ on: true, declaredPrivate: true, actions: true });
+    expect(webEnv({ SWG_MCP_WEB: " Private " , SWG_MCP_WEB_ACTIONS: "off" }, read)).toEqual({ on: true, declaredPrivate: true, actions: false });
+    // nothing set changes nothing: open as before, a password as before
+    expect(webEnv({ SWG_MCP_WEB: "open" }, read)).toEqual({ on: true, declaredPrivate: false, actions: false });
+    expect(webEnv({ SWG_MCP_WEB_PASSWORD: PASSWORD }, read)).toEqual({ on: true, password: PASSWORD, declaredPrivate: false, actions: true });
+    expect(webEnv({}, read)).toEqual({ on: false, declaredPrivate: false, actions: false });
+    expect(() => webEnv({ SWG_MCP_WEB: "private", SWG_MCP_WEB_PASSWORD: PASSWORD }, read)).toThrow(/both set: choose one/);
+    expect(() => createWeb({ password: PASSWORD, declaredPrivate: true, store: async () => { throw new Error("unused"); }, info: async () => ({}) })).toThrow(/choose one/);
+    expect(accessOf(undefined, true)).toBe("private");
+    expect(accessOf(PASSWORD, true)).toBe("password");
+    expect(accessOf(undefined, false)).toBe("open");
+    expect(webStartLines({ on: true, password: false, declaredPrivate: true, actions: true })).toEqual([expect.stringContaining("declared PRIVATE"), privateWebLine]);
+    expect(webStartLines({ on: true, password: false, declaredPrivate: false, actions: true })).toEqual([expect.stringContaining("OPEN: no sign-in"), openWebLine]);
+    expect(webStartLines({ on: true, password: true, declaredPrivate: false, actions: true })).toHaveLength(1);
+    expect(webStartLines({ on: false, password: false, declaredPrivate: false, actions: false })[0]).toContain("SWG_MCP_WEB=private");
+  });
+
+  type Access = "open" | "private" | "password";
+  /** A web application with every one of the eight controls, as `access` serves it. */
+  async function served(access: Access) {
+    const store = await openStore({});
+    const agents = createAgents({ store: async () => store, role: (name) => MODES.some((m) => m.name === name) });
+    const done: string[] = [];
+    const view: WebRuleset = { ruleset: "official", from: "saved", switches: [] } as unknown as WebRuleset;
+    const web = createWeb({
+      ...(access === "password" ? { password: PASSWORD } : {}),
+      ...(access === "private" ? { declaredPrivate: true } : {}),
+      store: async () => store,
+      info: async () => ({}),
+      runTool: async () => ({ text: "", isError: false }),
+      modes: {
+        list: async () => [],
+        save: async (role, change) => void done.push(change.testCharacters !== undefined ? `test list ${JSON.stringify(change.testCharacters)}` : `${role} policy ${String(change.policy)}`),
+        loosens: (role, policy) => loosens(BOOK, role, policy),
+        // the ruleset holds the list: adding a name is one of the eight
+        testChange: async (next) => (Array.isArray(next) ? { added: next.map(String), removed: [], held: true } : undefined),
+      },
+      ruleset: {
+        view: async () => view,
+        plan: async (change) => ({ writes: [], after: {}, ruleset: (change.ruleset ?? "custom") as RulesetPlan["ruleset"], loosens: change.ruleset === "relaxed" ? ["sandbox"] : [], cleared: false }) as unknown as RulesetPlan,
+        save: async (change) => (done.push(`ruleset ${String(change.ruleset)}`), { view, line: "saved" }),
+      },
+      approvals: {
+        approve: async (id) => (done.push(`approved ${id}`), (await store.getApproval(id)) as NonNullable<Awaited<ReturnType<typeof store.getApproval>>>),
+        refuse: async (id) => (await store.getApproval(id)) as NonNullable<Awaited<ReturnType<typeof store.getApproval>>>,
+      },
+      audit: async () => (done.push("audit shown"), { shown: true }),
+      agents: {
+        list: agents.list,
+        asksAgain: (role) => hostKeyVariable(BOOK, OPERATOR_BLOCKED, role),
+        connect: agents.connect,
+        disconnect: agents.disconnect,
+        setOn: (id, on) => agents.setOn(id, on, "operator"),
+        withdraw: agents.withdraw,
+      },
+    });
+    const http = await serveHttp(OPTIONS, { port: 0, host: "127.0.0.1", token: TOKEN, web });
+    closers.push(() => new Promise((r) => http.close(r)));
+    closers.push(() => store.close());
+    const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+    let cookie = "";
+    if (access === "password") {
+      const r = await fetch(`${base}/api/login`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ password: PASSWORD }) });
+      cookie = (r.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+    }
+    /** As the page sends it (JSON), or as another web site could without asking first (text/plain). */
+    const post = async (path: string, body: Record<string, unknown> = {}, as: "json" | "text" = "json") => {
+      const r = await fetch(`${base}/api/${path}`, { method: "POST", headers: { cookie, "content-type": as === "json" ? "application/json" : "text/plain;charset=UTF-8" }, body: JSON.stringify(body) });
+      return { status: r.status, body: (await r.json()) as Record<string, unknown> };
+    };
+    const get = async (path: string) => (await (await fetch(`${base}/api/${path}`, { headers: { cookie } })).json()) as Record<string, unknown>;
+    await store.addPromptVersion({ slot: "job:story", text: "Write every story as a ballad.", baseHash: "0123456789abcdef", by: "operator" }, "2026-12-16T12:00:00.000Z");
+    const byHand = await store.addApproval({ role: OPERATOR_ROLE, client: "web", tool: "grant", args: JSON.stringify({ player: "kira", kind: "credits", count: 50 }), reason: "held by the ruleset", expires: "2099-01-01T00:00:00.000Z" }, "2026-12-16T12:00:00.000Z");
+    const agentId = async (mode: string) => ((await get("agents")).agents as Array<{ id: string; defined?: string }>).find((a) => a.defined === mode)?.id ?? "";
+    /** The eight controls, each as one request: the body it needs, and what it did when it went through. */
+    const controls: Array<{ what: string; path: () => Promise<string>; body: Record<string, unknown>; did: (r: { body: Record<string, unknown> }) => Promise<boolean> }> = [
+      { what: "a Developer key", path: async () => `agents/${await agentId("developer")}/connect`, body: {}, did: async (r) => /^swgm_/.test(String(r.body.token)) },
+      { what: "a Tester key", path: async () => `agents/${await agentId("qa")}/connect`, body: {}, did: async (r) => /^swgm_/.test(String(r.body.token)) },
+      { what: "an agent that acts with nobody asked", path: async () => "modes/gamemaster", body: { policy: "autonomous" }, did: async () => done.includes("gamemaster policy autonomous") },
+      { what: "a prompt version made live", path: async () => "prompts/job/story/live", body: { version: 1 }, did: async () => (await liveText(store, "job:story"))?.version === 1 },
+      { what: "a looser ruleset", path: async () => "ruleset", body: { ruleset: "relaxed" }, did: async () => done.includes("ruleset relaxed") },
+      { what: "a test character the ruleset holds", path: async () => "modes/qa", body: { testCharacters: ["Kira"] }, did: async () => done.includes('test list ["Kira"]') },
+      { what: "a grant by hand the ruleset held", path: async () => `approvals/${byHand.id}/approve`, body: {}, did: async () => done.includes(`approved ${byHand.id}`) },
+      { what: "the audit report", path: async () => "audit", body: { days: 7 }, did: async () => done.includes("audit shown") },
+      { what: "a provider's key or address (the Studio asks)", path: async () => "again", body: {}, did: async (r) => r.body.ok === true },
+    ];
+    return { post, get, controls };
+  }
+
+  it("open: each of the eight is refused, with what to set; nothing is done", async () => {
+    const { post, get, controls } = await served("open");
+    expect(await get("me")).toMatchObject({ auth: false, access: "open" });
+    for (const c of controls) {
+      const r = await post(await c.path(), c.body);
+      expect({ what: c.what, status: r.status, open: r.body.open, did: await c.did(r) }).toEqual({ what: c.what, status: 403, open: true, did: false });
+      expect(String(r.body.error)).toContain("SWG_MCP_WEB=private, only when nobody but the owner can reach this page");
+    }
+  });
+
+  it("declared private: each of the eight goes on with no password, as JSON from the page; the same request from another web site is refused", async () => {
+    const { post, get, controls } = await served("private");
+    expect(await get("me")).toMatchObject({ signedIn: true, auth: false, access: "private" });
+    expect(await get("ruleset")).toMatchObject({ open: false, access: "private" });
+    expect(await get("setup")).toMatchObject({ open: false, access: "private" });
+    expect(await get("agents")).toMatchObject({ password: false, access: "private" });
+    expect(((await get("agents")).agents as Array<{ defined?: string; refused?: string }>).find((a) => a.defined === "developer")).not.toHaveProperty("refused");
+    for (const c of controls) {
+      const across = await post(await c.path(), c.body, "text");
+      expect({ what: c.what, status: across.status, error: across.body.error, did: await c.did(across) }).toEqual({ what: c.what, status: 403, error: PRIVATE_NOT_JSON, did: false });
+      const r = await post(await c.path(), c.body);
+      expect({ what: c.what, status: r.status, did: await c.did(r) }).toEqual({ what: c.what, status: 200, did: true });
+    }
+  });
+
+  it("behind a password: each of the eight asks for it, and goes on with it", async () => {
+    const { post, get, controls } = await served("password");
+    expect(await get("me")).toMatchObject({ auth: true, access: "password" });
+    for (const c of controls) {
+      const asked = await post(await c.path(), c.body);
+      expect({ what: c.what, status: asked.status, again: asked.body.again, did: await c.did(asked) }).toEqual({ what: c.what, status: 403, again: true, did: false });
+      const r = await post(await c.path(), { ...c.body, password: PASSWORD });
+      expect({ what: c.what, status: r.status, did: await c.did(r) }).toEqual({ what: c.what, status: 200, did: true });
+    }
+  });
+
+  it("no request sets it: a body that names it changes nothing, and no route of the data API writes it", async () => {
+    const { post, get } = await served("open");
+    for (const body of [{ access: "private" }, { declaredPrivate: true }, { SWG_MCP_WEB: "private" }, { web: "private" }]) {
+      for (const path of ["setup", "ruleset", "modes/developer", "again"]) await post(path, body);
+      expect(await get("me")).toMatchObject({ access: "open" });
+    }
+    expect((await post(`agents/x/connect`, { declaredPrivate: true })).status).not.toBe(200);
+    // the API reads it from createWeb's options alone: nothing in the store or a request is consulted
+    const source = readFileSync(new URL("./api.ts", import.meta.url), "utf8");
+    for (const line of source.split("\n").filter((l) => /declaredPrivate/.test(l) && !/^\s*(?:\*|\/\/|\/\*\*)/.test(l))) expect(line).toMatch(/env\.SWG_MCP_WEB|const declaredPrivate = web === "private"|declaredPrivate\??: boolean|o\.declaredPrivate|declaredPrivate && password|on: !!password \|\| open \|\| declaredPrivate/);
+    expect(source).not.toMatch(/body\.(?:declaredPrivate|access)\b/);
+    expect(source).not.toMatch(/(?:getSetting|setting)\([^)]*private/i);
   });
 });

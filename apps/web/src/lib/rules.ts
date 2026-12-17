@@ -7,6 +7,8 @@ export interface RulesView {
   actions: boolean;
   /** The web application has no password: loosening is refused, and set in the configuration. */
   open: boolean;
+  /** How the web application is reached (#386): declared private, a looser ruleset is chosen here with nothing asked. */
+  access?: "password" | "private" | "open";
   ruleset: "official" | "relaxed" | "custom";
   from: "saved" | "configuration" | "unset";
   by?: string;

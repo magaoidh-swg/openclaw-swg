@@ -16,8 +16,23 @@
  * - the audit report shown (#333): it names the team's accounts and characters.
  *
  * With a password the request carries it again (`password` in its body), whatever the session.
- * Without one the request is refused with the sentence below. No I/O here.
+ * Without one the request is refused with the sentence below, unless the person who runs the
+ * service declared that only the owner can reach the web application (`SWG_MCP_WEB=private`,
+ * #386): then it goes on, sent as JSON from the page (a browser sends JSON to another origin only
+ * after a preflight the service never answers, so another web site cannot send it). No I/O here.
  */
+
+/**
+ * How the web application is reached (#386): behind a password; declared private (no password, and
+ * the person who runs the service said only the owner can reach it); or open (no password, and
+ * anyone who reaches it might be anyone). Set only in the service's environment.
+ */
+export type WebAccess = "password" | "private" | "open";
+
+export const accessOf = (password: string | undefined, declaredPrivate: boolean): WebAccess => (password !== undefined ? "password" : declaredPrivate ? "private" : "open");
+
+/** The answer to a control asked for under `private` by a request that is not JSON: another web site's, or not this page's. */
+export const PRIVATE_NOT_JSON = "This web application is declared private, so this is done only from its own page: the request must be sent as JSON (content-type application/json). A request another web site makes in your browser cannot be.";
 
 /** The answer's body when a control asks for the password again; `open`: the deployment has none, and the control is refused. */
 export interface AgainRefusal {
@@ -26,7 +41,7 @@ export interface AgainRefusal {
   open?: true;
 }
 
-const SET_PASSWORD = "or set SWG_MCP_WEB_PASSWORD in this application's configuration, and this page asks for it";
+const SET_PASSWORD = "or set SWG_MCP_WEB_PASSWORD in this application's configuration, and this page asks for it (or SWG_MCP_WEB=private, only when nobody but the owner can reach this page)";
 
 /** The pages' word for a role in a refusal (as roleWord in apps/web/src/lib/team.ts): "the Game Master", "the Tester key". */
 const ROLE_NAMED: Readonly<Record<string, string>> = { support: "Support", gamemaster: "the Game Master", narrator: "the Game Master", staff: "the Sandbox", author: "the Writer", reviewer: "Review feedback", qa: "the Tester key", developer: "the Developer key" };
@@ -63,14 +78,31 @@ export const OPEN_PROVIDER_REFUSAL = `This web application has no password, so i
 export const openWebLine =
   "the web application is OPEN with actions on: whoever reaches its port can run the tools the Tools page offers, approve what waits, and change names, modes, budgets and models' jobs. It cannot make a Developer or QA key, let a mode act with nobody asked, loosen the ruleset, make a prompt version live, or save a provider's key or address: those need SWG_MCP_WEB_PASSWORD, or the configuration";
 
+/** The service's line at start when its web application is declared private (#386): what that lets whoever reaches it do. */
+export const privateWebLine =
+  "the web application is declared PRIVATE (SWG_MCP_WEB=private): it has no password, and whoever reaches its port can do everything the owner can there, a Developer key, a looser ruleset, a prompt version made live and a provider's key included. Set it only when nobody but the owner can reach that port; otherwise set SWG_MCP_WEB_PASSWORD instead";
+
+/** The service's lines at start about its web application, the same for every driver. */
+export function webStartLines(web: { on: boolean; password: boolean; declaredPrivate: boolean; actions: boolean }): string[] {
+  if (!web.on) return ["data API (/api): off (set SWG_MCP_WEB_PASSWORD; SWG_MCP_WEB=private when only the owner can reach it; or SWG_MCP_WEB=open on a trusted network)"];
+  const how = web.password ? "on, behind the operator password" : web.declaredPrivate ? "on, declared PRIVATE: no sign-in, only the owner can reach it" : "on, OPEN: no sign-in";
+  const first = `data API (/api): ${how}; the operator's actions (running tools from the web application): ${web.actions ? "on" : "off"}`;
+  if (web.password) return [first];
+  if (web.declaredPrivate) return [first, privateWebLine];
+  return web.actions ? [first, openWebLine] : [first];
+}
+
 /** What a control asks when the password was not given with it. */
 export const againAsk = (what: string): string => `Type the web application's password again to ${what}.`;
 
 /**
  * Whether a request may go on: undefined when it may, or the answer to send. `password` is the
- * deployment's (undefined: open); `given` is what the request carried in its body.
+ * deployment's (undefined: none); `given` is what the request carried in its body. `declared`:
+ * the deployment is declared private and the request came as JSON (`json`), so it goes on without
+ * a password (#386); declared private and not JSON, it is refused.
  */
-export function againCheck(password: string | undefined, given: unknown, what: string, openRefusal: string, same: (a: string, b: string) => boolean): AgainRefusal | undefined {
+export function againCheck(password: string | undefined, given: unknown, what: string, openRefusal: string, same: (a: string, b: string) => boolean, declared?: { private: boolean; json: boolean }): AgainRefusal | undefined {
+  if (password === undefined && declared?.private) return declared.json ? undefined : { error: PRIVATE_NOT_JSON };
   if (password === undefined) return { error: openRefusal, open: true };
   if (typeof given !== "string" || !given) return { error: againAsk(what), again: true };
   if (!same(given, password)) return { error: "That is not the web application's password.", again: true };

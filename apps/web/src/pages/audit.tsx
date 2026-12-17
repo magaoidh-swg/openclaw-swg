@@ -52,7 +52,7 @@ export function AuditPage() {
         </Card>
       ) : null}
       {!report ? (
-        !refused ? <Empty>Choose how far back to look. It asks for the web application&apos;s password first; on one with no password it says what to set instead.</Empty> : null
+        !refused ? <Empty>Choose how far back to look. Behind a password it asks for the password first, every time; declared private it shows the report, since only the owner can reach this page; open, with no password, it says what to set instead.</Empty> : null
       ) : (
         <>
           <Section title="What was given, by whom">

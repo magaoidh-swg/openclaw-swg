@@ -285,11 +285,41 @@ the activity and write the lore. That is for a home network. To require a passwo
 `SWG_MCP_WEB_PASSWORD` on `core` in place of `SWG_MCP_WEB`; the web application then asks for it,
 and the studio accepts whoever `core` accepts. Agents always need a token for `/mcp`.
 
+The web application is reached in one of three ways, set on `core` and never on a page:
+
+| `core` has | The web application is | The owner's controls (the table below) |
+|---|---|---|
+| `SWG_MCP_WEB_PASSWORD` | behind a password: a sign-in | ask for the password again, every time |
+| `SWG_MCP_WEB=private` (`GM_WEB=private`) | **declared private**: no sign-in, for a web application nobody but the owner can reach | work, from the page |
+| `SWG_MCP_WEB=open` (`GM_WEB=open`, the default) | open: no sign-in, and anyone who reaches it could be using it | refused, each with what to set instead |
+
+**Declared private** is for an owner whose web application is reachable only by them: on their own
+machine, or a home network nobody else uses. It is a statement the person who runs the service makes,
+and the service believes it: whoever reaches the port can do everything the owner can there, a
+Developer key (as good as a shell on the host) included. Where anyone else can reach the port, set a
+password instead. What it still holds:
+
+- **Only the page itself.** Each of the owner's controls is taken only as JSON
+  (`content-type: application/json`). A browser sends that to another site's address only after
+  asking it first (a CORS preflight), and the service never says yes, so a web page open in the
+  owner's browser cannot make the call. A program on the network, or a DNS rebinding attack, is
+  not stopped by this: the declaration says there is none.
+- **The audit report** is shown with no password. Behind a password it is asked every time because a
+  signed-in session could be someone else's; declared private, there is no secret to ask.
+- **A saved key is never shown**, in any of the three.
+- **`/mcp` keeps its keys**: the declaration is about the pages only.
+
+With both a password and `private` set, `core` does not start and says to choose one. Running tools
+from the pages is on under `private` unless `SWG_MCP_WEB_ACTIONS=off`. The Settings page says which
+of the three this server is, and the first-run setup explains them. At start the service logs
+`the web application is declared PRIVATE (SWG_MCP_WEB=private): ...`.
+
 ### What asks for the password again
 
-Six controls could open the server to whoever reaches the page, so the service asks for the
-password with each of them, every time, whatever the session (a dialog on the page), and a web
-application with no password refuses them with a sentence that says what to set instead:
+Eight controls could open the server to whoever reaches the page, so behind a password the
+service asks for it with each of them, every time, whatever the session (a dialog on the page); an
+open web application refuses them with a sentence that says what to set instead; one declared
+private (above) does them, taken from its own page only:
 
 | Control | Page | With no password, set it here instead |
 |---|---|---|
@@ -297,7 +327,8 @@ application with no password refuses them with a sentence that says what to set 
 | The ruleset loosened: Relaxed chosen, or a switch of Custom moved toward Relaxed's value | Rules | `SWG_MCP_RULESET` on `core` (`official`, `relaxed` or `custom`) and, under `custom`, `rules` in the service's settings file ([mcp-server.md](mcp-server.md#the-ruleset)); then "Use the configuration" on the Rules page, which takes back what was saved there (an upgraded server has its ruleset saved by the upgrade) and is never asked. Making the rules stricter asks nothing |
 | A Developer key or a Tester key | Connect a coding agent | `GM_TOKEN` or `GM_TOKEN_QA` in `.env`, then recreate `core` |
 | A mode's approval policy set to "nobody is asked" or "acts alone" | Modes | `approvalPolicy` in the service's settings file ([mcp-server.md](mcp-server.md)); take back any choice saved on the page, which wins over the file |
-| A prompt version made live | Prompts | Nothing: set a password |
+| A prompt version made live | Prompts | Nothing: set a password, or declare it private |
+| The audit report | Records, Audit | Read it with the Developer key (the tool `audit`) |
 | A provider's key, or a new address | Settings | `GM_MODEL_PROVIDER`, `GM_MODEL_API_KEY`, `GM_MODEL_BASE_URL` in `.env` (`STUDIO_MODEL_*` on `studio`), then recreate `studio` |
 
 The service holds this (`packages/web/again.ts`); a page only shows the answer. At start, an open

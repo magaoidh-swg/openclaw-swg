@@ -20,6 +20,31 @@ import { useLoad } from "@/lib/live";
 import { EFFORT_LABEL, ModelFields, useModelFields } from "@/components/model-picker";
 import { Link } from "react-router";
 import { useAgain } from "@/components/password-again";
+import { ACCESS_WORDS, accessOf, type WebAccess } from "@/lib/access";
+
+/** Who can reach this web application (#386): a password, declared private, or open. Read only: set in the service's environment. */
+function AccessSection() {
+  const [access, setAccess] = useState<WebAccess>();
+  useEffect(() => {
+    api.me().then((m) => setAccess(accessOf(m)), () => setAccess(undefined));
+  }, []);
+  if (!access) return null;
+  const words = ACCESS_WORDS[access];
+  return (
+    <Section title="Who can reach this web application">
+      <Card>
+        <CardHeader>
+          <CardTitle className="flex flex-wrap items-center gap-2 text-base">
+            {words.title}
+            <Badge variant={access === "open" ? "outline" : "secondary"}>{access === "password" ? "password" : access === "private" ? "SWG_MCP_WEB=private" : "SWG_MCP_WEB=open"}</Badge>
+          </CardTitle>
+          <CardDescription>{words.means}</CardDescription>
+        </CardHeader>
+        <CardContent className="text-sm text-muted-foreground">{words.change} The other ways are explained on <Link className="underline underline-offset-4" to="/words">What the words mean</Link>, under Declared private.</CardContent>
+      </Card>
+    </Section>
+  );
+}
 
 const SOURCE_LABEL: Record<string, string> = { settings: "chosen here", inherited: "follows Studio chat", environment: "from the server's own configuration" };
 
@@ -365,6 +390,7 @@ export function SettingsPage() {
           </Section>
         </>
       ) : null}
+      <AccessSection />
       {/* read from the game, not from the studio: shown when the studio does not answer too */}
       {there("events") || there("lore") ? <HolidaysSection /> : null}
       <Section title="First-run setup">

@@ -205,7 +205,8 @@ Each is one line here. Where a skill or a note has the detail, it is named.
 - A control of the web application that could open the server to whoever reaches the page (a key
   as good as a shell, a mode that acts with nobody asked, a prompt made live, a provider's key) asks
   for the password again in the service (`asked` in `packages/web/api.ts`, the rules in
-  `packages/web/again.ts`), and an open deployment refuses it with what to set instead.
+  `packages/web/again.ts`), an open deployment refuses it with what to set instead, and one declared private
+  (`SWG_MCP_WEB=private`, set only in the environment) takes it as JSON from its own page only (#386).
 - The service's own work calls a guarded tool inside `asService`. A call with nobody known behind
   it stops at `needsApproval`: that is the safe default, and a test that calls a guarded function
   directly wraps it in `asPerson`.
