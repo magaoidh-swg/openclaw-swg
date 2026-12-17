@@ -177,6 +177,46 @@ export function byAgent(lines: readonly UseLineLike[], names: ReadonlyArray<{ na
     .sort((a, b) => b.calls - a.calls);
 }
 
+/** A line of the runner's model use by in-game name and model, as the Studio adds it up (#363). */
+export interface NameModelLineLike extends UseLineLike {
+  name: string;
+  provider: string;
+  model: string;
+}
+
+/** A row of "By agent answered in game" with its model (#363): the agent's title, and the model as "provider model". */
+export interface AgentModelLine extends UseLineLike {
+  agent: string;
+  model: string;
+}
+
+/**
+ * The runner's model use added up by agent and model (#363): one row for each model an agent answered on, so an agent
+ * given a model of its own on the Team page shows its turns there, and one that changed model in the period has a row
+ * for each. The agents come in the order of their runs, each agent's models together, most runs first.
+ */
+export function byAgentAndModel(lines: readonly NameModelLineLike[], names: ReadonlyArray<{ name: string; mode: string }>, title: (role: string) => string): AgentModelLine[] {
+  const groups = new Map<string, NameModelLineLike[]>();
+  for (const line of lines) {
+    if (line.name.startsWith(SCENARIO)) continue;
+    const mode = names.find((n) => n.name.toLowerCase() === line.name.toLowerCase())?.mode ?? "";
+    const pair = `${mode}|${line.provider}/${line.model}`;
+    groups.set(pair, [...(groups.get(pair) ?? []), { ...line, key: line.name }]);
+  }
+  const rows = [...groups.entries()].map(([pair, group]) => {
+    const mode = pair.slice(0, pair.indexOf("|"));
+    // the names of one agent on one model, added up as byAgent adds names up: one line
+    const [sum] = byAgent(group, mode ? group.map((l) => ({ name: l.name, mode })) : [], title);
+    const first = group[0] as NameModelLineLike;
+    return { ...(sum as UseLineLike), key: `${mode || "gone"}|${first.provider}/${first.model}`, label: first.label, agent: sum?.label ?? "", model: first.label, mode };
+  });
+  const total = new Map<string, number>();
+  for (const r of rows) total.set(r.mode, (total.get(r.mode) ?? 0) + r.calls);
+  // names no longer on this server come after every agent
+  const order = (mode: string) => (mode ? (total.get(mode) ?? 0) : -1);
+  return rows.sort((a, b) => order(b.mode) - order(a.mode) || a.mode.localeCompare(b.mode) || b.calls - a.calls).map(({ mode: _mode, ...r }) => r);
+}
+
 /** The roles whose settings are on Connect a coding agent: its two keys. */
 const ON_CONNECT = ["qa", "developer"];
 

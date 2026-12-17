@@ -6,6 +6,12 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **Model use shows which model each agent answered on** (#363). "By agent answered in game" has a
+  Model column: one row for each agent and model it ran on in the period, each with its own runs,
+  tokens and cost, so a Game Master on a model of its own and Support on the job's model are told apart.
+  The Studio adds the runs up by name and model (`by_name_model`); the page needs the Studio of the same
+  release for the column, and without it shows the table as before.
+
 - **A whole rehearsal pays no quest experience** (#362). The game pays a chronicle's quest experience by
   itself when its last task completes (at least quest level 1 and weight 5: never nothing), so a
   rehearsed story's quest completed in game levelled the test character up. A whole rehearsal's quest

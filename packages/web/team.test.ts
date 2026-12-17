@@ -2,7 +2,7 @@
 // model, the ruleset's part of each, when each last answered, the Model use page's lines by agent, and
 // where the old Modes, Agents and Names addresses open.
 import { describe, expect, it } from "vitest";
-import { byAgent, lastAnswered, modelOf, nameAnchor, namesOf, rulesFor, runsRecommended, teamAddress, teamAgents, teamTitle, turnAgent, type UseLineLike } from "../../apps/web/src/lib/team.ts";
+import { byAgent, byAgentAndModel, lastAnswered, modelOf, nameAnchor, namesOf, rulesFor, runsRecommended, teamAddress, teamAgents, teamTitle, turnAgent, type UseLineLike } from "../../apps/web/src/lib/team.ts";
 import { SWITCHES } from "../core/ruleset.ts";
 
 const agent = (defined: string | undefined, runs: "here" | "outside" | undefined, more: { revoked?: string } = {}) => ({ id: `a-${defined ?? "hand"}`, name: defined ?? "Holocron", ...(defined ? { defined } : {}), ...(runs ? { runs } : {}), ...more });
@@ -88,6 +88,26 @@ describe("the Team page", () => {
     expect(by[0]?.cost).toBe(0.04);
     expect(by[0]?.priced).toBe("known");
     expect(by[1]).toMatchObject({ cost: null, priced: "unknown" });
+  });
+
+  it("adds the runner's model use up by agent and model: an agent that ran on two models has a row for each (#363)", () => {
+    const line = (name: string, model: string, calls: number, cost: number | null): UseLineLike & { name: string; provider: string; model: string } => ({ key: `${name}|anthropic/${model}`, label: `anthropic ${model}`, name, provider: "anthropic", model, calls, failures: 0, requests: calls, input: 100 * calls, output: 10 * calls, cache_read: 0, cache_write: 0, seconds: calls, cost, priced: cost === null ? "unknown" : "known", unpriced_calls: cost === null ? calls : 0 });
+    const names = [
+      { name: "Holocron", mode: "gamemaster" },
+      { name: "Bard", mode: "gamemaster" },
+      { name: "Support", mode: "support" },
+    ];
+    const lines = [line("Holocron", "claude-sonnet-5-5", 3, 0.3), line("Support", "claude-haiku-5-5", 5, 0.05), line("Bard", "claude-sonnet-5-5", 1, 0.1), line("Holocron", "claude-haiku-5-5", 2, 0.02), line("Gone", "claude-haiku-5-5", 1, 0.01), line("scenario: Holocron", "claude-haiku-5-5", 9, 0.09)];
+    const by = byAgentAndModel(lines, names, (role) => teamTitle(role));
+    // the agents in the order of their runs, each agent's models together, most runs first
+    expect(by.map((l) => [l.agent, l.model, l.calls])).toEqual([
+      ["Game Master", "anthropic claude-sonnet-5-5", 4],
+      ["Game Master", "anthropic claude-haiku-5-5", 2],
+      ["Support", "anthropic claude-haiku-5-5", 5],
+      ["Names no longer on this server", "anthropic claude-haiku-5-5", 1],
+    ]);
+    expect(by[0]?.cost).toBe(0.4);
+    expect(new Set(by.map((l) => l.key)).size).toBe(by.length);
   });
 
   it("opens each old address at its new place", () => {

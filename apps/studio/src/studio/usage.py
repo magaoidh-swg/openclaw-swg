@@ -271,6 +271,14 @@ class Listed(BaseModel):
     note: str
 
 
+class NameModelLine(Line):
+    """The runner's turns of one in-game name on one model (#363): which model each agent answered on."""
+
+    name: str
+    provider: str
+    model: str
+
+
 class Usage(BaseModel):
     """What the Model use page shows for the last days."""
 
@@ -281,6 +289,8 @@ class Usage(BaseModel):
     by_model: list[Line]
     # The runner's turns by the in-game name they answered for: the page adds them up by the name's agent (#328).
     by_name: list[Line] = []
+    # The same by name and model (#363): the page shows each agent's runs on each model it answered on.
+    by_name_model: list[NameModelLine] = []
     unknown: list[Unknown]
     failing: list[Failing]
     prices_written: date
@@ -309,7 +319,7 @@ def _add(line: Line, row: Sum, price: Price | None) -> None:
     line.cost = (line.cost or 0) + spent
 
 
-def _settle(line: Line) -> Line:
+def _settle[L: Line](line: L) -> L:
     if line.cost is not None:
         line.cost = round(line.cost, 4)
     if not line.calls:
@@ -354,6 +364,7 @@ def summarise(
     by_job: dict[str, Line] = {}
     by_model: dict[tuple[str, str], Line] = {}
     by_name: dict[str, Line] = {}
+    by_name_model: dict[tuple[str, str, str], NameModelLine] = {}
     unknown: dict[tuple[str, str], Unknown] = {}
     for row in rows:
         price = price_of(row.provider, row.model)
@@ -364,6 +375,17 @@ def summarise(
             _add(line, row, price)
         if row.job == "answer" and row.name:
             _add(by_name.setdefault(row.name, Line(key=row.name, label=row.name)), row, price)
+            pair = by_name_model.setdefault(
+                (row.name, *model),
+                NameModelLine(
+                    key=f"{row.name}|{row.provider}/{row.model}",
+                    label=f"{row.provider} {row.model}",
+                    name=row.name,
+                    provider=row.provider,
+                    model=row.model,
+                ),
+            )
+            _add(pair, row, price)
         if price is None:
             entry = unknown.setdefault(
                 model,
@@ -382,6 +404,7 @@ def summarise(
         by_job=sorted((_settle(line) for line in by_job.values()), key=lambda line: -line.calls),
         by_model=sorted((_settle(line) for line in by_model.values()), key=lambda line: -line.calls),
         by_name=sorted((_settle(line) for line in by_name.values()), key=lambda line: -line.calls),
+        by_name_model=sorted((_settle(line) for line in by_name_model.values()), key=lambda line: -line.calls),
         unknown=sorted(unknown.values(), key=lambda entry: -entry.calls),
         failing=list(failing),
         prices_written=PRICES_WRITTEN,

@@ -3584,7 +3584,7 @@ flowchart TD
 | What happens on a restart? | Nothing is lost: the model is chosen again for each turn from what is stored |
 | What is still the job's? | Everything but the model: the row on the Model use page (`answer`), the token and cents limits of the name, the price check of a cents limit (now against the agent's model), the Turns page's model, which is the one that answered |
 | A service older than this, a Studio newer? | The claimed turn names no agent: the turn's role is read instead, and a words-only turn (`narrator`) has no row, so it follows the job |
-| How is use seen by agent? | The Studio keeps each turn's in-game name; the Model use page adds those lines up by the name's agent (`byAgent` in `apps/web/src/lib/team.ts`) |
+| How is use seen by agent? | The Studio keeps each turn's in-game name and adds the runs up by name and model (`by_name_model` in `apps/studio/src/studio/usage.py`); the Model use page adds those lines up by the name's agent and model, one row for each model an agent answered on (`byAgentAndModel` in `apps/web/src/lib/team.ts`, #363). Against a Studio without them the page adds up by agent alone (`byAgent`) |
 
 ### What the models cost
 
