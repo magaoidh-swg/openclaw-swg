@@ -212,7 +212,7 @@ export const TOOL_DOCS: ToolDocs = {
     examples: [{ ask: "What have you changed today?", args: { limit: 30 } }],
   },
   tell: {
-    when: "To say something to a character in game as the game master. In a host that already delivers your replies as tells, use this only to message someone else.",
+    when: "To say something to a character in game as the game master. In a turn that answers a player, your answer is sent to them as the reply: use this only to message someone else.",
     examples: [{ ask: "Tell kira the event starts in five minutes.", args: { to: "kira", text: "The event starts in five minutes at the Mos Eisley starport." } }],
   },
   events: {

@@ -23,7 +23,7 @@ exactly what an agent reads: each tool's description, with its use case and exam
 | [`undo`](#undo) | When asked to take back what you just did: runs the undo of the newest change, or of the change with that id. |
 | [`journal`](#journal) | To see what has been changed through this server, with ids, and whether each can be undone. Use it before undo with an id, and when reporting what you did. |
 | [`override`](#override) | For a lasting rule change (loot, XP, resources, a manager setting): an override file the server loads at start. It waits for a person on the Approvals page and takes effect at the next restart. For a change to the live game now, use eval. |
-| [`tell`](#tell) | To say something to a character in game as the game master. In a host that already delivers your replies as tells, use this only to message someone else. |
+| [`tell`](#tell) | To say something to a character in game as the game master. In a turn that answers a player, your answer is sent to them as the reply: use this only to message someone else. |
 | [`save`](#save) | To write the world to disk now, before something risky or when the owner asks. backup saves by itself. |
 | [`backup`](#backup) | Before anything risky, before a restart, and when the owner asks for one. It can take several minutes and does not stop the server. |
 | [`restart`](#restart) | Only when the owner asks, with nobody online and a fresh backup. It stops the whole galaxy; it is never the fix for one character. |
@@ -275,7 +275,7 @@ Examples:
 **SQL query**
 
 ```text
-Run one SQL query against the MariaDB database swgemu (accounts, galaxy, characters) and return the table output. Runs inside the database container with its own root password; the plugin never sees it.
+Run one SQL query against the MariaDB database swgemu (accounts, galaxy, characters) and return the table output. Runs inside the database container with its own root password; this service never sees it.
 Read-only by default: one SELECT, SHOW, DESCRIBE, EXPLAIN or WITH statement. A write needs write=true and waits for a person on the Approvals page (say what it changes); a full backup is taken before it runs, and it is journalled. Account changes such as admin_level apply at next login.
 Use when: For accounts and characters, which are in MariaDB. Most of the world (inventories, objects, buildings) is not in SQL: read that with eval mode=read. A write waits for a person on the Approvals page.
 Examples:
@@ -395,7 +395,7 @@ Examples:
 
 ```text
 Send a player a message on your own initiative: a system message if they are online, mail if not. For greetings, announcing an event, or a follow-up. Journalled. Keep it short and in character; do not spam.
-Use when: To say something to a character in game as the game master. In a host that already delivers your replies as tells, use this only to message someone else.
+Use when: To say something to a character in game as the game master. In a turn that answers a player, your answer is sent to them as the reply: use this only to message someone else.
 Examples:
 - "Tell Ann the event starts in five minutes." → {"name":"Ann","text":"The event starts in five minutes at the Mos Eisley starport."}
 ```

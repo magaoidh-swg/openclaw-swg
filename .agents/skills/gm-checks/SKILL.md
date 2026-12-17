@@ -61,6 +61,7 @@ regenerated file.
 | `tests/docs.test.ts` | A relative link in any `.md` or in `site/*.html` points at nothing; a page outside `docs/history/` tells the past; the README names a tool that does not exist |
 | `tests/skills.test.ts` | A skill in `.agents/skills/` has no front matter, a name that is not its folder, or no pointer in `.claude/skills/`; a path in backticks in `AGENTS.md`, a skill or `docs/knowledge/` names a file that does not exist |
 | `tests/generated.test.ts`, `tests/version.test.ts`, `tests/eras.test.ts` | The generated guides are stale; a driver's version is not the package's |
+| `tests/wording.test.ts` | A tool's description, a guide, a Core3 setting or the NGE console's refusal names a plugin, an agent host, a gateway or the old repository (there is none since 0.41.0) |
 
 ## What CI runs
 

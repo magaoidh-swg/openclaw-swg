@@ -847,7 +847,7 @@ export function createServer(settings: NgeSettings, docker: DockerClient, clock:
     async save() {
       refuse(
         "an on-demand save",
-        "the NGE console has no save command (only the in-game god command /server startSave). The cluster saves on its own schedule; status shows the last save. A save verb arrives with the agent bridge (openclaw-swg #29).",
+        "the NGE console has no save command (only the in-game god command /server startSave). The cluster saves on its own schedule; status shows the last save.",
       );
     },
 

@@ -27,7 +27,7 @@ exactly what an agent reads: each tool's description, with its use case and exam
 | [`spawn`](#spawn) | To put creatures or NPCs next to an online character, for an event or a test. They are journalled, so undo removes them. |
 | [`undo`](#undo) | When asked to take back what you just did, or to clean up after an event: removes granted items and spawned creatures, or runs an eval's undo. |
 | [`journal`](#journal) | To see what has been changed through this server, by whom it was asked and whether it can be undone. Use it before undo with an id, and when reporting what you did. |
-| [`tell`](#tell) | To say something to a character in game as the game master. In a host that already delivers your replies as tells, use this only to message someone else. |
+| [`tell`](#tell) | To say something to a character in game as the game master. In a turn that answers a player, your answer is sent to them as the reply: use this only to message someone else. |
 | [`events`](#events) | To see logins and logouts, or to find the result of a call that answered "no result within N s". |
 | [`canon`](#canon) | Before you plan a story, stage a scene or write a quest: it is what the people who run this server have decided about its world. Also to find a recurring character, a named place or a template to work from. |
 | [`draft`](#draft) | When a person asks you to write or revise content for their world (a theme, a server event, a character, a place, a template), or when a story you ran produced something worth keeping, such as a character players liked. It is a proposal: a person approves it. |
@@ -540,7 +540,7 @@ Examples:
 
 ```text
 Send an in-game /tell to a character, from Holocron. Plain text; longer than 512 characters is split into several tells. Journalled.
-Use when: To say something to a character in game as the game master. In a host that already delivers your replies as tells, use this only to message someone else.
+Use when: To say something to a character in game as the game master. In a turn that answers a player, your answer is sent to them as the reply: use this only to message someone else.
 Examples:
 - "Tell kira the event starts in five minutes." → {"to":"kira","text":"The event starts in five minutes at the Mos Eisley starport."}
 ```
