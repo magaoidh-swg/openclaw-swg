@@ -15,7 +15,7 @@ source for how Strands is used, and this skill does not repeat it.
   (the authoring agent on Strands), `runner.py` (the turns of the names answered here: claims a
   turn from the service, runs an `Agent` with the turn's token, reports the end), `voice.py` (one
   line for a character), `news.py` (a rule-made headline in a bulletin's voice), `models.py` (providers,
-  jobs, keys), `usage.py` (model calls and prices), `exam.py` (six questions that try a voice
+  jobs, keys), `usage.py` (model calls and prices), `exam.py` (eight questions that try a voice
   model), `db.py` (PostgreSQL, its own schema `studio`), `auth.py`, `config.py`.
 - **Its tools are the game master's.** The agent connects to the service's `/mcp` with the token
   of the `author` role and holds that role's tools and nothing else: it reads the game and the
@@ -40,6 +40,15 @@ source for how Strands is used, and this skill does not repeat it.
   (`system_prompt` in `runner.py`). To check a prefix without a model, call the model's
   `format_request(messages, specs, system_prompt_content=...)` and compare
   (`test_two_players_turns_of_one_name_share_the_request_prefix_up_to_the_breakpoint`).
+- **A job with no `CacheConfig` can still cache**: with `cache_config=None` Strands' Anthropic model
+  honours a `cachePoint` block placed by hand in the system prompt and adds none of its own
+  (`_format_system_prompt`). The voice job does that (`system_for` in `voice.py`): a point after the
+  part every character of a planet shares, one after the character's own. Anthropic's current models
+  cache a prefix from 512 tokens; a shorter one is sent and simply not cached. Measured on Claude
+  Haiku 5.5 (#335): the second line on a planet read 1,109 tokens from the cache.
+- **Measure a prompt's tokens for nothing** with the Anthropic SDK's `messages.count_tokens` (the
+  `anthropic` package is in the venv through Strands), before spending on a real call: compare the
+  old prompt (`git show origin/main:apps/studio/src/studio/<file>.py`) with the new.
 - **A restored snapshot brings back the system prompt it was saved with**: set
   `agent.system_prompt` again after the `Agent` is made. **A summary's tokens are not in the
   agent's metrics** but in the request's `InvocationContext` usage: count them yourself

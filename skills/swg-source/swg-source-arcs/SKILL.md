@@ -142,9 +142,10 @@ when the phase ends. You do not place them yourself and you do not spawn their l
   fast model for one line and the character says it, at any hour, with no agent awake. It needs
   `cast` (an approved cast entry) or `about`: who it is on the first line, then one line for each
   thing it knows, a short fact each. A cast entry carries its facts in its detail `knows`. The
-  character is told that it knows nothing of the world beyond them and says so when asked.
-  You are not told what it hears and you do not speak through it. It knows only its own entry and
-  the current phase: put what it should be able to tell players into those. Give `answers` to the
+  character also knows what any ordinary person of the galaxy knows (the approved setting and
+  themes for its planet), its planet's news and how the arcs there ended. Of anything else on this
+  server it says it does not know. You are not told what it hears and you do not speak through it.
+  Put what it should be able to tell players into its entry and the current phase. Give `answers` to the
   innkeeper everyone talks to, and `listens` to the informant whose words must fit one player's
   story.
 - **On the map.** A character or an object with `onMap: { name, category }` is listed on the

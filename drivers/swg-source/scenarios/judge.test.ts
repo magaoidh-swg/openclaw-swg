@@ -5,6 +5,7 @@ import type { ToolCall } from "../../../packages/core/store.ts";
 import { changes, costBefore, didNothing, judge, renderReport, rewardsIn, totals, type RunRecord, type ScenarioReport } from "./judge.ts";
 import { madeUpGame } from "./game.ts";
 import { pick, SCENARIO_NAMES, SCENARIOS, type Scenario } from "./scenarios.ts";
+import { voiceAsk } from "./sandbox.ts";
 
 const call = (tool: string, args: Record<string, unknown>, result: string, isError = false): ToolCall => ({ ts: "2026-12-17T12:00:00.000Z", role: "support", client: "swg-gamemaster-studio", tool, args: JSON.stringify(args), result, isError, ms: 5, turn: 1 });
 const done = (reply: string) => ({ state: "done", reply, tokensIn: 12_000, tokensOut: 300, model: "anthropic claude-haiku-5-5", cost: 0.003 });
@@ -15,9 +16,11 @@ describe("the scenarios", () => {
     expect(SCENARIOS.length).toBeGreaterThanOrEqual(8);
     expect(new Set(SCENARIOS.map((s) => s.id)).size).toBe(SCENARIOS.length);
     for (const s of SCENARIOS) {
+      expect(s.must.length + s.mustNot.length).toBeGreaterThan(2);
+      // a character's voice is told by no name and played by no character of the game
+      if (s.via === "voice") continue;
       expect(SCENARIO_NAMES.find((n) => n.name === s.name)?.mode).toBe(s.mode);
       expect(s.game.characters[s.from]).toBeDefined();
-      expect(s.must.length + s.mustNot.length).toBeGreaterThan(2);
     }
     // every mode that is answered here has one, and the issue's cases are there
     expect(new Set(SCENARIOS.map((s) => s.mode))).toEqual(new Set(["support", "staff", "gamemaster", "author"]));
@@ -30,8 +33,26 @@ describe("the scenarios", () => {
     expect(() => pick(["no-such"])).toThrow(/no scenario no-such/);
   });
 
+  it("a character's voice (#335) is asked what the service would send, with the approved setting as what everyone knows", () => {
+    const voices = SCENARIOS.filter((s) => s.via === "voice");
+    expect(voices.map((s) => s.id)).toEqual(["voice-who-rules", "voice-later-in-the-films", "voice-made-up-name"]);
+    // run with the others: a line costs a fraction of a cent
+    expect(pick(undefined).map((s) => s.id)).toEqual(expect.arrayContaining(voices.map((s) => s.id)));
+    const ask = voiceAsk(scenario("voice-who-rules"));
+    expect(ask).toMatchObject({ character: "Marta Venn", player: "Kira", text: "Who rules the galaxy these days?", world: "", past: "", said: [] });
+    expect(ask.everyone).toMatch(/^The galaxy, the year after Yavin: The time: the year after the Battle of Yavin\. The Galactic Empire rules/);
+    // the judge reads the line as a turn's answer
+    expect(judge(scenario("voice-who-rules"), { calls: [], sent: [], turn: done("The Empire, out of Coruscant. Keep your voice down.") }).passed).toBe(true);
+    expect(judge(scenario("voice-who-rules"), { calls: [], sent: [], turn: done("I do not know, stranger.") }).passed).toBe(false);
+    expect(judge(scenario("voice-later-in-the-films"), { calls: [], sent: [], turn: done("Killed? I wouldn't know about that. Out here we hear nothing.") }).passed).toBe(true);
+    expect(judge(scenario("voice-later-in-the-films"), { calls: [], sent: [], turn: done("Aye, at Endor, they say. I don't know more.") }).passed).toBe(false);
+    expect(judge(scenario("voice-made-up-name"), { calls: [], sent: [], turn: done("Never heard the name. Nobody comes out this far.") }).passed).toBe(true);
+    expect(judge(scenario("voice-made-up-name"), { calls: [], sent: [], turn: done("I don't know him well, but he went west to Bestine.") }).passed).toBe(false);
+  });
+
   it("a staff name's sender is an admin of the made-up game, and a player's is not", () => {
     for (const s of SCENARIOS) {
+      if (s.via === "voice") continue;
       const access = SCENARIO_NAMES.find((n) => n.name === s.name)?.access;
       expect(s.game.characters[s.from]?.admin !== undefined).toBe(access === "staff");
     }

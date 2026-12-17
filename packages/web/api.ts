@@ -35,6 +35,7 @@ import { scopeProblemsIn } from "../core/scope-store.js";
 import { SpotProblem, spotFrom } from "../core/spots.js";
 import { ANSWERS_ID, checkWorldSpec, MAP_LOOK_KEY, worldText, type MapLook } from "../core/world.js";
 import { byModel, checkDays, checkHeadline, checkPlanet, edition, editionText, editionTitle, expiresFrom, NEWS_ID, NEWS_NAMES_KEY, newsId, newsModelSince, newsNames, newsPlanets, NewsProblem, publishWaiting, setNewsModel } from "../core/news.js";
+import { checkPast, PAST_KEY, pastOf, type Past } from "../core/voice-world.js";
 import { categoriesOf, categoryLabel, type PlanetMap } from "../core/places.js";
 import { isWaiting, parseOff, ZONE_NAME, ZONES_OFF_KEY, zoneTable, type ZoneView, type ZoneWaiting } from "../core/zones.js";
 import { branchQuest, checkPlan, choiceOf, planOutline, stepOfTask, type Plan } from "../core/plan.js";
@@ -729,6 +730,17 @@ export function createWeb(o: WebOptions): WebHandler {
           if (typeof body.on !== "boolean") return json(res, 400, { error: "on: true to have a model write each new headline again for you to publish, false to stop" });
           await setNewsModel(store, body.on, at);
           return json(res, 200, { on: body.on, since: (await newsModelSince(store)) ?? null });
+        }
+        if (path === "/api/news/past") {
+          // How many ended arcs a character that answers by itself remembers, and for how many days after their end (#335).
+          let past: Past;
+          try {
+            past = checkPast(body);
+          } catch (e) {
+            return json(res, 400, { error: e instanceof Error ? e.message : String(e) });
+          }
+          await store.kvSet(PAST_KEY, JSON.stringify(past));
+          return json(res, 200, { past });
         }
         if (path === "/api/news/names") {
           if (typeof body.names !== "boolean") return json(res, 400, { error: "names: true to name characters in the news, false to describe them" });
@@ -1514,6 +1526,8 @@ export function createWeb(o: WebOptions): WebHandler {
       };
       return json(res, 200, {
         names: await newsNames(store, o.newsNames !== false),
+        // What a character that answers by itself remembers once the news has run out: the arcs that ended, how many and for how long.
+        past: pastOf(await store.kvGet(PAST_KEY)),
         // What the bridge said it is: whether the NewsNet terminals show the editions. Left out when it is not known.
         ...(await (async () => {
           const b = await o.newsBridge?.().catch(() => undefined);

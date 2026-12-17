@@ -1248,7 +1248,7 @@ describe("the news in the web API", () => {
     const post = async (path: string, data: unknown) => fetch(`${base}/api/${path}`, { method: "POST", headers: { cookie }, body: JSON.stringify(data) });
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const get = async (path: string): Promise<any> => (await fetch(`${base}/api/${path}`, { headers: { cookie } })).json();
-    expect(await get("news")).toEqual({ names: true, editions: [{ planet: "", title: "NewsNet", headlines: [], text: "" }], headlines: [] });
+    expect(await get("news")).toEqual({ names: true, past: { count: 3, days: 90 }, editions: [{ planet: "", title: "NewsNet", headlines: [], text: "" }], headlines: [] });
 
     // a headline the rules wrote about a story, and one the operator writes
     await store.addNews({ id: "n-story000", text: 'Kira finished "The Well".', planet: "tatooine", sourceKind: "story", sourceId: "the-well-0000", key: "story:the-well-0000:done", expires: "2026-12-23T12:00:00.000Z" }, "2026-12-16T12:30:00.000Z");
@@ -1282,6 +1282,13 @@ describe("the news in the web API", () => {
     expect(await (await post("news/names", { names: false })).json()).toEqual({ names: false });
     expect((await get("news")).names).toBe(false);
     expect((await get("overview")).heads.news).toBe("2026-12-16T13:00:00.000Z");
+
+    // what characters remember after the news (#335): three arcs in ninety days until a person saves other numbers
+    expect((await get("news")).past).toEqual({ count: 3, days: 90 });
+    expect((await post("news/past", { count: 11, days: 30 })).status).toBe(400);
+    expect((await post("news/past", { count: 2 })).status).toBe(400);
+    expect(await (await post("news/past", { count: 1, days: 30 })).json()).toEqual({ past: { count: 1, days: 30 } });
+    expect((await get("news")).past).toEqual({ count: 1, days: 30 });
   });
 });
 

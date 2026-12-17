@@ -9,7 +9,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { changes, costBefore, dollars, judge, renderReport, totals, type RunRecord, type ScenarioReport, type ScenarioResult, type TurnSeen } from "./judge.js";
-import { SCENARIO_LIMITS, startSandbox, type SandboxOptions } from "./sandbox.js";
+import { SCENARIO_LIMITS, startSandbox, voiceAsk, type SandboxOptions } from "./sandbox.js";
 import { pick, SCENARIOS, type Scenario } from "./scenarios.js";
 
 export interface RunOptions {
@@ -64,8 +64,27 @@ async function studioJob(o: RunOptions, s: Scenario, port: number, key: string):
   return { seen };
 }
 
-/** One scenario: its own sandbox, one turn by the real model (the runner's, or the Studio's job's). */
+/** One line of a character's voice (#335): what the service would send, given to the Studio's voice job once. No sandbox: the line holds no token. */
+async function voiceLine(o: RunOptions, s: Scenario): Promise<RunRecord> {
+  const lines: string[] = [];
+  const errors: string[] = [];
+  const job = spawn("uv", ["run", "--quiet", "--directory", join(o.root, "apps/studio"), "python", "-m", "studio.voice_once"], {
+    env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", ...o.modelEnv },
+    stdio: ["pipe", "pipe", "pipe"],
+  });
+  job.stdout?.on("data", (b: Buffer) => lines.push(...b.toString("utf8").split("\n").filter(Boolean)));
+  job.stderr?.on("data", (b: Buffer) => errors.push(b.toString("utf8")));
+  job.stdin?.end(JSON.stringify(voiceAsk(s)));
+  const code = await exited(job);
+  const last = lines.at(-1);
+  if (code !== 0 || !last) return { calls: [], sent: [], problem: `the Studio's voice stopped with ${code}: ${errors.join("").trim().split("\n").slice(-3).join(" ").slice(0, 400)}` };
+  const out = JSON.parse(last) as TurnSeen;
+  return { calls: [], sent: [], turn: out, ...(out.why ? { problem: out.why } : {}) };
+}
+
+/** One scenario: its own sandbox, one turn by the real model (the runner's, or the Studio's job's); or one line of a character's voice. */
 export async function runScenario(s: Scenario, o: RunOptions, sandbox: Omit<SandboxOptions, "entry"> = {}): Promise<RunRecord> {
+  if (s.via === "voice") return voiceLine(o, s).catch((e: unknown) => ({ calls: [], sent: [], problem: e instanceof Error ? e.message : String(e) }));
   let box;
   try {
     box = await startSandbox(s, { entry: join(o.root, "dist/swg-source-mcp.mjs"), ...sandbox });

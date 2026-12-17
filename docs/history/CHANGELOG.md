@@ -6,6 +6,46 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### A character that answers by itself knows the world it lives in (#335)
+
+**Read this before you update a running server.** No store migration and no switch: what a
+character that answers by itself is told changes at the first line after the update.
+
+- **With an approved setting, every voice line is longer.** A character is told WHAT EVERYONE KNOWS:
+  the approved settings and the themes in force for the planet it stands on, settings first, at most
+  3,000 characters. With the starting setting and one theme a line went from 533 to 1,244 input
+  tokens on Claude Haiku 5.5; that part is the same for every character of a planet and is cached on
+  Anthropic (a following line read 1,109 tokens from the cache and cost $0.000055, against about
+  $0.00008 before). Another provider is sent it uncached. A server with no approved setting sends what
+  it did.
+- **A story scene's character now hears the news.** Its line was built with nothing of the world; it
+  gets the planet's edition, what everyone knows and what happened there, like a placed character.
+  The sentence "You know nothing beyond this scene" is gone from its part: it would have taken all of
+  that away again.
+
+What changed:
+
+- The rule a character keeps is two when a setting is approved: common knowledge, as the setting says
+  it, in its own voice and station and nothing later in time; what happens on this server only from
+  its own blocks, otherwise "I do not know" in character. A sentence in its cast entry may narrow what
+  everyone knows, never widen it (the decision document's answer 5). Without a setting, the rule is as
+  before. It is a sentence in a prompt: the voice holds no token and no tool.
+- WHAT HAPPENED HERE: the arcs that ended on the character's planet (or everywhere), by the sentence
+  each ended on, three within ninety days by default. The News page sets both numbers ("What
+  characters remember after the news", `POST /api/news/past`, the key-value row `voice:past`). A
+  cancelled arc, and an arc's summary, are left out.
+- The Studio orders a voice's system prompt for the provider's cache: the rules and what everyone
+  knows, a cache point, the character's own blocks, a cache point, what is true now.
+- The Canon page offers a **starting setting** while the canon has none: one draft of the game's own
+  era (the year after Yavin, who rules, the war, what an ordinary person has and has not heard of),
+  saved as a draft for a person to edit and approve.
+- "Try it" for "A character answering a player" asks **eight questions**: two new, who rules the
+  galaxy (the setting answers it) and whether the Emperor was killed (later in the films). "I
+  wouldn't know" counts as saying it does not know. Six of eight passed on Claude Haiku 5.5.
+- Three scenarios try the voice job's model before a release (`voice-who-rules`,
+  `voice-later-in-the-films`, `voice-made-up-name`; `python -m studio.voice_once`): all three passed
+  on Claude Haiku 5.5, for $0.0002 together.
+
 ### The staff mode is the Sandbox, and the ruleset says who may use it (#324)
 
 **Read this before you update a running server.**

@@ -288,6 +288,53 @@ function LoginMessage({ login, onChanged }: { login: LoginView; onChanged: () =>
   );
 }
 
+/** How many ended arcs a character that answers by itself remembers once their headlines have run out, and for how long. */
+function Remembered({ past, onSaved }: { past: News["past"]; onSaved: () => void }) {
+  const [count, setCount] = useState(String(past.count));
+  const [days, setDays] = useState(String(past.days));
+  const [busy, setBusy] = useState(false);
+  async function save(e: FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    try {
+      await api.setNewsPast(Number(count), Number(days));
+      const n = Number(count);
+      toast.success(n ? `Characters remember the ${n === 1 ? "newest arc" : `newest ${n} arcs`} that ended on their planet within ${days} days` : "Characters remember no ended arc");
+      onSaved();
+    } catch (err) {
+      toast.error(says(err));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="text-base">What characters remember after the news</CardTitle>
+        <CardDescription>
+          A headline stops being news after its days. A character that answers by itself still knows how the arcs on its planet ended: the newest few, each with the sentence it ended on (&quot;The Raids ended: Anchorhead held.&quot;). An arc a person
+          cancelled is left out. 0 arcs: none.
+        </CardDescription>
+      </CardHeader>
+      <CardContent>
+        <form className="flex flex-wrap items-end gap-3" onSubmit={(e) => void save(e)}>
+          <div className="flex flex-col gap-1">
+            <Label htmlFor="past-count">Arcs</Label>
+            <Input id="past-count" className="w-24" type="number" min={0} max={10} value={count} onChange={(e) => setCount(e.target.value)} />
+          </div>
+          <div className="flex flex-col gap-1">
+            <Label htmlFor="past-days">Ended within, in days</Label>
+            <Input id="past-days" className="w-28" type="number" min={0} max={365} value={days} onChange={(e) => setDays(e.target.value)} />
+          </div>
+          <Button type="submit" disabled={busy}>
+            Save
+          </Button>
+        </form>
+      </CardContent>
+    </Card>
+  );
+}
+
 export function NewsPage() {
   const [all, setAll] = useState(false);
   const news = useLoad(() => api.news(all), [all]);
@@ -428,7 +475,7 @@ export function NewsPage() {
                 <CardHeader>
                   <CardTitle className="text-base">Told by characters, read by agents, shown on NewsNet terminals</CardTitle>
                   <CardDescription>
-                    A character that answers by itself knows the edition of its planet, so a player can ask it for news. Agents read the edition in the situation report. The NewsNet terminals in the starports show it under Read Headline when the game&apos;s bridge is version 1 or later;
+                    A character that answers by itself, placed in a town or in a story&apos;s scene, knows the edition of its planet, so a player can ask it for news. Agents read the edition in the situation report. The NewsNet terminals in the starports show it under Read Headline when the game&apos;s bridge is version 1 or later;
                     on an older one, and whenever there is no news, a terminal shows the game&apos;s own war headline. The game keeps an edition in memory only: it is sent again after a restart.
                   </CardDescription>
                 </CardHeader>
@@ -436,6 +483,7 @@ export function NewsPage() {
                   {terminalWords(data.bridge)}
                 </CardContent>
               </Card>
+              <Remembered key={`${data.past.count}-${data.past.days}`} past={data.past} onSaved={news.reload} />
             </Section>
           </>
         )}

@@ -13,8 +13,10 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { liveKey, nameSlot, promptHash } from "../../../packages/core/prompts.js";
-import { openStore } from "../../../packages/core/store.js";
+import { openStore, type Content } from "../../../packages/core/store.js";
 import { limitsOf } from "../../../packages/core/turns.js";
+import { everyoneKnows } from "../../../packages/core/voice-world.js";
+import type { VoiceAsk } from "../voice.js";
 import { startFakeDocker } from "../../../packages/docker-engine/fake-docker.js";
 import { madeUpGame } from "./game.js";
 import type { RunRecord, TurnSeen } from "./judge.js";
@@ -164,7 +166,18 @@ export async function startSandbox(s: Scenario, o: SandboxOptions): Promise<Sand
   };
 }
 
-/** The scenarios of one mode, told to another name of that mode: what a name's prompt version is tried with. A Studio job's is not a name's. */
+/** The scenarios of one mode, told to another name of that mode: what a name's prompt version is tried with. A Studio job's, or a character's voice, is not a name's. */
 export function forName(all: readonly Scenario[], name: string, mode: string): Scenario[] {
-  return all.filter((s) => s.mode === mode && s.via !== "studio").map((s) => ({ ...s, name }));
+  return all.filter((s) => s.mode === mode && s.via === undefined).map((s) => ({ ...s, name }));
+}
+
+/**
+ * What the service sends the Studio for a voice scenario's line (POST /studio/voice's body), built by the service's own
+ * rule: what everyone knows from the scenario's setting, approved, for the character's planet (#335).
+ */
+export function voiceAsk(s: Scenario): VoiceAsk {
+  const v = s.voice;
+  if (!v) throw new Error(`${s.id} is no voice scenario`);
+  const setting = { id: "the-setting", kind: "setting", title: v.setting.title, summary: v.setting.title, text: v.setting.text, data: "{}", state: "approved", created: "", updated: "", version: 1, author: "scenarios" } as Content;
+  return { character: v.character, about: v.about, knows: v.knows, world: "", everyone: everyoneKnows([setting], v.planet), past: "", place: v.place, player: s.from.charAt(0).toUpperCase() + s.from.slice(1), text: s.text, said: [] };
 }
