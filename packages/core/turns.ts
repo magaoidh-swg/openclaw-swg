@@ -51,9 +51,17 @@ export interface TurnLimits {
   cost: number;
   /** Most all of this name's turns may cost in a day (UTC), in US cents, as far as prices are known; 0: no limit. */
   dayCost: number;
+  /** A player's conversation with the name (issue #217): the newest turns kept word for word, never summarised. */
+  keepTurns: number;
+  /** When a conversation holds more turns than this, everything older than the kept turns becomes one summary. */
+  summariseAfter: number;
+  /** A player back after more than this many hours: the earlier turns but the kept ones are summarised first, and they are greeted again. 0: never. */
+  idleHours: number;
+  /** A conversation nobody used for this many days is forgotten (its rows deleted). At most 30: the keeping rule. */
+  keepDays: number;
 }
 
-export const TURN_LIMITS_DEFAULT: TurnLimits = { seconds: 180, calls: 25, tokens: 200_000, perDay: 40, dayTokens: 0, eventsPerDay: 60, cost: 0, dayCost: 0 };
+export const TURN_LIMITS_DEFAULT: TurnLimits = { seconds: 180, calls: 25, tokens: 200_000, perDay: 40, dayTokens: 0, eventsPerDay: 60, cost: 0, dayCost: 0, keepTurns: 6, summariseAfter: 12, idleHours: 2, keepDays: 30 };
 /** What a person may set each limit to: the least and the most. */
 export const TURN_LIMITS_RANGE: Readonly<Record<keyof TurnLimits, readonly [number, number]>> = {
   seconds: [30, 900],
@@ -64,6 +72,10 @@ export const TURN_LIMITS_RANGE: Readonly<Record<keyof TurnLimits, readonly [numb
   eventsPerDay: [0, 1000],
   cost: [0, 10_000],
   dayCost: [0, 1_000_000],
+  keepTurns: [1, 30],
+  summariseAfter: [2, 100],
+  idleHours: [0, 720],
+  keepDays: [1, 30],
 };
 /** Turns running at once, all names together. More wait in their lanes. */
 export const TURNS_RUNNING_MAX = 4;
@@ -71,7 +83,7 @@ export const TURNS_RUNNING_MAX = 4;
 export const TURN_WAIT_MS = 10 * 60_000;
 /** A token lives this long past its turn's time limit, so the runner can still report the end. */
 export const TURN_TOKEN_GRACE_MS = 30_000;
-/** What a session gives the model: at most this many earlier turns of the lane, and none older than this. */
+/** What the service gives the runner as the earlier turns of a lane, until the runner keeps sessions itself (issue #217, its last part). */
 export const SESSION_TURNS = 12;
 export const SESSION_MS = 2 * 3600_000;
 /** Turns are kept this long for people to read. */
@@ -97,6 +109,11 @@ export function limitsOf(saved: Partial<TurnLimits> | undefined): TurnLimits {
     const [lo, hi] = TURN_LIMITS_RANGE[key];
     if (typeof v === "number" && Number.isInteger(v) && v >= lo && v <= hi) out[key] = v;
   }
+  // the kept turns are fewer than the turns that start a summary, or both are the defaults
+  if (out.keepTurns >= out.summariseAfter) {
+    out.keepTurns = TURN_LIMITS_DEFAULT.keepTurns;
+    out.summariseAfter = TURN_LIMITS_DEFAULT.summariseAfter;
+  }
   return out;
 }
 
@@ -113,6 +130,10 @@ export function limitsProblem(input: unknown): string | undefined {
     eventsPerDay: "Turns the game's events start in a day",
     cost: "Cents one turn may cost",
     dayCost: "Cents the name may cost in a day",
+    keepTurns: "Turns kept word for word",
+    summariseAfter: "Summarise when a conversation has more turns than",
+    idleHours: "Hours away after which the conversation is summarised",
+    keepDays: "Days a conversation nobody uses is kept",
   };
   for (const key of Object.keys(TURN_LIMITS_DEFAULT) as Array<keyof TurnLimits>) {
     const v = (input as Record<string, unknown>)[key];
@@ -120,6 +141,10 @@ export function limitsProblem(input: unknown): string | undefined {
     const [lo, hi] = TURN_LIMITS_RANGE[key];
     if (typeof v !== "number" || !Number.isInteger(v) || v < lo || v > hi) return `${words[key]}: a whole number from ${lo} to ${hi.toLocaleString("en")}.`;
   }
+  const given = input as Partial<Record<keyof TurnLimits, number>>;
+  const keep = given.keepTurns ?? TURN_LIMITS_DEFAULT.keepTurns;
+  const after = given.summariseAfter ?? TURN_LIMITS_DEFAULT.summariseAfter;
+  if (keep >= after) return `${words.keepTurns} (${keep}) must be fewer than the turns that start a summary (${after}).`;
   return undefined;
 }
 

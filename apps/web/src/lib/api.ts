@@ -99,6 +99,32 @@ export interface TurnLimits {
   /** US cents one turn, and the name in a day, may cost where the price is known; 0: no limit. */
   cost: number;
   dayCost: number;
+  /** A player's conversation with the name (issue #217): turns kept word for word, when a summary is made, hours away, days kept. */
+  keepTurns: number;
+  summariseAfter: number;
+  idleHours: number;
+  keepDays: number;
+}
+
+/** A player's kept conversation with a name, as the pages list it (issue #217). Never its bytes. */
+export interface SessionRow {
+  /** The session: <name>.<player>. */
+  id: string;
+  /** The row's key, to read it. */
+  key: string;
+  name: string;
+  player: string;
+  /** The mode its agent answered in. */
+  agent: string;
+  size: number;
+  updated: string;
+}
+
+/** One line of a kept conversation: never the system prompt, never the model's thinking. */
+export interface SessionLine {
+  role: "user" | "assistant";
+  kind: "said" | "tool" | "result" | "summary";
+  text: string;
 }
 
 /** One answer of a name to a player, run by this application's runner. */
@@ -1018,6 +1044,10 @@ export const api = {
   addNote: (x: { player: string; name: string; text: string }) => post<PlayerNote>("/api/notes", x),
   editNote: (n: number, text: string) => post<PlayerNote>(`/api/notes/${n}`, { text }),
   deleteNote: (n: number) => post<{ deleted: boolean }>(`/api/notes/${n}/delete`, {}),
+  /** Kept conversations (issue #217): one character's, one name's, or all; one read as lines; forgotten. */
+  sessions: (f: { player?: string; name?: string } = {}) => request<{ actions: boolean; sessions: SessionRow[] }>(`/api/sessions?${new URLSearchParams(f as Record<string, string>)}`),
+  readSession: (key: string) => request<{ lines: SessionLine[]; created?: string }>(`/api/sessions/read?key=${encodeURIComponent(key)}`),
+  forgetSessions: (f: { session?: string; player?: string; name?: string }) => post<{ forgotten: number }>("/api/sessions/forget", f),
   /** The versions of each job's and each name's prompt, and which is live. */
   prompts: () => request<PromptsView>("/api/prompts"),
   /** Keep an edit of a slot (`job:story`, `name:support`) as a new version, not live yet. `base`: the hash of the built-in text it was written from. */

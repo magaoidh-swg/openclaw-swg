@@ -21,7 +21,7 @@ import { ActionsOff } from "@/pages/operate";
 
 type Limits = Record<(typeof LIMIT_WORDS)[number]["key"], string>;
 type Form = { name: string; mode: string; access: string; characters: string; on: boolean; greeting: string; answers: boolean; limits: Limits; level: string };
-const NO_LIMITS: Limits = { seconds: "", calls: "", tokens: "", perDay: "", dayTokens: "", eventsPerDay: "", cost: "", dayCost: "" };
+const NO_LIMITS: Limits = { seconds: "", calls: "", tokens: "", perDay: "", dayTokens: "", eventsPerDay: "", cost: "", dayCost: "", keepTurns: "", summariseAfter: "", idleHours: "", keepDays: "" };
 const EMPTY: Form = { name: "", mode: "", access: "everyone", characters: "", on: true, greeting: "", answers: false, limits: NO_LIMITS, level: "" };
 const formOf = (n: TellName): Form => ({
   name: n.name,
@@ -181,6 +181,17 @@ function NameRow({ name, list, onChanged }: { name: TellName; list: NameList; on
     setBusy(false);
     setAsking(false);
   };
+  // Every player's kept conversation with this name (issue #217): the next turns start afresh. Notes are kept.
+  const forget = async () => {
+    setBusy(true);
+    try {
+      const r = await api.forgetSessions({ name: name.name });
+      toast.success(`${name.name}: ${r.forgotten} kept conversation${r.forgotten === 1 ? "" : "s"} forgotten. Notes about players are kept.`);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    }
+    setBusy(false);
+  };
   return (
     <li className="flex flex-col gap-3 p-4" id={name.name.toLowerCase()}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -218,7 +229,8 @@ function NameRow({ name, list, onChanged }: { name: TellName; list: NameList; on
           {mode?.events
             ? `; ${name.limits.eventsPerDay ? `${name.limits.eventsPerDay} turns a day started by the game's events, while its mode's agent is on${name.on ? "" : " (switched off for players' tells: events still reach it)"}` : "the game's events start no turn (0 a day)"}`
             : ""}
-          .
+          . A conversation keeps its newest {name.limits.keepTurns} turns word for word and is summarised past {name.limits.summariseAfter}
+          {name.limits.idleHours ? `, or when a player is back after ${name.limits.idleHours} hours` : ""}; one nobody used for {name.limits.keepDays} days is forgotten.
         </p>
       ) : null}
       {name.greeting ? <p className="text-sm text-muted-foreground">Greeting: {name.greeting}</p> : null}
@@ -261,6 +273,11 @@ function NameRow({ name, list, onChanged }: { name: TellName; list: NameList; on
           <Button size="sm" variant="outline" onClick={() => setAsking(true)}>
             Remove
           </Button>
+          {name.answers ? (
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => void forget()}>
+              Forget its conversations
+            </Button>
+          ) : null}
         </div>
       )}
     </li>

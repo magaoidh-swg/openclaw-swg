@@ -317,6 +317,32 @@ function behaves(name: string, open: () => Promise<Store>, reopen?: () => Promis
       expect(await s.editPlayerNote(two.n, "x", "operator", "person", "2026-12-16T12:03:00.000Z")).toBeUndefined();
     });
 
+    it("keeps a player's conversations (#217): the bytes under a key, listed by prefix, and forgotten by session, character, name or age", async () => {
+      const s = await get();
+      const who = `kira${run.replace(/[^a-z]/g, "")}`.slice(0, 30);
+      const key = (name: string, agent = name) => `session/${name}.${who}/scopes/agent/${agent}/snapshots/snapshot_latest.json`;
+      const put = (name: string, data: string, now: string, agent = name) => s.putSessionBlob({ key: key(name, agent), session: `${name}.${who}`, name, player: who, agent, data }, now);
+      await put("support", '{"one":"é"}', "2026-12-01T00:00:00.000Z");
+      await put("support", '{"two":"é"}', "2026-12-16T00:00:00.000Z");
+      await put("gm", "{}", "2026-12-10T00:00:00.000Z", "staff");
+      expect(await s.getSessionBlob(key("support"))).toBe('{"two":"é"}');
+      expect(await s.getSessionBlob(key("nobody"))).toBeUndefined();
+      expect(await s.sessionKeys(`session/support.${who}/`)).toEqual([key("support")]);
+      // a prefix is text: _ and % match only themselves
+      expect(await s.sessionKeys(`session/%`)).toEqual([]);
+      expect((await s.sessions({ player: who })).map((r) => [r.name, r.agent, r.size, r.updated])).toEqual([
+        ["support", "support", 12, "2026-12-16T00:00:00.000Z"],
+        ["gm", "staff", 2, "2026-12-10T00:00:00.000Z"],
+      ]);
+      expect(await s.forgetSessions({})).toBe(0);
+      expect(await s.forgetSessions({ player: who, before: "2026-12-12T00:00:00.000Z" })).toBe(1);
+      expect((await s.sessions({ player: who })).map((r) => r.name)).toEqual(["support"]);
+      await s.deleteSessionBlob(key("support"));
+      expect(await s.sessions({ player: who, name: "support" })).toEqual([]);
+      await put("support", "{}", "2026-12-16T00:00:00.000Z");
+      expect(await s.forgetSessions({ session: `support.${who}` })).toBe(1);
+    });
+
     it("keeps a story, its notes and its state", async () => {
       const s = await get();
       const made = await s.openStory({ id, player, title: "The Well", brief: BRIEF }, "2026-12-16T12:00:00.000Z");

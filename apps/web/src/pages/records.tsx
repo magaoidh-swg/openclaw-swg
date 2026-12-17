@@ -21,6 +21,7 @@ import { CharacterActions, StopSwitch, StoryActions } from "@/pages/operate";
 import { ScheduleLine } from "@/components/arc-schedule";
 import { FeedbackBox } from "@/components/feedback";
 import { BudgetCard, GiftsTable } from "@/pages/given";
+import { ConversationsSection } from "./conversations";
 import { PlayersSection } from "./players";
 import type { BudgetLeft, Gift } from "@/lib/api";
 
@@ -451,6 +452,7 @@ export function CharacterPage() {
             <StoriesTable stories={d.stories} />
           </Section>
           <PlayersSection player={d.player} />
+          <ConversationsSection player={d.player} />
           <Section title="Arcs they took part in">
             <ArcsOf ledger={d.ledger ?? []} payouts={d.payouts ?? []} />
           </Section>

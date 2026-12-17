@@ -16,6 +16,7 @@ import { approvalContext, checkFeedback, FEEDBACK_STATES, FeedbackProblem, pause
 import { pausedKey, pauseValue } from "../core/autonomy.js";
 import { checkLesson, LessonProblem, nameScope, roomFor } from "../core/lessons.js";
 import { NoteProblem, noteCharacter, noteName, noteRoom, noteText } from "../core/notes.js";
+import { readSession, sessionParts } from "../core/sessions.js";
 import { checkBase, checkPromptText, checkWhy, isSlot, liveKey, liveOf, nameSlot, PROMPT_SLOTS, PromptProblem, promptHash } from "../core/prompts.js";
 import { ARCS_AT_ONCE_KEY, ARCS_AT_ONCE_MAX, disarmArc, roadmapState, SCHEDULE_ON_KEY, scheduleSettings } from "../core/arc-clock.js";
 import { placeSentence, unchecked, type PlaceVerdict } from "../core/placecheck.js";
@@ -773,6 +774,18 @@ export function createWeb(o: WebOptions): WebHandler {
         throw e;
       }
     }
+    // A player's kept conversations (issue #217): a person forgets one, a character's, or a name's. The next turn starts without them.
+    if (path === "/api/sessions/forget" && req.method === "POST") {
+      if (!o.runTool) return json(res, 403, { error: "this server does not let the web application change its memory (SWG_MCP_WEB_ACTIONS)" });
+      const body = await readBody(req).catch(() => ({}) as Record<string, unknown>);
+      const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim().toLowerCase() : undefined);
+      const session = str(body.session);
+      const player = str(body.player);
+      const name = str(body.name);
+      if (session !== undefined && !sessionParts(session)) return json(res, 400, { error: "session: <name>.<player>, as the list gives it" });
+      if (session === undefined && player === undefined && name === undefined) return json(res, 400, { error: "say whose conversations to forget: session, player or name" });
+      return json(res, 200, { forgotten: await store.forgetSessions({ ...(session ? { session } : {}), ...(player ? { player } : {}), ...(name ? { name } : {}) }) });
+    }
     const noteDo = /^\/api\/notes\/(\d{1,9})(\/delete)?$/.exec(path);
     if (noteDo && req.method === "POST") {
       if (!o.runTool) return json(res, 403, { error: "this server does not let the web application change its memory (SWG_MCP_WEB_ACTIONS)" });
@@ -1223,6 +1236,19 @@ export function createWeb(o: WebOptions): WebHandler {
       return json(res, 200, await Promise.all(rows.map((row) => withSaid(store, row))));
     }
     if (path === "/api/lessons") return json(res, 200, { actions: o.runTool !== undefined, lessons: await store.listLessons() });
+    if (path === "/api/sessions") {
+      const who = q.get("player")?.trim().toLowerCase();
+      const nm = q.get("name")?.trim().toLowerCase();
+      const rows = await store.sessions({ ...(who ? { player: who } : {}), ...(nm ? { name: nm } : {}) });
+      return json(res, 200, { actions: o.runTool !== undefined, sessions: rows.map((r) => ({ id: r.session, key: r.key, name: r.name, player: r.player, agent: r.agent, size: r.size, updated: r.updated })) });
+    }
+    if (path === "/api/sessions/read") {
+      const data = await store.getSessionBlob(q.get("key") ?? "");
+      if (data === undefined) return json(res, 404, { error: "no such conversation: it may have been forgotten" });
+      const read = readSession(data);
+      if (!read) return json(res, 422, { error: "this conversation cannot be read: it is not a session this service knows" });
+      return json(res, 200, read);
+    }
     if (path === "/api/notes") {
       const who = q.get("player")?.trim().toLowerCase();
       return json(res, 200, { actions: o.runTool !== undefined, names: (await answeredNames(store)).map((n) => n.name), notes: await store.playerNotes(who ? { player: who } : {}) });

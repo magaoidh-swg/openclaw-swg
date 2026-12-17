@@ -178,6 +178,11 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
           "One line of how this server wants its agents to work, written on the Memory page, for every job of the Studio or one of them, for every name answered here, for one name, or for one name's use of one tool. The next run or turn of its scope is given it after its prompt, under \"What this server has learned\"; a lesson for a tool is given under that tool's description. It is advice: what an agent may do is held by the service whatever a lesson says, and a lesson that names a character the server knows is refused. A fact about the world goes in the canon. Retire one and the next run no longer gets it; restore it and it does again. Example: \"Players here are new: say where the shuttleport is\", for the story job; \"Read the ticket before you plan\", for Support's use of ticket.",
       },
       {
+        word: "Conversation (kept)",
+        means:
+          "What a name answered here keeps of its talk with one character, from one turn to the next: the newest turns word for word and a summary of the older ones, as the name's settings on the Names page say. Read and forgotten on the character's page; all of a name's forgotten on the Names page. One nobody used for the name's days (at most 30) is forgotten by itself. Example: kira comes back after a day; Support's answer knows, from the summary, that her datapad was given back.",
+      },
+      {
         word: "Note about a player",
         means:
           "One line a name answered here keeps about one character, for the next conversation: kept by the name's agent with the tool notes, or written by a person on the character's page or the Memory page (Players), where every note can be read, changed and deleted. Every turn of that name for that character is given them. At most 20 for one character and one name. A note is advice: it gives nobody a tool or a right. Example: for Support, about kira, \"Prefers to be called Captain.\"",

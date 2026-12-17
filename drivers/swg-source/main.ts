@@ -235,6 +235,7 @@ async function main(): Promise<void> {
       await store.countGiven(given.map((l) => l.n));
       return given.map((l) => ({ n: l.n, text: l.text }));
     },
+    sessions: () => sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings),
   });
   // Switching an agent off also ends the turns it runs, and those that wait for it.
   const setAgentOn = async (id: string, on: boolean) => {
