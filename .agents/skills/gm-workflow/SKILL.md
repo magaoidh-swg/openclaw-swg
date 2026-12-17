@@ -69,6 +69,14 @@ This skill is section 4 as steps.
   `node scripts/bump-version.mjs <version>` sets the version in every file that carries it
   (`tests/version.test.ts` checks the drivers), and the `## Unreleased` heading becomes
   `## Server <version>` with a new empty `## Unreleased` above it.
+- **Before the release pull request, run the scenarios** ([docs/scenarios.md](../../../docs/scenarios.md)):
+  `npm run build`, then `npm run scenarios -- --label "release <version>"` with the answer job's
+  model from `STUDIO_MODEL_*` (the key read at run time, never into a file), or the workflow
+  **scenarios** on GitHub. It spends money: about three cents for the eight with Claude Haiku 5.5 at
+  low effort (2026-12-17); `npm run scenarios -- --list` says what the last kept run cost. Commit
+  the report as `docs/history/scenarios/v<version>.md` and `.json` in the release pull request, with
+  its row in `docs/history/README.md` (`tests/docs.test.ts` asks for it), and list in the pull request every failed scenario and every one under **Broke**. A failure is a finding for the
+  owner, never a reason to loosen a scenario; run a failure once more before acting on it.
 - After that merge, the tag `v<version>` publishes the three images (`.github/workflows/ci.yml`,
   job `image`). A plugin has its own version and tag, `<plugin id>-v<version>`.
 - A release is made when the owner asks for one.

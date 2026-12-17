@@ -9,5 +9,6 @@ repository as it is now, and is rewritten when that changes.
 | [adr/0001-mcp-server-and-gm-bridge.md](adr/0001-mcp-server-and-gm-bridge.md) | The decision to serve the tools over MCP, with a thin game-master endpoint in the game and one driver per engine |
 | [NGE-PLAN.md](NGE-PLAN.md) | The original plan for SWG Source support, written when the repository was a set of OpenClaw plugins |
 | [upgrade-notes-swg-emu-precu.md](upgrade-notes-swg-emu-precu.md) | Version-to-version notes for the Pre-CU OpenClaw plugin |
+| [scenarios/2026-12-17-development.md](scenarios/2026-12-17-development.md) | The scenarios' first run with a real model (Claude Haiku 5.5), while they were built: what passed and failed. Each release adds its own run here as `scenarios/v<version>.md` and `.json` ([docs/scenarios.md](../scenarios.md)) |
 
 A decision is changed by a new record in `adr/` that supersedes the old one, never by rewriting it.

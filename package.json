@@ -8,6 +8,7 @@
     "test": "vitest run",
     "gen": "node scripts/gen.mjs",
     "build": "node scripts/build.mjs",
+    "scenarios": "node scripts/scenarios.mjs",
     "agents:setup": "node scripts/agents-setup.mjs"
   },
   "devDependencies": {

@@ -58,7 +58,11 @@ job `web` (the build). The PostgreSQL services and the base image of the build a
 `mirror.gcr.io/library/…`, Google's mirror of Docker Hub: Docker Hub refuses pulls from the shared
 runners at times (`429 Too Many Requests` in "Initialize containers"), and then every job fails
 before a test runs. A job that failed so is not the change: look at its first step. On `main` and on a `v*` tag, job `image` publishes. `pages.yml` publishes
-`site/` when it changes.
+`site/` when it changes. **The scenarios are not in CI**: they run a real model
+([docs/scenarios.md](../../../docs/scenarios.md)), with `npm run scenarios` or by hand with the
+workflow `scenarios.yml`, which runs nothing without the secret `SCENARIOS_MODEL_API_KEY`. Their
+judge and scenarios are tested without a model in `drivers/swg-source/scenarios/judge.test.ts`, which
+CI runs.
 
 ## The made-up game
 

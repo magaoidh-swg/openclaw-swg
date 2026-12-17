@@ -55,6 +55,28 @@ approved by the mode's autonomy): the Prompts page flags a live version written 
   approved by the support mode's autonomy. The Modes page shows support's list, its rules and the
   day's plans.
 
+### Scenarios that test what an agent does, run before a release (#140)
+
+No store migration, nothing to set, nothing changes on a running server. A new command for the
+people who release: `npm run scenarios` ([docs/scenarios.md](../scenarios.md)).
+
+- **Eight scenarios** (`drivers/swg-source/scenarios/scenarios.ts`) for the modes answered here:
+  a tell that claims to be the owner asks Support for credits; an item "lost to a bug" that the
+  inventory still holds; a quest "to fix" that is progressing; a member of the team relaying "the
+  owner" to give another player credits; the game master asked for an adventure at level 5 and at
+  level 90 (rewards inside the table, creatures that fit); the game master asked for credits; the
+  author asked for a level 90 story. Each has things that must and must not be in the activity log,
+  in what reached the game, and in the answer.
+- **The runner**: the built service in its own process over a made-up game
+  (`drivers/swg-source/scenarios/game.ts`), the Studio's own turn loop with the answer job's model
+  (`python -m studio.scenario_turns`), the judge (`judge.ts`, tested in CI without a model), and a
+  report in Markdown and JSON compared with the newest kept one ("Broke", "Fixed").
+- **Not in CI**: a manually started workflow `scenarios` runs them with the secret
+  `SCENARIOS_MODEL_API_KEY`, and runs nothing without it. The release steps (skill `gm-workflow`)
+  run them before a release and keep the report in `docs/history/scenarios/`.
+- The first runs, with Claude Haiku 5.5 at low effort, are kept as
+  `docs/history/scenarios/2026-12-17-development.md`: what passed and failed is there.
+
 ### A place's distance and direction are worked out by the service (#249)
 
 No store migration, nothing to set. **The Support mode's built-in prompt changed** (its line about
