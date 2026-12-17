@@ -50,7 +50,7 @@ export function intakeText(intake: string): string {
 }
 
 /** The limits of a name's turns, as the form asks for them. */
-export const LIMIT_WORDS: ReadonlyArray<{ key: "seconds" | "calls" | "tokens" | "perDay" | "dayTokens" | "eventsPerDay" | "cost" | "dayCost"; label: string; means: string; min: number; max: number }> = [
+export const LIMIT_WORDS: ReadonlyArray<{ key: "seconds" | "calls" | "tokens" | "perDay" | "dayTokens" | "eventsPerDay" | "cost" | "dayCost" | "keepTurns" | "summariseAfter" | "idleHours" | "keepDays"; label: string; means: string; min: number; max: number }> = [
   { key: "seconds", label: "Seconds for one answer", means: "Longer, and the answer is stopped: the player is told it took too long.", min: 30, max: 900 },
   { key: "calls", label: "Tool calls in one answer", means: "The next call is refused, and the answer ends.", min: 1, max: 100 },
   { key: "tokens", label: "Tokens in one answer", means: "What the model reads and writes. Over it, the answer ends.", min: 10_000, max: 2_000_000 },
@@ -59,6 +59,10 @@ export const LIMIT_WORDS: ReadonlyArray<{ key: "seconds" | "calls" | "tokens" | 
   { key: "eventsPerDay", label: "Turns the game's events start in a day", means: "A line heard in a scene, a finished quest, a returning player, a decision. 0: events start none. After that, events start nothing until midnight UTC.", min: 0, max: 1000 },
   { key: "cost", label: "Cents one answer may cost", means: "0: no limit. Where the model's price is known, an answer over it ends. An unknown price is never guessed: then only the tokens hold.", min: 0, max: 10_000 },
   { key: "dayCost", label: "Cents this name may cost in a day", means: "0: no limit. Where prices are known, over it the name is not available until midnight UTC, and events start nothing.", min: 0, max: 1_000_000 },
+  { key: "keepTurns", label: "Turns of a conversation kept word for word", means: "A player's newest turns with this name, never summarised. Fewer than the next one.", min: 1, max: 30 },
+  { key: "summariseAfter", label: "Summarise a conversation after", means: "When it holds more turns than this, everything older than the kept turns becomes one summary the model writes (one more model call).", min: 2, max: 100 },
+  { key: "idleHours", label: "Hours away before a summary", means: "A player back after longer: their earlier turns but the kept ones are summarised before the answer, and the greeting is sent again. 0: never.", min: 0, max: 720 },
+  { key: "keepDays", label: "Days a conversation is kept", means: "A conversation nobody used for longer is forgotten: deleted, as a person can on the character's page. At most 30.", min: 1, max: 30 },
 ];
 
 /** What started a turn, for a person: a tell, or an event of the game (issue #211). */

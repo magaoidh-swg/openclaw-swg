@@ -326,6 +326,7 @@ stateDiagram-v2
 | Conversations with the authoring agent | The store (the studio's own schema) | Yes | Yes | Yes |
 | The server's lessons, active and retired, and how many runs each was given to | The store (table `lesson`) | Yes | Yes | Yes |
 | Notes about a player: one line each, for one character and one name, who wrote it and in which turn | The store (table `player_note`, migration 29) | Yes | Yes | Yes: kept until a person or the name's agent removes them |
+| A player's kept conversation with a name: the runner's Strands snapshot (messages, summary, the last system prompt), as bytes under Strands' own key | The store (table `session_blob`, migration 30), written by the Studio through `/runner/sessions/blob` | Yes | Yes: the next turn reads it | Yes, until the name's days without use (at most 30) |
 | Feedback on tickets, stories, calls and Studio replies, with its copy of each | The store (table `feedback`) | Yes | Yes | Yes |
 | The versions of each Studio job's prompt and each name's, and which is live | The store (table `prompt_version`; the live one is `setting` `prompt.live.<slot>`) | Yes | Yes | Yes |
 | Which prompt version and which lessons each turn of the runner was given | The store (columns `turn.prompt` and `turn.lessons`, migration 27) | Yes | Yes | Yes, for the 30 days a turn is kept; feedback on it keeps a copy |
@@ -2649,6 +2650,46 @@ flowchart LR
 | A note changed or deleted while a turn runs? | The turn keeps the notes it was given; the next turn gets the change |
 | An external agent over MCP? | It reads and writes notes with `player` and `name` given; only a turn's token fixes them |
 | How long is a note kept? | Until a person or the name's agent removes it; notes are not conversation and are not swept |
+
+### A player's conversation, kept
+
+A player's talk with a name is kept as a session of the Strands Agents SDK (issue #217; the design
+and the classes are in the issue's design comment). The SDK's `SnapshotSessionManager` writes one
+snapshot of the agent after each invocation, through a `Storage` of the Studio's whose bytes come to
+the game master service and are rows of its store. The service owns the rows: they are listed,
+read and forgotten on its pages, and survive a restart of either service.
+
+```mermaid
+flowchart LR
+  R[The Studio's runner, one turn] -- "Agent(session_manager=SnapshotSessionManager)" --> M[Strands]
+  M -- "Storage: read, write, list, delete" --> H["/runner/sessions/blob (the Studio's key)"]
+  H --> S[(session_blob)]
+  P[A person: a character's page, the Names page] -- "read, forget" --> S
+  W[The sweep, every minute] -- "unused for the name's days" --> S
+```
+
+- **Keys** are Strands' own: `session/<name>.<player>/scopes/agent/<mode>/snapshots/snapshot_latest.json`.
+  The service takes only keys under `session/<a session id it makes>/`, in plain path segments,
+  and at most 2 MB a snapshot (`packages/core/sessions.ts`); a larger one is refused with 413 and
+  is not kept. The agent id is the mode, so a name moved to another mode starts a new agent.
+- **The window** is set for each name on the Names page, beside its limits: turns kept word for word
+  (6), summarise when a conversation has more turns than (12), hours away after which the earlier
+  turns are summarised and the player greeted again (2; 0: never), days a conversation nobody uses
+  is kept (30, the most). The runner applies the first three; the service the last.
+- **Read** on a character's page, under "Conversations with the names answered here": what was
+  said, each tool call and its result cut short, and the summaries. Never the system prompt, never
+  the model's thinking. **Forgotten** there one at a time or all of a character's, and on the
+  Names page all of a name's. Notes about the player are kept apart and are not forgotten with them.
+- Until the runner keeps its sessions (the third part of #217), turns still get the earlier turns of
+  their lane from the service as before (`SESSION_TURNS`, `SESSION_MS`), and no conversation is
+  written.
+
+| Question | Answer |
+|---|---|
+| What survives a restart? | Every kept conversation: rows of the store. A turn that was running is not in it (Strands writes after each invocation) |
+| What is kept, and how large? | The snapshot: messages (the player's words, the answers, each call and its result), the summary, the agent's state, and the system prompt of the last turn because Strands keeps it. At most 2 MB, refused above |
+| How long? | Until nobody used it for the name's days (at most 30), or a person forgets it |
+| Who can read it? | Whoever can read the web application; the Studio, with its key, for the runner |
 
 ### The prompts of the Studio's jobs
 

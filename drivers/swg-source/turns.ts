@@ -18,6 +18,7 @@ import { offText, type AgentIdentity } from "../../packages/core/agents.js";
 import { lessonsForName } from "../../packages/core/lessons.js";
 import type { McpOptions, Refused } from "../../packages/core/mcp.js";
 import { notesBlock } from "../../packages/core/notes.js";
+import { agentOfKey, SESSION_BLOB_MAX, sessionOfKey, sessionOfPrefix, sessionParts } from "../../packages/core/sessions.js";
 import { liveText, nameSlot } from "../../packages/core/prompts.js";
 import { findName, type TellName } from "../../packages/core/route.js";
 import type { Approval, Store, Tell, Turn } from "../../packages/core/store.js";
@@ -472,6 +473,9 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
         if (t.expires && Date.parse(t.expires) < at) await close(t, "timed_out", "its time ran out before the runner reported an end");
       }
       await store.forgetTurns(new Date(at - TURN_KEEP_DAYS * 86_400_000).toISOString());
+      // A kept conversation nobody used for its name's days is forgotten (issue #217); any older than the keeping rule, whatever its name.
+      for (const n of await names()) await store.forgetSessions({ name: n.name.toLowerCase(), before: new Date(at - n.limits.keepDays * 86_400_000).toISOString() });
+      await store.forgetSessions({ before: new Date(at - TURN_KEEP_DAYS * 86_400_000).toISOString() });
     },
   };
 }
@@ -502,6 +506,61 @@ async function body(req: IncomingMessage): Promise<Record<string, unknown>> {
 
 const digest = (s: string) => createHash("sha256").update(s).digest();
 
+/** The bytes of a request, refused above `max`: undefined then. */
+async function rawBody(req: IncomingMessage, max: number): Promise<Buffer | undefined> {
+  let size = 0;
+  const parts: Buffer[] = [];
+  for await (const chunk of req) {
+    size += (chunk as Buffer).length;
+    if (size > max) return undefined;
+    parts.push(chunk as Buffer);
+  }
+  return Buffer.concat(parts);
+}
+
+/**
+ * `/runner/sessions/blob?key=…` (GET the bytes, PUT them, DELETE them) and `?prefix=…` (GET the keys):
+ * Strands' `Storage` protocol over HTTP. Only keys under `session/<a session id the service makes>/`.
+ */
+async function sessionBlob(req: IncomingMessage, res: ServerResponse, store: Store, now: string): Promise<true> {
+  const q = new URL(req.url ?? "/", "http://runner").searchParams;
+  const prefix = q.get("prefix");
+  if (prefix !== null) {
+    if (req.method !== "GET") return reply(res, 405, { error: "a prefix is listed with GET" });
+    if (!sessionOfPrefix(prefix)) return reply(res, 400, { error: "prefix: session/<name>.<player>/ and below" });
+    return reply(res, 200, { keys: await store.sessionKeys(prefix) });
+  }
+  const key = q.get("key") ?? "";
+  const session = sessionOfKey(key);
+  if (!session) return reply(res, 400, { error: "key: under session/<name>.<player>/, in plain path segments" });
+  if (req.method === "GET") {
+    const data = await store.getSessionBlob(key);
+    if (data === undefined) return reply(res, 404, { error: "no such key" });
+    res.writeHead(200, { "content-type": "application/octet-stream", "cache-control": "no-store" }).end(Buffer.from(data, "utf8"));
+    return true;
+  }
+  if (req.method === "DELETE") {
+    await store.deleteSessionBlob(key);
+    res.writeHead(204).end();
+    return true;
+  }
+  if (req.method === "PUT") {
+    const bytes = await rawBody(req, SESSION_BLOB_MAX);
+    if (!bytes) return reply(res, 413, { error: `a kept conversation is at most ${SESSION_BLOB_MAX.toLocaleString("en")} bytes: this one was not kept` });
+    let data: string;
+    try {
+      data = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    } catch {
+      return reply(res, 400, { error: "a kept conversation is text (UTF-8)" });
+    }
+    const who = sessionParts(session) as { name: string; player: string };
+    await store.putSessionBlob({ key, session, name: who.name, player: who.player, agent: agentOfKey(key) ?? "", data }, now);
+    res.writeHead(204).end();
+    return true;
+  }
+  return reply(res, 405, { error: "method not allowed" });
+}
+
 /**
  * The runner's routes: `POST /runner/claim` (the next turn, or 204), `GET /runner/turns/<n>` (its
  * state, so the runner learns of a Stop between two calls), `POST /runner/turns/<n>/end` (how it
@@ -511,7 +570,12 @@ const digest = (s: string) => createHash("sha256").update(s).digest();
 export function runnerRoutes(
   desk: TurnDesk,
   secret: string | undefined,
-  more: { prompt?: (slot: string) => Promise<{ version: number; text: string } | undefined>; lessons?: (slot: string) => Promise<Array<{ n: number; text: string }>> } = {},
+  more: {
+    prompt?: (slot: string) => Promise<{ version: number; text: string } | undefined>;
+    lessons?: (slot: string) => Promise<Array<{ n: number; text: string }>>;
+    /** The store a player's kept conversations are written to (issue #217): the bytes of the Studio's Strands storage. */
+    sessions?: () => Promise<Store>;
+  } = {},
 ): (req: IncomingMessage, res: ServerResponse, path: string) => Promise<boolean> {
   return async (req, res, path) => {
     if (path !== RUNNER_PATH && !path.startsWith(`${RUNNER_PATH}/`)) return false;
@@ -524,6 +588,11 @@ export function runnerRoutes(
         return true;
       }
       return reply(res, 200, { turn: t });
+    }
+    // A player's kept conversation (issue #217): the Studio's Strands storage reads, writes, lists and deletes its bytes here.
+    if (path === `${RUNNER_PATH}/sessions/blob`) {
+      if (!more.sessions) return reply(res, 404, { error: "this service keeps no conversations" });
+      return sessionBlob(req, res, await more.sessions(), new Date().toISOString());
     }
     // The live prompt of one of the Studio's jobs (issue #144): its version and text, or nothing for the built-in one.
     const slot = /^\/runner\/prompt\/(job)\/([a-z]{1,20})$/.exec(path);

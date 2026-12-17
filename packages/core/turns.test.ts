@@ -52,6 +52,12 @@ describe("a turn's rules", () => {
     expect(limitsProblem({ seconds: 5 })).toBe("Seconds for one turn: a whole number from 30 to 900.");
     expect(limitsProblem({ calls: "ten" })).toBe("Tool calls in one turn: a whole number from 1 to 100.");
     expect(limitsProblem([1])).toMatch(/^The limits are numbers/);
+    // a conversation's window (#217): the kept turns are fewer than the turns that start a summary
+    expect(TURN_LIMITS_DEFAULT).toMatchObject({ keepTurns: 6, summariseAfter: 12, idleHours: 2, keepDays: 30 });
+    expect(limitsProblem({ keepTurns: 12 })).toBe("Turns kept word for word (12) must be fewer than the turns that start a summary (12).");
+    expect(limitsProblem({ keepTurns: 4, summariseAfter: 5, idleHours: 0, keepDays: 1 })).toBeUndefined();
+    expect(limitsProblem({ keepDays: 31 })).toBe("Days a conversation nobody uses is kept: a whole number from 1 to 30.");
+    expect(limitsOf({ keepTurns: 20, summariseAfter: 10 })).toMatchObject({ keepTurns: 6, summariseAfter: 12 });
   });
 
   it("gives the model the lane's last turns within two hours, the player's words and the name's reply", () => {

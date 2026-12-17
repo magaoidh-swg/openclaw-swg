@@ -697,6 +697,16 @@ export interface Store {
   editPlayerNote(n: number, text: string, by: string, source: NoteSource, now: string): Promise<PlayerNote | undefined>;
   /** False when there was none. */
   deletePlayerNote(n: number): Promise<boolean>;
+  /** A kept conversation's bytes (issue #217): what the Studio's Strands storage wrote under a key. */
+  putSessionBlob(b: { key: string; session: string; name: string; player: string; agent: string; data: string }, now: string): Promise<void>;
+  getSessionBlob(key: string): Promise<string | undefined>;
+  /** The keys under a prefix, A to Z, as Strands' storage lists them. */
+  sessionKeys(prefix: string): Promise<string[]>;
+  deleteSessionBlob(key: string): Promise<void>;
+  /** The kept conversations, newest first, without their bytes: one character's, one name's, or all. */
+  sessions(filter: { player?: string; name?: string }): Promise<Array<{ key: string; session: string; name: string; player: string; agent: string; size: number; updated: string }>>;
+  /** Forget conversations: one session's, one character's, one name's. How many rows went. */
+  forgetSessions(filter: { session?: string; player?: string; name?: string; before?: string }): Promise<number>;
   addArcLog(arc: string, kind: string, text: string, now: string): Promise<void>;
   /** The newest `last` entries, oldest first. */
   arcLog(arc: string, last: number): Promise<ArcLogEntry[]>;
@@ -1331,6 +1341,21 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
     postgres: [
       `create table player_note (n bigserial primary key, player text not null, name text not null, text text not null, source text not null, by text not null, turn bigint, created text not null, updated text not null)`,
       `create index player_note_player on player_note (player, name)`,
+    ],
+  },
+  // 30: a player's conversation with a name, kept (issue #217): the bytes the Studio's Strands storage writes,
+  // one row per key, with the session, the name, the player and the agent (the mode) it belongs to.
+  {
+    id: 30,
+    sqlite: [
+      `create table session_blob (key text primary key, session text not null, name text not null, player text not null, agent text not null, data text not null, size integer not null, updated text not null)`,
+      `create index session_blob_player on session_blob (player, name)`,
+      `create index session_blob_session on session_blob (session)`,
+    ],
+    postgres: [
+      `create table session_blob (key text primary key, session text not null, name text not null, player text not null, agent text not null, data text not null, size bigint not null, updated text not null)`,
+      `create index session_blob_player on session_blob (player, name)`,
+      `create index session_blob_session on session_blob (session)`,
     ],
   },
   // 27: what a turn of the runner ran with (issue #144): the version of its name's prompt ("v2", "built-in")
@@ -2247,6 +2272,64 @@ function build(db: Db, kind: string, where: string): Store {
 
     async deletePlayerNote(n) {
       return (await db.all("delete from player_note where n = ? returning n", [n])).length > 0;
+    },
+
+    async putSessionBlob(b, now) {
+      await db.run(
+        `insert into session_blob (key, session, name, player, agent, data, size, updated) values (?, ?, ?, ?, ?, ?, ?, ?)
+         on conflict (key) do update set data = excluded.data, size = excluded.size, updated = excluded.updated, agent = excluded.agent`,
+        [b.key, b.session, b.name, b.player, b.agent, b.data, Buffer.byteLength(b.data, "utf8"), now],
+      );
+    },
+
+    async getSessionBlob(key) {
+      return (await db.all<{ data: string }>("select data from session_blob where key = ?", [key]))[0]?.data;
+    },
+
+    async sessionKeys(prefix) {
+      // a prefix is matched as text, not as a pattern: _ and % are a key's own characters
+      const rows = await db.all<{ key: string }>("select key from session_blob where substr(key, 1, ?) = ? order by key", [prefix.length, prefix]);
+      return rows.map((r) => r.key);
+    },
+
+    async deleteSessionBlob(key) {
+      await db.run("delete from session_blob where key = ?", [key]);
+    },
+
+    async sessions(f) {
+      const where: string[] = [];
+      const args: unknown[] = [];
+      if (f.player !== undefined) {
+        where.push("player = ?");
+        args.push(f.player);
+      }
+      if (f.name !== undefined) {
+        where.push("name = ?");
+        args.push(f.name);
+      }
+      const rows = await db.all<{ key: string; session: string; name: string; player: string; agent: string; size: number | string; updated: string }>(
+        `select key, session, name, player, agent, size, updated from session_blob${where.length ? ` where ${where.join(" and ")}` : ""} order by updated desc limit 500`,
+        args,
+      );
+      return rows.map((r) => ({ ...r, size: Number(r.size) }));
+    },
+
+    async forgetSessions(f) {
+      const where: string[] = [];
+      const args: unknown[] = [];
+      for (const [col, v] of [["session", f.session], ["player", f.player], ["name", f.name]] as const) {
+        if (v !== undefined) {
+          where.push(`${col} = ?`);
+          args.push(v);
+        }
+      }
+      if (f.before !== undefined) {
+        where.push("updated < ?");
+        args.push(f.before);
+      }
+      // never every conversation by a filter that is empty
+      if (!where.length) return 0;
+      return (await db.all(`delete from session_blob where ${where.join(" and ")} returning key`, args)).length;
     },
 
     async countGiven(ns) {

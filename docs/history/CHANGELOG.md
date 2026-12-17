@@ -6,6 +6,20 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### A player's conversation, kept: the store and the window's settings (#217, second part)
+
+Read this before you update a running server: **store migration 30** (table `session_blob`) is
+applied at the first start. Nothing changes in how turns run until the third part of #217.
+
+- **`/runner/sessions/blob`**: the Studio's Strands storage reads, writes, lists and deletes a kept
+  conversation's bytes with its key; only the service's own keys, at most 2 MB a conversation.
+- **The Names page**: four new settings for a name answered here: turns kept word for word (6),
+  summarise after (12 turns), hours away before a summary (2), days a conversation is kept (30).
+  The sweep forgets a conversation nobody used for its name's days.
+- **A character's page**: "Conversations with the names answered here", read as lines (never the
+  prompt or the model's thinking) and forgotten, one or all. **The Names page**: "Forget its
+  conversations".
+
 ### Notes about a player (#217, first part)
 
 Read this before you update a running server: **store migration 29** (table `player_note`) is

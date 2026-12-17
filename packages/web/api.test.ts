@@ -444,6 +444,37 @@ describe("the operator's actions", () => {
     expect((await add({ text: "x.", scope: "all" }, off.base)).status).toBe(403);
   });
 
+  it("lists a player's kept conversations (#217), reads one as lines without its prompt, and forgets one, a character's or a name's", async () => {
+    const { base, store } = await startWith(true);
+    const snap = JSON.stringify({ scope: "agent", schema_version: "1.0", created_at: "2026-12-17T01:00:00+00:00", data: { system_prompt: [{ text: "the prompt" }], messages: [{ role: "user", content: [{ text: "Hello." }] }, { role: "assistant", content: [{ text: "Hello, Captain." }] }] }, app_data: {} });
+    const put = (name: string, player: string) => store.putSessionBlob({ key: `session/${name}.${player}/scopes/agent/support/snapshots/snapshot_latest.json`, session: `${name}.${player}`, name, player, agent: "support", data: snap }, "2026-12-17T01:00:00.000Z");
+    await put("support", "kira");
+    await put("support", "tobin");
+    await put("gm", "kira");
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const got = async (r: Response): Promise<any> => r.json();
+    const mine = await got(await fetch(`${base}/api/sessions?player=Kira`));
+    expect(mine.actions).toBe(true);
+    expect(mine.sessions.map((s: { id: string }) => s.id).sort()).toEqual(["gm.kira", "support.kira"]);
+    const one = mine.sessions.find((s: { id: string }) => s.id === "support.kira");
+    const read = await got(await fetch(`${base}/api/sessions/read?key=${encodeURIComponent(one.key)}`));
+    expect(read.lines).toEqual([
+      { role: "user", kind: "said", text: "Hello." },
+      { role: "assistant", kind: "said", text: "Hello, Captain." },
+    ]);
+    expect(JSON.stringify(read)).not.toContain("the prompt");
+    const forget = (body: unknown, at = base) => fetch(`${at}/api/sessions/forget`, { method: "POST", body: JSON.stringify(body) });
+    expect((await forget({})).status).toBe(400);
+    expect((await forget({ session: "not a session" })).status).toBe(400);
+    expect(await got(await forget({ session: "support.kira" }))).toEqual({ forgotten: 1 });
+    expect((await fetch(`${base}/api/sessions/read?key=${encodeURIComponent(one.key)}`)).status).toBe(404);
+    expect(await got(await forget({ name: "Support" }))).toEqual({ forgotten: 1 });
+    expect(await got(await forget({ player: "kira" }))).toEqual({ forgotten: 1 });
+    expect((await got(await fetch(`${base}/api/sessions`))).sessions).toEqual([]);
+    const off = await startWith(false);
+    expect((await forget({ player: "kira" }, off.base)).status).toBe(403);
+  });
+
   it("keeps notes about players (#217): a person adds one for a name answered here, changes it and deletes it, inside the limits", async () => {
     const { base, store } = await startWith(true);
     await store.saveTellName({ name: "Support", mode: "support", access: "everyone", characters: [], on: true, greeting: "", answers: true, limits: TURN_LIMITS_DEFAULT }, "operator", "2026-12-16T12:00:00.000Z");
