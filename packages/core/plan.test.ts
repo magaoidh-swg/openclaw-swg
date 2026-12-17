@@ -1,7 +1,7 @@
 // A playable story: what a plan may say, how it reads, which names it carries, and how its steps map to journal tasks.
 import { describe, expect, it } from "vitest";
 import { checkContent } from "./content.ts";
-import { branchQuest, checkPlan, choiceOf, everyQuest, planOutline, planRefs, PlanProblem, planRewardProblems, stepOfTask, taskOfStep } from "./plan.ts";
+import { branchQuest, checkPlan, choiceOf, everyQuest, planOutline, planRefs, PlanProblem, planRewardProblems, stepOfTask, taskOfStep, unlevelledRewardProblems } from "./plan.ts";
 
 /** A debt collected in Mos Eisley: a call, a journey, a talk that turns into an ambush, a letter, a call. */
 export const PLAN = {
@@ -62,6 +62,66 @@ describe("a story's level and its rewards (#112)", () => {
     const steps = [...quest.steps, { kind: "choice", title: "The money", text: "Decide.", question: "Keep it?", options: [{ label: "Keep it", rewards: [{ kind: "credits", count: 900_000 }], steps: [{ kind: "go", title: "Run", text: "Run.", planet: "tatooine", x: 3600, z: -4780, place: "The starport" }] }, { label: "Return it" }] }];
     const plan = checkPlan({ ...PLAN, level: 30, quests: [{ ...quest, steps: steps.filter((s) => s.kind !== "go") }] });
     expect(planRewardProblems(plan)).toEqual([expect.stringMatching(/^quest 1's answer 1 \("Keep it"\) pays 900,000 credits to a character \(level 30\)/)]);
+  });
+
+  it("a story that names no level is held to the table for level 1 when it is drafted (#314)", () => {
+    const pays = (count: number) => checkPlan({ ...PLAN, quests: [{ ...PLAN.quests[0]!, rewards: [{ kind: "credits", count }] }] });
+    // level 1 pays at most 960 credits (three missions of 320)
+    expect(unlevelledRewardProblems(pays(960))).toEqual([]);
+    expect(unlevelledRewardProblems(pays(50_000))).toEqual([
+      'quest 1 ("What Pell Owes") pays 50,000 credits to a character (level 1): the game\'s own quests pay at most 960 there. The story names no level, so it is held to the table for level 1, the lowest: give the level it is written for as data.level (beside quests), or lower the reward',
+    ]);
+    // a level given: that level's table, and none of this
+    expect(unlevelledRewardProblems(checkPlan({ ...PLAN, level: 30 }))).toEqual([]);
+    // the outline says what the saved plan holds, never a level it does not
+    expect(planOutline(pays(500)).split("\n")[1]).toBe("No level named: the reward table of the character it is started for holds.");
+  });
+});
+
+describe("a field a plan does not have (#314)", () => {
+  const quest = PLAN.quests[0]!;
+  const refused = (data: unknown): string => {
+    try {
+      checkPlan(data);
+    } catch (e) {
+      return (e as Error).message;
+    }
+    return "saved";
+  };
+
+  it("a level put one data too deep is refused with where it belongs, not dropped", () => {
+    // what the model sent on a deployed server: the level inside a second data
+    const message = refused({ by: "Courier", data: { level: 5 }, quests: [{ ...quest, rewards: [{ kind: "credits", count: 50_000 }] }] });
+    expect(message).toContain(`the story's data has a field "data", an object inside the data: its fields belong in the story's data itself, as {"level": 5, "quests": [...]} (the level is data.level, not data.data.level)`);
+  });
+
+  it("a field of the whole story put on a quest or a step says where it goes", () => {
+    expect(refused({ quests: [{ ...quest, level: 5 }] })).toContain(`quest 1 has "level", which is a field of the whole story: put it in the story's data itself, beside quests (data.level)`);
+    expect(refused({ quests: [{ ...quest, steps: [{ ...quest.steps[0]!, for: "kira" }] }] })).toContain(`quest 1 step 1 has "for", which is a field of the whole story`);
+  });
+
+  it("every part of a plan refuses a field it does not take, and an empty one is let be", () => {
+    const steps = quest.steps;
+    const scene = steps[1] as { cast: Array<Record<string, unknown>>; beats: Array<Record<string, unknown>> };
+    const cases: Array<[unknown, string]> = [
+      [{ ...PLAN, budget: 10 }, `the story's data has "budget", which it does not take (it takes for, by, level, quests)`],
+      [{ quests: [{ ...quest, reward: [] }] }, `quest 1 has "reward", which it does not take (it takes title, text, steps, rewards)`],
+      [{ quests: [{ ...quest, rewards: [{ kind: "credits", count: 10, amount: 10 }] }] }, `quest 1 reward 1 has "amount"`],
+      [{ quests: [{ ...quest, steps: [{ ...steps[0]!, delay: 5 }] }] }, `quest 1 step 1 has "delay", which it does not take (it takes kind, title, text, message, speaker)`],
+      [{ quests: [{ ...quest, steps: [{ ...steps[4]!, creature: "thug" }] }] }, `quest 1 step 1 has "creature"`],
+      [{ quests: [{ ...quest, steps: [{ ...steps[1]!, cast: [{ ...scene.cast[0], hp: 100 }, scene.cast[1]] }] }] }, `quest 1 step 1 cast 1 has "hp"`],
+      [{ quests: [{ ...quest, steps: [{ ...steps[1]!, beats: [{ ...scene.beats[0], mood: "angry" }] }] }] }, `quest 1 step 1 beat 1 has "mood"`],
+      [{ quests: [{ ...quest, steps: [{ ...steps[2]!, thing: { name: "A note", text: "x", value: 5 } }] }] }, `quest 1 step 1 thing has "value"`],
+      [{ quests: [{ ...quest, steps: [{ kind: "choice", title: "C", text: "x", question: "Which?", options: [{ label: "A", pays: 5 }, { label: "B" }] }] }] }, `quest 1 step 1 option 1 has "pays"`],
+    ];
+    for (const [data, says] of cases) expect(refused(data)).toContain(says);
+    // nothing in it: nothing is lost by leaving it out
+    expect(refused({ ...PLAN, note: null, extra: "" })).toBe("saved");
+  });
+
+  it("what the checked plan holds is read the same when it is checked again", () => {
+    const plan = checkPlan({ ...PLAN, level: 30 });
+    expect(checkPlan(JSON.parse(JSON.stringify(plan)))).toEqual(plan);
   });
 });
 

@@ -227,6 +227,10 @@ Each is one line here. Where a skill or a note has the detail, it is named.
 - Anything new that acts on a planet asks `packages/core/zones.ts` whether its zone is up, and on
   one that is not it tries nothing, fails nothing, waits, and shows that it waits and why
   ([design](docs/design/game-master.md#zones-that-come-and-go)).
+- A check that rebuilds what an agent sent refuses a field it does not know, with where it belongs;
+  it never drops one. A story's level put one object too deep vanished, and its reward check with it
+  (`PLAN_FIELDS` in `packages/core/plan.ts`). A tool that saves something answers with what was
+  saved, read back, so an agent reports the store and not its intention.
 - The game's tables have Windows line endings ([note](docs/knowledge/tables-have-crlf.md)).
 
 ## 5. When you learn something
