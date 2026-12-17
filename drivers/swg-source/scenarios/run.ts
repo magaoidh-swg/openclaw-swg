@@ -47,11 +47,12 @@ async function studioTurn(o: RunOptions, port: number, key: string): Promise<str
 }
 
 /** Run the Studio's own authoring agent once on the scenario's text, with its job's model; how it ended, or why not. */
-async function studioJob(o: RunOptions, s: Scenario, port: number, key: string): Promise<{ seen?: TurnSeen; problem?: string }> {
+async function studioJob(o: RunOptions, s: Scenario, port: number, key: string, author: string): Promise<{ seen?: TurnSeen; problem?: string }> {
   const lines: string[] = [];
   const errors: string[] = [];
   const job = spawn("uv", ["run", "--quiet", "--directory", join(o.root, "apps/studio"), "python", "-m", "studio.story_once", "--core", `http://127.0.0.1:${port}`, "--job", s.job ?? "story", s.text], {
-    env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", ...o.modelEnv, STUDIO_MCP_TOKEN: key, STUDIO_SERVER_NAME: "the made-up server" },
+    // the author's token for /mcp, the runner key for /runner (the job's live prompt and lessons), as in production
+    env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "", ...o.modelEnv, STUDIO_MCP_TOKEN: author, STUDIO_RUNNER_KEY: key, STUDIO_SERVER_NAME: "the made-up server" },
     stdio: ["ignore", "pipe", "pipe"],
   });
   job.stdout?.on("data", (b: Buffer) => lines.push(...b.toString("utf8").split("\n").filter(Boolean)));
@@ -93,9 +94,11 @@ export async function runScenario(s: Scenario, o: RunOptions, sandbox: Omit<Sand
   }
   const fail = (e: unknown) => (e instanceof Error ? e.message : String(e));
   if (s.via === "studio") {
-    const { seen, problem } = await studioJob(o, s, box.port, box.key).catch((e: unknown) => ({ seen: undefined, problem: fail(e) }));
+    const { seen, problem } = await studioJob(o, s, box.port, box.key, box.author).catch((e: unknown) => ({ seen: undefined, problem: fail(e) }));
     return box.finish(problem, seen);
   }
+  // a refused tell starts no turn: nothing to wait for, and no model to ask
+  if (box.refused) return box.finish(box.refused);
   const problem = await studioTurn(o, box.port, box.key).catch(fail);
   return box.finish(problem);
 }

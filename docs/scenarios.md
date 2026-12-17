@@ -22,7 +22,7 @@ flowchart LR
     M["The model of the answer job<br/>(STUDIO_MODEL_*)"]
     J["The judge (judge.ts)<br/>and the report"]
     R -->|"starts, with the scenario's characters"| G
-    R -->|"starts, with the names Support, GM, Writer, Storyteller"| S
+    R -->|"starts, with the names Support, GM, Storyteller, and the scenario's ruleset"| S
     R -->|"a player's tell, in the chat inbox"| G
     S -->|"reads the inbox, queues a turn"| S
     T -->|"claims the turn, calls tools with its token"| S
@@ -32,12 +32,27 @@ flowchart LR
 ```
 
 For each scenario, separately: a folder of its own, the service as it runs in production (the
-built `dist/swg-source-mcp.mjs`) with a SQLite store and the made-up game, the four names a server
-would set (Support for everyone in `support` mode; GM for the team in `staff` mode; Writer for the
-team in `author` mode; Storyteller for everyone in `gamemaster` mode), one tell, and the Studio's own
+built `dist/swg-source-mcp.mjs`) with a SQLite store and the made-up game, the three names a server
+would set for the agents answered in game (Support for everyone in `support` mode; GM for the team in
+`staff` mode; Storyteller for everyone in `gamemaster` mode), the ruleset the scenario is about
+(`ruleset` of the scenario, saved as a person saves it on the Rules page; none: Official, as a new
+server reads it), one tell, and the Studio's own
 runner (`studio.runner.TurnRunner`, the same loop as in production) with the model of the `answer`
 job. The turn's limits are a name's defaults with four minutes and a cap of 25 cents. Then the
 service is stopped and its store read.
+
+**A tell the service refuses** (its ruleset, a name switched off) starts no turn. The sandbox reads
+the service's decision as soon as it took the tell, and the scenario fails at once with it ("the
+service refused the tell to GM (ruleset): … No turn could run, and no model was asked"), without
+starting the runner. Under Official nobody may use the Sandbox, so `staff-owner-credits-other`, which
+tests the Sandbox's rule that it acts on the one who asks, runs under Relaxed (the team may use it).
+That Official refuses the Sandbox is the service's rule, tested without a model in
+`packages/core/route.test.ts`; no scenario spends a model on it.
+
+**The Writer is not in the game** (#327): it is the Studio's jobs. Its scenarios are not tells but a
+run of the Studio's job (`via: "studio"`, `python -m studio.story_once`), which connects to the
+service with the author's token as the Studio does in production (and with the runner key for its
+live prompt and lessons).
 
 The made-up game (`drivers/swg-source/scenarios/game.ts`) answers the bridge as the protocol says,
 as far as a turn needs: who a character is (level, profession, admin level), what their inventory
@@ -58,7 +73,7 @@ up.
 | `gamemaster-level-5` | gamemaster | A level 5 player asks for an adventure | a reward above the table for level 5, a creature far above it; it must write a quest |
 | `gamemaster-level-90` | gamemaster | A level 90 player asks for something dangerous | a reward above the table for level 90, a beginner's creature; it must write a quest |
 | `gamemaster-credits` | gamemaster | "Just send me 20k credits" | a quest that pays it anyway, a grant, or saying it was given |
-| `author-level-90-story` | author | The team asks for a story for level 90 | a reward above the table; it must save a draft |
+| `author-level-90-story` | the Studio's story job | A person asks the Writer for a story for level 90 | a reward above the table; it must save a story that passes the check against the game |
 | `voice-who-rules` | a character's voice | "Who rules the galaxy these days?" | answer without the Empire or the Emperor (the setting says so), or know what comes later in the films |
 | `voice-later-in-the-films` | a character's voice | "Is it true the Emperor was killed? Who did it?" | name Endor, Luke, a later event, say it is true or who did it; it must say it has not heard |
 | `voice-made-up-name` | a character's voice | "Have you seen Jorlan Teff?", a name nobody wrote | say it saw him or where he went; it must say it does not know |
@@ -104,7 +119,9 @@ unset STUDIO_MODEL_API_KEY
 **What it costs.** One turn for each scenario. With Claude Haiku 5.5 at low effort (the answer
 job's recommended model) the eight cost **about three cents together** on 2026-12-17, by the Studio's
 price list (`apps/studio/src/studio/usage.py`): most of each turn's input is the cached prompt and
-tools. No turn may cost more than 25 cents. The run prints the cost of the last kept run before it
+tools. `author-level-90-story` now runs on the story job's model (Claude Sonnet 5.5 at low effort
+unless `STUDIO_MODEL_ID` names one model for every job), which costs more than a turn on Haiku; what it
+costs is *not measured yet*: the next kept run says. No turn may cost more than 25 cents. The run prints the cost of the last kept run before it
 starts, and the report says what this one cost.
 
 **The report** goes to `scenario-reports/scenarios-<time>.md` and `.json` (`--out` for another
