@@ -74,7 +74,7 @@ function Policy({ mode, actions, onSaved }: { mode: Mode; actions: boolean; onSa
       )}
       {confirming && mode.autonomy ? (
         <div className="flex flex-col gap-2 rounded-md border border-amber-500/50 p-3" role="alertdialog" aria-label={`Let ${mode.title} act alone`}>
-          <p className="text-sm whitespace-pre-line">{autonomyConfirm(mode.title, mode.autonomy.may, mode.autonomy.counts)}</p>
+          <p className="text-sm whitespace-pre-line">{autonomyConfirm(mode.title, mode.autonomy.rules ? [...mode.autonomy.may, mode.autonomy.rules] : mode.autonomy.may, mode.autonomy.counts)}</p>
           <div className="flex flex-wrap gap-2">
             <Button size="sm" disabled={busy} onClick={() => void save("autonomous")}>
               Let it act alone
@@ -135,6 +135,7 @@ function Autonomy({ mode, actions, onSaved }: { mode: Mode; actions: boolean; on
           <li key={m}>{m}</li>
         ))}
       </ul>
+      {auto.rules ? <p className="text-sm">{auto.rules}</p> : null}
       {auto.counts.map((c) => (
         <p key={c.words} className="text-sm">
           {countLine(c)}

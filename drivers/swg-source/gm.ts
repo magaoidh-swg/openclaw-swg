@@ -1585,6 +1585,33 @@ export function createGm(d: GmDeps) {
 
     questItem,
 
+    /** The places on the planets' own maps, as last read (a support plan's warp must go to one, or to a place of the canon). */
+    async mapPlaces(signal?: AbortSignal): Promise<Array<{ planet: string; x: number; z: number }> | undefined> {
+      try {
+        return (await maps(false, signal)).flatMap((m) => m.places.map((p) => ({ planet: m.planet, x: p.x, z: p.z })));
+      } catch {
+        return undefined;
+      }
+    },
+
+    /**
+     * Does this character's inventory hold this static item now? Read from the bridge's inventory
+     * (`object id=name` for the first 60 objects). Undefined when it cannot be read, or when the
+     * inventory holds more than the 60 listed and the item is not among them.
+     */
+    async holds(player: string, item: string, signal?: AbortSignal): Promise<boolean | undefined> {
+      try {
+        const text = await readVerb("inventory", { player: playerArg(player) }, signal);
+        const line = text.split(/\r?\n/).find((l) => /inventory \d+ item\(s\):/.test(l));
+        if (!line) return undefined;
+        const names = [...line.matchAll(/ \d+=(\S+)/g)].map((m) => m[1]);
+        if (names.includes(item)) return true;
+        return /\(first 60\)/.test(line) ? undefined : false;
+      } catch {
+        return undefined;
+      }
+    },
+
     /** The tool resources, actions density and richest: the bridge verb resource, read only (ground.ts). */
     ground: (p: Record<string, unknown>, signal?: AbortSignal): Promise<string> => ground.tool(p, signal),
 

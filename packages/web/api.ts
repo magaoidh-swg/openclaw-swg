@@ -205,7 +205,7 @@ export interface WebMode {
    * What it may do alone at the policy `autonomous`, in words; its counts with today's use; and its
    * pause, when it is paused. Only a mode that has such a list.
    */
-  autonomy?: { may: string[]; counts: Array<{ words: string; perDay: number; used: number }>; paused?: { by: string; at: string; why: string } };
+  autonomy?: { may: string[]; rules?: string; counts: Array<{ words: string; perDay: number; used: number }>; paused?: { by: string; at: string; why: string } };
   /** Where that policy comes from: saved on the page, the settings file, or built in. */
   policyFrom: "saved" | "file" | "built in";
   policyBuiltIn: string;

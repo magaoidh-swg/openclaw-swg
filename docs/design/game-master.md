@@ -1818,7 +1818,7 @@ whether to use it, never what it says. A mode without a list is not offered `aut
 | Mode | What it may do alone | Its count |
 |---|---|---|
 | Game master | Place a character or an object in the world by hand while an approved arc's phase runs, on a planet where that phase places one of the same kind | 3 world changes placed by hand in a UTC day |
-| Support | Nothing yet: its plans keep waiting for a person (issue #144, slice 6) | |
+| Support | A whole ticket's plan, written in a turn of a name answered here for the player who asked, whose every call is on its list: a warp to a place the catalog knows (on the planet's map, or a place of the canon), heal, revive, unfreeze, a waypoint, a quest granted again or cleared, a step of a game master's quest advanced, one quest item. Completing a quest waits ([A support plan that runs without a person](#a-support-plan-that-runs-without-a-person)) | 3 plans for one player and 30 under one name in a UTC day; the same quest item to one character once in 30 days |
 | Staff | Not offered: it never asks nobody, and its `risky` already holds the budgets | |
 | Developer, QA | Not offered: they keep `none` | |
 
@@ -1877,6 +1877,49 @@ stateDiagram-v2
 | The counts | Nowhere: counted from today's `approval` rows | Yes: counted again, so a count reached today stays reached | Yes |
 | A call that ran without asking | Table `approval`, `how` = `autonomy` | Yes | Yes |
 | A call that was running when the service stopped | Its row is written when it ends: one cut off by a stop is not recorded and not counted. What it did is in the journal | | |
+
+#### A support plan that runs without a person
+
+Support's changes are not decided call by call: a ticket's plan is one approval. Under
+`autonomous` the service decides the whole plan when it is written (`aloneDecision` in
+`drivers/swg-source/tickets.ts`, the rules in `packages/core/support-alone.ts`). It is off until a
+person chooses `autonomous` for support on the Modes page: a saved `none` is read as `risky`
+(`chosenOnly` on the role's list).
+
+```mermaid
+flowchart TD
+    plan["ticket action=plan, support at autonomous"] --> turn{"In a turn of the runner, for the player who asked, their own ticket?"}
+    turn -- "no" --> wait["Waits for a person as one approval, with why"]
+    turn -- "yes" --> paused{"Autonomy paused?"}
+    paused -- "yes" --> wait
+    paused -- "no" --> list{"Every call on the list? A warp to a known place? One quest item, not given in 30 days?"}
+    list -- "no" --> wait
+    list -- "yes" --> counts{"Under 3 plans for this player and 30 for this name today?"}
+    counts -- "no" --> wait
+    counts -- "yes" --> alone["Approved by the support mode's autonomy, listed as ran without asking"]
+    alone --> act["ticket action=act, one call at a time, nobody behind it"]
+    act --> item{"A quest item?"}
+    item -- "yes" --> inv{"The inventory, read again, does not hold it?"}
+    inv -- "no, or unreadable" --> stop["The plan stops at that call"]
+    inv -- "yes" --> runit
+    item -- "no" --> runit["runTool under the mode's policy"]
+    runit --> held{"A held reason, such as a protected character?"}
+    held -- "yes" --> own["The call waits for an approval of its own, and the plan stops there"]
+    held -- "no" --> ran["It runs"]
+```
+
+- **The plan's row** is an `approval` of tool `ticket`, state `done`, `how` = `autonomy`, decided by
+  "the support mode's autonomy", with the turn it was written in. The Approvals page lists it under
+  ran without asking, and the ticket's timeline says it was approved by the mode's autonomy.
+- **The counts** are read from those rows since the start of the UTC day: the ticket's player for
+  the 3 a player, the turn's name for the 30 a name. The Modes page shows the mode's plans of the
+  day against 30. The 30-day rule reads the `gift` table: a quest item given to that character by
+  anyone in the last 30 days makes the plan wait.
+- **Its calls** run through `ticket action=act` with no person behind them: under the mode's policy
+  at the time, so a held reason parks the call, a pause or a policy changed since makes a risky
+  reason park it, and the role's refusal is asked again.
+- **Across a restart** nothing is in memory: the plan's row, the ticket's state and step, the counts
+  and the gifts are read again, and the agent carries on at the call the ticket reached.
 
 ### A support ticket
 

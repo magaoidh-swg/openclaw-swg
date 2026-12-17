@@ -100,7 +100,7 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
   // waypoints: the datapad's, by id; quests: how many quests were started (each gets an id of its own when manyQuests is set)
   // zones: the zones that run, each with the number the game gave its process. A test takes one down by deleting it,
   // and brings it back with a new number: the game never gives the same number twice in one start
-  const world = { next: 9000, gone: new Set<string>(), silent: false, lost: 0, tablesDown: false, lookups: 0, zones: { naboo: "10", tatooine: "13" } as Record<string, string>, made: new Set<string>(), map: new Map<string, { name: string; category: string }>(), motd: undefined as string | undefined, waypoints: new Map<string, string>(), quests: 0, manyQuests: false, holidays: { keys: { halloween: false, lifeday: true, loveday: false, empireday_ceremony: false } as Record<string, boolean>, running: [] as string[] }, weather: new Map<string, string>(), lairs: new Map<string, string>(), lairsDie: false, placeCalls: 0, sight: new Map<string, { at: number; call: number; x: number; z: number }>() };
+  const world = { next: 9000, gone: new Set<string>(), silent: false, lost: 0, tablesDown: false, lookups: 0, zones: { naboo: "10", tatooine: "13" } as Record<string, string>, made: new Set<string>(), map: new Map<string, { name: string; category: string }>(), motd: undefined as string | undefined, waypoints: new Map<string, string>(), quests: 0, manyQuests: false, inventory: new Map<string, string[]>(), holidays: { keys: { halloween: false, lifeday: true, loveday: false, empireday_ceremony: false } as Record<string, boolean>, running: [] as string[] }, weather: new Map<string, string>(), lairs: new Map<string, string>(), lairsDie: false, placeCalls: 0, sight: new Map<string, { at: number; call: number; x: number; z: number }>() };
   const planetOf = (pid: string | undefined) => Object.entries(world.zones).find(([, p]) => p === pid)?.[0] ?? "?";
   /** A character's level, when it is not 34. */
   const levels: Record<string, number> = {};
@@ -299,6 +299,13 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
         // what the game says of a character, and where one is: the little of each that the news reads
         // every character of the made-up game is level 34, unless a test says otherwise
         const where = m[1] === "inspect" && params.player === "kira" && more.stands ? ` scene=naboo x=-4890 y=12 z=4100 indoors=${more.stands === "indoors" ? 1 : 0}` : "";
+        // an inventory as the bridge lists it: object id = static item name (world.inventory, empty unless a test fills it)
+        if (m[1] === "inventory") {
+          const items = world.inventory.get(params.player ?? "") ?? [];
+          const detail = `inventory ${items.length} item(s):${items.map((item, i) => ` ${8000 + i}=${item}`).join("")}`;
+          file = Buffer.concat([file, Buffer.from(`${JSON.stringify({ ts: new Date(NOW).toISOString(), type: "result", id: params.id, ok: true, detail })}\n`)]);
+          return { code: 0, stdout: `OK ${params.id} accepted\n` };
+        }
         const detail = m[1] === "inspect" ? `level=${levels[params.player ?? ""] ?? 34} profession=${params.player === "tobin" ? "medic_1a" : "smuggler_1a"} faction=neutral${where}` : m[1] === "situation" ? "WHERE\nplanet: tatooine\nposition: 3470 -4850, day" : "done";
         file = Buffer.concat([file, Buffer.from(`${JSON.stringify({ ts: new Date(NOW).toISOString(), type: "result", id: params.id, ok: true, detail, objects })}\n`)]);
         return { code: 0, stdout: `OK ${params.id} accepted\n` };
@@ -1101,7 +1108,7 @@ describe("the stop switch, and a returning player's story", () => {
     tick += 2 * 60 * 1000;
     expect(await asPerson("operator", () => server.gm.stop({}))).toContain("no scene was live");
     // again: nothing is left to stop
-    expect(await asPerson("operator", () => server.gm.stop({}))).toBe("no arc was running\nheld the schedule: no arc starts, ends or is missed by its schedule until a person releases it (arc action=release, the Now page or the Settings page).\npaused what the gamemaster mode may do alone: a person resumes it on the Modes page or the Now page.\nno scene was live\nleft as they are: what arcs put into the world (world), quests in players' journals, and every story's memory.");
+    expect(await asPerson("operator", () => server.gm.stop({}))).toBe("no arc was running\nheld the schedule: no arc starts, ends or is missed by its schedule until a person releases it (arc action=release, the Now page or the Settings page).\npaused what the support mode and the gamemaster mode may do alone: a person resumes it on the Modes page or the Now page.\nno scene was live\nleft as they are: what arcs put into the world (world), quests in players' journals, and every story's memory.");
   });
 
   it("wakes the agent once when a player with an open story is back, and not for anyone else", async () => {
@@ -1891,7 +1898,7 @@ describe("approvals: a risky action waits for a person", () => {
     let gm: Awaited<ReturnType<typeof boot>>["server"]["gm"] | undefined;
     const tools = createTools(game.settings, game.docker, game.clock, { onServer: (s) => (gm = s.gm) });
     const plain: McpOptions = { name: "test", version: "0.0.0", instructions: "", role: "developer", tools, onCall: callLog(game.settings, (done) => logged.push(done)) };
-    const context = roleContext(game.settings, async (name, signal) => gm?.questItem(name, signal));
+    const context = roleContext(game.settings, async (name, signal) => gm?.questItem(name, signal), { mapPlaces: async (signal) => gm?.mapPlaces(signal), holds: async (player, item, signal) => gm?.holds(player, item, signal) });
     const { options, approvals, tickets, whenDecided } = withApprovals(plain, game.settings, () => tick, context);
     const store = await sharedStore({ file: storyFile }, game.settings);
     /** An agent: with the main token (the developer), or with a role's. */
@@ -2087,15 +2094,15 @@ describe("approvals: a risky action waits for a person", () => {
     expect((await third.agent("world", { action: "place", ...raiders, x: 69 }, "gamemaster")).text).toContain("it waits because the gamemaster mode has used 3 of its 3 world changes placed by hand for today");
     expect((await gm(third))?.autonomy?.counts[0]?.used).toBe(3);
     // Stop everything pauses it again
-    expect((await third.operator("stop", {})).text).toContain("paused what the gamemaster mode may do alone");
+    expect((await third.operator("stop", {})).text).toContain("paused what the support mode and the gamemaster mode may do alone");
     expect((await gm(third))?.autonomy?.paused?.why).toBe("Stop everything: the stop switch");
-    // the other modes: support and staff are not offered autonomous, and their saved none is read as risky
-    await expect(saveMode(third.settings, "support", { policy: "autonomous" }, "operator", iso())).rejects.toThrow(/the support mode has no list of what it may do alone/);
+    // the other modes: staff is not offered autonomous; support is (#144, slice 6), but only when a person chooses it: a saved none is read as risky
     await expect(saveMode(third.settings, "staff", { policy: "autonomous" }, "operator", iso())).rejects.toThrow(/the staff mode has no list/);
-    await expect(saveMode(third.settings, "support", { paused: true }, "operator", iso())).rejects.toThrow(/has no autonomy to pause/);
+    await expect(saveMode(third.settings, "staff", { paused: true }, "operator", iso())).rejects.toThrow(/has no autonomy to pause/);
     expect(policyFrom({ approvalPolicy: { default: "none" } }, "support")).toMatchObject({ policy: "risky", said: "none" });
     expect(policyFrom({ approvalPolicy: { default: "none" } }, "qa").policy).toBe("none");
-    expect(policyFrom({ approvalPolicy: { support: "autonomous" } }, "support").policy).toBe("risky");
+    expect(policyFrom({ approvalPolicy: { support: "autonomous" } }, "support").policy).toBe("autonomous");
+    expect(policyFrom({ approvalPolicy: { default: "none" } }, "gamemaster").policy).toBe("autonomous");
   });
 
   it("a role's policy: `all` parks every call that changes something, `none` parks nothing", async () => {
@@ -2932,6 +2939,109 @@ describe("approvals: a risky action waits for a person", () => {
       const plain = await agent("catalog", { kind: "place", query: "tatooine 3500 -4800" }, "gamemaster");
       expect(plain.text).not.toContain("of kira");
       expect(plain.text).toMatch(/^\[place\] tatooine 3500, -4800: /);
+    });
+
+    it("a support plan runs without a person under autonomous, inside its list and counts; the rest waits (#144, slice 6)", async () => {
+      const { tell, claim, connect, end, store, calls, world, sent, agent } = await inside({ online: ["kira", "testa", "tobin"] });
+      const now = () => new Date().toISOString();
+      await store.saveContent({ id: "theed-fountain", kind: "place", title: "Theed fountain", summary: "A good spot.", text: "By the fountain.", data: JSON.stringify({ planet: "naboo", x: -4870, z: 4120 }), author: "human" }, "operator", now());
+      await store.setContentState("theed-fountain", "approved", "operator", now());
+      const WARP = (player: string, x = -4870, z = 4120) => ({ tool: "player", args: { player, action: "warp", scene: "naboo", x, z } });
+      const ITEM = (player: string) => ({ tool: "grant", args: { player, kind: "static_item", name: "item_quest_datapad" } });
+      /** One turn of Support for a player: a ticket opened, read, verified and planned. Returns what plan said, the turn and its connection. */
+      const planIn = async (player: string, planned: Array<{ tool: string; args: Record<string, unknown> }>) => {
+        await tell(player, "I am stuck and my datapad is gone.");
+        const t = (await claim()) as ClaimedTurn;
+        const c = await connect(t);
+        const opened = await c.call("ticket", { action: "open", text: "stuck, datapad gone" });
+        const n = Number(/^ticket (\d+)/.exec(opened)?.[1]);
+        await c.call("inspect", { player });
+        await c.call("ticket", { action: "verify", ticket: n, text: "Read the character." });
+        const said = await c.call("ticket", { action: "plan", ticket: n, text: "Put it right.", calls: planned });
+        return { said, t, c, n };
+      };
+      const done = async (r: { t: ClaimedTurn; c: { call: (tool: string, args: Record<string, unknown>) => Promise<string> }; n: number }) => {
+        await r.c.call("ticket", { action: "close", ticket: r.n, closed_as: "cannot_fix", text: "Closed by the test." });
+        await end(r.t.n, { state: "done", reply: "Done." });
+      };
+
+      // Off until a person chooses it: under the built-in policy a plan waits, and a saved "none" is read as risky, not autonomous
+      await store.setSetting("mode.policy.support", "none", "operator", now());
+      const before = await planIn("kira", [WARP("kira")]);
+      expect(before.said).toMatch(/waits for a person: approval \d+/);
+      await done(before);
+
+      await store.setSetting("mode.policy.support", "autonomous", "operator", now());
+      // a warp to a place of the canon and a quest item given back: approved by the mode's autonomy, nobody asked
+      const ok = await planIn("kira", [WARP("kira"), ITEM("kira")]);
+      expect(ok.said).toContain("is approved by the support mode's autonomy: nobody was asked");
+      const unasked = await store.approvals({ unasked: true });
+      expect(unasked[0]).toMatchObject({ role: "support", tool: "ticket", ticket: ok.n, state: "done", decidedBy: "the support mode's autonomy", how: "autonomy", turn: ok.t.n });
+      // its calls are made one at a time, with nobody behind them; the inventory is read before the item
+      expect(await ok.c.call("ticket", { action: "act", ticket: ok.n })).toContain("call 1 of 2 ran");
+      expect(calls.filter((x) => x.params.action === "warp").at(-1)?.params).toMatchObject({ player: "kira", scene: "naboo" });
+      expect(await ok.c.call("ticket", { action: "act", ticket: ok.n })).toContain("call 2 of 2 ran");
+      expect(sent("grant")).toHaveLength(1);
+      expect(calls.filter((x) => x.method === "inventory").map((x) => x.params.player)).toEqual(["kira"]);
+      await done(ok);
+
+      // the same quest item within 30 days waits for a person, with why
+      const again = await planIn("kira", [ITEM("kira")]);
+      expect(again.said).toMatch(/waits for a person: approval (\d+)/);
+      expect((await store.getApproval(Number(/approval (\d+)/.exec(again.said)?.[1])))?.reason).toContain("it waits because call 1: kira was given item_quest_datapad in the last 30 days: a second one waits for a person");
+      await done(again);
+
+      // bare coordinates are not a place the catalog knows, and completing a quest is not on the list
+      const coords = await planIn("testa", [WARP("testa", -4700, 4300)]);
+      expect(coords.said).toMatch(/waits for a person/);
+      expect((await store.getApproval(Number(/approval (\d+)/.exec(coords.said)?.[1])))?.reason).toContain("the warp goes to coordinates that are not a place the catalog knows");
+      await done(coords);
+      const complete = await planIn("testa", [{ tool: "quest", args: { player: "testa", action: "complete", name: "legacy_head_start" } }]);
+      expect((await store.getApproval(Number(/approval (\d+)/.exec(complete.said)?.[1])))?.reason).toContain("quest action=complete is not on the list (completing a quest pays its rewards)");
+      await done(complete);
+      // a plan naming another character is refused when it is written, under every policy
+      const other = await planIn("testa", [WARP("kira")]);
+      expect(other.said).toMatch(/^error: the plan was not saved and nobody was asked/);
+      await done(other);
+
+      // an item the inventory holds is not given twice: the plan stops before the grant
+      world.inventory.set("testa", ["item_quest_datapad"]);
+      const holds = await planIn("testa", [ITEM("testa")]);
+      expect(holds.said).toContain("approved by the support mode's autonomy");
+      expect(await holds.c.call("ticket", { action: "act", ticket: holds.n })).toMatch(/^error: ticket \d+: call 1 of 1 \(.*\) was not made: testa's inventory holds item_quest_datapad now/);
+      expect(sent("grant")).toHaveLength(1);
+      await done(holds);
+
+      // what is held still waits: a protected character's warp stops at its call, which waits for an approval of its own
+      const tobin = await planIn("tobin", [WARP("tobin")]);
+      expect(tobin.said).toContain("approved by the support mode's autonomy");
+      expect(await tobin.c.call("ticket", { action: "act", ticket: tobin.n })).toContain("did not run: it waits for an approval of its own");
+      await done(tobin);
+
+      // three plans for one player in a day: kira has used one, two more run, and the fourth waits
+      for (let i = 0; i < 2; i++) {
+        const more = await planIn("kira", [{ tool: "player", args: { player: "kira", action: "heal" } }]);
+        expect(more.said).toContain("approved by the support mode's autonomy");
+        await done(more);
+      }
+      const fourth = await planIn("kira", [{ tool: "player", args: { player: "kira", action: "heal" } }]);
+      expect((await store.getApproval(Number(/approval (\d+)/.exec(fourth.said)?.[1])))?.reason).toContain("3 of 3 plans for kira ran without a person today");
+      await done(fourth);
+
+      // paused, everything waits again
+      await store.setSetting("autonomy.paused.support", JSON.stringify({ why: "checking" }), "operator", now());
+      const paused = await planIn("testa", [{ tool: "player", args: { player: "testa", action: "heal" } }]);
+      expect((await store.getApproval(Number(/approval (\d+)/.exec(paused.said)?.[1])))?.reason).toContain("the support mode's autonomy is paused (by operator");
+      await done(paused);
+      await store.setSetting("autonomy.paused.support", undefined, "operator", now());
+
+      // outside a turn of the runner (Support's own token, no sender) nothing runs alone
+      const outside = await agent("ticket", { action: "open", player: "testa", text: "stuck" }, "support");
+      const m = Number(/^ticket (\d+)/.exec(outside.text)?.[1]);
+      await agent("inspect", { player: "testa" }, "support");
+      await agent("ticket", { action: "verify", ticket: m, text: "Read." }, "support");
+      const plain = await agent("ticket", { action: "plan", ticket: m, text: "Heal.", calls: [{ tool: "player", args: { player: "testa", action: "heal" } }] }, "support");
+      expect((await store.getApproval(Number(/approval (\d+)/.exec(plain.text)?.[1])))?.reason).toContain("a plan runs without a person only in a turn of a name answered here");
     });
 
     it("a player's conversation (#217): the Studio's Strands storage keeps its bytes here with its key, and a name's days forget it", async () => {

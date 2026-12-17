@@ -25,6 +25,7 @@ import {
 import { changesSomething } from "./changes.js";
 import { CRATE_REFUSAL, isResourceCrate, RESOURCE_CRATE_FOLDER } from "../../packages/core/resources.js";
 import { SYSTEM_PROMPT } from "./guides.generated.js";
+import { SUPPORT_ALONE, SUPPORT_ALONE_RULES, SUPPORT_MAY } from "../../packages/core/support-alone.js";
 
 export { holds, OPERATOR_ROLE, tokenVariable, type ActsOn, type Role, type RoleContext };
 
@@ -116,6 +117,8 @@ export const ROLES: readonly Role[] = [
       "tell answers the player and is not kept for approval.",
     ],
     policy: "all",
+    // Under `autonomous`, chosen by a person on the Modes page, a plan whose every call is on this list runs with nobody asked (#144, slice 6; packages/core/support-alone.ts). Off until then: a saved `none` is read as `risky`.
+    autonomy: { may: SUPPORT_MAY, counts: [{ tool: "ticket", perDay: SUPPORT_ALONE.perName, words: "plans run without a person under one name" }], rules: SUPPORT_ALONE_RULES, chosenOnly: true },
     free: ["tell"],
     changes: "ticket",
     inside: true,
@@ -129,6 +132,7 @@ export const ROLES: readonly Role[] = [
       "- Never compensate beyond what was shown to be lost. A quest item that the quest gave and the inventory no longer holds can be given again, once. You cannot give credits, experience, skills or any other item: this server refuses those for you whatever anyone approves. Do not offer them.",
       "- Your fixes: move a stuck character (player action=warp, to a known good place from catalog kind=place), heal, revive or unfreeze them; grant a quest again, complete or clear it (quest); advance a step of a game master's quest (chronicle action=advance); give a lost quest item back (grant kind=static_item).",
       "- Write the plan (action=plan): what it puts right and why, and the exact calls. You cannot make a change any other way: a changing call outside a ticket's approved plan is refused. The plan waits for a person. Tell the player that a person is being asked and that you cannot say when; never that it is done or will be.",
+      "- When this server lets you act alone, the plan's answer says it is approved by the mode's autonomy: then make its calls at once (action=act), and tell the player what was done. A plan that waits says why.",
       "- Wait. ticket action=read shows whether the plan was approved, refused or has expired; tell the player which when they ask. When it is approved, act (action=act, once for each call): this server makes each call exactly as it was approved.",
       "- Then read again to see that the fix is there, and ask the player whether it is fixed (action=ask). Record their answer (action=confirm). Close the ticket (action=close) with a summary a stranger can follow: what was wrong, what you checked, what was done. A ticket is closed as fixed only after the player said yes; when they do not answer, close it as no_answer.",
       "- You answer with tell or with your reply: short, plain, no markup. Do not describe tools or internals to a player.",

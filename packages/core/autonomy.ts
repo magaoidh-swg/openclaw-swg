@@ -33,6 +33,10 @@ export interface AutonomyCount {
 export interface Autonomy {
   may: readonly AutonomyItem[];
   counts: readonly AutonomyCount[];
+  /** Extra rules for people, shown on the Modes page under the list (a whole plan or nothing, per player). */
+  rules?: string;
+  /** Only a person choosing `autonomous` turns it on: a saved `none` is read as `risky`, not as `autonomous` (support). */
+  chosenOnly?: true;
 }
 
 /** The setting that pauses a mode's autonomy. Its row says who paused it and when; its value, why. */

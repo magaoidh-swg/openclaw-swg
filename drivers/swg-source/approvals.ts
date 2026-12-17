@@ -48,7 +48,7 @@ export function withApprovals(
   const made = withModeApprovals(BOOK, options, settings, {
     ...(now ? { now } : {}),
     context,
-    plans: ({ approvals, view }) => openDesk(settings, { store: () => sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings), approvals, view, now }),
+    plans: ({ approvals, view }) => openDesk(settings, { store: () => sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings), approvals, view, now, context }),
   });
   return { options: made.options, approvals: made.approvals, tickets: made.plans as TicketDesk, whenDecided: made.whenDecided };
 }
