@@ -6,6 +6,14 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **What the words mean, shorter and true on each server** (#330). No behaviour changes. The page lists only the
+  pages, the Records tabs, the words and the kinds of lore entry this server has (`WORD_NEEDS` in
+  `apps/web/src/lib/words.ts`), so a Core3 server no longer explains arcs, news or resources. Mode, Role
+  and Answered here are gone; every entry speaks of agents, names in game and keys. No entry sends the
+  reader to the Now or Modes page any more, the Developer key's example names SWG_MCP_TOKEN, and Job and
+  Brief are new. "Token (an event's)" is "Event token" and "Connection key" is "Key (a connection key)".
+  `packages/web/glossary.test.ts` holds it.
+
 - **Setup, Settings, Connect a coding agent and Tools in plain words** (#330). No behaviour changes. Settings
   says what you do there (no arcs on a server without them), explains "job" in one line, keeps the
   character builder warning on Home only, says less about providers, lists "Set elsewhere" without
