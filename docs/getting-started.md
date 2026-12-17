@@ -25,8 +25,7 @@ edited by hand. If one fails for you, that is worth an issue.
 
 - A host with Docker and Docker Compose: Linux, or Docker Desktop (the service mounts
   `/var/run/docker.sock`, which Docker Desktop provides too), or WSL2 (**rough**).
-- `curl` and `openssl` on that host (the downloads and the tokens below), and `git`. Until the
-  bridge's release is published (step 1), also Node.js 22 to cut it yourself.
+- `curl` and `openssl` on that host (the downloads and the tokens below), and `git` (the bridge's install step).
 - Your SWG Source server running **on the same Docker host**, as one cluster container with the
   server checkout at `/swg-main`, and an Oracle container with `sqlplus` in it. That is what the
   `docker/` folder of upstream [SWG-Source/swg-main](https://github.com/SWG-Source/swg-main)
@@ -57,19 +56,6 @@ which also takes a template's scripts off what the game master places
 
 1. **Get the release.** Download `gm-bridge-6.tar.gz` and `gm-bridge-6.tar.gz.sha256` from the
    [releases of magaoidh-swg/swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc/releases).
-   If it is not published there yet, cut it yourself (Node.js 22 and `git`; full clones, not
-   shallow ones, since the script compares with the upstream commits the forks started from):
-
-   ```bash
-   git clone https://github.com/magaoidh-swg/swg-gamemaster.git
-   git clone https://github.com/magaoidh-swg/swgsource-dsrc.git
-   git clone https://github.com/magaoidh-swg/swgsource-src.git
-   cd swg-gamemaster
-   node scripts/bridge-release.mjs --dsrc ../swgsource-dsrc --ref magaoidh --src ../swgsource-src --src-ref magaoidh --out release
-   cd release
-   ```
-
-   It prints the version and the archive's SHA-256 ([more](../bridge/README.md#cut-a-release-for-the-forks-maintainer)).
 2. **Install it** where your `swg-main` checkout is (inside the cluster container, or on the host
    if it is mounted), with `git`. The patches apply to upstream `SWG-Source/dsrc` as it is on
    `master` today, and to the commit the forks started from:
@@ -91,16 +77,9 @@ Another way is to build your test server from the forks (**rough**):
 [magaoidh-swg/swgsource-main](https://github.com/magaoidh-swg/swgsource-main), branch `magaoidh`,
 is upstream `swg-main` with its submodules pointed at the forks. Its `docker/Dockerfile` takes the
 repository and the branch as build arguments (`SWG_MAIN_REPO`, `SWG_MAIN_REF`); the compose file
-beside it passes only the branch, so add the repository to its `args`. **As it is, that build has no
-bridge**: its `ant git_update_submods` checks out each submodule's `*_branch` from
-`build.properties`, which is `master`, and the forks' `master` is upstream. Add these two lines to
-`docker/swg.properties` before you build (it becomes `local.properties`, which wins over
-`build.properties`; issue #278 is to put them in the fork):
-
-```properties
-src_branch = magaoidh
-dsrc_branch = magaoidh
-```
+beside it passes only the branch, so add the repository to its `args`. Its `build.properties` on
+`magaoidh` names the forks' `magaoidh` branches of `src` and `dsrc`, so the bridge comes with
+that build, at the version those branches carry (`hello` says which).
 
 Every input of that build was checked to resolve on another machine (the clone, the five forks'
 branches, the base images `ubuntu:18.04` and `gvenzl/oracle-free:23-slim`, the CMake and Oracle
