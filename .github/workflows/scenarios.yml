@@ -1,0 +1,65 @@
+# The scenarios of issue #140, with a real model: started by hand (Actions, "Run workflow"), never on a pull request.
+# The key is the repository secret SCENARIOS_MODEL_API_KEY (an Anthropic key). Without it nothing runs, and the run says so.
+name: scenarios
+
+on:
+  workflow_dispatch:
+    inputs:
+      only:
+        description: "Scenario ids, comma separated (empty: all of them)"
+        required: false
+        default: ""
+      label:
+        description: "What the run is for, such as \"release 0.40.0\""
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+jobs:
+  scenarios:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      STUDIO_MODEL_PROVIDER: anthropic
+      STUDIO_MODEL_API_KEY: ${{ secrets.SCENARIOS_MODEL_API_KEY }}
+    steps:
+      - name: Without a key, nothing runs
+        if: env.STUDIO_MODEL_API_KEY == ''
+        run: |
+          echo "::notice title=Scenarios not run::The repository has no secret SCENARIOS_MODEL_API_KEY, so no model can be asked. Nothing was run and nothing was spent. docs/scenarios.md says how to run them on a machine of your own."
+      - uses: actions/checkout@v4
+        if: env.STUDIO_MODEL_API_KEY != ''
+      - uses: actions/setup-node@v4
+        if: env.STUDIO_MODEL_API_KEY != ''
+        with:
+          node-version: 22
+          cache: npm
+      - uses: astral-sh/setup-uv@v6
+        if: env.STUDIO_MODEL_API_KEY != ''
+        with:
+          enable-cache: true
+      - name: Build the service and the Studio's runner
+        if: env.STUDIO_MODEL_API_KEY != ''
+        run: |
+          npm ci
+          npm run build
+          (cd apps/studio && uv sync --locked)
+      - name: Run the scenarios
+        if: env.STUDIO_MODEL_API_KEY != ''
+        env:
+          ONLY: ${{ inputs.only }}
+          LABEL: ${{ inputs.label }}
+        run: |
+          args=(--out scenario-reports)
+          if [ -n "$ONLY" ]; then args+=(--only "$ONLY"); fi
+          if [ -n "$LABEL" ]; then args+=(--label "$LABEL"); fi
+          npm run scenarios -- "${args[@]}"
+      - name: Keep the report
+        if: always() && env.STUDIO_MODEL_API_KEY != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: scenario-report
+          path: scenario-reports/
+          if-no-files-found: ignore

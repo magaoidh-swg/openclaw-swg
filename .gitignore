@@ -16,3 +16,6 @@ __pycache__/
 .claude/skills/shadcn/
 .claude/skills/docker-*/
 .claude/settings.local.json
+
+# the scenarios write their reports here (docs/scenarios.md); a release keeps its own in docs/history/scenarios/
+scenario-reports/
