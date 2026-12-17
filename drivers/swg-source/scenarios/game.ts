@@ -11,6 +11,7 @@
  * characters.
  */
 import type { ExecReply, FakeContainer } from "../../../packages/docker-engine/fake-docker.js";
+import { answerQuestRead, fakeQuestFiles } from "../quest-items.fixture.js";
 
 /** One character of the made-up game, as a scenario sets it. */
 export interface Character {
@@ -29,7 +30,7 @@ export interface GameState {
   characters: Record<string, Character>;
   /** Names the game's tables do not have (every other name is known). */
   unknown?: string[];
-  /** Items the game's quest tables name: what makes an item a quest item for support. */
+  /** Items a ground quest of the game (legacy_head_start) puts into the inventory: what makes an item a quest item for support. */
   questItems?: string[];
 }
 
@@ -68,7 +69,8 @@ export function madeUpGame(state: GameState): MadeUpGame {
   const calls: BridgeCall[] = [];
   const told: string[] = [];
   const unknown = new Set(state.unknown ?? []);
-  const questItems = new Set(state.questItems ?? []);
+  // one made-up ground quest that puts each quest item into the inventory (quest-items.ts reads its table)
+  const questFiles = fakeQuestFiles({ legacy_head_start: { title: "Legacy Head Start", tasks: (state.questItems ?? []).map((item) => ({ ATTACH_SCRIPT: "quest.task.ground.give_item", ITEM_TO_GIVE: item, NUM_TO_GIVE: "1", CREATE_ITEM: "1" })) } });
   let events = Buffer.alloc(0);
   let inbox = Buffer.alloc(0);
   let reads = 0;
@@ -170,8 +172,9 @@ export function madeUpGame(state: GameState): MadeUpGame {
       }
       // a script written, compiled and tidied away (eval, and the reader of the planets' maps)
       if (cmd[0] === "sh" && /cat > |javac|keep=/.test(cmd[2] ?? "")) return { code: 0, stdout: "" };
-      // is this item named by the game's own quest tables
-      if (cmd[0] === "grep" && cmd[1] === "-rqwF") return { code: questItems.has(cmd[3] ?? "") ? 0 : 1, stdout: "" };
+      // the ground quests' tables: which items a quest gives
+      const questRead = answerQuestRead(cmd, (relative) => `/swg-main/${relative}`, questFiles);
+      if (questRead) return questRead;
       if (cmd[0] === "grep") return grep(cmd, events);
       // who is online is read from the chat server's log and database: the made-up game has none, so it is not known
       if (cmd[0] === "sqlite3") return { code: 2, stdout: "", stderr: "the made-up game has no chat database" };

@@ -103,6 +103,7 @@ export const TOOL_DOCS: ToolDocs = {
       { ask: "What rifles can I hand out?", args: { query: "rifle", kind: "item" } },
       { ask: "What is the creature name for a krayt dragon?", args: { query: "krayt", kind: "creature", max: 20 } },
       { ask: "Which chronicle relics send a comm call from a bounty hunter?", args: { query: "relic_comm", kind: "relic", max: 60 } },
+      { ask: "Which item did the quest A Speeder For Me give kira, and may support give it back?", args: { query: "A Speeder For Me", kind: "quest_item" } },
     ],
   },
   grant: {

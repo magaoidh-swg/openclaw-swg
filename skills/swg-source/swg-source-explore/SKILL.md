@@ -13,6 +13,7 @@ script engine sits inside the game server, and a bad call stops the planet.
 | Need | Tool |
 |---|---|
 | A grantable or spawnable name | `catalog query=<words> [kind=item/creature/skill/buff]` |
+| The items one ground quest gives, asks for or pays | `catalog kind=quest_item query=<quest name or journal title>` |
 | Anything in the scripts and data tables | `find pattern=<text> [path=<folder>]`, then `read` |
 | What is stored about accounts, characters, objects | `sql` (read-only, Oracle) |
 | What is happening now | `status`, `online`, `inspect`, `quest` |

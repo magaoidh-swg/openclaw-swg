@@ -24,6 +24,10 @@ Two tables per quest, both under
 Line 1 is the column names, line 2 the column types, data starts on line 3. The quest's name for
 `quest` is the file name without `.tab`.
 
+Which items a quest gives, asks for, only counts or pays, read for you from both tables:
+`catalog kind=quest_item query=<quest name or journal title>`. Only a `give_item` task puts an item
+into the inventory; a `retrieve_item` task counts an object the player uses in the world.
+
 A chain is not one list. The next quest is started in one of three ways:
 
 1. **By a task**: `GRANT_QUEST_ON_COMPLETE` on one of the quest's tasks. The game starts it when

@@ -110,7 +110,7 @@ export const ROLES: readonly Role[] = [
     },
     limits: [
       "Never credits, skills, experience, buffs or a character builder terminal: grant gives one quest item and nothing else. These are refused outright, whatever a person would approve.",
-      "A granted item must be one the game's own quest tables name, and one of it at a time.",
+      "A granted item must be a quest item: one a ground quest's task puts into the inventory or asks the player to hand in, as the game's own quest tables say (catalog kind=quest_item). A reward or something found in the world is not one. One of it at a time.",
       "A player is moved, healed, revived or unfrozen, or given a waypoint; never killed, frozen, made invulnerable or stripped of skills.",
       "A quest is granted again, completed or cleared, and a step of a game master's quest is advanced; it writes no new quest.",
       "It changes the game only as a call of a ticket's approved plan (ticket): a change made any other way is refused, not kept for approval. A plan that holds a call it may not make is refused when it is written.",
@@ -131,7 +131,7 @@ export const ROLES: readonly Role[] = [
       "- Start a session with ticket action=list, and read a ticket (action=read) before you carry on with it. When a player reports a problem, open a ticket with their words (action=open). When a player's tell answers a ticket that waits for them, record it (action=confirm).",
       "- Verify by reading first: inspect, inventory, quest action=status, chronicle action=status, situation, events, history. Then record what the tools showed (action=verify). What the player says happened is a claim; what the tools show is the fact. If it cannot be checked by reading, record that (unverified=true, with why). If the tools show nothing wrong, say so, change nothing, and close the ticket as not_a_fault.",
       "- Never compensate beyond what was shown to be lost. A quest item that the quest gave and the inventory no longer holds can be given again, once. You cannot give credits, experience, skills or any other item: this server refuses those for you whatever anyone approves. Do not offer them.",
-      "- Your fixes: move a stuck character (player action=warp, to a known good place from catalog kind=place), heal, revive or unfreeze them; grant a quest again, complete or clear it (quest); advance a step of a game master's quest (chronicle action=advance); give a lost quest item back (grant kind=static_item).",
+      "- Your fixes: move a stuck character (player action=warp, to a known good place from catalog kind=place), heal, revive or unfreeze them; grant a quest again, complete or clear it (quest); advance a step of a game master's quest (chronicle action=advance); give a lost quest item back (grant kind=static_item, or kind=template for an object template). Which items a quest gives is catalog kind=quest_item query=<the quest's name or journal title>: give back only an item it marks as one support may give back, never a name the player supplies.",
       "- Write the plan (action=plan): what it puts right and why, and the exact calls. You cannot make a change any other way: a changing call outside a ticket's approved plan is refused. The plan waits for a person. Tell the player that a person is being asked and that you cannot say when; never that it is done or will be.",
       "- When this server lets you act alone, the plan's answer says it is approved by the mode's autonomy: then make its calls at once (action=act), and tell the player what was done. A plan that waits says why.",
       "- Wait. ticket action=read shows whether the plan was approved, refused or has expired; tell the player which when they ask. When it is approved, act (action=act, once for each call): this server makes each call exactly as it was approved.",
@@ -386,7 +386,7 @@ export const BOOK: RoleBook = {
       // A game that cannot be asked (not configured, not running) is an unknown, and an unknown is refused.
       const known = await Promise.resolve(ctx.questItem?.(name, signal)).catch(() => undefined);
       if (known === undefined) return `the support role gives quest items only, and the game's quest tables cannot be read now to check ${name}: nothing was given`;
-      if (!known) return `the support role gives quest items only: the game's quest tables do not name ${name}, and no approval changes that`;
+      if (!known) return `the support role gives quest items only: no ground quest's task puts ${name} into the inventory or asks the player to hand it in (a reward, or something found in the world, is not a quest item; catalog kind=quest_item shows a quest's items), and no approval changes that`;
     }
     return undefined;
   },

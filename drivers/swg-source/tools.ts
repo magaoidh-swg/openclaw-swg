@@ -563,6 +563,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           "kind=place with a point as the query (planet x z, such as `naboo -4860 4160`) asks that planet's game server whether a player can stand there, before you use the point in a story step, a quest task, a prop or a world change: it answers `a player can stand here`, or what is wrong (inside a building, under water, on a steep slope) and the nearest good point to use instead. \"Inside a building\" is an estimate from the building's bounds, and the game sees only objects, water and ground: a wall that is part of the world's own scenery is not seen, so `a player can stand here` beside a palace or a cliff face is not proof. A planet with no game server running cannot be checked, and the answer says so.",
           "kind=place with query \"beside <character>\" (such as `beside kira`) gives good points a few metres around a character who stands in the world, nearest first, each checked like a point and each one the character can see from where they stand: a point out of their sight is behind something solid or inside it. It is the way to put a prop, a character or a quest task next to a player without guessing coordinates. The game's line of sight does not see every wall: near a building a point can pass and still be in or behind a wall, and its answer is shared by points in the same 5 m strip for a moment (a point whose sight was not proved says so). There, prefer a good spot (kind=place lists them) or a point beside a character, and look.",
           "kind=place in a turn of this server (a tell a name answers here): every place found ends with how far and which way it is from the player who asked (`| 84 m north-east of kira`), worked out from where they stand now. Give the player that distance and direction as they are; never work one out from the coordinates yourself.",
+          "kind=quest_item: which items a ground quest gives, asks for, counts or pays, from the game's own quest tables, each marked as one support may give back or not. query is the quest's name as quest action=list shows it (quest/speeder_quest) or its title exactly as the journal shows it (A Speeder For Me). A quest item is one a task puts into the inventory or asks the player to hand in; something found in the world is only counted, and a reward is not a quest item. Call it before you write a plan that gives a quest item back, and give back only an item it marks so.",
           "Object templates (kind=template) are paths like object/tangible/…/x.iff; search them with find.",
         ].join("\n"),
         parameters: {
@@ -571,7 +572,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           required: ["query"],
           properties: {
             query: { type: "string", description: "Text to find, e.g. rifle, krayt, medic, stimpack." },
-            kind: { type: "string", enum: Object.keys(CATALOG_KINDS), description: "Which table. Omit to search items, creatures, skills and buffs; relic (chronicle relics for chronicle) and place (cities, named areas and spots, with planet and coordinates: query a city's name such as coronet) are searched only when named." },
+            kind: { type: "string", enum: [...Object.keys(CATALOG_KINDS), "quest_item"], description: "Which table. Omit to search items, creatures, skills and buffs; relic (chronicle relics for chronicle), place (cities, named areas and spots, with planet and coordinates: query a city's name such as coronet) and quest_item (the items of one ground quest: query its name or journal title) are searched only when named." },
             max: { type: "integer", minimum: 1, maximum: 200, description: `Most rows to return. Default ${CATALOG_DEFAULT}.` },
           },
         },
@@ -583,6 +584,11 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
         // good points beside a character who stands in the world, each in their sight
         const beside = p.kind === "place" && typeof p.query === "string" ? /^\s*beside\s+([A-Za-z][A-Za-z'-]{1,39})\s*$/i.exec(p.query) : null;
         if (beside) return s.gm.besideLines(beside[1] ?? "", signal);
+        // a quest's items: what its tasks give, ask for and count, and its rewards
+        if (p.kind === "quest_item") {
+          if (typeof p.query !== "string" || !p.query.trim() || p.query.length > 100 || /[\r\n]/.test(p.query)) throw new Refusal("query: the quest's name (quest/speeder_quest) or its journal title (A Speeder For Me)");
+          return s.gm.questItemLines(p.query, signal);
+        }
         if (p.kind !== "place" || typeof p.query !== "string") return s.catalog(p.query, p.kind, p.max, signal);
         // a place: the canon's places are offered even when the game's tables cannot be searched
         let failed: unknown;

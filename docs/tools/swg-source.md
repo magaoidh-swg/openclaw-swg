@@ -201,18 +201,20 @@ kind=place also searches the planets' own maps, as a player sees them in game: b
 kind=place with a point as the query (planet x z, such as `naboo -4860 4160`) asks that planet's game server whether a player can stand there, before you use the point in a story step, a quest task, a prop or a world change: it answers `a player can stand here`, or what is wrong (inside a building, under water, on a steep slope) and the nearest good point to use instead. "Inside a building" is an estimate from the building's bounds, and the game sees only objects, water and ground: a wall that is part of the world's own scenery is not seen, so `a player can stand here` beside a palace or a cliff face is not proof. A planet with no game server running cannot be checked, and the answer says so.
 kind=place with query "beside <character>" (such as `beside kira`) gives good points a few metres around a character who stands in the world, nearest first, each checked like a point and each one the character can see from where they stand: a point out of their sight is behind something solid or inside it. It is the way to put a prop, a character or a quest task next to a player without guessing coordinates. The game's line of sight does not see every wall: near a building a point can pass and still be in or behind a wall, and its answer is shared by points in the same 5 m strip for a moment (a point whose sight was not proved says so). There, prefer a good spot (kind=place lists them) or a point beside a character, and look.
 kind=place in a turn of this server (a tell a name answers here): every place found ends with how far and which way it is from the player who asked (`| 84 m north-east of kira`), worked out from where they stand now. Give the player that distance and direction as they are; never work one out from the coordinates yourself.
+kind=quest_item: which items a ground quest gives, asks for, counts or pays, from the game's own quest tables, each marked as one support may give back or not. query is the quest's name as quest action=list shows it (quest/speeder_quest) or its title exactly as the journal shows it (A Speeder For Me). A quest item is one a task puts into the inventory or asks the player to hand in; something found in the world is only counted, and a reward is not a quest item. Call it before you write a plan that gives a quest item back, and give back only an item it marks so.
 Object templates (kind=template) are paths like object/tangible/…/x.iff; search them with find.
 Use when: To turn what a player asked for ("a good rifle", "a krayt") into the exact name grant or spawn needs. Always look the name up; do not guess it.
 Examples:
 - "What rifles can I hand out?" → {"query":"rifle","kind":"item"}
 - "What is the creature name for a krayt dragon?" → {"query":"krayt","kind":"creature","max":20}
 - "Which chronicle relics send a comm call from a bounty hunter?" → {"query":"relic_comm","kind":"relic","max":60}
+- "Which item did the quest A Speeder For Me give kira, and may support give it back?" → {"query":"A Speeder For Me","kind":"quest_item"}
 ```
 
 | Parameter | Type | Required | |
 |---|---|---|---|
 | `query` | string | yes | Text to find, e.g. rifle, krayt, medic, stimpack. |
-| `kind` | `item` / `creature` / `skill` / `buff` / `place` / `relic` |  | Which table. Omit to search items, creatures, skills and buffs; relic (chronicle relics for chronicle) and place (cities, named areas and spots, with planet and coordinates: query a city's name such as coronet) are searched only when named. |
+| `kind` | `item` / `creature` / `skill` / `buff` / `place` / `relic` / `quest_item` |  | Which table. Omit to search items, creatures, skills and buffs; relic (chronicle relics for chronicle), place (cities, named areas and spots, with planet and coordinates: query a city's name such as coronet) and quest_item (the items of one ground quest: query its name or journal title) are searched only when named. |
 | `max` | integer |  | Most rows to return. Default 30. |
 
 ## grant

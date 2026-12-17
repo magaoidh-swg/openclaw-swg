@@ -47,7 +47,7 @@ export const SUPPORT_MAY: readonly AutonomyItem[] = [
   { tool: "chronicle", action: "advance", words: "Advance a step of a game master's quest of the player who asked." },
   {
     tool: "grant",
-    words: `Give back one quest item the game's quest tables name, one of it, when the inventory does not hold it and that character was not given it in the last ${SUPPORT_ALONE.itemDays} days.`,
+    words: `Give back one quest item (one a ground quest's task puts into the inventory or asks the player to hand in, as the game's quest tables say), one of it, when the inventory does not hold it and that character was not given it in the last ${SUPPORT_ALONE.itemDays} days.`,
   },
 ];
 

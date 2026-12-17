@@ -255,10 +255,10 @@ describe("a role's limits, decided from the call alone", () => {
     expect(await planned("grant", { player: "kira", kind: "static_item", name: "item_quest_datapad", count: 1 })).toBeUndefined();
     // a plan does not get past the role's limits either
     expect(await planned("grant", { player: "kira", kind: "credits", count: 1 })).toMatch(/uses grant with kind=static_item, template only/);
-    expect(await planned("grant", { player: "kira", kind: "static_item", name: "armor_composite_helmet" })).toContain("the game's quest tables do not name armor_composite_helmet");
+    expect(await planned("grant", { player: "kira", kind: "static_item", name: "armor_composite_helmet" })).toContain("no ground quest's task puts armor_composite_helmet into the inventory");
     expect(await planned("player", { player: "kira", action: "kill" })).toContain("action=kill is not this role's");
     expect(await refusal(s, "grant", { player: "kira", kind: "static_item", name: "item_quest_datapad", count: 2 }, test)).toContain("count must be 1");
-    expect(await refusal(s, "grant", { player: "kira", kind: "static_item", name: "armor_composite_helmet" }, test)).toContain("the game's quest tables do not name armor_composite_helmet");
+    expect(await refusal(s, "grant", { player: "kira", kind: "static_item", name: "armor_composite_helmet" }, test)).toContain("no ground quest's task puts armor_composite_helmet into the inventory");
     expect(await refusal(s, "grant", { player: "kira", kind: "static_item" }, test)).toContain("name is required");
     // when the game cannot be asked, the item is refused
     expect(await refusal(s, "grant", { player: "kira", kind: "static_item", name: "item_quest_datapad" })).toContain("cannot be read now");
