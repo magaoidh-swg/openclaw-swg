@@ -8,6 +8,7 @@ import { checkSchedule } from "./schedule.js";
 import { checkPlan, PlanProblem } from "./plan.js";
 import { checkPattern, hasPattern } from "./pattern.js";
 import { checkHoliday, HolidayProblem } from "./holidays.js";
+import { checkScope, ScopeProblem, type Scope } from "./scope.js";
 import { CONTENT_ID, CONTENT_KINDS, CONTENT_SUMMARY_MAX, CONTENT_TEXT_MAX, CONTENT_TITLE_MAX, type Content, type ContentKind } from "./store.js";
 
 export const CONTENT_DATA_MAX = 8000;
@@ -50,8 +51,11 @@ function when(value: unknown, what: string): string | undefined {
   return new Date(t).toISOString();
 }
 
-/** Check what was sent and put it in the store's shape. `id` is used as given; the caller makes one for new content. */
-export function checkContent(raw: Record<string, unknown>, id: string): ContentInput {
+/**
+ * Check what was sent and put it in the store's shape. `id` is used as given; the caller makes one for new content.
+ * `ground`: this game's ground planets, which "where it applies" (`raw.scope`) may name; undefined, only everywhere.
+ */
+export function checkContent(raw: Record<string, unknown>, id: string, ground?: readonly string[]): ContentInput {
   if (!CONTENT_ID.test(id)) throw new ContentProblem("id: lower-case letters, digits and -, 3 to 60 characters");
   if (typeof raw.kind !== "string" || !(CONTENT_KINDS as readonly string[]).includes(raw.kind)) throw new ContentProblem(`kind must be one of ${CONTENT_KINDS.join(", ")}`);
   const kind = raw.kind as ContentKind;
@@ -70,10 +74,20 @@ export function checkContent(raw: Record<string, unknown>, id: string): ContentI
   const ends = when(raw.ends, "ends");
   if (starts && ends && starts > ends) throw new ContentProblem("ends is before starts");
   if (kind === "event" && !starts) throw new ContentProblem("a server event needs starts (when it begins)");
+  let scope: Scope | undefined;
+  try {
+    scope = checkScope(kind, raw.scope, ground);
+  } catch (e) {
+    if (e instanceof ScopeProblem) throw new ContentProblem(e.message);
+    throw e;
+  }
   if (kind === "event") {
     try {
       // a game's shipped holiday, started on starts and stopped on ends (holidays.ts)
-      if (checkHoliday(JSON.parse(data)) && !ends) throw new ContentProblem("a server event that names a holiday needs ends: the holiday is stopped then");
+      const holiday = checkHoliday(JSON.parse(data));
+      if (holiday && !ends) throw new ContentProblem("a server event that names a holiday needs ends: the holiday is stopped then");
+      // the game starts its holidays on every planet at once: one is never a planet's alone
+      if (holiday && scope) throw new ContentProblem('a server event that names a holiday applies everywhere: the game\'s holidays run on every planet. Leave "where it applies" empty');
     } catch (e) {
       if (e instanceof HolidayProblem) throw new ContentProblem(e.message);
       throw e;
@@ -114,7 +128,7 @@ export function checkContent(raw: Record<string, unknown>, id: string): ContentI
       throw new ContentProblem("a place needs data: planet (such as corellia), and x and z from -8000 to 8000, looked up in the game (catalog kind=place)");
     }
   }
-  return { id, kind, title, summary, text: raw.text.trim(), data, starts, ends };
+  return { id, kind, title, summary, text: raw.text.trim(), data, starts, ends, ...(scope ? { scope } : {}) };
 }
 
 function safeParse(text: string): unknown {

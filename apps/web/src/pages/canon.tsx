@@ -4,6 +4,8 @@ import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import { toast } from "sonner";
 import { Empty, Loading, Page, Section, StateBadge } from "@/components/rows";
 import { PlaceCheck, PlacePicker } from "@/components/place-picker";
+import { usePlanets, WhereItApplies } from "@/components/planet-picker";
+import { planetsBadge, scopeFor, whereOptions } from "@/lib/scope";
 import { Group, Pairs } from "@/components/schema-form";
 import { KindsTable } from "@/pages/words";
 import { KINDS } from "@/lib/words";
@@ -35,15 +37,36 @@ const NEXT: Record<ContentState, Array<{ to: ContentState; label: string }>> = {
 export function CanonPage() {
   const [params, setParams] = useSearchParams();
   const state = params.get("state") ?? "all";
-  const content = useLoad(() => api.get<Content[]>(`content${state === "all" ? "" : `?state=${state}`}`), [state]);
+  const where = params.get("planet") ?? "all";
+  const { planets } = usePlanets();
+  const query = new URLSearchParams({ ...(state === "all" ? {} : { state }), ...(where === "all" ? {} : { planet: where }) }).toString();
+  const content = useLoad(() => api.get<Content[]>(`content${query ? `?${query}` : ""}`), [query]);
+  const choose = (key: "state" | "planet", value: string) => {
+    const next = new URLSearchParams(params);
+    if (value === "all") next.delete(key);
+    else next.set(key, value);
+    setParams(next);
+  };
   return (
     <Page
       title="Canon"
       hint="Everything written about this server's world: what is true in it, who lives there, and the stories and arcs to play. It is the script, not a record of what happened in the game (that is under Records). You and the authoring AI write it; in-game agents see what you have approved."
       actions={
         <div className="flex items-center gap-2">
-          <Select value={state} onValueChange={(v) => setParams({ state: v })}>
-            <SelectTrigger className="w-36">
+          <Select value={where} onValueChange={(v) => choose("planet", v)}>
+            <SelectTrigger className="w-44" aria-label="Where it applies">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {whereOptions(planets ?? []).map((o) => (
+                <SelectItem key={o.value} value={o.value}>
+                  {o.label}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <Select value={state} onValueChange={(v) => choose("state", v)}>
+            <SelectTrigger className="w-36" aria-label="State">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -85,6 +108,7 @@ export function CanonPage() {
                             <CardDescription>{c.summary}</CardDescription>
                           </CardHeader>
                           <CardContent className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                            {planetsBadge(c.planets) ? <Badge variant="secondary">{planetsBadge(c.planets)}</Badge> : null}
                             <Badge variant="outline">written by {c.author}</Badge>
                             {c.starts ? <span>{when(c.starts)}{c.ends ? ` to ${when(c.ends)}` : ""}</span> : null}
                             <span>updated {ago(c.updated)}</span>
@@ -112,6 +136,8 @@ interface Draft {
   data: string;
   starts: string;
   ends: string;
+  /** Where it applies: `on` when the person chose "on these planets"; none ticked is everywhere. */
+  where: { on: boolean; planets: string[] };
 }
 
 const toLocal = (iso?: string) => (iso ? new Date(new Date(iso).getTime() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) : "");
@@ -730,7 +756,7 @@ function StoryEditor({ id, data, onChange }: { id?: string; data: string; onChan
   );
 }
 
-function Editor({ initial, id, onSaved }: { initial: Draft; id?: string; onSaved: (c: Content) => void }) {
+function Editor({ initial, id, own, onSaved }: { initial: Draft; id?: string; own?: string[]; onSaved: (c: Content) => void }) {
   const [draft, setDraft] = useState(initial);
   const [saving, setSaving] = useState(false);
   const set = <K extends keyof Draft>(key: K, value: Draft[K]) => setDraft((d) => ({ ...d, [key]: value }));
@@ -739,7 +765,8 @@ function Editor({ initial, id, onSaved }: { initial: Draft; id?: string; onSaved
     setSaving(true);
     try {
       const data = draft.kind === "arc" ? (draft.data.trim() ? (JSON.parse(draft.data) as unknown) : undefined) : tidy(readDetails(draft.data));
-      const saved = await api.saveContent({ id, kind: draft.kind, title: draft.title, summary: draft.summary, text: draft.text, data, starts: fromLocal(draft.starts), ends: fromLocal(draft.ends) });
+      const scope = draft.kind === "place" || draft.kind === "story" || !draft.where.on ? null : scopeFor(draft.where.planets);
+      const saved = await api.saveContent({ id, kind: draft.kind, title: draft.title, summary: draft.summary, text: draft.text, data, starts: fromLocal(draft.starts), ends: fromLocal(draft.ends), scope });
       toast.success(id ? "Saved as a new version" : "Draft created");
       onSaved(saved);
     } catch (e) {
@@ -780,6 +807,7 @@ function Editor({ initial, id, onSaved }: { initial: Draft; id?: string; onSaved
           <Input id="summary" maxLength={300} value={draft.summary} onChange={(e) => set("summary", e.target.value)} />
           <p className="text-xs text-muted-foreground">One or two sentences. This is what an agent sees when it skims the canon.</p>
         </div>
+        <WhereItApplies kind={draft.kind} data={draft.data} value={draft.where} own={own} onChange={(where) => set("where", where)} />
         <div className="flex flex-col gap-1.5">
           <Label htmlFor="text">Text</Label>
           <Textarea id="text" rows={12} maxLength={8000} value={draft.text} onChange={(e) => set("text", e.target.value)} />
@@ -812,8 +840,8 @@ function Editor({ initial, id, onSaved }: { initial: Draft; id?: string; onSaved
                 }}
               />
               <p className="text-xs text-muted-foreground">
-                Leave it empty for an arc that everyone lives in. Or name who it concerns: one faction ("Rebel characters"), one planet ("anyone on Tatooine"), several planets, a guild, a few named characters. The game master then stages it only for
-                them. For a single character, a playable story is the better fit.
+                Leave it empty for an arc that everyone lives in. Or name who it concerns that the game cannot check: one faction ("Rebel characters"), a guild, new players, a few named characters. The game master then stages it only for them.
+                Planets go in "Where it applies" above, where they are checked and used. For a single character, a playable story is the better fit.
               </p>
             </div>
             <PatternEditor data={draft.data} onChange={(data) => set("data", data)} />
@@ -842,7 +870,7 @@ export function CanonNewPage() {
   const kind = (CONTENT_KINDS as readonly string[]).includes(asked ?? "") ? (asked as ContentKind) : "theme";
   return (
     <Page title="Write for the canon" hint="It starts as a draft. In-game agents see it once you approve it.">
-      <Editor initial={{ kind, title: "", summary: "", text: "", data: "", starts: "", ends: "" }} onSaved={(c) => navigate(`/canon/${c.id}`)} />
+      <Editor initial={{ kind, title: "", summary: "", text: "", data: "", starts: "", ends: "", where: { on: false, planets: [] } }} onSaved={(c) => navigate(`/canon/${c.id}`)} />
     </Page>
   );
 }
@@ -909,7 +937,7 @@ export function CanonItemPage() {
           }
           hint={
             <>
-              {kindLabel(c.kind)} · version {c.version} · written by {c.author} · updated {ago(c.updated)} · <span className="font-mono text-xs">{c.id}</span>
+              {kindLabel(c.kind)}{planetsBadge(c.planets) ? ` · ${planetsBadge(c.planets)}` : ""} · version {c.version} · written by {c.author} · updated {ago(c.updated)} · <span className="font-mono text-xs">{c.id}</span>
             </>
           }
           actions={
@@ -941,7 +969,7 @@ export function CanonItemPage() {
               </Card>
             </Section>
           ) : null}
-          <Editor key={c.version} id={c.id} initial={{ kind: c.kind, title: c.title, summary: c.summary, text: c.text, data: c.data === "{}" ? "" : JSON.stringify(JSON.parse(c.data), null, 2), starts: toLocal(c.starts), ends: toLocal(c.ends) }} onSaved={() => detail.reload()} />
+          <Editor key={c.version} id={c.id} own={c.planets} initial={{ kind: c.kind, title: c.title, summary: c.summary, text: c.text, data: c.data === "{}" ? "" : JSON.stringify(JSON.parse(c.data), null, 2), starts: toLocal(c.starts), ends: toLocal(c.ends), where: { on: Boolean(c.scope?.planets.length), planets: c.scope?.planets ?? [] } }} onSaved={() => detail.reload()} />
           <Section title="History">
             <Card>
               <CardContent className="flex flex-col divide-y text-sm">

@@ -322,7 +322,7 @@ stateDiagram-v2
 | The agents: each one's name, mode, whether the product defines it, its switch, the hash of its key, last use, and whether it was withdrawn | The store (table `agent`). Never the key | Yes | Yes: a key made before still opens its mode, an agent that is off stays refused | Yes |
 | What the application's own model calls used: for each run of a job, the model, the tokens in and out, the time, whether it worked | The store (the studio's schema, table `model_call`). Never a prompt or a reply | Yes | Yes | Yes |
 | What was given: every grant, quest reward and arc payout, and the rewards promised by quests not finished yet | The store (table `gift`) | Yes | Yes: the budgets count from it again at once | Yes: a promise waits with the quest |
-| The canon: content, its versions and its state | The store | Yes | Yes | Yes |
+| The canon: content, its versions, its state and where each applies (`content.scope`, migration 32) | The store | Yes | Yes | Yes |
 | Conversations with the authoring agent | The store (the studio's own schema) | Yes | Yes | Yes |
 | The server's lessons, active and retired, and how many runs each was given to | The store (table `lesson`) | Yes | Yes | Yes |
 | Notes about a player: one line each, for one character and one name, who wrote it and in which turn | The store (table `player_note`, migration 29) | Yes | Yes | Yes: kept until a person or the name's agent removes them |
@@ -2678,6 +2678,43 @@ stateDiagram-v2
 In-game agents see content that is approved or active. A server event is announced from two weeks
 before it starts until it ends. The authoring agent can read the game and write drafts; its role
 holds no tool that changes the game, and it cannot rewrite approved content.
+
+### Where a canon entry applies
+
+An entry of eight kinds (setting, theme, event, cast, the three templates, arc) may say **where it
+applies**: everywhere (the default, and what every entry written before migration 32 keeps), or one
+to twelve of the game's ground planets. A place has its one planet in its details and a story the
+planets of its steps: they take none of their own, and are shown and filtered by the planets they
+have. The design and the owner's decisions are on issue #197.
+
+```mermaid
+flowchart TD
+    in["A scope arrives:<br/>the Canon editor or the data API"] --> kind{"Does the kind take one?"}
+    kind -->|"place or story"| no1["Refused: a place's planet is its own,<br/>a story's come from its steps"]
+    kind -->|yes| shape{"None, or 1 to 12 names<br/>with no repeats?"}
+    shape -->|no| no2["Refused: the shape"]
+    shape -->|none| ok["Everywhere"]
+    shape -->|yes| known{"Each one a ground planet of this game?"}
+    known -->|no| no3["Refused, naming the planet<br/>and the list this game has"]
+    known -->|yes| holiday{"An event that names a holiday?"}
+    holiday -->|yes| no4["Refused: the game's holidays<br/>run on every planet"]
+    holiday -->|no| saved["Saved, sorted. A new version,<br/>and the history says the change of where"]
+```
+
+| Part | Where | What it does |
+|---|---|---|
+| The rule | `packages/core/scope.ts` (pure) | What a scope is (`checkScope`), the planets an entry applies on (`entryPlanets`: its scope, a place's planet, a story's steps), whether it applies on a planet (`inScope`), the zone a space zone counts as (`groundOf`: `space_<planet>` is the planet) |
+| The check | `checkContent` (`packages/core/content.ts`), with the driver's ground planets | On save from the Canon page and the data API; again on approval (the driver's list could change with a new version). The agents' `draft` keeps the scope a person set |
+| The store | `content.scope` (migration 32): null for everywhere, or `{"planets":[...]}` | A change of scope alone is an edit: a new version, and a history row `edited (where: everywhere to rori, tatooine)`. A copy and next year's draft of a yearly arc keep it |
+| The data API | `GET /api/content?planet=` (`all`, `everywhere`, or a planet: those for it and those for everywhere); every row carries `planets` | The Canon page's filter and its badges |
+| The page | "Where it applies" on the editor, with the planets from `GET /api/zones` (each marked running, not running or switched off); the filter beside the state; a badge on each card | A planet switched off can be ticked, and says so: words about a planet harm nothing |
+
+| Question | Answer |
+|---|---|
+| Where is it kept? | In the store's `content.scope`, with the entry. The list of ground planets is the driver's code |
+| What survives a restart of the service? | Everything: it is a column, read on every call. Nothing is cached and nothing runs on it |
+| What survives a restart of the game? | Everything: the game holds nothing of it. A restart changes only which planets the picker marks as running |
+| An entry written before the update? | Everywhere: it is listed under every planet and shows no badge, until a person edits it |
 
 ### Feedback
 

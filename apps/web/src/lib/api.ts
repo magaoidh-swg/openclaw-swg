@@ -326,6 +326,10 @@ export interface Content {
   author: string;
   starts?: string;
   ends?: string;
+  /** Where it applies: the planets it is for. Unset: everywhere (packages/core/scope.ts). */
+  scope?: { planets: string[] };
+  /** The planets it applies on as the service reads them: its scope, a place's planet, a story's steps. Empty: everywhere. */
+  planets?: string[];
   created: string;
   updated: string;
   version: number;
@@ -1101,7 +1105,7 @@ export const api = {
   me: () => request<{ signedIn: boolean; auth?: boolean }>("/api/me"),
   login: (password: string) => post<{ signedIn: boolean }>("/api/login", { password }),
   logout: () => post<{ signedIn: boolean }>("/api/logout", {}),
-  saveContent: (content: Omit<Partial<Content>, "data"> & { data?: unknown }) => post<Content>("/api/content", content),
+  saveContent: (content: Omit<Partial<Content>, "data" | "scope"> & { data?: unknown; scope?: { planets: string[] } | null }) => post<Content>("/api/content", content),
   setContentState: (id: string, state: ContentState) => post<Content>(`/api/content/${id}/state`, { state }),
   /** A new draft with the same words: to tell an arc again, or to start from a piece that worked. */
   copyContent: (id: string) => post<Content>(`/api/content/${id}/copy`, {}),

@@ -6,6 +6,26 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### Where a canon entry applies (#197, slice 1)
+
+**Read this before you update a running server.** **Store migration 32**: the column
+`content.scope`; applied at the first start. Every entry written before it applies everywhere and
+is listed exactly as before. Nothing to set.
+
+- **"Where it applies"** on the Canon editor, for settings, themes, events, characters, the three
+  templates and arcs: Everywhere (the default), or the planets ticked, picked from this game's
+  ground planets, each marked running, not running or switched off. A place shows its own planet
+  and a story the planets of its steps. An event that names one of the game's holidays applies
+  everywhere.
+- **Checked by the service** on save and again on approval: a planet the game does not have, a
+  repeat or more than twelve is refused with the list. A change of where is a new version and a
+  line in the history. A copy, and next year's draft of a yearly arc, keep it; an agent's `draft`
+  keeps the one a person set.
+- **The Canon page** filters by planet beside the state (All planets, Everywhere only, or a planet:
+  its own entries and those for everywhere), and each card shows its planets. The data API takes
+  `GET /api/content?planet=` and gives each row its `planets`.
+- What in-game agents are told does not change yet: that is slice 2.
+
 ### A year of arcs (#191, slice 7)
 
 No store migration, nothing to set.

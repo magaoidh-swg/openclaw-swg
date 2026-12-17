@@ -27,7 +27,7 @@ export const yearlyKey = (arc: string) => `arc.yearly.${arc}`;
  * were written (`copies`: last year's id to the copy's). Without a copy, an arc is named as it
  * was: the Roadmap page shows what that means, and a person edits it.
  */
-export function nextYear(arc: Pick<Content, "title" | "summary" | "text" | "data" | "author" | "starts" | "ends">, copies: ReadonlyMap<string, string>): Pick<Content, "title" | "summary" | "text" | "data" | "author" | "starts" | "ends"> {
+export function nextYear(arc: Pick<Content, "title" | "summary" | "text" | "data" | "author" | "starts" | "ends" | "scope">, copies: ReadonlyMap<string, string>): Pick<Content, "title" | "summary" | "text" | "data" | "author" | "starts" | "ends" | "scope"> {
   let data: Record<string, unknown> = {};
   try {
     const v: unknown = JSON.parse(arc.data || "{}");
@@ -57,5 +57,6 @@ export function nextYear(arc: Pick<Content, "title" | "summary" | "text" | "data
     author: arc.author,
     starts: yearOn(arc.starts),
     ends: yearOn(arc.ends),
+    ...(arc.scope ? { scope: arc.scope } : {}),
   };
 }
