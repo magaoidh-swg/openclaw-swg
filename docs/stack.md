@@ -99,6 +99,7 @@ application uses, with an example for each.
 
 | Page | Shows | Can do |
 |---|---|---|
+| Rules | The server's ruleset (Official, Relaxed or Custom), where it came from, what choosing another would change, and every switch with what it does, what each value means and what a person sees when it refuses | Choose a ruleset; under Custom, choose each switch; "Use the configuration". Loosening asks for the password again. Saved in the database; held from the next call on |
 | Modes | Each mode as a card: what it is for, its tools, its limits, what waits for a person, who it may act on, and whether a token is set for it | Choose a mode's approval policy; set the test characters QA may change. Saved in the database; used from the agent's next call on |
 | Agents | This server's agents, one for each mode: what each is for, where it runs, whether it is on, how it connects, its last use | Switch one off or on; connect a program as one (its key is shown once), make a new key, take the key away |
 | Names | The names players can tell in game: each one's mode, who may use it (everyone, the server's team, or the characters you list), whether it is switched on, its limits, its greeting; which names the game's chat server does not write tells for yet; and a name kept from before every name was answered here, which waits for a person | Add a name, change one, switch one off, remove one, each with a form, bound to a mode this application can answer, with its limits. A mode that holds every tool cannot be saved for everyone |
@@ -259,12 +260,13 @@ and the studio accepts whoever `core` accepts. Agents always need a token for `/
 
 ### What asks for the password again
 
-Four controls could open the server to whoever reaches the page, so the service asks for the
+Five controls could open the server to whoever reaches the page, so the service asks for the
 password with each of them, every time, whatever the session (a dialog on the page), and a web
 application with no password refuses them with a sentence that says what to set instead:
 
 | Control | Page | With no password, set it here instead |
 |---|---|---|
+| The ruleset loosened: Relaxed chosen, or a switch of Custom moved toward Relaxed's value | Rules | `SWG_MCP_RULESET` on `core` (`official`, `relaxed` or `custom`) and, under `custom`, `rules` in the service's settings file ([mcp-server.md](mcp-server.md#the-ruleset)); then "Use the configuration" on the Rules page, which takes back what was saved there (an upgraded server has its ruleset saved by the upgrade) and is never asked. Making the rules stricter asks nothing |
 | A connection key for the Developer or the QA agent | Agents | `GM_TOKEN` or `GM_TOKEN_QA` in `.env`, then recreate `core` |
 | A mode's approval policy set to "nobody is asked" or "acts alone" | Modes | `approvalPolicy` in the service's settings file ([mcp-server.md](mcp-server.md)); take back any choice saved on the page, which wins over the file |
 | A prompt version made live | Prompts | Nothing: set a password |

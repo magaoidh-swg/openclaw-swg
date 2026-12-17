@@ -6,6 +6,42 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### A ruleset for the server, and a Rules page (#322)
+
+**Read this before you update a running server.**
+
+- **Store migration 35**: a store that already holds something (names, turns, calls, settings, gifts,
+  approvals, the canon, stories, agents or tells) gets the ruleset **Custom**, with every switch as
+  the server behaved before: the Sandbox (the `staff` mode) for the team, gifts given when asked,
+  a person's grant free, the admin level counts, anything an agent's tools give, code on,
+  rehearsals off, the test list as any setting. Saved by `upgrade`, applied at the first start.
+  Nothing changes by upgrading; Official and Relaxed are a person's choice on the Rules page.
+- **A new installation** (a fresh store) has no ruleset saved and reads as **Official** until a
+  person chooses, or until `SWG_MCP_RULESET` says otherwise.
+- **An open deployment** (no web password) cannot loosen the ruleset from a page: set
+  `SWG_MCP_RULESET` (`GM_RULESET` in the compose file's `.env`) and, under `custom`, `rules` in
+  the settings file, then press "Use the configuration" on the Rules page, which takes back what the
+  upgrade saved. Making the rules stricter works from the page with no password.
+
+What it is: one choice for the whole server, what it allows at all, for everyone
+([design](../design/game-master.md#what-the-server-allows-at-all-the-ruleset),
+[decision](../proposals/rulesets-and-agents.md#4-the-ruleset)). Official gives nobody what they did
+not earn, the people who run the server included; Relaxed lets anyone ask for anything for
+themselves, inside the caps and the budgets; Custom sets each of eight switches.
+
+- `packages/core/ruleset.ts`: the switches, what Official and Relaxed set, how the ruleset is read
+  (saved rows, else the configuration, else Official; Official when the store cannot be read), and
+  which change loosens. Pure, unit tested.
+- The **Rules** page (Setup): the ruleset, where it came from, what choosing Official or Relaxed
+  would change, and every switch with what it does, what each value means and what a person sees
+  when it refuses. Under Custom each switch is chosen there. Loosening asks for the web password
+  again (#277's rule, `packages/web/again.ts`); each change is a line in the activity log.
+- `GET` and `POST /api/ruleset`; `SWG_MCP_RULESET` and the settings file's `ruleset` and `rules`
+  for both drivers.
+- **Nothing is held by it yet.** Each switch is saved and shown, and the page marks it "not held by
+  this version yet" until the part that holds it is built: #323 (gifts, a person's grant, code, the
+  test list) and #324 (the Sandbox, the admin level); rehearsals with #334.
+
 ### An arc for May next year reads May, and a draft over a planned arc is warned of (#318)
 
 Asked in December for "an arc for May next year", the Studio's author read the roadmap as told, but

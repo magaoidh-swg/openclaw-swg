@@ -128,6 +128,69 @@ flowchart LR
     track --> reward
 ```
 
+### What the server allows at all: the ruleset
+
+Before any mode, one choice for the whole server says what it allows at all, for everyone: its
+agents, the people who run it and the programs connected to it. That is the **ruleset**
+(`packages/core/ruleset.ts`, issue #322; the design is
+[rulesets-and-agents.md](../proposals/rulesets-and-agents.md#4-the-ruleset)):
+
+- **Official**: nobody gets what they did not earn, the people who run the server included.
+- **Relaxed**: anyone may ask for anything for themselves, inside the caps and the budgets.
+- **Custom**: each switch chosen.
+
+Eight switches: who may use the Sandbox (the `staff` mode), gifts given because someone asked, a
+person's grant, whether a character's admin level counts, what an agent may give, code, SQL and the
+console over MCP, rehearsing a draft in game, and who may be put on the test list. Official sets each
+to its strictest value, Relaxed to its loosest. The Rules page shows each in words, with what it does
+and what a person sees when it refuses.
+
+How it is held:
+
+- **Kept** as rows of the store's `setting` table: `ruleset`, and under Custom `ruleset.<switch>`,
+  each with who saved it and when. Until a person saves one, the configuration's stands
+  (`SWG_MCP_RULESET`, or `ruleset` and `rules` in the settings file); with neither, Official.
+- **Read on every call that asks** (`rulesetNow` in `packages/core/ruleset-now.ts`). When the store
+  cannot be read, Official stands.
+- **Changed by a person only**, on the Rules page, through `POST /api/ruleset`. No tool offers it to
+  an agent. A change that loosens the server (Relaxed, or a switch toward Relaxed's value) asks for
+  the web application's password again (`packages/web/again.ts`); an open deployment refuses it and
+  says to set the configuration, then take back what was saved with "Use the configuration", which is
+  never asked, as a mode's policy taken back is not. A change toward Official asks nothing. Each
+  change is a line in the activity log (tool `ruleset`, client `web`) with what it set.
+- **Held where each boundary already is**: each switch says on the Rules page where the service holds
+  it. Each is held by the part that issue #323 (gifts, a person's grant, code, the test list) and
+  #324 (the Sandbox, the admin level) build; until then a switch is saved and shown, and the page
+  says it is not held by this version yet. Rehearsals have nothing to hold until #334.
+- **A running server's upgrade** (store migration 35) writes Custom with every switch as the server
+  behaved before rulesets: the Sandbox for the team, gifts when asked, a person's grant free, the
+  admin level counts, anything an agent's tools give, code on, rehearsals off, the test list as any
+  setting. It is written only into a store that holds something already; a fresh store gets no row,
+  reads as Official, and a person chooses.
+
+```mermaid
+stateDiagram-v2
+    [*] --> Unset: a new installation
+    [*] --> AsBefore: a running server is upgraded
+    Unset --> Official: a person, or the configuration
+    Unset --> Relaxed: a person with the password, or the configuration
+    Unset --> Custom: a person, or the configuration
+    AsBefore --> Custom: it is Custom, every switch as the server behaved
+    Official --> Relaxed: a person, password asked again
+    Official --> Custom: a person
+    Relaxed --> Official: a person
+    Relaxed --> Custom: a person
+    Custom --> Official: a person
+    Custom --> Relaxed: a person, password asked again
+    Custom --> Custom: a switch changed, password asked again when it loosens
+```
+
+| What survives | Where | A restart of the service | A restart of the game |
+|---|---|---|---|
+| The ruleset and Custom's switches | Table `setting`, `ruleset` and `ruleset.<switch>` | Yes: read again on the next call | Yes: nothing of it is in the game |
+| Who changed it, and when | `setting.saved_by`, `setting.updated`; the activity log's row | Yes | Yes |
+| The configuration's fallback | `SWG_MCP_RULESET`, the settings file's `ruleset` and `rules` | Yes: read at start | Yes |
+
 ### Who may do what: the modes
 
 The table above says who decides the content. The modes say which agent may do how much, to whom,
@@ -321,6 +384,7 @@ stateDiagram-v2
 | An approval: a risky call that waits for a person, with its arguments, and how it ended | The store | Yes | Yes: it still waits | Yes, until it expires (24 hours by default) |
 | A support ticket: the player's words, its timeline (what was verified with the reads, the plan, the calls made, the player's answer, the summary), how many of the plan's calls have run | The store (tables `ticket`, `ticket_entry`) | Yes | Yes: the agent carries on at the same call | Yes: it waits for their answer until someone closes it |
 | A mode's approval policy and the test characters, once saved on the Modes page | The store (table `setting`) | Yes | Yes | Yes |
+| The ruleset and Custom's switches, with who saved them and when (a running server's upgrade wrote them as `upgrade`, migration 35) | The store (table `setting`, `ruleset` and `ruleset.<switch>`) | Yes | Yes | Yes |
 | The agents: each one's name, mode, whether the product defines it, its switch, the hash of its key, last use, and whether it was withdrawn | The store (table `agent`). Never the key | Yes | Yes: a key made before still opens its mode, an agent that is off stays refused | Yes |
 | What the application's own model calls used: for each run of a job, the model, the tokens in and out, the time, whether it worked | The store (the studio's schema, table `model_call`). Never a prompt or a reply | Yes | Yes | Yes |
 | What was given: every grant, quest reward and arc payout, and the rewards promised by quests not finished yet | The store (table `gift`) | Yes | Yes: the budgets count from it again at once | Yes: a promise waits with the quest |

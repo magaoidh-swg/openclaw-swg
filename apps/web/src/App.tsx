@@ -24,6 +24,7 @@ import { PromptsPage } from "@/pages/prompts";
 import { FeedbackPage } from "@/pages/feedback";
 import { MemoryPage } from "@/pages/memory";
 import { ModesPage } from "@/pages/modes";
+import { RulesPage } from "@/pages/rules";
 import { CanonItemPage, CanonNewPage, CanonPage } from "@/pages/canon";
 import { TicketPage, TicketsPage } from "@/pages/tickets";
 import { ActivityPage, CharacterPage, CharactersPage, EventsPage, NowPage, StoriesPage, StoryPage } from "@/pages/records";
@@ -166,6 +167,7 @@ function Shell({ onSignOut }: { onSignOut?: () => void }) {
           <Route path="/activity" element={<ActivityPage />} />
           <Route path="/events" element={<EventsPage />} />
           <Route path="/changes" element={<ChangesPage />} />
+          <Route path="/rules" element={<RulesPage />} />
           <Route path="/modes" element={<ModesPage />} />
           <Route path="/agents" element={<AgentsPage />} />
           <Route path="/names" element={<NamesPage />} />

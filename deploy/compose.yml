@@ -56,6 +56,9 @@ services:
       # never make a Developer or QA key, never let a mode act with nobody asked, never make a
       # prompt version live and never save a provider's key: set those here and in .env.
       SWG_MCP_WEB_ACTIONS: ${GM_WEB_ACTIONS:-off}
+      # The ruleset (official, relaxed or custom) until a person chooses one on the Rules page. Unset: Official
+      # for a new installation; a server upgraded from before rulesets keeps Custom, as it behaved.
+      SWG_MCP_RULESET: ${GM_RULESET:-}
     volumes:
       # How the game master reaches the game server: console, logs, script compiler.
       - /var/run/docker.sock:/var/run/docker.sock

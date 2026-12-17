@@ -1,6 +1,7 @@
 import { APPROVAL_HOURS_DEFAULT, NeedsApproval, needsPerson } from "../../packages/core/approvals.js";
 import { BUDGET_DEFAULTS, BULK_COUNT_DEFAULT, CREDITS_CAP_DEFAULT } from "../../packages/core/budget.js";
 import { isHours, isPolicy, perRole } from "../../packages/core/modes.js";
+import { rulesetConfig } from "../../packages/core/ruleset.js";
 import { parseTellIntake } from "../../packages/core/intake.js";
 import { createGiftKeeper } from "../../packages/core/gifts.js";
 import { approvalToolIn } from "../../packages/core/mode-approvals.js";
@@ -36,6 +37,8 @@ type PluginCfg = {
   protectedCharacters?: unknown;
   luaInterpreter?: unknown;
   approvalPolicy?: unknown;
+  ruleset?: unknown;
+  rules?: unknown;
   approvalHours?: unknown;
   creditsCap?: unknown;
   bulkCount?: unknown;
@@ -103,6 +106,7 @@ export function resolveSettings(raw: unknown): SwgSettings {
     luaInterpreter: str(cfg.luaInterpreter, "lua5.3"),
     approvalPolicy: perRole(cfg.approvalPolicy, isPolicy),
     approvalHours: perRole(cfg.approvalHours, isHours, APPROVAL_HOURS_DEFAULT),
+    ...rulesetConfig(cfg.ruleset, cfg.rules),
     testCharacters: [],
     creditsCap: num(cfg.creditsCap, CREDITS_CAP_DEFAULT),
     bulkCount: num(cfg.bulkCount, BULK_COUNT_DEFAULT),

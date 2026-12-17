@@ -91,6 +91,27 @@ Settings in the JSON file:
 | `swg-source` | `protectedCharacters`, `staffCharacters`, `testCharacters` (who the QA mode may change, until a list is saved on the Modes page), `agentChatName`, `chatNames` (every name the game's chat server writes tells for, a list or one comma-separated line; default `agentChatName` alone), `setting` (what is particular about this server's world, shown with every situation report), `storyFile` (the store as a SQLite file; `SWG_MCP_STATE_DIR` sets it to `stories.db` in that folder), `databaseUrl` (the store on PostgreSQL instead; `SWG_MCP_DATABASE_URL` sets it), `newsNames` (false: the news describes characters instead of naming them, until the News page's switch is used; default true), `creditsCap`, `bulkCount`, `budgetCharacterDay`, `budgetAgentDay`, `budgetArc` (see Budgets below), `resultWaitMs`, `readRoots`, `evalKeep`, `approvalPolicy`, `approvalHours` (see Approvals below), `resourceMinutes`, `resourceTimeScale` (see The resource report below), `swgMainDir`, `eventsFile`, `inboxFile` (where the game's chat server writes tells to the agent's name; default `exe/linux/logs/agent-inbox.jsonl`), `tellIntake` (what the service does with that file: `off` does not read it, `on` keeps every tell, routes it by the Names page and answers it with this application's own agent ([a turn of the runner](design/game-master.md#a-turn-of-the-runner); the runner signs in to `/runner` with `SWG_MCP_RUNNER_KEY`, or `SWG_MCP_TOKEN_AUTHOR` while none is set), and tells a refused sender why, once in ten minutes; default `on`; `record` and `answer-refusals`, its values from before, are read as `on`; see [a tell's way in](design/game-master.md#a-tells-way-in)) (all of `resolveSettings` in `drivers/swg-source/tools.ts`) |
 | `core3` | `scriptsDir`, `consoleCommand`, `onlineFile`, `agentScriptsDir`, `backupsDir`, `defaultLuaModule`, `protectedCharacters`, `coreDir`, `databaseName`, `luaApiDir`, `docsDir` (all of `resolveSettings` in `drivers/core3/tools.ts`) |
 
+### The ruleset
+
+What the server allows at all, for everyone: Official, Relaxed or Custom
+([design](design/game-master.md#what-the-server-allows-at-all-the-ruleset)). It is chosen on the
+Rules page of the web application and kept in the store. Until a person saves one there, the
+configuration's stands, for both drivers:
+
+| Setting | Values | |
+|---|---|---|
+| `SWG_MCP_RULESET`, or `ruleset` in the settings file | `official`, `relaxed`, `custom` | The environment variable wins over the file. Unset: Official |
+| `rules` in the settings file | An object with a value for each switch: `sandbox` (`nobody`, `team`, `everyone`), `askedGifts` (`never`, `yes`), `byHand` (`held`, `free`), `adminLevel` (`no`, `yes`), `agentGives` (`earned`, `anything`), `code` (`test`, `on`), `rehearsals` (`off`, `on`), `testList` (`held`, `free`) | Read under `custom` only. A switch left out, or a value the service does not know, is Official's |
+
+A server upgraded from before rulesets has its ruleset saved in the store by the upgrade (Custom,
+every switch as it behaved), and that wins over the configuration. On a web application with no
+password, which never loosens the ruleset from a page, set the configuration and press "Use the
+configuration" on the Rules page: it takes back what was saved there.
+
+```json
+{ "ruleset": "custom", "rules": { "sandbox": "team", "askedGifts": "never", "byHand": "free" } }
+```
+
 ### Approvals
 
 On `swg-source` a risky action waits for a person ([how it works](design/game-master.md#an-approval)).

@@ -1,0 +1,204 @@
+// Rules: what this server allows at all, for everyone (#322). One choice, Official, Relaxed or Custom,
+// and under Custom each switch. The service holds each switch on every call; loosening asks for the
+// web application's password again, and an open deployment sets it in the configuration instead.
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
+import { Loading, Page, Section } from "@/components/rows";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { useAgain } from "@/components/password-again";
+import { api } from "@/lib/api";
+import { when } from "@/lib/format";
+import { useLoad } from "@/lib/live";
+import { loosens, rulesSource, wouldChange, type RulesView } from "@/lib/rules";
+import { ActionsOff } from "@/pages/operate";
+
+type Change = { ruleset?: string | null; switches?: Record<string, string> };
+
+function useSave(onSaved: (v: RulesView) => void) {
+  const again = useAgain();
+  const [busy, setBusy] = useState(false);
+  const save = async (change: Change) => {
+    setBusy(true);
+    try {
+      const v = await again((password) => api.saveRuleset({ ...change, ...(password ? { password } : {}) }));
+      onSaved(v);
+      toast.success(v.line ? `${v.line[0]?.toUpperCase()}${v.line.slice(1)}. It holds from the next call on.` : "Saved.");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    }
+    setBusy(false);
+  };
+  return { save, busy };
+}
+
+/** The three rulesets, each with what choosing it would change. */
+function Choice({ v, onSaved }: { v: RulesView; onSaved: (v: RulesView) => void }) {
+  const { save, busy } = useSave(onSaved);
+  return (
+    <div className="grid gap-4 md:grid-cols-3">
+      {v.rulesets.map((r) => {
+        const current = v.ruleset === r.id;
+        const changes = r.id === "custom" ? [] : wouldChange(v, r.id);
+        return (
+          <Card key={r.id} className={current ? "border-primary" : undefined} aria-current={current ? "true" : undefined}>
+            <CardHeader>
+              <CardTitle className="flex items-center gap-2 text-base">
+                {r.label}
+                {current ? <Badge>This server</Badge> : null}
+              </CardTitle>
+              <CardDescription>{r.means}</CardDescription>
+            </CardHeader>
+            <CardContent className="flex flex-col gap-3">
+              {r.id === "custom" ? (
+                <p className="text-sm">{current ? "Choose each switch below." : `Every switch starts as it is now, under ${v.rulesets.find((x) => x.id === v.ruleset)?.label ?? v.ruleset}, and you change the ones you want.`}</p>
+              ) : current ? null : changes.length ? (
+                <div className="flex flex-col gap-1">
+                  <p className="text-xs font-medium tracking-wide text-muted-foreground uppercase">Choosing it changes</p>
+                  <ul className="flex list-disc flex-col gap-0.5 pl-5 text-sm">
+                    {changes.map((c) => (
+                      <li key={c.title}>
+                        {c.title}: {c.from} → {c.to}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : (
+                <p className="text-sm">Choosing it changes no switch: they are already as it sets them.</p>
+              )}
+              {v.actions && !current ? (
+                <Button size="sm" variant={r.id === "relaxed" ? "outline" : "default"} disabled={busy} onClick={() => void save({ ruleset: r.id })}>
+                  Choose {r.label}
+                </Button>
+              ) : null}
+            </CardContent>
+          </Card>
+        );
+      })}
+    </div>
+  );
+}
+
+/** One switch: what it does, its value, what each value means, and what a person sees when it refuses. */
+function SwitchCard({ s, v, onSaved }: { s: RulesView["switches"][number]; v: RulesView; onSaved: (v: RulesView) => void }) {
+  const { save, busy } = useSave(onSaved);
+  const value = s.values.find((x) => x.value === s.value);
+  const editable = v.actions && v.ruleset === "custom";
+  return (
+    <Card id={`switch-${s.id}`} className="scroll-mt-4">
+      <CardHeader>
+        <CardTitle className="flex flex-wrap items-center gap-2 text-base">
+          {s.title}
+          <Badge variant="secondary">{value?.label ?? s.value}</Badge>
+          {s.held ? null : <Badge variant="outline">Not held by this version yet</Badge>}
+        </CardTitle>
+        <CardDescription>{s.what}</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        {editable ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <Label htmlFor={`value-${s.id}`} className="sr-only">
+              {s.title}
+            </Label>
+            <Select value={s.value} disabled={busy} onValueChange={(x) => void save({ switches: { [s.id]: x } })}>
+              <SelectTrigger id={`value-${s.id}`} className="w-64" aria-label={s.title}>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {s.values.map((x) => (
+                  <SelectItem key={x.value} value={x.value}>
+                    {x.label}
+                    {loosens(s, x.value) ? " (asks for the password)" : ""}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        ) : null}
+        <dl className="grid gap-x-4 gap-y-1 text-sm sm:grid-cols-[10rem_1fr]">
+          {s.values.map((x) => (
+            <div key={x.value} className="contents">
+              <dt className={x.value === s.value ? "font-medium" : "text-muted-foreground"}>
+                {x.label}
+                {x.value === s.official ? " (Official)" : x.value === s.relaxed ? " (Relaxed)" : ""}
+              </dt>
+              <dd className={x.value === s.value ? "" : "text-muted-foreground"}>{x.means}</dd>
+            </div>
+          ))}
+        </dl>
+        <p className="text-sm">
+          <span className="font-medium">When it refuses: </span>
+          {s.refuses}
+        </p>
+        <p className="text-xs text-muted-foreground">
+          {s.held ? "Held by the service: " : "Saved and shown now; the service holds it once this part is built: "}
+          {s.heldWhere}
+        </p>
+      </CardContent>
+    </Card>
+  );
+}
+
+export function RulesPage() {
+  const loaded = useLoad(() => api.ruleset(), []);
+  const [saved, setSaved] = useState<RulesView>();
+  useEffect(() => setSaved(undefined), [loaded.data]);
+  const { save, busy } = useSave(setSaved);
+  return (
+    <Page
+      title="Rules"
+      hint="What this server allows at all, for everyone: its agents, the people who run it, and the programs connected to it. The service holds each switch on every call; none of it is a sentence in a prompt."
+    >
+      <Loading of={loaded}>
+        {(first: RulesView) => {
+          const v = saved ?? first;
+          const now = v.rulesets.find((r) => r.id === v.ruleset);
+          return (
+            <>
+              {v.actions ? null : <ActionsOff />}
+              <Section title="This server's ruleset">
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-lg">{now?.label ?? v.ruleset}</CardTitle>
+                    <CardDescription>{now?.means}</CardDescription>
+                  </CardHeader>
+                  <CardContent className="flex flex-col gap-2">
+                    <p className="text-sm">{rulesSource(v, when)}</p>
+                    {v.open ? (
+                      <p className="text-sm text-amber-600 dark:text-amber-400" role="note">
+                        This web application has no password, so the rules can be made stricter here and never looser. To loosen them, the person who runs the service sets SWG_MCP_RULESET (official, relaxed or custom) and, under custom, rules in
+                        the settings file, then uses &quot;Use the configuration&quot; here; or sets SWG_MCP_WEB_PASSWORD, and this page asks for it.
+                      </p>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">Making the rules looser (Relaxed, or a switch toward it) asks for the web application&apos;s password again. Making them stricter asks nothing.</p>
+                    )}
+                    {v.actions && v.from === "saved" ? (
+                      <div>
+                        <Button size="sm" variant="outline" disabled={busy} onClick={() => void save({ ruleset: null })} title="Take away what was saved here: the configuration's ruleset, or Official, stands">
+                          Use the configuration
+                        </Button>
+                      </div>
+                    ) : null}
+                  </CardContent>
+                </Card>
+              </Section>
+              <Section title="Choose">
+                <Choice v={v} onSaved={setSaved} />
+              </Section>
+              <Section title={v.ruleset === "custom" ? "The switches: choose each" : `The switches, as ${now?.label ?? v.ruleset} sets them`}>
+                <div className="flex flex-col gap-4">
+                  {v.switches.map((s) => (
+                    <SwitchCard key={s.id} s={s} v={v} onSaved={setSaved} />
+                  ))}
+                </div>
+              </Section>
+            </>
+          );
+        }}
+      </Loading>
+    </Page>
+  );
+}

@@ -15,6 +15,7 @@
  * in memory; the data API is switched on with SWG_MCP_WEB or SWG_MCP_WEB_PASSWORD
  * (packages/web/api.ts). The web application shows what this driver's tools make possible.
  */
+import { rulesetPlan, rulesetView, saveRuleset } from "../../packages/core/ruleset-now.js";
 import { readFileSync } from "node:fs";
 import { createAgents, offText } from "../../packages/core/agents.js";
 import { BUDGET_DEFAULTS } from "../../packages/core/budget.js";
@@ -104,6 +105,8 @@ async function main(): Promise<void> {
   // Where the activity log, the approvals, the agents and the gifts are kept. Neither set: in memory, and gone with the process.
   const config = readConfig(env);
   if (env.SWG_MCP_DATABASE_URL?.trim()) config.databaseUrl = env.SWG_MCP_DATABASE_URL.trim();
+  // the ruleset until a person saves one on the Rules page (packages/core/ruleset.ts)
+  if (env.SWG_MCP_RULESET?.trim()) config.ruleset = env.SWG_MCP_RULESET.trim();
   if (env.SWG_MCP_STATE_DIR) config.storyFile = `${env.SWG_MCP_STATE_DIR.replace(/\/+$/, "")}/stories.db`;
   const settings = resolveSettings(config);
   const unset = Object.keys(REQUIRED_KEYS).filter((key) => settings[key as keyof typeof REQUIRED_KEYS] === undefined);
@@ -236,6 +239,8 @@ async function main(): Promise<void> {
           save: webActions ? (role, change) => saveMode(BOOK, settings, role, change, OPERATOR_ROLE, new Date().toISOString()) : undefined,
           loosens: (role, policy) => loosens(BOOK, role, policy),
         },
+        // The Rules page: the server's ruleset (#322). Saving it is one of the operator's actions; loosening it asks for the password again.
+        ruleset: { view: () => rulesetView(settings), plan: (change) => rulesetPlan(settings, change), ...(webActions ? { save: (change) => saveRuleset(settings, change, OPERATOR_ROLE, new Date().toISOString()) } : {}) },
         // The Agents page: the server's agents. Switching one, connecting one and withdrawing one are the operator's actions.
         agents: {
           list: agents.list,

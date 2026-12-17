@@ -10,6 +10,7 @@
  *   (`OPERATOR_BLOCKED`: code in the game, QA commands, a restart): the developer and QA modes;
  * - a mode's approval policy set to "nobody is asked" (`none`) or "acts alone" (`autonomous`);
  * - a prompt version made live;
+ * - the server's ruleset loosened: Relaxed chosen, or a switch of Custom moved toward Relaxed's value (#322);
  * - a provider's key or address saved on the Settings page (the Studio asks through `/api/again`).
  *
  * With a password the request carries it again (`password` in its body), whatever the session.
@@ -33,6 +34,10 @@ export const openKeyRefusal = (agent: string, variable: string): string =>
 export const openPolicyRefusal = (mode: string): string =>
   `This web application has no password, so it never lets the ${mode} mode act with nobody asked. The person who runs the service sets approvalPolicy for ${mode} in the service's settings file, ${SET_PASSWORD}.`;
 
+/** The ruleset loosened, on a deployment with no password: what to set instead. */
+export const openRulesetRefusal = (switches: readonly string[]): string =>
+  `This web application has no password, so it never loosens the server's ruleset (${switches.join("; ")}): it could let any player ask an agent for things. The person who runs the service sets SWG_MCP_RULESET (official, relaxed or custom) and, under custom, rules in the settings file, then takes back what was saved here with "Use the configuration", ${SET_PASSWORD}.`;
+
 /** A prompt version made live, on a deployment with no password. */
 export const OPEN_PROMPT_REFUSAL = `This web application has no password, so it never makes a prompt version live: every turn of that name or job would read it. Keep the version as a draft, ${SET_PASSWORD}.`;
 
@@ -41,7 +46,7 @@ export const OPEN_PROVIDER_REFUSAL = `This web application has no password, so i
 
 /** The service's line at start when its web application is open with actions on: what a visitor can and cannot do. */
 export const openWebLine =
-  "the web application is OPEN with actions on: whoever reaches its port can run the tools the Tools page offers, approve what waits, and change names, modes, budgets and models' jobs. It cannot make a Developer or QA key, let a mode act with nobody asked, make a prompt version live, or save a provider's key or address: those need SWG_MCP_WEB_PASSWORD, or the configuration";
+  "the web application is OPEN with actions on: whoever reaches its port can run the tools the Tools page offers, approve what waits, and change names, modes, budgets and models' jobs. It cannot make a Developer or QA key, let a mode act with nobody asked, loosen the ruleset, make a prompt version live, or save a provider's key or address: those need SWG_MCP_WEB_PASSWORD, or the configuration";
 
 /** What a control asks when the password was not given with it. */
 export const againAsk = (what: string): string => `Type the web application's password again to ${what}.`;
