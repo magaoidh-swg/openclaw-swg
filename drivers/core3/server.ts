@@ -108,7 +108,7 @@ export interface SwgSettings {
   budgetAgentDay: number;
   /**
    * Whether this service reads the game's agent inbox and answers it (intake.ts): `off` (the
-   * default: another reader of the inbox, such as an agent host, would lose messages to it) or `on`.
+   * default: it needs `chatUrl` and the chat key) or `on`. Nothing else may read that inbox.
    */
   tellIntake: TellIntakeMode;
   /** The agent's name in game (Core3.AgentChat.Name), for the Names page; the inbox says it too. Default `GM`. */

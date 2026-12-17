@@ -1,6 +1,6 @@
 ---
 name: core3-engine
-description: How Core3 (SWGEmu Pre-CU) works as far as the core3 driver of swg-gamemaster needs - Lua as the tool, the console and runLuaFunction, the eval file hand-over, linting, overrides, what the driver has no store for - with pointers to the Core3 fork's own skills for depth. Use for any change under drivers/core3 or plugins/swg-emu-precu, and when asked whether a swg-source feature can exist on Core3.
+description: How Core3 (SWGEmu Pre-CU) works as far as the core3 driver of swg-gamemaster needs - Lua as the tool, the console and runLuaFunction, the eval file hand-over, linting, overrides, what the driver has no store for - with pointers to the Core3 fork's own skills for depth. Use for any change under drivers/core3 and when asked whether a swg-source feature can exist on Core3.
 ---
 
 # Core3, as far as the driver needs it
@@ -69,9 +69,8 @@ what the driver adds.
   ([mcp-server.md](../../../docs/mcp-server.md)); a tool that needs one refuses until it is set.
 - **The in-game channel** is the fork's agent chat (a REST inbox and a reply endpoint). This
   service reads it itself when `tellIntake` is on (`drivers/core3/intake.ts`, `chat.ts`): a staff
-  tell or mail to the name answered here becomes a turn of the staff mode. The OpenClaw plugin
-  `plugins/swg-emu-precu` reads the same inbox for an agent host; only one of the two may read
-  it, because a poll drops what it acknowledged for every reader.
+  tell or mail to a name becomes a turn of the staff mode. Nothing else may read the same inbox:
+  a poll drops what it acknowledged for every reader.
   **The Core3 guides** are in `skills/core3/`: they are served to in-game agents by `guide`, and
   `npm run gen` bakes them into `drivers/core3/guides.generated.ts`. The driver's settings and
   what the server image must provide are in [core3.md](../../../docs/core3.md).

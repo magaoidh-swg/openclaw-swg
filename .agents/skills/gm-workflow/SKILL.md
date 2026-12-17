@@ -78,7 +78,7 @@ This skill is section 4 as steps.
   its row in `docs/history/README.md` (`tests/docs.test.ts` asks for it), and list in the pull request every failed scenario and every one under **Broke**. A failure is a finding for the
   owner, never a reason to loosen a scenario; run a failure once more before acting on it.
 - After that merge, the tag `v<version>` publishes the three images (`.github/workflows/ci.yml`,
-  job `image`). A plugin has its own version and tag, `<plugin id>-v<version>`.
+  job `image`).
 - A release is made when the owner asks for one.
 - After the images are published and deployed, each issue the release carries is verified on
   the deployed server and closed by step 13, or left open with what is missing.

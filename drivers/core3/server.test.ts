@@ -83,24 +83,6 @@ const han = {
   sessionSeconds: 42,
 };
 
-describe("package identity", () => {
-  it("packs to the tarball name deploy.sh builds from the plugin id", () => {
-    const pkg = JSON.parse(readFileSync(new URL("../../plugins/swg-emu-precu/package.json", import.meta.url), "utf8")) as {
-      name: string;
-      version: string;
-    };
-    const manifest = JSON.parse(readFileSync(new URL("../../plugins/swg-emu-precu/openclaw.plugin.json", import.meta.url), "utf8")) as {
-      id: string;
-      version: string;
-    };
-    expect(pkg.name).toBe("openclaw-swg-emu-precu");
-    expect(manifest.id).toBe("swg-emu-precu");
-    expect(pkg.version).toBe("0.8.0");
-    expect(manifest.version).toBe(pkg.version);
-    expect(`openclaw-${manifest.id}-${manifest.version}.tgz`).toBe(`${pkg.name}-${pkg.version}.tgz`);
-  });
-});
-
 describe("resolveSettings", () => {
   it("has no deployment defaults: only Core3 and upstream-image conventions, and the timeouts", () => {
     expect(resolveSettings(undefined)).toEqual({

@@ -4,7 +4,6 @@
 //
 // Each file is changed at its own version line only. Replacing the old version string everywhere
 // is wrong: a lock file also holds other packages' ranges, and "^20.19.0" contains "0.19.0".
-// The OpenClaw plugins have their own versions (plugins/<id>/package.json and openclaw.plugin.json).
 import { readFileSync, writeFileSync } from "node:fs";
 
 const next = process.argv[2] ?? "";

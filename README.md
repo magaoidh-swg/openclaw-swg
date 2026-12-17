@@ -2,8 +2,8 @@
 
 An AI game master for Star Wars Galaxies servers.
 
-It sits beside a game server as an add-on. AI agents connect to it over MCP and act in the game
-through its tools; the people who run the server watch what the AI does, and write the world it
+It sits beside a game server as an add-on. Its own AI agents run inside the application and act in
+the game through its tools, over its MCP endpoint; the people who run the server watch what the AI does, and write the world it
 works from, in a web application.
 
 **[Project site](https://magaoidh-swg.github.io/swg-gamemaster/)** · [What it looks like](https://magaoidh-swg.github.io/swg-gamemaster/#seen) · [How it works](docs/design/game-master.md) · [Run the stack](docs/stack.md) · [Tools](docs/tools/swg-source.md)
@@ -84,7 +84,8 @@ docker compose up -d
 ```
 
 - People open `http://<host>:8080/`.
-- Agents connect to `http://<host>:8080/mcp` with `Authorization: Bearer <token>`.
+- The MCP endpoint, `http://<host>:8080/mcp`, is what the application's runner uses for its turns;
+  a coding agent or another program may connect to it for tools, with `Authorization: Bearer <key>`.
 
 Details, the pages, the models and their API keys, sign-in and backup: [docs/stack.md](docs/stack.md).
 Trying it on your own test server, step by step or with a prompt for your coding agent: [docs/getting-started.md](docs/getting-started.md).
@@ -258,10 +259,8 @@ in the Studio, with the name's mode's tools through the MCP endpoint and a key m
 installed or run. The game's events (a line heard in a scene, a finished quest, a returning player)
 start turns the same way.
 
-On Core3 (Pre-CU) the service reads the game's agent inbox when `tellIntake` is `on`
-([docs/core3.md](docs/core3.md)). Until that server is moved to it, its OpenClaw channel plugin
-[`swg-emu-precu`](plugins/swg-emu-precu) is kept in `plugins/` for the agent host that still reads
-that inbox.
+On Core3 (Pre-CU) the service reads the game's agent inbox, staff tells and mail and the game's own
+events, when `tellIntake` is `on` ([docs/core3.md](docs/core3.md)).
 
 ## Layout
 
@@ -276,7 +275,6 @@ apps/web/                the web application (React, Bun) and the stack's entry
 apps/studio/             the studio service (Python)
 deploy/                  the stack as a compose file
 bridge/                  the game's side (the GM bridge): which files of the SWG Source forks, its install step, its release
-plugins/                 the Core3 server's OpenClaw tells channel, until that server is answered here
 skills/                  how-to guides for in-game agents, baked into each driver
 prompts/                 system prompt examples
 site/                    the project site (GitHub Pages)
@@ -321,8 +319,7 @@ repository declares two documentation servers (Context7 and the Strands Agents d
 `scripts/agent-skills.json` (shadcn/ui, Docker). [AGENTS.md](AGENTS.md) section 3 has the detail.
 
 Releases: a tag `v<version>` publishes the three images (`swg-gamemaster`, `swg-gamemaster-web`,
-`swg-gamemaster-studio`) under that version; a tag `<plugin id>-v<version>` publishes that plugin's
-tarball. `node scripts/bump-version.mjs <version>` sets the server's version in every file that
+`swg-gamemaster-studio`) under that version. `node scripts/bump-version.mjs <version>` sets the server's version in every file that
 carries it.
 
 ## License

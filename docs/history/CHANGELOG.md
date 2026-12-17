@@ -1,10 +1,30 @@
 # Changelog
 
-Newest first. Server versions are tags `v<version>`; OpenClaw plugin versions are tags
-`<plugin id>-v<version>`. A change that has merged and is not released yet is under "Unreleased";
+Newest first. Server versions are tags `v<version>`; the OpenClaw plugins, now removed,
+were tagged `<plugin id>-v<version>`. A change that has merged and is not released yet is under "Unreleased";
 a release gives that heading its version and starts an empty one.
 
 ## Unreleased
+
+### The Core3 (Pre-CU) tells-channel plugin is gone (#229)
+
+**Read this before you update a running server.** The OpenClaw plugin `swg-emu-precu` is no longer
+in this repository, and no new version of it will be released (the tag family `swg-emu-precu-v*`
+ends at 0.8.0). A Pre-CU server's staff tells and mail, and the game's own events, are read and
+answered by this service (`tellIntake` `on`, [docs/core3.md](../core3.md)). The game's agent inbox is
+one queue: an agent host that still polls it with that plugin takes messages away from the service.
+Switch the host's Pre-CU channel off before this service reads the inbox, then remove the plugin
+from the host. The service changes nothing on the host by itself, and `tellIntake` stays `off` by
+default on Core3.
+
+Removed with it: its build (`scripts/build.mjs` builds the drivers only), the release script, the
+type shim of the host's SDK, the plugin's tests and README (its upgrade notes stay in docs/history/), the "move a
+server from an agent host" steps of `docs/core3.md` (now how to switch the intake on), and the
+statements about the host in the README, AGENTS.md, the architecture and decision documents, the
+Core3 game master's guide ("Server events") and the skill `core3-engine`. `plugins/` is gone; an old
+clone keeps an ignored `plugins/*/dist/`, which nothing reads. CI packs and releases no plugin:
+the job `check` lost its two plugin steps, the job `release` is gone, and only `v*` tags (the
+images) start the workflow.
 
 ### The decision document says what is true now (#229)
 
