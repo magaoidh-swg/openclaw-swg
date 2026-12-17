@@ -139,9 +139,9 @@ agents, the people who run it and the programs connected to it. That is the **ru
 - **Relaxed**: anyone may ask for anything for themselves, inside the caps and the budgets.
 - **Custom**: each switch chosen.
 
-Eight switches: who may use the Sandbox (the `staff` mode), gifts given because someone asked, a
-person's grant, whether a character's admin level counts, what an agent may give, code, SQL and the
-console over MCP, rehearsing a draft in game, and who may be put on the test list. Official sets each
+Eight switches: who may use the Sandbox (the `staff` role), gifts given because someone asked, a
+person's grant, names for the team alone (`adminLevel`), what an agent may give, what the Developer
+key may change (`code`), rehearsing a draft in game, and who may be put on the test list. Official sets each
 to its strictest value, Relaxed to its loosest. The Rules page shows each in words, with what it does
 and what a person sees when it refuses.
 
@@ -171,7 +171,7 @@ payout, a ticket's one quest item. Nothing else is given by an agent under Offic
 | Gifts given because someone asked | `refusal` (`packages/core/roles.ts`), before the approval policy, for a call the driver's `gives` names (`grant`, on both drivers) | A call in a player's turn (`asker` set) is refused, not parked, unless it is a call of a ticket's approved plan |
 | What an agent may give | The same place | Any agent's own giving call is refused unless it is a call of a ticket's approved plan. A quest's own reward, an arc's payout and the story runner's payment are not calls of `grant` by an agent, and stay held to the table and the budgets. QA gives to test characters only, who are exempt; the developer's grant is a grant by hand |
 | A person's grant | `holdToBudget` (`packages/core/gifts.ts`), for the operator and the Developer key | A grant to a character not on the test list is parked (role `operator` for a person's). Approving it asks for the password again (`packages/web/api.ts`), and its run is held to the reward table and the character's day again: over them it is refused, never approvable. An open deployment cannot approve one |
-| Code, SQL and the console | The developer's `limits` and its policy, in `withModeApprovals` (`packages/core/mode-approvals.ts`) | A change that names a character not on the test list is refused; a change that names nobody waits for a person; the developer's `none` is read as `risky` |
+| What the Developer key may change (`code`) | The developer's `limits` and its policy, in `withModeApprovals` (`packages/core/mode-approvals.ts`) | A change that names a character not on the test list is refused; a change that names nobody waits for a person; the developer's `none` is read as `risky` |
 | Who may be put on the test list | The data API's route of a mode (`testListChange` in `packages/core/modes.ts`) | Adding a character asks for the password again. Every change of the list, under any ruleset, is a line in the activity log (tool `test_list`), which the audit report (#333) reads |
 
 ```mermaid

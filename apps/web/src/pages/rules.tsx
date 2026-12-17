@@ -13,6 +13,7 @@ import { useAgain } from "@/components/password-again";
 import { TestCharacters } from "@/components/agent-parts";
 import { useScrollToHash } from "@/hooks/use-scroll-to-hash";
 import { api, type ModeList } from "@/lib/api";
+import { useHas } from "@/lib/server";
 import { when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
 import { choiceButton, loosens, rulesSource, wouldChange, type RulesView } from "@/lib/rules";
@@ -37,9 +38,21 @@ function useSave(onSaved: (v: RulesView) => void) {
   return { save, busy };
 }
 
+/**
+ * The switches a server can use (#330): a rehearsal needs stories, and the test list a Tester key. One that cannot hold
+ * anything on this server is not shown, here or in what a ruleset would change.
+ */
+export function useShownSwitches(): (v: RulesView) => RulesView {
+  const there = useHas();
+  const modes = useLoad(() => api.modes().catch(() => undefined), []);
+  const tester = Boolean(modes.data?.modes.some((m) => m.name === "qa" && m.testCharacters));
+  return (v) => ({ ...v, switches: v.switches.filter((s) => (s.id !== "rehearsals" || there("stories")) && (s.id !== "testList" || tester)) });
+}
+
 /** The three rulesets, each with what choosing it would change. */
-export function Choice({ v, onSaved }: { v: RulesView; onSaved: (v: RulesView) => void }) {
+export function Choice({ v: all, onSaved }: { v: RulesView; onSaved: (v: RulesView) => void }) {
   const { save, busy } = useSave(onSaved);
+  const v = useShownSwitches()(all);
   return (
     <div className="grid gap-4 md:grid-cols-3">
       {v.rulesets.map((r) => {
@@ -94,7 +107,7 @@ function SwitchCard({ s, v, onSaved }: { s: RulesView["switches"][number]; v: Ru
       <CardHeader>
         <CardTitle className="flex flex-wrap items-center gap-2 text-base">
           {s.title}
-          <Badge variant="secondary">{value?.label ?? s.value}</Badge>
+          {editable ? null : <Badge variant="secondary">{value?.label ?? s.value}</Badge>}
           {s.held ? null : <Badge variant="outline">Not held by this version yet</Badge>}
         </CardTitle>
         <CardDescription>{s.what}</CardDescription>
@@ -136,8 +149,8 @@ function SwitchCard({ s, v, onSaved }: { s: RulesView["switches"][number]; v: Ru
           {s.refuses}
         </p>
         <p className="text-xs text-muted-foreground">
-          {s.held ? "Held by the service: " : "Saved and shown now; the service holds it once this part is built: "}
-          {s.heldWhere}
+          {s.held ? "Checked " : "Saved and shown now; checked once this part is built: "}
+          {s.heldWhere.charAt(0).toLowerCase() + s.heldWhere.slice(1)}
         </p>
       </CardContent>
     </Card>
@@ -146,17 +159,18 @@ function SwitchCard({ s, v, onSaved }: { s: RulesView["switches"][number]; v: Ru
 
 export function RulesPage() {
   const loaded = useLoad(() => api.ruleset(), []);
+  const shown = useShownSwitches();
   const [saved, setSaved] = useState<RulesView>();
   useEffect(() => setSaved(undefined), [loaded.data]);
   const { save, busy } = useSave(setSaved);
   return (
     <Page
       title="Rules"
-      hint="What this server allows at all, for everyone: its agents, the people who run it, and the programs connected to it. The service holds each switch on every call; none of it is a sentence in a prompt."
+      hint="Choose what this server allows at all, for its agents, for the people who run it and for the programs connected to it: Official, Relaxed, or under Custom each switch on its own. Below them is the list of test characters. Every switch is checked on every call; none is a sentence in a prompt."
     >
       <Loading of={loaded}>
         {(first: RulesView) => {
-          const v = saved ?? first;
+          const v = shown(saved ?? first);
           const now = v.rulesets.find((r) => r.id === v.ruleset);
           return (
             <>
@@ -176,8 +190,8 @@ export function RulesPage() {
                     ))}
                     {v.open ? (
                       <p className="text-sm text-amber-600 dark:text-amber-400" role="note">
-                        This web application has no password, so the rules can be made stricter here and never looser. To loosen them, the person who runs the service sets SWG_MCP_RULESET (official, relaxed or custom) and, under custom, rules in
-                        the settings file, then uses &quot;Use the configuration&quot; here; or sets SWG_MCP_WEB_PASSWORD, and this page asks for it.
+                        This web application has no password, so here a rule can be made stricter and never looser: a choice that loosens one is refused. To loosen them, whoever runs this application sets SWG_MCP_RULESET (official,
+                        relaxed or custom; under custom, the rules in the settings file) and then presses &quot;Use the configuration&quot; here, or sets a password (SWG_MCP_WEB_PASSWORD), which this page then asks for.
                       </p>
                     ) : (
                       <p className="text-xs text-muted-foreground">Making the rules looser (Relaxed, or a switch toward it) asks for the web application&apos;s password again. Making them stricter asks nothing.</p>
@@ -228,7 +242,10 @@ function TestList() {
       <h2 className="text-sm font-medium">The test list</h2>
       <Card>
         <CardContent className="flex flex-col gap-2 pt-6">
-          <p className="text-sm">The characters made for testing: a Tester key may change them and nobody else, and the ruleset&apos;s switches do not hold them. A protected character cannot be one.</p>
+          <p className="text-sm">
+            Characters made for trying a change: a coding agent with a Tester key may change them and nobody else, and the ruleset&apos;s switches do not hold them. Put the characters of a test account here, never a player&apos;s. A protected
+            character cannot be one.
+          </p>
           <TestCharacters mode={qa} actions={list.actions} onSaved={setSaved} />
         </CardContent>
       </Card>

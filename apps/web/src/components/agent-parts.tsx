@@ -6,7 +6,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
-import { PlayerLink } from "@/components/rows";
+import { Expand, PlayerLink } from "@/components/rows";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -25,8 +25,11 @@ export const Part = ({ title, children }: { title: string; children: ReactNode }
   </div>
 );
 
-/** What of the agent's calls waits for a person, and the choice of another. `title`: the agent's name, for what is said. */
-export function Policy({ mode, title, actions, onSaved }: { mode: Mode; title?: string; actions: boolean; onSaved: (list: ModeList) => void }) {
+/**
+ * What of the agent's calls waits for a person, and the choice of another. `title`: the agent's name, for what is said.
+ * `note`: what waits for this agent in its own words, in place of the policy's general sentence (the Writer's drafts).
+ */
+export function Policy({ mode, title, actions, onSaved, note }: { mode: Mode; title?: string; actions: boolean; onSaved: (list: ModeList) => void; note?: string }) {
   const [busy, setBusy] = useState(false);
   const named = title ?? mode.title;
   // Acting alone is confirmed once, with the list it allows in front of the person.
@@ -86,7 +89,7 @@ export function Policy({ mode, title, actions, onSaved }: { mode: Mode; title?: 
           </div>
         </div>
       ) : null}
-      <p className="text-sm">{words.means}</p>
+      <p className="text-sm">{note ?? words.means}</p>
       {mode.policySaid ? (
         <p className="text-sm text-amber-600 dark:text-amber-400">
           &quot;{policyWords(mode.policySaid).label}&quot; was chosen for this agent, which only the Developer and Tester keys are offered: it is held to &quot;{words.label.toLowerCase()}&quot; instead, so large rewards, protected characters and what reaches everyone still wait for you.
@@ -100,8 +103,8 @@ export function Policy({ mode, title, actions, onSaved }: { mode: Mode; title?: 
       ) : null}
       <p className="text-xs text-muted-foreground">
         {policySource(mode, when)}
-        {mode.policy !== mode.policyBuiltIn ? ` Its own is "${policyWords(mode.policyBuiltIn).label.toLowerCase()}".` : ""}
-        {mode.free.length ? ` Never kept: its own messages to a player.` : ""}
+        {mode.policy !== mode.policyBuiltIn ? ` Its default is "${policyWords(mode.policyBuiltIn).label.toLowerCase()}".` : ""}
+        {mode.free.length ? " Its own messages to a player never wait." : ""}
       </p>
       {mode.name === "developer" && mode.policy === "none" ? (
         <p className="text-xs text-muted-foreground">
@@ -130,8 +133,9 @@ export function Autonomy({ mode, title, actions, onSaved }: { mode: Mode; title?
     }
     setBusy(false);
   };
-  return (
-    <Part title="What it may do alone">
+  const inUse = mode.policy === "autonomous";
+  const list = (
+    <>
       <ul className="flex list-disc flex-col gap-1 pl-5 text-sm">
         {auto.may.map((m) => (
           <li key={m}>{m}</li>
@@ -144,8 +148,20 @@ export function Autonomy({ mode, title, actions, onSaved }: { mode: Mode; title?
           {c.used >= c.perDay ? ": the rest of today waits for you." : "."}
         </p>
       ))}
+    </>
+  );
+  return (
+    <Part title="What it may do alone">
+      {inUse ? (
+        list
+      ) : (
+        <>
+          <p className="text-sm">Nothing now: it acts alone only when what waits for your approval is &quot;{POLICY_WORDS.autonomous.label.toLowerCase()}&quot;.</p>
+          <Expand summary="What it would do alone">{list}</Expand>
+        </>
+      )}
       <p className="text-xs text-muted-foreground">
-        Used only when its approval policy is &quot;{POLICY_WORDS.autonomous.label.toLowerCase()}&quot;. The list is its own and is not changed here. What it did is on the <Link to="/approvals">Approvals page</Link>, under ran without asking.
+        The list comes with the agent and is not changed here. What it did alone is on the <Link to="/approvals">Approvals page</Link>, under Ran without asking.
       </p>
       {auto.paused ? (
         <p className="text-sm text-amber-600 dark:text-amber-400" role="status">

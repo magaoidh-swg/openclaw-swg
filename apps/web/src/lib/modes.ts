@@ -7,16 +7,16 @@ export type Policy = (typeof POLICIES)[number];
 
 /** Each policy as a person chooses it. */
 export const POLICY_WORDS: Record<Policy, { label: string; means: string }> = {
-  none: { label: "Nothing waits", means: "Every call runs at once. Nobody is asked. Only the developer and QA modes are offered this." },
+  none: { label: "Nothing waits", means: "Every call runs at once. Nobody is asked. Only the Tester key and the Developer key are offered this." },
   autonomous: {
     label: "Acts alone inside its list",
-    means: "What is on the mode's list below runs with nobody asked, up to its counts for the day, and is listed on the Approvals page as ran without asking. Everything else that is risky waits for you, and so does everything held: large rewards, protected characters, arcs, broadcasts, headlines.",
+    means: "What is on its list below runs with nobody asked, up to its counts for the day, and is listed on the Approvals page under Ran without asking. Everything else that is risky waits for you, and so does everything held: large rewards, protected characters, arcs, broadcasts, headlines.",
   },
-  risky: { label: "Risky actions wait", means: "A large grant, a change to a protected character, a broadcast, an arc, a change to the world wait for you. The rest runs at once." },
+  risky: { label: "Risky actions wait", means: "What is large or reaches past one player waits for you: a large grant, a change to a protected character, anything that reaches everyone. The rest runs at once." },
   all: { label: "Every change waits", means: "Reading runs at once. Anything that changes the game waits for you on the Approvals page." },
 };
 
-/** The sentence a person confirms before a mode acts alone: its list, in words. */
+/** The sentence a person confirms before an agent acts alone: its list, in words. */
 export function autonomyConfirm(title: string, may: readonly string[], counts: ReadonlyArray<{ words: string; perDay: number }>): string {
   return [`${title} will do this with nobody asked:`, ...may.map((m) => `- ${m}`), ...counts.map((c) => `At most ${c.perDay} ${c.words} in a day; more wait for you.`), "Everything held still waits for you. Go on?"].join("\n");
 }
@@ -29,8 +29,8 @@ export const policyWords = (policy: string) => POLICY_WORDS[(POLICIES as readonl
 /** Where the policy in force comes from, as a sentence. */
 export function policySource(mode: { policyFrom: string; policySavedBy?: string; policySavedAt?: string }, when: (iso: string) => string): string {
   if (mode.policyFrom === "saved") return `Chosen here${mode.policySavedBy ? ` by ${mode.policySavedBy}` : ""}${mode.policySavedAt ? `, ${when(mode.policySavedAt)}` : ""}.`;
-  if (mode.policyFrom === "file") return "From this server's settings file. Choosing one here replaces it.";
-  return "The mode's own. Choosing one here replaces it.";
+  if (mode.policyFrom === "file") return "Set in this server's settings file. Choosing another here replaces it.";
+  return "Its default. Choosing another here replaces it.";
 }
 
 /** Who a mode may act on, in one word for a badge. */

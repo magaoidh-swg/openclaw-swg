@@ -27,13 +27,13 @@ export function toolOf(scope: string, name: string): string | undefined {
 export const isNames = (scope: string, name: string) => scope === nameScope(name) || scope.startsWith(`${nameScope(name)}:`);
 
 /** "3 of 10 active: the next run of every job of the Studio gets them, oldest first." */
-export function scopeLine(scope: string, active: number): string {
+export function scopeLine(scope: string, active: number, shown?: string): string {
   const them = active === 1 ? "it" : "them";
-  if (scope === "names") return `${active} of ${LESSON_LIMITS.all} active: the next turn of every name answered here gets ${them}, oldest first.`;
+  if (scope === "names") return `${active} of ${LESSON_LIMITS.all} active: the next turn of every name in game gets ${them}, oldest first.`;
   const name = /^name:([^:]+)$/.exec(scope)?.[1];
   if (name)
-    return `${active} of ${LESSON_LIMITS.scope} active, with its tools': the next turn of ${name} gets ${them}, after those for every name; a tool's lessons are given under that tool's description.`;
+    return `${active} of ${LESSON_LIMITS.scope} active, with those for one of its tools: the next turn of ${shown ?? name} gets ${them}, after those for every name; a lesson for one tool is given with that tool.`;
   const max = scope === "all" ? LESSON_LIMITS.all : LESSON_LIMITS.scope;
-  const who = scope === "all" ? "every job of the Studio" : `the ${scope.replace(/^job:/, "")} job`;
+  const who = scope === "all" ? "every job of the Studio" : shown ? `"${shown}"` : `the ${scope.replace(/^job:/, "")} job`;
   return `${active} of ${max} active: the next run of ${who} gets ${them}${scope === "all" ? "" : ", after those for every job"}, oldest first.`;
 }

@@ -16,8 +16,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { api, type NameList, type Tell, type TellName } from "@/lib/api";
 import { when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
-import { ACCESS, ACCESS_WORDS, accessText, accessWords, answeredHere, decisionText, intakeText, keptNote, LIMIT_WORDS, nameProblem, rulesetNote, STARTS, STARTS_WORDS, startsWords, unpricedLimitText, waitingText } from "@/lib/names";
-import { nameAnchor } from "@/lib/team";
+import { ACCESS, ACCESS_WORDS, accessText, accessWords, answeredHere, centsAsDollars, decisionText, intakeText, keptNote, LIMIT_WORDS, nameProblem, rulesetNote, STARTS, STARTS_WORDS, startsWords, unpricedLimitText, waitingText } from "@/lib/names";
+import { nameAnchor, teamTitle } from "@/lib/team";
 
 type Limits = Record<(typeof LIMIT_WORDS)[number]["key"], string>;
 type Form = { name: string; mode: string; access: string; characters: string; on: boolean; greeting: string; limits: Limits; level: string; events: string[]; starts: string };
@@ -153,11 +153,11 @@ export function NameForm({ list, old, agent, suggest, answer, onSaved, onCancel 
       </div>
       <div className="flex flex-col gap-2 rounded-md border p-3">
         <p className="text-sm font-medium">Its turns</p>
-        <p className="text-sm text-muted-foreground">This application's own agent answers the name's tells, with the mode's tools, for the player who asked and nobody else.</p>
+        <p className="text-sm text-muted-foreground">Its agent answers the name&apos;s tells, with the agent&apos;s tools, for the player who asked and nobody else.</p>
         {list.eventKinds && list.eventKinds.length > 0 && list.modes.find((m) => m.name === form.mode)?.events === true ? (
           <fieldset className="flex flex-col gap-2">
             <legend className="text-sm font-medium">The game's events that start a turn of this name</legend>
-            <p className="text-xs text-muted-foreground">Each event starts at most one turn, about the character it names, only when this name takes a tell from that character and while the mode's agent is on, inside the turns a day started by events below. The turn's answer is not sent to anyone: it is its note on the Turns page. None ticked: events start nothing.</p>
+            <p className="text-xs text-muted-foreground">Each event starts at most one turn, about the character it names, only when this name takes a tell from that character and while its agent is on, inside the turns a day started by events below. The turn's answer is not sent to anyone: it is its note on the Turns page. None ticked: events start nothing.</p>
             {list.eventKinds.map((k) => (
               <label key={k.kind} className="flex items-start gap-2 text-sm">
                 <input type="checkbox" className="mt-1" checked={form.events.includes(k.kind)} onChange={(e) => set({ events: e.target.checked ? [...form.events, k.kind] : form.events.filter((x) => x !== k.kind) })} />
@@ -270,14 +270,14 @@ export function NameRow({ name, list, agent, answer, onChanged, children }: { na
       ) : null}
       {name.answers ? (
         <p className="text-sm text-muted-foreground">
-          Each answer at most {name.limits.seconds} seconds and {name.limits.calls} tool calls{name.limits.cost ? ` and ${name.limits.cost} cents` : ""}; {name.limits.perDay} answers for one player in a day
+          Each answer at most {name.limits.seconds} seconds and {name.limits.calls} tool calls{name.limits.cost ? ` and ${centsAsDollars(name.limits.cost)}` : ""}; {name.limits.perDay} answers for one player in a day
           {name.limits.dayTokens ? `; ${name.limits.dayTokens.toLocaleString("en")} tokens a day for the name` : ""}
-          {name.limits.dayCost ? `; ${name.limits.dayCost.toLocaleString("en")} cents a day for the name` : ""}
+          {name.limits.dayCost ? `; ${centsAsDollars(name.limits.dayCost)} a day for the name` : ""}
           {mode?.events && list.eventKinds?.length
             ? `; the game's events: ${name.events?.length ? name.events.map((e) => list.eventKinds?.find((k) => k.kind === e)?.label.toLowerCase() ?? e).join(", ") : "none chosen"}`
             : ""}
           {mode?.events
-            ? `; ${name.limits.eventsPerDay ? `${name.limits.eventsPerDay} turns a day started by the game's events, while its mode's agent is on${name.on ? "" : " (switched off for players' tells: events still reach it)"}` : "the game's events start no turn (0 a day)"}`
+            ? `; ${name.limits.eventsPerDay ? `${name.limits.eventsPerDay} turns a day started by the game's events, while its agent is on${name.on ? "" : " (switched off for players' tells: events still reach it)"}` : "the game's events start no turn (0 a day)"}`
             : ""}
           . A conversation keeps its newest {name.limits.keepTurns} turns word for word and is summarised past {name.limits.summariseAfter}
           {name.limits.idleHours ? `, or when a player is back after ${name.limits.idleHours} hours` : ""}; one nobody used for {name.limits.keepDays} days is forgotten.
@@ -286,7 +286,7 @@ export function NameRow({ name, list, agent, answer, onChanged, children }: { na
       {name.answers ? null : (
         <p className="text-sm text-amber-700 dark:text-amber-400" role="alert">
           {waitingText(name)}
-          {mode?.inside ? "" : ` The ${mode?.title ?? name.mode} mode cannot be answered here: choose another.`}
+          {mode?.inside ? "" : ` ${teamTitle(name.mode, mode?.title)} does not answer in game: choose another agent.`}
           {list.actions ? " Press Change, check it, and save it." : ""}
         </p>
       )}
