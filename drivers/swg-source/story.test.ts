@@ -18,7 +18,8 @@ import { runTool, type McpOptions } from "../../packages/core/mcp.ts";
 import { changesSomething, withApprovals } from "./approvals.ts";
 import { callLog } from "../../packages/core/calllog.ts";
 import { saveMode, modesView, policyFrom, roleContext } from "./modes.ts";
-import { MODES, refusal, roleNamed, roleOptions } from "./roles.ts";
+import { MODES, OPERATOR_BLOCKED as OPERATOR_BLOCKED_TOOLS, refusal, roleNamed, roleOptions } from "./roles.ts";
+import { holds as holdsTool } from "../../packages/core/roles.ts";
 import { createServer } from "./server.ts";
 import { createTools, resolveSettings } from "./tools.ts";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -353,6 +354,12 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
       // the made-up ground quests' tables and strings: which items a quest gives (quest-items.fixture.ts)
       const questRead = answerQuestRead(cmd, (relative) => `/swg-main/${relative}`);
       if (questRead) return questRead;
+      // the game's logging configuration (the audit report): as a test gives it, or not there
+      if (cmd[0] === "cat" && /exe\/linux\/(localOptions|logServerTargets)\.cfg$/.test(cmd[2] ?? "")) {
+        const logging = more.logging as Record<string, string> | undefined;
+        const text = logging?.[cmd[2]?.endsWith("localOptions.cfg") ? "options" : "targets"];
+        return text === undefined ? { code: 1, stdout: "", stderr: "cat: No such file or directory" } : { code: 0, stdout: text };
+      }
       // an object template's own file (templates.ts reads what it does): the working ones above, scenery for the rest
       if (cmd[0] === "cat" && cmd[2]?.endsWith(".tpf")) {
         if (world.tablesDown) return { code: 1, stdout: "", stderr: "cat: cannot open file" };
@@ -397,6 +404,8 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
         if (db.down) return { code: 1, stdout: "ORA-12541: TNS:no listener\n" };
         const planet = /o\.scene_id = '([a-z0-9_]+)'/.exec(script)?.[1];
         if (planet) return { code: 0, stdout: `\n${(db.structures[planet] ?? []).map((row) => `S|${row}`).join("\n")}\nE|\n` };
+        // the team's characters and listings for the audit report (audit.ts teamScript): the rows a test gives, as the game answers them
+        if (/from players p where p\.station_id in/.test(script)) return { code: 0, stdout: `\n${((more.team ?? []) as string[]).join("\n")}\nE|\n` };
         // the accounts of the characters an event's herald saw (attendance.ts accountScript)
         if (/from players p where p\.character_object in/.test(script)) {
           const asked = (/in \(([0-9, ]+)\)/.exec(script)?.[1] ?? "").split(",").map((o) => o.trim());
@@ -5891,5 +5900,58 @@ describe("an event's attendance (#325)", () => {
     expect((await game.server.gm.syncEvents()).join("\n")).toMatch(/is not opened: attendance is counted by account, which is read from the game's database/);
     expect((await store.getEventRun("no-db"))?.state).toBe("waiting");
     expect((await store.worldChanges()).some((c) => c.key === "event:no-db")).toBe(false);
+  });
+});
+
+describe("the audit report (#333)", () => {
+  const DB = { databaseContainer: "nge-db", dbConnect: "u/p@localhost/FREEPDB1" };
+  // kira (test list) and tobin (staff) share an account; zed is a third character of another team account
+  const team = ["T|101|5001|kira", "T|102|5001|tobin", "T|103|5002|zed", "L|102|A fine rifle|5000|100|1"];
+  const shipped = { options: "[SharedLog]\n#logTarget=net:HOSTIP:44467\n", targets: "[SharedLog]\n#logTarget=file:logs/customerService.log{c-!CustomerService}\n" };
+
+  it("is the developer's alone, and the web application's Tools page never runs it", () => {
+    expect(MODES.filter((r) => holdsTool(r, "audit")).map((r) => r.name)).toEqual(["developer"]);
+    expect(OPERATOR_BLOCKED_TOOLS.audit).toMatch(/names every account and character of the team/);
+    expect(changesSomething("audit", {})).toBe(false);
+  });
+
+  it("shows what was given and by whom, calls that changed the game, the test list, the team by account and its listings, and what is not covered", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "gm-audit-")), "store.db");
+    const game = await boot(file, ["kira"], false, { ...DB, testCharacters: ["kira"], staffCharacters: ["tobin"], team, logging: shipped });
+    const store = await sharedStore({ file }, {});
+    await asPerson("operator", () => game.server.gm.grant({ player: "kira", kind: "static_item", name: "item_medpack", count: 2 }));
+    const at = new Date(tick).toISOString();
+    await store.recordCall({ ts: at, role: "developer", client: "a-coding-agent", tool: "spawn", args: JSON.stringify({ player: "kira", mobile: "womprat" }), result: "spawned 1 womprat beside kira", isError: false, ms: 3, player: "kira" });
+    await store.recordCall({ ts: at, role: "developer", client: "a-coding-agent", tool: "status", args: "{}", result: "up", isError: false, ms: 1 });
+    await store.recordCall({ ts: at, role: "operator", client: "web", tool: "test_list", args: JSON.stringify({ added: ["kira"], removed: [] }), result: "the test list: kira added", isError: false, ms: 0 });
+    const out = await game.server.gm.audit({ days: 7 });
+    expect(out).toContain("WHAT WAS GIVEN, BY WHOM");
+    expect(out).toMatch(/- a person \(.*\): 1 gift\(s\), 2,000 credits' worth/);
+    expect(out).toMatch(/gave kira static_item item_medpack x2/);
+    expect(out).toContain("developer (a-coding-agent): spawn on kira: spawned 1 womprat beside kira");
+    expect(out).not.toMatch(/: status/);
+    expect(out).toContain("operator (web): the test list: kira added");
+    expect(out).toContain("THE TEAM (from the test list and the staff characters: kira, tobin)");
+    const accounts = [...out.matchAll(/^- (account [0-9a-f]{6}): (.*)$/gm)].map((m) => m[2]);
+    expect(accounts.sort()).toEqual(["kira, tobin", "zed"]);
+    expect(out).toMatch(/- tobin \(account [0-9a-f]{6}\): A fine rifle, buy now 5,000, minimum bid 100/);
+    expect(out).toContain("- The game's customer service log: off: admin commands that create or give something");
+    expect(out).toContain("- The game's god mode log: off");
+    expect(out).toContain("/grantSkill (gives a skill)");
+    // the account's id never leaves the database
+    expect(out).not.toMatch(/5001|5002/);
+    expect(game.db.inputs.some((s) => /lower\(p2\.uc_character_name\) in \('kira', 'tobin'\)/.test(s) && /set transaction read only/.test(s))).toBe(true);
+    // the same report for the page
+    const report = await game.server.gm.auditReport(7);
+    expect(report.logging).toEqual({ toLogServer: "off", customerService: "off", godMode: "off" });
+    expect(report.team.listings).toHaveLength(1);
+  });
+
+  it("says what it could not read: no database, no configuration", async () => {
+    const game = await boot(undefined, ["kira"], false, { testCharacters: ["kira"] });
+    const out = await game.server.gm.audit({});
+    expect(out).toMatch(/not read: databaseContainer is not set/);
+    expect(out).toMatch(/The game's customer service log: not known: exe\/linux\/localOptions\.cfg and exe\/linux\/logServerTargets\.cfg could not be read/);
+    await expect(game.server.gm.audit({ days: 400 })).rejects.toThrow(/days: how far back, a whole number from 1 to 90/);
   });
 });

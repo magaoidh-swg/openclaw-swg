@@ -1138,6 +1138,21 @@ export class SignedOut extends Error {}
 /** A control that asks for the web application's password again (#277): the message says what for. The page asks, and sends it again with `password`. */
 export class AskAgain extends Error {}
 
+/** The audit report as POST /api/audit answers it (drivers/swg-source/audit.ts). */
+export interface AuditReport {
+  since: string;
+  days: number;
+  given: {
+    byGiver: Array<{ giver: string; gifts: number; value: number }>;
+    recent: Array<{ ts: string; giver: string; player: string; what: string; value: number; source: string; state: string }>;
+  };
+  changes: Array<{ ts: string; who: string; tool: string; player?: string; result: string }>;
+  testList: Array<{ ts: string; who: string; result: string }>;
+  team: { from: string[]; accounts: Array<{ account: string; characters: string[] }>; listings: Array<{ seller: string; account: string; item: string; buyNow: number; minBid: number }>; why?: string };
+  logging: { toLogServer: string; customerService: string; godMode: string; why?: string };
+  notCovered: Array<{ source: string; state: string; what: string }>;
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(path, { credentials: "same-origin", ...init });
   if (response.status === 401) throw new SignedOut("signed out");
@@ -1250,6 +1265,8 @@ export const api = {
   /** Switch an agent on or off. Off: every request of it is refused. */
   switchAgent: (id: string, on: boolean) => post<{ agent: Agent }>(`/api/agents/${id}/${on ? "on" : "off"}`, {}),
   /** A new connection key for an agent: shown once; a key it had before stops working. */
+  /** The owner's audit report (#333): asked for with the password every time. */
+  audit: (days: number, password?: string) => post<AuditReport>("/api/audit", { days, ...(password ? { password } : {}) }),
   connectAgent: (id: string, password?: string) => post<NewAgent>(`/api/agents/${id}/connect`, password ? { password } : {}),
   /** Take an agent's connection key away. */
   disconnectAgent: (id: string) => post<{ agent: Agent }>(`/api/agents/${id}/disconnect`, {}),

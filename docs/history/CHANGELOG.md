@@ -6,6 +6,34 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### The owner's audit report (#333)
+
+**Read this before you update a running server.** No store migration and no change to the game.
+
+- **A new tool, `audit`**, held by the developer alone and never run by the web application's Tools
+  page (`OPERATOR_BLOCKED`). An agent with the Developer key now sees it in its list.
+- **The Audit page** (Records) asks for the web application's password every time, whatever the session.
+  **An open deployment (no password) never shows it**: the page says so, and that the owner reads it with
+  the Developer key (the tool `audit`), or sets `SWG_MCP_WEB_PASSWORD`.
+- The report reads the game's database (`players` and `market_auctions`, read only) when
+  `databaseContainer` and `dbConnect` are set, and two files of the game's container
+  (`exe/linux/localOptions.cfg`, `exe/linux/logServerTargets.cfg`).
+
+What changed:
+
+- What was given and by whom (agents, people, the service's own payouts), every call that changed the
+  game, the test list's changes, the team by account (the test list and the staff characters, and every
+  character of their accounts; an account is a short label of its keyed hash, never its id), the team's
+  bazaar listings now, and **Not covered**: the game's customer service and god mode logs (off as the game
+  ships, read from its configuration, or not known), the admin commands that log nothing even when they
+  are on, and what the game never records.
+- Built on the research's recommended answers on #333, which the owner has not confirmed yet: the team is
+  the test list plus what this service can resolve (`teamScript` in `packages/core/audit.ts`; the admin
+  table's accounts cannot be matched to characters from the game's database, and Not covered says so);
+  the unlogged commands are listed, not added to the game (`UNLOGGED_COMMANDS`). The reader of the game's
+  customer service and god mode logs is not built: turning them on is a change to the live game.
+- "What the words mean" has Audit report and Not covered.
+
 ### An event's attendance, and the same token for everyone who came (#325)
 
 **Read this before you update a running server.**

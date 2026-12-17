@@ -88,19 +88,20 @@ export function attendanceOf(c: Content): AttendanceSpec | undefined {
   }
 }
 
+/** The key of the accounts' hashes: made once and kept in the store. The audit report labels accounts with it too. */
+export async function accountSecret(store: Store): Promise<string> {
+  const kept = await store.kvGet(ACCOUNT_KEY);
+  if (kept) return kept;
+  const made = randomBytes(32).toString("hex");
+  await store.kvSet(ACCOUNT_KEY, made);
+  return (await store.kvGet(ACCOUNT_KEY)) ?? made;
+}
+
 export type Events = ReturnType<typeof createEvents>;
 
 export function createEvents(d: EventDeps) {
   let syncing: Promise<string[]> | undefined;
   let seeing: Promise<void> = Promise.resolve();
-
-  async function key(store: Store): Promise<string> {
-    const kept = await store.kvGet(ACCOUNT_KEY);
-    if (kept) return kept;
-    const made = randomBytes(32).toString("hex");
-    await store.kvSet(ACCOUNT_KEY, made);
-    return (await store.kvGet(ACCOUNT_KEY)) ?? made;
-  }
 
   /** Read the accounts of these characters from the game's database; undefined, with why, when it cannot be read. */
   async function resolve(store: Store, rows: readonly Attendance[], signal?: AbortSignal): Promise<string | undefined> {
@@ -112,7 +113,7 @@ export function createEvents(d: EventDeps) {
       const r = await d.sqlplus(accountScript(todo.map((a) => a.oid as string)), signal);
       if (r.code !== 0) return `the game's database refused (sqlplus exited ${r.code}): ${r.out.trim().slice(0, 200) || "no output"}`;
       const found = parseAccounts(r.out);
-      const k = await key(store);
+      const k = await accountSecret(store);
       for (const a of todo) {
         const station = found.get(a.oid as string);
         if (station) await store.putAttendance({ ...a, account: accountKey(k, station) });

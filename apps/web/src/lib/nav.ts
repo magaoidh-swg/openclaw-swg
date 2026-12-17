@@ -43,6 +43,7 @@ export const NAV: Array<{ group: string; about: string; items: Array<{ to: strin
       { to: "/changes", needs: "changes", label: "Changes", about: "What the game master changed in the game, with undo where there is one." },
       { to: "/feedback", needs: "approvals", label: "Feedback", about: "What people said about finished work: tickets, stories, calls agents made, the Studio's replies, each with a copy of what it was about." },
       { to: "/given", needs: "budgets", label: "Given", about: "Everything the game master gave or promised: by day, by agent and by character, with the budgets and what is left of each." },
+      { to: "/audit", needs: "audit", label: "Audit", about: "For the owner alone, behind the password every time: what was given and changed and by whom, the team's characters by account and their bazaar listings, and what the game itself does not record." },
       { to: "/usage", needs: "studio", label: "Model use", about: "What this application's own model calls used in the last 7 or 30 days: by job and by model, with tokens, failures and an estimated cost." },
     ],
   },

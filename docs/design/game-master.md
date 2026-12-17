@@ -2851,6 +2851,42 @@ flowchart TD
 | What wakes an agent? | Nothing: what is said to a herald wakes no turn (`wake.ts`) |
 | Is it recorded? | The herald's placing and removal in the journal; each payout's result on the event's page; each gift on the Given page with its source |
 
+### The audit report
+
+For the owner alone (issue #333; [the decision](../proposals/rulesets-and-agents.md#8-the-audit-report-333)):
+what the service itself knows about what was given and changed and by whom, and a plain list of what it
+cannot see. It reads and never writes.
+
+| Layer | Where | What it does |
+|---|---|---|
+| The rules | `packages/core/audit.ts`, no I/O | The read-only query of the team (`teamScript`: every character of the accounts of the test list and the staff characters, from `players`, and their rows of `market_auctions`); the game's logging configuration read (`parseLogging`); the "Not covered" list, with the admin commands that log nothing (`UNLOGGED_COMMANDS`) |
+| The work | `drivers/swg-source/audit.ts`, made in `gm.ts` | The store's gifts, calls that changed the game (`changesSomething`) and `test_list` rows; the game's database; `exe/linux/localOptions.cfg` and `logServerTargets.cfg` read from the game's container |
+| Who | The tool `audit`, held by the developer alone (and in `OPERATOR_BLOCKED`, so the Tools page never runs it); the Audit page (Records), `POST /api/audit`, which asks for the password again every time (`asked`), and which an open deployment refuses with what to use instead (the Developer key) | |
+
+```mermaid
+flowchart TD
+    ask["The tool audit, or the Audit page with the password given again"] --> store["The store: gifts by who gave them, calls that changed the game, the test list's changes"]
+    ask --> db{"Is the game's database set?"}
+    db -- yes --> team["players and market_auctions, read only: the team by account, its listings now"]
+    db -- no --> notread["The team: not read, and why"]
+    ask --> cfg{"Can the game's logging configuration be read?"}
+    cfg -- yes --> logs["Each of the game's logs: on or off"]
+    cfg -- no --> unknown["Each: not known, and why"]
+    store --> report["The report, with Not covered at its end"]
+    team --> report
+    notread --> report
+    logs --> report
+    unknown --> report
+```
+
+| Question | Answer |
+|---|---|
+| Who is the team? | The test list and the staff characters this service is configured with, and every other character of their accounts. The game's admin table names accounts by their login name, which the game's database does not hold: an admin account with no character on either list is not found, and "Not covered" says so |
+| How is an account shown? | As a short label of its keyed hash (the key of the attendance's hashes), the same every time; never its id |
+| What is not covered? | The game's customer service and god mode logs, off as the game ships (its file targets are commented out); the admin commands that log nothing even when they are on; changes made in the database or by code in the game; the bazaar's history |
+| What survives a restart? | Nothing is kept: the report is read again each time |
+| Is it recorded? | A call of the tool is in the activity log like any other. The page's reads are not tool calls |
+
 ## 8. What happens when
 
 **The game server restarts.**

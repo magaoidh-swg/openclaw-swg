@@ -93,6 +93,7 @@ application uses, with an example for each.
 | Turns | Every answer this application's own agent gave to a player: who asked, what they wrote, the answer, how it ended and why, the tool calls the service recorded, the tokens | Filter by name and by how it stands; stop a turn that waits or runs |
 | Changes | What the game master changed in the game: scenes, quests, grants, spawns | End a scene, undo a change |
 | Given | Everything the game master gave or promised: totals by day, by agent and by character, the largest receivers, each gift with what it is worth and a link to its story, arc and approval, and today's budgets with what is left of each | Choose today, 7, 30 or 90 days |
+| Audit | For the owner alone, behind the password every time (refused with what to set instead on an open deployment): what was given and by whom, the calls that changed the game, the test list's changes, the team's characters by account (short labels, never an id) and their bazaar listings now, and "Not covered": which of the game's own logs are off, the admin commands that log nothing, what the game never records | Choose the last 7, 30 or 90 days; nothing is changed |
 | Model use | What the application's own model calls used in the last 7 or 30 days: by job, by model and by day, with runs, failures, tokens in and out and an estimated cost; the models whose price is not known; the price list and its date | |
 
 **Setup**

@@ -417,6 +417,34 @@ describe("the operator's actions", () => {
     expect(((await (await fetch(`${off.base}/api/tools`)).json()) as any).actions).toBe(false);
   });
 
+  it("shows the audit report (#333) only with the password given again, and never on an open deployment", async () => {
+    const store = await openStore({});
+    closers.push(() => store.close());
+    const asked: Array<number | undefined> = [];
+    const serve = async (password?: string) => {
+      const web = createWeb({ ...(password ? { password } : {}), store: async () => store, info: async () => ({ version: "9.9.9" }), audit: async (days) => (asked.push(days), { days: days ?? 30, notCovered: [] }) });
+      const http = await serveHttp(OPTIONS, { port: 0, host: "127.0.0.1", token: TOKEN, web });
+      closers.push(() => new Promise((r) => http.close(r)));
+      return `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+    };
+    const base = await serve(PASSWORD);
+    const cookie = await signIn(base);
+    const post = (body: unknown, at = base, headers: Record<string, string> = { cookie }) => fetch(`${at}/api/audit`, { method: "POST", headers, body: JSON.stringify(body) });
+    // signed in is not enough: the password is asked for again, and a wrong one is refused
+    const first = await post({ days: 7 });
+    expect(first.status).toBe(403);
+    expect(await first.json()).toEqual({ error: "Type the web application's password again to see the audit report.", again: true });
+    expect(((await (await post({ days: 7, password: "wrong" })).json()) as { error: string }).error).toBe("That is not the web application's password.");
+    expect(await (await post({ days: 7, password: PASSWORD })).json()).toEqual({ days: 7, notCovered: [] });
+    expect((await post({ password: PASSWORD }, base, {})).status).toBe(401);
+    // an open deployment never shows it, and says what to use instead
+    const open = await serve();
+    const refused = await post({ password: PASSWORD }, open, {});
+    expect(refused.status).toBe(403);
+    expect(await refused.json()).toMatchObject({ open: true, error: expect.stringContaining("never shows the audit report") });
+    expect(asked).toEqual([7]);
+  });
+
   it("shows an event's attendance by character (#325), and closes it early only while actions are on", async () => {
     const store = await openStore({});
     closers.push(() => store.close());
