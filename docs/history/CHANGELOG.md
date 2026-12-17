@@ -6,6 +6,16 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **Records in plain words** (#330). No behaviour changes. Activity no longer says "nothing here is written by
+  a person" above a person's own calls: it says whose calls it lists. Tells shows the line about this
+  application reading tells only where it does not (Team has it), links an answered tell to "Its answer,
+  on the Turns page", and says "the sender was told why" only of a refused tell. Turns names the agent
+  ("GM (Sandbox)"), not the role id. Given names each budget's giver as the agent, "A person here" or
+  "This application's own payouts", not "Sandbox (staff)" or "operator (web)". Feedback lists only
+  what this server can be given feedback on, names the agent, and shows a lesson's scope in words
+  ("the name support", "every name in game"). Model use and Audit no longer speak of MCP or a password
+  asked "every time" on an application that has none.
+
 - **Write in plain words** (#330). No behaviour changes. The Studio says "the Writer" where it said "the
   authoring AI" and "agent ready, 14 tools", and its empty page has a heading that names it. Lore says who
   wrote an entry as "a person" or "the Writer", not "human" or "ai", and no longer shows an entry's id

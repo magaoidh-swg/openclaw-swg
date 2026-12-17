@@ -14,7 +14,7 @@ import { api, type Turn } from "@/lib/api";
 import { when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
 import { TURN_STATE_WORDS, turnKindWords, turnStateWords, turnTokensText } from "@/lib/names";
-import { nameAnchor } from "@/lib/team";
+import { nameAnchor, roleWord } from "@/lib/team";
 import { ActionsOff } from "@/pages/operate";
 
 const ANY = "any";
@@ -58,7 +58,7 @@ function TurnCard({ turn, actions, onChanged }: { turn: Turn; actions: boolean; 
           <Link className="underline underline-offset-4" to={`/team#${nameAnchor(turn.name)}`}>
             {turn.name}
           </Link>{" "}
-          <span className="text-muted-foreground">({turn.mode})</span>
+          <span className="text-muted-foreground">({roleWord(turn.mode)})</span>
         </span>
         <span className="text-sm text-muted-foreground" title={turn.created}>
           {when(turn.created)}
@@ -150,7 +150,7 @@ export function TurnsPage() {
   return (
     <Page
       title="Turns"
-      hint="Every turn of this application's own agents, newest first: an answer to a player who told a name answered here, or a turn the game started (a line heard in a scene, a finished quest, a returning player, a person's decision). A turn acts for one player and nobody else, within its name's limits. Stop ends one at once: its next tool call is refused."
+      hint="Every turn of the agents, newest first: an answer to a player's tell, or a turn the game started (a line heard in a scene, a finished quest, a returning player, a person's decision). A turn acts for one player and nobody else, within its name's limits. Stop ends a running one at once: its next tool call is refused."
     >
       {names.data && !answered.length ? (
         <p className="text-sm text-muted-foreground">
@@ -207,7 +207,7 @@ export function TurnsPage() {
               {list.actions ? null : <ActionsOff />}
             </>
           ) : (
-            <Empty>{name || state || player ? "No turns match." : "No turn has run yet. A tell to a name answered here becomes a turn as soon as it is read."}</Empty>
+            <Empty>{name || state || player ? "No turns match." : "No turn has run yet. A tell to an agent's name becomes a turn as soon as it is read."}</Empty>
           )
         }
       </Loading>

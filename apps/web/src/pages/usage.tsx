@@ -79,7 +79,7 @@ export function ModelUsePage() {
   return (
     <Page
       title="Model use"
-      hint="What this application's own model calls used: the Studio's jobs, the characters that answer by themselves, and the answers of the names answered here. Tokens are what the provider counted. The cost is an estimate, and only where the model's price is known. A program connected over MCP, such as your own coding agent, is not counted here."
+      hint="What this application's own model calls used: the Studio's jobs, the characters that answer by themselves, and the agents' answers in game. Tokens are what the provider counted. The cost is an estimate, and shown only where the model's price is known. A program you connect yourself, such as your own coding agent, is not counted here."
       actions={
         <Select value={days} onValueChange={setDays}>
           <SelectTrigger className="w-40" aria-label="How many days">

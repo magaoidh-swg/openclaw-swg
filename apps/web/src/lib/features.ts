@@ -67,7 +67,7 @@ export function needOf<Item extends { to: string; needs?: Feature; tabs?: Readon
 export function missingText(needs: Feature, server: ServerHas | undefined): string {
   // The report needs more than its tool: a database the service can read.
   if (needs === "resources") return `This server does not have ${FEATURE_WORDS[needs]}: the game's database is not set in the service's settings, or it has never been readable.`;
-  return `This server does not have ${FEATURE_WORDS[needs]}${server?.driver ? `: its driver (${server.driver}) has no tools for it` : ""}.`;
+  return `This server does not have ${FEATURE_WORDS[needs]}${server?.driver ? ": this application has no tools for it on this kind of game server" : ""}.`;
 }
 
 /** How the Tools page groups the tools, in this order. */

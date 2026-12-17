@@ -1,6 +1,6 @@
 // The Team page's rules (apps/web/src/lib/lessons.ts), held to the service's numbers.
 import { describe, expect, it } from "vitest";
-import { isNames, LESSON_LIMITS, nameScope, SCOPES, scopeLine, toolOf } from "../../apps/web/src/lib/lessons.ts";
+import { isNames, LESSON_LIMITS, nameScope, SCOPES, scopeLine, scopeWords, toolOf } from "../../apps/web/src/lib/lessons.ts";
 import { isScope, LESSON_SCOPES, LESSON_TEXT_MAX, LESSONS_MAX_ALL, LESSONS_MAX_SCOPE, nameScope as serviceScope } from "../core/lessons.ts";
 
 describe("the Team page", () => {
@@ -12,6 +12,10 @@ describe("the Team page", () => {
   it("says how full a scope is, and who gets it", () => {
     expect(scopeLine("all", 3)).toBe("3 of 10 active: the next run of every job of the Studio gets them, oldest first.");
     expect(scopeLine("job:story", 1)).toBe("1 of 20 active: the next run of the story job gets it, after those for every job, oldest first.");
+    expect(scopeWords("names")).toBe("every name in game");
+    expect(scopeWords("name:support")).toBe("the name support");
+    expect(scopeWords("name:support:ticket")).toBe("support's use of ticket");
+    expect(scopeWords("job:story")).toBe("Writing a story");
     expect(scopeLine("names", 2)).toBe("2 of 10 active: the next turn of every name in game gets them, oldest first.");
     expect(scopeLine("name:support", 1)).toMatch(/^1 of 20 active, with those for one of its tools: the next turn of support gets it, after those for every name/);
     // a page names the scope as a person reads it (#330): the name as it is spelled, a job by its label

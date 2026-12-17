@@ -550,7 +550,7 @@ export function ActivityPage() {
   const agents = useLoad(() => api.agents().catch(() => ({ actions: false, agents: [], fixed: [] }) as AgentList), []);
   const agent = params.get("agent") ?? "";
   return (
-    <Page title="Agent activity" hint="Every tool call an AI agent or an operator made, newest first, with who made it, what was asked and what came back. A record: nothing here is written by a person.">
+    <Page title="Agent activity" hint="Every tool call, newest first: an agent's, a program's with a key, or a person's in this application (shown as a person here). Who made it, what was asked and what came back. Filter by agent, or to the calls that failed or were refused.">
       <div className="flex flex-wrap items-center gap-2">
         {agents.data?.agents.length || agent ? (
           <Select

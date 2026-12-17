@@ -35,7 +35,7 @@ export function AuditPage() {
   return (
     <Page
       title="Audit"
-      hint="For the owner alone. What this service knows about what was given and changed and by whom, the team's characters by account and what they sell on the bazaar, and what the game itself does not record. Read only. It names characters and accounts: the password is asked for every time, and nothing of it belongs in a public place."
+      hint="For the owner alone. What this application knows about what was given and changed and by whom, the team's characters by account and what they sell on the bazaar, and what the game itself does not record. Read only. It names characters and accounts: nothing of it belongs in a public place."
       actions={
         <div className="flex flex-wrap gap-2">
           {AUDIT_DAYS.map((d) => (
@@ -52,7 +52,7 @@ export function AuditPage() {
         </Card>
       ) : null}
       {!report ? (
-        !refused ? <Empty>Choose how far back to look. The web application asks for its password first.</Empty> : null
+        !refused ? <Empty>Choose how far back to look. It asks for the web application&apos;s password first; on one with no password it says what to set instead.</Empty> : null
       ) : (
         <>
           <Section title="What was given, by whom">
