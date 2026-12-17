@@ -108,9 +108,8 @@ the game's events are read by the service and answered by the runner.
   is remembered between turns.
 - **Choosing per name where it is answered.** A name is answered here or by nobody. A server that
   kept a name for an agent host has it waiting for a person after the update.
-- **The OpenClaw tells-channel plugins** of this repository. The SWG Source one is removed; the
-  Core3 one is removed once that server's names are answered here and verified there (issue #229).
-  Their rules are held by the service (section 4.2).
+- **The OpenClaw tells-channel plugins** of this repository, for SWG Source and for Core3. Their
+  rules are held by the service (section 4.2).
 
 ## 4. The design, in layers
 
@@ -588,7 +587,7 @@ Each is useful alone, and none needs the one after it.
 | 7 | **Several names in the chat server** (issue #178), a reserved name for each; the `staff` mode with "acts on the asker"; the names Writer and GM; `inspect` answers the admin level. The service's side is **built**: the `staff` mode (policy `risky`, never `none`), Writer and GM answered here, a lowest admin level for a team's name, the setting `chatNames`. The game's side is issue #200 | The team gets its two names. Needs a build of the game |
 | 8 | **`/report` opens a ticket**, with the chat the game attached | Abuse reports have evidence and a record. Needs a build of the game's scripts |
 | 9 | **Events start turns**: scenes, quests, a returning player, a decided approval. The game master and the narrator run inside (issue #211). **Built**, and seen on a live NGE server: [turns the game starts](../design/game-master.md#turns-the-game-starts) | No agent host is needed for any use |
-| 9a | **One shape** (issue #229): every name answered here, the SWG Source plugin removed; the Core3 plugin removed once that server's names are answered here and verified there | One thing to install, one place that answers a name |
+| 9a | **One shape** (issue #229): every name answered here, both plugins removed | One thing to install, one place that answers a name |
 | 10 | **A bridge release and an install step** | Another server can try the product without reading two forks |
 | 11 | **A weather verb**, held as a world change | The last item of the owner's list for the GM name |
 

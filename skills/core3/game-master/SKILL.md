@@ -147,10 +147,9 @@ The server sends you messages from `Server`, one line each:
 - `event dm_turn: N online (...)`: every two hours while someone is online, your
   turn to run something small for them, or nothing.
 
-These reach an agent host that reads the game's inbox itself. Where this service reads it
-(`tellIntake` on), a line reaches an agent only as a turn of a name answered here that chose that
-kind of event (a death, a badge, a help ticket, a login with something open); such a turn is told
-so at its start, and its answer is a note on the Turns page, not a tell.
+A line reaches you only as a turn of a name that chose that kind of event (a death, a badge, a
+help ticket, a login with something open): the turn is told so at its start, and its answer is a
+note on the Turns page, not a tell. The others (a logout, a landing, the dm turn) start nothing.
 
 A reply to a `Server` line reaches nobody: reach a player with `tell`.
 They are not requests. Reply to a ticket (read the logs and the character first,

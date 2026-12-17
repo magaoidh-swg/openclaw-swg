@@ -108,7 +108,7 @@ export function resolveSettings(raw: unknown): SwgSettings {
     bulkCount: num(cfg.bulkCount, BULK_COUNT_DEFAULT),
     budgetCharacterDay: num(cfg.budgetCharacterDay, BUDGET_DEFAULTS.characterDay),
     budgetAgentDay: num(cfg.budgetAgentDay, BUDGET_DEFAULTS.agentDay),
-    // Off unless a person says otherwise: an agent host may read the same inbox, and the inbox is one queue.
+    // Off unless a person says otherwise: it needs chatUrl and the chat key, and the inbox is one queue.
     tellIntake: parseTellIntake(cfg.tellIntake, "off"),
     agentChatName: str(cfg.agentChatName, "GM"),
     chatInsecure: cfg.chatInsecure === true,

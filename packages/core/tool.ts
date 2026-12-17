@@ -1,7 +1,6 @@
 /**
  * A tool as every driver defines it, whatever serves it: the MCP server
- * (mcp.ts), or an adapter that imports a host's SDK (`plugins/`). Nothing here or in
- * a driver may import a host's SDK.
+ * (mcp.ts). Nothing here or in a driver may import an agent host's SDK.
  */
 export type ToolResult = {
   content: Array<{ type: "text"; text: string }>;

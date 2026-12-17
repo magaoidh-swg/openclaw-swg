@@ -13,7 +13,7 @@ driver or the era: one instance offers one driver's tools, and an MCP host names
 `<server name>__<tool>` by itself. Both drivers may have a tool of the same name (`status`,
 `eval`). A name is in prompts, roles, ticket plans and the activity log, so renaming one later
 needs a store migration and an alias in `runTool` (`packages/core/mcp.ts`, `toolName`): choose it
-once. `tests/eras.test.ts` refuses a prefixed name, and a plugin that registers tools.
+once. `tests/eras.test.ts` refuses a prefixed name.
 
 ## 1. Ask first
 

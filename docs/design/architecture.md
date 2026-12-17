@@ -153,9 +153,8 @@ prompt on the Prompts page; `prompts/` holds a starting point for each kind of s
 MCP is pull-only, so a tell from a player cannot wake an agent connected over it. The service reads
 the game's tells itself and hands each to this application's runner, which answers it as a turn of
 the name it was sent to ([a tell's way in](game-master.md#a-tells-way-in)). Who may use a name is
-decided by the service, asking the game who the sender is. The one adapter left in `plugins/` is the
-Core3 server's OpenClaw channel, kept until that server's names are answered here; it is the only
-code that imports a host's SDK.
+decided by the service, asking the game who the sender is. On Core3 the service long-polls the
+game's agent inbox instead of following a file. No code here imports an agent host's SDK.
 
 ## Deployment
 

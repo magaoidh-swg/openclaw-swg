@@ -34,10 +34,8 @@ error above its last line has failed.
   `pip install uv` and `UV_PYTHON_PREFERENCE=only-system`, on a copy of `apps/studio`. The image
   `ghcr.io/astral-sh/uv:bookworm` carries an older uv whose newest 3.15 is an alpha, and pytest
   fails to import on it (`NameError: name 'frozendict' is not defined`): not the change.
-- **A folder under `plugins/` that git ignores** (`git status --ignored plugins`): an old build
-  leaves `plugins/<old id>/dist/` behind after a plugin is renamed or removed. `tests/eras.test.ts`
-  counts only folders with a `package.json`, so it passes in an old clone too; delete the folder
-  if you like.
+- **A folder `plugins/` in an old clone** holds only build output git ignores (the OpenClaw
+  plugins are gone). Nothing reads it; delete it.
 - One test file: `npx vitest run drivers/swg-source/roles.test.ts`. One test: add `-t "<name>"`.
 - **Mermaid is not checked by any test.** Parse every block you add or change: load
   `mermaid.min.js` in a headless browser and call `mermaid.parse` on each block of the file. A `;`
@@ -65,7 +63,7 @@ regenerated file.
 ## What CI runs
 
 `.github/workflows/ci.yml`, on every pull request: job `check` (typecheck, tests with a
-PostgreSQL, build, the image builds, every plugin packs), job `studio` (the five commands above),
+PostgreSQL, build, the image builds), job `studio` (the five commands above),
 job `web` (the build). The PostgreSQL services and the base image of the build are pulled through
 `mirror.gcr.io/library/…`, Google's mirror of Docker Hub: Docker Hub refuses pulls from the shared
 runners at times (`429 Too Many Requests` in "Initialize containers"), and then every job fails

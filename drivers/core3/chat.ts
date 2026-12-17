@@ -8,8 +8,8 @@
  * a person says so, never through the process-wide TLS settings.
  *
  * The inbox is one queue: a poll drops every message up to `after` for every reader, and a newer
- * poll ends an older one's wait. Two readers of one game's inbox lose each other's messages, so
- * this one runs only when the settings say so (`tellIntake`, off by default).
+ * poll ends an older one's wait. Two readers of one game's inbox lose each other's messages: this
+ * is the only one, and it runs when the settings say so (`tellIntake`, off by default).
  */
 import http from "node:http";
 import https from "node:https";

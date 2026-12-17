@@ -3,8 +3,8 @@
 The `core3` driver gives an agent game-master hands on a SWGEmu (Core3, Pre-CU) Star Wars
 Galaxies server that runs in Docker. Run the service with `SWG_MCP_DRIVER=core3`
 ([mcp-server.md](mcp-server.md)); every tool is documented in [tools/core3.md](tools/core3.md).
-Staff reach the agent in game through the OpenClaw channel plugin
-[`swg-emu-precu`](../plugins/swg-emu-precu/README.md), which registers no tools.
+Staff reach the agent in game through the fork's agent chat: this service reads it and its own
+runner answers ([staff in game](#staff-in-game-tells-and-mail-answered-here)).
 
 The driver talks to the Docker Engine socket itself. It does not shell out to the `docker` CLI.
 
@@ -519,10 +519,9 @@ agent is on, inside the name's turns a day started by events, its tokens and its
 older than ten minutes, or read again (the inbox's place is saved after each message, and a turn's
 source is the message's time and number), starts nothing.
 
-To move a server from an agent host to this service, with nothing read twice:
+To switch it on, with nothing read twice (the inbox is one queue: nothing else may poll it):
 
-1. On the agent host, turn the Pre-CU channel off (`channels.swg-emu-precu` disabled, or its
-   account stopped) and restart its gateway. From now until step 4 nothing reads the inbox.
+1. Make sure nothing else polls the game's agent inbox.
 2. Settings page: the job "Answering a player in game" has its model and key. The Studio runs
    beside this service with the same `SWG_MCP_RUNNER_KEY` (its `STUDIO_RUNNER_KEY`) and `SWG_MCP_TOKEN_AUTHOR`.
 3. This service: `tellIntake` `on`, `chatUrl`, `SWG_MCP_CHAT_TOKEN`; restart it.
