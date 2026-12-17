@@ -11,7 +11,8 @@
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { audienceOf, checkPhases, correctOutcome, followersStarted, OutcomeProblem, outcomesOf, phasesOf, standing, type ArcPhase } from "../core/arc.js";
-import { scheduleProblemsIn, scheduleRefusal, wouldRun } from "../core/schedule.js";
+import { scheduleOf, scheduleProblemsIn, scheduleRefusal, wouldRun } from "../core/schedule.js";
+import { archivable, bars, chainOf, conflicts, inYear, type RoadmapArc } from "../core/roadmap.js";
 import { approvalContext, checkFeedback, FEEDBACK_STATES, FeedbackProblem, pauseWhy, storyContext, studioContext, ticketContext, turnContext, type FeedbackState } from "../core/feedback.js";
 import { pausedKey, pauseValue } from "../core/autonomy.js";
 import { checkLesson, LessonProblem, nameScope, roomFor } from "../core/lessons.js";
@@ -396,6 +397,55 @@ async function answeredNames(store: Store) {
 async function promptsView(store: Store, slot: string) {
   const live = liveOf(await store.settings(), slot);
   return { slot, ...(live ? { live } : {}), versions: await store.promptVersions(slot) };
+}
+
+/**
+ * The roadmap of a year (issue #191, slice 5): every arc as a bar (packages/core/roadmap.ts), the
+ * events of the canon on their own lane, the conflicts the service can see, the chains a person may
+ * arm at once, and the arcs the year can archive. Patterns are never started, so they are not on it.
+ */
+async function roadmapView(store: Store, year: number, nowMs: number, withArchived: boolean) {
+  const settings = scheduleSettings(await store.settings());
+  const runs = await store.listArcRuns();
+  const places = await store.listArcSchedules();
+  const contents = (await store.listContent({ kind: "arc" })).filter((c) => !patternOf(c));
+  const arcs: RoadmapArc[] = contents.map((c) => {
+    const phases = phasesOf(c);
+    const run = runs.find((r) => r.arc === c.id);
+    const place = places.find((p) => p.arc === c.id);
+    const planets = [...new Set(phases.flatMap((p) => (p.world ?? []).map((w) => w.planet ?? /^gcw_region_([a-z0-9]+?)_\d+$/.exec(w.region ?? "")?.[1]).filter((x): x is string => !!x)))];
+    return {
+      id: c.id,
+      title: c.title,
+      summary: c.summary,
+      state: c.state,
+      schedule: scheduleOf(c),
+      phases,
+      planets,
+      outcomes: Object.fromEntries(outcomesOf(c).map((o) => [o.id, o.label])),
+      ...(run ? { run: { state: run.state, started: run.started, ...(run.ended ? { ended: run.ended } : {}), phase: run.phase, phaseStarted: run.phaseStarted, ...(run.outcome ? { outcome: run.outcome } : {}), ...(run.endCause ? { endCause: run.endCause } : {}) } } : {}),
+      ...(place ? { place: { state: place.state, status: place.status } } : {}),
+    };
+  });
+  const all = bars(arcs, nowMs);
+  const shown = all.filter((b) => (withArchived || arcs.find((a) => a.id === b.id)?.state !== "archived") && (inYear(b, year) || (b.from === undefined && b.kind !== "ran")));
+  const events = (await store.listContent({ kind: "event" }))
+    .filter((e) => e.state !== "draft" && e.state !== "archived" && e.starts)
+    .map((e) => ({ id: e.id, title: e.title, from: Date.parse(e.starts as string), ...(e.ends ? { to: Date.parse(e.ends) } : {}) }))
+    .filter((e) => inYear(e, year));
+  const approved = new Set(arcs.filter((a) => a.state === "approved" && a.place?.state !== "armed" && !a.run).map((a) => a.id));
+  return {
+    year,
+    now: nowMs,
+    schedule: { on: settings.on, atOnce: settings.atOnce, ...(settings.held ? { held: settings.held } : {}) },
+    counts: { running: all.filter((b) => b.kind === "running").length, scheduled: all.filter((b) => b.kind === "scheduled" || b.kind === "estimated").length, waiting: arcs.filter((a) => a.place?.state === "armed" && a.schedule.notBefore !== undefined && Date.parse(a.schedule.notBefore) <= nowMs).length },
+    bars: shown,
+    events,
+    conflicts: conflicts(all, arcs, settings.atOnce, nowMs),
+    // the approved arcs that follow each arc, and those that follow them: what "arm the chain" offers
+    chains: Object.fromEntries(arcs.map((a) => [a.id, chainOf(a.id, arcs).filter((id) => approved.has(id))]).filter(([, c]) => c.length)),
+    archivable: archivable(all, arcs, year),
+  };
 }
 
 /** The schedule's settings and how many arcs are on the roadmap, as the Settings and Now pages show them. */
@@ -1279,6 +1329,12 @@ export function createWeb(o: WebOptions): WebHandler {
       return json(res, 200, { actions: o.runTool !== undefined, slots: await Promise.all(PROMPT_SLOTS.map((slot) => promptsView(store, slot))), names });
     }
     if (path === "/api/schedule") return json(res, 200, { ...(await scheduleView(store)), actions: o.runTool !== undefined });
+    if (path === "/api/roadmap") {
+      const thisYear = new Date(now()).getUTCFullYear();
+      const y = Number(q.get("year") ?? thisYear);
+      const year = Number.isInteger(y) && y >= 2000 && y <= 2200 ? y : thisYear;
+      return json(res, 200, { actions: o.runTool !== undefined, ...(await roadmapView(store, year, now(), q.get("archived") === "1")) });
+    }
     if (path === "/api/arcs") {
       const runs = await store.listArcRuns();
       const arcs = await store.listContent({ kind: "arc" });

@@ -32,6 +32,7 @@ import { GivenPage } from "@/pages/given";
 import { AgentsPage } from "@/pages/agents";
 import { ModelUsePage } from "@/pages/usage";
 import { NamesPage, TellsPage } from "@/pages/names";
+import { RoadmapPage } from "@/pages/roadmap";
 import { TurnsPage } from "@/pages/turns";
 
 function SignIn({ onSignedIn }: { onSignedIn: () => void }) {
@@ -149,6 +150,7 @@ function Shell({ onSignOut }: { onSignOut?: () => void }) {
           <Route path="/canon/new" element={<CanonNewPage />} />
           <Route path="/canon/:id" element={<CanonItemPage />} />
           <Route path="/arcs" element={<ArcsPage />} />
+          <Route path="/roadmap" element={<RoadmapPage />} />
           <Route path="/arcs/:id" element={<ArcPage />} />
           <Route path="/approvals" element={<ApprovalsPage />} />
           <Route path="/tickets" element={<TicketsPage />} />

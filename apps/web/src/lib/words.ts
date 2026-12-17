@@ -173,6 +173,21 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
           "What an arc says about when it may start, when it must end and when it stands still, written and approved with it: not before, start by (else it is missed), end by, at most days, players online, the arcs it follows and with which outcome, arcs it does not run with, an event it runs during. Unknown is never taken for true: when nobody knows who is online, it waits. Example: \"The Reprisal\" starts not before 1 March, three days after \"Smugglers' Winter\" ended with \"Driven out\", when at least 3 characters have been online for 10 minutes.",
       },
       {
+        word: "Roadmap",
+        means:
+          "The page with the arcs of a year: a bar for each (what ran, what runs, what is on the roadmap with a date, what follows another, drafts, missed arcs), the server's events on their own lane, and below them every arc in a list. On a phone the list is the page. From it a person puts an arc on the roadmap or takes it off, arms a chain, changes an arc's dates, and archives the ended arcs of a year. Example: \"Spring Fair\" on the roadmap from 1 April, and \"After the Fair\" two days after it ends.",
+      },
+      {
+        word: "Estimate (on the roadmap)",
+        means:
+          "Where an arc would run when no date says so: after the arc it follows ends, plus its days after, for as long as its phases' days. Drawn dashed and never a date the service keeps. A phase with only a count or an advance has no length the service can know, so the bar is open-ended from it. Example: \"The Reckoning\", estimated from 1 February because \"The Reprisal\" should end on 29 January.",
+      },
+      {
+        word: "Conflict (on the roadmap)",
+        means:
+          "Something the service can see will not go as planned: more arcs at once than the setting, a follower whose start by comes before the arc it follows can end, an arc that follows a draft or a missed arc, an end by before the least days, two arcs at once placing changes on one planet. A warning, never a refusal: a person may mean it. Example: \"Raids and Market overlap and both place world changes on naboo.\"",
+      },
+      {
         word: "Lesson (the server's memory)",
         means:
           "One line of how this server wants its agents to work, written on the Memory page, for every job of the Studio or one of them, for every name answered here, for one name, or for one name's use of one tool. The next run or turn of its scope is given it after its prompt, under \"What this server has learned\"; a lesson for a tool is given under that tool's description. It is advice: what an agent may do is held by the service whatever a lesson says, and a lesson that names a character the server knows is refused. A fact about the world goes in the canon. Retire one and the next run no longer gets it; restore it and it does again. Example: \"Players here are new: say where the shuttleport is\", for the story job; \"Read the ticket before you plan\", for Support's use of ticket.",

@@ -6,6 +6,23 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### The Roadmap page (#191, slice 5)
+
+No store migration, nothing to set.
+
+- **Roadmap** (next to Arcs): the arcs of a year as bars (ran, running, on the roadmap, estimated
+  after the arc they follow, drafts, missed, not on the roadmap), the canon's events on their own
+  lane, a line at now; below, every arc in a list, which is the page on a phone.
+- **Estimates** (\`packages/core/roadmap.ts\`, no model): an arc's length is its phases' days, cut by
+  its end by and most days; a follower is placed after what it follows plus its days after; a phase
+  with no days makes the bar open-ended. Marked as estimates.
+- **Conflicts**, as warnings: more at once than the setting, a follower that would be missed, an arc
+  that follows a draft, archived or missed arc, an end by before the least days, two arcs at once on
+  one planet.
+- **A person's acts**: put on or take off the roadmap, arm a chain (the approved arcs that follow,
+  each ticked), change the dates (not before, start by, end by, saved as an edit of the arc), archive
+  the year's ended and missed arcs. \`GET /api/roadmap?year=\`.
+
 ### Players online, holds and pacing (#191, slice 4)
 
 No store migration. Nothing changes for an arc that does not ask for it.

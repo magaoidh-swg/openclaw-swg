@@ -726,6 +726,39 @@ export interface ScheduleView {
 }
 
 /** An arc of the canon with its run, when it has been started. */
+/** One arc on the roadmap (packages/core/roadmap.ts, Bar). */
+export interface RoadmapBar {
+  id: string;
+  title: string;
+  summary: string;
+  kind: "ran" | "running" | "scheduled" | "estimated" | "draft" | "missed" | "unplanned";
+  from?: number;
+  to?: number;
+  estimatedFrom?: number;
+  window?: { from?: number; to?: number };
+  openEnded?: string;
+  follows: Array<{ arcs: string[]; titles: string[]; outcomes: string[]; afterDays: number }>;
+  outcome?: string;
+  status: string;
+  planets: string[];
+}
+
+/** The roadmap of a year (issue #191, slice 5). */
+export interface RoadmapView {
+  actions: boolean;
+  year: number;
+  now: number;
+  schedule: { on: boolean; atOnce: number; held?: { why: string; by: string; since: string } };
+  counts: { running: number; scheduled: number; waiting: number };
+  bars: RoadmapBar[];
+  events: Array<{ id: string; title: string; from: number; to?: number }>;
+  conflicts: string[];
+  /** For an arc, the approved arcs that follow it (and those that follow them): what "Arm the chain" offers. */
+  chains: Record<string, string[]>;
+  /** The ended, cancelled and missed arcs of the year, not archived yet. */
+  archivable: string[];
+}
+
 export interface ArcView {
   /** Who the arc is for, when it is not for everyone. */
   audience?: string;
@@ -1018,6 +1051,7 @@ export const api = {
   places: (refresh = false) => request<Places>(`/api/places${refresh ? "?refresh=1" : ""}`),
   placeCheck: (planet: string, x: number, z: number) => request<PlaceCheck>(`/api/places/check?planet=${encodeURIComponent(planet)}&x=${x}&z=${z}`),
   get: <T>(path: string) => request<T>(`/api/${path}`),
+  roadmap: (year: number, archived = false) => request<RoadmapView>(`/api/roadmap?year=${year}${archived ? "&archived=1" : ""}`),
   me: () => request<{ signedIn: boolean; auth?: boolean }>("/api/me"),
   login: (password: string) => post<{ signedIn: boolean }>("/api/login", { password }),
   logout: () => post<{ signedIn: boolean }>("/api/logout", {}),

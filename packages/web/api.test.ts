@@ -352,6 +352,35 @@ describe("the operator's actions", () => {
     expect((await correct("held", off.base)).status).toBe(403);
   });
 
+  it("draws the roadmap of a year (#191, slice 5): the bars, a follower after what it follows, the chain to arm, the conflicts, and no pattern", async () => {
+    const { base, store } = await startWith(true);
+    const put = async (id: string, title: string, o: { starts?: string; data?: Record<string, unknown>; state?: "approved" | "draft" } = {}) => {
+      const input = checkContent({ kind: "arc", title, summary: "S", text: "X", ...(o.starts ? { starts: o.starts } : {}), data: { phases: [{ title: "One", text: "x", days: 7, world: [{ kind: "object", template: "object/static/structure/general/camp_tent_s01.iff", planet: "naboo", x: 1, z: 2 }] }], ...o.data } }, id);
+      await store.saveContent({ ...input, author: "human" }, "operator", "2026-12-16T12:00:00.000Z");
+      if (o.state !== "draft") await store.setContentState(id, "approved", "operator", "2026-12-16T12:00:00.000Z");
+      return (await store.getContent(id))!;
+    };
+    const spring = await put("spring-fair-0000", "Spring Fair", { starts: "2097-04-01T00:00:00Z" });
+    await put("spring-after-0000", "After the Fair", { data: { schedule: { follows: [{ arc: "spring-fair-0000", afterDays: 2 }] } } });
+    await put("spring-rival-0000", "Rival Fair", { starts: "2097-04-03T00:00:00Z" });
+    await put("spring-draft-0000", "Night Fair", { starts: "2097-06-01T00:00:00Z", state: "draft" });
+    await armArc(store, spring, "operator", "2026-12-16T12:01:00.000Z");
+    await armArc(store, (await store.getContent("spring-rival-0000"))!, "operator", "2026-12-16T12:01:00.000Z");
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const view = (await (await fetch(`${base}/api/roadmap?year=2097`)).json()) as any;
+    expect(view).toMatchObject({ actions: true, year: 2097, schedule: { on: true, atOnce: 2 }, counts: { scheduled: 2 } });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const bar = (id: string) => view.bars.find((b: any) => b.id === id);
+    expect(bar("spring-fair-0000")).toMatchObject({ kind: "scheduled", from: Date.parse("2097-04-01T00:00:00Z"), to: Date.parse("2097-04-08T00:00:00Z"), planets: ["naboo"] });
+    // not on the roadmap yet, so not estimated: placed where it could start, after the fair and its two days
+    expect(bar("spring-after-0000")).toMatchObject({ kind: "unplanned", from: Date.parse("2097-04-10T00:00:00Z"), follows: [{ titles: ["Spring Fair"], afterDays: 2 }] });
+    expect(bar("spring-draft-0000")).toMatchObject({ kind: "draft" });
+    expect(view.chains).toMatchObject({ "spring-fair-0000": ["spring-after-0000"] });
+    expect(view.conflicts).toContain("Spring Fair and Rival Fair overlap and both place world changes on naboo.");
+    // another year shows none of them
+    expect(((await (await fetch(`${base}/api/roadmap?year=2096`)).json()) as { bars: unknown[] }).bars).toEqual([]);
+  });
+
   it("says where an arc stands on the roadmap, keeps the schedule's settings, and takes an arc sent back to draft off the roadmap", async () => {
     const { base, store } = await startWith(true);
     const input = checkContent({ kind: "arc", title: "Spring Market", summary: "S", text: "X", starts: "2027-04-01T00:00:00Z", data: { phases: [{ title: "Stalls", text: "x", days: 3 }] } }, "spring-market-0000");
