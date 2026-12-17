@@ -49,7 +49,7 @@ import { withApprovals } from "./approvals.js";
 import { newsUrlOf, voiceCeilings } from "./voice.js";
 import { callLog } from "../../packages/core/calllog.js";
 import { createTellIntake } from "./tells.js";
-import { createTurnDesk, runnerRoutes, type TurnDesk } from "../../packages/core/desk.js";
+import { createTurnDesk, runnerRoutes, type TurnDesk, studioJobs } from "../../packages/core/desk.js";
 import { runnerKeyOf } from "../../packages/core/runner-key.js";
 import { createPromptRuns } from "./scenarios/prompt-runs.js";
 import { createWakeIntake, storeLookups, WAKES_MODE } from "./wake.js";
@@ -267,6 +267,7 @@ async function main(): Promise<void> {
       return given.map((l) => ({ n: l.n, text: l.text }));
     },
     sessions: () => sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings),
+    jobs: studioJobs({ modes: MODES.map((m) => m.name), voice: settings.voiceUrl !== undefined, news: newsUrlOf(settings) !== undefined }),
   });
   // Switching an agent off also ends the turns it runs, and those that wait for it.
   const setAgentOn = async (id: string, on: boolean) => {

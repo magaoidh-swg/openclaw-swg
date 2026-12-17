@@ -6,6 +6,18 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### Core3: the Studio starts quietly and its Settings page lists this stack's jobs (#297)
+
+On a Core3 stack the Studio logged a long `ExceptionGroup` traceback at start: it connected its
+authoring agent to the service's `/mcp` with the author token, and the Core3 driver has no author
+mode. Now the service says which of the Studio's jobs it has (`GET /runner/jobs`, with the runner's
+key), from its modes and parts and never from the driver's name: on Core3 that is "Answering a player
+in game" only. With no author mode the Studio does not connect its authoring agent and logs one line
+("The authoring agent is not connected: this game master service has no author mode, …"); its
+Settings page lists only the jobs this stack has, with a sentence naming the others. The runner is
+unchanged. An SWG Source stack has every job, as before; a Studio beside a service from before this
+release shows every job.
+
 ### A playable story's plain message is shown and completed by the service (#304)
 
 **Read this before you update a running server.** A playable story's `message` step without a

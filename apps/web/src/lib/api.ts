@@ -1277,6 +1277,8 @@ export interface StudioSettings {
   elsewhere: Array<[string, string]>;
   /** What the person who runs the stack should change in its configuration, each a sentence (the runner key, #283). */
   warnings?: string[];
+  /** Which of the Studio's jobs this stack has, when it lacks some (#297): one sentence, or empty. */
+  jobs_note?: string;
 }
 
 const send = <T>(method: string, path: string, body?: unknown) => request<T>(path, { method, headers: { "content-type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
