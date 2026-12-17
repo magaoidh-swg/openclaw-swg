@@ -100,6 +100,16 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
         means:
           "The three rulesets. Official: nobody gets what they did not earn, the people who run the server included. Relaxed: anyone may ask for anything for themselves, inside the caps and budgets. Custom: each switch chosen. Nothing chosen reads as Official. Example: a new installation is held to Official until someone chooses on the Rules page.",
       },
+      {
+        word: "Grant by hand",
+        means:
+          "A gift a person makes on the Tools page, or a program with the Developer key. Under a ruleset that holds it (Official), one to a character who is not on the test list waits on the Approvals page like an agent's; approving it asks for the password again, and over the reward table it is refused. Example: 500 credits to kira from the Tools page waits as approval 12; the same to a test character goes through at once.",
+      },
+      {
+        word: "Earned (what an agent may give)",
+        means:
+          "What the game's own systems pay for something done: a quest's own reward, an arc's payout, a ticket's one quest item. Under Official an agent gives nothing else, and nothing because it was asked. Example: a quest that pays 300 credits when kira finishes it is earned; \"give me 300 credits\" is refused.",
+      },
       { word: "Game master", means: "The AI that runs things in the game for players: it answers their messages, stages scenes and writes quests. It works through this application's tools." },
       {
         word: "Agent",

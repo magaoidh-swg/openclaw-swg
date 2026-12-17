@@ -4,7 +4,9 @@
  * every driver: a new way of giving something calls `holdToBudget` before it sends anything to
  * the game, and `recordGift` once it was given.
  */
-import { callerNow, isService, needsPerson } from "./approvals.js";
+import { callerNow, isService, NeedsApproval, needsPerson } from "./approvals.js";
+import { DEVELOPER_NAME, OPERATOR_ROLE } from "./roles.js";
+import { rulesetNamed, type RulesetNow } from "./ruleset.js";
 import { aboveTable, creditValue, dayStart, insideFloor, overBudget, rewardTable, totalValue, type Budgets, type GiftItem } from "./budget.js";
 import type { Gift, GiftSource, Store } from "./store.js";
 
@@ -37,7 +39,12 @@ export interface GiftKeeperDeps {
   iso: () => string;
   /** The character's level as the game has it now; undefined when it cannot be read (offline, the game is down). */
   levelOf: (player: string, signal?: AbortSignal) => Promise<number | undefined>;
+  /** The ruleset as it stands now (packages/core/ruleset-now.ts). Unset: a person's grant is free, as before rulesets. */
+  rules?: () => Promise<RulesetNow>;
+  /** The test characters as they stand now: a grant by hand to one is never held. */
+  testCharacters?: () => Promise<readonly string[]> | readonly string[];
 }
+
 
 export interface GiftKeeper {
   /** Who is behind the running call; the service itself when nobody is. */
@@ -61,39 +68,63 @@ export function createGiftKeeper(d: GiftKeeperDeps): GiftKeeper {
     return c ? { role: c.role, client: c.client, ...(c.agent ? { agent: c.agent.id } : {}), ...(c.person !== undefined ? { person: c.person } : {}), ...(c.approval !== undefined ? { approval: c.approval } : {}) } : { role: "service", client: "" };
   }
 
+  /**
+   * Why this gift is over the reward table or a budget; none when it is inside them. `withAgent`: an agent's
+   * call is held to the agent's day too; a grant by hand is not an agent's.
+   */
+  async function reasonsFor(player: string, quests: ReadonlyArray<{ what: string; gifts: GiftItem[] }>, arc: string | undefined, withAgent: boolean, signal?: AbortSignal): Promise<string[]> {
+    const all = quests.flatMap((q) => q.gifts);
+    const reasons: string[] = [];
+    if (!quests.every((q) => insideFloor(q.gifts))) {
+      const limit = rewardTable(await d.levelOf(player, signal));
+      for (const q of quests) reasons.push(...aboveTable(q.what, player, q.gifts, limit));
+    }
+    const store = await d.store();
+    const since = dayStart(Date.parse(d.iso()));
+    const c = callerNow();
+    // A person's own action is not an agent's: only an agent's giving is held to the agent's day.
+    // An agent is counted by itself, also when it connects with its mode's token of the configuration;
+    // a call that names no agent (the store could not be read) counts as the role's and the client's.
+    const asks = withAgent && c && !(c.person !== undefined && c.approval === undefined) ? c : undefined;
+    const agent = !asks
+      ? undefined
+      : asks.agent
+        ? { name: asks.agent.name, today: await store.giftSum({ agent: asks.agent.id, since }) }
+        : { name: asks.client ? `${asks.role} (${asks.client})` : asks.role, today: await store.giftSum({ role: asks.role, client: asks.client, agent: null, since }) };
+    reasons.push(
+      ...overBudget({
+        budgets: d.budgets,
+        value: totalValue(all),
+        player,
+        characterToday: await store.giftSum({ player, since }),
+        ...(agent ? { agent } : {}),
+        ...(arc ? { arc: { id: arc, spent: await store.giftSum({ arc }) } } : {}),
+      }),
+    );
+    return reasons;
+  }
+
   return {
     giver,
 
     async holdToBudget(player, quests, arc, signal) {
       const all = quests.flatMap((q) => q.gifts);
       if (!all.length || isService()) return;
-      const reasons: string[] = [];
-      if (!quests.every((q) => insideFloor(q.gifts))) {
-        const limit = rewardTable(await d.levelOf(player, signal));
-        for (const q of quests) reasons.push(...aboveTable(q.what, player, q.gifts, limit));
-      }
-      const store = await d.store();
-      const since = dayStart(Date.parse(d.iso()));
       const c = callerNow();
-      // A person's own action is not an agent's: only an agent's giving is held to the agent's day.
-      // An agent is counted by itself, also when it connects with its mode's token of the configuration;
-      // a call that names no agent (the store could not be read) counts as the role's and the client's.
-      const asks = c && !(c.person !== undefined && c.approval === undefined) ? c : undefined;
-      const agent = !asks
-        ? undefined
-        : asks.agent
-          ? { name: asks.agent.name, today: await store.giftSum({ agent: asks.agent.id, since }) }
-          : { name: asks.client ? `${asks.role} (${asks.client})` : asks.role, today: await store.giftSum({ role: asks.role, client: asks.client, agent: null, since }) };
-      reasons.push(
-        ...overBudget({
-          budgets: d.budgets,
-          value: totalValue(all),
-          player,
-          characterToday: await store.giftSum({ player, since }),
-          ...(agent ? { agent } : {}),
-          ...(arc ? { arc: { id: arc, spent: await store.giftSum({ arc }) } } : {}),
-        }),
-      );
+      // A grant by hand: the operator's own (or its run once a person approved it), or a program's with the Developer key.
+      // Under a ruleset that holds it (#323), one to a character who is not on the test list waits like an agent's, and
+      // is held to the reward table and the budgets when it is approved: over them it is refused, not approvable.
+      if (c && d.rules && (c.role === OPERATOR_ROLE || c.role === DEVELOPER_NAME)) {
+        const rules = await d.rules();
+        const test = ((await d.testCharacters?.()) ?? []).map((n) => n.toLowerCase());
+        if (rules.switches.byHand === "held" && !test.includes(player.trim().toLowerCase())) {
+          const over = await reasonsFor(player, quests, arc, false, signal);
+          if (over.length) throw new Error(`${rulesetNamed(rules)} holds a grant by hand like an agent's, and this one is over: ${over.join("; ")}. It is refused, not kept for approval: a refund above the table is made with the game's own commands, and shows in the audit report`);
+          if (c.approval === undefined) throw new NeedsApproval(`under ${rulesetNamed(rules)} a grant by hand to ${player}, who is not on the test list, waits like an agent's, and is held to the reward table for their level`);
+          return;
+        }
+      }
+      const reasons = await reasonsFor(player, quests, arc, true, signal);
       if (reasons.length) needsPerson(reasons.join("; "));
     },
 

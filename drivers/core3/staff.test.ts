@@ -1,12 +1,13 @@
 // The Core3 staff mode and the approvals of the Core3 driver (issue #240), against a made-up Core3
 // server (fake-core3.ts) behind the fake Docker engine. Calls go through runTool as an agent's
 // would: in a turn of the runner (the asker set by the service), from outside one, and as a person.
+import { AS_BEFORE } from "../../packages/core/ruleset.ts";
 import { afterEach, describe, expect, it } from "vitest";
 import { createDockerClient } from "../../packages/docker-engine/docker.ts";
 import { startFakeDocker } from "../../packages/docker-engine/fake-docker.ts";
 import { runTool, type McpOptions } from "../../packages/core/mcp.ts";
 import { withModeApprovals } from "../../packages/core/mode-approvals.ts";
-import { policyNow, saveMode } from "../../packages/core/modes.ts";
+import { policyNow, roleContext, saveMode } from "../../packages/core/modes.ts";
 import { insideModes } from "../../packages/core/roles.ts";
 import { sharedStore } from "../../packages/core/store.ts";
 import { laneOf } from "../../packages/core/turns.ts";
@@ -24,7 +25,7 @@ afterEach(async () => {
   while (closers.length) await closers.pop()?.();
 });
 
-async function boot(prepare: (g: MadeUpCore3) => void = () => undefined) {
+async function boot(prepare: (g: MadeUpCore3) => void = () => undefined, more: Record<string, unknown> = {}) {
   const game = madeUpCore3();
   game.online.set("Ann", { zone: "tatooine", x: 100, y: 200, cash: 500, items: [] });
   game.online.set("Bob", { zone: "naboo", x: 0, y: 0, cash: 0, items: [] });
@@ -36,11 +37,12 @@ async function boot(prepare: (g: MadeUpCore3) => void = () => undefined) {
   engine.set("game", game.container());
   engine.set("game-db", game.container());
   // A settings object of its own: the store is kept in memory under it, one for each test.
-  const settings: SwgSettings = { ...resolveSettings({ ...TEST_CONFIG, protectedCharacters: ["Owner"] }), socketPath: engine.socketPath, requestTimeoutMs: 5_000, luaWaitMs: 50, pollIntervalMs: 10 };
+  const settings: SwgSettings = { ...resolveSettings({ ...TEST_CONFIG, protectedCharacters: ["Owner"], ruleset: "custom", rules: AS_BEFORE, ...more }), socketPath: engine.socketPath, requestTimeoutMs: 5_000, luaWaitMs: 50, pollIntervalMs: 10 };
   const docker = createDockerClient({ socketPath: engine.socketPath, timeoutMs: settings.requestTimeoutMs });
   const plain: McpOptions = { name: "core3", version: "test", instructions: "", role: "developer", tools: [...createTools(settings, docker, manualClock("2026-12-11T00:00:00.000Z")), withDocs(guideTool("guide", GUIDES))] };
   const { options, approvals } = withModeApprovals(BOOK, plain, settings);
-  const staff = roleOptions(options, STAFF);
+  // the roles' context as main.ts gives it: the test list and the ruleset as they stand
+  const staff = roleOptions(options, STAFF, roleContext(settings));
   const store = () => sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings);
   let n = 0;
   /** A call in a turn of the runner that `asker` started: the service says who asked, never the model. */
@@ -118,6 +120,24 @@ describe("the staff mode in a turn", () => {
     expect(game.online.get("Ann")!.cash).toBe(20_500);
     const gifts = await (await store()).gifts({ player: "Ann", limit: 10 });
     expect(gifts[0]).toMatchObject({ kind: "credits", amount: 20_000, person: "operator", approval: id });
+  });
+
+  it("under Official gives nothing because it was asked, refused and not parked; under Relaxed it gives (#323)", async () => {
+    const official = await boot(undefined, { ruleset: "official" });
+    const refused = await official.inTurn("ann", "grant", { kind: "credits", player: "Ann", amount: 100 });
+    expect(refused.isError).toBe(true);
+    expect(refused.text).toContain("this server's ruleset (Official) gives nothing because it was asked");
+    expect(official.game.console).toEqual([]);
+    expect(await (await official.store()).approvals({})).toEqual([]);
+    // the same tell under Relaxed is given, inside the cap
+    const relaxed = await boot(undefined, { ruleset: "relaxed" });
+    expect((await relaxed.inTurn("ann", "grant", { kind: "credits", player: "Ann", amount: 100 })).text).not.toMatch(/^error/);
+    expect(relaxed.game.online.get("Ann")!.cash).toBe(600);
+    // Custom: gifts when asked never, the rest as before
+    const custom = await boot(undefined, { ruleset: "custom", rules: { ...AS_BEFORE, askedGifts: "never" } });
+    expect((await custom.inTurn("ann", "grant", { kind: "credits", player: "Ann", amount: 100 })).text).toContain("(Custom) gives nothing because it was asked");
+    // a move is no gift: it is held by nothing of this
+    expect((await official.inTurn("ann", "player", { action: "revive", player: "Ann" })).text).not.toContain("ruleset");
   });
 
   it("anything for a protected character waits for a person", async () => {

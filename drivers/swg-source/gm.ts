@@ -6,6 +6,9 @@
 // requests, apply the plugin's guards and keep the journal; the driver
 // (server.ts) carries the calls.
 
+import { rulesetNow } from "../../packages/core/ruleset-now.js";
+import type { Ruleset, SwitchId } from "../../packages/core/ruleset.js";
+import { testCharactersNow } from "../../packages/core/modes.js";
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { noteTellSent } from "../../packages/core/notices.js";
@@ -203,6 +206,10 @@ export interface GmSettings {
   journalFile?: string;
   storyFile?: string;
   databaseUrl?: string;
+  /** The ruleset of the configuration, and the test list of the settings file (packages/core/ruleset.ts, modes.ts). */
+  ruleset?: Ruleset;
+  rules?: Partial<Record<SwitchId, string>>;
+  testCharacters?: readonly string[];
   /** Whether the news names characters, until the News page's switch says otherwise. Unset: named. */
   newsNames?: boolean;
 }
@@ -1102,7 +1109,8 @@ export function createGm(d: GmDeps) {
   }
 
   // What is given is held to the table and the budgets, and recorded, as every driver does it (packages/core/gifts.ts).
-  const gifts = createGiftKeeper({ store: stories, budgets, iso: () => d.iso(), levelOf });
+  // the ruleset and the test list as they stand: a grant by hand is held under a ruleset that holds it (#323)
+  const gifts = createGiftKeeper({ store: stories, budgets, iso: () => d.iso(), levelOf, rules: () => rulesetNow(s), testCharacters: () => testCharactersNow(s) });
   const giver = gifts.giver;
   const holdToBudget = gifts.holdToBudget;
   const recordGift = gifts.recordGift;

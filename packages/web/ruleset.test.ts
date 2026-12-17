@@ -8,6 +8,8 @@ import { rulesetPlan, rulesetView, saveRuleset, webRuleset, type RulesetSettings
 import { AS_BEFORE, rulesetFrom, SWITCH_IDS } from "../core/ruleset.ts";
 import { loosens, rulesSource, wouldChange, type RulesView } from "../../apps/web/src/lib/rules.ts";
 import { createWeb } from "./api.ts";
+import { saveMode, testCharactersNow, testListChange } from "../core/modes.ts";
+import { MODES } from "../../drivers/swg-source/roles.ts";
 
 const TOKEN = "t".repeat(32);
 const PASSWORD = "correct horse battery";
@@ -166,5 +168,63 @@ describe("the Rules page's rules", () => {
     const sandbox = view().switches[0];
     if (!sandbox) throw new Error("no switch");
     expect([loosens(sandbox, "everyone"), loosens(sandbox, "nobody"), loosens(sandbox, "team")]).toEqual([true, false, false]);
+  });
+});
+
+describe("what the ruleset holds in the data API (#323)", () => {
+  async function startModes(ruleset: "official" | "relaxed", password?: string) {
+    const settings = { approvalPolicy: {}, testCharacters: [] as string[], protectedCharacters: ["Owner"], ruleset } as const;
+    const s = { ...settings, testCharacters: [...settings.testCharacters], protectedCharacters: [...settings.protectedCharacters] };
+    const store = await sharedStore({}, s);
+    const web = createWeb({
+      ...(password ? { password } : {}),
+      store: async () => store,
+      info: async () => ({}),
+      modes: { list: async () => [], save: (role, change) => saveMode({ modes: MODES }, s, role, change, "operator", "2026-12-17T10:00:00.000Z"), testChange: (next) => testListChange(s, next) },
+      approvals: { approve: async (id) => (await store.getApproval(id))!, refuse: async (id) => (await store.getApproval(id))! },
+    });
+    const http = await serveHttp(OPTIONS, { port: 0, host: "127.0.0.1", token: TOKEN, web });
+    closers.push(() => new Promise((r) => http.close(r)));
+    closers.push(() => store.close());
+    const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+    let cookie = "";
+    if (password) cookie = ((await fetch(`${base}/api/login`, { method: "POST", body: JSON.stringify({ password }) })).headers.get("set-cookie") ?? "").split(";")[0] ?? "";
+    const post = (path: string, body: unknown) => fetch(`${base}/api/${path}`, { method: "POST", headers: { cookie }, body: JSON.stringify(body) });
+    return { store, post, s };
+  }
+
+  it("under Official adding a test character asks for the password again, removing one does not, and every change is in the activity log", async () => {
+    const { post, store, s } = await startModes("official", PASSWORD);
+    const asked = await post("modes/qa", { testCharacters: ["Testa"] });
+    expect(asked.status).toBe(403);
+    expect((await json(asked)).error).toBe("Type the web application's password again to put Testa on the test list.");
+    expect(await testCharactersNow(s)).toEqual([]);
+    expect((await post("modes/qa", { testCharacters: ["Testa"], password: PASSWORD })).status).toBe(200);
+    expect(await testCharactersNow(s)).toEqual(["Testa"]);
+    expect((await post("modes/qa", { testCharacters: [] })).status).toBe(200);
+    const calls = await store.calls({ tool: "test_list" });
+    expect(calls.map((c) => c.result)).toEqual(["the test list: removed Testa (held by the ruleset)", "the test list: added Testa (held by the ruleset)"]);
+    // with no password, it is refused and says what to set
+    const open = await startModes("official");
+    const refused = await open.post("modes/qa", { testCharacters: ["Testa"] });
+    expect(refused.status).toBe(403);
+    expect((await json(refused)).error).toContain("sets testCharacters in the settings file");
+  });
+
+  it("under Relaxed the test list is any setting, and still recorded", async () => {
+    const { post, store } = await startModes("relaxed", PASSWORD);
+    expect((await post("modes/qa", { testCharacters: ["Testa"] })).status).toBe(200);
+    expect((await store.calls({ tool: "test_list" }))[0]?.result).toBe("the test list: added Testa");
+  });
+
+  it("approving a grant by hand the ruleset held asks for the password again; an agent's approval does not", async () => {
+    const { post, store } = await startModes("official", PASSWORD);
+    const expires = "2027-01-01T00:00:00.000Z";
+    const byHand = await store.addApproval({ role: "operator", client: "web", tool: "grant", args: '{"player":"kira"}', reason: "held", expires }, "2026-12-17T10:00:00.000Z");
+    const agents = await store.addApproval({ role: "gamemaster", client: "runner", tool: "grant", args: '{"player":"kira"}', reason: "over", expires }, "2026-12-17T10:00:00.000Z");
+    const asked = await post(`approvals/${byHand.id}/approve`, {});
+    expect([asked.status, (await json(asked)).error]).toEqual([403, `Type the web application's password again to approve a grant by hand (approval ${byHand.id}).`]);
+    expect((await post(`approvals/${byHand.id}/approve`, { password: PASSWORD })).status).toBe(200);
+    expect((await post(`approvals/${agents.id}/approve`, {})).status).toBe(200);
   });
 });

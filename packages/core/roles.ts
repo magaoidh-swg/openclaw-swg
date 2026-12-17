@@ -16,6 +16,7 @@ import type { Autonomy } from "./autonomy.js";
 import type { McpOptions } from "./mcp.js";
 import type { ToolDefinition } from "./tool.js";
 import type { TemplateRead } from "./world.js";
+import { rulesetNamed, type RulesetNow } from "./ruleset.js";
 
 /**
  * Who a role may act on, as a rule the service checks before a tool that names a character runs:
@@ -102,6 +103,8 @@ export interface RoleContext {
   holds?(player: string, item: string, signal?: AbortSignal): Promise<boolean | undefined>;
   /** What an object template does, read from the game's own files (issue #267). Unset: nothing can be read, and a placement is refused. */
   templateClass?(template: string, signal?: AbortSignal): Promise<TemplateRead>;
+  /** The ruleset as it stands now (packages/core/ruleset-now.ts). Unset: no switch is held, as before rulesets. */
+  rules?(): Promise<RulesetNow> | RulesetNow;
 }
 
 export const NO_CONTEXT: RoleContext = { testCharacters: () => [] };
@@ -112,6 +115,11 @@ export interface RoleBook {
   modes: readonly Role[];
   /** Does this call change something? Anything not known to be a read counts as a change. */
   changes(tool: string, args: Record<string, unknown>): boolean;
+  /**
+   * Does this call give a character something: credits, an item, experience, a skill? What the ruleset says an
+   * agent may give is asked of these (#323). Unset: the driver has no tool that gives.
+   */
+  gives?(tool: string, args: Record<string, unknown>): boolean;
   /**
    * What this driver's roles may never do beyond the rules every driver has (`refusal` below):
    * asked after a role's `only` and before who it may act on. Undefined when it may.
@@ -226,6 +234,8 @@ export async function refusal(
   }
   const more = await book.more?.(role, tool, args, ctx, signal);
   if (more !== undefined) return more;
+  const ruled = await givingRefusal(book, role, tool, args, ctx, planned, asker);
+  if (ruled !== undefined) return ruled;
   const changes = book.changes(tool, args);
   // A role that works through tickets: a change is made as a call of an approved plan, or not at all.
   // `planned` is said by the service alone, when it makes the next call of a ticket's approved plan.
@@ -251,6 +261,25 @@ export async function refusal(
     if (!who.length) return `the ${role.name} role changes test characters only, and this call names no character: give the test character it is for (the test list: ${listed(test)})`;
     const others = who.filter((n) => !test.includes(n));
     if (others.length) return `the ${role.name} role changes test characters only: ${others.join(", ")} ${others.length === 1 ? "is" : "are"} not on the test list (${listed(test)}). It is refused, not kept for approval; a person adds a test character on the Modes page`;
+  }
+  return undefined;
+}
+
+/**
+ * What the ruleset says about a call that gives (#323): under "gifts given because someone asked: never",
+ * nothing in a player's turn; under "what an agent may give: only what was earned", nothing outside what the
+ * game's own systems pay (a quest's own reward, an arc's payout, a ticket's approved plan, which are not
+ * calls of an agent's giving tool). The developer's grant is a grant by hand, held by the gift keeper
+ * (gifts.ts) and the code switch; QA gives to test characters only, who are exempt.
+ */
+async function givingRefusal(book: RoleBook, role: Role, tool: string, args: Record<string, unknown>, ctx: RoleContext, planned: boolean, asker?: string): Promise<string | undefined> {
+  if (planned || !book.gives?.(tool, args) || role.name === DEVELOPER_NAME || role.acts === "test" || !ctx.rules) return undefined;
+  const rules = await ctx.rules();
+  if (asker !== undefined && rules.switches.askedGifts === "never") {
+    return `${rulesetNamed(rules)} gives nothing because it was asked: credits, items, experience and skills come from what a player does. ${tool} for ${asker} is refused, and not kept for approval`;
+  }
+  if (rules.switches.agentGives === "earned") {
+    return `${rulesetNamed(rules)} gives only what was earned: credits, items, experience and skills come from what a player does, through a quest's own reward, an arc's payout or a ticket's approved plan. ${tool} by the ${role.name} role is refused, and not kept for approval`;
   }
   return undefined;
 }

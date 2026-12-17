@@ -21,7 +21,7 @@ import { createAgents, offText } from "../../packages/core/agents.js";
 import { BUDGET_DEFAULTS } from "../../packages/core/budget.js";
 import { callLog } from "../../packages/core/calllog.js";
 import { withModeApprovals } from "../../packages/core/mode-approvals.js";
-import { loosens, modesView, roleContext, saveMode } from "../../packages/core/modes.js";
+import { loosens, modesView, roleContext, saveMode, testListChange } from "../../packages/core/modes.js";
 import { hostKeyVariable } from "../../packages/core/roles.js";
 import { openWebLine } from "../../packages/web/again.js";
 import { holds, insideModes, OPERATOR_ROLE, roleTokensIn, tokenVariable } from "../../packages/core/roles.js";
@@ -238,6 +238,7 @@ async function main(): Promise<void> {
           list: async () => modesView(BOOK, settings, tokens, options.tools.map((t) => t.name), await agents.list().catch(() => [])),
           save: webActions ? (role, change) => saveMode(BOOK, settings, role, change, OPERATOR_ROLE, new Date().toISOString()) : undefined,
           loosens: (role, policy) => loosens(BOOK, role, policy),
+          testChange: (next) => testListChange(settings, next),
         },
         // The Rules page: the server's ruleset (#322). Saving it is one of the operator's actions; loosening it asks for the password again.
         ruleset: { view: () => rulesetView(settings), plan: (change) => rulesetPlan(settings, change), ...(webActions ? { save: (change) => saveRuleset(settings, change, OPERATOR_ROLE, new Date().toISOString()) } : {}) },

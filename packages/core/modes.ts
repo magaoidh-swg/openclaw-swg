@@ -11,6 +11,7 @@ import { decide, pausedKey, pauseOf, pauseValue, usedOf, type AutonomyDecision }
 import { dayStart } from "./budget.js";
 import { namesIn, roleIn, tokenVariable, type Role, type RoleBook, type RoleContext } from "./roles.js";
 import { sharedStore, type Agent, type Store, type StoredSetting } from "./store.js";
+import { rulesetNow, type RulesetSettings } from "./ruleset-now.js";
 import { ModeProblem, type WebMode } from "../web/api.js";
 
 /** What the modes' settings read of a driver's settings. */
@@ -21,6 +22,9 @@ export interface ModeSettings {
   protectedCharacters: string[];
   databaseUrl?: string;
   storyFile?: string;
+  /** The configuration's ruleset (packages/core/ruleset.ts). */
+  ruleset?: RulesetSettings["ruleset"];
+  rules?: RulesetSettings["rules"];
 }
 
 const policyKey = (role: string) => `mode.policy.${role}`;
@@ -52,7 +56,10 @@ export function hoursIn(book: Pick<RoleBook, "modes">, settings: { approvalHours
   return settings.approvalHours.default ?? APPROVAL_HOURS_DEFAULT;
 }
 
-const store = (settings: ModeSettings): Promise<Store> => sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings);
+/** What the test list reads of a driver's settings. */
+export type TestListSettings = { testCharacters?: readonly string[]; protectedCharacters: readonly string[]; databaseUrl?: string; storyFile?: string };
+
+const store = (settings: Pick<ModeSettings, "databaseUrl" | "storyFile">): Promise<Store> => sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings);
 
 /**
  * A role's policy and where it comes from: what a person saved, else the settings file (the
@@ -152,20 +159,33 @@ function savedNames(saved: Record<string, StoredSetting>): string[] | undefined 
 }
 
 /** A protected character is never a test character, whatever a list says. */
-const unprotected = (settings: ModeSettings, names: readonly string[]) => names.filter((n) => !settings.protectedCharacters.some((p) => p.toLowerCase() === n.toLowerCase()));
+const unprotected = (settings: Pick<TestListSettings, "protectedCharacters">, names: readonly string[]) => names.filter((n) => !settings.protectedCharacters.some((p) => p.toLowerCase() === n.toLowerCase()));
 
 /** The test characters as they stand now: what was saved, else the settings file's list. When the store cannot be read: none. */
-export async function testCharactersNow(settings: ModeSettings): Promise<string[]> {
+export async function testCharactersNow(settings: TestListSettings): Promise<string[]> {
   try {
-    return unprotected(settings, savedNames(await (await store(settings)).settings()) ?? settings.testCharacters);
+    return unprotected(settings, savedNames(await (await store(settings)).settings()) ?? settings.testCharacters ?? []);
   } catch {
     return [];
   }
 }
 
+/**
+ * What saving this test list would add and take away, and whether the ruleset holds the list (#323): under
+ * "held", adding a test character asks for the password again. `next` is what a person sent: the whole list, or
+ * null for the settings file's. Undefined when it does not change the list.
+ */
+export async function testListChange(settings: ModeSettings, next: unknown): Promise<{ added: string[]; removed: string[]; held: boolean } | undefined> {
+  const after = next === null ? unprotected(settings, settings.testCharacters) : Array.isArray(next) ? next.map((n) => (typeof n === "string" ? n.trim() : "")).filter((n) => CHARACTER.test(n)) : undefined;
+  if (!after) return undefined;
+  const now = await testCharactersNow(settings);
+  const has = (list: readonly string[], n: string) => list.some((m) => m.toLowerCase() === n.toLowerCase());
+  return { added: [...new Set(after.filter((n) => !has(now, n)))], removed: now.filter((n) => !has(after, n)), held: (await rulesetNow(settings)).switches.testList === "held" };
+}
+
 /** What the roles' limits ask of this server. */
 export function roleContext(settings: ModeSettings, questItem?: RoleContext["questItem"], game: Pick<RoleContext, "mapPlaces" | "holds" | "templateClass"> = {}): RoleContext {
-  return { testCharacters: () => testCharactersNow(settings), questItem, ...game };
+  return { testCharacters: () => testCharactersNow(settings), rules: () => rulesetNow(settings), questItem, ...game };
 }
 
 /**

@@ -4,10 +4,12 @@
  * parked call is run once a person has approved it. The same for every driver; each passes its
  * modes (roles.ts, `RoleBook`), and the swg-source driver its desk of support tickets.
  */
-import { approvalText, callerNow, createApprovals, type Approvals } from "./approvals.js";
+import { approvalText, callerNow, createApprovals, NeedsApproval, type Approvals } from "./approvals.js";
+import { rulesetNow } from "./ruleset-now.js";
+import { rulesetNamed } from "./ruleset.js";
 import { runTool, type McpOptions } from "./mcp.js";
 import { autonomyNow, hoursIn, policyNow, roleContext, type ModeSettings } from "./modes.js";
-import { namesIn, roleIn, roleView, type RoleBook, type RoleContext } from "./roles.js";
+import { DEVELOPER_NAME, namesIn, OPERATOR_ROLE, playersNamed, roleIn, roleView, type RoleBook, type RoleContext } from "./roles.js";
 import { sharedStore, type Approval, type ApprovalState, type Store } from "./store.js";
 import { ERROR_PREFIX, textResult, type ToolDefinition } from "./tool.js";
 
@@ -97,7 +99,13 @@ export function withModeApprovals<D extends PlanDesk = PlanDesk>(
   let decidedHook: ((a: Approval, by: string) => Promise<unknown>) | undefined;
   const approvals = createApprovals({
     store: () => store(settings),
-    policy: (role) => policyNow(book, settings, role),
+    // Under a ruleset whose code switch is "test characters only" (#323), the developer's "nobody is asked" is read as
+    // "risky actions wait": what it gives over the table or for a protected character waits like anyone's.
+    policy: async (role) => {
+      const policy = await policyNow(book, settings, role);
+      if (policy !== "none" || roleIn(book, role)?.name !== DEVELOPER_NAME) return policy;
+      return (await rulesetNow(settings)).switches.code === "test" ? "risky" : policy;
+    },
     hours: (role) => hoursIn(book, settings, role),
     now,
     // The parked call runs as the role that asked, through that role's own view of the server:
@@ -105,6 +113,16 @@ export function withModeApprovals<D extends PlanDesk = PlanDesk>(
     run: async (a, by) => {
       // A ticket's plan: approving it runs nothing. The ticket becomes approved, and its agent makes the calls.
       if (a.ticket !== undefined) return desk ? desk.planApproved(a, by) : { text: `${ERROR_PREFIX}this server keeps no tickets`, isError: true };
+      // A grant by hand that a ruleset held (#323): it runs as the operator, with the person who approved it behind it.
+      if (a.role === OPERATOR_ROLE) {
+        let held: Record<string, unknown>;
+        try {
+          held = JSON.parse(a.args) as Record<string, unknown>;
+        } catch {
+          return { text: `${ERROR_PREFIX}the kept arguments cannot be read`, isError: true };
+        }
+        return runTool(gated, a.tool, held, { id: `approval-${a.id}`, client: a.client, role: OPERATOR_ROLE, person: by, approval: a.id });
+      }
       // A role that was renamed since the call was parked runs as what it is now.
       const role = roleIn(book, a.role);
       const view = role ? roleView(book, gated, role, context) : undefined;
@@ -131,6 +149,21 @@ export function withModeApprovals<D extends PlanDesk = PlanDesk>(
   const changes = (tool: string, args: Record<string, unknown>, role: string) => !roleIn(book, role)?.free?.includes(tool) && book.changes(tool, args);
   // Under `autonomous`: the mode's list, its pause and today's count, read from the store before each call.
   const autonomy = (role: string, tool: string, args: Record<string, unknown>) => autonomyNow(book, settings, role, tool, args, (now ?? Date.now)());
-  gated = { ...options, approvals: { policy: approvals.policy, changes, park: approvals.park, ranByPerson: approvals.ranByPerson, autonomy, ranUnasked: approvals.ranUnasked } };
+  // The Developer key under a ruleset whose code switch is "test characters only" (#323): a change that names a
+  // character names one on the test list, or is refused; a change that names nobody (code, a database write, a
+  // console command) cannot be held to a character, so it waits for a person. The operator's calls are not the key's.
+  const developerLimits = async (tool: string, args: Record<string, unknown>, by?: { role?: string; person?: string }): Promise<string | undefined> => {
+    if (by?.role !== DEVELOPER_NAME || !book.changes(tool, args)) return undefined;
+    const rules = await rulesetNow(settings);
+    if (rules.switches.code !== "test") return undefined;
+    const who = playersNamed(args);
+    const test = (await context.testCharacters()).map((n) => n.toLowerCase());
+    const others = who.filter((n) => !test.includes(n));
+    if (others.length) return `${rulesetNamed(rules)} lets a Developer key change test characters only: ${others.join(", ")} ${others.length === 1 ? "is" : "are"} not on the test list (${test.length ? test.join(", ") : "nobody yet"}). It is refused, not kept for approval`;
+    if (!who.length && by.person === undefined) throw new NeedsApproval(`${rulesetNamed(rules)} lets a Developer key change test characters only, and ${tool} names no character: code, a database write or a console command waits for a person`);
+    return undefined;
+  };
+  const limits: McpOptions["limits"] = async (tool, args, signal, by) => (await options.limits?.(tool, args, signal, by)) ?? developerLimits(tool, args, by);
+  gated = { ...options, limits, approvals: { policy: approvals.policy, changes, park: approvals.park, ranByPerson: approvals.ranByPerson, autonomy, ranUnasked: approvals.ranUnasked } };
   return { options: gated, approvals, plans: desk, whenDecided: (fn) => void (decidedHook = fn) };
 }

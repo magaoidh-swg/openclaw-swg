@@ -1,5 +1,6 @@
 // story on the store (on disk and in memory), and the notes scene and
 // chronicle leave in a story. The store itself: packages/core/store.test.ts.
+import { AS_BEFORE, rulesetFrom } from "../../packages/core/ruleset.ts";
 import { mkdtempSync } from "node:fs";
 import { createServer as createHttpServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -396,7 +397,8 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
       },
     });
   }
-  const settings = resolveSettings({ serverContainer: "nge", socketPath: engine.socketPath, resultWaitMs: 2000, pollIntervalMs: 5, storyFile, ...more });
+  // the server as it behaved before rulesets, as a running server is upgraded (#322); a test of a ruleset says its own
+  const settings = resolveSettings({ serverContainer: "nge", socketPath: engine.socketPath, resultWaitMs: 2000, pollIntervalMs: 5, storyFile, ruleset: "custom", rules: AS_BEFORE, ...more });
   const clock = fast ? { now: () => (tick += 100), sleep: async (ms: number) => void (tick += ms) } : { now: () => (tick += 100) };
   const docker = createDockerClient({ socketPath: engine.socketPath, timeoutMs: 5000 });
   const server = createServer(settings, docker, clock);
@@ -2447,6 +2449,89 @@ describe("approvals: a risky action waits for a person", () => {
     expect(sent("grant")).toHaveLength(1);
     expect(await store.approvals({})).toMatchObject([{ state: "done", role: "operator", decidedBy: "operator", tool: "grant", reason: "5000000 credits to kira is above the cap of 10000; this grant pays 5,000,000 credits to kira (level 34): the game's own quests pay at most 10,137 there; this would bring kira to 5,000,000 of 100,000 credits today (the budget for one character in a day)" }]);
     expect((await log())[0]?.result.startsWith("[made by operator, a person: no approval was waited for] ")).toBe(true);
+  });
+
+  describe("the ruleset: nobody is given what they did not earn under Official (#323)", () => {
+    const asTurn = (s: Awaited<ReturnType<typeof service>>, role: string, asker: string, name: string, args: Record<string, unknown>) =>
+      runTool(roleOptions(s.options, roleNamed(role)!, s.context), name, args, { id: "t1", client: "runner", asker });
+
+    it("a person's grant: held like an agent's under Official, held to the table when approved, free for a test character and under Relaxed", async () => {
+      const s = await service(undefined, { ruleset: "official", testCharacters: ["Testa"] });
+      const parked = await s.operator("grant", { player: "kira", kind: "credits", count: 500 });
+      expect(parked.text).toMatch(/^waiting for approval \d+/);
+      expect(parked.text).toContain("Why: under this server's ruleset (Official) a grant by hand to kira, who is not on the test list, waits like an agent's");
+      expect(s.sent("grant")).toEqual([]);
+      const id = s.id(parked.text);
+      expect(await s.store.getApproval(id)).toMatchObject({ state: "waiting", role: "operator", tool: "grant" });
+      // approved by a person, it runs as the operator's grant, held to the table again, and is recorded with its approval
+      const approved = await s.approvals.approve(id, "operator");
+      expect([approved.state, approved.result]).toEqual(["done", expect.stringContaining("accepted: credits x500 to kira")]);
+      expect(s.sent("grant")).toHaveLength(1);
+      expect((await s.store.gifts({ player: "kira", limit: 5 }))[0]).toMatchObject({ role: "operator", person: "operator", approval: id, amount: 500 });
+      // over the reward table it is refused, not approvable
+      const over = await s.operator("grant", { player: "kira", kind: "credits", count: 50_000 });
+      expect(over.isError).toBe(true);
+      expect(over.text).toContain("this server's ruleset (Official) holds a grant by hand like an agent's, and this one is over");
+      expect(s.sent("grant")).toHaveLength(1);
+      // a character on the test list is exempt
+      expect((await s.operator("grant", { player: "testa", kind: "credits", count: 500 })).text).toContain("accepted: credits x500 to testa");
+      // under Relaxed a person's grant is free, as before rulesets
+      const relaxed = await service(undefined, { ruleset: "relaxed" });
+      expect((await relaxed.operator("grant", { player: "kira", kind: "credits", count: 50_000 })).text).toContain("accepted: credits x50000 to kira");
+    });
+
+    it("gifts given because someone asked, and what an agent may give: refused under Official, not parked; a quest's own reward is earned", async () => {
+      const s = await service(undefined, { ruleset: "official", testCharacters: ["Testa"] });
+      const asked = await asTurn(s, "staff", "kira", "grant", { player: "kira", kind: "credits", count: 100 });
+      expect(asked.isError).toBe(true);
+      expect(asked.text).toContain("this server's ruleset (Official) gives nothing because it was asked");
+      // an agent's own grant outside a turn: only what was earned
+      const given = await s.agent("grant", { player: "kira", kind: "static_item", name: "item_quest_datapad" }, "support");
+      expect(given.text).toContain("this server's ruleset (Official) gives only what was earned");
+      expect(s.sent("grant")).toEqual([]);
+      expect(await s.store.approvals({})).toEqual([]);
+      // a quest's own reward is what the game pays for playing it: not refused by the ruleset
+      const quest = await s.agent("chronicle", { player: "kira", action: "create", title: "A small job", text: "x", tasks: [{ relic: "relic_comm_trandoshan_male", title: "Call", text: "x", message: "Hello." }], rewards: [{ kind: "credits", count: 100 }] }, "gamemaster");
+      expect(quest.text).not.toContain("ruleset");
+      // QA changes test characters only, who are exempt
+      expect((await s.agent("grant", { player: "testa", kind: "credits", count: 100 }, "qa")).text).toContain("accepted: credits x100 to testa");
+      // Relaxed: the same ask is given
+      const relaxed = await service(undefined, { ruleset: "relaxed" });
+      expect((await asTurn(relaxed, "staff", "kira", "grant", { player: "kira", kind: "credits", count: 100 })).text).toContain("accepted: credits x100 to kira");
+      expect((await relaxed.agent("grant", { player: "kira", kind: "static_item", name: "item_quest_datapad" }, "support")).text).toContain("changes the game only through a ticket");
+      // Custom: each switch on its own
+      const custom = await service(undefined, { ruleset: "custom", rules: { ...AS_BEFORE, askedGifts: "never" } });
+      expect((await asTurn(custom, "staff", "kira", "grant", { player: "kira", kind: "credits", count: 100 })).text).toContain("(Custom) gives nothing because it was asked");
+      expect((await custom.agent("grant", { player: "kira", kind: "static_item", name: "item_quest_datapad" }, "support")).text).toContain("changes the game only through a ticket");
+    });
+
+    it("a ticket's approved plan still gives its one quest item under Official", () => {
+      const ctx = { testCharacters: () => [], rules: () => rulesetFrom({}), questItem: async () => true };
+      const support = roleNamed("support")!;
+      return Promise.all([
+        expect(refusal(support, "grant", { player: "kira", kind: "static_item", name: "item_quest_datapad" }, ctx, undefined, true)).resolves.toBeUndefined(),
+        expect(refusal(support, "grant", { player: "kira", kind: "static_item", name: "item_quest_datapad" }, ctx, undefined, false)).resolves.toBeTypeOf("string"),
+      ]);
+    });
+
+    it("the Developer key under Official: test characters only, and what names nobody waits for a person", async () => {
+      const s = await service(undefined, { ruleset: "official", testCharacters: ["Testa"], approvalPolicy: { developer: "none" } });
+      const other = await s.agent("grant", { player: "kira", kind: "credits", count: 100 });
+      expect(other.isError).toBe(true);
+      expect(other.text).toContain("this server's ruleset (Official) lets a Developer key change test characters only: kira is not on the test list (testa)");
+      expect((await s.agent("grant", { player: "testa", kind: "credits", count: 100 })).text).toContain("accepted: credits x100 to testa");
+      // its "nothing waits" is read as "risky actions wait": a gift over the cap waits, also for a test character
+      expect((await s.agent("grant", { player: "testa", kind: "credits", count: 5_000_000 })).text).toMatch(/^waiting for approval/);
+      // the stop switch names nobody: it waits for a person, and runs once approved
+      const stop = await s.agent("stop", {});
+      expect(stop.text).toContain("Why: this server's ruleset (Official) lets a Developer key change test characters only, and stop names no character");
+      expect(await s.approvals.approve(s.id(stop.text), "operator")).toMatchObject({ state: "done" });
+      // reads are reads
+      expect((await s.agent("inspect", { player: "kira" })).text).not.toContain("ruleset");
+      // under Custom as before, the key is as it was
+      const before = await service(undefined, { approvalPolicy: { developer: "none" } });
+      expect((await before.agent("grant", { player: "kira", kind: "credits", count: 100 })).text).toContain("accepted: credits x100 to kira");
+    });
   });
 
   it("parks every other risky action too, each with its reason", async () => {

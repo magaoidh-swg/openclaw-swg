@@ -8,8 +8,9 @@
  * With a password, a browser signs in and holds a session cookie. Without one the
  * API is open: for a server that is only reachable on a trusted network.
  */
+import { OPERATOR_ROLE } from "../core/roles.js";
 import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
-import { againCheck, OPEN_PROMPT_REFUSAL, OPEN_PROVIDER_REFUSAL, openKeyRefusal, openPolicyRefusal, openRulesetRefusal } from "./again.js";
+import { againCheck, OPEN_BY_HAND_REFUSAL, OPEN_PROMPT_REFUSAL, openTestListRefusal, OPEN_PROVIDER_REFUSAL, openKeyRefusal, openPolicyRefusal, openRulesetRefusal } from "./again.js";
 import { RulesetProblem, SWITCHES, type RulesetChange, type RulesetPlan } from "../core/ruleset.js";
 import type { WebRuleset } from "../core/ruleset-now.js";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -301,6 +302,8 @@ export interface WebOptions {
     save?: (role: string, change: { policy?: unknown; testCharacters?: unknown; paused?: unknown; why?: unknown }) => Promise<void>;
     /** Would this policy let the mode act with nobody asked (`none`, `autonomous`)? Such a change asks for the password again (again.ts). */
     loosens?: (role: string, policy: unknown) => boolean;
+    /** What a change of the test list adds and removes, and whether the ruleset holds the list (#323). */
+    testChange?: (next: unknown) => Promise<{ added: string[]; removed: string[]; held: boolean } | undefined>;
   };
   /**
    * The server's ruleset (#322): what it allows at all, for everyone. `plan` checks a change and says
@@ -770,6 +773,12 @@ export function createWeb(o: WebOptions): WebHandler {
       if (!o.approvals) return json(res, 403, { error: "this server does not let the web application decide approvals (SWG_MCP_WEB_ACTIONS)" });
       const id = Number(decide[1]);
       const body = await readBody(req).catch(() => ({}) as Record<string, unknown>);
+      // A grant by hand that the ruleset held (#323): approving it asks for the password again, so that a second click is
+      // not the whole check. It is held to the reward table and the budgets again when it runs.
+      if (decide[2] === "approve") {
+        const waiting = await (await o.store()).getApproval(id);
+        if (waiting?.state === "waiting" && waiting.role === OPERATOR_ROLE && !(await asked(res, body.password, `approve a grant by hand (approval ${id})`, OPEN_BY_HAND_REFUSAL))) return true;
+      }
       try {
         return json(res, 200, decide[2] === "approve" ? await o.approvals.approve(id) : await o.approvals.refuse(id, typeof body.why === "string" ? body.why : undefined));
       } catch (e) {
@@ -1127,8 +1136,16 @@ export function createWeb(o: WebOptions): WebHandler {
       if (!body) return json(res, 400, { error: "the list is too long" });
       const named = mode[1] ?? "";
       if (o.modes.loosens?.(named, body.policy) && !(await asked(res, body.password, `let the ${named} mode act with nobody asked`, openPolicyRefusal(named)))) return true;
+      // The test list: a test character is exempt from the ruleset, so under a ruleset that holds the list (#323) adding one
+      // asks for the password again. Every change of the list is recorded in the activity log, for the audit report (#333).
+      const listed = await o.modes.testChange?.(body.testCharacters).catch(() => undefined);
+      if (listed?.held && listed.added.length && !(await asked(res, body.password, `put ${listed.added.join(", ")} on the test list`, openTestListRefusal(listed.added)))) return true;
       try {
         await o.modes.save(mode[1] ?? "", { policy: body.policy, testCharacters: body.testCharacters, paused: body.paused, why: body.why });
+        if (listed && (listed.added.length || listed.removed.length)) {
+          const line = [listed.added.length ? `added ${listed.added.join(", ")}` : "", listed.removed.length ? `removed ${listed.removed.join(", ")}` : ""].filter(Boolean).join("; ");
+          await (await o.store()).recordCall({ ts: new Date(now()).toISOString(), role: OPERATOR_ROLE, client: "web", tool: "test_list", args: JSON.stringify({ added: listed.added, removed: listed.removed }), result: `the test list: ${line}${listed.held ? " (held by the ruleset)" : ""}`, isError: false, ms: 0 });
+        }
         return json(res, 200, { actions: true, modes: await o.modes.list() });
       } catch (e) {
         if (e instanceof ModeProblem) return json(res, e.status, { error: e.message });

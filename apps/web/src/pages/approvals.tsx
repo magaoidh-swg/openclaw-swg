@@ -3,6 +3,7 @@
 // server) is not run when an agent asks for it: the service keeps it, and it runs when someone here
 // says yes, with exactly the arguments shown. A support ticket's plan is one approval for all its calls:
 // approving it runs nothing by itself; the ticket's agent then makes those calls, and no others.
+import { useAgain } from "@/components/password-again";
 import { useState } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
@@ -48,10 +49,12 @@ const Asker = ({ a }: { a: Approval }) => (
 function Waiting({ a, label, labels, actions, onDecided }: { a: Approval; label?: string; labels: Map<string, string | undefined>; actions: boolean; onDecided: () => void }) {
   const [busy, setBusy] = useState<"approve" | "refuse">();
   const [why, setWhy] = useState("");
+  // a grant by hand the ruleset held asks for the password again when it is approved (#323)
+  const again = useAgain();
   const decide = async (what: "approve" | "refuse") => {
     setBusy(what);
     try {
-      const done = what === "approve" ? await api.approve(a.id) : await api.refuse(a.id, why.trim() || undefined);
+      const done = what === "approve" ? await again((password) => api.approve(a.id, password)) : await api.refuse(a.id, why.trim() || undefined);
       if (done.state === "done" && a.ticket !== undefined) toast.success(`The plan of ticket ${a.ticket} is approved. The agent makes its calls, one at a time.`);
       else if (done.state === "done") toast.success(`Approval ${a.id} ran: ${(done.result ?? "").split("\n")[0]}`);
       else if (done.state === "failed") toast.error(`Approval ${a.id} was run, and the call failed: ${(done.result ?? "").replace(/^error: /, "").split("\n")[0]}`);

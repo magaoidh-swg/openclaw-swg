@@ -112,6 +112,8 @@ function dataOnly(tool: ToolDefinition): ToolDefinition {
 export const BOOK: RoleBook = {
   modes: MODES,
   changes: changesSomething,
+  // every way an agent gives a character something by its own call: credits, an item (#323)
+  gives: (tool) => tool === "grant",
   // `find` searches the scripts only; `read` also reaches conf/, which a data role does not.
   reading: (role, tool) => (role.reads === "data" && tool.name === "read" ? dataOnly(tool) : tool),
 };

@@ -48,7 +48,7 @@ export interface McpOptions {
    * call it refuses is never parked and never run. `by.ticket` is set when the call is the next
    * call of that support ticket's approved plan, which only the service can say (`runTool`'s `by`).
    */
-  limits?: (tool: string, args: Record<string, unknown>, signal?: AbortSignal, by?: { ticket?: number; asker?: string; turn?: number }) => Promise<string | undefined> | string | undefined;
+  limits?: (tool: string, args: Record<string, unknown>, signal?: AbortSignal, by?: { ticket?: number; asker?: string; turn?: number; role?: string; person?: string }) => Promise<string | undefined> | string | undefined;
 }
 
 /** What `runTool` needs of the approvals (approvals.ts). */
@@ -228,7 +228,7 @@ export async function runTool(
   } else {
     try {
       // The view's limits come first: what a role may never do is refused, not kept for a person.
-      const refused = await o.limits?.(name, args, by.signal, { ticket: by.ticket, ...(by.asker !== undefined ? { asker: by.asker, turn: by.turn } : {}) });
+      const refused = await o.limits?.(name, args, by.signal, { ticket: by.ticket, ...(by.asker !== undefined ? { asker: by.asker, turn: by.turn } : {}), role, ...(by.person !== undefined ? { person: by.person } : {}) });
       if (refused !== undefined) throw new Error(refused);
       caller.policy = (await gate?.policy(role)) ?? "risky";
       if (caller.person === undefined && caller.policy === "all" && gate?.changes?.(name, args, role)) throw new NeedsApproval("it changes something, and a person approves every change this role makes");

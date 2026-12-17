@@ -365,6 +365,8 @@ const NEWS_WRITERS = ["developer", "gamemaster"];
 export const BOOK: RoleBook = {
   modes: MODES,
   changes: changesSomething,
+  // every way an agent gives a character something by its own call: credits, items, experience, skills, a buff (#323)
+  gives: (tool) => tool === "grant",
   reading: (role, tool) => (role.reads === "data" && READING_TOOLS.includes(tool.name) ? dataOnly(tool) : tool),
   async more(role, tool, args, ctx, signal) {
     // A crate of a resource is worth what crafters pay for it, which no budget can see: only the developer makes one.
