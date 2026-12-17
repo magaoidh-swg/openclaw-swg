@@ -6,6 +6,23 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### The review job, the Studio and the Feedback page (#144, slice 7)
+
+No store migration (31 came with the service's side). A new job on the Settings page, **Reviewing
+feedback** (Claude Sonnet 5.5 at low effort is the recommended model with an Anthropic key); its
+prompt is on the Prompts page (`job:review`), and lessons may be scoped to it.
+
+- **The Feedback page** has a Review part: "Review the open feedback", "Review every week" (off),
+  the latest runs, the drafts to decide (Approve; Dismiss with a reason) and the decided ones. An
+  approved issue's text has **Open on GitHub**, which opens GitHub's new-issue page in your own
+  browser with the text filled in and every character name replaced, and a field to keep the
+  issue's address once you filed it.
+- **The Studio** runs a review when one is queued, beside the turns and under the same switch
+  (`STUDIO_RUNNER`): one Strands agent in the reviewer mode with the job's model, its summary and
+  cost reported to the run and its use kept under the job `review`.
+- Approving a prompt version for a name no longer needs the page to send the built-in text's hash:
+  the service has the mode's prompt.
+
 ### The review job, the service's side (#144, slice 7)
 
 **Read this before you update a running server.** Store migration 31 (tables `proposal` and

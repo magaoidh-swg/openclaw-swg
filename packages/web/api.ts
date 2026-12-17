@@ -899,7 +899,10 @@ export function createWeb(o: WebOptions): WebHandler {
             return json(res, 409, { error: `proposal ${p.n} was written from ${p.base ? `version ${p.base}` : "the built-in prompt"}, and another is live now: it is stale` });
           }
           const from = p.base ? await store.getPromptVersion(p.scope, p.base) : undefined;
-          const version = await store.addPromptVersion({ slot: p.scope, text: checkPromptText(p.text), baseHash: from?.baseHash ?? checkBase(body.base), by: "operator", why: `proposal ${p.n}: ${p.why}`.slice(0, 300), proposal: p.n }, at);
+          // a name's built-in text is its mode's prompt, which this service has; a job's is the Studio's, which the page sends
+          const named = p.scope.startsWith("name:") ? (await answeredNames(store)).find((n) => nameSlot(n.name) === p.scope) : undefined;
+          const own = named ? o.names?.modes.find((m) => m.name === named.mode)?.prompt : undefined;
+          const version = await store.addPromptVersion({ slot: p.scope, text: checkPromptText(p.text), baseHash: from?.baseHash ?? (own !== undefined ? promptHash(own) : checkBase(body.base)), by: "operator", why: `proposal ${p.n}: ${p.why}`.slice(0, 300), proposal: p.n }, at);
           result = `version ${version.version} of ${p.scope}`;
         } else {
           result = "approved: file it from your browser";

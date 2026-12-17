@@ -634,6 +634,51 @@ export interface NoteList {
 export type FeedbackKind = "ticket" | "story" | "approval" | "studio_turn" | "turn";
 export type FeedbackVerdict = "good" | "not_good" | "should_have_asked";
 
+/** A run of the review job (#144, slice 7). */
+export interface ReviewRun {
+  n: number;
+  scope: { name?: string; mode?: string };
+  by: string;
+  state: "queued" | "running" | "done" | "failed" | "timed_out" | "interrupted";
+  created: string;
+  started?: string;
+  ended?: string;
+  summary?: string;
+  model?: string;
+  cost?: number;
+}
+
+/** What the review job drafted, waiting for a person (#144, slice 7). An issue's text comes with every character's name replaced. */
+export interface Proposal {
+  n: number;
+  kind: "lesson" | "prompt" | "issue";
+  state: "draft" | "approved" | "dismissed" | "stale";
+  scope: string;
+  text: string;
+  title?: string;
+  base?: number;
+  why: string;
+  feedback: number[];
+  run?: number;
+  by: string;
+  created: string;
+  decidedBy?: string;
+  decidedAt?: string;
+  decidedWhy?: string;
+  result?: string;
+  /** An issue: GitHub's new-issue page with its title and body filled in, for your own browser. */
+  open?: string;
+}
+
+export interface ProposalList {
+  actions: boolean;
+  /** This server has the review job. */
+  review: boolean;
+  weekly: boolean;
+  runs: ReviewRun[];
+  proposals: Proposal[];
+}
+
 /** A person's feedback on one subject, with the copy of the subject made when it was written. */
 export interface Feedback {
   n: number;
@@ -1069,6 +1114,13 @@ export const api = {
   /** Keep a person's feedback; `paused` names the mode a "should have asked" paused. */
   sendFeedback: (f: { kind: FeedbackKind; subject: string; verdict: FeedbackVerdict; text: string; asked?: string; answered?: string }) => post<{ feedback: Feedback; paused?: string }>("/api/feedback", f),
   feedbackAction: (n: number, what: "dismiss" | "reopen" | "delete") => post<unknown>(`/api/feedback/${n}/${what}`, {}),
+  /** The review job's runs and drafts. */
+  proposals: () => request<ProposalList>("/api/proposals"),
+  /** Ask for a review of the open feedback: for one name, one mode, or everything. */
+  startReview: (scope: { name?: string; mode?: string } = {}) => post<ReviewRun>("/api/reviews", scope),
+  setWeeklyReview: (on: boolean) => post<{ weekly: boolean }>("/api/reviews/weekly", { on }),
+  /** Decide a draft. approve: a prompt version written from the built-in text takes that text's hash (base). dismiss: why. filed: the issue's address. */
+  proposalAction: (n: number, what: "approve" | "dismiss" | "filed", body: { base?: string; why?: string; url?: string } = {}) => post<Proposal>(`/api/proposals/${n}/${what}`, body),
   /** The server's lessons, active and retired. */
   lessons: () => request<LessonList>("/api/lessons"),
   addLesson: (l: { text: string; scope: string }) => post<Lesson>("/api/lessons", l),
@@ -1152,7 +1204,7 @@ export const api = {
 };
 
 export type ProviderId = "anthropic" | "openai" | "xai" | "compatible" | "ollama";
-export type JobId = "chat" | "story" | "arc" | "voice" | "answer";
+export type JobId = "chat" | "story" | "arc" | "voice" | "answer" | "review";
 export type Effort = "default" | "low" | "medium" | "high" | "xhigh" | "max";
 
 /** A provider as the Settings page shows it. Its key is never sent to the browser. */

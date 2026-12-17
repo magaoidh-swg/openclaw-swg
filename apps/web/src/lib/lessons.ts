@@ -10,6 +10,7 @@ export const SCOPES: ReadonlyArray<readonly [string, string]> = [
   ["job:chat", "Studio chat"],
   ["job:story", "Writing a story"],
   ["job:arc", "Writing an arc"],
+  ["job:review", "Reviewing feedback"],
   ["names", "Every name in game"],
 ];
 

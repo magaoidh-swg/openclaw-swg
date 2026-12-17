@@ -2868,6 +2868,17 @@ sequenceDiagram
   `used`. Dismissing needs a reason.
 - **The weekly review** is a setting (`review.weekly`), off by default: when a person switches it
   on, the service's clock queues a run once a week while feedback is open.
+- **The Studio's job** (`apps/studio/src/studio/review.py`) asks for a queued run every ten seconds,
+  beside the runner of the turns and under the same switch (`STUDIO_RUNNER`). It reads the live
+  version of the job's prompt (`job:review`, editable on the Prompts page) and its lessons, says
+  them and the server's name when it claims, runs one Strands agent with the model of the job
+  "Reviewing feedback" (Settings page; Claude Sonnet 5.5 at low effort is the recommended one), and
+  reports the agent's closing summary, its tokens and its cost. Its model call is kept under the job
+  `review` on the Model use page.
+- **The Feedback page** has a Review part above the feedback: "Review the open feedback", "Review
+  every week", the latest runs with their summary or why they failed, the drafts to decide (Approve;
+  Dismiss with a reason), and the decided ones; an approved issue has "Open on GitHub" and a field
+  for the issue's address once filed.
 
 | What survives | Where | A restart of the service | A restart of the Studio |
 |---|---|---|---|

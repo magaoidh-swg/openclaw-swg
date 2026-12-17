@@ -10,6 +10,7 @@ import { api, type Feedback } from "@/lib/api";
 import { subjectLink, subjectWords, VERDICT_WORDS } from "@/lib/feedback";
 import { ago, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
+import { ReviewPart } from "./review-part";
 
 const STATES = [
   ["open", "Open"],
@@ -45,6 +46,7 @@ export function FeedbackPage() {
         </div>
       }
     >
+      <ReviewPart onDecided={() => list.reload()} />
       <Section title={STATES.find(([s]) => s === state)?.[1] ?? "Open"}>
         <Loading of={list}>
           {(rows: Feedback[]) =>

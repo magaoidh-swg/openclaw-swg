@@ -191,7 +191,7 @@ async def test_a_run_uses_the_live_version_of_its_jobs_prompt_and_records_it(
     client, runner = stack
     signed_in(client)
     built = (await client.get("/studio/prompts")).json()
-    assert [p["slot"] for p in built] == ["job:chat", "job:story", "job:arc"]
+    assert [p["slot"] for p in built] == ["job:chat", "job:story", "job:arc", "job:review"]
     story = next(p for p in built if p["job"] == "story")
     assert story["text"] == builtin_prompt("this server")
     assert story["hash"] == hashlib.sha256(story["text"].encode()).hexdigest()[:16]
@@ -299,6 +299,7 @@ async def test_settings_keep_a_key_secret_and_give_each_job_its_model(
         "voice": "environment",
         "answer": "environment",
         "news": "environment",
+        "review": "environment",
     }
     assert first["elsewhere"][0][0] == "The in-game game master"
 
