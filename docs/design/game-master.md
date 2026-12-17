@@ -3253,7 +3253,7 @@ one after the other; a quest is up to ten steps.
 
 | Step | In the journal | When it opens, the service | It is done when |
 |---|---|---|---|
-| `message` | A comm call or a window | does nothing | the game has shown it |
+| `message` | A comm call from a speaker's relic; a plain message is a task only the service completes | a call: does nothing. A plain message: opens a window with its text (`narrate how=box`), then completes the task for the player; again when they log in if they were away, and on `story action=restage` | the call is over; the window has been shown |
 | `go` | Travel to a waypoint | does nothing | the player arrives |
 | `hunt` | Defeat N of a creature, with a waypoint | keeps the creatures standing there (a world change) | the game has counted N |
 | `find` | Something to find, with a waypoint | places the thing there | the player opens it; a longer text follows in a window |
