@@ -221,9 +221,9 @@ export const ROLES: readonly Role[] = [
     title: "Author",
     summary: "Writes content for the world with a person, as drafts. Reads the game; cannot change it or approve anything.",
     purpose: "The people who write this server's world, in the Studio: themes, events, characters, places, playable stories and arcs, saved as drafts a person approves.",
-    tools: [...READS, "canon", "draft", "story", "catalog", "find", "read", "resources"],
+    tools: [...READS, "canon", "draft", "story", "arc", "catalog", "find", "read", "resources"],
     reads: "data",
-    only: { story: { arg: "action", values: STORY_KEPT } },
+    only: { story: { arg: "action", values: STORY_KEPT }, arc: { arg: "action", values: ["list", "read", "roadmap"] } },
     limits: ["It saves drafts and nothing else: a draft reaches the game only after a person approved it on the Canon page.", "It does not start a story for a character.", "It reads the game's data, not the server's configuration."],
     // A name for the team (Writer) may be answered by this application: the author holds no tool that changes the game.
     inside: true,

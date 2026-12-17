@@ -16,7 +16,7 @@ import { runTool, type McpOptions } from "../../packages/core/mcp.ts";
 import { changesSomething, withApprovals } from "./approvals.ts";
 import { callLog } from "../../packages/core/calllog.ts";
 import { saveMode, modesView, policyFrom, roleContext } from "./modes.ts";
-import { MODES, roleNamed, roleOptions } from "./roles.ts";
+import { MODES, refusal, roleNamed, roleOptions } from "./roles.ts";
 import { createServer } from "./server.ts";
 import { createTools, resolveSettings } from "./tools.ts";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -1356,6 +1356,49 @@ describe("world", () => {
       expect(await again.server.gm.arc({ action: "read", arc: later })).toContain("began by its schedule with phase 1 of 1 \"Market\", 30 min after its date");
       // a person's pause by Stop everything is not undone by the schedule
       expect((await store.getArcRun(after))?.state).toBe("suspended");
+    } finally {
+      tick = NOW;
+    }
+  });
+
+  it("agents are told what is coming (#191, slice 6): an armed arc five days ahead in situation and canon, with its summary and none of its phases; the roadmap for the author", async () => {
+    const file = join(mkdtempSync(join(tmpdir(), "swg-coming-")), "stories.db");
+    const { server } = await boot(file);
+    const store = await sharedStore({ file }, {});
+    const at = (days: number) => new Date(NOW + days * 86_400_000).toISOString();
+    const write = async (title: string, summary: string, data: Record<string, unknown>, starts?: string) => {
+      const id = /draft (\S+) saved/.exec(await server.gm.draft({ kind: "arc", title, summary, text: "x", ...(starts ? { starts } : {}), data }))?.[1] ?? "";
+      await store.setContentState(id, "approved", "operator", at(0));
+      return id;
+    };
+    const raids = await write("The Raids", "Raiders gather in the dunes.", { phases: [{ title: "The camp", text: "THE SECRET OF PHASE ONE", days: 7 }] }, at(5));
+    const later = await write("The Long Night", "The lights go out.", { phases: [{ title: "Night", text: "x", days: 3 }] }, at(40));
+    const after = await write("The Reckoning", "Debts come due.", { phases: [{ title: "Debts", text: "x", days: 3 }], schedule: { follows: [{ arc: raids, afterDays: 2 }] } });
+    for (const id of [raids, later, after]) await asPerson("operator", () => server.gm.arc({ action: "schedule", arc: id }));
+    tick = NOW;
+    try {
+      const coming = `coming: The Raids, from ${at(5).slice(0, 10)}: Raiders gather in the dunes.  (${raids})`;
+      const situation = await server.gm.situation({ player: "kira" });
+      expect(situation).toContain(coming);
+      expect(situation).not.toContain("THE SECRET OF PHASE ONE");
+      expect(situation).not.toContain("The Long Night");
+      const canon = await server.gm.canon({});
+      expect(canon).toContain(coming);
+      expect(canon).not.toContain("THE SECRET OF PHASE ONE");
+      // the roadmap: by date, the follower estimated after the raids and its two days after
+      const roadmap = await server.gm.arc({ action: "roadmap" });
+      expect(roadmap.split("\n").slice(1, 4)).toEqual([
+        `planned ${at(5).slice(0, 10)} to ${at(12).slice(0, 10)}: The Raids: Raiders gather in the dunes.  (${raids})`,
+        `planned, estimated about ${at(14).slice(0, 10)} to about ${at(17).slice(0, 10)}: The Reckoning: Debts come due.; follows The Raids  (${after})`,
+        `planned ${at(40).slice(0, 10)} to ${at(43).slice(0, 10)}: The Long Night: The lights go out.  (${later})`,
+      ]);
+      expect(roadmap).toContain("Announced to agents now (seven days before):");
+      expect(roadmap).not.toContain("THE SECRET OF PHASE ONE");
+      // the Studio's author reads it, and starts nothing
+      const author = roleNamed("author")!;
+      expect(author.tools).toContain("arc");
+      expect(await refusal(author, "arc", { action: "roadmap" })).toBeUndefined();
+      expect(await refusal(author, "arc", { action: "start", arc: raids })).toBeDefined();
     } finally {
       tick = NOW;
     }

@@ -1219,6 +1219,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           "An arc is a story for the whole server in phases, over days or weeks. A person writes and approves it in the canon (kind arc, with its phases); this tool runs it. It changes nothing in the game by itself: each phase says what is true now and what to stage, and every agent reads the current phase in situation and canon. Actions:",
           "- list: arcs that are running or suspended, and approved arcs waiting to start, with their place on the roadmap. all=true adds the ended ones.",
           "- read: the premise, every phase with the current one marked, and the arc's log.",
+          "- roadmap: what runs now and what is planned in the next 90 days, by date (an estimate says so), with what each follows. Read it before you draft an arc, so a new one does not overlap what is planned. An arc on the roadmap that starts within seven days is also announced in situation and canon as a coming: line, with its summary and not its phases: foreshadow it, do not spoil it.",
           `- start: begin an approved arc at its first phase. An arc runs once. It waits for a person's approval: ${PARKED}.`,
           "- count: add to what the current phase counts (n, default 1), when you saw it happen. Name the player who did it: that puts them in the ledger. The phase ends by itself when its count is reached.",
           "- credit: put a player in the ledger for the current phase without counting anything: they took part (played the scene, carried the message).",

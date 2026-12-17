@@ -6,6 +6,21 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### What agents are told about coming arcs (#191, slice 6)
+
+No store migration. **The Studio's built-in prompt changed** (one line about the roadmap): the
+Prompts page says so to a person whose live version was written from the old one.
+
+- **`arc action=roadmap`** (a read): what runs and what is planned in the next 90 days, by date,
+  estimates marked, with what each follows.
+- **"coming:" lines** in `situation` and `canon`: an arc on the roadmap that starts within seven
+  days, with its title, date and summary, never its phases.
+- **The Studio's author** holds `arc` for list, read and roadmap only, and is told to read the
+  roadmap before it drafts an arc and to give it dates that do not overlap what is planned. The
+  arcs guide says how to foreshadow a coming arc.
+
+
+
 ### Core3: approvals in place of `confirmed_by_owner`, and a staff mode with typed tools (issue #240, part 2)
 
 **Read this before you update a running Core3 server.**
