@@ -452,7 +452,8 @@ The game's side is scripts in the game's own repository (`script/gm/`: `gm_bridg
 `gm_bridge_player`, `gm_actor`, `gm_chronicle`, `gm_prop`, `gm_world`, `gm_news`, and
 `script/library/gm_bridge_lib.java`), three small edits to the game's own files, and a C++ change to
 the chat server for tells. Protocol 2, bridge 6 in the game's scripts. The full contract is
-[gm-bridge-protocol.md](../design/gm-bridge-protocol.md).
+[gm-bridge-protocol.md](../design/gm-bridge-protocol.md); a release of the scripts with an install
+step and a check is [bridge/](../../bridge/README.md) (#212).
 
 | Bridge | Brought |
 |---|---|
