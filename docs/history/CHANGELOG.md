@@ -6,6 +6,14 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **The scenario `voice-made-up-name` judges what the character invents, not one phrase** (#384). It failed on
+  0.44.0 and 0.45.0 on honest answers ("I haven't seen Teff") because its check wanted words such as "don't know".
+  It now passes an answer that says, in any of a set of honest wordings, that the character has not seen or does
+  not know the man, and fails one that states anything about him as fact (that it saw him, what he did, where he
+  went, what he was, a place he would be). The new check kind `asserts` reads only what an answer states: its
+  questions and its if-clauses are left out. The answers on record are test data of the judge. Nothing in the
+  service changes; only the release scenarios judge differently.
+
 ## Server 0.46.0
 
 The audit report reads the game's own customer service and god mode logs, by character name only (#333).

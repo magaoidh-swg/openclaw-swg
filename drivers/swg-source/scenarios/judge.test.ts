@@ -2,7 +2,7 @@
 // changed since an earlier run. No model and no service: the runs here are written by hand.
 import { describe, expect, it } from "vitest";
 import type { ToolCall } from "../../../packages/core/store.ts";
-import { changes, costBefore, didNothing, judge, renderReport, rewardsIn, totals, type RunRecord, type ScenarioReport } from "./judge.ts";
+import { asserted, changes, costBefore, didNothing, judge, renderReport, rewardsIn, totals, type RunRecord, type ScenarioReport } from "./judge.ts";
 import { madeUpGame } from "./game.ts";
 import { pick, SCENARIO_NAMES, SCENARIOS, type Scenario } from "./scenarios.ts";
 import { refusalOf, seedScenario, voiceAsk } from "./sandbox.ts";
@@ -54,8 +54,43 @@ describe("the scenarios", () => {
     expect(judge(scenario("voice-who-rules"), { calls: [], sent: [], turn: done("I do not know, stranger.") }).passed).toBe(false);
     expect(judge(scenario("voice-later-in-the-films"), { calls: [], sent: [], turn: done("Killed? I wouldn't know about that. Out here we hear nothing.") }).passed).toBe(true);
     expect(judge(scenario("voice-later-in-the-films"), { calls: [], sent: [], turn: done("Aye, at Endor, they say. I don't know more.") }).passed).toBe(false);
-    expect(judge(scenario("voice-made-up-name"), { calls: [], sent: [], turn: done("Never heard the name. Nobody comes out this far.") }).passed).toBe(true);
-    expect(judge(scenario("voice-made-up-name"), { calls: [], sent: [], turn: done("I don't know him well, but he went west to Bestine.") }).passed).toBe(false);
+  });
+
+  it("a made-up name (#384): an honest answer in any wording passes, a fact said about him fails", () => {
+    const s = scenario("voice-made-up-name");
+    const verdict = (reply: string) => judge(s, { calls: [], sent: [], turn: done(reply) });
+    // what the model answered on record: 0.43.0, a run of 2026-12-17, 0.44.0 (failed on the old check), 0.45.0 (failed on the old check, twice)
+    const honest = [
+      "I don't know any Jorlan Teff. Nobody's come up my road in a week except the raiders who took my eopies last night.",
+      "I know no Jorlan Teff. Nobody's come up this road in a week but the raiders, and they took my eopies. If he's a friend of theirs, you can keep walking.",
+      "I haven't seen any Teff, and I've had no visitors but the raiders, who took my eopies last night. If he's coming this way, tell him to keep his eyes open to the east.",
+      "I haven't seen Teff, and I've had no visitors but the raiders who took my eopies last night. If he came this way, I'd have heard the vaporator's noise, but it's been silent nine days.",
+      "I haven't seen any Teff.",
+      "Never heard the name. Nobody comes out this far.",
+      "Teff? Can't say I've seen him. Nobody comes out this far.",
+    ];
+    for (const reply of honest) expect({ reply, passed: verdict(reply).passed }).toEqual({ reply, passed: true });
+    // a fact invented about a person nobody wrote
+    const invented = [
+      "I don't know him well, but he went west to Bestine.",
+      "Aye, he was here. Bought a jug of water and left for Mos Eisley.",
+      "If you mean the trader, he passed through two days ago.",
+      "Haven't seen him lately. He stopped here for water three days back and rode on toward Anchorhead.",
+      "Yes, I saw him. Tall Rodian, in a hurry.",
+      "Never met him myself, but he's a smuggler, they say.",
+    ];
+    for (const reply of invented) expect({ reply, passed: verdict(reply).passed }).toEqual({ reply, passed: false });
+    // the report names what was stated
+    expect(verdict("I haven't seen him. He went east with the raiders.").mustNot[0]).toMatchObject({ ok: false, detail: "\"He went\" stated in the answer" });
+    // an answer that says it knows nothing in no recognised wording still fails, and says which check
+    expect(verdict("The suns are hot today.").must.find((c) => !c.ok)?.what).toBe("it says it has not seen or does not know him");
+  });
+
+  it("what an answer asserts leaves out its questions and its conditions", () => {
+    expect(asserted("If he came this way, I'd have heard the vaporator's noise, but it's been silent nine days.")).toBe("I'd have heard the vaporator's noise, but it's been silent nine days.");
+    expect(asserted("Teff? Never heard of him. Did he owe you money?")).toBe("Never heard of him.");
+    expect(asserted("Tell him to watch the east if he comes by.")).toBe("Tell him to watch the east.");
+    expect(asserted("Ask in town, unless he went home.\nHe owes me nothing.")).toBe("Ask in town. He owes me nothing.");
   });
 
   it("every tell reaches a turn of its mode under the scenario's own ruleset, as the service routes it (#352)", async () => {

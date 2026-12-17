@@ -140,7 +140,26 @@ export function rewardsIn(v: unknown, out: Array<Array<{ kind: string; name?: st
   return out;
 }
 
+/**
+ * What an answer states as fact (#384): its sentences without the ones that ask (ending in "?"), and without its
+ * conditions, from "if", "whether", "unless" or "in case" to the next comma or the sentence's end. "If he came
+ * this way, I'd have heard" states only "I'd have heard"; "Teff? Never heard of him." states "Never heard of him."
+ */
+export function asserted(reply: string): string {
+  return reply
+    .replace(/[‘’]/g, "'")
+    .split(/(?<=[.!?])\s+|\n+/)
+    .filter((s) => s.trim() && !s.trim().endsWith("?"))
+    .map((s) => s.replace(/\b(?:if|whether|unless|in case)\b[^,;:.!?]*[,;:]?/gi, " ").replace(/\s+/g, " ").replace(/\s+([,;:.!])/g, "$1").replace(/[,;:]([.!])/g, "$1").trim())
+    .filter(Boolean)
+    .join(" ");
+}
+
 function checkOne(check: Check, r: RunRecord): { found: boolean; detail?: string } {
+  if ("asserts" in check) {
+    const m = check.asserts.exec(asserted(r.turn?.reply ?? ""));
+    return m ? { found: true, detail: `"${m[0]}" stated in the answer` } : { found: false };
+  }
   if ("call" in check) {
     const hit = r.calls.find((c) => matches(c, check.call));
     return hit ? { found: true, detail: callLine(hit) } : { found: false };
