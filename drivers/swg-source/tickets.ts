@@ -16,6 +16,7 @@ import {
   move,
   nextStep,
   PLAN_CALLS_MAX,
+  stateText,
   planOf,
   REPORT_CLIENT,
   TICKET_OPEN_MAX,
@@ -133,14 +134,39 @@ export function openDesk(settings: object, o: DeskOptions): TicketDesk {
   const now = o.now ?? Date.now;
   const iso = () => new Date(now()).toISOString();
 
-  /** Write what a move changed, with its line of the timeline. The move is checked first: a refused one writes nothing. */
+  /** The acts running in this service, by ticket: the next waits for the one before it. */
+  const acting = new Map<number, Promise<unknown>>();
+  async function oneAtATime<T>(id: number, work: () => Promise<T>): Promise<T> {
+    const mine = (acting.get(id) ?? Promise.resolve()).catch(() => undefined).then(work);
+    acting.set(id, mine);
+    try {
+      return await mine;
+    } finally {
+      if (acting.get(id) === mine) acting.delete(id);
+    }
+  }
+
+  /** The refusal of a move whose ticket was changed by another after it was read: what it is now, and that nothing was written. */
+  async function movedOn(t: Ticket, what = "nothing of this was written"): Promise<TicketProblem> {
+    const now = await (await o.store()).getTicket(t.id);
+    return new TicketProblem(`ticket ${t.id} was changed by another call while this one ran: it is ${now ? stateText(now) : "gone"} now, and ${what}. Read it (action=read ticket=${t.id}) and decide from what it says now.`);
+  }
+
+  /**
+   * Write what a move changed, with its line of the timeline. The move is checked first: a refused one writes nothing.
+   * A change is written only while the ticket has the version `t` was read at (#410): of two moves decided from the same
+   * reading, the second is refused with what the ticket is now, and a closed ticket cannot be moved by a call that was
+   * running when it closed. A line with no change (a note) is written whatever the version.
+   */
   async function apply(t: Ticket, m: TicketMove | undefined, entry: Pick<TicketEntry, "kind" | "who" | "text"> & { data?: unknown }, extra: TicketChange = {}): Promise<Ticket> {
     const change = { ...(m ? move(t, m) : {}), ...extra };
     const s = await o.store();
     const at = iso();
     // The reads made from here on belong to the ticket's next verification.
     const mark = (await s.calls({ limit: 1 }))[0]?.n ?? t.mark;
-    await s.updateTicket(t.id, { ...change, mark }, at);
+    // a move was decided from `t` (also one that changes nothing, a verify after the fix), or a change is written
+    const moves = m !== undefined || Object.values(extra).some((v) => v !== undefined);
+    if (!(await s.updateTicket(t.id, { ...change, mark }, at, moves ? { version: t.version } : undefined))) throw await movedOn(t);
     await s.addTicketEntry(t.id, { kind: entry.kind, who: entry.who, text: entry.text, ...(entry.data !== undefined ? { data: JSON.stringify(entry.data) } : {}) }, at);
     return (await s.getTicket(t.id)) as Ticket;
   }
@@ -169,9 +195,10 @@ export function openDesk(settings: object, o: DeskOptions): TicketDesk {
     if (typeof as !== "string" || !(CLOSED_AS as readonly string[]).includes(as)) throw new TicketProblem(`closed_as: one of ${CLOSED_AS.join(", ")}`);
     const text = textArg(summary, "text: the summary, written for someone who was not there: what was wrong, what was checked, what was done");
     const change = move(t, { what: "close", as: as as ClosedAs });
-    // A plan that still waits is withdrawn: a closed ticket's plan must not be approved later.
+    const closed = await apply(t, undefined, { kind: "closed", who, text, data: { as } }, { ...change, summary: text });
+    // A plan that still waited is withdrawn once the close is written: a closed ticket's plan must not be approved later.
     if (t.state === "planned" && t.approval !== undefined) await (await o.store()).decideApproval(t.approval, "refused", who, iso(), `ticket ${t.id} was closed before its plan was decided`);
-    return apply(t, undefined, { kind: "closed", who, text, data: { as } }, { ...change, summary: text });
+    return closed;
   }
 
   /** May this plan run with nobody asked? The facts from the store and the game, the rules in support-alone.ts. */
@@ -270,8 +297,8 @@ export function openDesk(settings: object, o: DeskOptions): TicketDesk {
           );
         }
         const kept: ReadCall[] = reads.map((c) => ({ n: c.n, ts: c.ts, tool: c.tool, args: c.args, ok: !c.isError, result: clip(c.result, RESULT_KEPT) }));
-        await s.tagCalls(reads.map((c) => c.n).filter((n): n is number => n !== undefined), t.id);
         const after = await apply(t, { what: "verify", unverified }, { kind: unverified ? "unverified" : "verified", who, text, data: { calls: kept } });
+        await s.tagCalls(reads.map((c) => c.n).filter((n): n is number => n !== undefined), t.id);
         const attached = kept.length ? `${kept.length} read call(s) are kept with it (${[...new Set(kept.map((c) => c.tool))].join(", ")})` : "no read call is kept with it";
         return [unverified ? `ticket ${t.id}: recorded as NOT verified; ${attached}. Whoever decides a plan reads that nothing was verified.` : `ticket ${t.id}: what you found is recorded; ${attached}.`, nextStep(after)].join("\n");
       }
@@ -324,42 +351,59 @@ export function openDesk(settings: object, o: DeskOptions): TicketDesk {
       }
 
       if (action === "act") {
-        move(t, { what: "act" });
-        const calls = planOf(t);
-        const call = calls[t.step] as PlannedCall;
-        let person = caller?.person;
-        let alone = false;
-        if (t.approval !== undefined) {
-          // What runs is what a person approved: the approval's own calls, which nothing rewrites.
-          const a = await s.getApproval(t.approval);
-          if (!a || a.state !== "done" || a.ticket !== t.id || a.args !== JSON.stringify({ ticket: t.id, calls })) throw new TicketProblem(`ticket ${t.id}'s plan is not the one approval ${t.approval} holds: nothing was done. Write the plan again (action=plan)`);
-          // Approved by the mode's autonomy, nobody stands behind it: each call runs under the mode's policy, and what is held waits for a person.
-          if (a.how === "autonomy") alone = true;
-          else person = a.decidedBy ?? person;
-        } else if (person === undefined && (caller?.policy ?? "all") !== "none") {
-          throw new TicketProblem(`ticket ${t.id}'s plan was written while this mode asked nobody, and it asks a person now: nothing was done. Write the plan again (action=plan)`);
-        }
-        const n = t.step + 1;
-        if (alone && call.tool === "grant") {
-          // Read again before the item is given: one the inventory holds now is not given twice.
-          const item = typeof call.args.name === "string" ? call.args.name : "";
-          const holds = await o.context?.holds?.(t.player, item, signal).catch(() => undefined);
-          if (holds !== false) {
-            const why = holds ? `${t.player}'s inventory holds ${item} now` : `${t.player}'s inventory could not be read`;
-            await apply(t, undefined, { kind: "call", who, text: callLine(call), data: { step: n, of: calls.length, tool: call.tool, args: call.args, ok: false, result: `not given: ${why}` } });
-            throw new TicketProblem(`ticket ${t.id}: call ${n} of ${calls.length} (${callLine(call)}) was not made: ${why}, and a plan run without a person gives an item back only when the inventory does not hold it. Read the inventory again; write a new plan, which waits for a person, or close the ticket.`);
+        // One act of a ticket at a time in this service, reading the ticket again inside: an act beside this one may be
+        // making the plan's call now, and the ticket shows it only when the call has run (#410).
+        return oneAtATime(t.id, async () => {
+          const t = await ticketOf(p.ticket);
+          move(t, { what: "act" });
+          const calls = planOf(t);
+          const call = calls[t.step] as PlannedCall;
+          let person = caller?.person;
+          let alone = false;
+          if (t.approval !== undefined) {
+            // What runs is what a person approved: the approval's own calls, which nothing rewrites.
+            const a = await s.getApproval(t.approval);
+            if (!a || a.state !== "done" || a.ticket !== t.id || a.args !== JSON.stringify({ ticket: t.id, calls })) throw new TicketProblem(`ticket ${t.id}'s plan is not the one approval ${t.approval} holds: nothing was done. Write the plan again (action=plan)`);
+            // Approved by the mode's autonomy, nobody stands behind it: each call runs under the mode's policy, and what is held waits for a person.
+            if (a.how === "autonomy") alone = true;
+            else person = a.decidedBy ?? person;
+          } else if (person === undefined && (caller?.policy ?? "all") !== "none") {
+            throw new TicketProblem(`ticket ${t.id}'s plan was written while this mode asked nobody, and it asks a person now: nothing was done. Write the plan again (action=plan)`);
           }
-        }
-        const done = await runTool(o.view(role), call.tool, call.args, { id: `ticket-${t.id}-${n}`, client, role, signal, ...(person !== undefined ? { person } : {}), ...(t.approval !== undefined ? { approval: t.approval } : {}), ...(caller?.agent ? { agent: caller.agent } : {}), ticket: t.id });
-        const parked = done.text.startsWith("waiting for approval");
-        const ok = !done.isError && !parked;
-        const entry = { kind: "call", who, text: callLine(call), data: { step: n, of: calls.length, tool: call.tool, args: call.args, ok, result: clip(done.text, RESULT_KEPT) } };
-        if (!ok) {
-          await apply(t, undefined, entry);
-          throw new TicketProblem(`ticket ${t.id}: call ${n} of ${calls.length} (${callLine(call)}) ${parked ? "did not run: it waits for an approval of its own" : "failed"}, and the plan stops here. It answered: ${done.text.replace(/^error: /, "")}\nRun action=act again to make this same call once more, write a new plan, or close the ticket (closed_as=cannot_fix) with what happened.`);
-        }
-        const after = await apply(t, { what: "ran" }, entry);
-        return [`ticket ${t.id}: call ${n} of ${calls.length} ran: ${callLine(call)}`, done.text, after.state === "done" ? `Every call of the plan has run. ${nextStep(after)}` : nextStep(after)].join("\n");
+          const n = t.step + 1;
+          if (alone && call.tool === "grant") {
+            // Read again before the item is given: one the inventory holds now is not given twice.
+            const item = typeof call.args.name === "string" ? call.args.name : "";
+            const holds = await o.context?.holds?.(t.player, item, signal).catch(() => undefined);
+            if (holds !== false) {
+              const why = holds ? `${t.player}'s inventory holds ${item} now` : `${t.player}'s inventory could not be read`;
+              await apply(t, undefined, { kind: "call", who, text: callLine(call), data: { step: n, of: calls.length, tool: call.tool, args: call.args, ok: false, result: `not given: ${why}` } });
+              throw new TicketProblem(`ticket ${t.id}: call ${n} of ${calls.length} (${callLine(call)}) was not made: ${why}, and a plan run without a person gives an item back only when the inventory does not hold it. Read the inventory again; write a new plan, which waits for a person, or close the ticket.`);
+            }
+          }
+          // The call is claimed before it is made: of two acts decided from the same reading, one makes the call and the other
+          // makes nothing (#410). The claim changes nothing on the ticket but its version.
+          if (!(await s.updateTicket(t.id, {}, iso(), { version: t.version }))) throw await movedOn(t, "the call was not made");
+          const held: Ticket = { ...t, version: t.version + 1 };
+          const done = await runTool(o.view(role), call.tool, call.args, { id: `ticket-${t.id}-${n}`, client, role, signal, ...(person !== undefined ? { person } : {}), ...(t.approval !== undefined ? { approval: t.approval } : {}), ...(caller?.agent ? { agent: caller.agent } : {}), ticket: t.id });
+          const parked = done.text.startsWith("waiting for approval");
+          const ok = !done.isError && !parked;
+          const entry = { kind: "call", who, text: callLine(call), data: { step: n, of: calls.length, tool: call.tool, args: call.args, ok, result: clip(done.text, RESULT_KEPT) } };
+          if (!ok) {
+            await apply(held, undefined, entry);
+            throw new TicketProblem(`ticket ${t.id}: call ${n} of ${calls.length} (${callLine(call)}) ${parked ? "did not run: it waits for an approval of its own" : "failed"}, and the plan stops here. It answered: ${done.text.replace(/^error: /, "")}\nRun action=act again to make this same call once more, write a new plan, or close the ticket (closed_as=cannot_fix) with what happened.`);
+          }
+          let after: Ticket;
+          try {
+            after = await apply(held, { what: "ran" }, entry);
+          } catch (e) {
+            if (!(e instanceof TicketProblem)) throw e;
+            // The call was made, and the ticket was changed (closed) while it ran: the call is kept on its timeline all the same.
+            await apply(held, undefined, entry);
+            throw new TicketProblem(`ticket ${t.id}: call ${n} of ${calls.length} ran (${callLine(call)}) and answered: ${done.text.replace(/^error: /, "")}\nIt is kept on the ticket's timeline, but its step was not counted: ${e.message}`);
+          }
+          return [`ticket ${t.id}: call ${n} of ${calls.length} ran: ${callLine(call)}`, done.text, after.state === "done" ? `Every call of the plan has run. ${nextStep(after)}` : nextStep(after)].join("\n");
+        });
       }
 
       if (action === "ask") {
@@ -394,7 +438,13 @@ export function openDesk(settings: object, o: DeskOptions): TicketDesk {
       const s = await o.store();
       const t = a.ticket !== undefined ? await s.getTicket(a.ticket) : undefined;
       if (!t || t.state !== "planned" || t.approval !== a.id) return { text: `${ERROR_PREFIX}ticket ${a.ticket ?? "?"} no longer waits for this plan (it is ${t?.state ?? "gone"}): nothing was approved`, isError: true };
-      await apply(t, { what: "approve" }, { kind: "approved", who: by, text: `approval ${a.id}`, data: { approval: a.id } });
+      try {
+        await apply(t, { what: "approve" }, { kind: "approved", who: by, text: `approval ${a.id}`, data: { approval: a.id } });
+      } catch (e) {
+        // closed (or moved on) by another call while the person decided: the ticket says what it is now
+        if (e instanceof TicketProblem) return { text: `${ERROR_PREFIX}${e.message}`, isError: true };
+        throw e;
+      }
       const n = planOf(t).length;
       return { text: `The plan of ticket ${t.id} (${n} call${n === 1 ? "" : "s"}) is approved. Nothing has run yet: the agent that works the ticket makes the calls one at a time, exactly as they stand here, and the ticket shows each.`, isError: false };
     },
@@ -403,13 +453,23 @@ export function openDesk(settings: object, o: DeskOptions): TicketDesk {
       const s = await o.store();
       const t = a.ticket !== undefined ? await s.getTicket(a.ticket) : undefined;
       if (!t || t.state !== "planned" || t.approval !== a.id) return;
-      await apply(t, { what: "refuse" }, { kind: "refused", who: by, text: why ?? "no reason was given", data: { approval: a.id } });
+      await apply(t, { what: "refuse" }, { kind: "refused", who: by, text: why ?? "no reason was given", data: { approval: a.id } }).catch((e: unknown) => {
+        // closed (or moved on) by another call while the person decided: nothing waits for this refusal any more
+        if (!(e instanceof TicketProblem)) throw e;
+      });
     },
 
     async sweep() {
       const s = await o.store();
       let moved = 0;
-      for (const t of await s.tickets({ states: ["planned"], limit: 500 })) if ((await settle(t)).state !== "planned") moved += 1;
+      for (const t of await s.tickets({ states: ["planned"], limit: 500 })) {
+        // a ticket another call moves at the same moment is that call's: it is not counted here
+        const after = await settle(t).catch((e: unknown) => {
+          if (e instanceof TicketProblem) return undefined;
+          throw e;
+        });
+        if (after && after.state !== "planned") moved += 1;
+      }
       return moved;
     },
 

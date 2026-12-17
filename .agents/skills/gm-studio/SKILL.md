@@ -49,6 +49,11 @@ source for how Strands is used, and this skill does not repeat it.
 - **Measure a prompt's tokens for nothing** with the Anthropic SDK's `messages.count_tokens` (the
   `anthropic` package is in the venv through Strands), before spending on a real call: compare the
   old prompt (`git show origin/main:apps/studio/src/studio/<file>.py`) with the new.
+- **A summary has two shapes** (Strands 1.70, `_context_manager/strategies/offload/summarize.py`): a provider that
+  can (Claude) writes it server-side as a signed compaction block, which nothing may be written into; otherwise it
+  is a text block that starts with Strands' marker `[Summarized: …]`, a blank line, then the summary. Both are
+  written to the summary's `instructions` (our `SUMMARY_INSTRUCTIONS`). Only the text one can be labelled after
+  (`label_summaries` in `sessions.py`, #410).
 - **A restored snapshot brings back the system prompt it was saved with**: set
   `agent.system_prompt` again after the `Agent` is made. **A summary's tokens are not in the
   agent's metrics** but in the request's `InvocationContext` usage: count them yourself

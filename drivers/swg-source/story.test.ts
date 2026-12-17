@@ -3351,6 +3351,7 @@ describe("approvals: a risky action waits for a person", () => {
         sendTell: async (from, to, text) => void told.push(`${from} -> ${to}: ${text}`),
         online: async (player) => online.includes(player),
         where: (player) => s.server.gm.whereNow(player),
+        tickets: (mode) => roleNamed(mode)?.changes === "ticket",
         notices: { ackAfterMs: 0, stillWorkingMs: 0 },
       });
       await store.saveTellName({ name: "Support", mode: "support", access: "everyone", characters: [], on: true, greeting: "Support here.", answers: true, limits: limitsOf(o.limits) }, "operator", new Date().toISOString());
@@ -3851,6 +3852,51 @@ describe("approvals: a risky action waits for a person", () => {
       // the author parks nothing: every tool it holds reads, or saves a draft a person approves on the Lore page
       const author = roleNamed("author")?.tools;
       expect(Array.isArray(author) && author.filter((tool: string) => changesSomething(tool, {}) && tool !== "story" && tool !== "arc")).toEqual([]);
+    });
+
+    it("a Support turn is given the player's open tickets from the store, and a turn of another mode is not (#410)", async () => {
+      const { tell, claim, connect, end } = await inside({ admins: ["kira"] });
+      await tell("kira", "My datapad for the Legacy quest is gone.");
+      const first = (await claim()) as ClaimedTurn;
+      // nothing when the player has no ticket
+      expect(first.system).not.toContain("open tickets");
+      const one = await connect(first);
+      await one.call("ticket", { action: "open", text: "My datapad for the Legacy quest is gone." });
+      await one.call("ticket", { action: "open", text: "The cantina waypoint does not show." });
+      expect(await one.call("ticket", { action: "close", ticket: 2, closed_as: "not_a_fault", text: "It shows on the map." })).toMatch(/^ticket 2 closed as not a fault/);
+      await end(first.n, { state: "done", reply: "I have opened a ticket." });
+      await tell("kira", "Is anything still open?");
+      const second = (await claim()) as ClaimedTurn;
+      // the record, in the turn's own part: the open ticket with who it waits on, not the closed one
+      expect(second.parts.turn).toContain(
+        "kira's open tickets, read from this server as this turn started. This is the record: a summary of earlier turns is your memory, and where they differ this is right.\n- 1 raised, waits for you: \"My datapad for the Legacy quest is gone.\"",
+      );
+      expect(second.parts.turn).not.toContain("- 2 ");
+      expect(second.parts.fixed).not.toContain("open tickets");
+      await end(second.n, { state: "done", reply: "Ticket 1 is open." });
+      // the GM (the staff mode) works no tickets: its turn is not given them
+      await tell("kira", "hello", "GM");
+      const gm = (await claim()) as ClaimedTurn;
+      expect(gm).toMatchObject({ name: "GM", mode: "staff" });
+      expect(gm.system).not.toContain("open tickets");
+      await end(gm.n, { state: "done", reply: "Hello." });
+    });
+
+    it("two acts of one approved plan side by side make its call once (#410)", async () => {
+      const { tell, claim, connect, approvals, sent, store } = await inside();
+      await tell("kira", "My datapad is gone.");
+      const t = (await claim()) as ClaimedTurn;
+      const c = await connect(t);
+      await c.call("ticket", { action: "open", text: "datapad gone" });
+      await c.call("inspect", { player: "kira" });
+      await c.call("ticket", { action: "verify", ticket: 1, text: "No datapad in the inventory." });
+      const planned = await c.call("ticket", { action: "plan", ticket: 1, text: "Give it back once.", calls: [GRANT] });
+      await approvals.approve(Number(/approval (\d+)/.exec(planned)?.[1]), "operator");
+      const both = await Promise.all([c.call("ticket", { action: "act", ticket: 1 }), c.call("ticket", { action: "act", ticket: 1 })]);
+      expect(sent("grant")).toHaveLength(1);
+      expect(both.filter((x) => x.startsWith("ticket 1: call 1 of 1 ran"))).toHaveLength(1);
+      expect(both.filter((x) => /^error: (ticket 1 was changed by another call while this one ran: it is (approved|done) now, and the call was not made|ticket 1 is done: every call of its plan has run)/.test(x))).toHaveLength(1);
+      expect(await store.getTicket(1)).toMatchObject({ state: "done", step: 1 });
     });
 
     it("a place looked up in a turn says how far and which way it is from the asker, worked out by the service (#249)", async () => {

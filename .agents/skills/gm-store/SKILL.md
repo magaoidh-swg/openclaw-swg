@@ -21,6 +21,11 @@ server. The game's own database is read on request and never written.
   the order of the numbers, at the first start. On PostgreSQL under an advisory lock
   (`MIGRATION_LOCK`), so several processes starting together apply each once.
 - `SCHEMA_VERSION` is the highest number; the data API reports it.
+- **A write decided from a read checks the read in the same statement**: `decideApproval` writes `where state =
+  'waiting'`, `updateTicket` `where version = ?` when it is given the version it read (`was`), and each answers
+  whether it wrote. A model sends several calls in one message and they run side by side: a close and a verify of
+  one ticket both read it, and the later write left it "verified" and "closed" at once (#410). Read, check, write
+  with no check in the write is that race.
 - Queries are written once with `?` placeholders; `numbered` turns them into PostgreSQL's `$1`.
 - Small, loose state goes in the key-value table (`kvGet`, `kvSet`): a story's run, a planet's
   map. A thing people list, filter or count gets a table.
