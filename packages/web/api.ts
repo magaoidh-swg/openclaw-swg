@@ -386,6 +386,8 @@ export interface WebOptions {
   audit?: (days?: number) => Promise<unknown>;
   /** The rehearsals of drafts that are not over (#334), with their own logs. Unset: this server has none. */
   rehearsals?: () => Promise<unknown[]>;
+  /** The rehearsals that ended, newest first, with their own logs and how they ended (#379). Unset: none are kept. */
+  endedRehearsals?: () => Promise<unknown[]>;
   /** The planets' maps as the game has them. Unset: this server has none (another driver, or no game). */
   maps?: (refresh: boolean) => Promise<PlanetMap[]>;
   /** This server's budgets (its settings). Unset: the defaults. */
@@ -1611,7 +1613,7 @@ export function createWeb(o: WebOptions): WebHandler {
         headlines: only ? headlines.filter((h) => h.planet === "" || h.planet === only) : headlines,
       });
     }
-    if (path === "/api/rehearsals") return json(res, 200, { rehearsals: o.rehearsals ? await o.rehearsals() : [] });
+    if (path === "/api/rehearsals") return json(res, 200, { rehearsals: o.rehearsals ? await o.rehearsals() : [], ended: o.endedRehearsals ? await o.endedRehearsals() : [] });
     // An event's attendance (#325): who came, by character, and what was paid; and closing it before its end.
     const attendanceOf = /^\/api\/events\/([a-z0-9-]{1,80})\/attendance$/.exec(path);
     if (attendanceOf) return json(res, 200, { attendance: o.attendance ? ((await o.attendance.view(attendanceOf[1] ?? "")) ?? null) : null, canClose: Boolean(o.attendance?.close) });

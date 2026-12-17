@@ -37,6 +37,7 @@ import { lessonsFor } from "../../packages/core/lessons.js";
 import { openStore, sharedStore } from "../../packages/core/store.js";
 import { createDockerClient } from "../../packages/docker-engine/docker.js";
 import { CHRONICLE_PLANETS } from "./bridge.js";
+import type { RunState } from "./storyrun.js";
 import { bridgeCheck } from "./hello.js";
 import { guidePrompts, guideResources } from "./guides.js";
 import { instructions } from "./instructions.js";
@@ -58,6 +59,9 @@ import { createWakeIntake, storeLookups, WAKES_MODE } from "./wake.js";
 
 /** The repository's version (package.json); tests/version.test.ts holds them together. */
 export const VERSION = "0.45.0";
+
+/** A rehearsal as the Lore page reads it (/api/rehearsals): running, or ended with how (#379). Its quest is counted from 1. */
+const rehearsalView = (r: RunState & { log: string[] }) => ({ id: r.story, content: r.content, version: r.version, player: r.player, state: r.state, mode: r.rehearsal?.mode, by: r.rehearsal?.by, until: r.rehearsal?.until, quest: r.quest + 1, task: r.task, chronicle: r.chronicle, log: r.log });
 
 function fail(message: string): never {
   console.error(`[swg-gamemaster] ${message}`);
@@ -341,10 +345,8 @@ async function main(): Promise<void> {
         verifyStory: async (plan) => (await game?.gm.checkStory(plan)) ?? [],
         verifyArc: async (phases) => (await game?.gm.checkArc(phases)) ?? [],
         verifyEvent: async (data) => (await game?.gm.checkEvent(data)) ?? [],
-        rehearsals: async () =>
-          game
-            ? (await game.gm.rehearsals()).map((r) => ({ id: r.story, content: r.content, version: r.version, player: r.player, mode: r.rehearsal?.mode, by: r.rehearsal?.by, until: r.rehearsal?.until, quest: r.quest + 1, task: r.task, chronicle: r.chronicle, log: r.log }))
-            : [],
+        rehearsals: async () => (game ? (await game.gm.rehearsals()).map(rehearsalView) : []),
+        endedRehearsals: async () => (game ? (await game.gm.endedRehearsals()).map(rehearsalView) : []),
         holidays: async () => (game ? game.gm.holidaysView() : { missing: "this server has no game to ask", holidays: [], events: [] }),
         // The owner's audit report (#333): behind the password, asked again; an open deployment never shows it.
         audit: game ? async (days) => (game ? game.gm.auditReport(days) : undefined) : undefined,

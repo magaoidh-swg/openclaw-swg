@@ -32,7 +32,7 @@ import { answer as resourceAnswer, GAME_TIME, LOWPET, madeUpGame, VENDU } from "
 import { createTurnDesk, runnerRoutes, type ClaimedTurn } from "../../packages/core/desk.ts";
 import { createWakeIntake, storeLookups, wakesOf } from "./wake.ts";
 import { parseEventLine, RELIC_FIND, type AgentEvent } from "./bridge.ts";
-import { REHEARSAL_TARGET } from "./storyrun.ts";
+import { REHEARSAL_TARGET, REHEARSALS_ENDED_MAX } from "./storyrun.ts";
 import { isSlot, liveKey, liveText, promptHash } from "../../packages/core/prompts.ts";
 import { LESSONS_HEADING, lessonsFor } from "../../packages/core/lessons.ts";
 import { INSIDE_MODES, WORDS_ROLES } from "./roles.ts";
@@ -1294,6 +1294,25 @@ describe("a playable story", () => {
       // the service never completed the held task
       expect(sent(calls, "chronicle", "advance").map((c) => c.params.task)).not.toContain("7");
       expect(await store.giftSum({})).toBe(0);
+      // the ended rehearsal stays readable, with the lines that say how it ended and that nothing was paid (#379)
+      const [ended] = await server.gm.endedRehearsals();
+      expect(ended).toMatchObject({ content: id, player: "kira", state: "done" });
+      expect(ended?.log.at(-2)).toMatch(/ run: "What Pell Owes" played to its end and taken out of the journal: the game completes no quest of a rehearsal, so it pays no quest experience$/);
+      expect(ended?.log.at(-1)).toMatch(/ closed: played to the end: "What Pell Owes"$/);
+    });
+
+    it("the rehearsals that ended are kept newest first, each with how it ended, and no more than the list holds (#379)", async () => {
+      const { server, id } = await drafted();
+      expect(await server.gm.endedRehearsals()).toEqual([]);
+      const ids: string[] = [];
+      for (let i = 0; i < REHEARSALS_ENDED_MAX + 2; i++) {
+        ids.push(/^rehearsal (rh-\S+):/.exec(await server.gm.story({ action: "rehearse", plan: id, player: "kira", quest: 1, step: 1 }))?.[1] ?? "");
+        await server.gm.story({ action: "rehearsal", player: "kira", move: "end" });
+      }
+      const ended = await server.gm.endedRehearsals();
+      expect(ended.map((r) => r.story)).toEqual(ids.slice(-REHEARSALS_ENDED_MAX).reverse());
+      expect(ended.every((r) => r.state === "abandoned" && / closed: ended by the service$/.test(r.log.at(-1) ?? ""))).toBe(true);
+      expect(await server.gm.rehearsals()).toEqual([]);
     });
 
     it("a whole rehearsal is refused when a quest has no room for the task that keeps the game from paying (#362)", async () => {
