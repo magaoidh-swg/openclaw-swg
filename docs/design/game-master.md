@@ -3777,6 +3777,11 @@ It is a run of the runner (`drivers/swg-source/storyrun.ts`) with `rehearsal` se
   paid and nothing reaches the Given page or a budget. A rehearsal has no story record (its id is
   `rh-…`): its log is its own (`rhlog:<id>` in the key-value rows), so nothing of it is in the
   character's history, the stories in play or the news, and no arc's ledger names it.
+- **What a rehearsed scene's characters say** is the voice job's line, as in a run, and is marked:
+  the game log records it as kind `rehearsal` (with what it would have been, `answered` or
+  `unanswered`), the game log's count on Home leaves it out, and the character's conversation is held
+  in the service's memory for the rehearsal and never saved (`rehearsal` on the voice's part,
+  `drivers/swg-source/voice.ts`). A restart of the service forgets it, as the rehearsal itself ends.
 - **Who and where, held by the service** (`rehearsalAllowed` in `drivers/swg-source/gm.ts`): the
   ruleset's switch "Rehearsing a draft in game" (off under Official), a character of the test list or
   with the game's admin flag (read as a tell's sender is), and no other player within 32 m, read from

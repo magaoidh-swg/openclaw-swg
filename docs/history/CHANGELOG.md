@@ -6,6 +6,12 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### A rehearsed scene's lines are marked as rehearsal (#334)
+
+- What a character of a rehearsed scene says (the voice job's line) is recorded in the game log as
+  kind `rehearsal`, left out of the game log's count on Home, and its conversation is not saved: it
+  is held in memory for the rehearsal only. A run's characters are as before. No migration.
+
 ### Fewer pages, and a first-run setup (#329)
 
 **Read this before you update a running server.**

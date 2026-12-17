@@ -300,6 +300,32 @@ describe("a character knows the world it lives in (#335)", () => {
     expect(planets).toEqual(["tatooine"]);
     await store.close();
   });
+
+  it("a rehearsed scene's character answers as in a run, its lines marked as rehearsal, not kept, and not counted (#334)", async () => {
+    const store = await world();
+    const asked: VoiceAsk[] = [];
+    const scene = "sv-cd34-1-1";
+    const voice = voiceOn(store, asked, []);
+    const part = { character: "Old Rell", about: "A character in the story.", world: "", place: "the cantina, on the planet tatooine", planet: "tatooine", rehearsal: true };
+    const before = (await store.counts("2000-01-01T00:00:00.000Z")).events;
+    await voice.heardAs({ ts: "t", type: "scene", scene, actor: "9003", kind: "heard", who: "kira", text: "Any news?", raw: "{}" }, part);
+    await voice.heardAs({ ts: "t", type: "scene", scene, actor: "9003", kind: "heard", who: "kira", text: "And the raids?", raw: "{}" }, part);
+    // it answered both, and the second was given the first line of the rehearsal's conversation
+    expect(asked).toHaveLength(2);
+    expect(asked[1]?.said.map((s) => s.text)).toEqual(["Any news?", "The Empire, as ever."]);
+    // in the game log, marked: kind rehearsal, with what it would have been
+    const lines = (await store.events({ type: "scene" })).filter((e) => e.scene === scene);
+    expect(lines.map((e) => e.kind)).toEqual(["rehearsal", "rehearsal"]);
+    expect(JSON.parse(lines[0]?.raw ?? "{}")).toMatchObject({ kind: "rehearsal", rehearsal: "answered" });
+    // not kept: no conversation is saved for the character, and the day's count of the game log is as it was
+    expect(await store.kvGet(`voice:${scene}`)).toBeUndefined();
+    expect((await store.counts("2000-01-01T00:00:00.000Z")).events).toBe(before);
+    // a run's character, as before: saved and counted
+    await voice.heardAs({ ts: "t", type: "scene", scene: "sv-cd34-1-2", actor: "9004", kind: "heard", who: "kira", text: "Any news?", raw: "{}" }, { ...part, rehearsal: undefined });
+    expect(await store.kvGet("voice:sv-cd34-1-2")).toBeDefined();
+    expect((await store.counts("2000-01-01T00:00:00.000Z")).events).toBe(before + 1);
+    await store.close();
+  });
 });
 
 describe("a spoken line and the resource report (issue #171)", () => {
