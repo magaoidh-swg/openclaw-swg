@@ -15,6 +15,8 @@
  * Pure: no I/O. drivers/swg-source/audit.ts does the reading.
  */
 
+import { STATION_ID } from "./attendance.ts";
+
 /** Most characters and listings one report reads. */
 export const AUDIT_ROWS_MAX = 200;
 export const AUDIT_DAYS_DEFAULT = 30;
@@ -34,7 +36,7 @@ export const accountLabel = (hash: string): string => `account ${hash.slice(0, 6
  */
 export function teamScript(names: readonly string[]): string {
   const safe = [...new Set(names.map((n) => n.trim().toLowerCase()).filter((n) => SAFE_NAME.test(n)))];
-  const team = safe.length ? `select p2.station_id from players p2 where lower(p2.uc_character_name) in (${safe.map((n) => `'${n}'`).join(", ")})` : "select -1 from dual";
+  const team = safe.length ? `select p2.station_id from players p2 where lower(p2.uc_character_name) in (${safe.map((n) => `'${n}'`).join(", ")})` : "select null from dual";
   return [
     "set heading off feedback off pagesize 0 linesize 400 trimspool on trimout on tab off verify off",
     "whenever sqlerror exit 1",
@@ -53,18 +55,26 @@ export interface TeamRead {
   listings: Array<{ seller: string; item: string; buyNow: number; minBid: number; active: number }>;
 }
 
-/** The rows of teamScript. Throws when the answer was cut short; the message never quotes the answer (it holds station ids). */
+const TEAM_ROW = new RegExp(`^T\\|([1-9][0-9]{0,18})\\|(${STATION_ID})\\|([a-z][a-z'-]{0,39})$`);
+
+/**
+ * The rows of teamScript. Throws when the answer was cut short, and when a character row of it could not be read (an
+ * empty team is never shown for one the game did answer); the message never quotes the answer (it holds station ids).
+ */
 export function parseTeam(out: string): TeamRead {
   const read: TeamRead = { characters: [], listings: [] };
   let whole = false;
+  let rows = 0;
   for (const line of out.split("\n").map((l) => l.trim())) {
     if (line === "E|") whole = true;
-    const t = /^T\|([1-9][0-9]{0,18})\|([0-9]{1,12})\|([a-z][a-z'-]{0,39})$/.exec(line);
+    if (line.startsWith("T|")) rows += 1;
+    const t = TEAM_ROW.exec(line);
     if (t?.[1] && t[2] && t[3]) read.characters.push({ oid: t[1], station: t[2], name: t[3] });
     const l = /^L\|([1-9][0-9]{0,18})\|([^|]*)\|(-?[0-9]{0,12})\|(-?[0-9]{0,12})\|(-?[0-9]{0,12})$/.exec(line);
     if (l?.[1]) read.listings.push({ seller: l[1], item: (l[2] ?? "").trim(), buyNow: Number(l[3] || 0), minBid: Number(l[4] || 0), active: Number(l[5] || 0) });
   }
   if (!whole) throw new Error(`the answer about the team's characters was cut short (${read.characters.length} character(s), ${read.listings.length} listing(s) read, no end line)`);
+  if (read.characters.length < rows) throw new Error(`${rows - read.characters.length} of ${rows} character row(s) of the game's answer about the team could not be read (an object id, a station id or a name the service does not take)`);
   return read;
 }
 

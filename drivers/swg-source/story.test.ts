@@ -5780,8 +5780,9 @@ describe("the game's shipped holidays as events of the lore (issue #154)", () =>
 describe("an event's attendance (#325)", () => {
   const DB = { databaseContainer: "nge-db", dbConnect: "u/p@localhost/FREEPDB1" };
   const at = (ms: number) => new Date(ms).toISOString();
-  // kira and tobin are two characters of one account; vel is of another, and stays three minutes only
-  const stations = { "101": "5001", "102": "5001", "103": "5002" };
+  // kira and tobin are two characters of one account; vel is of another, and stays three minutes only. The game's
+  // station ids are signed: a live server's are negative (#354), so the made-up game's first account is too
+  const stations = { "101": "-2061234001", "102": "-2061234001", "103": "5002" };
   const attendanceData = (reward: Record<string, unknown> = { kind: "badge", name: "bdg_community_live_event" }) => ({
     attendance: { herald: { planet: "tatooine", x: 3470, z: -4850, mobile: "commoner", name: "The Herald" }, word: "present", reward },
   });
@@ -5906,7 +5907,8 @@ describe("an event's attendance (#325)", () => {
 describe("the audit report (#333)", () => {
   const DB = { databaseContainer: "nge-db", dbConnect: "u/p@localhost/FREEPDB1" };
   // kira (test list) and tobin (staff) share an account; zed is a third character of another team account
-  const team = ["T|101|5001|kira", "T|102|5001|tobin", "T|103|5002|zed", "L|102|A fine rifle|5000|100|1"];
+  // the game's station ids are signed, and a live server's are negative (#354)
+  const team = ["T|101|-2061234001|kira", "T|102|-2061234001|tobin", "T|103|5002|zed", "L|102|A fine rifle|5000|100|1"];
   const shipped = { options: "[SharedLog]\n#logTarget=net:HOSTIP:44467\n", targets: "[SharedLog]\n#logTarget=file:logs/customerService.log{c-!CustomerService}\n" };
 
   it("is the developer's alone, and the web application's Tools page never runs it", () => {

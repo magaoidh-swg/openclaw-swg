@@ -12,7 +12,9 @@ describe("the audit report's rules", () => {
     expect(script).toContain("lower(p2.uc_character_name) in ('kira', 'tobin')");
     expect(script).not.toMatch(/drop|o'neil/);
     expect(script).toMatch(/from market_auctions a where a\.owner_id in/);
-    expect(teamScript([])).toContain("select -1 from dual");
+    // a station id may be negative (#354): no number stands for "nobody", only null does
+    expect(teamScript([])).toContain("select null from dual");
+    expect(teamScript([])).not.toContain("select -1");
   });
 
   it("reads the answer's rows, and never quotes the answer when it is cut short", () => {
@@ -21,6 +23,10 @@ describe("the audit report's rules", () => {
     expect(() => parseTeam("T|101|5001|kira\n")).toThrow(/cut short \(1 character\(s\), 0 listing\(s\) read, no end line\)/);
     expect(() => parseTeam("T|101|5001|kira\n")).not.toThrow(/5001/);
     expect(accountLabel("abcdef0123")).toBe("account abcdef");
+    // a live server's station ids are negative (#354)
+    expect(parseTeam("T|101|-2061234001|kira\nE|\n").characters).toEqual([{ oid: "101", station: "-2061234001", name: "kira" }]);
+    expect(() => parseTeam("T|101|-20x|kira\nE|\n")).toThrow(/1 of 1 character row\(s\) .*could not be read/);
+    expect(() => parseTeam("T|101|-20x|kira\nE|\n")).not.toThrow(/-20x|kira/);
   });
 
   it("says the game's logs are off as shipped, on when both lines are live, and not known when a file cannot be read", () => {

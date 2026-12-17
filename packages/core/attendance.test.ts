@@ -85,6 +85,12 @@ describe("accounts", () => {
     expect(() => parseAccounts("A|101|5001\n")).not.toThrow(/5001/);
   });
 
+  it("reads a negative station id, as a live server's are (#354), and says so when a row cannot be read", () => {
+    expect(parseAccounts("A|101|-2061234001\nA|102|0\nE|\n")).toEqual(new Map([["101", "-2061234001"], ["102", "0"]]));
+    expect(() => parseAccounts("A|101|5001\nA|102|12x\nE|\n")).toThrow(/1 of 2 row\(s\) .*could not be read/);
+    expect(() => parseAccounts("A|101|5001\nA|102|12x\nE|\n")).not.toThrow(/5001|12x/);
+  });
+
   it("keeps a keyed hash: the same station id gives the same key, another key another", () => {
     expect(accountKey("k", "5001")).toBe(accountKey("k", "5001"));
     expect(accountKey("k", "5001")).not.toBe(accountKey("k", "5002"));
