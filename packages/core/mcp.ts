@@ -212,7 +212,7 @@ export async function runTool(
   const gate = o.approvals;
   // The policy is read inside the try: until it is known, the strictest stands.
   const caller: Caller = { tool: name, args, role, client: by.client, ...(by.agent ? { agent: by.agent } : {}), policy: "all", person: by.person, ...(by.approval !== undefined ? { approval: by.approval } : {}), passed: [], ...(by.asker !== undefined ? { asker: by.asker, turn: by.turn } : {}) };
-  const asked: ApprovalCall = { tool: name, args, role, client: by.client, ...(by.agent ? { agent: by.agent } : {}) };
+  const asked: ApprovalCall = { tool: name, args, role, client: by.client, ...(by.agent ? { agent: by.agent } : {}), ...(by.turn !== undefined ? { turn: by.turn } : {}) };
   let content: Array<{ type: "text"; text: string }>;
   if (!tool) {
     // Recorded too: a role reaching for a tool it does not hold is worth seeing.

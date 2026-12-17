@@ -36,7 +36,7 @@ the game's database. Quests the AI writes are ordinary quests the game runs and 
 | Server | Driver | What is supported |
 |---|---|---|
 | **SWG Source** (NGE; C++ engine, Java scripts, Oracle) | `swg-source` | Everything: 49 tools ([reference](docs/tools/swg-source.md)), storytelling, the web application and the studio |
-| **Core3** (SWGEmu Pre-CU; C++ engine, Lua scripts, MariaDB) | `core3` | Game-master support: 18 tools ([reference](docs/tools/core3.md)) that read the server and run Lua on it, each change with its undo; the web application with the activity log and the Tools page ([the driver](docs/core3.md)) |
+| **Core3** (SWGEmu Pre-CU; C++ engine, Lua scripts, MariaDB) | `core3` | Game-master support: 23 tools ([reference](docs/tools/core3.md)) that read the server and run Lua on it, each change with its undo; a staff mode with typed tools only (look up, warp, revive, grant within the budgets, spawn and clear) for the team's own requests; risky calls wait on the Approvals page; the web application with the activity log, approvals, what was given, modes, agents and the Tools page ([the driver](docs/core3.md)) |
 
 Core3 is an emulator of an earlier version of the game, and several systems the storytelling side
 builds on are not in it: the Chronicles quest builder, collections, and regional war scores. The
@@ -161,8 +161,8 @@ A person in the web application acts through the same tools, recorded as `operat
   call, tells the agent its number, and runs it when a person approves it on the Approvals page.
   What touches the economy, a protected character or everyone is held: it waits under every
   policy but the developer's and QA's, even for a mode a person lets act alone inside its list.
-  No tool takes anyone's yes as an argument (`swg-source`; Core3 still takes
-  `confirmed_by_owner`). A restart also needs nobody online and a fresh backup.
+  No tool takes anyone's yes as an argument, on either driver. A restart also needs nobody online
+  and a fresh backup.
 - **Journal and undo.** Every change is recorded. Granted objects, spawned creatures and scripted
   changes can be undone.
 - **Everything is logged.** Every tool call, an agent's or a person's, with its arguments and result, is in the activity log.

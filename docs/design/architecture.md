@@ -47,7 +47,6 @@ Nothing in the shared core assumes any row of this table.
 | `core/guides.ts` | Serves a driver's skills and system prompt as a guide tool, MCP resources and an MCP prompt |
 | `core/tool-docs.ts` | A use case and examples per tool, appended to each description; the check that every example fits its schema; the generated reference page |
 | `core/approvals.ts` | A risky action waits for a person: who a call stops for, and parking, approving, refusing and expiring it ([design](game-master.md#an-approval)) |
-| `core/guards.ts` | Core3 only, which keeps no approvals: stopping or restarting a server needs the owner's confirmation as an argument |
 | `server-driver/` | The operations every driver offers: status, who is online, logs, find and read server files, SQL, save, backup, guarded restart |
 | `docker-engine/` | The Docker Engine socket client (inspect, exec, logs, lifecycle), and a fake engine for tests |
 
@@ -131,8 +130,8 @@ needs nothing (Now, Agent activity, Tools, Settings, What the words mean) is on 
 - **Journal on disk**, with what each change did and how to undo it.
 - **Protected characters**, large grants, wide broadcasts, dangerous code, and stopping the server
   wait for a person. On `swg-source` the call is parked by the service and runs when a person
-  approves it in the web application; no tool takes anyone's yes as an argument. `core3` keeps
-  no approvals and still takes `confirmed_by_owner`.
+  approves it in the web application; no tool takes anyone's yes as an argument. The same holds
+  for `core3` (issue #240).
 - **Code that would stop a server is refused where it can be recognised**, for example a datatable
   call next to a file that is not a datatable.
 

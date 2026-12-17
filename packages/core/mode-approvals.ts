@@ -115,7 +115,10 @@ export function withModeApprovals<D extends PlanDesk = PlanDesk>(
       } catch {
         return { text: `${ERROR_PREFIX}the kept arguments cannot be read`, isError: true };
       }
-      return runTool(view, a.tool, args, { id: `approval-${a.id}`, client: a.client, role: role.name, person: by, approval: a.id, ...(a.agent ? { agent: { id: a.agent, name: a.agentName ?? a.agent } } : {}) });
+      // A call asked for in a turn of the runner acts, once approved, on the player who asked in that turn and nobody else.
+      const asked = a.turn !== undefined ? await (await store(settings)).getTurn(a.turn).catch(() => undefined) : undefined;
+      if (a.turn !== undefined && !asked) return { text: `${ERROR_PREFIX}the turn ${a.turn} this was asked in is not kept any more, so who asked cannot be said: nothing was done`, isError: true };
+      return runTool(view, a.tool, args, { id: `approval-${a.id}`, client: a.client, role: role.name, person: by, approval: a.id, ...(a.agent ? { agent: { id: a.agent, name: a.agentName ?? a.agent } } : {}), ...(asked ? { asker: asked.player, turn: asked.n } : {}) });
     },
     refused: async (a, by, why) => {
       if (a.ticket !== undefined) await desk?.planRefused(a, by, why);

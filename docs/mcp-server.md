@@ -181,8 +181,9 @@ These are in the server's file until the Settings page holds them (issue #135).
 A value that is not valid is left out and the default applies. The operator in the web
 application is a person and is never parked. The file is read at start. A mode's policy can also
 be chosen on the Modes page of the web application: that is saved in the store, wins over the
-file, and holds from the next call on (`approvalHours` is in the file only). Core3 keeps no
-approvals: its tools still take `confirmed_by_owner`.
+file, and holds from the next call on (`approvalHours` is in the file only). The Core3
+driver reads `approvalPolicy` and `approvalHours` the same way, for its two modes
+([core3.md](core3.md#modes-and-approvals-on-a-core3-server)).
 
 Endpoints: `POST /mcp` (Streamable HTTP, stateless, `Authorization: Bearer <token>`) and
 `GET /healthz` (no token; says only that the process is up).

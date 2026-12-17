@@ -9,6 +9,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { noteTellSent } from "../../packages/core/notices.js";
+import { createGiftKeeper, type GiftFrom, type Giver } from "../../packages/core/gifts.js";
 import {
   formatEvent,
   formatJournalEntry,
@@ -105,9 +106,9 @@ import {
   type EvalMode,
 } from "./eval.js";
 import { Refusal } from "./parse.js";
-import { asService, callerNow, isService, needsApproval, needsPerson } from "../../packages/core/approvals.js";
-import { aboveTable, arcBudgetLine, arcCost, creditValue, dayStart, fmt, insideFloor, left, overBudget, rewardGifts, rewardTable, totalValue, type Budgets, type GiftItem } from "../../packages/core/budget.js";
-import type { Gift, GiftSource } from "../../packages/core/store.js";
+import { asService, callerNow, needsApproval, needsPerson } from "../../packages/core/approvals.js";
+import { arcBudgetLine, arcCost, dayStart, fmt, left, rewardGifts, totalValue, type Budgets, type GiftItem } from "../../packages/core/budget.js";
+import type { Gift } from "../../packages/core/store.js";
 import { createStoryRunner, SCENE_TARGET } from "./storyrun.js";
 import { WAYPOINT_ACTIONS } from "./bridge.js";
 import { hasVerb, missingVerb } from "./hello.js";
@@ -340,28 +341,6 @@ interface ChronicleRecord {
   ended?: "complete" | "abandoned";
 }
 
-/** Who gives: the role and client of the call, the person behind it, and the approval that released it. */
-interface Giver {
-  role: string;
-  client: string;
-  /** The agent whose token the call came with (its id). */
-  agent?: string;
-  person?: string;
-  approval?: number;
-}
-
-/** Where a gift comes from when it is not the tool call itself: a quest's reward, a phase's payout. */
-interface GiftFrom {
-  source: GiftSource;
-  story?: string;
-  arc?: string;
-  phase?: number;
-  ref?: string;
-  text?: string;
-  /** The promise this grant keeps: that row becomes the record of it. */
-  promise?: number;
-  giver?: Giver;
-}
 
 const rewardText = (r: ChronicleReward) => (r.kind === "credits" ? `${r.count} credits` : r.kind === "xp" ? `${r.count} ${r.name} xp` : `${r.kind === "buff" ? "buff " : ""}${r.name}${r.count && r.count > 1 ? ` x${r.count}` : ""}`);
 
@@ -1071,12 +1050,6 @@ export function createGm(d: GmDeps) {
 
   const budgets: Budgets = { characterDay: s.budgetCharacterDay, arc: s.budgetArc, agentDay: s.budgetAgentDay };
 
-  /** Who is behind the running call; the service itself when nobody is. */
-  function giver(): Giver {
-    const c = callerNow();
-    return c ? { role: c.role, client: c.client, ...(c.agent ? { agent: c.agent.id } : {}), ...(c.person !== undefined ? { person: c.person } : {}), ...(c.approval !== undefined ? { approval: c.approval } : {}) } : { role: "service", client: "" };
-  }
-
   /** The character's level as the game has it now; undefined when it cannot be read (offline, the game is down). */
   async function levelOf(player: string, signal?: AbortSignal): Promise<number | undefined> {
     try {
@@ -1087,75 +1060,11 @@ export function createGm(d: GmDeps) {
     }
   }
 
-  /**
-   * Hold what is about to be given against the reward table and the budgets, before anything is
-   * sent to the game. `quests` is each quest's rewards on their own (a plain grant is one): the
-   * table is for one quest, the budgets are for all of it together. What is over goes to
-   * `needsPerson`: an agent's call waits for a person under every policy but the developer's and
-   * QA's `none`, a person's own call goes on with the
-   * reasons kept. The service's own work was approved before it began and is not asked about here.
-   */
-  async function holdToBudget(player: string, quests: ReadonlyArray<{ what: string; gifts: GiftItem[] }>, arc: string | undefined, signal?: AbortSignal): Promise<void> {
-    const all = quests.flatMap((q) => q.gifts);
-    if (!all.length || isService()) return;
-    const reasons: string[] = [];
-    if (!quests.every((q) => insideFloor(q.gifts))) {
-      const limit = rewardTable(await levelOf(player, signal));
-      for (const q of quests) reasons.push(...aboveTable(q.what, player, q.gifts, limit));
-    }
-    const store = await stories();
-    const since = dayStart(Date.parse(d.iso()));
-    const c = callerNow();
-    // A person's own action is not an agent's: only an agent's giving is held to the agent's day.
-    // An agent is counted by itself, also when it connects with its mode's token of the configuration;
-    // a call that names no agent (the store could not be read) counts as the role's and the client's.
-    const asks = c && !(c.person !== undefined && c.approval === undefined) ? c : undefined;
-    const agent = !asks
-      ? undefined
-      : asks.agent
-        ? { name: asks.agent.name, today: await store.giftSum({ agent: asks.agent.id, since }) }
-        : { name: asks.client ? `${asks.role} (${asks.client})` : asks.role, today: await store.giftSum({ role: asks.role, client: asks.client, agent: null, since }) };
-    reasons.push(
-      ...overBudget({
-        budgets,
-        value: totalValue(all),
-        player,
-        characterToday: await store.giftSum({ player, since }),
-        ...(agent ? { agent } : {}),
-        ...(arc ? { arc: { id: arc, spent: await store.giftSum({ arc }) } } : {}),
-      }),
-    );
-    if (reasons.length) needsPerson(reasons.join("; "));
-  }
-
-  /** Write a gift, or a quest's promised reward, into the record. Never fails the call that gave it. */
-  async function recordGift(player: string, item: GiftItem, state: Gift["state"], from: GiftFrom | undefined): Promise<void> {
-    try {
-      const by = from?.giver ?? giver();
-      await (await stories()).addGift({
-        ts: d.iso(),
-        role: by.role,
-        client: by.client,
-        ...(by.agent ? { agent: by.agent } : {}),
-        ...(by.person !== undefined ? { person: by.person } : {}),
-        ...(by.approval !== undefined ? { approval: by.approval } : {}),
-        player,
-        kind: item.kind,
-        ...(item.name ? { name: item.name } : {}),
-        amount: item.amount,
-        value: creditValue(item.kind, item.amount),
-        source: from?.source ?? "tool",
-        ...(from?.story ? { story: from.story } : {}),
-        ...(from?.arc ? { arc: from.arc } : {}),
-        ...(from?.phase !== undefined ? { phase: from.phase } : {}),
-        ...(from?.ref ? { ref: from.ref } : {}),
-        state,
-        text: from?.text ?? "",
-      });
-    } catch (e) {
-      console.error(`[swg-gamemaster] a gift to ${player} was not recorded: ${e instanceof Error ? e.message : String(e)}`);
-    }
-  }
+  // What is given is held to the table and the budgets, and recorded, as every driver does it (packages/core/gifts.ts).
+  const gifts = createGiftKeeper({ store: stories, budgets, iso: () => d.iso(), levelOf });
+  const giver = gifts.giver;
+  const holdToBudget = gifts.holdToBudget;
+  const recordGift = gifts.recordGift;
 
   /**
    * Does the service itself know of something this character did in the phase that is running?

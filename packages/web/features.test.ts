@@ -37,10 +37,10 @@ describe("what an instance has", () => {
     expect(featuresOf({ tools: [], resources: true })).toEqual([]);
   });
 
-  it("the Core3 driver's tools give none: its pages are the ones that need nothing", () => {
+  it("the Core3 driver's tools give approvals, a record of what was given and of characters; its service adds modes and agents", () => {
     const tools = [...names(core3.createTools(core3.resolveSettings({}), docker)), "guide"];
-    expect(featuresOf({ tools })).toEqual([]);
-    expect(pages([])).toEqual(["Now", "Agent activity", "Tools", "Settings", "What the words mean"]);
+    expect(featuresOf({ tools })).toEqual(["approvals", "characters", "budgets"]);
+    expect(featuresOf({ tools, modes: true, agents: true })).toEqual(["approvals", "characters", "budgets", "modes", "agents"]);
   });
 });
 

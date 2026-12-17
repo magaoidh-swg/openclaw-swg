@@ -1,0 +1,207 @@
+// The Core3 staff mode and the approvals of the Core3 driver (issue #240), against a made-up Core3
+// server (fake-core3.ts) behind the fake Docker engine. Calls go through runTool as an agent's
+// would: in a turn of the runner (the asker set by the service), from outside one, and as a person.
+import { afterEach, describe, expect, it } from "vitest";
+import { createDockerClient } from "../../packages/docker-engine/docker.ts";
+import { startFakeDocker } from "../../packages/docker-engine/fake-docker.ts";
+import { runTool, type McpOptions } from "../../packages/core/mcp.ts";
+import { withModeApprovals } from "../../packages/core/mode-approvals.ts";
+import { policyNow, saveMode } from "../../packages/core/modes.ts";
+import { insideModes } from "../../packages/core/roles.ts";
+import { sharedStore } from "../../packages/core/store.ts";
+import { laneOf } from "../../packages/core/turns.ts";
+import { madeUpCore3, type MadeUpCore3 } from "./fake-core3.ts";
+import { BOOK, changesSomething, DEVELOPER, roleOptions, STAFF } from "./roles.ts";
+import { manualClock, type SwgSettings } from "./server.ts";
+import { ring, staffEvent } from "./staff.ts";
+import { CORE3_FAKE_DOCKER, TEST_CONFIG } from "./test-config.ts";
+import { createTools, resolveSettings, withDocs } from "./tools.ts";
+import { guideTool } from "../../packages/core/guides.ts";
+import { GUIDES } from "./guides.generated.ts";
+
+const closers: Array<() => Promise<void>> = [];
+afterEach(async () => {
+  while (closers.length) await closers.pop()?.();
+});
+
+async function boot(prepare: (g: MadeUpCore3) => void = () => undefined) {
+  const game = madeUpCore3();
+  game.online.set("Ann", { zone: "tatooine", x: 100, y: 200, cash: 500, items: [] });
+  game.online.set("Bob", { zone: "naboo", x: 0, y: 0, cash: 0, items: [] });
+  game.scripts.add("object/tangible/food/crafted/dessert_bofa_treat.lua");
+  game.mobiles.add("rancor");
+  prepare(game);
+  const engine = await startFakeDocker(CORE3_FAKE_DOCKER);
+  closers.push(() => engine.close());
+  engine.set("game", game.container());
+  engine.set("game-db", game.container());
+  // A settings object of its own: the store is kept in memory under it, one for each test.
+  const settings: SwgSettings = { ...resolveSettings({ ...TEST_CONFIG, protectedCharacters: ["Owner"] }), socketPath: engine.socketPath, requestTimeoutMs: 5_000, luaWaitMs: 50, pollIntervalMs: 10 };
+  const docker = createDockerClient({ socketPath: engine.socketPath, timeoutMs: settings.requestTimeoutMs });
+  const plain: McpOptions = { name: "core3", version: "test", instructions: "", role: "developer", tools: [...createTools(settings, docker, manualClock("2026-12-11T00:00:00.000Z")), withDocs(guideTool("guide", GUIDES))] };
+  const { options, approvals } = withModeApprovals(BOOK, plain, settings);
+  const staff = roleOptions(options, STAFF);
+  const store = () => sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings);
+  let n = 0;
+  /** A call in a turn of the runner that `asker` started: the service says who asked, never the model. */
+  const inTurn = async (asker: string, tool: string, args: Record<string, unknown>) => {
+    const { turn } = await (await store()).queueTurn({ kind: "tell", name: "Holo", mode: "staff", player: asker, lane: laneOf("Holo", asker), text: "asked" }, "2026-12-11T00:00:00.000Z");
+    return runTool(staff, tool, args, { id: `t${++n}`, client: "runner", asker, turn: turn.n });
+  };
+  return { game, settings, options, staff, approvals, store, inTurn };
+}
+
+describe("the Core3 modes", () => {
+  it("the staff mode holds typed tools only: no code, no console, no database, and only it is answered inside", () => {
+    expect(STAFF.tools).toEqual(["guide", "approval", "status", "find", "read", "journal", "inspect", "player", "grant", "spawn"]);
+    for (const code of ["eval", "lua", "console", "sql", "script", "override", "restart", "backup", "save", "tell", "undo", "logs", "online"]) expect(STAFF.tools).not.toContain(code);
+    expect(insideModes(BOOK)).toEqual(["staff"]);
+    expect(DEVELOPER.inside).toBeUndefined();
+    expect(STAFF.forStaff).toBe(true);
+    // the developer asks a person by default: before approvals these calls needed the owner's yes as an argument
+    expect(DEVELOPER.policy).toBe("risky");
+  });
+
+  it("reads are known, and anything else is a change", () => {
+    expect(changesSomething("inspect", { player: "Ann" })).toBe(false);
+    expect(changesSomething("spawn", { action: "list" })).toBe(false);
+    expect(changesSomething("spawn", { action: "place" })).toBe(true);
+    expect(changesSomething("eval", { mode: "read" })).toBe(false);
+    expect(changesSomething("eval", {})).toBe(true);
+    expect(changesSomething("sql", { query: "select 1" })).toBe(false);
+    expect(changesSomething("sql", { query: "delete", write: true })).toBe(true);
+    expect(changesSomething("a_new_tool", {})).toBe(true);
+  });
+
+  it("a turn's tools are the staff mode's, and the staff mode cannot be set to ask nobody", async () => {
+    const { staff, settings } = await boot();
+    expect(staff.tools.map((t) => t.name).sort()).toEqual([...STAFF.tools].sort());
+    await expect(saveMode(BOOK, settings, "staff", { policy: "none" }, "operator", "T")).rejects.toThrow(/cannot ask nobody/);
+  });
+});
+
+describe("the staff mode in a turn", () => {
+  it("gives the one who asked credits, records the gift, and sends the module's own call", async () => {
+    const { game, inTurn, store } = await boot();
+    const r = await inTurn("ann", "grant", { kind: "credits", player: "Ann", amount: 500 });
+    expect(r.isError).toBe(false);
+    expect(r.text).toBe("Ann is given 500 credits (cash; they had 500).");
+    expect(game.online.get("Ann")!.cash).toBe(1000);
+    expect(game.snippets).toContain('return GameMaster:_give({player = "Ann", credits = 500})');
+    expect(await (await store()).giftSum({ player: "Ann", since: "2000-01-01T00:00:00.000Z" })).toBe(500);
+    expect(game.journal.some((l) => l.includes('"kind":"act"') && l.includes("grant 500 credits to Ann"))).toBe(true);
+  });
+
+  it("refuses a change for anyone but the asker, and anything from outside a turn, before the game is asked", async () => {
+    const { game, staff, inTurn } = await boot();
+    const other = await inTurn("ann", "grant", { kind: "credits", player: "Bob", amount: 100 });
+    expect(other.text).toMatch(/acts on ann only: grant for bob is refused, and not kept for approval/);
+    const outside = await runTool(staff, "spawn", { action: "place", player: "Ann", template: "rancor" }, { id: "x", client: "someone" });
+    expect(outside.text).toMatch(/acts only for the member of the team who asked in game/);
+    const nobody = await inTurn("ann", "player", { action: "revive" });
+    expect(nobody.isError).toBe(true);
+    expect(game.console).toEqual([]);
+    // reading anyone is allowed
+    expect((await inTurn("ann", "inspect", { player: "Bob" })).text).toMatch(/^Bob: naboo at x=0 y=0 \(outdoors\)/);
+  });
+
+  it("parks credits over the cap for a person, and runs them once approved", async () => {
+    const { game, inTurn, approvals, store } = await boot();
+    const r = await inTurn("ann", "grant", { kind: "credits", player: "Ann", amount: 20_000 });
+    expect(r.text).toMatch(/waiting for approval (\d+)/);
+    expect(game.console).toEqual([]);
+    const id = Number(/waiting for approval (\d+)/.exec(r.text)![1]);
+    // asked in a turn: the approval keeps the turn, and the approved call acts on its asker
+    expect((await (await store()).getApproval(id))?.turn).toBeTypeOf("number");
+    const a = await approvals.approve(id, "operator");
+    expect(a.state).toBe("done");
+    expect(game.online.get("Ann")!.cash).toBe(20_500);
+    const gifts = await (await store()).gifts({ player: "Ann", limit: 10 });
+    expect(gifts[0]).toMatchObject({ kind: "credits", amount: 20_000, person: "operator", approval: id });
+  });
+
+  it("anything for a protected character waits for a person", async () => {
+    const { game, inTurn } = await boot((g) => g.online.set("Owner", { zone: "tatooine", x: 0, y: 0, cash: 0, items: [] }));
+    expect((await inTurn("owner", "player", { action: "revive", player: "Owner" })).text).toMatch(/waiting for approval/);
+    expect(game.console).toEqual([]);
+  });
+
+  it("gives an item the scripts define, refuses one they do not and every terminal", async () => {
+    const { game, inTurn } = await boot();
+    const r = await inTurn("ann", "grant", { kind: "item", player: "Ann", template: "object/tangible/food/crafted/dessert_bofa_treat.iff", count: 2 });
+    expect(r.text).toBe("Ann is given 2 object/tangible/food/crafted/dessert_bofa_treat.iff into their inventory.");
+    expect(game.online.get("Ann")!.items).toHaveLength(2);
+    expect((await inTurn("ann", "grant", { kind: "item", player: "Ann", template: "object/tangible/made_up/nothing.iff" })).text).toMatch(/do not define/);
+    expect((await inTurn("ann", "grant", { kind: "item", player: "Ann", template: "object/tangible/terminal/terminal_character_builder.iff" })).text).toMatch(/terminals are never given/);
+    expect((await inTurn("ann", "grant", { kind: "item", player: "Ann", template: "object/tangible/food/crafted/dessert_bofa_treat.iff", count: 6 })).text).toMatch(/waiting for approval/);
+  });
+
+  it("spawns creatures on a ring around the asker, keeps them under the asker's tag, and clears them", async () => {
+    const { game, inTurn } = await boot();
+    const r = await inTurn("ann", "spawn", { action: "place", player: "Ann", template: "rancor", count: 3, distance: 10 });
+    expect(r.text).toBe("3 rancor spawned around Ann on tatooine, 10 m out. spawn action=clear player=Ann removes them.");
+    const kept = [...game.spawned.values()];
+    expect(kept.map((s) => s.event)).toEqual([staffEvent("Ann"), staffEvent("Ann"), staffEvent("Ann")]);
+    for (const s of kept) expect(Math.hypot(s.x - 100, s.y - 200)).toBeCloseTo(10, 0);
+    expect((await inTurn("ann", "spawn", { action: "list", player: "Ann" })).text).toMatch(/^3 spawned for Ann/);
+    expect((await inTurn("ann", "spawn", { action: "clear", player: "Ann" })).text).toBe("3 creature(s) spawned for Ann removed.");
+    expect(game.spawned.size).toBe(0);
+  });
+
+  it("refuses a creature the scripts do not name, and a character indoors, without spawning", async () => {
+    const { game, inTurn } = await boot((g) => (g.online.get("Bob")!.parent = "77"));
+    expect((await inTurn("ann", "spawn", { action: "place", player: "Ann", template: "made_up_beast" })).text).toMatch(/name no creature made_up_beast/);
+    expect((await inTurn("bob", "spawn", { action: "place", player: "Bob", template: "rancor" })).text).toMatch(/inside a building or a ship/);
+    expect(game.spawned.size).toBe(0);
+  });
+
+  it("warps on the asker's planet and revives", async () => {
+    const { game, inTurn } = await boot((g) => (g.online.get("Ann")!.dead = true));
+    expect((await inTurn("ann", "player", { action: "warp", player: "Ann", x: 3500, y: -4800 })).text).toBe("Ann is warped to x=3500 y=-4800 on tatooine, from x=100 y=200.");
+    expect(game.online.get("Ann")).toMatchObject({ x: 3500, y: -4800 });
+    expect((await inTurn("ann", "player", { action: "warp", player: "Ann", x: 9000, y: 0 })).isError).toBe(true);
+    expect((await inTurn("ann", "player", { action: "revive", player: "Ann" })).text).toBe("Ann is revived.");
+    expect(game.online.get("Ann")!.dead).toBe(false);
+  });
+
+  it("reads the scripts and the documents, never the configuration", async () => {
+    const { inTurn } = await boot();
+    expect((await inTurn("ann", "read", { path: "conf/config.lua" })).text).toMatch(/reads scripts\/, doc\/, docs\/ only/);
+  });
+});
+
+describe("the developer's approvals in place of confirmed_by_owner", () => {
+  it("an override waits for a person, then runs as approved", async () => {
+    const { game, options, approvals } = await boot();
+    const r = await runTool(options, "override", { action: "put", path: "managers/loot_manager.lua", content: "yellowChance = 1" }, { id: "1", client: "agent" });
+    expect(r.text).toMatch(/waiting for approval (\d+)/);
+    expect(game.overrides.size).toBe(0);
+    const id = Number(/waiting for approval (\d+)/.exec(r.text)![1]);
+    expect((await approvals.approve(id, "operator")).state).toBe("done");
+    expect([...game.overrides.keys()]).toEqual([`${TEST_CONFIG.agentScriptsDir}/managers/loot_manager.lua`]);
+  });
+
+  it("a dangerous eval and a restart wait, and nothing reaches the game", async () => {
+    const { game, options } = await boot();
+    expect((await runTool(options, "eval", { code: "return 1", mode: "dangerous" }, { id: "1", client: "agent" })).text).toMatch(/waiting for approval/);
+    expect((await runTool(options, "restart", { action: "restart" }, { id: "2", client: "agent" })).text).toMatch(/waiting for approval/);
+    expect(game.console).toEqual([]);
+  });
+
+  it("a developer set to ask nobody on the Modes page runs at once", async () => {
+    const { game, options, settings } = await boot();
+    await saveMode(BOOK, settings, "developer", { policy: "none" }, "operator", "T");
+    expect(await policyNow(BOOK, settings, "developer")).toBe("none");
+    const r = await runTool(options, "override", { action: "put", path: "managers/loot_manager.lua", content: "yellowChance = 1" }, { id: "1", client: "agent" });
+    expect(r.text).toMatch(/^installed managers\/loot_manager\.lua/);
+    expect(game.overrides.size).toBe(1);
+  });
+});
+
+describe("ring", () => {
+  it("puts each point at the distance, facing the centre", () => {
+    const points = ring(0, 0, 4, 10);
+    for (const p of points) expect(Math.hypot(p.x, p.y)).toBeCloseTo(10, 0);
+    expect(points[0]).toMatchObject({ x: 10, y: 0, heading: 270 });
+  });
+});

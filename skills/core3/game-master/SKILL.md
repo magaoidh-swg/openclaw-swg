@@ -53,8 +53,8 @@ Plus every Core3 global and wrapper (`CreatureObject`, `SceneObject`,
 |---|---|---|
 | `read` | Every lookup. Methods and globals that change state are refused | nothing |
 | `change` (default) | Changing the live game | `undo`: Lua that reverses it |
-| `dangerous` | Needs `os` or `io` | `confirmed_by_owner`; a backup is taken first |
-| `destructive` | Deleting objects from the database | `confirmed_by_owner`; a backup is taken first |
+| `dangerous` | Needs `os` or `io` | it waits for a person on the Approvals page (`waiting for approval <n>`); a backup is taken first once approved |
+| `destructive` | Deleting objects from the database | it waits for a person on the Approvals page (`waiting for approval <n>`); a backup is taken first once approved |
 
 Write the `undo` from what you read first: if you add 1000 credits, the undo
 subtracts 1000; if you grant a skill box, it surrenders it; if you spawn, it
@@ -62,8 +62,8 @@ destroys the spawned id (return the id from the change and use it). A change tha
 cannot be undone (a sent mail) gets an undo of `return "cannot undo: <why>"`.
 
 Protected characters (the server's `protectedCharacters` setting, named in the tool
-description) can only be read. Changing one needs `allow_protected` and
-`confirmed_by_owner`; only do that when the owner asks.
+description) can only be read. Changing one needs `allow_protected`, and the call
+waits for a person; only do that when the owner asks.
 
 ### Examples
 
@@ -124,8 +124,8 @@ restart:
   It is run on an empty `Core3` table before install; one bad line would drop the
   whole local config, so a failing file is refused.
 
-`list` and `cat` are free. `put` (the whole file) and `rm` need
-`confirmed_by_owner`: say the change, its effect, and that it applies at the next
+`list` and `cat` are free. `put` (the whole file) and `rm` wait for a person on the
+Approvals page: say the change, its effect, and that it applies at the next
 restart. A restart still follows the rules in scripts-and-safety.
 
 ## Talking to players: tell
@@ -156,6 +156,6 @@ owner's own character unasked.
 
 ## SQL
 
-`sql` is read-only unless `write` and `confirmed_by_owner` are set; a write
+`sql` is read-only unless `write` is set; a write waits for a person and
 takes a backup first. Characters' skills, items and positions are not in SQL; read
 them with `eval mode=read`.

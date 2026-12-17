@@ -9,6 +9,7 @@
 // to it for the rest of the process.
 
 import { posix } from "node:path";
+import { needsApproval, needsPerson } from "../../packages/core/approvals.js";
 import type { ExecResult } from "../../packages/docker-engine/docker.js";
 
 export class GmRefusal extends Error {
@@ -128,7 +129,8 @@ export function luaString(text: string): string {
 
 export interface JournalEntry {
   t: string;
-  kind: "eval" | "undo" | "sql" | "override" | "tell";
+  /** `act`: a typed tool's call of the game master module (staff.ts), with Lua the service wrote. */
+  kind: "eval" | "undo" | "sql" | "override" | "tell" | "act";
   id?: string;
   mode?: string;
   code?: string;
@@ -187,7 +189,6 @@ export interface EvalParams {
   code?: unknown;
   mode?: unknown;
   undo?: unknown;
-  confirmed_by_owner?: unknown;
   allow_protected?: unknown;
   instruction_budget?: unknown;
   spawn_budget?: unknown;
@@ -297,13 +298,9 @@ export function createGm(d: GmDeps) {
           "mode=change needs `undo`: a Lua snippet that reverses this change (undo runs it). For a lookup use mode=read.",
         );
       }
-      const confirmed = p.confirmed_by_owner === true;
-      if ((mode === "dangerous" || mode === "destructive") && !confirmed) {
-        throw new GmRefusal(`mode=${mode} needs confirmed_by_owner=true: ask the owner first and say exactly what it will do.`);
-      }
-      if (p.allow_protected === true && !confirmed) {
-        throw new GmRefusal("allow_protected needs confirmed_by_owner=true: protected characters are changed only when the owner asks.");
-      }
+      // A person decides, on the Approvals page: the call is parked here, before anything is sent.
+      if (mode === "dangerous" || mode === "destructive") needsPerson(`a ${mode} eval: ${mode === "destructive" ? "it may delete rows from the game's object database" : "it can use os and io on the game server"}`);
+      if (p.allow_protected === true) needsPerson(`an eval that may change a protected character (${d.protectedCharacters.join(", ") || "none configured"})`);
       let backupNote = "";
       if (mode === "dangerous" || mode === "destructive") {
         backupNote = `backup first: ${(await d.backup(`pre-eval-${mode}`, signal)).split("\n")[0]}\n`;
@@ -340,7 +337,7 @@ export function createGm(d: GmDeps) {
         .join("\n");
     },
 
-    async override(action: unknown, path: unknown, content: unknown, confirmed: unknown, signal?: AbortSignal): Promise<string> {
+    async override(action: unknown, path: unknown, content: unknown, signal?: AbortSignal): Promise<string> {
       const dir = d.agentScriptsDir();
       if (action === "list") {
         const r = await d.exec(["sh", "-c", 'cd "$1" 2>/dev/null && find managers config -type f 2>/dev/null | sort', "sh", dir], {
@@ -357,15 +354,13 @@ export function createGm(d: GmDeps) {
         const r = await d.exec(["cat", abs], { allowFail: true, signal });
         return r.code === 0 ? numberLines(r.stdout, 1, READ_MAX_LINES) : `${path}: no such override`;
       }
-      if (confirmed !== true) {
-        throw new GmRefusal(`override ${String(action)} needs confirmed_by_owner=true: it changes the server at its next restart. Ask the owner first.`);
-      }
+      if (action !== "put" && action !== "rm") throw new GmRefusal("action must be list, cat, put or rm");
+      needsApproval(`override ${action} ${path}: it changes how the server plays from its next restart`);
       if (action === "rm") {
         await d.exec(["rm", "-f", abs], { signal });
         await journal({ kind: "override", detail: `rm ${path}`, ok: true }, signal);
         return `removed ${path}; applies at the next restart`;
       }
-      if (action !== "put") throw new GmRefusal("action must be list, cat, put or rm");
       if (typeof content !== "string" || !content.trim()) throw new GmRefusal("put needs content: the whole file");
       const tmp = `${d.evalDir}/override-${d.now()}.lua`;
       await d.exec(["sh", "-c", 'mkdir -p "$(dirname "$1")" && cat > "$1"', "sh", tmp], { input: content, signal });
@@ -398,15 +393,54 @@ export function createGm(d: GmDeps) {
       return pretty(result.json);
     },
 
-    async sql(query: unknown, write: unknown, confirmed: unknown, signal?: AbortSignal): Promise<string> {
+    /**
+     * A typed call of the game master module (staff.ts): `code` is Lua the service writes, never a
+     * model, and returns the module's own result table. A change is journalled with `what`; a read
+     * is not. `result` is that table, or the eval's own error when the snippet did not run.
+     */
+    async act(
+      what: string,
+      code: (module: string) => string,
+      opts: { read?: boolean; allowProtected?: boolean; spawnBudget?: number; itemBudget?: number },
+      signal?: AbortSignal,
+    ): Promise<{ id: string; result: Record<string, unknown> }> {
+      const mode: EvalMode = opts.read ? "read" : "change";
+      const r = await runEval(code, mode, { allowProtected: opts.allowProtected, spawnBudget: opts.spawnBudget, itemBudget: opts.itemBudget }, signal);
+      let result: Record<string, unknown> = { ok: false, error: "unreadable_result" };
+      try {
+        const parsed = JSON.parse(r.json) as { ok?: boolean; results?: unknown[] };
+        const first = Array.isArray(parsed.results) ? parsed.results[0] : undefined;
+        result = parsed.ok === false || typeof first !== "object" || first === null ? (parsed as Record<string, unknown>) : (first as Record<string, unknown>);
+      } catch {
+        // reported as unreadable
+      }
+      if (mode !== "read") await journal({ kind: "act", id: r.id, detail: what, ok: r.ok && result.ok !== false }, signal);
+      return { id: r.id, result };
+    },
+
+    /** Does this file exist under the server's scripts? `rel` is relative to scripts/, checked by the caller. */
+    async scriptExists(rel: string, signal?: AbortSignal): Promise<boolean> {
+      const r = await d.exec(["test", "-f", posix.join(d.coreDir, "scripts", rel)], { allowFail: true, signal });
+      return r.code === 0;
+    },
+
+    /** Does a mobile template of this name exist (`CreatureTemplates:addCreatureTemplate(<x>, "<name>")` under scripts/mobile)? */
+    async mobileExists(name: string, signal?: AbortSignal): Promise<boolean> {
+      if (!/^[a-z0-9_]{1,80}$/.test(name)) return false;
+      const r = await d.exec(["grep", "-rqE", `addCreatureTemplate\\([A-Za-z0-9_]+, *"${name}"\\)`, posix.join(d.coreDir, "scripts", "mobile")], { allowFail: true, signal });
+      return r.code === 0;
+    },
+
+    async sql(query: unknown, write: unknown, signal?: AbortSignal): Promise<string> {
       const q = typeof query === "string" ? query.trim() : "";
       if (!q) throw new GmRefusal("usage: one SQL query");
       if (isReadOnlySql(q)) return d.sql(q, signal);
-      if (write !== true || confirmed !== true) {
+      if (write !== true) {
         throw new GmRefusal(
-          "read-only by default: one SELECT, SHOW, DESCRIBE, EXPLAIN or WITH statement. A write needs write=true and confirmed_by_owner=true (ask the owner first); a backup is taken before it runs.",
+          "read-only by default: one SELECT, SHOW, DESCRIBE, EXPLAIN or WITH statement. A write needs write=true, and waits for a person on the Approvals page; a backup is taken before it runs.",
         );
       }
+      needsPerson("a write to the game's database (accounts, characters, the galaxy)");
       const backupLine = (await d.backup("pre-sql-write", signal)).split("\n")[0];
       const out = await d.sql(q, signal);
       await journal({ kind: "sql", code: q, ok: !/exited \d+/.test(out), detail: backupLine }, signal);

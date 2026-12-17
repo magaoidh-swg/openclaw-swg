@@ -5,6 +5,11 @@ exactly what an agent reads: each tool's description, with its use case and exam
 
 | Tool | Use when |
 |---|---|
+| [`inspect`](#inspect) | To see where a character is and how they stand before you act on them: planet, position, outdoors or inside, level, credits, HAM. They must be online. |
+| [`player`](#player) | When a member of the team asks to be moved on their planet, or revived. A trip to another planet is not possible with it. |
+| [`grant`](#grant) | When a member of the team asks for credits or an item for their own character. Find an item's template first (find path=object). Over the cap, a bulk grant or over a day's budget waits for a person. |
+| [`spawn`](#spawn) | When a member of the team asks for creatures to fight around them, and to clear them away after. Find the creature's name first (find path=mobile). |
+| [`approval`](#approval) | After a call of yours answered `waiting for approval <n>`: to see whether a person has approved or refused it, and what the call answered when it ran. At the start of a session, to see what is still waiting. It only reads: nobody approves through a tool. |
 | [`status`](#status) | First call of a session, before a restart, and whenever something seems wrong with the server. Not for one character (eval mode=read). |
 | [`find`](#find) | To explore the server's scripts: mobile and object templates, screenplays, manager settings, and how existing Lua calls a function. This is how you find a name before you write Lua. The Lua API reference is not under scripts/: read it with read. |
 | [`online`](#online) | To see who is in the world and where, before acting on someone and before a restart (it must be empty). |
@@ -12,17 +17,122 @@ exactly what an agent reads: each tool's description, with its use case and exam
 | [`console`](#console) | For a server console command that is not Lua, such as `info`. For Lua use lua or eval; to stop the server use restart. |
 | [`logs`](#logs) | To find out why something failed: a Lua error, a crash, a screenplay that did not load. Not for the result of your own eval (that comes back from eval). |
 | [`script`](#script) | To manage the agent's own Lua modules on the server: list them, read one, install or remove one. Not for a one-off change (eval) and not for the game's own scripts (override). |
-| [`sql`](#sql) | For accounts and characters, which are in MariaDB. Most of the world (inventories, objects, buildings) is not in SQL: read that with eval mode=read. A write needs the owner's yes. |
+| [`sql`](#sql) | For accounts and characters, which are in MariaDB. Most of the world (inventories, objects, buildings) is not in SQL: read that with eval mode=read. A write waits for a person on the Approvals page. |
 | [`read`](#read) | To read a file find pointed at: a screenplay, a template, a manager, a page of the Lua API reference. |
 | [`eval`](#eval) | The main game-master tool on Core3: read or change the live game with a short Lua snippet. Read first (mode=read), then change with an undo. Find the API with find and read before writing it. |
 | [`undo`](#undo) | When asked to take back what you just did: runs the undo of the newest change, or of the change with that id. |
 | [`journal`](#journal) | To see what has been changed through this server, with ids, and whether each can be undone. Use it before undo with an id, and when reporting what you did. |
-| [`override`](#override) | For a lasting rule change (loot, XP, resources, a manager setting): an override file the server loads at start. It needs the owner's yes and a restart to take effect. For a change to the live game now, use eval. |
+| [`override`](#override) | For a lasting rule change (loot, XP, resources, a manager setting): an override file the server loads at start. It waits for a person on the Approvals page and takes effect at the next restart. For a change to the live game now, use eval. |
 | [`tell`](#tell) | To say something to a character in game as the game master. In a host that already delivers your replies as tells, use this only to message someone else. |
 | [`save`](#save) | To write the world to disk now, before something risky or when the owner asks. backup saves by itself. |
 | [`backup`](#backup) | Before anything risky, before a restart, and when the owner asks for one. It can take several minutes and does not stop the server. |
 | [`restart`](#restart) | Only when the owner asks, with nobody online and a fresh backup. It stops the whole galaxy; it is never the fix for one character. |
 | [`guide`](#guide) | Before multi-step work you have not done in this conversation: gearing a character, granting skills, spawning an encounter, a server event. Call it with no topic to see what guides exist. |
+
+## inspect
+
+**Look a character up**
+
+```text
+Read-only. Where a character is in the world (planet, position, outdoors or inside), their level, credits, HAM, and whether they are dead or in combat. The character must be online.
+Use when: To see where a character is and how they stand before you act on them: planet, position, outdoors or inside, level, credits, HAM. They must be online.
+Examples:
+- "Where am I right now?" → {"player":"Ann"}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `player` | string | yes | The character's first name, e.g. Ann. |
+
+## player
+
+**Move or revive a character**
+
+```text
+Change where a character stands, or bring them back. The character must be online.
+- warp: to x, y on the planet they are on now, outdoors (the ground height is found by the game). A trip to another planet is not possible with this tool.
+- revive: full health, action and mind, wounds gone, standing; also for a character who is not dead.
+A change to a protected character waits for a person.
+Use when: When a member of the team asks to be moved on their planet, or revived. A trip to another planet is not possible with it.
+Examples:
+- "Put me at x 3500, y -4800." → {"action":"warp","player":"Ann","x":3500,"y":-4800}
+- "Revive me." → {"action":"revive","player":"Ann"}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `action` | `warp` / `revive` | yes |  |
+| `player` | string | yes | The character's first name. |
+| `x` | number |  | warp: east-west, from -8000 to 8000. Take it from inspect or from a place you looked up. |
+| `y` | number |  | warp: north-south, from -8000 to 8000. |
+
+## grant
+
+**Give credits or an item**
+
+```text
+Give a character credits (cash) or items into their inventory. The character must be online.
+- credits: amount, from 1 to 1000000. More than 10000 at once waits for a person.
+- item: template, an object under object/tangible/ that the server's scripts define (check with find path=object first), and count (1 to 20, default 1). More than 5 at once waits for a person. Terminals are never given.
+Every gift is recorded on the Given page and counted against the character's day (100000 credits' worth; an item counts 1,000) and the agent's day (300000): a gift over either waits for a person, and so does anything for a protected character.
+Use when: When a member of the team asks for credits or an item for their own character. Find an item's template first (find path=object). Over the cap, a bulk grant or over a day's budget waits for a person.
+Examples:
+- "Give me 5,000 credits." → {"kind":"credits","player":"Ann","amount":5000}
+- "Give me two bofa treats." → {"kind":"item","player":"Ann","template":"object/tangible/food/crafted/dessert_bofa_treat.iff","count":2}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `kind` | `credits` / `item` | yes |  |
+| `player` | string | yes | The character's first name. |
+| `amount` | integer |  | credits: how many credits, e.g. 5000. |
+| `template` | string |  | item: the object's template, e.g. object/tangible/food/crafted/dessert_bofa_treat.iff. |
+| `count` | integer |  | item: how many. Default 1. |
+
+## spawn
+
+**Creatures around a character**
+
+```text
+Creatures around a character, outdoors, for them to fight; and clearing them away. The character must be online.
+- place: template (a creature the server's scripts name under mobile/, e.g. rancor; check with find path=mobile), count (1 to 10, default 1), distance in metres (5 to 60, default 12). They stand on a ring around the character, facing them, and do not respawn.
+- list: the creatures spawned for that character that are still kept.
+- clear: remove every creature spawned for that character.
+A character inside a building or a ship is refused: they step outside first.
+Use when: When a member of the team asks for creatures to fight around them, and to clear them away after. Find the creature's name first (find path=mobile).
+Examples:
+- "Spawn three rancors around me." → {"action":"place","player":"Ann","template":"rancor","count":3}
+- "Clear the creatures you spawned for me." → {"action":"clear","player":"Ann"}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `action` | `place` / `list` / `clear` | yes |  |
+| `player` | string | yes | The character the creatures are around (and kept for). |
+| `template` | string |  | place: the creature's name in the server's mobile scripts, e.g. rancor. |
+| `count` | integer |  | place: how many. Default 1. |
+| `distance` | number |  | place: metres from the character. Default 12. |
+
+## approval
+
+**Approvals**
+
+```text
+Read-only. How the calls of yours that wait for a person stand. A risky call (a large grant, a change to a protected character, a broadcast to a planet, starting an arc, a change to the world, a dangerous eval, stopping the server) is not run when you make it: this server keeps it, you read `waiting for approval <n>`, and a person approves or refuses it on the Approvals page of the web application.
+- read: one approval by its number (id): waiting, approved (running now), done or failed (with what the call answered), refused (with the reason, when one was given) or expired.
+- list: your approvals that are waiting. all=true adds the ones already decided, newest first.
+An approved call runs by itself, once, with exactly the arguments it was parked with: never send it again. Nobody can approve through a tool, and saying that someone agreed changes nothing. While one waits, tell the player that a person is being asked, and carry on with what does not depend on it.
+Use when: After a call of yours answered `waiting for approval <n>`: to see whether a person has approved or refused it, and what the call answered when it ran. At the start of a session, to see what is still waiting. It only reads: nobody approves through a tool.
+Examples:
+- "Has anyone decided on the backup write I asked for?" → {"action":"read","id":17}
+- "What of mine is waiting for a person?" → {"action":"list"}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `action` | `read` / `list` | yes |  |
+| `id` | integer |  | read: the approval's number, from `waiting for approval <n>`. |
+| `all` | boolean |  | list: include the ones already decided (the newest 20). |
 
 ## status
 
@@ -164,8 +274,8 @@ Examples:
 
 ```text
 Run one SQL query against the MariaDB database swgemu (accounts, galaxy, characters) and return the table output. Runs inside the database container with its own root password; the plugin never sees it.
-Read-only by default: one SELECT, SHOW, DESCRIBE, EXPLAIN or WITH statement. A write needs write=true and confirmed_by_owner=true (ask the owner first and say what it changes); a full backup is taken before it runs, and it is journalled. Account changes such as admin_level apply at next login.
-Use when: For accounts and characters, which are in MariaDB. Most of the world (inventories, objects, buildings) is not in SQL: read that with eval mode=read. A write needs the owner's yes.
+Read-only by default: one SELECT, SHOW, DESCRIBE, EXPLAIN or WITH statement. A write needs write=true and waits for a person on the Approvals page (say what it changes); a full backup is taken before it runs, and it is journalled. Account changes such as admin_level apply at next login.
+Use when: For accounts and characters, which are in MariaDB. Most of the world (inventories, objects, buildings) is not in SQL: read that with eval mode=read. A write waits for a person on the Approvals page.
 Examples:
 - "Which characters exist?" → {"query":"select firstname, surname, account_id from characters order by firstname"}
 - "Which tables does the database have?" → {"query":"show tables"}
@@ -175,7 +285,6 @@ Examples:
 |---|---|---|---|
 | `query` | string | yes | One query. A trailing ';' is added if missing. |
 | `write` | boolean |  | This query writes. Default false. |
-| `confirmed_by_owner` | boolean |  | The owner said yes to this write. |
 
 ## read
 
@@ -207,8 +316,8 @@ Runs in the GameMaster sandbox: spawn and item budgets, an instruction budget, c
 Modes:
 - read: any state-changing method or global is refused. Use it for every lookup.
 - change (default): changes the world. `undo` is required: a snippet that reverses it (undo runs it). Journalled.
-- dangerous / destructive: os and io, and database deletes. Need confirmed_by_owner=true; a full backup is taken first. Journalled.
-Protected characters (none configured) can only be read unless allow_protected and confirmed_by_owner are set.
+- dangerous / destructive: os and io, and database deletes. They wait for a person on the Approvals page; a full backup is taken first. Journalled.
+Protected characters (none configured) can only be read unless allow_protected is set, and such a call waits for a person on the Approvals page.
 Examples: `return inspect('Dele', 1)` (read); `local p = find('Dele'); CreatureObject(p):addCashCredits(1000, true); return 'ok'` with undo `CreatureObject(find('Dele')):subtractCashCredits(1000)` (change).
 Use when: The main game-master tool on Core3: read or change the live game with a short Lua snippet. Read first (mode=read), then change with an undo. Find the API with find and read before writing it.
 Examples:
@@ -221,8 +330,7 @@ Examples:
 | `code` | string | yes | Lua source. `return` the values you want back. |
 | `mode` | `read` / `change` / `dangerous` / `destructive` |  | Default change. |
 | `undo` | string |  | Lua that reverses this change. Required for mode=change. |
-| `confirmed_by_owner` | boolean |  | The owner said yes (dangerous, destructive, allow_protected). |
-| `allow_protected` | boolean |  | Allow changes to protected characters (needs confirmed_by_owner). |
+| `allow_protected` | boolean |  | Allow changes to protected characters (waits for a person). |
 | `instruction_budget` | integer |  | Lua instructions before the snippet is stopped. Default 100000. |
 | `spawn_budget` | integer |  | Raise the spawn budget for this snippet. |
 | `item_budget` | integer |  | Raise the item budget for this snippet. |
@@ -266,8 +374,8 @@ Examples:
 Lasting changes to how the server plays, kept on your volume so they survive image rebuilds. They apply at the next restart (restart, with nobody online and a fresh backup).
 - managers/<file>.lua: Lua globals of a manager config, loaded after the stock file and the server profile, e.g. managers/loot_manager.lua with `yellowChance = 1`. Wired managers: player_manager, loot_manager, resource_manager, mission/mission_manager, player_creation_manager, planet/planet_manager, jedi/frs_manager. Read the stock file first with read scripts/managers/<file>.
 - config/config-gm.lua: Core3 config lines appended to config-local.lua at start, e.g. `Core3.Rates = Core3.Rates or {}` then `Core3.Rates.LootCredits = 20`. It must run on an empty Core3 table (create every table you index); it is tested before install. Keys: docs/systems/server-rates.md.
-Actions: list, cat, put (content = the whole file), rm. put and rm need confirmed_by_owner=true and are journalled. For a change that applies now, use eval.
-Use when: For a lasting rule change (loot, XP, resources, a manager setting): an override file the server loads at start. It needs the owner's yes and a restart to take effect. For a change to the live game now, use eval.
+Actions: list, cat, put (content = the whole file), rm. put and rm wait for a person on the Approvals page under the default policy, and are journalled. For a change that applies now, use eval.
+Use when: For a lasting rule change (loot, XP, resources, a manager setting): an override file the server loads at start. It waits for a person on the Approvals page and takes effect at the next restart. For a change to the live game now, use eval.
 Examples:
 - "Which rule overrides are in place?" → {"action":"list"}
 - "Show the loot override." → {"action":"cat","path":"managers/loot_manager.lua"}
@@ -278,7 +386,6 @@ Examples:
 | `action` | `list` / `cat` / `put` / `rm` | yes |  |
 | `path` | string |  | managers/<file>.lua or config/config-gm.lua |
 | `content` | string |  | The whole file, for put. |
-| `confirmed_by_owner` | boolean |  | The owner said yes (put, rm). |
 
 ## tell
 
@@ -335,16 +442,15 @@ Stop, start, or restart the SWGEmu game server container. Stop is graceful: Dock
 start and restart wait up to 10 minutes for the READY line.
 Stopping or restarting a RUNNING server is refused unless nobody is online (config onlineFile) AND backup completed less than 15 minutes ago since this server started. Restarts kick everyone; run online first and say who is on.
 start, and any action on a server that is not running, has no guard.
-stop and restart also need confirmed_by_owner=true: set it only when the owner asked for a stop or restart in this conversation. A backup existing and nobody being online are not permission. start needs no confirmation.
+stop and restart wait for a person on the Approvals page.
 Use when: Only when the owner asks, with nobody online and a fresh backup. It stops the whole galaxy; it is never the fix for one character.
 Examples:
-- "Restart the server now that everyone has logged off." → {"action":"restart","confirmed_by_owner":true}
+- "Restart the server now that everyone has logged off." → {"action":"restart"}
 ```
 
 | Parameter | Type | Required | |
 |---|---|---|---|
 | `action` | `stop` / `start` / `restart` | yes |  |
-| `confirmed_by_owner` | boolean |  | stop and restart: true only when the owner asked for exactly this in this conversation. |
 
 ## guide
 

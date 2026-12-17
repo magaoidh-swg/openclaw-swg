@@ -43,7 +43,7 @@ export const TOOL_DOCS: ToolDocs = {
     ],
   },
   sql: {
-    when: "For accounts and characters, which are in MariaDB. Most of the world (inventories, objects, buildings) is not in SQL: read that with eval mode=read. A write needs the owner's yes.",
+    when: "For accounts and characters, which are in MariaDB. Most of the world (inventories, objects, buildings) is not in SQL: read that with eval mode=read. A write waits for a person on the Approvals page.",
     examples: [
       { ask: "Which characters exist?", args: { query: "select firstname, surname, account_id from characters order by firstname" } },
       { ask: "Which tables does the database have?", args: { query: "show tables" } },
@@ -89,7 +89,7 @@ export const TOOL_DOCS: ToolDocs = {
     ],
   },
   override: {
-    when: "For a lasting rule change (loot, XP, resources, a manager setting): an override file the server loads at start. It needs the owner's yes and a restart to take effect. For a change to the live game now, use eval.",
+    when: "For a lasting rule change (loot, XP, resources, a manager setting): an override file the server loads at start. It waits for a person on the Approvals page and takes effect at the next restart. For a change to the live game now, use eval.",
     examples: [
       { ask: "Which rule overrides are in place?", args: { action: "list" } },
       { ask: "Show the loot override.", args: { action: "cat", path: "managers/loot_manager.lua" } },
@@ -109,7 +109,39 @@ export const TOOL_DOCS: ToolDocs = {
   },
   restart: {
     when: "Only when the owner asks, with nobody online and a fresh backup. It stops the whole galaxy; it is never the fix for one character.",
-    examples: [{ ask: "Restart the server now that everyone has logged off.", args: { action: "restart", confirmed_by_owner: true } }],
+    examples: [{ ask: "Restart the server now that everyone has logged off.", args: { action: "restart" } }],
+  },
+  approval: {
+    when: "After a call of yours answered `waiting for approval <n>`: to see whether a person has approved or refused it, and what the call answered when it ran. At the start of a session, to see what is still waiting. It only reads: nobody approves through a tool.",
+    examples: [
+      { ask: "Has anyone decided on the backup write I asked for?", args: { action: "read", id: 17 } },
+      { ask: "What of mine is waiting for a person?", args: { action: "list" } },
+    ],
+  },
+  inspect: {
+    when: "To see where a character is and how they stand before you act on them: planet, position, outdoors or inside, level, credits, HAM. They must be online.",
+    examples: [{ ask: "Where am I right now?", args: { player: "Ann" } }],
+  },
+  player: {
+    when: "When a member of the team asks to be moved on their planet, or revived. A trip to another planet is not possible with it.",
+    examples: [
+      { ask: "Put me at x 3500, y -4800.", args: { action: "warp", player: "Ann", x: 3500, y: -4800 } },
+      { ask: "Revive me.", args: { action: "revive", player: "Ann" } },
+    ],
+  },
+  grant: {
+    when: "When a member of the team asks for credits or an item for their own character. Find an item's template first (find path=object). Over the cap, a bulk grant or over a day's budget waits for a person.",
+    examples: [
+      { ask: "Give me 5,000 credits.", args: { kind: "credits", player: "Ann", amount: 5000 } },
+      { ask: "Give me two bofa treats.", args: { kind: "item", player: "Ann", template: "object/tangible/food/crafted/dessert_bofa_treat.iff", count: 2 } },
+    ],
+  },
+  spawn: {
+    when: "When a member of the team asks for creatures to fight around them, and to clear them away after. Find the creature's name first (find path=mobile).",
+    examples: [
+      { ask: "Spawn three rancors around me.", args: { action: "place", player: "Ann", template: "rancor", count: 3 } },
+      { ask: "Clear the creatures you spawned for me.", args: { action: "clear", player: "Ann" } },
+    ],
   },
   guide: {
     when: "Before multi-step work you have not done in this conversation: gearing a character, granting skills, spawning an encounter, a server event. Call it with no topic to see what guides exist.",

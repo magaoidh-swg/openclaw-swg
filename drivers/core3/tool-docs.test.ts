@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { NeedsApproval } from "../../packages/core/approvals.ts";
 import { guideTool } from "../../packages/core/guides.ts";
 import { docProblems, renderToolDocs } from "../../packages/core/tool-docs.ts";
 import { createDockerClient } from "../../packages/docker-engine/docker.ts";
@@ -31,11 +32,10 @@ describe("tool documentation", () => {
 });
 
 describe("restart", () => {
-  it("stop and restart are refused without the owner's confirmation, before anything reaches Docker", async () => {
+  it("stop and restart wait for a person, before anything reaches Docker (the socket here answers nothing)", async () => {
     const restart = tools.find((t) => t.name === "restart");
     for (const action of ["stop", "restart"]) {
-      const result = await restart?.execute("t", { action });
-      expect(result?.content[0]?.text).toMatch(new RegExp(`^error: ${action} stops the whole galaxy`));
+      await expect(restart!.execute("t", { action })).rejects.toThrow(NeedsApproval);
     }
   });
 });

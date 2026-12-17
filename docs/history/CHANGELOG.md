@@ -6,6 +6,43 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### Core3: approvals in place of `confirmed_by_owner`, and a staff mode with typed tools (issue #240, part 2)
+
+**Read this before you update a running Core3 server.**
+
+- **`confirmed_by_owner` is gone from every Core3 tool.** A dangerous or destructive `eval`,
+  `allow_protected`, a `sql` write, an `override` put or remove, and `restart` stop or restart
+  now **wait for a person on the Approvals page**: the agent reads `waiting for approval <n>`, and
+  the call runs once a person approves it. The Core3 developer mode asks a person by default
+  (`risky`); the owner may set it to ask nobody on the Modes page or with `approvalPolicy` in the
+  settings file. An agent that sends `confirmed_by_owner` is not refused: the argument is ignored.
+  Tell the Core3 agent's operator that its risky calls now wait for the web application.
+- **The Core3 service now keeps more in its store**: the approvals, the modes' settings, the
+  agents (made at the first start: Developer and Staff) and the gifts, beside the activity log.
+  No store migration: the tables were there. On a Core3 service with neither
+  `SWG_MCP_DATABASE_URL` nor `SWG_MCP_STATE_DIR` they are kept in memory and lost at a restart,
+  parked calls included: set one.
+- **New pages on a Core3 server**: Approvals, Given, Modes, Agents and Characters.
+
+What it adds:
+
+- **A staff mode** for the server's team asking in game for themselves, with typed tools only,
+  whose Lua the service writes over the fork's game master module: `inspect`, `player` (warp on
+  the planet the character is on, revive), `grant` (credits, or items whose template the scripts
+  define), `spawn` (creatures the mobile scripts name on a ring around the character, and `clear`).
+  It never holds `eval`, `lua`, `console`, `sql`, `script`, `override`, `backup` or `restart`
+  (the owner's question on #240, answered by its recommendation). It changes only the character
+  of the one who asked, in a turn of the runner; a gift over the cap (`creditsCap`, 10,000), a
+  bulk grant (`bulkCount`, 5) or over a day's budget (`budgetCharacterDay`, `budgetAgentDay`)
+  waits for a person, and so does anything for a protected character. It is answered in game in
+  part 3 of #240; until then it has no tells to answer.
+- A trip to another planet is not a typed tool yet (magaoidh-swg/swgemu-Core3#118).
+- **Fixed, on both drivers:** a call a turn of the runner parked (a staff gift over a budget, for
+  example) failed when a person approved it, refused as "from outside a turn". An approval now
+  keeps the turn it was asked in, and the approved call acts on that turn's player.
+- The budget check and record of a gift moved to `packages/core/gifts.ts`, shared by both
+  drivers.
+
 ### The Roadmap page (#191, slice 5)
 
 No store migration, nothing to set.
