@@ -188,6 +188,31 @@ function behaves(name: string, open: () => Promise<Store>) {
       expect((await clock(t + MIN)).schedule.filter((m) => m.what === "drafted" && [winter.id, spring.id].includes(m.arc))).toEqual([]);
     });
 
+    it("archiving next year's draft is a person's no: no further copy is written, ever, and the arc it came from says so once; an arc that ran and was archived still gets its one (#305)", async () => {
+      const s = await get();
+      const t = T0 + 50 * DAY;
+      const fair = await approved(s, id("yr-fair"), { starts: t - 2 * DAY, data: { schedule: { startBy: iso(t - DAY), repeat: "yearly" } } });
+      await armArc(s, fair, "operator", iso(t - 3 * DAY));
+      await clock(t);
+      const copy = (await s.kvGet(`arc.yearly.${fair.id}`)) ?? "";
+      expect(copy).toBe(`${fair.id}-y2028`);
+      // a person archives the draft, never approved, never armed, never run
+      await s.setContentState(copy, "archived", "operator", iso(t + MIN));
+      for (let i = 2; i < 6; i++) expect((await clock(t + i * MIN)).schedule.filter((m) => m.what === "drafted")).toEqual([]);
+      expect(await s.kvGet(`arc.yearly.${copy}`)).toBeUndefined();
+      expect(await s.getContent(`${fair.id}-y2029`)).toBeUndefined();
+      const log = await logOf(fair.id);
+      expect(log).toContain(`[schedule] next year's draft ${copy} was archived before it ran: a person declined it for 2028. No other copy is written for that year`);
+      expect(log.match(/declined it/g)).toHaveLength(1);
+      // an arc that ran and was then archived is over: its one copy is written
+      const ran = await approved(s, id("yr-ran"), { starts: t - 2 * DAY, data: { schedule: { repeat: "yearly" } } });
+      await s.startArcRun(ran.id, iso(t));
+      await s.updateArcRun(ran.id, { state: "ended", ended: iso(t + MIN), endCause: "last_phase" }, iso(t + MIN));
+      await s.setContentState(ran.id, "archived", "operator", iso(t + MIN));
+      expect((await clock(t + 7 * MIN)).schedule.filter((m) => m.what === "drafted").map((m) => m.arc)).toEqual([ran.id]);
+      expect(await s.kvGet(`arc.yearly.${ran.id}`)).toBe(`${ran.id}-y2028`);
+    });
+
     it("misses an arc whose window closed, and says so when it closed while the clock was not running", async () => {
       const s = await get();
       const t = T0 + 20 * DAY;
