@@ -173,6 +173,9 @@ export function NowPage() {
                     ) : null}
                   </div>
                 ) : null}
+                {bridgeWords(o.bridge)?.scripts ? (
+                  <div className={bridgeWords(o.bridge)?.scripts?.detached ? "text-muted-foreground" : "text-amber-600 dark:text-amber-400"}>{bridgeWords(o.bridge)?.scripts?.text}.</div>
+                ) : null}
                 {o.online ? <Code>{o.online}</Code> : null}
                 {o.error ? <div className="text-muted-foreground">Server details unavailable: {o.error}</div> : null}
               </CardContent>

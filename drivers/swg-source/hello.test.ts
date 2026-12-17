@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { BRIDGE_METHODS } from "./bridge.ts";
-import { answers, BRIDGE_ANSWERS_SINCE, BRIDGE_NEWEST, BRIDGE_SINCE, bridgeCheck, bridgeSummary, bridgeZero, hasVerb, lacking, missingVerb, parseHello } from "./hello.ts";
+import { answers, BRIDGE_ANSWERS_SINCE, BRIDGE_NEWEST, BRIDGE_SINCE, bridgeCheck, bridgeSummary, bridgeZero, detachesScripts, hasVerb, lacking, missingVerb, parseHello } from "./hello.ts";
 
 const BOOT = "2026-12-16T06:00:00.000000000Z";
 const HELLO = "protocol=2 bridge=1 verbs=act,actor,ask,hello,map,motd,news,ping,resource,waypoint,world eval=0 scene=naboo";
@@ -19,7 +19,24 @@ describe("what the bridge says it is", () => {
     expect(BRIDGE_SINCE.weather).toBe(3);
     // what place's line of sight answers from bridge 6 (issue #238) is a later answer of a verb, not a verb
     expect(BRIDGE_ANSWERS_SINCE.placeSight).toBe(6);
-    expect(BRIDGE_NEWEST).toBe(6);
+    // what world (kind object) and prop create loses its template's scripts from bridge 7 (issue #267): an answer, not a verb
+    expect(BRIDGE_ANSWERS_SINCE.detached).toBe(7);
+    expect(BRIDGE_NEWEST).toBe(7);
+  });
+
+  it("reads detached= from hello, and takes a bridge 7 that does not say it as one that detaches (issue #267)", () => {
+    const seven = parseHello("protocol=2 bridge=7 verbs=hello,place,prop,world eval=0 scene=naboo detached=1", BOOT);
+    expect(seven).toMatchObject({ bridge: 7, scene: "naboo", detached: true });
+    expect(detachesScripts(seven)).toBe(true);
+    expect(seven && bridgeSummary(seven)).toBe("bridge 7, protocol 2, 4 verbs, eval off, the scripts of what it places detached; not in this game: " + (seven ? lacking(seven).map((l) => l.use).join("; ") : "") + ` (bridge ${seven ? Math.max(...lacking(seven).map((l) => l.since)) : 0} has them: update the game's scripts)`);
+    expect(detachesScripts(parseHello("protocol=2 bridge=7 verbs=hello,world eval=0 detached=0", BOOT))).toBe(false);
+    expect(detachesScripts(parseHello("protocol=2 bridge=7 verbs=hello,world eval=0", BOOT))).toBe(true);
+    // an older bridge has no such field and keeps every script: the service's refusal is the only lock
+    const six = parseHello("protocol=2 bridge=6 verbs=hello,place,prop,world eval=0 scene=naboo", BOOT);
+    expect(six?.detached).toBeUndefined();
+    expect(detachesScripts(six)).toBe(false);
+    expect(detachesScripts(bridgeZero(BOOT))).toBe(false);
+    expect(detachesScripts(undefined)).toBe(false);
   });
 
   it("reads a later answer of a verb only from a game whose hello reports that bridge or later", () => {

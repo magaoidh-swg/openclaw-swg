@@ -68,6 +68,9 @@ export const BRIDGE_ANSWERS_SINCE = {
   // place's v= also answers "@" (within a building's bounds) and "~" (the engine's cached answer of an earlier point)
   // (issue #238; swgsource-dsrc pull request 24)
   placeSight: 6,
+  // what world (kind object) and prop create has its template's scripts detached unless the call says scripts=keep;
+  // hello says so with detached=1 (issue #267; swgsource-dsrc pull request 25)
+  detached: 7,
 } as const;
 
 /** Whether this game's bridge gives that later answer. */
@@ -102,6 +105,8 @@ export interface BridgeInfo {
   eval?: boolean;
   /** The planet of the game server that answered. */
   scene?: string;
+  /** Whether the game says it detaches a template's scripts from what world (kind object) and prop create (`detached=1`, bridge 7 and later); undefined when it did not say. */
+  detached?: boolean;
 }
 
 /** A game that does not answer `hello`: the verbs every bridge had before the scripts carried a version. */
@@ -110,7 +115,7 @@ export function bridgeZero(boot: string): BridgeInfo {
 }
 
 /**
- * The text of a `hello` reply: `protocol=2 bridge=1 verbs=act,actor,… eval=1 scene=tatooine`.
+ * The text of a `hello` reply: `protocol=2 bridge=1 verbs=act,actor,… eval=1 scene=tatooine` (bridge 7 adds `detached=1`).
  * Undefined when it is not one (no bridge version, or no verbs).
  */
 export function parseHello(text: string, boot: string): BridgeInfo | undefined {
@@ -121,6 +126,7 @@ export function parseHello(text: string, boot: string): BridgeInfo | undefined {
   const protocol = Number(field("protocol"));
   const evalOn = field("eval");
   const scene = field("scene");
+  const detached = field("detached");
   return {
     boot,
     hello: true,
@@ -129,8 +135,16 @@ export function parseHello(text: string, boot: string): BridgeInfo | undefined {
     verbs: verbs.sort(),
     ...(evalOn === "1" || evalOn === "0" ? { eval: evalOn === "1" } : {}),
     ...(scene && /^[a-z0-9_]{1,40}$/.test(scene) ? { scene } : {}),
+    ...(detached === "1" || detached === "0" ? { detached: detached === "1" } : {}),
   };
 }
+
+/**
+ * Whether this game takes its template's scripts off what world (kind object) and prop create: what its hello says,
+ * or, when it says nothing of it, whether its bridge is 7 or later. False for an older bridge, whose objects work as
+ * their templates say: the service's refusal of working templates is then the only lock.
+ */
+export const detachesScripts = (info: BridgeInfo | undefined): boolean => (info?.hello ? (info.detached ?? answers(info, "detached")) : false);
 
 export const hasVerb = (info: BridgeInfo, verb: BridgeMethod): boolean => info.verbs.includes(verb);
 
@@ -163,7 +177,7 @@ export function lacking(info: BridgeInfo): Array<{ verb: BridgeMethod; since: nu
 export function bridgeSummary(info: BridgeInfo): string {
   const lacks = lacking(info);
   const head = info.hello
-    ? `bridge ${info.bridge}, protocol ${info.protocol}, ${info.verbs.length} verbs, eval ${info.eval === undefined ? "unknown" : info.eval ? "on" : "off"}`
+    ? `bridge ${info.bridge}, protocol ${info.protocol}, ${info.verbs.length} verbs, eval ${info.eval === undefined ? "unknown" : info.eval ? "on" : "off"}${detachesScripts(info) ? ", the scripts of what it places detached" : ""}`
     : "bridge 0 (the game does not answer hello: its scripts are from before the bridge carried a version)";
   if (!lacks.length) return head;
   const need = Math.max(...lacks.map((l) => l.since));

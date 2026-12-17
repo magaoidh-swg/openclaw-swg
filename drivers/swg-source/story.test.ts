@@ -207,6 +207,8 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
           return { code: 0, stdout: `OK ${params.id} stopped=${name} ${facts()}\n` };
         }
         // bridge 6: the verb place says when its line of sight is not to be trusted (issue #238)
+        // bridge 7: what world (kind object) and prop create loses its template's scripts unless the call says scripts=keep (issue #267)
+        if (m[1] === "hello" && more.detaching === true) return { code: 0, stdout: `OK ${params.id} protocol=2 bridge=7 verbs=${[...BRIDGE_ONE, "place", "weather", "lair", "holiday"].join(",")} eval=0 scene=tatooine detached=1\n` };
         if (m[1] === "hello" && more.placeSight === true) return { code: 0, stdout: `OK ${params.id} protocol=2 bridge=${more.helloBridge ?? 6} verbs=${[...BRIDGE_ONE, "place"].join(",")} eval=0 scene=tatooine\n` };
         if (m[1] === "hello") return { code: 0, stdout: more.placeVerb === true ? `OK ${params.id} protocol=2 bridge=3 verbs=${[...BRIDGE_ONE, "place"].join(",")} eval=0 scene=tatooine\n` : `OK ${params.id} protocol=2 bridge=1 verbs=${BRIDGE_ONE.join(",")} eval=1 scene=tatooine\n` };
         if (m[1] === "resource") {
@@ -2358,6 +2360,40 @@ describe("approvals: a risky action waits for a person", () => {
       expect((await agent("world", { action: "place", kind: "object", template: bank, ...at })).text).not.toContain("working object");
       expect(sent("world")).toHaveLength(1);
     });
+
+    for (const [age, more, bridge, detached] of [
+      ["bridge 7, which takes the scripts off", { detaching: true }, 7, true],
+      ["bridge 6, which ignores scripts=keep", { placeSight: true, helloBridge: 6 }, 6, false],
+    ] as const) {
+      it(`only the developer's working object keeps its template's scripts: scripts=keep is sent for nothing else (${age}; issue #267)`, async () => {
+        const { agent, sent, store, server, world } = await service(undefined, { approvalPolicy: {}, ...more });
+        const bank = "object/tangible/terminal/terminal_bank.iff";
+        const builder = "object/tangible/terminal/terminal_character_builder.iff";
+        const tent = "object/static/structure/general/camp_tent_s01.iff";
+        const at = { planet: "tatooine", x: 64, z: -5104 };
+        // the Now page's card is told whether this game takes the scripts off
+        expect(await server.gm.bridgeView()).toMatchObject({ bridge, detached });
+        expect(await server.gm.bridgeStatus()).toContain(detached ? ", the scripts of what it places detached" : `bridge ${bridge}, protocol 2`);
+        // the developer's terminal keeps its scripts, and the stored change says so for when it is placed again after a restart
+        expect((await agent("world", { action: "place", kind: "object", template: bank, ...at })).text).toContain("with its template's scripts kept (the developer's mode): it works as its template says");
+        // scenery placed by the developer loses them
+        expect((await agent("world", { action: "place", kind: "object", template: tent, ...at, x: 70 })).text).not.toContain("scripts kept");
+        expect(sent("world").filter((c) => c.params.action === "place").map((c) => `${c.params.template} ${c.params.scripts ?? "-"}`)).toEqual([`${bank} keep`, `${tent} -`]);
+        const kept = (await store.worldChanges()).map((c) => (JSON.parse(c.spec) as { scripts?: string }).scripts ?? "-");
+        expect(kept.sort()).toEqual(["-", "keep"]);
+        // when the game has lost both, they are placed again as each change says: the bank still keeps its scripts
+        for (const c of await store.worldChanges()) for (const oid of JSON.parse(c.objects) as string[]) world.gone.add(oid);
+        await server.gm.syncWorldNow();
+        const again = sent("world").filter((c) => c.params.action === "place").slice(2);
+        expect(new Set(again.map((c) => `${c.params.template} ${c.params.scripts ?? "-"}`))).toEqual(new Set([`${bank} keep`, `${tent} -`]));
+        // a prop: the developer's character builder keeps its scripts, the default crate does not
+        expect((await agent("prop", { player: "kira", name: "A terminal", text: "Use me.", template: builder })).text).not.toContain("error");
+        expect((await agent("prop", { player: "kira", name: "A crate", text: "Inside." })).text).not.toContain("error");
+        // the game master's crate never keeps them, and its working objects are refused as before
+        expect((await agent("prop", { player: "kira", name: "A crate", text: "Inside." }, "gamemaster")).text).not.toContain("error");
+        expect(sent("prop").map((c) => `${c.params.name} ${c.params.scripts ?? "-"}`)).toEqual(["A terminal keep", "A crate -", "A crate -"]);
+      });
+    }
 
     it("support cannot give credits, skills, experience or any item that is not a quest item, even when a person approves", async () => {
       const { agent, approvals, store, calls, sent } = await service();

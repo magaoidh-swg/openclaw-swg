@@ -91,7 +91,7 @@ voice chat details are never written. The service opens a ticket for it
 | `world` | `action` (`place`, `check`, `remove`, `gcw`); see below. No player | reply: `objects=`, `alive=`, `removed=`, or `region= imperial=` |
 | `wake` | `player`, `story` (a story id), `title` | `OK <id> written`; writes a `story` event with `kind` `returned` |
 | `news` | `action` (`set`, `clear`), `scene`, and for `set` `title` (up to 60 characters) and `text` (1 to 1000 characters); see below. No player | reply: `set scene=<scene> chars=<n>` or `cleared scene=<scene>` |
-| `hello` | Bridge 1. Nothing but `id`; see below | reply: `protocol= bridge= verbs= eval= scene=` |
+| `hello` | Bridge 1. Nothing but `id`; see below | reply: `protocol= bridge= verbs= eval= scene=`, and from bridge 7 `detached=` |
 | `ask` | Bridge 1. `player`, `ask` (the question's id), `kind` (`yesno`, `list`, `text`), `text`, `title`, `choices`; see below | event; the answer is a later `answer` event |
 | `map` | Bridge 1. `action` (`add`, `remove`, `check`), `scene`, `oid`, and for `add` `name`, `category`, `sub`; see below. No player | reply: `added=`, `removed=`, or `on=` |
 | `waypoint` | Bridge 1. `player`, `action` (`add`, `remove`, `list`); see below | event; `add` with `objects`: the waypoint |
@@ -171,8 +171,9 @@ completed task by its number in the order they are done. `advance` takes `task`,
 is refused for a task that is not open.
 
 **Props.** The `prop` verb (`player`, `template`, `name`, `text`, `minutes`, and optionally
-`x` and `z`, `chronicle` and `task`) places an existing object for one player, a few metres
-from them or at a place on their planet, and attaches `gm.gm_prop`. The result carries the
+`x` and `z`, `chronicle` and `task`, and from bridge 7 `scripts`) places an existing object for one player, a few metres
+from them or at a place on their planet, and attaches `gm.gm_prop`. From bridge 7 the template's own
+scripts are detached first, unless the call says `scripts=keep` (see [what a placed object keeps](#what-a-placed-object-keeps-bridge-7)). The result carries the
 object's id. When that player uses it, or opens it when it is a container, the script shows the
 text and writes a `prop` event with kind `found`; if it belongs to a chronicle and the player is
 on that task, the task is completed first, and otherwise the player is told "not yet" and nothing
@@ -207,7 +208,7 @@ and places it again after a restart.
 
 | `action` | Params | Reply |
 |---|---|---|
-| `place`, `kind=object` | `change` (`[a-z0-9_-]{1,32}`), `scene`, `x`, `z`, `template` (under `object/static/` or `object/tangible/`), `name`, `yaw` | `objects=<oid>` |
+| `place`, `kind=object` | `change` (`[a-z0-9_-]{1,32}`), `scene`, `x`, `z`, `template` (under `object/static/` or `object/tangible/`), `name`, `yaw`, and from bridge 7 `scripts` (`keep`, or left out) | `objects=<oid>`. From bridge 7 the template's scripts are detached unless `scripts=keep` (below) |
 | `place`, `kind=npc` | `change`, `scene`, `x`, `z`, `mobile`, `name`, `count` (1–8), `radius` (0–60), `level` (0 = the creature's own), `yaw`, `mood`, `attackable`, `wander`, `listens` (0/1), `respawn` (30–3600 s) | `objects=<keeper oid> actors=<oid>,…` |
 | `check` | `oids` | `alive=<oid>,…`: those that are still there |
 | `remove` | `oids` | `removed=<oid>,…` |
@@ -223,6 +224,31 @@ so it reports what players say near it and can be directed with `actor`.
 
 Everything the verb makes carries the objvar `gm_world` with the change's id; `check` and
 `remove` touch nothing else.
+
+#### What a placed object keeps (bridge 7)
+
+From bridge 7, what `world` (`kind=object`) and `prop` create has its template's scripts detached
+(`detachAllScripts`) right after `createObject`, before its name, facing and objvars are set, so a
+terminal placed so cannot bank, sell or build characters. The call keeps them with `scripts=keep`;
+any other value of `scripts` is refused before anything is created (`ERROR <id> scripts: keep, or
+leave it out` for `world`, a failed result with that detail for `prop`). `prop` attaches
+`gm.gm_prop` after the detach. Characters (`world kind=npc`, `scene`, `spawn`), a `lair` and what
+`grant` gives keep their scripts: a creature needs its AI, a lair is its spawner script, and a gift
+is meant to work as the game's item.
+
+The detach is not total. A template's scripts are attached inside `createObject`, so each one's
+**`OnAttach`** and **`OnInitialize`** have already run when the detach comes, and the detach runs
+each one's **`OnDetach`** (a script whose `OnDetach` answers `SCRIPT_OVERRIDE` stays). Every later
+trigger (a menu, a use, a container opened, a message, `OnDestroy`) no longer reaches them, but
+what those three handlers did stays: `planet_map.map_loc` of a bank terminal, for one, puts the
+object on the planetary map in `OnInitialize`. The service's own refusal of working templates in
+every mode but the developer's ([the note](../knowledge/a-placed-object-works-as-its-template-says.md))
+is therefore the first lock, and the detach the second.
+
+The service sends `scripts=keep` only for a call of the developer's mode, and only for a template
+it read to do something (not scenery, a container or a sign); it keeps that choice with the world
+change, so the object is placed the same way after a restart. A bridge older than 7 ignores the
+parameter and keeps every script. `hello` answers `detached=1` from bridge 7.
 
 `gcw` adds points with the engine's own `adjustGcwImperialScore` / `adjustGcwRebelScore`. The
 percentile in the reply is the one before the game's next recalculation. There is no undo in the
@@ -250,7 +276,8 @@ the game that this game has no news terminals, and sends nothing.
 `OK h1 protocol=2 bridge=1 verbs=act,actor,ask,…,world eval=1 scene=tatooine`: the protocol, the
 version of the bridge's scripts (section 6), every verb the console can call (read from the script
 class itself, so the list cannot fall behind), whether eval is switched on, and the planet of the
-game server that answered. It changes nothing.
+game server that answered. From bridge 7 it ends with `detached=1`: what `world` and `prop` place
+loses its template's scripts ([above](#what-a-placed-object-keeps-bridge-7)). It changes nothing.
 
 A game whose scripts are from before the version has no such console handler and answers the call
 with no `OK`/`ERROR` line. The caller takes that, after a `ping` that was answered, as **bridge 0**.
@@ -515,6 +542,7 @@ Two numbers, both in `script/gm/gm_bridge.java`, and both in the `hello` reply.
 | 4 | `holiday` (issue #154) | [swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) pull request 22 |
 | 5 | `lair` (issue #226) | [swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) pull request 23 |
 | 6 | No new verb. `place` answers `v=@` and `v=~` (issue #238): the service reads them from this bridge on (`BRIDGE_ANSWERS_SINCE`) | [swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) pull request 24 |
+| 7 | No new verb. What `world` (`kind=object`) and `prop` place loses its template's scripts unless the call says `scripts=keep`; `hello` answers `detached=1` (issue #267; `BRIDGE_ANSWERS_SINCE`) | [swgsource-dsrc](https://github.com/magaoidh-swg/swgsource-dsrc) pull request 25 |
 
 **What a caller does with it.** The service asks `hello` once for each start of the game, and
 again when the game has restarted (a new image can bring new scripts). It keeps the table above

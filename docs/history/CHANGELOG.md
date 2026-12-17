@@ -6,6 +6,26 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### Bridge 7: what the game master places loses its template's scripts (#267)
+
+No store migration, nothing to set. **Needs the GM bridge at swgsource-dsrc `1485e08` (tag
+`gm-bridge-7`) or later** for the second lock; an older game works as before, with the service's
+refusal of working templates as its only lock, and the Now page says so.
+
+- **The bridge the service knows is 7** (`BRIDGE_ANSWERS_SINCE.detached` in
+  `drivers/swg-source/hello.ts`): `parseHello` reads `detached=`, `status` and the Now page's Server
+  card say that the game takes the scripts off what it places, and warn when its bridge is older.
+  `--bridge-check` now asks for bridge 7.
+- **`scripts=keep`** is sent with `world` (kind object) and `prop` only for a call of the developer's
+  mode, and only for a template read to do something (`keepsScripts` in `packages/core/world.ts`).
+  The world change keeps that choice, so the object is placed the same way after a restart. No tool
+  takes it as an argument; an older bridge ignores it.
+- **The protocol** (`docs/design/gm-bridge-protocol.md`): the `world` and `prop` rows, `hello`, the
+  version table, and what a placed object keeps: the template's `OnAttach`, `OnInitialize` and
+  `OnDetach` still run once, so the service's refusal stays the first lock.
+- The bridge's manifest needs no change for bridge 7; `scripts/bridge-release.mjs` cuts
+  `gm-bridge-7` from the forks' tags as it is.
+
 ### Core3: the game's events start turns (#264)
 
 **Read this before you update a running server.** Store migration 34 (a column on `name`). Nothing

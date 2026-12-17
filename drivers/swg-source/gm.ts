@@ -106,7 +106,8 @@ import {
   type EvalMode,
 } from "./eval.js";
 import { Refusal } from "./parse.js";
-import { asService, callerNow, needsApproval, needsPerson } from "../../packages/core/approvals.js";
+import { asService, callerNow, isService, needsApproval, needsPerson } from "../../packages/core/approvals.js";
+import { DEVELOPER_NAME } from "../../packages/core/roles.js";
 import { arcBudgetLine, arcCost, dayStart, fmt, left, payoutAt, rewardGifts, rewardTable, totalValue, type Budgets, type GiftItem } from "../../packages/core/budget.js";
 import type { Gift } from "../../packages/core/store.js";
 import { createStoryRunner, SCENE_TARGET } from "./storyrun.js";
@@ -161,7 +162,7 @@ import {
 } from "../../packages/core/news.js";
 import type { Headline } from "../../packages/core/store.js";
 import { canonPlaceLines } from "../../packages/core/spots.js";
-import { ANSWERS_ID, checkWorldSpec, townNear, WorldProblem, worldId, worldText, type WorldSpec } from "../../packages/core/world.js";
+import { ANSWERS_ID, checkWorldSpec, keepsScripts, townNear, WorldProblem, worldId, worldText, type WorldSpec } from "../../packages/core/world.js";
 import type { WorldChange } from "../../packages/core/store.js";
 import { createGround, type LiveType } from "./ground.js";
 import { createHolidays } from "./holidays.js";
@@ -407,6 +408,18 @@ export function createGm(d: GmDeps) {
   const names = createNames({ exec: d.exec, mainPath: d.mainPath, now: d.now });
   /** What an object template does, from the game's own files (templates.ts): the roles refuse a working one. */
   const templateClass = createTemplateReader({ exec: d.exec, mainPath: d.mainPath, now: d.now });
+  /** Whether this call places the template with its scripts kept (scripts=keep): the developer's mode, for a template that does something. */
+  const keepScriptsOf = async (template: string | undefined, signal?: AbortSignal): Promise<boolean> =>
+    !!template && !isService() && callerNow()?.role === DEVELOPER_NAME && keepsScripts(true, await templateClass(template, signal).catch(() => undefined));
+  /** A world change placed by hand in the developer's mode with its template's scripts kept: its stored spec says so, and only the world tool writes that. */
+  const keptScripts = (c: WorldChange): boolean => {
+    if (c.arc !== undefined || c.key !== c.id) return false;
+    try {
+      return (JSON.parse(c.spec) as { scripts?: unknown }).scripts === "keep";
+    } catch {
+      return false;
+    }
+  };
 
   /**
    * Do the game's own quest tables name this item (a static item or an object template)? That is
@@ -558,6 +571,8 @@ export function createGm(d: GmDeps) {
             yaw: spec.yaw,
             name,
             template: spec.template,
+            // bridge 7 takes the template's scripts off what it places, unless the developer kept them; older bridges ignore it
+            scripts: spec.kind === "object" && keptScripts(c) ? "keep" : undefined,
             mobile,
             count: spec.count,
             radius: spec.radius,
@@ -2923,10 +2938,12 @@ export function createGm(d: GmDeps) {
       if (phase) needsApproval(`a world change is seen by every player there and stays until it is removed: ${worldText(spec)} (inside phase ${phase.n} "${phase.title}" of the running arc "${phase.arc}", which places ${spec.kind === "npc" ? "characters" : "objects"} on ${spec.planet})`);
       else needsPerson(`a world change is seen by every player there and stays until it is removed: ${worldText(spec)}`);
       const id = worldId(Math.random, spec.answers === true);
-      await store.addWorldChange({ id, key: id, kind: spec.kind, spec: JSON.stringify(spec) }, d.iso());
+      // the developer's working object keeps its template's scripts, now and when it is placed again after a restart
+      const keep = spec.kind === "object" && (await keepScriptsOf(spec.template, signal));
+      await store.addWorldChange({ id, key: id, kind: spec.kind, spec: JSON.stringify(keep ? { ...spec, scripts: "keep" } : spec) }, d.iso());
       await api.syncWorld(signal);
       const c = await store.getWorldChange(id);
-      if (c?.state === "applied") return `world change ${id}: ${worldText(spec)}\nin the game now${c.result && c.result !== "placed" ? ` (${c.result.replace(/^placed; /, "")})` : ""}. It is put back after a restart and stays until world action=remove change=${id}`;
+      if (c?.state === "applied") return `world change ${id}: ${worldText(spec)}\nin the game now${c.result && c.result !== "placed" ? ` (${c.result.replace(/^placed; /, "")})` : ""}${keep ? ", with its template's scripts kept (the developer's mode): it works as its template says" : ""}. It is put back after a restart and stays until world action=remove change=${id}`;
       if (zone && isWaiting(c?.result)) return `world change ${id}: ${worldText(spec)}\n${notPlacedYet(zone)}. world action=remove change=${id} gives it up`;
       return `world change ${id}: ${worldText(spec)}\nNOT in the game: ${c?.result ?? "the game is not up"}. It is tried again every few minutes; world action=remove change=${id} gives it up`;
     },
@@ -3260,7 +3277,9 @@ export function createGm(d: GmDeps) {
           placeNote = at.text;
         } else placeNote = "place not checked: the game did not say which planet the character is on";
       }
-      const detail = `prop "${name}" for ${player}${placed === 2 ? ` at ${params.x} ${params.z}` : " next to them"}${quest ? `, completing task ${params.task} of chronicle ${params.chronicle}` : ""}, ${minutes} min`;
+      // bridge 7 takes the template's scripts off a prop, unless the developer keeps them for a template that does something
+      if (await keepScriptsOf(template, signal)) params.scripts = "keep";
+      const detail = `prop "${name}" for ${player}${placed === 2 ? ` at ${params.x} ${params.z}` : " next to them"}${quest ? `, completing task ${params.task} of chronicle ${params.chronicle}` : ""}, ${minutes} min${params.scripts ? ", its template's scripts kept" : ""}`;
       const out = await asyncVerb("prop", params, { tool: "prop", player, detail, undoable: true }, signal);
       const oid = /objects=(\d+)/.exec(out)?.[1];
       if (oid && story) {
