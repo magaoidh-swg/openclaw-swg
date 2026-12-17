@@ -311,6 +311,11 @@ one that runs. Two things must be true for a turn to run:
   needed; a small local model is not enough.
 - The mode's agent is switched on on the **Agents** page. Switching it off stops its turns.
 
+**The review job** (issue #144) runs under the same switch. A review a person asks for on the
+Feedback page, or the weekly one when it is switched on there, waits as a queued run until the
+Studio claims it (every ten seconds) with the model of the job **Reviewing feedback** on the Settings
+page. A Studio with `STUDIO_RUNNER=false` runs no review: the run stays queued.
+
 On a server whose agent host also answers that name through its plugin, the player would get two
 answers: switch "Answered here" on only for a name the host does not answer.
 

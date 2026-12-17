@@ -18,7 +18,7 @@ export const LESSON_TEXT_MAX = 200;
 export const LESSONS_MAX_SCOPE = 20;
 export const LESSONS_MAX_ALL = 10;
 /** The scopes that are not one name's. */
-export const LESSON_SCOPES = ["all", "job:chat", "job:story", "job:arc", "names"] as const;
+export const LESSON_SCOPES = ["all", "job:chat", "job:story", "job:arc", "job:review", "names"] as const;
 export type LessonScope = string;
 export const LESSON_STATES = ["active", "retired"] as const;
 export type LessonState = (typeof LESSON_STATES)[number];

@@ -580,7 +580,7 @@ describe("the operator's actions", () => {
     const { base, store } = await startWith(true);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const list = async (at = base): Promise<any> => (await fetch(`${at}/api/prompts`)).json();
-    expect(await list()).toMatchObject({ actions: true, slots: [{ slot: "job:chat", versions: [] }, { slot: "job:story", versions: [] }, { slot: "job:arc", versions: [] }] });
+    expect(await list()).toMatchObject({ actions: true, slots: [{ slot: "job:chat", versions: [] }, { slot: "job:story", versions: [] }, { slot: "job:arc", versions: [] }, { slot: "job:review", versions: [] }] });
     const save = (path: string, body: unknown, at = base) => fetch(`${at}/api/prompts/job/${path}`, { method: "POST", body: JSON.stringify(body) });
     const made = { text: "Write every story as a ballad.", base: "0123456789abcdef", why: "the owner likes songs" };
     expect((await save("voice", made)).status).toBe(404);

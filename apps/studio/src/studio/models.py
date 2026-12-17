@@ -25,7 +25,7 @@ from strands.models.openai import OpenAIModel
 from studio.config import Settings
 
 type ProviderId = Literal["anthropic", "openai", "xai", "compatible", "ollama"]
-type JobId = Literal["chat", "story", "arc", "voice", "answer", "news"]
+type JobId = Literal["chat", "story", "arc", "voice", "answer", "news", "review"]
 type Effort = Literal["default", "low", "medium", "high", "xhigh", "max"]
 # Whether the model thinks before it answers: on, off, or what the model does when it is not told.
 type Thinking = Literal["default", "on", "off"]
@@ -133,6 +133,13 @@ JOBS: dict[JobId, JobKind] = {
         " news, a few a day: a fast, cheap model is enough.",
         max_tokens=2000,
     ),
+    "review": JobKind(
+        label="Reviewing feedback",
+        help="Reading the feedback people left on finished work and drafting lessons, prompt versions and issue"
+        " texts, each for you to approve. Run when you click Review on the Feedback page, or weekly when you switch"
+        " that on. It reads a lot and writes little: a model that calls tools well.",
+        max_tokens=16000,
+    ),
 }
 
 
@@ -156,6 +163,7 @@ RECOMMENDED: dict[ProviderId, dict[JobId, tuple[str, Effort]]] = {
         "chat": ("claude-sonnet-5-5", "low"),
         "story": ("claude-sonnet-5-5", "low"),
         "arc": ("claude-sonnet-5-5", "low"),
+        "review": ("claude-sonnet-5-5", "low"),
     },
     "xai": {
         "answer": ("grok-4.3", "default"),
@@ -164,6 +172,7 @@ RECOMMENDED: dict[ProviderId, dict[JobId, tuple[str, Effort]]] = {
         "chat": ("grok-4.7", "default"),
         "story": ("grok-4.7", "default"),
         "arc": ("grok-4.7", "default"),
+        "review": ("grok-4.7", "default"),
     },
 }
 
@@ -186,7 +195,7 @@ class TooSmall(BaseModel):
 
 
 # The jobs whose model calls tools. A character's line and a headline are words only.
-WITH_TOOLS: tuple[JobId, ...] = ("chat", "story", "arc", "answer")
+WITH_TOOLS: tuple[JobId, ...] = ("chat", "story", "arc", "answer", "review")
 
 # What was seen (docs/knowledge/small-local-models.md). Add a model here when it fails a job on a real server.
 TOO_SMALL: tuple[TooSmall, ...] = (

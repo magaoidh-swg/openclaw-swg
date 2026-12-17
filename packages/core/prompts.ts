@@ -14,7 +14,7 @@ import { createHash } from "node:crypto";
 import type { Store, StoredSetting } from "./store.js";
 
 /** The Studio's authoring jobs whose prompt a person can edit. Each in-game name has a slot too: `name:<the name in lower case>`. */
-export const PROMPT_SLOTS = ["job:chat", "job:story", "job:arc"] as const;
+export const PROMPT_SLOTS = ["job:chat", "job:story", "job:arc", "job:review"] as const;
 export type PromptSlot = (typeof PROMPT_SLOTS)[number];
 /** A name's slot: what the runner's turns for that name work from. It starts as its mode's prompt in roles.ts. */
 export const NAME_SLOT = /^name:[a-z][a-z0-9'-]{1,39}$/;

@@ -218,6 +218,16 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
           "Feedback on a call that ran without asking, saying it should have waited for you. It also pauses what that mode may do alone, until a person resumes it on the Modes or the Now page, where the pause says why. Example: the game master placed a camp on the road to the starport by itself; you mark it \"should have asked\", and its next placement waits for you.",
       },
       {
+        word: "Review",
+        means:
+          "A run of the review job: the Studio reads the open feedback and drafts what would answer it, in the reviewer mode, which changes nothing in the game. You ask for one with Review on the Feedback page, or switch on a weekly one there. One runs at a time. Example: after three tickets say Support warped a player into a wall, a review drafts the lesson \"warp to a known place, never to coordinates\".",
+      },
+      {
+        word: "Draft (of a review)",
+        means:
+          "What a review proposes, waiting for you on the Feedback page: a lesson, a new version of a prompt, or the text of an issue for the product. Each says why and which feedback it rests on. Approved, a lesson is given from the next run, a prompt version waits on the Prompts page for you to make it live, and an issue opens on GitHub in your own browser with every character name replaced, for you to file. Dismissing one asks why. Example: you approve the lesson about warps, and the feedback it rests on is marked used.",
+      },
+      {
         word: "Prompt (of a job)",
         means:
           "The text one of the Studio's jobs works from: how it writes, in what order it works, what it looks up first. Edited on the Prompts page. Below a header the service writes, which no edit changes: what the job may do is held by its tools, not by its prompt. Example: the story job's prompt says to keep every line a person gave a character in their own words.",

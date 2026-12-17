@@ -15,7 +15,7 @@ from pydantic import BaseModel
 from studio.models import JobId
 
 # The jobs whose prompt can be edited, and the slot each has in the game master's store.
-EDITABLE: dict[JobId, str] = {"chat": "job:chat", "story": "job:story", "arc": "job:arc"}
+EDITABLE: dict[JobId, str] = {"chat": "job:chat", "story": "job:story", "arc": "job:arc", "review": "job:review"}
 
 
 def prompt_hash(text: str) -> str:

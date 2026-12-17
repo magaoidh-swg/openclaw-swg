@@ -67,6 +67,8 @@ from studio.news import asked as news_asked
 from studio.news import clean as news_clean
 from studio.news import instructions as news_instructions
 from studio.prompts import EDITABLE, LivePrompt, live_prompt, prompt_hash
+from studio.review import ReviewLink, ReviewRunner
+from studio.review import builtin_prompt as review_prompt
 from studio.runner import ClaimedTurn, CoreLink, ToolSource, TurnRunner, mcp_tools
 from studio.usage import Failing, ModelCall, Tokens, Usage, failing_jobs, summarise, tokens_from
 from studio.voice import Speaker, VoiceReply, VoiceRequest, asked, clean, instructions, speak
@@ -307,12 +309,31 @@ async def answering(
         settings.server_name,
     )
     task = asyncio.create_task(turns.serve())
+
+    # The review job (issue #144, slice 7): runs a person asked for on the Feedback page, one at a time.
+    async def recorded(
+        choice: ModelChoice, began: float, tokens: Tokens | None, error: Exception | None, ran: str
+    ) -> None:
+        await record_call(db, choice, began, tokens, error, prompt=ran)
+
+    async def review_choice() -> ModelChoice:
+        return await choice_of(app, settings, "review")
+
+    reviews = ReviewRunner(
+        ReviewLink(client, settings.core_url, settings.mcp_token.get_secret_value()),
+        tools or mcp_tools(settings.core_url),
+        review_choice,
+        recorded,
+        settings.server_name,
+    )
+    reviewing = asyncio.create_task(reviews.serve())
     try:
         yield
     finally:
-        task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await task
+        for running in (task, reviewing):
+            running.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await running
 
 
 def settings_routes(api: APIRouter, settings: Settings) -> None:
@@ -511,9 +532,10 @@ def prompt_routes(api: APIRouter, settings: Settings) -> None:
     @api.get("/prompts")
     async def prompts(request: Request, _: Operator) -> list[BuiltInPrompt]:
         """The built-in text of each job whose prompt can be edited, and what its newest runs used."""
-        text = builtin_prompt(settings.server_name)
         out: list[BuiltInPrompt] = []
         for job, slot in EDITABLE.items():
+            # the review job has a text of its own; the authoring jobs share one
+            text = review_prompt(settings.server_name) if job == "review" else builtin_prompt(settings.server_name)
             runs = await _database(request).prompt_runs(job)
             out.append(
                 BuiltInPrompt(
