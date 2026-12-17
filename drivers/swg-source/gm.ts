@@ -1598,7 +1598,10 @@ export function createGm(d: GmDeps) {
       }
     },
     narrate: async (player, how, text, title) => {
-      await api.narrate({ player, how, text, ...(title ? { title } : {}) });
+      const out = await api.narrate({ player, how, text, ...(title ? { title } : {}) });
+      // the game answered that it could not show it (the player is not in the world): not shown, so not told
+      const result = out.split("\n").find((l) => l.startsWith("result:"));
+      if (result && / FAILED /.test(result)) throw new Refusal(`the game could not show it to ${player}: ${result}`);
     },
     destroy: async (oids) => {
       if (oids.length) await d.bridge("destroy", { oids: oids.join(",") });

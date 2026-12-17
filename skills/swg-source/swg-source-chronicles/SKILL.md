@@ -102,8 +102,9 @@ A travel task brings the player to the place. Watch for it:
   rating. A reward of your own is a separate, deliberate `grant` when `status` shows the
   chronicle gone from the active list, with the usual rules. Say in the quest text what is
   promised, and keep the promise.
-- A Message task on `relic_comm_message_box` waits for the player to press OK. If they log out
-  with the window open it never completes: `action=advance` clears it. A comm call from a speaker
-  relic completes by itself after a few seconds.
+- A Message task on `relic_comm_message_box` shows a plain window that should complete when the
+  player presses OK; on this game it was seen to stay open after OK. Check `action=status` a
+  minute later and complete it with `action=advance` if it is still the open task. A comm call
+  from a speaker relic completes by itself after a few seconds.
 - A kill counts when the player or their group did most of the damage and is near the corpse. It
   does not count if NPCs did most of it, so do not send strong allies along.

@@ -17,6 +17,24 @@ recorded something only when it put a place back. Now every minute's look is kep
 each such change whether the game had it when the service last looked, and when. A place that
 really is missing still says it is not on the map yet, with a newer time at every look.
 
+### A playable story's plain message is shown and completed by the service (#304)
+
+**Read this before you update a running server.** A playable story's `message` step without a
+speaker is no longer the game's own message window (`relic_comm_message_box`): on a deployed game
+that window closed on OK and its task stayed open, so a story stopped at its first step. Now the
+step is a journal task only this service completes (target `gm_message`): when it opens, the
+service shows the message in a window (`narrate how=box`, the step's title and text) and completes
+the task for the player, and the story goes on to the next step while the window is still on the
+screen. A player who was away is shown it when they log in; `story action=restage` shows it and
+completes it again. A story started before this release keeps the game's window in its journal:
+nothing more is shown for it, and `story action=restage` on its open message completes it. A
+message with a speaker (a comm call) is unchanged. Why the game's window does not complete its task
+is not known yet ([docs/knowledge/comm-call-face.md](../knowledge/comm-call-face.md)).
+
+Also: the names check no longer reads the target of a story's choice task (`gm_choice`) or its
+message task as a creature, and the runner's window that the game could not show (the player not in
+the world) is no longer counted as shown.
+
 ### The Core3 (Pre-CU) tells-channel plugin is gone (#229)
 
 **Read this before you update a running server.** The OpenClaw plugin `swg-emu-precu` is no longer
