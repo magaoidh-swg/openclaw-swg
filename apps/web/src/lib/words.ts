@@ -157,7 +157,7 @@ export const WORD_NEEDS: Readonly<Record<string, Feature>> = {
   Reading: "resources",
   "A few": "resources",
   "Asking price": "resources",
-  "Model use": "studio",
+  "Model use": "usage",
   Thinking: "studio",
   Tell: "tells",
   "Game log": "events",

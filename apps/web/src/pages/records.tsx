@@ -150,7 +150,7 @@ export function NowPage() {
   const there = useHas();
   const overview = useLoad(() => api.get<Overview>("overview"), []);
   // The studio may not be running: then there is nothing to warn about from it, and nothing is shown.
-  const failing = useLoad(() => (there("studio") ? studio.failing().catch(() => [] as FailingJob[]) : Promise.resolve([] as FailingJob[])), [there("studio")]);
+  const failing = useLoad(() => (there("usage") ? studio.failing().catch(() => [] as FailingJob[]) : Promise.resolve([] as FailingJob[])), [there("usage")]);
   const stories = useLoad(() => (there("stories") ? api.get<Story[]>("stories?status=open") : Promise.resolve([] as Story[])), [there("stories")]);
   const calls = useLoad(() => api.get<ToolCall[]>("calls?limit=15"), []);
   const events = useLoad(() => (there("events") ? api.get<GameEvent[]>("events?limit=15") : Promise.resolve([] as GameEvent[])), [there("events")]);

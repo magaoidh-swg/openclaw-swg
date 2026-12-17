@@ -44,7 +44,7 @@ interface Shared {
   settings?: StudioSettings;
   /** The Studio did not answer: no model can be shown or chosen. */
   studioProblem?: string;
-  /** This server has the Model use page (the Studio's jobs). */
+  /** This server has the Model use page (the Studio's jobs or the runner's turns). */
   usage: boolean;
   /** This server plays stories, so a rehearsal can be on. */
   stories: boolean;
@@ -637,7 +637,7 @@ export function TeamPage() {
             ...(lessons.data ? { lessons: lessons.data } : {}),
             ...(settings ? { settings } : {}),
             ...(studioProblem ? { studioProblem } : {}),
-            usage: there("studio"),
+            usage: there("usage"),
             stories: there("stories"),
             labels: new Map((tools?.tools ?? []).map((t) => [t.name, t.label])),
             reload,

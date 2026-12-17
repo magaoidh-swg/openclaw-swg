@@ -3,7 +3,7 @@
 // list of features). No imports, so it is tested as it is (packages/web/features.test.ts).
 
 /** Every feature a page can need: the list the service answers from (packages/web/features.ts). */
-export const FEATURES = ["studio", "lore", "arcs", "approvals", "tickets", "world", "news", "resources", "stories", "characters", "events", "changes", "budgets", "modes", "agents", "map", "tells", "names", "turns", "audit"] as const;
+export const FEATURES = ["studio", "lore", "arcs", "approvals", "tickets", "world", "news", "resources", "stories", "characters", "events", "changes", "budgets", "modes", "agents", "map", "tells", "names", "turns", "usage", "audit"] as const;
 export type Feature = (typeof FEATURES)[number];
 
 /** What a feature is called in a sentence: "This server does not have <words>." */
@@ -27,6 +27,7 @@ export const FEATURE_WORDS: Record<Feature, string> = {
   tells: "a record of the tells players send",
   names: "names players can tell",
   turns: "a record of the turns this application's agents ran",
+  usage: "a record of what this application's models used",
   audit: "an audit report",
 };
 
@@ -67,6 +68,8 @@ export function needOf<Item extends { to: string; needs?: Feature; tabs?: Readon
 export function missingText(needs: Feature, server: ServerHas | undefined): string {
   // The report needs more than its tool: a database the service can read.
   if (needs === "resources") return `This server does not have ${FEATURE_WORDS[needs]}: the game's database is not set in the service's settings, or it has never been readable.`;
+  // Model use is there wherever a model is called: name the two things that call one (#370).
+  if (needs === "usage") return `This server does not have ${FEATURE_WORDS[needs]}: no agent of this application answers players in game here (the service does not read the game's tells), and there is no writing in the Studio.`;
   return `This server does not have ${FEATURE_WORDS[needs]}${server?.driver ? ": this application has no tools for it on this kind of game server" : ""}.`;
 }
 

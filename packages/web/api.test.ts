@@ -364,7 +364,7 @@ describe("the operator's actions", () => {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const said: any = await (await fetch(`http://127.0.0.1:${(http.address() as AddressInfo).port}/api/tools`)).json();
     expect(said.driver).toBe("test-driver");
-    expect(said.features).toEqual(["studio", "lore", "stories", "characters", "changes", "modes"]);
+    expect(said.features).toEqual(["studio", "lore", "stories", "characters", "changes", "modes", "usage"]);
     expect(said.actions).toBe(false);
   });
 
@@ -1370,7 +1370,7 @@ describe("names and tells in the data API", () => {
   it("adds a name with a form's fields, changes it, and removes it", async () => {
     const { get, post } = await startWith(true);
     expect(await get("names")).toEqual({ actions: true, intake: "on", chatName: "Holocron", chatNames: ["Holocron"], modes: MODES, words: {}, names: [] });
-    expect((await get("tools")).features).toEqual(["tells", "names", "turns"]);
+    expect((await get("tools")).features).toEqual(["tells", "names", "turns", "usage"]);
     const made = await post("names", { name: "Holocron", mode: "support", access: "everyone", greeting: "Hello. What is the problem?" });
     expect(made.status).toBe(200);
     const held = { name: "Holocron", mode: "support", access: "everyone", characters: [], on: true, greeting: "Hello. What is the problem?", answers: true, limits: TURN_LIMITS_DEFAULT, updated: "2026-12-16T13:00:00.000Z", updatedBy: "operator" };

@@ -6,6 +6,13 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **Model use on a Core3 server** (#370). Records has the Model use tab wherever this application calls a model:
+  the Studio's writing jobs, or the runner's answers to players in game. It needed the Studio's writing tools
+  before, so a Core3 server, whose Sandbox answers players on a model, could not read what that cost, and
+  `/usage` gave the wrong reason. The feature `usage` is derived from the tools and the runner the instance
+  has (`featuresOf` in `packages/web/features.ts`), never from the driver's name; the Team page's "counted on
+  Model use" and Home's warning about a job that keeps failing follow it. No store or Studio migration.
+
 - **What the words mean, shorter and true on each server** (#330). No behaviour changes. The page lists only the
   pages, the Records tabs, the words and the kinds of lore entry this server has (`WORD_NEEDS` in
   `apps/web/src/lib/words.ts`), so a Core3 server no longer explains arcs, news or resources. Mode, Role
