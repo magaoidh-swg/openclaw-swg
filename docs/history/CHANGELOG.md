@@ -6,6 +6,20 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### Players online, holds and pacing (#191, slice 4)
+
+No store migration. Nothing changes for an arc that does not ask for it.
+
+- **An arc that needs players online** (`players`: at least, at most, for how many minutes, written
+  with it) now starts when they have been online for those minutes. Until now it waited, saying it
+  is not known who is online. The count is kept across a restart.
+- **An arc with a hold rule** (`hold`: fewer than N online for M minutes) is held while too few are
+  online, its clock standing still, and released when they are back for as long. Its log says both.
+  A person's pause and Stop everything are never released by it.
+- **A phase's least days**: a count reached before them no longer ends the phase; it ends when they
+  are over.
+- Who is online is asked of the game at most once a minute, and only when such an arc needs it.
+
 ### A player's conversation, kept: the runner's turns are Strands sessions (#217, third part)
 
 Read this before you update a running server: **how a name answered here remembers changes.** No

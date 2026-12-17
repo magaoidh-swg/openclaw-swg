@@ -23,6 +23,16 @@ async function approvedArc(store: Store, id: string, phases: unknown = PHASES) {
 }
 
 describe("an arc's phases", () => {
+  it("a count reached before a phase's least days ends it only when they are over (pacing, #191 slice 4)", () => {
+    const phases = [{ title: "The raids", text: "x", days: 14, count: 30, counts: "raiders defeated", atLeastDays: 3 }];
+    const run = { arc: "a", state: "running" as const, phase: 0, count: 30, started: iso(T0), phaseStarted: iso(T0), updated: iso(T0) };
+    expect(phaseOver(run, phases, T0 + DAY)).toBeUndefined();
+    expect(standing(run, phases, T0 + DAY)).toContain("30 of 30 raiders defeated, reached: it ends when its 3 least day(s) are over");
+    expect(phaseOver(run, phases, T0 + 3 * DAY)).toBe("count");
+    // without least days, the count ends it at once, as before
+    expect(phaseOver(run, [{ ...phases[0]!, atLeastDays: undefined }], T0 + DAY)).toBe("count");
+  });
+
   it("an arc is for everyone, or for those it names in one line", () => {
     const arc = (audience: unknown) => checkContent({ kind: "arc", title: "T", summary: "S", text: "X", data: { audience, phases: PHASES } }, "an-arc-0000");
     expect(checkAudience({ phases: PHASES })).toBeUndefined();

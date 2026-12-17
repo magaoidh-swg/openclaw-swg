@@ -217,6 +217,8 @@ export interface GmDeps {
   bridgeAt?: (scene: string, method: BridgeMethod, params: Record<string, string | number | undefined>, signal?: AbortSignal) => Promise<BridgeReply>;
   /** Which start of the game this is, once the bridge answers; undefined while the game is not up. */
   gameBoot?: (signal?: AbortSignal) => Promise<string | undefined>;
+  /** How many characters are online now; undefined when it cannot be said. For an arc's players and hold rules. */
+  onlineCount?: (signal?: AbortSignal) => Promise<number | undefined>;
   /** A path under the game's main folder, as the cluster container sees it. Needed to check names against the game's tables. */
   mainPath?: (relative: string) => string;
   /** The planets that have a game server now. */
@@ -2380,6 +2382,8 @@ export function createGm(d: GmDeps) {
           void api.syncWorld();
           void api.syncNews();
         },
+        // who is online, for an arc that needs players or has a hold rule (#191): unknown when the game does not say
+        ...(d.onlineCount ? { online: () => (d.onlineCount as () => Promise<number | undefined>)() } : {}),
       });
       if (done.schedule.some((m) => m.what === "expired")) {
         void api.payPending();
