@@ -11,6 +11,7 @@ import { api, type SessionLine, type SessionRow } from "@/lib/api";
 import { ago, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
 import { lineLabel, sizeWords } from "@/lib/sessions";
+import { roleWord } from "@/lib/team";
 
 function Lines({ k }: { k: string }) {
   const read = useLoad(() => api.readSession(k), [k]);
@@ -55,7 +56,7 @@ function Row({ s, actions, onChanged }: { s: SessionRow; actions: boolean; onCha
           {s.name}
         </Badge>
         <span className="text-xs text-muted-foreground">
-          {s.agent ? `answered in the ${s.agent} mode · ` : ""}
+          {s.agent ? `answered by ${roleWord(s.agent)} · ` : ""}
           {sizeWords(s.size)} · last used {when(s.updated)} ({ago(s.updated)})
         </span>
         <span className="ml-auto flex gap-1">
@@ -77,7 +78,7 @@ export function ConversationsSection({ player }: { player: string }) {
   const list = useLoad(() => api.sessions({ player: player.toLowerCase() }), [player]);
   const [busy, setBusy] = useState(false);
   return (
-    <Section title="Conversations with the names answered here">
+    <Section title="Conversations with the agents' names">
       <p className="text-sm text-muted-foreground">
         What each name keeps of its talk with this character: the newest turns word for word and a summary of the older ones, as the Team page sets. The next turn starts from it. One nobody used for the name&apos;s days is forgotten by itself; forget one here and the next turn starts
         afresh. Notes are kept apart, above.

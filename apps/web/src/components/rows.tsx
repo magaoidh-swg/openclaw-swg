@@ -5,6 +5,30 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import type { GameEvent, Story, ToolCall } from "@/lib/api";
 import { ago, eventText, pretty, when } from "@/lib/format";
 import type { Loaded } from "@/lib/live";
+import { argLines, argSummary } from "@/lib/readable";
+import { roleWord } from "@/lib/team";
+
+/** The programs that are this application itself: its pages and the Studio's runner. Their name says nothing to a person. */
+const OWN_CLIENTS = ["web", "swg-gamemaster-studio"];
+
+/** Who made a call when no agent's key named one: a person in this application, the application's own work, else the role. */
+const whoWord = (role: string): string => (role === "operator" ? "a person here" : role === "service" ? "this application" : roleWord(role));
+
+/** A call's arguments as lines to read (principle 10: no page shows JSON). */
+function ArgList({ args }: { args: string }) {
+  return (
+    <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-0.5 text-xs">
+      {argLines(args).map((l, i) => (
+        <div key={i} className="contents">
+          <dt className="text-muted-foreground" style={{ paddingLeft: `${l.depth}rem` }}>
+            {l.label}
+          </dt>
+          <dd className="break-words">{l.value ?? ""}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
 
 export function Page({ title, hint, actions, children }: { title: ReactNode; hint?: ReactNode; actions?: ReactNode; children: ReactNode }) {
   return (
@@ -46,18 +70,29 @@ export const PlayerLink = ({ player }: { player?: string }) =>
     </Link>
   ) : null;
 
-/** Who made a call: the agent by its name when it came with an agent's token, then the mode, then the client's own name. */
-export const Who = ({ of }: { of: { role: string; client?: string; agent?: string; agentName?: string } }) => (
-  <span className="inline-flex flex-wrap items-center gap-1">
-    {of.agent ? (
-      <Link className="font-medium text-primary underline-offset-4 hover:underline" to={`/activity?agent=${of.agent}`} title={`The agent ${of.agent}: everything it did`}>
-        {of.agentName ?? of.agent}
-      </Link>
-    ) : null}
-    <Badge variant="outline">{of.role}</Badge>
-    {of.client ? <span className="text-muted-foreground">{of.client}</span> : null}
-  </span>
-);
+/**
+ * Who made a call (#330): the agent by its name when it came with an agent's key, else its role in the pages' words; a
+ * person in this application is "a person here". The program's own name shows only for a program outside this application.
+ */
+export const Who = ({ of }: { of: { role: string; client?: string; agent?: string; agentName?: string } }) => {
+  const word = whoWord(of.role);
+  const outside = of.client && !OWN_CLIENTS.includes(of.client) ? of.client : undefined;
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1">
+      {of.agent ? (
+        <Link className="font-medium text-primary underline-offset-4 hover:underline" to={`/activity?agent=${of.agent}`} title="Everything it did">
+          {of.agentName ?? of.agent}
+        </Link>
+      ) : null}
+      {!of.agent || word.toLowerCase() !== (of.agentName ?? "").toLowerCase() ? <Badge variant="outline">{word}</Badge> : null}
+      {outside ? (
+        <span className="text-muted-foreground" title="The name the program gave itself">
+          {outside}
+        </span>
+      ) : null}
+    </span>
+  );
+};
 
 export const StateBadge = ({ state }: { state: string }) => (
   <Badge variant={state === "failed" || state === "cancelled" ? "destructive" : state === "open" || state === "ok" || state === "active" || state === "approved" || state === "running" ? "default" : "secondary"}>{state}</Badge>
@@ -122,6 +157,9 @@ export function StoriesTable({ stories, empty = "No stories." }: { stories: Stor
   );
 }
 
+/** How long a call took, as a person reads it: 8 ms, 0.7 s, 6.5 s. */
+const took = (ms: number) => (ms < 100 ? `${ms} ms` : `${(ms / 1000).toFixed(1)} s`);
+
 export function CallsTable({ calls, empty = "No tool calls yet." }: { calls: ToolCall[]; empty?: string }) {
   if (!calls.length) return <Empty>{empty}</Empty>;
   return (
@@ -132,10 +170,10 @@ export function CallsTable({ calls, empty = "No tool calls yet." }: { calls: Too
             <TableHead>When</TableHead>
             <TableHead>Who</TableHead>
             <TableHead>Tool</TableHead>
-            <TableHead />
-            <TableHead>ms</TableHead>
+            <TableHead>Result</TableHead>
+            <TableHead>Took</TableHead>
             <TableHead>For</TableHead>
-            <TableHead className="w-2/5">Call</TableHead>
+            <TableHead className="w-2/5">What was asked</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
@@ -151,7 +189,7 @@ export function CallsTable({ calls, empty = "No tool calls yet." }: { calls: Too
               <TableCell>
                 <StateBadge state={c.isError ? "failed" : "ok"} />
               </TableCell>
-              <TableCell className="tabular-nums">{c.ms}</TableCell>
+              <TableCell className="tabular-nums whitespace-nowrap">{took(c.ms)}</TableCell>
               <TableCell className="whitespace-normal">
                 <PlayerLink player={c.player} />
                 {c.story ? (
@@ -164,8 +202,8 @@ export function CallsTable({ calls, empty = "No tool calls yet." }: { calls: Too
                 ) : null}
               </TableCell>
               <TableCell className="whitespace-normal">
-                <Expand summary={<span className="font-mono text-xs break-all">{c.args.length > 90 ? `${c.args.slice(0, 90)}…` : c.args}</span>}>
-                  <Code>{pretty(c.args)}</Code>
+                <Expand summary={<span className="text-xs break-words">{argSummary(c.args, 90)}</span>}>
+                  <ArgList args={c.args} />
                   <Code>{c.result}</Code>
                 </Expand>
               </TableCell>

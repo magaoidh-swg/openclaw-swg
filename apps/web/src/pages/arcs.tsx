@@ -40,7 +40,7 @@ export function ArcsPage() {
   return (
     <Page
       title="Arcs"
-      hint="A story for many players at once, in phases, over days or weeks: for everyone on the server, or for those it names (a faction, a planet, a guild). While an arc runs, every in-game agent is told what its current phase says and who it is for. A story for one character is a playable story, in the lore."
+      hint="Stories for many players at once, in phases, over days or weeks: for everyone on the server, or for those an arc names (a faction, a planet, a guild). Here you write one, start it, follow it and steer it; while it runs, every agent in game is told its current phase. A story for one character is a playable story, written on the Lore page."
       actions={
         <Button asChild>
           <Link to="/lore/new?kind=arc">Write an arc</Link>
@@ -58,13 +58,13 @@ export function ArcsPage() {
                     <StateBadge state={stateOf(a)} />
                   </div>
                   <p className="mt-1 text-sm text-muted-foreground">{a.arc.summary}</p>
-                  <p className="mt-2 text-sm">{a.run ? (endedWords(a.run, a.outcomes) ?? a.standing) : a.pattern ? `A pattern: ${a.pattern}.` : `${a.phases.length} phase(s): ${a.phases.map((p) => p.title).join(" → ")}`}</p>
+                  <p className="mt-2 text-sm">{a.run ? (endedWords(a.run, a.outcomes) ?? a.standing) : a.pattern ? `A pattern: ${a.pattern}.` : `${a.phases.length === 1 ? "1 phase" : `${a.phases.length} phases`}: ${a.phases.map((p) => p.title).join(" → ")}`}</p>
                   {!a.run && a.armed && (a.place === "waiting" || a.place === "missed") ? <p className="mt-1 text-sm text-muted-foreground">{a.place === "missed" ? "Missed" : "Waits"}: {a.armed.status}</p> : null}
                 </Link>
               ))}
             </div>
           ) : (
-            <Empty>No arcs yet. Write one, or ask the authoring AI in the Studio for one, then approve it in the Lore.</Empty>
+            <Empty>No arcs yet. Write one, or ask the Writer in the Studio for one, then approve it on the Lore page.</Empty>
           )
         }
       </Loading>
@@ -162,7 +162,7 @@ export function ArcPage() {
             }
             hint={
               <>
-                <Link to="/arcs">All arcs</Link> · <Link to={`/lore/${a.arc.id}`}>edit in the lore</Link> · <span className="font-mono text-xs">{a.arc.id}</span>
+                <Link to="/arcs">All arcs</Link> · <Link to={`/lore/${a.arc.id}`}>its entry in the lore</Link>
                 {a.run ? ` · started ${when(a.run.started)}` : ""}
               </>
             }
@@ -172,7 +172,8 @@ export function ArcPage() {
             {a.run ? <p className="text-sm font-medium">{endedWords(a.run, a.outcomes) ?? a.standing}</p> : null}
             {a.outcomes.length ? (
               <p className="text-sm text-muted-foreground">
-                How it can end: {a.outcomes.map((o) => o.label).join(", ")}.{[byRuleWords(a.phases.at(-1), a.outcomes), factWords(a.phases.at(-1), a.outcomes)].filter(Boolean).length ? ` By rule, ${[byRuleWords(a.phases.at(-1), a.outcomes), factWords(a.phases.at(-1), a.outcomes)].filter(Boolean).join("; ")}.` : ""} Arcs that follow it can start on one of them.
+                How it can end: {a.outcomes.map((o) => o.label).join(", ")}. An arc that follows it can wait for one of them.
+                {[byRuleWords(a.phases.at(-1), a.outcomes), factWords(a.phases.at(-1), a.outcomes)].filter(Boolean).length ? ` When nobody chooses, the rule does: ${[byRuleWords(a.phases.at(-1), a.outcomes), factWords(a.phases.at(-1), a.outcomes)].filter(Boolean).join("; ")}.` : ""}
               </p>
             ) : null}
 
@@ -332,7 +333,7 @@ export function ArcPage() {
                         <Button size="sm" variant="outline" disabled={busy || !outcome || outcome === a.run.outcome} onClick={() => void correct(outcome)}>
                           Correct it
                         </Button>
-                        <span className="text-xs text-muted-foreground">Until an arc that follows it has started. The log keeps who changed it.</span>
+                        <span className="text-xs text-muted-foreground">Possible until an arc that follows it has started. The log keeps who changed it.</span>
                       </div>
                     )
                   ) : null}
@@ -471,7 +472,7 @@ export function ArcPage() {
                   })}
                 </div>
               ) : (
-                <Empty>Nobody is in the ledger yet. A count made for a character, a quest written for the arc and "Took part" each add one.</Empty>
+                <Empty>Nobody has taken part yet. A character is listed (the arc&apos;s ledger, which its payouts are made from) when something is counted for them, a quest is written for them for the arc, or a person presses &quot;Took part&quot;.</Empty>
               )}
             </Section>
 

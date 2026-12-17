@@ -18,6 +18,16 @@ import { api, type Approval, type ApprovalList } from "@/lib/api";
 import { ago, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
 import { argSummary } from "@/lib/readable";
+import { useHas } from "@/lib/server";
+import { roleWord } from "@/lib/team";
+import type { Feature } from "@/lib/features";
+
+/** What else always waits, as far as this server has it: news, arcs and world changes are not on every server. */
+const heldExamples = (there: (f: Feature) => boolean): string =>
+  [there("news") ? "a broadcast, a headline, the login message" : "", there("arcs") ? "starting or cancelling an arc, the stop switch" : "", there("world") ? "a change to the world outside a running arc's phase" : ""]
+    .filter(Boolean)
+    .map((s) => `${s}, `)
+    .join("");
 import { ActionsOff, useTools } from "@/pages/operate";
 import { FeedbackBox } from "@/components/feedback";
 
@@ -166,7 +176,7 @@ function Decided({ rows, labels, unasked = false }: { rows: Approval[]; labels: 
               <TableCell>
                 <Asker a={a} />
               </TableCell>
-              <TableCell>{a.decidedBy ?? <span className="text-muted-foreground">nobody</span>}</TableCell>
+              <TableCell>{a.how === "autonomy" ? `${roleWord(a.role)}, acting alone` : a.decidedBy === "operator" ? "a person here" : (a.decidedBy ?? <span className="text-muted-foreground">nobody</span>)}</TableCell>
               <TableCell className="text-muted-foreground tabular-nums whitespace-nowrap" title={a.decidedAt ?? a.updated}>
                 {when(a.decidedAt ?? a.updated)}
               </TableCell>
@@ -216,6 +226,7 @@ function Decided({ rows, labels, unasked = false }: { rows: Approval[]; labels: 
 }
 
 export function ApprovalsPage() {
+  const there = useHas();
   const waiting = useLoad(() => api.approvals("waiting"), []);
   const decided = useLoad(() => api.approvals("decided"), []);
   const unasked = useLoad(() => api.approvals("unasked"), []);
@@ -253,10 +264,13 @@ export function ApprovalsPage() {
           <CardHeader>
             <CardTitle className="text-base">An agent cannot say yes for you</CardTitle>
             <CardDescription>
-              A large grant, a change to a protected character, a broadcast to a planet or the galaxy, a headline, the login message, starting or cancelling an arc, a change to the world outside a running arc&apos;s phase, the stop switch, a dangerous eval, and stopping or restarting the server wait here when an agent asks for
-              them, whatever its mode may do alone: they are held for a person. So does the plan of a support ticket, as one approval for all its calls: approving it runs nothing by itself, and the agent then makes exactly those calls. The agent is told the approval&apos;s number and tells the player a person is being asked. What you do yourself in this application runs at once and is listed below as approved by you, except a grant to a character who is not on the test list under a ruleset that holds a grant by hand (Rules): it waits here too, and approving it asks for the password again.
+              What touches the economy, a protected character or everyone always waits here when an agent asks for it, even when the agent may act alone: a large grant, a change to a protected character, {heldExamples(there)}stopping or restarting the server, and code run in the game. The agent is told the approval&apos;s number and tells the player that a person is being asked.
             </CardDescription>
           </CardHeader>
+          <CardContent className="flex flex-col gap-2 text-sm text-muted-foreground">
+            {there("tickets") ? <p>A support ticket&apos;s plan waits as one approval for all its calls. Approving it runs nothing by itself: the agent then makes exactly those calls.</p> : null}
+            <p>What you do yourself in this application runs at once and is listed below as decided by a person, except a grant to a character who is not on the test list while the ruleset holds a grant by hand (Rules): that waits here too, and approving it asks for the password again.</p>
+          </CardContent>
         </Card>
       </Section>
       <Section title="Decided">
@@ -264,7 +278,7 @@ export function ApprovalsPage() {
       </Section>
       <Section title="Ran without asking">
         <p className="text-sm text-muted-foreground">
-          What a mode did alone because you chose &quot;acts alone inside its list&quot; for it on the <Link to="/team">Team page</Link>: each call would have waited for you under &quot;risky actions wait&quot;. Pause a mode there to make it ask again.
+          What an agent did alone because what waits for your approval is &quot;acts alone inside its list&quot; on its card on the <Link to="/team">Team page</Link>: each call would have waited for you under &quot;risky actions wait&quot;. Pause it there to make it ask again.
         </p>
         <Loading of={unasked}>{(list: ApprovalList) => <Decided rows={list.approvals} labels={labels} unasked />}</Loading>
       </Section>

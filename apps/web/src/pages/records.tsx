@@ -19,7 +19,7 @@ import { stepWaits } from "@/lib/zones";
 import { useHas } from "@/lib/server";
 import { useWaitingApprovals } from "./approvals";
 import { waitingNamesText } from "@/lib/names";
-import { teamAddress } from "@/lib/team";
+import { roleWord, teamAddress } from "@/lib/team";
 import { CharacterActions, StopSwitch, StoryActions } from "@/pages/operate";
 import { ScheduleLine } from "@/components/arc-schedule";
 import { FeedbackBox } from "@/components/feedback";
@@ -157,7 +157,7 @@ export function NowPage() {
   const modes = useLoad(() => (there("modes") ? api.modes() : Promise.resolve(undefined)), [there("modes")]);
   const names = useLoad(() => (there("names") ? api.names().catch(() => undefined) : Promise.resolve(undefined)), [there("names")]);
   return (
-    <Page title="Home" hint="What the game master is doing on this server, and what waits for you.">
+    <Page title="Home" hint="What the game master is doing on this server now, and what waits for you: approvals and open tickets first, then the last day in numbers, the server and the game, and the latest activity.">
       <WaitsForYou />
       <Loading of={overview}>
         {(o) => (
@@ -184,30 +184,13 @@ export function NowPage() {
             <Card>
               <CardHeader>
                 <CardTitle className="text-base">Server</CardTitle>
-                <CardDescription>
-                  swg-gamemaster {o.version} · driver {o.driver} · {o.tools} tools · store: {o.store.kind} ({o.store.where}), schema {o.store.schema}
-                </CardDescription>
+                <CardDescription>swg-gamemaster {o.version}, and the game it works in.</CardDescription>
               </CardHeader>
               <CardContent className="flex flex-col gap-2 text-sm">
-                <div className={there("modes") && there("agents") ? "text-muted-foreground" : "hidden"}>
-                  <Link className="underline-offset-4 hover:underline" to="/team">
-                    Modes
-                  </Link>{" "}
-                  with a token in the server&apos;s configuration: developer{o.roles?.length ? `, ${o.roles.join(", ")}` : ""}. Each mode's agent, its switch and its keys are on the{" "}
-                  <Link className="underline-offset-4 hover:underline" to="/team">
-                    Team page
-                  </Link>
-                  .
-                </div>
-                {bridgeWords(o.bridge) ? (
-                  <div>
-                    <span className="font-medium">The game&apos;s GM bridge:</span> {bridgeWords(o.bridge)?.text}.
-                    {bridgeWords(o.bridge)?.lacks.length ? (
-                      <span className="text-amber-600 dark:text-amber-400">
-                        {" "}
-                        Not in this game: {bridgeWords(o.bridge)?.lacks.join("; ")}. Bridge {bridgeWords(o.bridge)?.needs} has {bridgeWords(o.bridge)?.lacks.length === 1 ? "it" : "them"}: update the game&apos;s scripts, and the pages and tools that need them say so until then.
-                      </span>
-                    ) : null}
+                {bridgeWords(o.bridge)?.lacks.length ? (
+                  <div className="text-amber-600 dark:text-amber-400">
+                    Not in this game: {bridgeWords(o.bridge)?.lacks.join("; ")}. The game&apos;s scripts for the game master (bridge {bridgeWords(o.bridge)?.needs}) have {bridgeWords(o.bridge)?.lacks.length === 1 ? "it" : "them"}: update them, and until then the pages and
+                    tools that need them say so.
                   </div>
                 ) : null}
                 {bridgeWords(o.bridge)?.scripts ? (
@@ -220,6 +203,23 @@ export function NowPage() {
                 ) : null}
                 {o.online ? <Code>{o.online}</Code> : null}
                 {o.error ? <div className="text-muted-foreground">Server details unavailable: {o.error}</div> : null}
+                <Expand summary="Details, for whoever runs it">
+                  <div className="flex flex-col gap-1 text-muted-foreground">
+                    <span>
+                      {o.tools} tools for this game ({o.driver}); its own database: {o.store.kind} ({o.store.where}), version {o.store.schema}.
+                    </span>
+                    {there("modes") && there("agents") ? (
+                      <span>
+                        Keys set in the server&apos;s configuration: {["developer", ...(o.roles ?? [])].map((r) => roleWord(r)).join(", ")}. Each agent&apos;s switch and keys are on the{" "}
+                        <Link className="underline-offset-4 hover:underline" to="/team">
+                          Team page
+                        </Link>
+                        .
+                      </span>
+                    ) : null}
+                    {bridgeWords(o.bridge) ? <span>The game&apos;s scripts for the game master (the GM bridge): {bridgeWords(o.bridge)?.text}.</span> : null}
+                  </div>
+                </Expand>
               </CardContent>
             </Card>
           </>
@@ -487,6 +487,7 @@ function ArcsOf({ ledger, payouts }: { ledger: Participation[]; payouts: Payout[
 }
 
 export function CharacterPage() {
+  const there = useHas();
   const { name = "" } = useParams();
   const detail = useLoad(() => api.get<{ player: string; stories: Story[]; calls: ToolCall[]; events: GameEvent[]; ledger?: Participation[]; payouts?: Payout[]; given?: Gift[]; budget?: BudgetLeft }>(`characters/${encodeURIComponent(name)}`), [name]);
   return (
@@ -496,14 +497,18 @@ export function CharacterPage() {
           <Section title="Ask the game">
             <CharacterActions player={d.player} />
           </Section>
-          <Section title="Stories">
-            <StoriesTable stories={d.stories} />
-          </Section>
+          {there("stories") ? (
+            <Section title="Stories">
+              <StoriesTable stories={d.stories} />
+            </Section>
+          ) : null}
           <PlayersSection player={d.player} />
           <ConversationsSection player={d.player} />
-          <Section title="Arcs they took part in">
-            <ArcsOf ledger={d.ledger ?? []} payouts={d.payouts ?? []} />
-          </Section>
+          {there("arcs") ? (
+            <Section title="Arcs they took part in">
+              <ArcsOf ledger={d.ledger ?? []} payouts={d.payouts ?? []} />
+            </Section>
+          ) : null}
           <Section title="What they were given">
             {d.budget ? (
               <BudgetCard

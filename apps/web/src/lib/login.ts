@@ -52,10 +52,10 @@ export const DETACHING_BRIDGE = 7;
 export function scriptsWords(bridge: { bridge?: number; hello?: boolean; detached?: boolean }): { detached: boolean; text: string } | undefined {
   if (bridge.detached === undefined) return undefined;
   if (bridge.detached) {
-    return { detached: true, text: "What the game master places as a world object or a prop has its template's scripts taken off by the game: a terminal placed so cannot bank, sell or build. Only the developer's mode keeps them, for a template that does something" };
+    return { detached: true, text: "What the game master places as a world object or a prop has its template's scripts taken off by the game: a terminal placed so cannot bank, sell or build. Only the Developer key keeps them, for a template that does something" };
   }
   const name = bridge.hello ? `bridge ${bridge.bridge ?? "?"}` : "bridge 0";
-  return { detached: false, text: `This game runs ${name}, which does not take a template's scripts off what the game master places: a placed object works as its template says, and this service's refusal of working templates is the only lock. Bridge ${DETACHING_BRIDGE} adds the second: update the game's scripts` };
+  return { detached: false, text: `This game runs ${name}, which does not take a template's scripts off what the game master places: a placed object works as its template says, and this application's refusal of working templates is the only lock. Bridge ${DETACHING_BRIDGE} adds the second: update the game's scripts` };
 }
 
 /** The bridge whose hello says whether the game was started with the character builder on (the protocol's version table). */

@@ -195,7 +195,7 @@ export function StoryActions({ story, onChanged }: { story: Story; onChanged: ()
 const ASK = [
   { label: "Situation", tool: "situation", args: (player: string) => ({ player }), hint: "where they are, the war there, who is near" },
   { label: "Character", tool: "inspect", args: (player: string) => ({ player }), hint: "profession, level, faction, what they carry" },
-  { label: "Chronicles", tool: "chronicle", args: (player: string) => ({ player, action: "status" }), hint: "the journal quests the game master wrote for them" },
+  { label: "Its quests from the game master", tool: "chronicle", args: (player: string) => ({ player, action: "status" }), hint: "the quests (the game's chronicles) the game master wrote into their journal" },
 ] as const;
 
 /** Ask the game about a character, and abandon a chronicle the game master wrote. The character must be online. */
@@ -209,7 +209,9 @@ export function StopSwitch() {
     <Card>
       <CardHeader>
         <CardTitle className="text-base">Stop everything</CardTitle>
-        <CardDescription>Suspends every running arc, ends every live scene, and holds the schedule: no arc on the roadmap starts or ends by itself until a person releases it. World changes, quests in journals and every story&apos;s memory stay. An arc continues from its page.</CardDescription>
+        <CardDescription>
+          Suspends every running arc, ends every live scene, and holds the roadmap: no arc starts or ends by itself until a person releases it, here on Home. What was placed in the world, quests in journals and every story&apos;s memory stay. An arc goes on from its own page.
+        </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         <div className="flex flex-wrap items-center gap-3">
@@ -253,7 +255,7 @@ export function CharacterActions({ player }: { player: string }) {
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
-        {ASK.map((a) => (
+        {ASK.filter((a) => tools.tools.some((t) => t.name === a.tool)).map((a) => (
           <Button key={a.label} size="sm" variant="outline" disabled={busy} title={a.hint} onClick={() => ask(a.label, a.tool, a.args(player))}>
             {a.label}
           </Button>
@@ -268,17 +270,19 @@ export function CharacterActions({ player }: { player: string }) {
           <Code>{answer.text}</Code>
         </div>
       ) : null}
+      {tools.tools.some((t) => t.name === "chronicle") ? (
       <div className="flex flex-wrap items-center gap-2">
-        <Input className="w-56" aria-label="Chronicle id" placeholder="chronicle id, from Chronicles" value={chronicle} onChange={(e) => setChronicle(e.target.value)} />
+        <Input className="w-56" aria-label="Chronicle id" placeholder="the quest's id, from its quests above" value={chronicle} onChange={(e) => setChronicle(e.target.value)} />
         <Button
           size="sm"
           variant="outline"
           disabled={busy || !/^\d+$/.test(chronicle.trim())}
           onClick={() => ask("Abandon chronicle", "chronicle", { player, action: "abandon", chronicle: chronicle.trim() })}
         >
-          Abandon this chronicle
+          Abandon this quest
         </Button>
       </div>
+      ) : null}
     </div>
   );
 }
