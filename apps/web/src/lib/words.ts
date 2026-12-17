@@ -87,6 +87,8 @@ export const kindWhere = (kind: ContentKind): string =>
  */
 export const WORD_NEEDS: Readonly<Record<string, Feature>> = {
   "Grant by hand": "approvals",
+  // a mark of the Turns page (#383)
+  "Said it would act, made no call": "turns",
   Lore: "lore",
   Kind: "lore",
   "Where it applies": "lore",
@@ -225,7 +227,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       },
       {
         word: "Records",
-        means: "The page of everything that happened, for looking back, with a tab for each kind of record: activity, tells, turns, changes, given, feedback, model use, the game log and the audit. Example: Records, Turns shows every answer an agent gave a player, with the model that answered.",
+        means: "The page of everything that happened, for looking back, with a tab for each kind of record this server keeps: activity, given and feedback, and where this server has them tells, turns, changes, model use, the game log and the audit. Example: Records, Activity shows every tool call, with who made it and what came back.",
       },
       {
         word: "First-run setup",

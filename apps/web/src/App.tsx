@@ -8,12 +8,12 @@ import { Toaster } from "@/components/ui/sonner";
 import { api } from "@/lib/api";
 import { has, missingText, navFor, needOf } from "@/lib/features";
 import { LiveProvider, useLive } from "@/lib/live";
-import { ServerProvider, useServer } from "@/lib/server";
+import { ServerProvider, useServer, useTester } from "@/lib/server";
 import { Page } from "@/components/rows";
 import { AgainProvider } from "@/components/password-again";
 import { cn } from "@/lib/utils";
 import { NAV } from "@/lib/words";
-import { movedTo, RECORDS } from "@/lib/nav";
+import { aboutFor, movedTo, RECORDS } from "@/lib/nav";
 import { SetupPage, useSetupOffered } from "@/pages/setup";
 import { WordsPage } from "@/pages/words";
 import { ArcPage, ArcsPage } from "@/pages/arcs";
@@ -146,6 +146,7 @@ function Shell({ onSignOut }: { onSignOut?: () => void }) {
   const { pathname } = useLocation();
   const { connected } = useLive();
   const server = useServer();
+  const tester = useTester();
   // how many calls wait for a person: shown beside "Approvals", so it is seen from every page
   const waiting = useWaitingApprovals();
   return (
@@ -171,7 +172,7 @@ function Shell({ onSignOut }: { onSignOut?: () => void }) {
                     key={item.to}
                     to={item.to}
                     end={item.to === "/"}
-                    title={item.about}
+                    title={aboutFor(item, (needs) => has(server, needs), tester)}
                     className={({ isActive }) => cn("rounded-md py-1 text-muted-foreground transition-colors hover:text-foreground md:-mx-2 md:px-2", (isActive || item.tabs?.some((tab) => pathname === tab.to || pathname.startsWith(`${tab.to}/`))) && "font-medium text-foreground md:bg-muted")}
                   >
                     {item.label}
