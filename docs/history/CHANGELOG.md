@@ -6,6 +6,28 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+## Server 0.46.0
+
+The audit report reads the game's own customer service and god mode logs, by character name only (#333).
+A rehearsal that ended stays on its draft's Lore page, with how it ended and its log (#379). Plain words,
+what was left after #330 (#380). No game change: any GM bridge from 8 works as with 0.45.0. **No store or
+Studio migration** (the store stays at 41, the Studio at 6), and nothing set changes.
+
+**Read this before you update a running server.**
+
+- **Nothing new on the Audit page until the game writes its logs.** Its section "What the team did, from the
+  game's own logs" says both logs are off and shows the three lines that turn them on: a `[SharedLog]` header and
+  `logTarget=file:logs/customerService.log{c-!CustomerService}` and `logTarget=file:logs/godMode.log{c-!GodMode}`,
+  in the game's `exe/linux/localOptions.cfg` or a `.cfg` file of a deployment's custom folder, then a restart of
+  the game with nobody online and after a backup. `exe/linux/logs` must exist before the game starts: a process
+  that cannot open its log file stops at start. The service needs nothing new to read them.
+- **The Audit page asks for the password every time**, as before; an open deployment refuses it and the owner
+  reads the report with the Developer key (the tool `audit`).
+- **A rehearsal that ended before this release is not listed** among a draft's ended rehearsals: only those that
+  end from now on are (#379).
+- **The web image and the service image come from the same release**: the Lore page reads `ended` from
+  `/api/rehearsals`, which an older service does not answer (the page then shows no ended rehearsal).
+
 - **Plain words, what was left after #330** (#380). "What the words mean" on a Core3 server no longer explains what
   that server has no page or tool for: Lore, Kind, Where it applies, the states of a lore entry, Phase and Count
   (arcs), Step, Choice and Question in a window (stories), and the Tester key where no Tester key can be made.
