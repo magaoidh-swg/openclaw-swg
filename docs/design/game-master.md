@@ -585,6 +585,27 @@ the Canon page has a section "When it runs".
 | The schedule at work | `packages/core/arc-clock.ts` | Arming and disarming (`armArc`, `disarmArc`), the checks every start makes (`startProblem`: it runs once, it is approved, no zone it needs is switched off, its budget), the start itself (`startArc`, shared by a person's start, an agent's and the clock's), an expiry (`expireArc`), and the clock's part (`clockArcs`) |
 | The pages and the agents | `/api/arcs/<id>`, `arc action=read`, the Settings and Now pages | The schedule in sentences; for an arc on the roadmap, where it stands and the one line the clock stored (why it waits, why it was missed); for one that is not, what it would do now |
 
+**A year of arcs** (issue #191, slice 7). An arc approved with *repeat yearly* gets next year's
+copy when it has ended, expired or been missed: the clock (`yearlyDrafts` in
+`packages/core/arc-clock.ts`, the copy made by `nextYear` in `packages/core/yearly.ts`) writes a
+**draft** with the same words, phases and rules, every date a year on (29 February becomes 28
+February), and the arcs it follows or must not run with replaced by their own next-year copies
+where those are written. Its id is the arc's with `-y<year>`, the same in every process, and the
+arc keeps it (`arc.yearly.<id>`), so it is written once. It is not approved and not armed: a
+person does both, and the arc's log says it was written. Writing a draft starts nothing, so it is
+done while the schedule is held or switched off too.
+
+**Write a season** in the Studio sends the arc job one message built from a theme, the first and
+the last month and how many arcs (two to six; `apps/web/src/lib/season.ts`): read the roadmap,
+save each arc as its own complete draft, the first with its dates in the season, each later one
+following the one before, and approve and arm nothing. The drafts are on the Roadmap page as
+drafts, where they would run; a person approves them and arms the first with its chain.
+
+| Question | Answer |
+|---|---|
+| What survives a restart of the service? | The copy is a row of `content` and its id a row of `kv`: neither is written twice. An arc that ended while the service was down gets its copy at the first tick |
+| Two processes on one store? | Both name the copy alike; a second write is the same draft |
+
 **A phase that ends on a fact of the game** (issue #172). A phase may say `until`: a resource
 type is gone (from one planet, or from every planet), or has so many days left or fewer. It is the
 kind `resource` of `packages/core/conditions.ts`, checked against the resource report's newest
