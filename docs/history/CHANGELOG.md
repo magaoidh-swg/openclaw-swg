@@ -6,6 +6,36 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+## Server 0.45.0
+
+A whole rehearsal no longer lets the game complete its quest, so it pays no quest experience (#362).
+Model use shows which model each agent answered on (#363), and is there on a Core3 server too, whose
+agent answers players on a model (#370). The first-run setup says what is true on a server with no game,
+and Official can be kept in its step 2 and on the Rules page (#364). Every page in plain words (#330):
+words and what is shown or folded away, no behaviour change. No game change: any GM bridge from 8
+works as with 0.44.0.
+
+**Read this before you update a running server.** Each point is in the entry it belongs to, below.
+
+- **A rehearsal running when you update keeps the quest it was written with** (#362), and that quest
+  still completes in game and pays the game's own quest experience if it is played to its end. End
+  every rehearsal before or after the update (End rehearsal on the Lore page) and start it again.
+- **A quest with twelve journal tasks cannot be rehearsed whole any more** (#362): the game allows
+  twelve, and a whole rehearsal needs one more for its held last task. Such a whole rehearsal is
+  refused with why; each of its steps can still be rehearsed alone.
+- **Take the web and Studio images from the same release** (#363). Model use's Model column in "By
+  agent answered in game" needs this release's Studio; against an older Studio the table is shown as
+  before, without it.
+- **The overview's `bridge` is `null` when the game or its GM bridge does not answer** (#364), where it
+  was left out. A program that reads `GET /api/overview` and tests for the field's presence must test
+  for `null` too.
+- **Records has Model use on a Core3 server** (#370), and Home's warning about a model job that keeps
+  failing shows there too.
+- **No store migration and no Studio migration** (store still 41, Studio 6). Back up the game master's
+  database as for any release; nothing stored is moved or rewritten. Nothing that was set changes:
+  names, policies, the ruleset and its switches, every agent's model and the Studio's jobs are as they
+  were, and the first-run setup still never opens by itself on a running server.
+
 - **Model use on a Core3 server** (#370). Records has the Model use tab wherever this application calls a model:
   the Studio's writing jobs, or the runner's answers to players in game. It needed the Studio's writing tools
   before, so a Core3 server, whose Sandbox answers players on a model, could not read what that cost, and
