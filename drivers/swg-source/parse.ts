@@ -185,7 +185,7 @@ export function consoleLine(command: unknown): string {
   const line = command.trim().replace(/\s+/g, " ");
   if (!CONSOLE_READ_ONLY.some((re) => re.test(line))) {
     throw new Refusal(
-      `"${line}" is not a read-only console command. Allowed: ${CONSOLE_ALLOWED.join(", ")}. Commands that change the galaxy come with the agent bridge (openclaw-swg #29).`,
+      `"${line}" is not a read-only console command. Allowed: ${CONSOLE_ALLOWED.join(", ")}. Commands that change the galaxy are this service's own tools, each with its guard: use those.`,
     );
   }
   return line;

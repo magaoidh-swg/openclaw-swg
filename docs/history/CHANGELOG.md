@@ -6,6 +6,15 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### No plugin or agent host in what agents read (#315)
+
+Core3's `sql` tool says the database's password is one "this service never sees", not "the plugin".
+The `tell` tool of both drivers says that in a turn that answers a player the answer is the reply,
+not "in a host that delivers your replies"; Core3's `scriptsDir` setting is read by this service, not
+"the gateway process"; and two refusals of the NGE driver (a console line that changes the galaxy,
+an on-demand save) no longer promise a bridge under the old repository's name. `tests/wording.test.ts`
+fails on such wording in the tools' descriptions, the guides and those refusals.
+
 ### A story's level is never dropped, and a story with no level is held to level 1 (#314)
 
 **Read this before you update a running server.** A story draft is checked harder when it is

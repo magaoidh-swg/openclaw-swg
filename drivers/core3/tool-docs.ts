@@ -96,7 +96,7 @@ export const TOOL_DOCS: ToolDocs = {
     ],
   },
   tell: {
-    when: "To say something to a character in game as the game master. In a host that already delivers your replies as tells, use this only to message someone else.",
+    when: "To say something to a character in game as the game master. In a turn that answers a player, your answer is sent to them as the reply: use this only to message someone else.",
     examples: [{ ask: "Tell Ann the event starts in five minutes.", args: { name: "Ann", text: "The event starts in five minutes at the Mos Eisley starport." } }],
   },
   save: {

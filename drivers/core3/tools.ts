@@ -410,7 +410,7 @@ export function createTools(
         name: "sql",
         label: "SQL query",
         description: [
-          `Run one SQL query against the MariaDB database ${settings.databaseName} (accounts, galaxy, characters) and return the table output. Runs inside the database container with its own root password; the plugin never sees it.`,
+          `Run one SQL query against the MariaDB database ${settings.databaseName} (accounts, galaxy, characters) and return the table output. Runs inside the database container with its own root password; this service never sees it.`,
           "Read-only by default: one SELECT, SHOW, DESCRIBE, EXPLAIN or WITH statement. A write needs write=true and waits for a person on the Approvals page (say what it changes); a full backup is taken before it runs, and it is journalled. Account changes such as admin_level apply at next login.",
         ].join("\n"),
         parameters: {

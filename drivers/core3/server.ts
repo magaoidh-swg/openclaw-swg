@@ -62,7 +62,7 @@ export interface SwgSettings {
   requestTimeoutMs: number;
   luaWaitMs: number;
   pollIntervalMs: number;
-  /** Where the gateway process reads the agent's own Lua modules from. No default. */
+  /** Where this service reads the agent's own Lua modules from. No default. */
   scriptsDir?: string;
   /** Command (argv) run in the server container to send one console line; the line is appended as the last argument. No default. */
   consoleCommand?: string[];
@@ -128,7 +128,7 @@ export interface SwgSettings {
 export const REQUIRED_KEYS = {
   serverContainer: "the Docker container name of the Core3 game server",
   databaseContainer: "the Docker container name of the MariaDB database",
-  scriptsDir: "the directory the gateway process reads the agent's Lua modules from",
+  scriptsDir: "the directory this service reads the agent's Lua modules from",
   consoleCommand: "the command run in the server container to send one console line",
   onlineFile: "the online-players JSON file, relative to coreDir",
   agentScriptsDir: "the server-side directory the agent's Lua is installed into",
