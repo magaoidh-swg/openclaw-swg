@@ -681,6 +681,8 @@ Your memory of a story, kept by this server so that it outlasts this conversatio
 - archive: put a closed story away, out of the lists. It is kept. restore=true brings it back.
 - start: start an approved story of the lore (kind story; plan=<its id>) for a character. The server writes its quests into the journal and runs every step by rule: it places what a step needs, plays a scene's lines, and completes the step. For a character who is offline it starts at their next login. Your part in such a story is to answer in character when the player speaks to one of its characters; stage and complete nothing.
 - restage: set the open step of a story the server runs up again (story=<id>), when its characters or the thing to find are gone and the player is stuck.
+- rehearse: play a story of the lore, a draft too (plan=<its id>), for one character of the test list or of the team (player), with nothing paid and nothing kept: no reward, nothing in the character's history, the news, the Given page or an arc's ledger. Without quest and step, the whole story from its first quest, in the journal; with quest and step (from 1), that one step alone, placed as a run would place it, with no quest in the journal. Refused when the server's ruleset has rehearsals off, for any other character, and while another player is within 32 m. It ends by itself after two hours.
+- rehearsal: steer the running rehearsal of player with move: again (the step once more, a scene's cast where the character stands now), next, back (one step alone only), end (everything it placed is taken out, and its quest out of the journal).
 Pass story=<id> to scene and chronicle and what they create is logged for you.
 A character can have 5 open stories. No state folder is configured: stories are kept in memory and are lost when this server restarts.
 Use when: At the start of every storytelling session (list), before the first change of a new story (open, with your brief), after each beat (note), and when it ends (close). It is how a story survives your conversation ending, a server restart, or the player being away for a week.
@@ -695,9 +697,12 @@ Examples:
 
 | Parameter | Type | Required | |
 |---|---|---|---|
-| `action` | `open` / `note` / `read` / `list` / `brief` / `close` / `archive` / `start` / `restage` | yes |  |
-| `player` | string |  | open, start: the character the story is for. list: only this character's stories. |
-| `plan` | string |  | start: the id of an approved story of the lore (lore kind=story). |
+| `action` | `open` / `note` / `read` / `list` / `brief` / `close` / `archive` / `start` / `restage` / `rehearse` / `rehearsal` | yes |  |
+| `player` | string |  | open, start, rehearse: the character the story is for. rehearsal: the character whose rehearsal is steered. list: only this character's stories. |
+| `plan` | string |  | start: the id of an approved story of the lore (lore kind=story). rehearse: the id of a story of the lore, a draft too. |
+| `quest` | integer |  | rehearse: with step, the quest (from 1) of the one step to try alone. Leave both out to rehearse the whole story. |
+| `step` | integer |  | rehearse: the step (from 1) of that quest to try alone, such as 2. |
+| `move` | `again` / `next` / `back` / `end` |  | rehearsal: again, next, back or end. |
 | `title` | string |  | open: a short name for the story, up to 60 characters. |
 | `brief` | string |  | open, brief: the plan (the brief of the storytelling guide), up to 4000 characters. |
 | `story` | string |  | note, read, brief, close, archive, restage: the story id. |

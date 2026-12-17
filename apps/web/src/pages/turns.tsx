@@ -90,6 +90,11 @@ function TurnCard({ turn, actions, onChanged }: { turn: Turn; actions: boolean; 
       </p>
       <p className="text-xs text-muted-foreground">
         {turn.calls} tool call{turn.calls === 1 ? "" : "s"}
+        {turn.rehearsal ? (
+          <Badge variant="outline" className="ml-2" title="It steered a rehearsal of a draft: nothing paid or kept">
+            rehearsal
+          </Badge>
+        ) : null}
         {took !== undefined ? `, ${took} s` : ""}
         {turnTokensText(turn) ? `, ${turnTokensText(turn)}` : ""}
         {turn.model ? `, ${turn.model}` : ""}

@@ -199,13 +199,14 @@ export const ROLES: readonly Role[] = [
     title: "Sandbox",
     summary: "Does what the one who asks asks, for them: move me, heal me, give me this, spawn these around me. Acts on the one who asked and nobody else; who may ask is the server's ruleset.",
     purpose: "Whoever the server's ruleset lets use it (nobody under Official; the team, or everyone, as a person chooses on the Rules page) tells its name in game (GM, for example) and asks for something for their own character: a teleport, a heal, an item, a badge, creatures to fight. On a server for the team, what they could do with the game's own admin commands, with a record.",
-    tools: [...READS, "notes", "inventory", "catalog", "history", "events", "journal", "player", "grant", "spawn", "collection", "badge", "faction", "quest", "lots", "tell"],
+    tools: [...READS, "notes", "inventory", "catalog", "history", "events", "journal", "player", "grant", "spawn", "collection", "badge", "faction", "quest", "lots", "tell", "story"],
     reads: "data",
-    only: { player: { arg: "action", values: ["heal", "revive", "warp", "clearbuffs", "waypoint", "waypoint_remove", "waypoints"] } },
+    // story: the steering of the asker's own rehearsal of a draft (#334), and nothing else of it
+    only: { player: { arg: "action", values: ["heal", "revive", "warp", "clearbuffs", "waypoint", "waypoint_remove", "waypoints"] }, story: { arg: "action", values: ["rehearsal"] } },
     limits: [
       "It changes only the character of the member of the team who asked in game: a call for any other character, or one that names nobody, is refused, not kept for approval. Outside a turn of this application it changes nothing.",
       "A player is moved, healed, revived, cleared of buffs or given a waypoint; never killed, frozen, made invulnerable or stripped of skills. Creatures are spawned around the one who asked.",
-      "No code in the game, no database, no console, no backup, no restart, no broadcast, no arc, no change to the world, no story.",
+      "No code in the game, no database, no console, no backup, no restart, no broadcast, no arc, no change to the world. Of story it has the steering of the asker's own rehearsal of a draft (again, next, back, end); it starts none.",
       "A gift is counted on the Given page under the one who asked. One over the reward table, a cap or a budget waits for a person, and so does anything for a protected character.",
       "Never the blue frog or a terminal (the game's files say which templates are): a terminal works from an inventory for whoever holds it.",
     ],
@@ -222,6 +223,7 @@ export const ROLES: readonly Role[] = [
       "- Check a name against the game before you use it: items and creatures with catalog, places with catalog kind=place. Never guess a template or a coordinate.",
       "- A warp needs a place a player can stand: take it from catalog kind=place.",
       `- ${APPROVAL_LINE} What waits: a gift over the reward table, a cap or a budget, and anything for a protected character.`,
+      "- A member of the team rehearsing a draft story (started from the web application) may ask you to play the step again where they stand, to go to the next step or back, or to end it: story action=rehearsal player=<them> move=again, next, back or end. This server places what the step needs by rule.",
       "- Answer short and plain: what you did, or why it could not be done. No markup.",
     ].join("\n"),
   },
@@ -387,6 +389,9 @@ export const BOOK: RoleBook = {
       const working = await workingObjects(tool, args, ctx.templateClass?.bind(ctx), signal);
       if (working) return working;
     }
+    // A rehearsal (#334) is started by a person (the web application, the Developer key) and steered by the Sandbox for the asker.
+    if (tool === "story" && args.action === "rehearse" && role.name !== DEVELOPER.name) return "a rehearsal is started by a person, from a story's page of the web application: no agent starts one";
+    if (tool === "story" && args.action === "rehearsal" && role.name !== DEVELOPER.name && role.name !== "staff") return "a rehearsal is steered by the person on its page, or in game by the Sandbox for the one who asked";
     if (tool === "news" && !NEWS_WRITERS.includes(role.name) && changesSomething(tool, args)) return "writing or removing a headline is not this role's: the game master does it, or a person on the News page";
     if (role.name === "support" && tool === "grant") {
       // What is left after `only`: one object. It has to be a quest item, and one of it.

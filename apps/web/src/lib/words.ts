@@ -394,6 +394,11 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
   {
     group: "What is played",
     words: [
+      {
+        word: "Rehearsal",
+        means:
+          "A story of the lore, a draft too, played in game for one character of the test list or of the team while it is written: nothing is paid, and nothing goes into the character's history, the news, the Given page or an arc. One step alone is placed beside the character with no quest in the journal; the whole story runs its quests in the journal and takes them out when it ends. It ends by itself after two hours, and at the character's next login after the game restarted. Off under the Official ruleset. Example: you try the scene of step 2 with the test character kira, change a line in the Studio, and press Again.",
+      },
       { word: "Story in play", means: "One character's story as it happens: the game master's plan for them (the brief) and a timeline of notes, tool calls and what the game reported. One begins when you start a playable story for a character, or when an agent begins one for a player." },
       { word: "Scene", means: "A handful of characters the game master puts in front of a player and speaks through, live. It is gone when it is over." },
       { word: "Quest", means: "A quest in the player's journal, written by the game master with the game's own Chronicles system. The game runs it and counts its tasks." },

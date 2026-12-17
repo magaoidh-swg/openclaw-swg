@@ -83,6 +83,12 @@ export interface RunState {
    */
   messages?: "service";
   state: "running" | "done" | "abandoned";
+  /**
+   * A rehearsal of a draft (#334): played for one test or team character, with nothing paid and nothing kept. "story":
+   * a real run in the journal, its quests written with no rewards. "step": one step's things placed, with no quest in
+   * the journal. It ends at `until`, and when the game has restarted since `boot`. Its log is its own (rehearsalLog).
+   */
+  rehearsal?: { mode: "story" | "step"; by: string; until: string; boot?: string };
   /** The open task's step is on a zone that is not up, or that a person switched off: nothing is placed, and it is set up when the zone is up. */
   waiting?: { task: number; zone: string; why: ZoneWait; since: string; told?: boolean };
   /** What is in the game for the task that is open. */
@@ -156,6 +162,28 @@ const RUN_OF = (chronicle: string) => `runof:${chronicle}`;
 const QUEUE = (player: string) => `runqueue:${player}`;
 const ACTIVE = "runs:active";
 
+/** A rehearsal's id: it has no story record, so nothing of it reaches a character's history, the news or the Given page. */
+export const REHEARSAL_ID = /^rh-[a-z0-9]{6,16}$/;
+export const isRehearsal = (story: string): boolean => REHEARSAL_ID.test(story);
+const REHEARSAL_LOG = (story: string) => `rhlog:${story}`;
+/** Lines a rehearsal's own log keeps, newest last. */
+export const REHEARSAL_LOG_MAX = 40;
+/** How long a rehearsal lasts before the service ends it, unless a person ends it first. */
+export const REHEARSAL_MINUTES = 120;
+/** How a rehearsal is steered: the step again where the character stands, the next or the step before, or the end. */
+export const REHEARSAL_MOVES = ["again", "next", "back", "end"] as const;
+export type RehearsalMove = (typeof REHEARSAL_MOVES)[number];
+
+/** The journal task of a quest's step (from 0): a scene's is its second task, the scene itself. */
+export function taskOfStep(quest: PlanQuest, step: number): number | undefined {
+  let n = 0;
+  for (const [i, s] of quest.steps.entries()) {
+    n += s.kind === "scene" ? 2 : 1;
+    if (i === step) return n;
+  }
+  return undefined;
+}
+
 const oidsIn = (text: string): string[] => /objects=([0-9,]+)/.exec(text)?.[1]?.split(",").filter(Boolean) ?? [];
 const says = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
@@ -214,6 +242,37 @@ export function createStoryRunner(d: StoryRunDeps) {
   };
   /** Events for a quest whose run is not saved yet (a first task can complete while the quest is still being written). */
   const early = new Map<string, AgentEvent[]>();
+
+  /** A line of a run's log: a story's record, or a rehearsal's own log, which nothing that keeps history reads. */
+  const note = async (story: string, kind: string, text: string): Promise<void> => {
+    if (!isRehearsal(story)) return d.note(story, kind, text);
+    try {
+      const store = await d.store();
+      const lines = await rehearsalLog(story);
+      lines.push(`${d.iso().slice(0, 19)}Z ${kind}: ${text}`.slice(0, 500));
+      await store.kvSet(REHEARSAL_LOG(story), JSON.stringify(lines.slice(-REHEARSAL_LOG_MAX)));
+    } catch (e) {
+      console.error(`[swg-gamemaster] cannot log to rehearsal ${story}: ${says(e)}`);
+    }
+  };
+  const rehearsalLog = async (story: string): Promise<string[]> => {
+    try {
+      const list = JSON.parse((await (await d.store()).kvGet(REHEARSAL_LOG(story))) ?? "[]") as unknown;
+      return Array.isArray(list) ? list.filter((x): x is string => typeof x === "string") : [];
+    } catch {
+      return [];
+    }
+  };
+  /** A rehearsal's quests that could not be taken out of a journal when it ended (the player was away, the game down): taken out at their next login. */
+  const LEFTOVER = (player: string) => `rhleft:${player}`;
+  const leftovers = async (player: string): Promise<string[]> => {
+    try {
+      const list = JSON.parse((await (await d.store()).kvGet(LEFTOVER(player))) ?? "[]") as unknown;
+      return Array.isArray(list) ? list.filter((x): x is string => typeof x === "string") : [];
+    } catch {
+      return [];
+    }
+  };
 
   const load = async (story: string): Promise<RunState | undefined> => {
     const raw = await (await d.store()).kvGet(RUN(story));
@@ -276,7 +335,7 @@ export function createStoryRunner(d: StoryRunDeps) {
           .catch(() => undefined);
       }
     } catch (e) {
-      await d.note(run.story, "run", `could not clear everything of task ${staged.task}: ${says(e)}`);
+      await note(run.story, "run", `could not clear everything of task ${staged.task}: ${says(e)}`);
     }
   }
 
@@ -295,7 +354,8 @@ export function createStoryRunner(d: StoryRunDeps) {
         toughness: group.toughness,
         minutes: SCENE_MINUTES,
         hold,
-        story: run.story,
+        // a rehearsal has no story record to log to
+        ...(run.rehearsal ? {} : { story: run.story }),
       });
       made.push(...oidsIn(text));
     }
@@ -355,10 +415,10 @@ export function createStoryRunner(d: StoryRunDeps) {
       if (!run) return;
       run.staged = { ...(run.staged ?? { task }), task, scene };
       await save(run);
-      await d.note(story, "run", `scene "${step.title}" played${scene.fighters.length ? `; ${scene.fighters.length} to defeat` : ""}`);
+      await note(story, "run", `scene "${step.title}" played${scene.fighters.length ? `; ${scene.fighters.length} to defeat` : ""}`);
       if (!scene.fighters.length) await advance(run, task);
     } catch (e) {
-      await d.note(story, "run", `scene "${step.title}" could not be played: ${says(e)}. story action=restage story=${story} tries again.`);
+      await note(story, "run", `scene "${step.title}" could not be played: ${says(e)}. story action=restage story=${story} tries again.`);
     }
   }
 
@@ -368,7 +428,7 @@ export function createStoryRunner(d: StoryRunDeps) {
     try {
       await d.chronicle({ player: run.player, action: "advance", chronicle: run.chronicle, task });
     } catch (e) {
-      await d.note(run.story, "run", `task ${task} could not be completed for the player: ${says(e)}. story action=restage story=${run.story} tries again.`);
+      await note(run.story, "run", `task ${task} could not be completed for the player: ${says(e)}. story action=restage story=${run.story} tries again.`);
     }
   }
 
@@ -401,7 +461,7 @@ export function createStoryRunner(d: StoryRunDeps) {
     }
     run.waiting = { task, zone: planet, why, since: first ? d.iso() : (before?.since ?? d.iso()), told };
     await save(run);
-    if (first) await d.note(run.story, "run", `step "${step.title}" waits: ${waitSentence(planet, why)}. It is set up when ${planet} is up.`);
+    if (first) await note(run.story, "run", `step "${step.title}" waits: ${waitSentence(planet, why)}. It is set up when ${planet} is up.`);
   }
 
   /**
@@ -421,7 +481,7 @@ export function createStoryRunner(d: StoryRunDeps) {
       ok = (await d.okWindow?.(run.player, id, step.title, step.message)) === true;
       if (!ok) await d.narrate(run.player, "box", step.message, step.title);
     } catch (e) {
-      await d.note(run.story, "run", `the message "${step.title}" could not be shown: ${says(e)}. It is shown when the player next logs in, and by story action=restage story=${run.story}.`);
+      await note(run.story, "run", `the message "${step.title}" could not be shown: ${says(e)}. It is shown when the player next logs in, and by story action=restage story=${run.story}.`);
       return;
     }
     if (ok) {
@@ -462,7 +522,7 @@ export function createStoryRunner(d: StoryRunDeps) {
         run.staged = { task, world: key };
         await save(run);
       } else if (step.kind === "find") {
-        const text = await d.prop({ player: run.player, name: step.thing.name, text: step.thing.text, template: step.thing.template, planet: step.planet, x: step.x, z: step.z, chronicle: run.chronicle, task, minutes: 720, story: run.story });
+        const text = await d.prop({ player: run.player, name: step.thing.name, text: step.thing.text, template: step.thing.template, planet: step.planet, x: step.x, z: step.z, ...(run.chronicle ? { chronicle: run.chronicle, task } : {}), minutes: 720, ...(run.rehearsal ? {} : { story: run.story }) });
         run.staged = { task, boot: zone?.mark ?? (await d.boot()), prop: oidsIn(text)[0] };
         await save(run);
       } else if (step.kind === "scene") {
@@ -474,7 +534,7 @@ export function createStoryRunner(d: StoryRunDeps) {
         await askChoice(run, task, step);
       }
     } catch (e) {
-      await d.note(run.story, "run", `step "${step.title}" could not be set up: ${says(e)}. story action=restage story=${run.story} tries again.`);
+      await note(run.story, "run", `step "${step.title}" could not be set up: ${says(e)}. story action=restage story=${run.story} tries again.`);
     }
   }
 
@@ -482,15 +542,17 @@ export function createStoryRunner(d: StoryRunDeps) {
   async function startQuest(run: RunState): Promise<void> {
     const quest = questOf(run);
     if (!quest) return;
+    // A rehearsal's quest is written with no rewards and for no story record: nothing is promised, paid or kept.
+    if (run.rehearsal && quest.rewards.length) await note(run.story, "run", `"${quest.title}" not paid: rehearsal (${quest.rewards.length} reward(s) left out)`);
     const text = await d.chronicle({
       player: run.player,
       action: "create",
-      story: run.story,
+      ...(run.rehearsal ? {} : { story: run.story }),
       title: quest.title,
       text: quest.text,
       by: run.plan.by ?? d.agentName,
       tasks: questTasks(quest),
-      rewards: quest.rewards,
+      rewards: run.rehearsal ? [] : quest.rewards,
     });
     const oid = oidsIn(text)[0];
     if (!oid) throw new Refusal(`the quest "${quest.title}" was sent but the game gave no id for it: ${text.split("\n")[0] ?? ""}`);
@@ -508,14 +570,27 @@ export function createStoryRunner(d: StoryRunDeps) {
   }
 
   async function finish(run: RunState, how: "done" | "abandoned", text: string): Promise<void> {
-    await clear(run);
+    await clear(run, run.rehearsal !== undefined);
     run.state = how;
     await save(run);
     await setActive(run.story, false);
+    if (run.rehearsal) {
+      // Ended before its last quest completed: the quest in the journal is abandoned. Its record has no story to close.
+      if (how === "abandoned" && run.chronicle) {
+        try {
+          await d.chronicle({ player: run.player, action: "abandon", chronicle: run.chronicle });
+        } catch (e) {
+          await note(run.story, "run", `its quest could not be taken out of the journal now: ${says(e)}. It is taken out when ${run.player} next logs in`);
+          await (await d.store()).kvSet(LEFTOVER(run.player), JSON.stringify([...new Set([...(await leftovers(run.player)), run.chronicle])]));
+        }
+      }
+      await note(run.story, "closed", text);
+      return;
+    }
     try {
       await d.closeStory(run.story, how, text);
     } catch (e) {
-      await d.note(run.story, "run", `the story could not be closed: ${says(e)}`);
+      await note(run.story, "run", `the story could not be closed: ${says(e)}`);
     }
   }
 
@@ -557,7 +632,7 @@ export function createStoryRunner(d: StoryRunDeps) {
       if (only.player === undefined && !(await d.online(run.player))) return;
       await clear(run, true);
       await open(run, run.task);
-      if (!run.waiting) await d.note(run.story, "run", `"${at.step.title}" was set up again ${only.player !== undefined ? "for the returning player" : `now that ${planet ?? "its planet"} is up`}`);
+      if (!run.waiting) await note(run.story, "run", `"${at.step.title}" was set up again ${only.player !== undefined ? "for the returning player" : `now that ${planet ?? "its planet"} is up`}`);
     });
   }
 
@@ -568,6 +643,8 @@ export function createStoryRunner(d: StoryRunDeps) {
     const quest = questOf(run);
     if (!quest) return;
     if (ev.kind === "abandoned" || ev.kind === "destroyed") {
+      // the journal no longer holds it: a rehearsal has nothing to take out
+      if (run.rehearsal) run.chronicle = undefined;
       await finish(run, "abandoned", `the player abandoned "${quest.title}"`);
       return;
     }
@@ -597,7 +674,7 @@ export function createStoryRunner(d: StoryRunDeps) {
       try {
         await startQuest(run);
       } catch (e) {
-        await d.note(run.story, "run", `the branch "${picked.label}" could not be started: ${says(e)}. story action=restage story=${run.story} tries again.`);
+        await note(run.story, "run", `the branch "${picked.label}" could not be started: ${says(e)}. story action=restage story=${run.story} tries again.`);
       }
       return;
     }
@@ -614,7 +691,7 @@ export function createStoryRunner(d: StoryRunDeps) {
       try {
         await startQuest(run);
       } catch (e) {
-        await d.note(run.story, "run", `the next quest could not be started: ${says(e)}. story action=restage story=${run.story} tries again.`);
+        await note(run.story, "run", `the next quest could not be started: ${says(e)}. story action=restage story=${run.story} tries again.`);
       }
       return;
     }
@@ -634,7 +711,7 @@ export function createStoryRunner(d: StoryRunDeps) {
     const run: RunState = { story, content: content.id, version: content.version, player, plan, quest: 0, task: 0, state: "running" };
     await save(run);
     await setActive(story, true);
-    await d.note(story, "run", `started from ${content.id} (version ${content.version}) for ${player}: ${plan.quests.length} quest(s)`);
+    await note(story, "run", `started from ${content.id} (version ${content.version}) for ${player}: ${plan.quests.length} quest(s)`);
     try {
       await inTurn(story, () => startQuest(run));
     } catch (e) {
@@ -714,14 +791,149 @@ export function createStoryRunner(d: StoryRunDeps) {
       return out;
     },
 
-    /** Every run the server knows that is not over, for the pages. */
+    /** Every run the server knows that is not over, for the pages. A rehearsal is not one of them: rehearsals() lists those. */
     async runs(): Promise<RunState[]> {
       const out: RunState[] = [];
       for (const id of await active()) {
-        const run = await load(id);
+        const run = isRehearsal(id) ? undefined : await load(id);
         if (run) out.push(run);
       }
       return out;
+    },
+
+    /** The rehearsals that are not over, with their own logs. */
+    async rehearsals(): Promise<Array<RunState & { log: string[] }>> {
+      const out: Array<RunState & { log: string[] }> = [];
+      for (const id of (await active()).filter(isRehearsal)) {
+        const run = await load(id);
+        if (run?.state === "running") out.push({ ...run, log: await rehearsalLog(id) });
+      }
+      return out;
+    },
+
+    rehearsalLog,
+
+    /**
+     * Rehearse a story of the lore for one character (#334): the whole story from its first quest (`step` unset), or one
+     * step alone (`step`: the quest and the step, from 0), with nothing paid and nothing kept. Who may rehearse, for whom,
+     * and under which ruleset is the caller's to hold (gm.ts); this places and runs.
+     */
+    async rehearse(contentId: string, player: string, by: string, step?: { quest: number; step: number }): Promise<string> {
+      const store = await d.store();
+      const content = await store.getContent(contentId);
+      if (!content || content.kind !== "story") throw new Refusal(`no story ${contentId} in the lore (lore kind=story)`);
+      if (content.state === "archived") throw new Refusal(`${contentId} is archived: a story is rehearsed while it is a draft or in force`);
+      let plan: Plan;
+      try {
+        plan = JSON.parse(content.data) as Plan;
+      } catch {
+        throw new Refusal(`the plan of ${contentId} cannot be read`);
+      }
+      if (!Array.isArray(plan.quests) || !plan.quests.length) throw new Refusal(`${contentId} has no quest to rehearse`);
+      const quest = step ? plan.quests[step.quest] : undefined;
+      const task = step && quest ? taskOfStep(quest, step.step) : undefined;
+      if (step && (!quest || task === undefined)) throw new Refusal(`"${content.title}" has no step ${step.step + 1} in quest ${step.quest + 1}`);
+      for (const id of await active()) {
+        const other = isRehearsal(id) ? await load(id) : undefined;
+        if (other?.state === "running" && other.player === player) throw new Refusal(`${player} is rehearsing already (${id}): end that rehearsal first`);
+      }
+      if (!(await d.online(player))) throw new Refusal(`${player} is not online: a rehearsal is played for a character who is in the world`);
+      const problems = await d.verify(plan);
+      if (problems.length) throw new Refusal(`"${content.title}" cannot be rehearsed as the game is now:\n${problems.map((p, i) => `${i + 1}. ${p}`).join("\n")}`);
+      const id = `rh-${Math.random().toString(36).slice(2, 12).padEnd(8, "0")}`;
+      const until = new Date(Date.parse(d.iso()) + REHEARSAL_MINUTES * 60_000).toISOString();
+      const run: RunState = { story: id, content: content.id, version: content.version, player, plan, quest: step?.quest ?? 0, task: 0, state: "running", rehearsal: { mode: step ? "step" : "story", by, until, boot: await d.boot() } };
+      await save(run);
+      await setActive(id, true);
+      await note(id, "run", `rehearsal of ${content.id} (version ${content.version}, ${content.state}) for ${player}, started by ${by}: ${step ? `step ${step.step + 1} of quest ${step.quest + 1} alone, no quest in the journal` : `the whole story, ${plan.quests.length} quest(s), nothing paid`}`);
+      if (step && quest && task !== undefined) {
+        await inTurn(id, () => open(run, task, true));
+        const at = stepOfTask(quest, task);
+        return `rehearsal ${id}: step ${step.step + 1} of "${quest.title}" (${at?.step.kind}: ${at?.step.title}) is set up for ${player}, with no quest in the journal. Nothing is paid or kept. It ends by itself at ${until.slice(11, 16)} UTC; again, next, back and end steer it.`;
+      }
+      try {
+        await inTurn(id, () => startQuest(run));
+      } catch (e) {
+        await inTurn(id, () => finish(run, "abandoned", `it could not be started: ${says(e)}`));
+        throw e;
+      }
+      return `rehearsal ${id}: "${content.title}" is played for ${player} from its first quest, which is in their journal. Its rewards are not paid, and nothing of it is kept. It ends by itself at ${until.slice(11, 16)} UTC; again, next and end steer it.`;
+    },
+
+    /** Steer the running rehearsal of a character: the step again (where they stand now), the next step, the step before, or the end. */
+    async steer(player: string, move: RehearsalMove, by: string): Promise<string> {
+      let id: string | undefined;
+      for (const s of await active()) {
+        const run = isRehearsal(s) ? await load(s) : undefined;
+        if (run?.state === "running" && run.player === player) id = s;
+      }
+      if (!id) throw new Refusal(`${player} has no rehearsal running: one is started from a story's page of the web application`);
+      const story = id;
+      return inTurn(story, async () => {
+        const run = await load(story);
+        if (!run?.rehearsal || run.state !== "running") throw new Refusal(`${player} has no rehearsal running`);
+        const title = run.plan.quests[run.quest]?.title ?? "?";
+        if (move === "end") {
+          await finish(run, "abandoned", `ended by ${by}`);
+          return `the rehearsal ${story} of "${title}" for ${player} ended: what it placed is taken out${run.chronicle ? ", and its quest is taken out of the journal" : ""}. Nothing was paid or kept.`;
+        }
+        if (!(await d.online(run.player))) throw new Refusal(`${run.player} is not online: a rehearsal is steered while the character is in the world`);
+        if (run.rehearsal.mode === "story") {
+          if (move === "back") throw new Refusal("a whole rehearsal cannot go back: the journal keeps a completed task. End it and rehearse again, or try the step alone");
+          if (!run.chronicle) {
+            await startQuest(run);
+            return `the quest "${questOf(run)?.title}" was written again for ${player}`;
+          }
+          const task = Math.max(1, run.task);
+          if (move === "next") {
+            await advance(run, task);
+            await note(story, "run", `task ${task} completed for ${player} by ${by}`);
+            return `task ${task} of "${questOf(run)?.title}" was completed for ${player}: the next step opens`;
+          }
+          await clear(run, true);
+          await open(run, task, true);
+          await note(story, "run", `task ${task} set up again by ${by}`);
+          return `task ${task} of "${questOf(run)?.title}" was set up again for ${player}, where they stand`;
+        }
+        // one step alone: the next or the step before, across the plan's quests (a choice's branches are not walked)
+        const quest = run.plan.quests[run.quest] as PlanQuest;
+        let q = run.quest;
+        let index = stepOfTask(quest, Math.max(1, run.task))?.index ?? 0;
+        if (move === "next") {
+          if (index + 1 < quest.steps.length) index += 1;
+          else if (q + 1 < run.plan.quests.length) [q, index] = [q + 1, 0];
+          else throw new Refusal(`that was the last step of "${title}": again plays it once more, end ends the rehearsal`);
+        } else if (move === "back") {
+          if (index > 0) index -= 1;
+          else if (q > 0) [q, index] = [q - 1, (run.plan.quests[q - 1]?.steps.length ?? 1) - 1];
+          else throw new Refusal(`that was the first step of "${title}"`);
+        }
+        await clear(run, true);
+        run.quest = q;
+        run.branch = undefined;
+        run.chose = undefined;
+        const now = run.plan.quests[q] as PlanQuest;
+        const task = taskOfStep(now, index) ?? 1;
+        await open(run, task, true);
+        const step = now.steps[index];
+        await note(story, "run", `${move}: step ${index + 1} of quest ${q + 1} set up by ${by}`);
+        return `step ${index + 1} of "${now.title}" (${step?.kind}: ${step?.title}) was set up for ${player}${step?.kind === "scene" ? ", its cast where they stand" : ""}`;
+      });
+    },
+
+    /** The service's clock: a rehearsal past its time is ended. Never throws. */
+    async tick(): Promise<void> {
+      try {
+        const now = Date.parse(d.iso());
+        for (const id of (await active()).filter(isRehearsal)) {
+          await inTurn(id, async () => {
+            const run = await load(id);
+            if (run?.rehearsal && run.state === "running" && Date.parse(run.rehearsal.until) <= now) await finish(run, "abandoned", `its time ran out (${REHEARSAL_MINUTES} minutes)`);
+          });
+        }
+      } catch (e) {
+        console.error(`[swg-gamemaster] the rehearsals were not looked at: ${says(e)}`);
+      }
     },
 
     run: load,
@@ -799,12 +1011,12 @@ export function createStoryRunner(d: StoryRunDeps) {
                   if (ev.answer !== "yes") {
                     ask.state = "closed";
                     await save(run);
-                    await d.note(run.story, "run", `"${at.step.title}": the player closed the message without pressing OK. It stays the step, and is shown again when they next arrive or speak, and by story action=restage`);
+                    await note(run.story, "run", `"${at.step.title}": the player closed the message without pressing OK. It stays the step, and is shown again when they next arrive or speak, and by story action=restage`);
                     return;
                   }
                   ask.state = "answered";
                   await save(run);
-                  await d.note(run.story, "run", `"${at.step.title}": the player pressed OK`);
+                  await note(run.story, "run", `"${at.step.title}": the player pressed OK`);
                   await advance(run, run.task);
                   return;
                 }
@@ -813,13 +1025,13 @@ export function createStoryRunner(d: StoryRunDeps) {
                 if (!option) {
                   ask.state = "closed";
                   await save(run);
-                  await d.note(run.story, "run", `"${at.step.title}": the player closed the window without an answer. It is asked again when they next arrive or speak`);
+                  await note(run.story, "run", `"${at.step.title}": the player closed the window without an answer. It is asked again when they next arrive or speak`);
                   return;
                 }
                 ask.state = "answered";
                 run.chose = ev.index;
                 await save(run);
-                await d.note(run.story, "run", `"${at.step.title}": the player chose "${option.label}"`);
+                await note(run.story, "run", `"${at.step.title}": the player chose "${option.label}"`);
                 await advance(run, run.task);
               });
             }
@@ -854,7 +1066,7 @@ export function createStoryRunner(d: StoryRunDeps) {
                   else {
                     run.staged = { task: run.task };
                     await save(run);
-                    await d.note(run.story, "run", "the scene's characters left before the fight was fought; it is staged again when the player next logs in");
+                    await note(run.story, "run", "the scene's characters left before the fight was fought; it is staged again when the player next logs in");
                   }
                 }
               });
@@ -873,6 +1085,22 @@ export function createStoryRunner(d: StoryRunDeps) {
           } else if (ev.type === "login" && ev.player) {
             const player = ev.player.toLowerCase();
             const store = await d.store();
+            // 0. a rehearsal of this player from before the game restarted is over: its quest is taken out of the journal
+            const boot = await d.boot();
+            for (const id of (await active()).filter(isRehearsal)) {
+              await inTurn(id, async () => {
+                const run = await load(id);
+                if (run?.rehearsal && run.state === "running" && run.player === player && boot !== undefined && run.rehearsal.boot !== undefined && run.rehearsal.boot !== boot) {
+                  await finish(run, "abandoned", "the game restarted while it was played");
+                }
+              });
+            }
+            const left = await leftovers(player);
+            if (left.length) {
+              const kept: string[] = [];
+              for (const oid of left) await d.chronicle({ player, action: "abandon", chronicle: oid }).catch(() => kept.push(oid));
+              await store.kvSet(LEFTOVER(player), JSON.stringify(kept));
+            }
             // 1. stories that were waiting for this player
             const key = QUEUE(player);
             const queue = JSON.parse((await store.kvGet(key)) ?? "[]") as string[];

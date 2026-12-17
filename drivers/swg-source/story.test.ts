@@ -118,11 +118,13 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
   // waypoints: the datapad's, by id; quests: how many quests were started (each gets an id of its own when manyQuests is set)
   // zones: the zones that run, each with the number the game gave its process. A test takes one down by deleting it,
   // and brings it back with a new number: the game never gives the same number twice in one start
-  const world = { next: 9000, gone: new Set<string>(), silent: false, noWindow: false, mapLate: 0, late: new Map<string, number>(), lost: 0, tablesDown: false, lookups: 0, zones: { naboo: "10", tatooine: "13" } as Record<string, string>, made: new Set<string>(), map: new Map<string, { name: string; category: string }>(), motd: undefined as string | undefined, waypoints: new Map<string, string>(), quests: 0, manyQuests: false, inventory: new Map<string, string[]>(), holidays: { keys: { halloween: false, lifeday: true, loveday: false, empireday_ceremony: false } as Record<string, boolean>, running: [] as string[] }, weather: new Map<string, string>(), lairs: new Map<string, string>(), lairsDie: false, placeCalls: 0, sight: new Map<string, { at: number; call: number; x: number; z: number }>(), where: new Map<string, string>() };
-  // where a character stands, as the situation report says it: tatooine unless a test sets world.where ("" for a report with no planet line)
+  const world = { next: 9000, gone: new Set<string>(), silent: false, noWindow: false, mapLate: 0, late: new Map<string, number>(), lost: 0, tablesDown: false, lookups: 0, zones: { naboo: "10", tatooine: "13" } as Record<string, string>, made: new Set<string>(), map: new Map<string, { name: string; category: string }>(), motd: undefined as string | undefined, waypoints: new Map<string, string>(), quests: 0, manyQuests: false, inventory: new Map<string, string[]>(), holidays: { keys: { halloween: false, lifeday: true, loveday: false, empireday_ceremony: false } as Record<string, boolean>, running: [] as string[] }, weather: new Map<string, string>(), lairs: new Map<string, string>(), lairsDie: false, placeCalls: 0, sight: new Map<string, { at: number; call: number; x: number; z: number }>(), where: new Map<string, string>(), nearby: [] as string[] };
+  // where a character stands, as the situation report says it: tatooine unless a test sets world.where ("" for a report with no planet line);
+  // and who else is near, as the game lists them (world.nearby, nobody unless a test says so)
   const situationOf = (player: string): string => {
     const planet = world.where.has(player) ? world.where.get(player) : "tatooine";
-    return `WHERE\n${planet ? `planet: ${planet}\n` : ""}position: 3470 -4850, day`;
+    const near = world.nearby.length ? world.nearby.map((n) => `player: ${n}, smuggler 20, neutral, 9 m`).join("\n") : "players: none";
+    return `WHERE\n${planet ? `planet: ${planet}\n` : ""}position: 3470 -4850, day\nNEARBY (within 32 m)\n${near}`;
   };
   const planetOf = (pid: string | undefined) => Object.entries(world.zones).find(([, p]) => p === pid)?.[0] ?? "?";
   /** A character's level, when it is not 34. */
@@ -1198,6 +1200,93 @@ describe("a playable story", () => {
     expect(String(asked[0]?.about)).toContain('What you say in this scene: "You. Dravis sent you, did he?" "I am sorry. Truly."');
     const said = calls.filter((c) => c.method === "actor" && c.params.do === "say").slice(before);
     expect(said.map((c) => `${c.params.oid}: ${c.params.text}`)).toEqual(["9001: I said I am sorry."]);
+  });
+
+  describe("a rehearsal of a draft (#334)", () => {
+    const RELAXED = { ruleset: "relaxed", testCharacters: ["kira"] };
+    /** A service whose store holds the story as a draft, never approved. */
+    const drafted = async (more: Record<string, unknown> = RELAXED) => {
+      const file = join(mkdtempSync(join(tmpdir(), "swg-rh-")), "stories.db");
+      const game = await boot(file, ["kira", "mira"], true, more);
+      const id = /draft (\S+) saved/.exec(await game.server.gm.draft(story))?.[1] ?? "";
+      return { ...game, id, store: await sharedStore({ file }, {}) };
+    };
+    const sent = (calls: Array<{ method: string; params: Record<string, string> }>, method: string, action?: string) => calls.filter((c) => c.method === method && (action === undefined || c.params.action === action));
+
+    it("a step alone is placed as a run would place it, with no quest in the journal; again, next, back and end steer it", async () => {
+      const { server, calls, id } = await drafted();
+      const tried = await server.gm.story({ action: "rehearse", plan: id, player: "Kira", quest: 1, step: 2 });
+      expect(tried).toMatch(/^rehearsal rh-\S+: step 2 of "What Pell Owes" \(scene: Pell at the cantina\) is set up for kira, with no quest in the journal\. Nothing is paid or kept\./);
+      await until(async () => (await server.gm.rehearsals())[0]?.staged?.scene?.played === true);
+      expect(sent(calls, "chronicle")).toEqual([]);
+      const scenes = () => sent(calls, "scene").length;
+      const first = scenes();
+      expect(first).toBeGreaterThan(0);
+      // again: the cast is placed once more, where the character stands
+      expect(await server.gm.story({ action: "rehearsal", player: "kira", move: "again" })).toContain("its cast where they stand");
+      await until(async () => scenes() > first);
+      // next: the thing to find; back: the scene again
+      expect(await server.gm.story({ action: "rehearsal", player: "kira", move: "next" })).toContain('step 3 of "What Pell Owes" (find: What he carried) was set up for kira');
+      expect(sent(calls, "prop").length).toBe(1);
+      expect(await server.gm.story({ action: "rehearsal", player: "kira", move: "back" })).toContain("(scene: Pell at the cantina)");
+      // end: everything placed is taken out, and nothing of it is a story of the character's
+      expect(await server.gm.story({ action: "rehearsal", player: "kira", move: "end" })).toMatch(/ended: what it placed is taken out\. Nothing was paid or kept\.$/);
+      expect(await server.gm.rehearsals()).toEqual([]);
+      expect(sent(calls, "chronicle")).toEqual([]);
+      expect(await server.gm.story({ action: "list", status: "all" })).not.toContain("What Pell Owes");
+      await expect(server.gm.story({ action: "rehearsal", player: "kira", move: "again" })).rejects.toThrow("kira has no rehearsal running");
+    });
+
+    it("the whole story is a run in the journal with no rewards, and End takes its quest out of the journal", async () => {
+      const { server, calls, id, store } = await drafted();
+      const started = await server.gm.story({ action: "rehearse", plan: id, player: "kira" });
+      expect(started).toContain('"What Pell Owes" is played for kira from its first quest, which is in their journal. Its rewards are not paid');
+      // the quest is written with its six tasks and no reward, for no story record
+      expect(sent(calls, "chronicle", "start")).toHaveLength(1);
+      const [run] = await server.gm.rehearsals();
+      expect(run?.chronicle).toBe("700");
+      expect(run?.log.join("\n")).toContain('"What Pell Owes" not paid: rehearsal (1 reward(s) left out)');
+      expect(await store.giftSum({})).toBe(0);
+      // a second rehearsal for the same character waits for the first to end
+      await expect(server.gm.story({ action: "rehearse", plan: id, player: "kira" })).rejects.toThrow(/kira is rehearsing already \(rh-\S+\): end that rehearsal first/);
+      // a whole rehearsal does not go back: the journal keeps a completed task
+      await expect(server.gm.story({ action: "rehearsal", player: "kira", move: "back" })).rejects.toThrow("a whole rehearsal cannot go back");
+      expect(await server.gm.story({ action: "rehearsal", player: "kira", move: "end" })).toContain("and its quest is taken out of the journal");
+      expect(sent(calls, "chronicle", "abandon").map((c) => c.params.oid)).toEqual(["700"]);
+      expect(await server.gm.story({ action: "list", status: "all" })).not.toContain("What Pell Owes");
+      expect(await store.giftSum({})).toBe(0);
+    });
+
+    it("a restart of the game in the middle ends it at the character's next login, and its quest leaves the journal", async () => {
+      const { server, calls, id, cluster } = await drafted();
+      await server.gm.story({ action: "rehearse", plan: id, player: "kira" });
+      expect(await server.gm.rehearsals()).toHaveLength(1);
+      cluster.startedAt = "2026-12-16T09:00:00.000000000Z";
+      await server.gm.gameEvents([{ ts: "2026-12-16T09:05:00Z", type: "login", player: "kira", raw: "{}" }]);
+      expect(await server.gm.rehearsals()).toEqual([]);
+      expect(sent(calls, "chronicle", "abandon").map((c) => c.params.oid)).toEqual(["700"]);
+    });
+
+    it("ends by itself when its time runs out", async () => {
+      const { server, id, store } = await drafted();
+      await server.gm.story({ action: "rehearse", plan: id, player: "kira", quest: 1, step: 3 });
+      const [run] = await server.gm.rehearsals();
+      await store.kvSet(`run:${run?.story}`, JSON.stringify({ ...run, log: undefined, rehearsal: { ...run?.rehearsal, until: "2026-01-01T00:00:00.000Z" } }));
+      await server.gm.rehearsalTick();
+      expect(await server.gm.rehearsals()).toEqual([]);
+      expect(await server.gm.rehearsalLog(run?.story ?? "")).toEqual(expect.arrayContaining([expect.stringContaining("closed: its time ran out (120 minutes)")]));
+    });
+
+    it("is refused under Official, for a character of neither list, and with another player near", async () => {
+      const official = await drafted({ ruleset: "official", testCharacters: ["kira"] });
+      await expect(official.server.gm.story({ action: "rehearse", plan: official.id, player: "kira", quest: 1, step: 2 })).rejects.toThrow("rehearsals are off under this server's ruleset (Official): a draft is not played in game");
+      const relaxed = await drafted();
+      await expect(relaxed.server.gm.story({ action: "rehearse", plan: relaxed.id, player: "mira", quest: 1, step: 2 })).rejects.toThrow("mira is not on the test list and not of the team");
+      relaxed.world.nearby.push("Tobin");
+      await expect(relaxed.server.gm.story({ action: "rehearse", plan: relaxed.id, player: "kira", quest: 1, step: 2 })).rejects.toThrow("tobin is within 32 m of kira: a rehearsal is placed only where no other player sees it");
+      expect(sent(relaxed.calls, "scene")).toEqual([]);
+      expect(await relaxed.server.gm.rehearsals()).toEqual([]);
+    });
   });
 
   it("is started for a character and played to the end by the game's own events, with nobody directing it", async () => {
