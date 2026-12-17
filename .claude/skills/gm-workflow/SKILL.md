@@ -1,6 +1,6 @@
 ---
 name: gm-workflow
-description: How a change to swg-gamemaster goes from a GitHub issue to a merged, released, deployed and verified change - the issue, the branch, tests, checks, trying it for real, documents, the changelog's Unreleased heading, store migration numbers, what was learned, who releases, and closing the issue only with evidence from the deployed server. Use at the start of any task in this repository, before opening an issue or a pull request, and before closing an issue.
+description: How a change to swg-gamemaster goes from a GitHub issue to a merged, released, deployed and verified change - the issue, the branch, tests, checks, trying it for real, documents, the changelog's Unreleased heading, store migration numbers, what was learned, who releases, verifying on a test stack (the sha-* image before a release) and closing the issue only with that evidence plus the deployed server's smoke check. Use at the start of any task in this repository, before opening an issue or a pull request, and before closing an issue.
 ---
 
 # gm-workflow

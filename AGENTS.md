@@ -168,12 +168,20 @@ The steps, with their detail, are the skill [`gm-workflow`](.agents/skills/gm-wo
 7. **What you learned, written down** (section 5).
 8. **A release** is a pull request of its own, made when the owner asks: the version, the
    changelog heading, then the tag `v<version>`.
-9. **Verified where it runs, then closed.** An issue is closed only after its change is
-   released, deployed, and seen working on a deployed server: the page in a browser, the game with
-   a test character, or the service's and the game's logs. The closing comment names the deployed
-   version and says what was done and what was seen, with the screenshots (page, game) or the log
-   lines attached to the issue. Tests, and a stack built from a branch, are not enough by
+9. **Verified on a test stack, smoke-checked where it is deployed, then closed.** A change is
+   seen working on a **test stack**: a second game and a second game master stack of their own,
+   beside the deployed ones and never connected to them, running the version that will be
+   deployed (before a release, the `sha-*` images CI publishes for `main`, or a branch's images
+   built locally), reset to a clean state between test passes. The **deployed** server is then
+   checked only by health, unchanged settings and **one smoke check that writes nothing into its
+   game master's content** (the overview and one harmless read). The issue closes when both are
+   true; the closing comment names both versions, says what was done and seen on the test stack
+   and what the smoke check showed, and attaches the evidence. Tests are not enough by
    themselves. What could not be verified is said on the issue, and the issue stays open.
+   **Use the cheapest proof that shows the change** (skill
+   [`gm-in-game-test`](.agents/skills/gm-in-game-test/SKILL.md)): no game client at all when the
+   server can show it; a client that only stands there when the server needs a character online
+   or the player must SEE something; never a play-through.
 
 ### Rules that have cost us before
 
@@ -181,10 +189,16 @@ Each is one line here. Where a skill or a note has the detail, it is named.
 
 - This repository is public. No address or name of a real server, no real player's character,
   no key, no private text of the owner's in a commit, a test, an issue or a picture.
-- Never act on the owner's own character. Test with a test account and test characters. A
-  deployed server that is a private development server is a test server: this project's own two
-  servers (one SWG Source, one Core3) are private, single-user development servers, and test
-  accounts and characters on them are fine and are what a change is verified with.
+- Never act on the owner's own character. Test with a test account and test characters, **on a
+  test stack, never on the server people play on**: tests there filled its game master with test
+  stories, lore, events, arcs and tells and got in the way of the people playing. On a deployed
+  server nothing test-like is created; its test character is for the smoke check only. Where no
+  test stack exists yet for an engine, say so on the issue and still write no test content into
+  the deployed game master.
+- Place test characters server-side; never steer them with keys or mouse. Use simple in-game
+  commands, and stub or mock whatever is only a means to the check (admin commands, the console,
+  server-side grants). Exercise the minimum of the game system the change hooks into; say in the
+  evidence what was stubbed.
 - Never ask a live agent to call a destructive tool to see it refuse. Test guards in code.
 - The game is restarted only with nobody online and after a backup.
 - A new default must not make a running server less safe without saying so at the top of the
@@ -268,9 +282,10 @@ Rules for all of it:
 
 ## 6. Done means
 
-- The issue's "done when" is true, and you watched it be true on a deployed server: released,
-  deployed and seen working, with the screenshots or log lines attached to the issue (section 4,
-  step 9). What could not be verified is said on the issue, and the issue stays open.
+- The issue's "done when" is true, and you watched it be true on a test stack running that
+  version, and the release is deployed with its smoke check passed, with the evidence attached
+  to the issue (section 4, step 9). What could not be verified is said on the issue, and the
+  issue stays open.
 - The checks pass, in CI too.
 - A person could use it without reading the code: the page explains itself, the tool's
   description is enough for an agent.

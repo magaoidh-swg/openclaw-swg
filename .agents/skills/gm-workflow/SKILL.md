@@ -1,6 +1,6 @@
 ---
 name: gm-workflow
-description: How a change to swg-gamemaster goes from a GitHub issue to a merged, released, deployed and verified change - the issue, the branch, tests, checks, trying it for real, documents, the changelog's Unreleased heading, store migration numbers, what was learned, who releases, and closing the issue only with evidence from the deployed server. Use at the start of any task in this repository, before opening an issue or a pull request, and before closing an issue.
+description: How a change to swg-gamemaster goes from a GitHub issue to a merged, released, deployed and verified change - the issue, the branch, tests, checks, trying it for real, documents, the changelog's Unreleased heading, store migration numbers, what was learned, who releases, verifying on a test stack (the sha-* image before a release) and closing the issue only with that evidence plus the deployed server's smoke check. Use at the start of any task in this repository, before opening an issue or a pull request, and before closing an issue.
 ---
 
 # From an issue to a verified change
@@ -52,12 +52,22 @@ This skill is section 4 as steps.
     and push before waiting for it.
 12. **Merge is a squash merge, and the owner's decision.** Do not merge your own pull request
     unless you were told to.
-13. **Verify it where it runs, then close the issue.** The issue stays open after the merge. It
-    is closed only after the change is released, deployed and seen working on a deployed server:
-    the page in a browser against the deployed web application, the game with a test character
-    (skill `gm-in-game-test`), or the service's and the game's logs. Post one closing comment:
-    - **Deployed:** the version the server runs (`v<version>`, the image tags), and the date.
-    - **What was done** and **what was seen**, as a person or a player would do and see it.
+13. **Verify it on a test stack, smoke-check the deploy, then close the issue.** The issue stays
+    open after the merge. The change is seen working on a **test stack** (a second game and game
+    master stack beside the deployed ones, never connected to them) running the version that will
+    be deployed: before a release the `sha-*` images of `main` (below), after it the release. The
+    cheapest proof first (skill `gm-in-game-test`): server-side through this service's tools, the
+    game's logs and database, the store and the web application; a game client only when the
+    server needs a character online or a player must see it; never a play-through. Then the
+    release is deployed and the **deployed** server checked by health (containers up, the game
+    ready, migrations applied, the web application's version), unchanged settings, and **one
+    smoke check that writes nothing into its content** (the overview and one harmless read). No
+    test stories, lore, events, arcs, news, world changes, gifts or rehearsals on a deployed
+    server. Post one closing comment:
+    - **Verified on:** the test stack's versions (game image, `sha-*` or `v<version>`), and
+      **Deployed:** the version the deployed server runs, the date, and what the smoke check showed.
+    - **What was done** and **what was seen**, and **what was stubbed** (placed, granted or forced
+      server-side only as a means to the check).
     - **Pictures or log lines**, attached to the issue: screenshots of the page or the game, the
       few log lines that prove it. The repository is public: no real player's name, no account,
       no address or host name (crop the browser's address bar), no key; crop or blur, and look at
@@ -84,8 +94,20 @@ This skill is section 4 as steps.
 - After that merge, the tag `v<version>` publishes the three images (`.github/workflows/ci.yml`,
   job `image`).
 - A release is made when the owner asks for one.
-- After the images are published and deployed, each issue the release carries is verified on
-  the deployed server and closed by step 13, or left open with what is missing.
+- **An unreleased image on a test stack, before any deploy.** CI publishes
+  `ghcr.io/magaoidh-swg/swg-gamemaster{,-web,-studio}:sha-<12>` (and `:edge`) for every push to
+  `main`. On the test stack: set its game master version to `sha-<12>` of the commit, pull the
+  three images, recreate the three services (not the game, not the store), check that the web
+  application and the overview show that version and that `hello` answers for the test game, run
+  the issue's check. A branch that is not merged: build the three images locally from the
+  repository (`docker build <repo>#<branch>`, `#<branch>:apps/studio`, `#<branch>:apps/web`),
+  never pushed, and delete them after. The store migrates forward only: going back to the release
+  means resetting the test stack's store to its clean state.
+- **Release order:** verified on the test stack on `sha-*` (or a branch's images), the release,
+  the test stack moved to the release and the issue's check passed once more, then the deploy
+  with health and one smoke check.
+- After the images are published and deployed, each issue the release carries is closed by
+  step 13, or left open with what is missing.
 
 ## Rules that are easy to break
 
