@@ -1,6 +1,7 @@
 import { APPROVAL_HOURS_DEFAULT, NeedsApproval, needsPerson } from "../../packages/core/approvals.js";
 import { BUDGET_DEFAULTS, BULK_COUNT_DEFAULT, CREDITS_CAP_DEFAULT } from "../../packages/core/budget.js";
 import { isHours, isPolicy, perRole } from "../../packages/core/modes.js";
+import { parseTellIntake } from "../../packages/core/intake.js";
 import { createGiftKeeper } from "../../packages/core/gifts.js";
 import { approvalToolIn } from "../../packages/core/mode-approvals.js";
 import { sharedStore } from "../../packages/core/store.js";
@@ -42,6 +43,11 @@ type PluginCfg = {
   budgetAgentDay?: unknown;
   databaseUrl?: unknown;
   storyFile?: unknown;
+  tellIntake?: unknown;
+  agentChatName?: unknown;
+  chatUrl?: unknown;
+  chatCaFile?: unknown;
+  chatInsecure?: unknown;
 };
 
 function str(value: unknown, fallback: string): string {
@@ -102,6 +108,10 @@ export function resolveSettings(raw: unknown): SwgSettings {
     bulkCount: num(cfg.bulkCount, BULK_COUNT_DEFAULT),
     budgetCharacterDay: num(cfg.budgetCharacterDay, BUDGET_DEFAULTS.characterDay),
     budgetAgentDay: num(cfg.budgetAgentDay, BUDGET_DEFAULTS.agentDay),
+    // Off unless a person says otherwise: an agent host may read the same inbox, and the inbox is one queue.
+    tellIntake: parseTellIntake(cfg.tellIntake, "off"),
+    agentChatName: str(cfg.agentChatName, "GM"),
+    chatInsecure: cfg.chatInsecure === true,
   };
   const optional: Partial<SwgSettings> = {
     serverContainer: opt(cfg.serverContainer),
@@ -116,6 +126,8 @@ export function resolveSettings(raw: unknown): SwgSettings {
     // Set by main.ts from SWG_MCP_DATABASE_URL and SWG_MCP_STATE_DIR.
     databaseUrl: opt(cfg.databaseUrl),
     storyFile: opt(cfg.storyFile),
+    chatUrl: opt(cfg.chatUrl)?.replace(/\/+$/, ""),
+    chatCaFile: opt(cfg.chatCaFile),
   };
   for (const [key, value] of Object.entries(optional)) {
     if (value !== undefined) (settings as unknown as Record<string, unknown>)[key] = value;

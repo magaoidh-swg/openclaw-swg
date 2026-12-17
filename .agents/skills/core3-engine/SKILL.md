@@ -67,7 +67,11 @@ what the driver adds.
 - **Nothing in the configuration has a default that names a deployment**: `consoleCommand`,
   `scriptsDir`, `agentScriptsDir`, `evalDir` and the others are settings
   ([mcp-server.md](../../../docs/mcp-server.md)); a tool that needs one refuses until it is set.
-- **The in-game channel** is `plugins/swg-emu-precu` (an OpenClaw plugin: a channel, no tools).
+- **The in-game channel** is the fork's agent chat (a REST inbox and a reply endpoint). This
+  service reads it itself when `tellIntake` is on (`drivers/core3/intake.ts`, `chat.ts`): a staff
+  tell or mail to the name answered here becomes a turn of the staff mode. The OpenClaw plugin
+  `plugins/swg-emu-precu` reads the same inbox for an agent host; only one of the two may read
+  it, because a poll drops what it acknowledged for every reader.
   **The Core3 guides** are in `skills/core3/`: they are served to in-game agents by `guide`, and
   `npm run gen` bakes them into `drivers/core3/guides.generated.ts`. The driver's settings and
   what the server image must provide are in [core3.md](../../../docs/core3.md).

@@ -123,6 +123,9 @@ describe("resolveSettings", () => {
       bulkCount: 5,
       budgetCharacterDay: 100_000,
       budgetAgentDay: 300_000,
+      tellIntake: "off",
+      agentChatName: "GM",
+      chatInsecure: false,
     });
   });
 
@@ -167,6 +170,9 @@ describe("resolveSettings", () => {
       bulkCount: 5,
       budgetCharacterDay: 100_000,
       budgetAgentDay: 300_000,
+      tellIntake: "off",
+      agentChatName: "GM",
+      chatInsecure: false,
     });
     expect(resolveSettings({ consoleCommand: "send-console" }).consoleCommand).toEqual(["send-console"]);
     expect(resolveSettings({ consoleCommand: [] }).consoleCommand).toBeUndefined();

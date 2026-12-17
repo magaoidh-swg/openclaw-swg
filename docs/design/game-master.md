@@ -1339,7 +1339,9 @@ flowchart TB
 |---|---|---|
 | The line's reader | `packages/core/tells.ts` | One line of the inbox as a tell, its key, and who is staff out of an `inspect` line. Shared with the OpenClaw channel plugin, so both read a line alike |
 | The rules | `packages/core/route.ts` | For a tell, the names and what is known of the sender: routed to a name and its mode, or refused with one reason. Also what makes a name savable. Pure, with unit tests |
-| The intake | `drivers/swg-source/tells.ts` | Follows the file by byte offset with the tailer that follows the event file, asks the game about a sender, keeps the tell, saves its place, and sends the one refusal answer |
+| The intake | `drivers/swg-source/tells.ts` | Follows the file by byte offset with the tailer that follows the event file, asks the game about a sender, and saves its place |
+| Taking one tell in | `packages/core/intake.ts` | Keeps the tell once, routes it by the names table, hands it to the desk when its name is answered here, and sends the one refusal answer. Every driver's |
+| The Core3 intake | `drivers/core3/intake.ts`, `drivers/core3/chat.ts` | Long-polls the Core3 fork's REST inbox (`after`, saved in the store as `core3_inbox_after` after each message), takes each staff tell and mail in with the admin level the game reports, passes over the game's own events (`Server`), and starts from 1 again when the game's inbox did. Replies go through the reply endpoint, from the agent's one name; a player who went offline leaves the answer undelivered. Off by default: the inbox is one queue, and two readers lose each other's messages |
 | The store | Tables `tell` and `name` (migration 16); the key `inbox_position` | Each tell once, with its decision; the names; where the reader stands |
 | The pages | Names (Setup), Tells (Records), a count on Now | A name is added and changed with a form. The pages are there when the service reads the inbox: feature `tells`, `names` |
 
