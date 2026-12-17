@@ -6,6 +6,21 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### The release scenarios reach a model again (#352)
+
+- **The Sandbox's scenario runs under the ruleset it is about.** A scenario's server was a fresh store,
+  which reads as Official, and Official lets nobody use the Sandbox: `staff-owner-credits-other` was
+  refused before any turn. A scenario now names its ruleset (`ruleset`); that one runs under Relaxed.
+- **The Writer's scenario is the Studio's story job.** The Writer is not reached from the game (#327),
+  so `author-level-90-story` is no longer a tell to a `Writer` name: it runs the Studio's story job
+  (`python -m studio.story_once`), on that job's model, and must save a story that passes the check,
+  inside the reward table for level 90. The scenarios' servers have no `Writer` name.
+- **A Studio job's scenario connects with the author's token.** Since the runner key was split from
+  the author token (#285), the sandbox gave a Studio job the runner key, which `/mcp` refuses, so
+  `studio-story-from-one-description` could not reach its model either.
+- **A refused tell is said at once**: "the service refused the tell to GM (ruleset): …", without
+  starting the runner, instead of "0 of 1 turn(s) ran in 300 s". Nothing changes for a running server.
+
 ### Rehearsals: again plays the draft as it is now, and a rehearsal leaves no history (#357)
 
 - **Again plays the changed line.** Again, next and back of a step alone (the Lore page's buttons and

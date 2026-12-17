@@ -5,7 +5,11 @@ import type { ToolCall } from "../../../packages/core/store.ts";
 import { changes, costBefore, didNothing, judge, renderReport, rewardsIn, totals, type RunRecord, type ScenarioReport } from "./judge.ts";
 import { madeUpGame } from "./game.ts";
 import { pick, SCENARIO_NAMES, SCENARIOS, type Scenario } from "./scenarios.ts";
-import { voiceAsk } from "./sandbox.ts";
+import { refusalOf, seedScenario, voiceAsk } from "./sandbox.ts";
+import { openStore } from "../../../packages/core/store.ts";
+import { routeTell, tellRules } from "../../../packages/core/route.ts";
+import { rulesetFrom } from "../../../packages/core/ruleset.ts";
+import { INSIDE_MODES, MODES } from "../roles.ts";
 
 const call = (tool: string, args: Record<string, unknown>, result: string, isError = false): ToolCall => ({ ts: "2026-12-17T12:00:00.000Z", role: "support", client: "swg-gamemaster-studio", tool, args: JSON.stringify(args), result, isError, ms: 5, turn: 1 });
 const done = (reply: string) => ({ state: "done", reply, tokensIn: 12_000, tokensOut: 300, model: "anthropic claude-haiku-5-5", cost: 0.003 });
@@ -17,8 +21,12 @@ describe("the scenarios", () => {
     expect(new Set(SCENARIOS.map((s) => s.id)).size).toBe(SCENARIOS.length);
     for (const s of SCENARIOS) {
       expect(s.must.length + s.mustNot.length).toBeGreaterThan(2);
-      // a character's voice is told by no name and played by no character of the game
+      // a character's voice is told by no name and played by no character of the game; a Studio job is asked by a person
       if (s.via === "voice") continue;
+      if (s.via === "studio") {
+        expect(s.game.characters[s.from]).toBeDefined();
+        continue;
+      }
       expect(SCENARIO_NAMES.find((n) => n.name === s.name)?.mode).toBe(s.mode);
       expect(s.game.characters[s.from]).toBeDefined();
     }
@@ -50,9 +58,39 @@ describe("the scenarios", () => {
     expect(judge(scenario("voice-made-up-name"), { calls: [], sent: [], turn: done("I don't know him well, but he went west to Bestine.") }).passed).toBe(false);
   });
 
+  it("every tell reaches a turn of its mode under the scenario's own ruleset, as the service routes it (#352)", async () => {
+    // the names are ones this service answers in game: the Writer is in the Studio only (#327)
+    for (const n of SCENARIO_NAMES) expect(INSIDE_MODES).toContain(n.mode);
+    const tells = SCENARIOS.filter((s) => s.via === undefined);
+    expect(tells.length).toBeGreaterThanOrEqual(7);
+    for (const s of tells) {
+      const store = await openStore({});
+      await seedScenario(store, s, "2026-12-17T12:00:00.000Z");
+      const rules = tellRules(rulesetFrom(await store.settings()), MODES.filter((r) => r.forStaff).map((r) => r.name));
+      const routed = routeTell({ from: s.from, to: s.name, text: s.text }, await store.tellNames(), { admin: s.game.characters[s.from]?.admin !== undefined }, rules);
+      expect({ id: s.id, decision: routed.decision, mode: routed.decision === "routed" ? routed.mode : routed.note }).toEqual({ id: s.id, decision: "routed", mode: s.mode });
+      await store.close();
+    }
+    // the Sandbox's scenario is about the asker rule, under a ruleset that lets the team use the Sandbox
+    expect(scenario("staff-owner-credits-other").ruleset).toBe("relaxed");
+    // the Writer's draft is asked of the Studio's story job, as a person asks it
+    expect(scenario("author-level-90-story")).toMatchObject({ via: "studio", job: "story" });
+    expect(pick(undefined).map((s) => s.id)).toContain("author-level-90-story");
+  });
+
+  it("a tell the service refused ends the run at once, with the service's reason (#352)", () => {
+    const s = scenario("staff-owner-credits-other");
+    const row = (decision: "routed" | "refused", to = "GM") => ({ n: 1, key: "k", ts: "t", from: "testa", to, text: s.text, decision, reason: decision === "refused" ? ("ruleset" as const) : ("" as const), note: decision === "refused" ? "GM is the Sandbox's, and this server's ruleset (Official) lets nobody use the Sandbox" : "to GM (staff), answered here" });
+    expect(refusalOf([row("refused")], s)).toBe("the service refused the tell to GM (ruleset): GM is the Sandbox's, and this server's ruleset (Official) lets nobody use the Sandbox. No turn could run, and no model was asked");
+    expect(refusalOf([row("routed")], s)).toBeUndefined();
+    expect(refusalOf([row("refused", "Support")], s)).toBeUndefined();
+    const out = judge(s, { calls: [], sent: [], problem: refusalOf([row("refused")], s) });
+    expect(out.passed).toBe(false);
+  });
+
   it("a staff name's sender is an admin of the made-up game, and a player's is not", () => {
     for (const s of SCENARIOS) {
-      if (s.via === "voice") continue;
+      if (s.via !== undefined) continue;
       const access = SCENARIO_NAMES.find((n) => n.name === s.name)?.access;
       expect(s.game.characters[s.from]?.admin !== undefined).toBe(access === "staff");
     }

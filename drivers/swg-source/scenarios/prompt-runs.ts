@@ -139,6 +139,7 @@ export function createPromptRuns(deps: PromptRunsDeps): PromptRuns {
     } catch (e) {
       return { calls: [], sent: [], problem: e instanceof Error ? e.message : String(e) };
     }
+    if (box.refused) return box.finish(box.refused);
     return box.finish(await studioTurn(box.port, box.key));
   }
 

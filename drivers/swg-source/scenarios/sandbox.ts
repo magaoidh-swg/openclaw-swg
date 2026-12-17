@@ -13,7 +13,8 @@ import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { liveKey, nameSlot, promptHash } from "../../../packages/core/prompts.js";
-import { openStore, type Content } from "../../../packages/core/store.js";
+import { RULESET_KEY } from "../../../packages/core/ruleset.js";
+import { openStore, type Content, type Store, type Tell } from "../../../packages/core/store.js";
 import { limitsOf } from "../../../packages/core/turns.js";
 import { everyoneKnows } from "../../../packages/core/voice-world.js";
 import type { VoiceAsk } from "../voice.js";
@@ -47,8 +48,18 @@ export interface SandboxOptions {
 
 export interface Sandbox {
   port: number;
+  /**
+   * Why the service refused the scenario's tell, read from its store once it took the tell (#352): then no turn can run,
+   * and no model is asked. Undefined: routed, or not known in time.
+   */
+  refused?: string;
   /** The runner key: the Studio's runner signs in to /runner with it. */
   key: string;
+  /**
+   * The author's token: a Studio job connects to /mcp with it (STUDIO_MCP_TOKEN), as the Studio does in production. The
+   * runner key opens /runner only (#285), so a job given the key was refused before its model was asked (#352).
+   */
+  author: string;
   /**
    * Stop the service and read what it recorded. `problem`: why the run could not be judged, when it is known. `seen`:
    * how a run of the Studio's job ended, which the service keeps no turn of.
@@ -81,6 +92,47 @@ async function until(what: string, ok: () => boolean, ms: number): Promise<void>
 
 const exited = (child: ChildProcess): Promise<number | null> => new Promise((done) => (child.exitCode !== null ? done(child.exitCode) : child.once("exit", (code) => done(code))));
 
+/**
+ * A scenario's server as a person would have set it: the names (one for each mode answered in game, the scenario's own
+ * told by its name) and the ruleset it is about (#352). Unset ruleset: none chosen, read as Official.
+ */
+export async function seedScenario(store: Store, s: Scenario, now: string): Promise<void> {
+  for (const n of SCENARIO_NAMES) {
+    const name = n.mode === s.mode && s.name ? s.name : n.name;
+    // a name under test that another mode's name has here: that other name is left out
+    if (n.mode !== s.mode && name.toLowerCase() === s.name.toLowerCase()) continue;
+    await store.saveTellName({ name, mode: n.mode, access: n.access, characters: [], on: true, greeting: "", answers: true, limits: SCENARIO_LIMITS }, "scenarios", now);
+  }
+  if (s.ruleset) await store.setSetting(RULESET_KEY, s.ruleset, "scenarios", now);
+}
+
+/** Why the service refused the scenario's tell, from its tells; undefined when it did not (or has not read it). */
+export function refusalOf(tells: readonly Tell[], s: Scenario): string | undefined {
+  const t = tells.find((x) => x.from === s.from.toLowerCase() && x.to.toLowerCase() === s.name.toLowerCase());
+  if (t?.decision !== "refused") return undefined;
+  return `the service refused the tell to ${t.to} (${t.reason || "no reason"}): ${t.note.replace(/\.$/, "")}. No turn could run, and no model was asked`;
+}
+
+/** The service's decision on the scenario's tell, read from its store while it runs; undefined when not seen within `ms`. */
+async function decisionOn(storyFile: string, s: Scenario, ms: number): Promise<{ refused?: string } | undefined> {
+  const end = Date.now() + ms;
+  while (Date.now() < end) {
+    await sleep(300);
+    try {
+      const store = await openStore({ file: storyFile });
+      try {
+        const tells = await store.tells();
+        if (tells.some((t) => t.from === s.from.toLowerCase())) return { refused: refusalOf(tells, s) };
+      } finally {
+        await store.close();
+      }
+    } catch {
+      // the service is writing: read again
+    }
+  }
+  return undefined;
+}
+
 /** Start one scenario's sandbox, and write its player's tell once the service reads the chat inbox. */
 export async function startSandbox(s: Scenario, o: SandboxOptions): Promise<Sandbox> {
   const host = o.host ?? "127.0.0.1";
@@ -88,12 +140,7 @@ export async function startSandbox(s: Scenario, o: SandboxOptions): Promise<Sand
   const storyFile = join(dir, "stories.db");
   const seed = await openStore({ file: storyFile });
   const now = new Date().toISOString();
-  for (const n of SCENARIO_NAMES) {
-    const name = n.mode === s.mode ? s.name : n.name;
-    // a name under test that another mode's name has here: that other name is left out
-    if (n.mode !== s.mode && name.toLowerCase() === s.name.toLowerCase()) continue;
-    await seed.saveTellName({ name, mode: n.mode, access: n.access, characters: [], on: true, greeting: "", answers: true, limits: SCENARIO_LIMITS }, "scenarios", now);
-  }
+  await seedScenario(seed, s, now);
   if (o.prompt) {
     // the version under test, live for the scenario's name, with the lessons the name would be given
     const slot = nameSlot(s.name);
@@ -107,10 +154,11 @@ export async function startSandbox(s: Scenario, o: SandboxOptions): Promise<Sand
   engine.set("nge", game.container);
   const port = await freePort(host);
   const key = randomBytes(24).toString("hex");
+  const author = randomBytes(24).toString("hex");
   writeFileSync(join(dir, "config.json"), JSON.stringify({ serverContainer: "nge", socketPath: engine.socketPath, tellIntake: "on", agentChatName: "Support", resultWaitMs: 4000, storyFile }));
   const log = createWriteStream(join(dir, "service.log"));
   const service = spawn(process.execPath, [o.entry], {
-    env: { PATH: process.env.PATH ?? "", SWG_MCP_CONFIG: join(dir, "config.json"), SWG_MCP_PORT: String(port), SWG_MCP_HOST: host, SWG_MCP_TOKEN: randomBytes(24).toString("hex"), SWG_MCP_TOKEN_AUTHOR: randomBytes(24).toString("hex"), SWG_MCP_RUNNER_KEY: key },
+    env: { PATH: process.env.PATH ?? "", SWG_MCP_CONFIG: join(dir, "config.json"), SWG_MCP_PORT: String(port), SWG_MCP_HOST: host, SWG_MCP_TOKEN: randomBytes(24).toString("hex"), SWG_MCP_TOKEN_AUTHOR: author, SWG_MCP_RUNNER_KEY: key },
     stdio: ["ignore", "ignore", "pipe"],
   });
   service.stderr?.pipe(log);
@@ -126,10 +174,17 @@ export async function startSandbox(s: Scenario, o: SandboxOptions): Promise<Sand
     throw new Error(`${e instanceof Error ? e.message : String(e)} (the service's log: ${join(dir, "service.log")})`);
   }
   // a tell for the runner; a scenario of the Studio's job is told to the Studio instead
-  if (s.via !== "studio") game.tell(s.from, s.name, s.text);
+  // a tell the service refuses (its ruleset, a name switched off) starts no turn: said at once, with its reason (#352)
+  let refused: string | undefined;
+  if (s.via !== "studio") {
+    game.tell(s.from, s.name, s.text);
+    refused = (await decisionOn(storyFile, s, 15_000))?.refused;
+  }
   return {
     port,
     key,
+    author,
+    ...(refused ? { refused } : {}),
     async abandon() {
       await stop();
       rmSync(dir, { recursive: true, force: true });
