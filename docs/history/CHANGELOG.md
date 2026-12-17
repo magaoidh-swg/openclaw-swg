@@ -6,6 +6,26 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **A ticket closed stays closed, and Support is given the player's open tickets with every turn** (#410).
+  Read this before you update a running server:
+  - **Store migration 42**: a column `version` on `ticket`; applied at the first start. It also closes again
+    every ticket that a change running beside its close wrote over: one with a `closed_as` and a state that is not
+    `closed` (a close and a verify of one ticket in the same turn left such a ticket "verified" and "closed as
+    cannot fix", and every list since showed it open). The close wins, because closing is final: a closed ticket
+    allows no move, so the verify would have been refused had it come second. Each such ticket gets a line in its
+    timeline that says so. Nothing else is changed.
+  - **Update the service and the Studio together** for the summary's label; either one alone works.
+
+  A change of a ticket is now written only while the ticket has the version it was read at (`updateTicket` in
+  `packages/core/store.ts`, from `apply` in `drivers/swg-source/tickets.ts`). Of two changes decided from the same
+  reading, the second is refused with what the ticket is now: "ticket 11 was changed by another call while this one
+  ran: it is closed as cannot fix now, and nothing of this was written". The service runs one `act` of a ticket at a
+  time, each reading the ticket again first, so two `act` side by side make the plan's call once (it was made twice). A turn of Support (the mode whose changes go through
+  tickets) is given the player's open tickets from the store in its own part of the prompt: one line each, with its
+  number, state, who it waits on and the player's words, and nothing when the player has none. A summary of
+  earlier turns is labelled as the name's memory and not the record, and is asked to write a ticket's state as
+  what was last read.
+
 ## Server 0.47.0
 
 A web application only its owner can reach can be declared private (#386). An answer that says it acted

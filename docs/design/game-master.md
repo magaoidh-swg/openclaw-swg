@@ -2251,13 +2251,14 @@ What the service holds, and no prompt:
 | Nothing is done before the plan is approved, and then only the plan's calls, in order, each exactly as written | `move`, and `act`, which reads the calls from the ticket and checks them against the approval a person decided |
 | The support role changes the game in no other way: a changing call of its that is not the next call of an approved plan is refused, not parked | `refusal` in `drivers/swg-source/roles.ts` (`changes: "ticket"`); only `runTool` can say that a call is a plan's |
 | A ticket is not closed as fixed before the player was asked and said yes | `move` |
+| Of two changes of one ticket decided from the same reading, only the first is written: the second is refused with the state the ticket is in now. A closed ticket stays closed, also against a call that was running when it closed. The service runs one `act` of a ticket at a time, each reading the ticket again first, and claims the call before it is made, so two `act` side by side make it once | `apply` in `drivers/swg-source/tickets.ts` passes the version it read to `updateTicket` in `packages/core/store.ts`, which writes in one statement only while the ticket has it (column `ticket.version`, migration 42, #410) |
 
 Layers:
 
 | Layer | Where | What it does |
 |---|---|---|
 | The rules | `packages/core/ticket.ts` | The states, the allowed moves, a plan's calls as data, a ticket as text. No I/O |
-| The store | tables `ticket` and `ticket_entry`, and the column `tool_call.ticket` (migration 13) | The head, the timeline, and which calls of the activity log belong to a ticket. A plan's approval is a row of `approval` whose arguments are the ticket's number and the calls |
+| The store | tables `ticket` and `ticket_entry`, the column `tool_call.ticket` (migration 13), and `ticket.version` (migration 42) | The head, the timeline, and which calls of the activity log belong to a ticket. A plan's approval is a row of `approval` whose arguments are the ticket's number and the calls |
 | The desk | `drivers/swg-source/tickets.ts` | The tool `ticket`; attaching reads to a verification; checking a plan in the role's view; asking for the plan's approval; making a plan's call through `runTool` |
 | Approvals | `packages/core/approvals.ts`, `drivers/swg-source/approvals.ts` | A plan is one approval: its tool is `ticket` and its arguments hold the ticket's number and the calls. Approving it runs nothing: the ticket becomes approved |
 | The data API | `packages/web/api.ts` | `GET /api/tickets?state=`, `GET /api/tickets/:id`, `POST /api/tickets/:id/note`, `POST /api/tickets/:id/close`; a plan's approval is listed with its ticket, what was verified and each call |
@@ -3361,6 +3362,13 @@ flowchart LR
   model that can, such as Claude, writes it server-side). For a player back after the name's hours
   away, every earlier turn is summarised before the answer. Strands keeps the conversation's first
   message and the current turn's whole. Tool results older than the newest four are cut to a preview.
+- **A summary is memory, not the record** (#410). The summary's instructions (`SUMMARY_INSTRUCTIONS`) ask it
+  to begin "From memory, not the record:" and to write a ticket's state as what was last read. A summary the
+  Studio places as text carries `MEMORY_LABEL` after Strands' marker, written by `label_summaries`; a provider's
+  own summary (a compaction block) is signed and cannot be written into, so for it only the instructions hold.
+  The record is given beside it: a turn of the mode that works tickets (Support: `changes: "ticket"`) gets the
+  player's open tickets from the store in its own part of the prompt, one line each (number, state, who it waits
+  on, the player's words; `openTicketsBlock` in `packages/core/ticket.ts`), and nothing when they have none.
 - **The summary's tokens** are added to the turn's: Strands counts them in the request's usage, not
   in the agent's metrics, so `SessionWindow` reads them from the context it is handed.
 - **When the service cannot be read**, the turn runs without its conversation and writes nothing
@@ -3536,7 +3544,7 @@ flowchart TB
     p["3. HOW YOU WORK: the live version of the name's prompt,<br/>or its mode's prompt from roles.ts"]
     l["4. WHAT THIS SERVER HAS LEARNED:<br/>lessons for every name, then the name's own, oldest first"]
     b["Cache breakpoint: 1 to 4 are one cached prefix<br/>for every player of the name"]
-    o["5. THIS TURN: who the turn answers, as which name, its calls and seconds;<br/>where they stand; the notes about them; the date,<br/>to the minute for a mode with a tool that takes a time of day"]
+    o["5. THIS TURN: who the turn answers, as which name, its calls and seconds;<br/>where they stand; for Support, the player's open tickets from the store;<br/>the notes about them; the date,<br/>to the minute for a mode with a tool that takes a time of day"]
     m["6. The conversation: the session, then the tell"]
     t --> h --> p --> l --> b --> o --> m
 ```

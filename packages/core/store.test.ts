@@ -560,6 +560,58 @@ if (url) {
       }
     }, 30_000);
   });
+
+  describe("migration 42 on PostgreSQL", () => {
+    it("closes again a ticket a change beside its close wrote over, and leaves every other ticket as it was", async () => {
+      const { default: pg } = await import("pg");
+      const admin = new pg.Client({ connectionString: url });
+      await admin.connect();
+      const schema = `tk_${Date.now().toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`;
+      const there = new URL(url);
+      there.searchParams.set("options", `-c search_path=${schema}`);
+      try {
+        await admin.query(`create schema ${schema}`);
+        const s0 = await openStore({ databaseUrl: there.toString() });
+        const raced = await raceLeftTickets(s0);
+        await s0.close();
+        await admin.query(`alter table ${schema}.ticket drop column version`);
+        await admin.query(`delete from ${schema}.schema_migration where id = 42`);
+        const s = await openStore({ databaseUrl: there.toString() });
+        await expectRaceMended(s, raced);
+        await s.close();
+      } finally {
+        await admin.query(`drop schema if exists ${schema} cascade`);
+        await admin.end();
+      }
+    }, 30_000);
+  });
+}
+
+/**
+ * Tickets as a store from before #410 may hold them: one closed, one whose close a verify beside it wrote over (closed_as
+ * and the close's summary, state verified), and one open.
+ */
+async function raceLeftTickets(s: Store): Promise<{ closed: number; raced: number; open: number }> {
+  const at = "2026-12-17T12:11:29.000Z";
+  const add = (words: string) => s.addTicket({ player: "kira", words, role: "support", client: "test" }, at);
+  const closed = await add("closed as it should be");
+  await s.updateTicket(closed.id, { state: "closed", closedAs: "not_a_fault", summary: "Nothing was wrong." }, at);
+  const raced = await add("a close and a verify side by side");
+  await s.updateTicket(raced.id, { state: "closed", closedAs: "cannot_fix", summary: "It cannot be put right here." }, at);
+  await s.updateTicket(raced.id, { state: "verified", verified: "yes" }, at);
+  const open = await add("still open");
+  return { closed: closed.id, raced: raced.id, open: open.id };
+}
+
+async function expectRaceMended(s: Store, t: { closed: number; raced: number; open: number }): Promise<void> {
+  expect(await s.getTicket(t.raced)).toMatchObject({ state: "closed", closedAs: "cannot_fix", summary: "It cannot be put right here.", version: 0 });
+  expect((await s.getTicket(t.raced))?.updated).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
+  const said = (await s.ticketEntries(t.raced)).at(-1);
+  expect(said).toMatchObject({ kind: "note", who: "the service", text: "Closed again by the update (store migration 42): it was closed as cannot fix, and a change that ran beside the close wrote the state verified over it. A closed ticket stays closed." });
+  expect(await s.getTicket(t.closed)).toMatchObject({ state: "closed", closedAs: "not_a_fault", updated: "2026-12-17T12:11:29.000Z" });
+  expect(await s.getTicket(t.open)).toMatchObject({ state: "raised", updated: "2026-12-17T12:11:29.000Z" });
+  expect(await s.ticketEntries(t.closed)).toEqual([]);
+  expect((await s.tickets({ open: true, player: "kira" })).map((x) => x.id)).toEqual([t.open]);
 }
 if (url) behaves("store on PostgreSQL", () => openStore({ databaseUrl: url }), () => openStore({ databaseUrl: url }));
 else describe.skip("store on PostgreSQL (set TEST_DATABASE_URL)", () => it("is skipped", () => undefined));
@@ -688,6 +740,22 @@ describe("store helpers", () => {
     // saved again, a name keeps what it starts
     await s.saveTellName({ ...(names.Holocron as TellName), starts: "words" }, "operator", "t2");
     expect((await s.tellNames()).find((n) => n.name === "Holocron")?.starts).toBe("words");
+    await s.close();
+  }, 30_000);
+
+  it("closes again a ticket a change beside its close wrote over, and leaves every other ticket as it was (migration 42)", async () => {
+    const sqlite = process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
+    const f = join(mkdtempSync(join(tmpdir(), "swg-store-")), "tickets.db");
+    const s0 = await openStore({ file: f });
+    const raced = await raceLeftTickets(s0);
+    await s0.close();
+    // as the release before #410 made it: no column version, 42 not applied
+    const db = new sqlite.DatabaseSync(f);
+    db.exec("alter table ticket drop column version");
+    db.exec("delete from schema_migration where id = 42");
+    db.close();
+    const s = await openStore({ file: f });
+    await expectRaceMended(s, raced);
     await s.close();
   }, 30_000);
 

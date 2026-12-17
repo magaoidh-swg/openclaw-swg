@@ -244,6 +244,8 @@ async function main(): Promise<void> {
     online: async (player) => (game ? (await game.onlineNames()).includes(player.toLowerCase()) : undefined),
     where: async (player) => (game ? game.gm.whereNow(player, AbortSignal.timeout(8000)) : undefined),
     aside: async (player, mode) => (game ? game.gm.rehearsalAside(player, mode) : undefined),
+    // the mode whose changes go through tickets (Support) is given the player's open tickets every turn (#410)
+    tickets: (mode) => roleNamed(mode)?.changes === "ticket",
     log: (message) => console.error(`[swg-gamemaster] turns: ${message}`),
   });
   turnDesk = desk;
