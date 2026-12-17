@@ -280,10 +280,10 @@ function PhasesEditor({ data, onChange }: { data: string; onChange: (data: strin
             <span className="text-muted-foreground">{p.world?.length ? "While it runs, the world holds (placed when the phase begins, taken out when it ends):" : "While it runs, nothing is put into the world."}</span>
             {(p.world ?? []).map((w, n) => {
               const label = (what: string) => `Phase ${i + 1} world ${n + 1} ${what}`;
-              const text = (key: "planet" | "name" | "mobile" | "cast" | "template" | "region" | "about", placeholder: string, className: string) => (
+              const text = (key: "planet" | "name" | "mobile" | "cast" | "template" | "region" | "about" | "lair", placeholder: string, className: string) => (
                 <Input aria-label={label(key)} className={className} placeholder={placeholder} value={w[key] ?? ""} onChange={(e) => world(i, n, { [key]: e.target.value })} />
               );
-              const num = (key: "x" | "z" | "count" | "radius" | "points" | "yaw", placeholder: string) => (
+              const num = (key: "x" | "z" | "count" | "radius" | "points" | "yaw" | "level", placeholder: string) => (
                 <Input aria-label={label(key)} className="w-24" type="number" step={1} placeholder={placeholder} value={w[key] ?? ""} onChange={(e) => world(i, n, { [key]: number(e.target.value) })} />
               );
               const tick = (key: "attackable" | "wander" | "listens" | "answers", words: string) => (
@@ -301,7 +301,7 @@ function PhasesEditor({ data, onChange }: { data: string; onChange: (data: strin
                     <SelectContent>
                       {WORLD_KINDS.map((k) => (
                         <SelectItem key={k} value={k}>
-                          {k === "npc" ? "characters" : k === "object" ? "an object" : k === "weather" ? "weather" : "war score"}
+                          {k === "npc" ? "characters" : k === "object" ? "an object" : k === "weather" ? "weather" : k === "lair" ? "a lair" : "war score"}
                         </SelectItem>
                       ))}
                     </SelectContent>
@@ -339,9 +339,18 @@ function PhasesEditor({ data, onChange }: { data: string; onChange: (data: strin
                     </>
                   ) : (
                     <>
-                      {w.kind === "npc" ? text("mobile", "creature, e.g. tusken_raider", "w-52") : text("template", "object/static/….iff", "w-80")}
+                      {w.kind === "lair" ? (
+                        <>
+                          {text("lair", "lair type, e.g. bantha_herd", "w-52")}
+                          {num("level", "level")}
+                        </>
+                      ) : w.kind === "npc" ? (
+                        text("mobile", "creature, e.g. tusken_raider", "w-52")
+                      ) : (
+                        text("template", "object/static/….iff", "w-80")
+                      )}
                       {w.kind === "npc" ? text("cast", "or a cast id", "w-40") : null}
-                      {text("name", "name shown", "w-40")}
+                      {w.kind === "lair" ? null : text("name", "name shown", "w-40")}
                       {pattern && atRichest(w) ? null : (
                         <>
                           {text("planet", "planet", "w-28")}
@@ -369,6 +378,8 @@ function PhasesEditor({ data, onChange }: { data: string; onChange: (data: strin
                             />
                           ) : null}
                         </>
+                      ) : w.kind === "lair" ? (
+                        <span className="basis-full text-xs text-muted-foreground">The game&apos;s own hunting ground: its creatures come back when killed. Outside towns; players can destroy it, and then it is back after the planet starts again.</span>
                       ) : (
                         num("yaw", "facing")
                       )}

@@ -22,6 +22,7 @@ export const NAME_KINDS = {
   slot: { what: "collection slot", look: "find under datatables/collection" },
   badge: { what: "badge", look: "find under datatables/collection" },
   template: { what: "object template", look: "find" },
+  lair: { what: "lair type", look: "find under datatables/npc_lair" },
 } as const;
 export type NameKind = keyof typeof NAME_KINDS;
 
@@ -147,6 +148,7 @@ export function worldRefs(spec: unknown): NameRef[] {
   const refs: NameRef[] = [];
   if (text(r.mobile)) refs.push({ kind: "creature", name: text(r.mobile) });
   if (text(r.template)) refs.push({ kind: "template", name: text(r.template) });
+  if (text(r.lair)) refs.push({ kind: "lair", name: text(r.lair) });
   return refs;
 }
 

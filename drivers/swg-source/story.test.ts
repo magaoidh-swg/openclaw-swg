@@ -43,7 +43,7 @@ afterEach(async () => {
 const BRIDGE_ONE = ["act", "actor", "ask", "badge", "broadcast", "chronicle", "collection", "destroy", "eval", "faction", "grant", "hello", "inspect", "inventory", "lots", "map", "motd", "narrate", "news", "objvar", "ping", "prop", "qatool", "quest", "resource", "scene", "situation", "spawn", "tell", "wake", "waypoint", "whois", "world"];
 
 /** The names the made-up game's tables do not have; everything else exists. */
-const UNKNOWN = ["no_such_creature", "crime_lord", "item_made_up"];
+const UNKNOWN = ["no_such_creature", "crime_lord", "item_made_up", "no_such_lair"];
 
 /** The items the made-up game's quest tables name. */
 const QUEST_ITEMS = ["item_quest_datapad", "object/tangible/quest/quest_start/terminal.iff"];
@@ -83,7 +83,7 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
   // waypoints: the datapad's, by id; quests: how many quests were started (each gets an id of its own when manyQuests is set)
   // zones: the zones that run, each with the number the game gave its process. A test takes one down by deleting it,
   // and brings it back with a new number: the game never gives the same number twice in one start
-  const world = { next: 9000, gone: new Set<string>(), silent: false, lost: 0, tablesDown: false, lookups: 0, zones: { naboo: "10", tatooine: "13" } as Record<string, string>, made: new Set<string>(), map: new Map<string, { name: string; category: string }>(), motd: undefined as string | undefined, waypoints: new Map<string, string>(), quests: 0, manyQuests: false, holidays: { keys: { halloween: false, lifeday: true, loveday: false, empireday_ceremony: false } as Record<string, boolean>, running: [] as string[] }, weather: new Map<string, string>() };
+  const world = { next: 9000, gone: new Set<string>(), silent: false, lost: 0, tablesDown: false, lookups: 0, zones: { naboo: "10", tatooine: "13" } as Record<string, string>, made: new Set<string>(), map: new Map<string, { name: string; category: string }>(), motd: undefined as string | undefined, waypoints: new Map<string, string>(), quests: 0, manyQuests: false, holidays: { keys: { halloween: false, lifeday: true, loveday: false, empireday_ceremony: false } as Record<string, boolean>, running: [] as string[] }, weather: new Map<string, string>(), lairs: new Map<string, string>(), lairsDie: false };
   const planetOf = (pid: string | undefined) => Object.entries(world.zones).find(([, p]) => p === pid)?.[0] ?? "?";
   /** A character's level, when it is not 34. */
   const levels: Record<string, number> = {};
@@ -110,6 +110,30 @@ async function boot(storyFile?: string, online: string[] = ["kira"], fast = fals
         // the verb holiday is bridge 4: a game without it has no such console handler
         if (m[1] === "holiday" && more.holidayVerb !== true) return { code: 0, stdout: "" };
         if (m[1] === "hello" && more.holidayVerb === true) return { code: 0, stdout: `OK ${params.id} protocol=2 bridge=4 verbs=${[...BRIDGE_ONE, "place", "holiday"].join(",")} eval=1 scene=tatooine\n` };
+        // the verb lair is bridge 5 (issue #226): a game without it has no such console handler
+        if (m[1] === "lair" && more.lairVerb !== true) return { code: 0, stdout: "" };
+        if (m[1] === "hello" && more.lairVerb === true) return { code: 0, stdout: `OK ${params.id} protocol=2 bridge=5 verbs=${[...BRIDGE_ONE, "place", "weather", "lair"].join(",")} eval=1 scene=tatooine\n` };
+        if (m[1] === "lair") {
+          // as the game answers it: a lair is kept by the process that made it, and one in a mission city is gone at once (world.lairsDie)
+          const oids = (params.oids ?? "").split(",").filter(Boolean);
+          const alive = (o: string) => world.lairs.get(o) === line[1] && !world.gone.has(o);
+          if (params.action === "check") return { code: 0, stdout: `OK ${params.id} alive=${oids.filter(alive).join(",")}\n` };
+          if (params.action === "remove") {
+            const removed = oids.filter((o) => world.lairs.has(o));
+            for (const o of removed) {
+              world.lairs.delete(o);
+              world.map.delete(o);
+            }
+            return { code: 0, stdout: `OK ${params.id} removed=${removed.join(",")}\n` };
+          }
+          if (params.action !== "place") return { code: 0, stdout: `ERROR ${params.id} action: place, check or remove\n` };
+          if (params.scene !== planetOf(line[1])) return { code: 0, stdout: `ERROR ${params.id} this game server runs ${planetOf(line[1])}, not ${params.scene}\n` };
+          if (!/^[a-z0-9_]{1,64}$/.test(params.lair ?? "") || UNKNOWN.includes(params.lair ?? "")) return { code: 0, stdout: `ERROR ${params.id} lair: a table of datatables/npc_lair/ (bantha_herd, ...)\n` };
+          const made = String(++world.next);
+          world.lairs.set(made, line[1]);
+          if (world.lairsDie) world.gone.add(made);
+          return { code: 0, stdout: `OK ${params.id} objects=${made}\n` };
+        }
         // the verb weather is bridge 3: a game without it has no such console handler
         if (m[1] === "weather" && more.weatherVerb !== true) return { code: 0, stdout: "" };
         if (m[1] === "hello" && more.weatherVerb === true) return { code: 0, stdout: `OK ${params.id} protocol=2 bridge=3 verbs=${[...BRIDGE_ONE, "place", "weather"].join(",")} eval=1 scene=tatooine\n` };
@@ -3177,7 +3201,7 @@ describe("the bridge says what it is", () => {
     expect(await server.gm.bridgeInfo()).toMatchObject({ hello: true, bridge: 1, protocol: 2, eval: true, scene: "tatooine" });
     expect((await server.gm.bridgeInfo())?.verbs).toEqual(BRIDGE_ONE);
     expect(hellos()).toBe(1);
-    expect(await server.status()).toContain(`  bridge: bridge 1, protocol 2, ${BRIDGE_ONE.length} verbs, eval on; not in this game: a shipped holiday started and stopped on an event's dates; a planet's weather held as a world change (bridge 4 has them: update the game's scripts)\n`);
+    expect(await server.status()).toContain(`  bridge: bridge 1, protocol 2, ${BRIDGE_ONE.length} verbs, eval on; not in this game: a shipped holiday started and stopped on an event's dates; a planet's weather held as a world change; a lair, the game's own hunting ground, held as a world change (bridge 5 has them: update the game's scripts)\n`);
     expect(hellos()).toBe(1);
     // the game restarted, perhaps from a new image with other scripts: it is asked again
     cluster.startedAt = "2026-12-16T09:00:00.000000000Z";
@@ -3185,7 +3209,7 @@ describe("the bridge says what it is", () => {
     await server.gm.bridgeInfo();
     expect(hellos()).toBe(2);
     // bridge 1 lacks only what later bridges bring: the holiday verb of bridge 4, the weather of bridge 3
-    expect(await server.gm.bridgeView()).toMatchObject({ bridge: 1, hello: true, lacks: [{ verb: "holiday", since: 4 }, { verb: "weather", since: 3 }] });
+    expect(await server.gm.bridgeView()).toMatchObject({ bridge: 1, hello: true, lacks: [{ verb: "holiday", since: 4 }, { verb: "weather", since: 3 }, { verb: "lair", since: 5 }] });
   });
 
   it("a game that does not answer hello is bridge 0, and every path that needs a later verb says so in one sentence, with nothing sent", async () => {
@@ -3198,8 +3222,8 @@ describe("the bridge says what it is", () => {
     expect((await server.gm.bridgeInfo())?.verbs).not.toContain("news");
     expect((await server.gm.bridgeInfo())?.verbs).toContain("world");
     expect(await server.status()).toContain("  bridge: bridge 0 (the game does not answer hello: its scripts are from before the bridge carried a version); not in this game: the news on NewsNet terminals; ");
-    expect(await server.status()).toContain("(bridge 4 has them: update the game's scripts)");
-    expect((await server.gm.bridgeView())?.lacks.map((l) => `${l.verb} ${l.since}`)).toEqual(["news 1", "hello 1", "ask 1", "map 1", "waypoint 1", "motd 1", "resource 1", "holiday 4", "weather 3"]);
+    expect(await server.status()).toContain("(bridge 5 has them: update the game's scripts)");
+    expect((await server.gm.bridgeView())?.lacks.map((l) => `${l.verb} ${l.since}`)).toEqual(["news 1", "hello 1", "ask 1", "map 1", "waypoint 1", "motd 1", "resource 1", "holiday 4", "weather 3", "lair 5"]);
     await expect(server.gm.ask({ player: "kira", text: "Do you take the job?" })).rejects.toThrow(NEEDS_ONE);
     await expect(server.gm.player({ player: "kira", action: "waypoint", planet: "tatooine", x: 3900, z: -4600, name: "The old well" })).rejects.toThrow(NEEDS_ONE);
     await expect(server.gm.player({ player: "kira", action: "waypoints" })).rejects.toThrow(NEEDS_ONE);
@@ -3724,6 +3748,63 @@ describe("zones that come and go", () => {
     expect(sent().at(-1)).toBe("23 set tatooine mild");
     expect(await server.gm.syncWorld()).toEqual([]);
     expect(sent()).toHaveLength(3);
+  });
+
+  it("a lair is the game's own hunting ground: checked, placed outside towns, looked at a few seconds after, never twice in one run, put back after a restart, and removed (#226)", async () => {
+    const { server, calls, world } = await boot(undefined, ["kira"], true, { lairVerb: true });
+    const lairCalls = () => calls.filter((c) => c.method === "lair").map((c) => `${c.target} ${c.params.action}${c.params.lair ? ` ${c.params.lair} ${c.params.level} ${c.params.x} ${c.params.z}` : ` ${c.params.oids}`}`);
+    const herd = { action: "place", kind: "lair", lair: "bantha_herd", level: 20, planet: "naboo", x: -3000, z: 3000 };
+    // with nobody behind the call it waits for a person; a type the game's tables lack, a level out of range: refused, nothing sent
+    await expect(server.gm.world(herd)).rejects.toThrow(/lair bantha_herd at level 20 on naboo at -3000 3000/);
+    await expect(asPerson("operator", () => server.gm.world({ ...herd, lair: "no_such_lair" }))).rejects.toThrow('the game has no lair type named "no_such_lair"');
+    await expect(asPerson("operator", () => server.gm.world({ ...herd, level: 95 }))).rejects.toThrow("the change level: a whole number from 1 to 90");
+    await expect(asPerson("operator", () => server.gm.world({ ...herd, mobile: "noble" }))).rejects.toThrow("the change: mobile is not for kind lair (the lair's table says what spawns)");
+    // not in a town: Theed's cantina and starport are on naboo's map
+    await server.gm.maps(true);
+    await expect(asPerson("operator", () => server.gm.world({ ...herd, x: -5000, z: 4200 }))).rejects.toThrow(/-5000, 4200 on naboo is \d+ m from Theed \((Cantina|Starport)\): a lair is placed outside towns/);
+    expect(lairCalls()).toEqual([]);
+    // placed, and looked at a few seconds later
+    const placed = await asPerson("operator", () => server.gm.world(herd));
+    const id = /world change (w-[a-z0-9]{8})/.exec(placed)?.[1] ?? "";
+    expect(placed).toContain(`world change ${id}: lair bantha_herd at level 20 on naboo at -3000 3000\nin the game now`);
+    const oid = [...world.lairs.keys()][0] ?? "";
+    expect(lairCalls()).toEqual([`10 place bantha_herd 20 -3000 3000`, `10 check ${oid}`]);
+    expect(calls.find((c) => c.method === "lair" && c.params.action === "place")?.params.change).toBe(id);
+    // while it stands nothing is placed again
+    expect(await server.gm.syncWorld()).toEqual([]);
+    // players destroyed it: it is not placed again in this run of naboo
+    world.gone.add(oid);
+    expect((await server.gm.syncWorld()).join("\n")).toContain(`${id} gone in this run: the game no longer has the lair`);
+    expect(await server.gm.syncWorld()).toEqual([]);
+    tick += 20 * 60_000;
+    expect(await server.gm.syncWorld()).toEqual([]);
+    expect(lairCalls().filter((c) => c.includes("place"))).toHaveLength(1);
+    // naboo starts again (a new process): the lair is placed again, once
+    world.zones.naboo = "21";
+    expect((await server.gm.syncWorld()).join("\n")).toMatch(new RegExp(`^put back ${id}: lair bantha_herd`));
+    const again = [...world.lairs.keys()].find((o) => o !== oid) ?? "";
+    expect(lairCalls().filter((c) => c.includes("place"))).toEqual(["10 place bantha_herd 20 -3000 3000", "21 place bantha_herd 20 -3000 3000"]);
+    // removed by hand: with its own verb, on naboo's server
+    expect(await asPerson("operator", () => server.gm.world({ action: "remove", change: id }))).toBe(`removed ${id}: lair bantha_herd at level 20 on naboo at -3000 3000`);
+    expect(lairCalls().at(-1)).toBe(`21 remove ${again}`);
+    expect(world.lairs.has(again)).toBe(false);
+  });
+
+  it("a lair that destroys itself at once (a mission city, a battlefield) is said, and not placed again in that run (#226)", async () => {
+    const { server, calls, world } = await boot(undefined, ["kira"], true, { lairVerb: true });
+    world.lairsDie = true;
+    const placed = await asPerson("operator", () => server.gm.world({ action: "place", kind: "lair", lair: "bandit_camp", level: 12, planet: "tatooine", x: 1000, z: 1000 }));
+    expect(placed).toContain("NOT in the game: gone in this run: the lair destroyed itself a few seconds after it was placed, as the game does in a mission city or on a battlefield");
+    await server.gm.syncWorld();
+    expect(calls.filter((c) => c.method === "lair" && c.params.action === "place")).toHaveLength(1);
+  });
+
+  it("a lair on a game without the verb is refused, by hand and in an arc's draft (#226)", async () => {
+    const { server, calls } = await boot();
+    await expect(asPerson("operator", () => server.gm.world({ action: "place", kind: "lair", lair: "bantha_herd", level: 20, planet: "naboo", x: -3000, z: 3000 }))).rejects.toThrow("this needs bridge 5; the game runs bridge 1: update the game's scripts");
+    const draft = await server.gm.draft({ kind: "arc", title: "The Herds", summary: "S", text: "X", data: { phases: [{ title: "Hunt", text: "x", world: [{ kind: "lair", lair: "bantha_herd", level: 20, planet: "naboo", x: -3000, z: 3000 }] }] } }).catch((e: Error) => e.message);
+    expect(draft).toContain("a lair needs the game's bridge verb lair: this needs bridge 5; the game runs bridge 1");
+    expect(calls.filter((c) => c.method === "lair")).toEqual([]);
   });
 
   it("a weather change on a game without the verb is refused, with both bridge versions named (#213)", async () => {

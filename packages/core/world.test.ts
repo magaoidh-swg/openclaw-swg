@@ -1,7 +1,7 @@
 // World changes: what one may say, and how it reads.
 import { MAP_CATEGORIES } from "./places.ts";
 import { describe, expect, it } from "vitest";
-import { checkWorld, checkWorldSpec, worldId, worldText, WorldProblem } from "./world.ts";
+import { checkWorld, checkWorldSpec, townNear, worldId, worldText, WorldProblem } from "./world.ts";
 
 describe("a world change", () => {
   it("is a character kept at a place, an object, or a push on a war score", () => {
@@ -36,6 +36,13 @@ describe("a world change", () => {
     expect(checkWorldSpec({ kind: "weather", planet: " Tatooine ", weather: "SEVERE" })).toEqual({ kind: "weather", planet: "tatooine", weather: "severe" });
     expect(worldText({ kind: "weather", planet: "tatooine", weather: "severe" })).toBe("severe weather on tatooine");
     expect(checkWorld([{ kind: "weather", planet: "naboo", weather: "mild" }], "phase 1 world")).toHaveLength(1);
+    // a lair: its type, the level of its creatures, and a point (#226)
+    expect(checkWorldSpec({ kind: "lair", lair: "bantha_herd", level: "12", planet: "Tatooine", x: 80.4, z: -4700 })).toEqual({ kind: "lair", planet: "tatooine", x: 80, z: -4700, lair: "bantha_herd", level: 12 });
+    expect(bad({ kind: "lair", lair: "bantha_herd", planet: "tatooine", x: 1, z: 2 })).toThrow("change level: a whole number from 1 to 90");
+    expect(bad({ kind: "lair", lair: "Bantha Herd", level: 5, planet: "tatooine", x: 1, z: 2 })).toThrow("change lair: a lair type, a table of the game's datatables/npc_lair/");
+    expect(bad({ kind: "lair", lair: "bantha_herd", level: 5, planet: "tatooine", x: 1, z: 2, count: 3 })).toThrow("change: count is not for kind lair (the lair's table says what spawns)");
+    expect(bad({ kind: "npc", mobile: "noble", planet: "naboo", x: 1, z: 2, lair: "bantha_herd" })).toThrow("change: lair is for kind lair");
+    expect(worldText({ kind: "lair", lair: "bantha_herd", level: 12, planet: "tatooine", x: 80, z: -4700 })).toBe("lair bantha_herd at level 12 on tatooine at 80 -4700");
     expect(bad({ kind: "npc", mobile: "noble", x: 1, z: 2 })).toThrow(/planet/);
     expect(bad({ kind: "npc", mobile: "noble", planet: "naboo", x: 9000, z: 2 })).toThrow(/x: a number from -8000 to 8000/);
     expect(bad({ kind: "npc", planet: "naboo", x: 1, z: 2 })).toThrow(/give mobile .* or cast/);
@@ -78,6 +85,21 @@ describe("a world change", () => {
     expect(worldId()).toMatch(/^w-[a-z0-9]{8}$/);
     // a character that answers by itself has an id an agent's channel can tell apart
     expect(worldId(Math.random, true)).toMatch(/^wv-[a-z0-9]{8}$/);
+  });
+});
+
+describe("a lair keeps out of towns (#226)", () => {
+  it("by the planet's map: a city's centre and the buildings a town has", () => {
+    const map = [
+      { name: "Mos Eisley", category: "city", x: 3500, z: -4800 },
+      { name: "Mos Eisley", category: "cantina", x: 3468, z: -4855 },
+      { name: "A cave", category: "poi", x: 0, z: 0 },
+    ];
+    expect(townNear(map, 3480, -4850)).toEqual({ name: "Mos Eisley", category: "cantina", metres: 13 });
+    expect(townNear(map, 3900, -4800)).toEqual({ name: "Mos Eisley", category: "city", metres: 400 });
+    expect(townNear(map, 4100, -4800)).toBeUndefined();
+    // a point of interest is no town
+    expect(townNear(map, 5, 5)).toBeUndefined();
   });
 });
 

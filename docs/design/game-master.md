@@ -813,8 +813,8 @@ sequenceDiagram
 ### A world change
 
 Something the game master puts into the world for everyone: characters kept at a place (standing
-or walking, named, attackable or not), an object, a push on a region's war score, or a planet's
-weather. A phase of an arc lists them (`data.phases[].world`); one can be placed by hand with `world`.
+or walking, named, attackable or not), an object, a push on a region's war score, a planet's
+weather, or a lair, the game's own hunting ground. A phase of an arc lists them (`data.phases[].world`); one can be placed by hand with `world`.
 
 ```mermaid
 stateDiagram-v2
@@ -852,6 +852,11 @@ stateDiagram-v2
 | What survives a restart for the weather? | Nothing in the game: every planet starts clear, and no native reads the weather back. The service sets a wanted weather again when the game or the planet's zone starts again, as it places other changes. A weather set in game with `/admin setWeather` is not seen, and the World page says so |
 | What does taking a weather change out do? | Sets back what the verb said was there before the change first set it (`was=`, kept as `weather-was:<id>` in the store). On a planet started again since, and not set again, nothing is sent: it is clear already |
 | What if the game has no `weather` verb? | Placing one is refused with the sentence that names both bridge versions, and nothing is saved |
+| What is a lair? | A change of kind `lair` (`lair`, a type from the game's `datatables/npc_lair/`, checked against them; `level` 1 to 90; `planet`, `x`, `z`), placed with the bridge verb `lair` (bridge 5): the game's own hunting ground, whose creatures spawn at the level, come back when killed and count for kill tasks. It is placed where a player can stand, kept clear of players' structures, and kept out of towns by the planet's map (a city's centre 500 m, a starport 300 m, a cantina, bank, hotel or cloning facility 250 m) |
+| What is checked after a lair is placed? | A few seconds later, whether it still stands: one in a mission city or on a battlefield destroys itself at once while `place` still answered. It is then "NOT placed", with that reason |
+| What if players destroy a lair, or it ends by itself? | The look sees it gone and marks it "gone in this run": a lair is never placed twice in one run of its zone. After the next start of the game or of its planet's zone it is placed again, once |
+| What survives a restart for a lair? | Nothing in the game: the lair and its creatures are not saved. The service places it again, as other changes |
+| What does taking a lair out do? | Its own verb destroys the lair, and the game clears its creatures (one in a fight within about a minute; a tamed one stays). A drafted arc with a lair on a game without the verb is refused, naming both bridge versions |
 
 ```mermaid
 sequenceDiagram

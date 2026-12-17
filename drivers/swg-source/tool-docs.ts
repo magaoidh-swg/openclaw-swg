@@ -352,6 +352,7 @@ export const TOOL_DOCS: ToolDocs = {
       { ask: "A tent beside them, and put the camp on everyone's map.", args: { action: "place", kind: "object", template: "object/static/structure/general/camp_tent_s01.iff", planet: "tatooine", x: 64, z: -5104, onMap: { name: "The raiders' camp", category: "camp" } } },
       { ask: "Make Bestine lean Rebel.", args: { action: "place", kind: "gcw", region: "gcw_region_tatooine_9", side: "rebel", points: 5000 } },
       { ask: "A sandstorm over Tatooine for the raid.", args: { action: "place", kind: "weather", planet: "tatooine", weather: "severe" } },
+      { ask: "A bantha herd to hunt north of the raiders' camp.", args: { action: "place", kind: "lair", lair: "bantha_herd", level: 12, planet: "tatooine", x: 80, z: -4700 } },
       { ask: "Take the raiders away again.", args: { action: "remove", change: "w-k3f9a2bc" } },
     ],
   },

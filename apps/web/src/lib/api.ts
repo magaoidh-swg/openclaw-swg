@@ -344,7 +344,7 @@ export interface ArcReward {
 /** "500 credits", "item_x x2", "2000 quest_combat xp", "buff burstRun". */
 export const rewardText = (r: ArcReward) => (r.kind === "credits" ? `${r.count ?? "?"} credits` : r.kind === "xp" ? `${r.count ?? "?"} ${r.name ?? "?"} xp` : `${r.kind === "buff" ? "buff " : ""}${r.name ?? "?"}${r.count && r.count > 1 ? ` x${r.count}` : ""}`);
 
-export const WORLD_KINDS = ["npc", "object", "gcw", "weather"] as const;
+export const WORLD_KINDS = ["npc", "object", "gcw", "weather", "lair"] as const;
 /** The game's four weathers, by name (a world change of kind weather). */
 export const WORLD_WEATHERS = ["clear", "mild", "heavy", "severe"] as const;
 
@@ -352,6 +352,8 @@ export const WORLD_WEATHERS = ["clear", "mild", "heavy", "severe"] as const;
 export interface WorldSpec {
   kind: (typeof WORLD_KINDS)[number];
   planet?: string;
+  /** lair: a lair type, a table of the game's datatables/npc_lair/; its creatures spawn at `level`. */
+  lair?: string;
   /** weather: the planet's weather while the change stands. */
   weather?: (typeof WORLD_WEATHERS)[number];
   x?: number;

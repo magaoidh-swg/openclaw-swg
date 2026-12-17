@@ -44,6 +44,8 @@ export const NAME_SOURCES: Record<NameKind, readonly Source[]> = {
   collection: [{ table: COLLECTION, column: 3 }],
   quest: [{ folder: `${SHARED}/datatables/questlist/quest`, ext: ".tab", shown: "" }],
   template: [{ folder: GAME, ext: ".tpf", strip: /\.iff$/, shown: ".iff" }],
+  // a lair type is a table of datatables/npc_lair/, as the lair's own script opens it (npc_lair.java:96-97)
+  lair: [{ folder: `${GAME}/datatables/npc_lair`, ext: ".tab", shown: "" }],
 };
 
 /** awk: is the name in that column (exit 0), or not (exit 1). Anything else: the table could not be read. Rows 1 and 2 are the column names and types. */

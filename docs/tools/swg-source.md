@@ -770,6 +770,7 @@ onMap {name, category} lists a character's or an object's place on the planetary
 A listening character is an actor of the scene named after its change id: scene_events scene=<change id> shows what it heard, and actor directs it by the actor id shown in the list.
 A character that answers (answers=true) speaks for itself: you are not told what it hears and you do not speak through it. Use it for someone players should be able to talk to at any hour; use listens for someone only you should voice.
 weather sets a planet's weather (clear, mild, heavy, severe) for every player there, and always waits for a person. The game does not save the weather and cannot be asked what it is: this server sets it again after a restart, and remove sets back what the game said was there before. A weather set in game with an admin command is not seen by this server. One weather change a planet at a time. Needs the game's bridge 3.
+lair places the game's own hunting ground: a lair of a type from the game's datatables/npc_lair/ (lair) whose creatures spawn at level, come back when killed, and count for a quest's kill task of their creature or social group. Players can destroy its den, and it ends by itself after many respawns or when nobody visits it for hours: then it is not placed again until the planet starts again. It is placed where a player can stand, away from players' structures and outside towns (one in a mission city or on a battlefield destroys itself at once, and is said to); a phase that ends takes it out with its creatures. Needs the game's bridge 5.
 Kinds of war region and what follows a score: the guards of a town are chosen by the score at their next spawn, patrols of some towns flip within a few minutes of the region passing 50%, banners within the hour. The game lets the score decay over time.
 Names are checked against the game before anything is sent (place: the creature (a cast entry's too) or the object template). One the game does not have is refused with close names to choose from, such as `the game has no creature named "crime_lord". Names with "crime": criminal, crimelord_guard.`: pick one and call again. When the game's tables cannot be read the call goes on, and its result says `name not checked`.
 Use when: When the owner wants something to be in the world for everyone and to stay: a character standing in a town, a patrol on a road, a camp. Also to see what an arc has changed, and why a change is not in the game. For one player's encounter use scene; for something one player should find, prop.
@@ -780,6 +781,7 @@ Examples:
 - "A tent beside them, and put the camp on everyone's map." → {"action":"place","kind":"object","template":"object/static/structure/general/camp_tent_s01.iff","planet":"tatooine","x":64,"z":-5104,"onMap":{"name":"The raiders' camp","category":"camp"}}
 - "Make Bestine lean Rebel." → {"action":"place","kind":"gcw","region":"gcw_region_tatooine_9","side":"rebel","points":5000}
 - "A sandstorm over Tatooine for the raid." → {"action":"place","kind":"weather","planet":"tatooine","weather":"severe"}
+- "A bantha herd to hunt north of the raiders' camp." → {"action":"place","kind":"lair","lair":"bantha_herd","level":12,"planet":"tatooine","x":80,"z":-4700}
 - "Take the raiders away again." → {"action":"remove","change":"w-k3f9a2bc"}
 ```
 
@@ -789,7 +791,7 @@ Examples:
 | `change` | string |  | remove: the change's id. |
 | `arc` | string |  | list: only this arc's changes. |
 | `all` | boolean |  | list: include what was taken out again. |
-| `kind` | `npc` / `object` / `gcw` / `weather` |  | npc: characters kept at a place. object: one object. gcw: a push on a region's war score, which its guards, patrols and banners follow. weather: a planet's weather, with planet and weather only. |
+| `kind` | `npc` / `object` / `gcw` / `weather` / `lair` |  | npc: characters kept at a place. object: one object. gcw: a push on a region's war score, which its guards, patrols and banners follow. weather: a planet's weather, with planet and weather only. lair: the game's own hunting ground, a lair whose creatures respawn, with lair, level, planet, x and z. |
 | `planet` | string |  | The planet, such as tatooine. On one that is not running now the change waits and is placed when it is up (status says which zones are up); one that is switched off on this server is refused. |
 | `x` | number |  | East-west position on the planet's ground. |
 | `z` | number |  | North-south position on the planet's ground. |
@@ -799,7 +801,8 @@ Examples:
 | `cast` | string |  | npc: the id of an approved cast entry of the canon whose structured fields name a creature (mobile). Its title is the name. |
 | `count` | integer |  | npc: how many. Default 1. |
 | `radius` | integer |  | npc: metres around the place they are spread over. Default 0. |
-| `level` | integer |  | npc: their level. Default: the creature's own. |
+| `level` | integer |  | npc: their level. Default: the creature's own. lair: the level its creatures spawn at (required). |
+| `lair` | string |  | lair: a lair type, a table of the game's datatables/npc_lair/ such as bantha_herd or bandit_camp (find under datatables/npc_lair). Checked against the game's tables. |
 | `attackable` | boolean |  | npc: true makes them fightable; a defeated one is put back after respawn seconds. Default false: they cannot be attacked. |
 | `respawn` | integer |  | npc: seconds before a defeated one is put back. Default 300. |
 | `wander` | boolean |  | npc: true makes them walk around the place. Default false: they stand. |
