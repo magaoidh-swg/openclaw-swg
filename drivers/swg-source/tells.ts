@@ -12,17 +12,15 @@
  * at most once per sender in ten minutes.
  */
 import { posix } from "node:path";
-import { findName, needsSender, refusalAnswer, REFUSAL_ANSWER_MS, routeTell, SENDER_CACHE_MS, TELL_FRESH_MS, type Sender } from "../../packages/core/route.js";
+import { tellTaker, type TellIntakeMode } from "../../packages/core/intake.js";
+import { SENDER_CACHE_MS, type Sender } from "../../packages/core/route.js";
 import type { Store } from "../../packages/core/store.js";
-import { characterKey, parseInboxLine, parseStaffFlags, tellKey, type InboxTell } from "../../packages/core/tells.js";
+import { characterKey, parseInboxLine, parseStaffFlags, type InboxTell } from "../../packages/core/tells.js";
 import { createTailer, type TailExec } from "./tail.js";
 import type { TurnDesk } from "../../packages/core/desk.js";
 
-/** off: the inbox is not read. record: tells are kept and routed, nothing is said. answer-refusals: a refused sender is also told why. */
-export const TELL_INTAKE = ["off", "record", "answer-refusals"] as const;
-export type TellIntakeMode = (typeof TELL_INTAKE)[number];
-
-export const parseTellIntake = (value: unknown): TellIntakeMode => (typeof value === "string" && (TELL_INTAKE as readonly string[]).includes(value) ? (value as TellIntakeMode) : "record");
+// The modes of the intake are every driver's (packages/core/intake.ts); this driver reads tells by default.
+export { parseTellIntake, TELL_INTAKE, type TellIntakeMode } from "../../packages/core/intake.js";
 
 /** Where the reader of the inbox stands, in the store's key-value table. */
 export const INBOX_POSITION_KEY = "inbox_position";
@@ -91,54 +89,9 @@ export function createTellIntake(deps: TellIntakeDeps): TellIntake {
     }
   }
 
-  async function take(store: Store, tell: InboxTell, signal?: AbortSignal): Promise<boolean> {
-    const names = await store.tellNames();
-    // A line without a name is the chat server's one agent name.
-    const to = tell.to.trim() || settings.agentChatName;
-    const asked = { from: tell.from, to, text: tell.text };
-    const routing = routeTell(asked, names, needsSender(asked, names) ? await senderOf(tell, signal) : {});
-    const at = new Date(now()).toISOString();
-    const kept = {
-      // one tell, to one name: the same words sent to two names in one second are two tells
-      key: `${tellKey(tell)}:${characterKey(to)}`,
-      ts: tell.ts && !Number.isNaN(Date.parse(tell.ts)) ? tell.ts : at,
-      from: tell.from,
-      to,
-      text: tell.text,
-      ...(tell.where ? { where: tell.where } : {}),
-      ...(routing.name ? { name: routing.name, mode: routing.mode } : {}),
-      decision: routing.decision,
-      reason: routing.reason,
-      note: routing.note,
-    };
-    const n = await store.addTell(kept);
-    // Read before (the file was replaced, or the place could not be saved last time): nothing more is done with it.
-    if (n === undefined) return false;
-    // Someone who wrote long ago has moved on: the tell is kept, and nothing answers it.
-    const written = Date.parse(tell.ts);
-    if (!Number.isNaN(written) && now() - written > TELL_FRESH_MS) return true;
-    const name = findName(names, to);
-    // A name this application answers: the tell becomes a turn of the runner, or the player hears why not.
-    const answered = name?.answers === true && deps.turns !== undefined;
-    let answer: string | undefined;
-    if (answered && routing.decision === "routed") {
-      const taken = await deps.turns!.take({ ...kept, n, from: characterKey(tell.from) }, name).catch((e: unknown) => {
-        deps.log?.(`the tell of ${tell.from} to ${to} could not be queued: ${e instanceof Error ? e.message : String(e)}`);
-        return { refused: undefined };
-      });
-      answer = taken.refused;
-    } else if (answered || settings.tellIntake === "answer-refusals") {
-      answer = refusalAnswer(routing, name);
-    }
-    if (!answer) return true;
-    // A sender who was told lately is not told again.
-    const last = Date.parse((await store.lastTellAnswer(tell.from)) ?? "");
-    if (!Number.isNaN(last) && now() - last < REFUSAL_ANSWER_MS) return true;
-    // Marked first: a tell that cannot be sent is not tried again, and never sent twice.
-    await store.markTellAnswered(n, at);
-    await deps.sendTell(tell.from, answer, signal, name?.name).catch((e: unknown) => deps.log?.(`could not tell ${tell.from} why their tell was refused: ${e instanceof Error ? e.message : String(e)}`));
-    return true;
-  }
+  // Keeping, routing, queueing and answering one tell is every driver's (packages/core/intake.ts).
+  const taker = tellTaker({ settings, sendTell: deps.sendTell, ...(deps.turns ? { turns: deps.turns } : {}), now, ...(deps.log ? { log: deps.log } : {}) });
+  const take = (store: Store, tell: InboxTell, signal?: AbortSignal) => taker(store, tell, () => senderOf(tell, signal), signal);
 
   let turn: Promise<unknown> = Promise.resolve();
   let timer: ReturnType<typeof setInterval> | undefined;

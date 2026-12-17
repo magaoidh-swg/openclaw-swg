@@ -76,6 +76,11 @@ authority; there is no password in the settings.
 | `bulkCount` | `5` | Objects one `grant` gives before it is a bulk grant that waits for a person |
 | `budgetCharacterDay` | `100000` | Credits' worth one character is given in a UTC day before a gift waits for a person (an item counts 1,000) |
 | `budgetAgentDay` | `300000` | Credits' worth one agent gives in a UTC day before a gift waits for a person |
+| `tellIntake` | `off` | Whether this service reads the game's agent inbox: `off`, `record` (keep and route each tell and mail, and answer the names answered here), `answer-refusals` (also tell a refused sender why). On only when no agent host reads the same inbox |
+| `agentChatName` | `GM` | The agent's name in game (`Core3.AgentChat.Name`), offered on the Names page |
+| `chatUrl` | none | The game's REST server, e.g. `https://game:44443`. Its key (`Core3.RESTServer.APIToken`) is `SWG_MCP_CHAT_TOKEN`, or the file `SWG_MCP_CHAT_TOKEN_FILE` |
+| `chatCaFile` | none | A PEM file trusted for the REST server's certificate |
+| `chatInsecure` | `false` | Do not check the REST server's certificate: a server on the same private network only |
 | `luaInterpreter` | `lua5.3` | Lua in the server container; `override` runs `config/config-gm.lua` on an empty `Core3` table before installing it |
 | `socketPath` | `/var/run/docker.sock` | Engine socket visible to the service |
 | `requestTimeoutMs` | `120000` | One Docker API call. Tar (900 s), the dump (300 s) and stop/restart (330 s) have their own |
@@ -478,6 +483,27 @@ Two modes (`drivers/core3/roles.ts`), with the same machinery as every driver
   names them); from anywhere else it changes nothing. Its policy is `risky` and it cannot ask
   nobody: the cap, the bulk count, the budgets and the protected characters wait for a person.
   It is the only mode the runner may answer a name with.
+
+### Staff in game: tells and mail answered here
+
+With `tellIntake` on, `chatUrl` and the chat key set, this service long-polls the game's agent
+inbox. Each staff tell or mail to the agent's name is kept on the Tells page and routed by the
+Names page. A name bound to the staff mode with "Answered here" on becomes a turn of the
+runner: the Studio's runner (which signs in with `SWG_MCP_TOKEN_AUTHOR`, as on every driver)
+claims it, the model gets the staff mode's tools for the one who asked, and the answer goes
+back through the reply endpoint. The Turns page shows each turn. The game's own events (from
+`Server`) are not taken in.
+
+To move a server from an agent host to this service, with nothing read twice:
+
+1. On the agent host, turn the Pre-CU channel off (`channels.swg-emu-precu` disabled, or its
+   account stopped) and restart its gateway. From now until step 4 nothing reads the inbox.
+2. Settings page: the job "Answering a player in game" has its model and key. The Studio runs
+   beside this service with the same `SWG_MCP_TOKEN_AUTHOR`.
+3. This service: `tellIntake` `record`, `chatUrl`, `SWG_MCP_CHAT_TOKEN`; restart it.
+4. Names page: the agent's name, bound to the staff mode, access staff (the admin level the
+   game's `MinAdminLevel` lets through, or higher), "Answered here" on. Agents page: Staff on.
+5. Turns page: a staff member's next tell shows a turn.
 
 A trip to another planet is not a typed tool yet: the fork's `GameMaster:move` teleports within
 the planet (magaoidh-swg/swgemu-Core3#118).

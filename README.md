@@ -36,7 +36,7 @@ the game's database. Quests the AI writes are ordinary quests the game runs and 
 | Server | Driver | What is supported |
 |---|---|---|
 | **SWG Source** (NGE; C++ engine, Java scripts, Oracle) | `swg-source` | Everything: 49 tools ([reference](docs/tools/swg-source.md)), storytelling, the web application and the studio |
-| **Core3** (SWGEmu Pre-CU; C++ engine, Lua scripts, MariaDB) | `core3` | Game-master support: 23 tools ([reference](docs/tools/core3.md)) that read the server and run Lua on it, each change with its undo; a staff mode with typed tools only (look up, warp, revive, grant within the budgets, spawn and clear) for the team's own requests; risky calls wait on the Approvals page; the web application with the activity log, approvals, what was given, modes, agents and the Tools page ([the driver](docs/core3.md)) |
+| **Core3** (SWGEmu Pre-CU; C++ engine, Lua scripts, MariaDB) | `core3` | Game-master support: 23 tools ([reference](docs/tools/core3.md)) that read the server and run Lua on it, each change with its undo; a staff mode with typed tools only (look up, warp, revive, grant within the budgets, spawn and clear) for the team's own requests, answered in game by this application's runner when the service reads the game's agent inbox; risky calls wait on the Approvals page; the web application with the activity log, approvals, what was given, modes, agents and the Tools page ([the driver](docs/core3.md)) |
 
 Core3 is an emulator of an earlier version of the game, and several systems the storytelling side
 builds on are not in it: the Chronicles quest builder, collections, and regional war scores. The

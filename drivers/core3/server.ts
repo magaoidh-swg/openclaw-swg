@@ -1,6 +1,7 @@
 import { readdir, readFile, stat } from "node:fs/promises";
 import { join, posix } from "node:path";
 import type { ApprovalPolicy } from "../../packages/core/approvals.js";
+import type { TellIntakeMode } from "../../packages/core/intake.js";
 import type { ContainerState, DockerCall, DockerClient, ExecOptions, ExecResult } from "../../packages/docker-engine/docker.js";
 import { formatOnline, formatStatus, parseWho, type Who } from "./format.js";
 import { dockerSince, parseLogLines, resolveSince } from "../../packages/server-driver/logs.js";
@@ -105,6 +106,19 @@ export interface SwgSettings {
   budgetCharacterDay: number;
   /** Credits' worth one agent may give in a UTC day before a gift waits for a person. */
   budgetAgentDay: number;
+  /**
+   * Whether this service reads the game's agent inbox (intake.ts): `off` (the default: an agent host
+   * may be reading it, and two readers lose each other's messages), `record`, `answer-refusals`.
+   */
+  tellIntake: TellIntakeMode;
+  /** The agent's name in game (Core3.AgentChat.Name), for the Names page; the inbox says it too. Default `GM`. */
+  agentChatName: string;
+  /** The game's REST server, e.g. https://game:44443. Unset: the inbox is not read. The key is SWG_MCP_CHAT_TOKEN or the file SWG_MCP_CHAT_TOKEN_FILE. */
+  chatUrl?: string;
+  /** A PEM file the service trusts for the REST server's certificate. */
+  chatCaFile?: string;
+  /** Do not check the REST server's certificate (a server on the same private network only). Default false. */
+  chatInsecure: boolean;
   /** The store: a PostgreSQL URL (SWG_MCP_DATABASE_URL), else a SQLite file (stories.db under SWG_MCP_STATE_DIR), else memory. Set by main.ts. */
   databaseUrl?: string;
   storyFile?: string;

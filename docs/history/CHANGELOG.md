@@ -6,6 +6,27 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### Core3: staff's tells and mail answered here (issue #240, part 3)
+
+**Read this before you update a running Core3 server.** Nothing changes until a person sets
+`tellIntake` (off by default), `chatUrl` and `SWG_MCP_CHAT_TOKEN`. **The game's agent inbox is
+one queue**: a poll drops what it acknowledged for every reader. So **an agent host still reading
+it (the OpenClaw plugin `swg-emu-precu`) must have its channel turned off first**, or both lose
+messages. The steps are in [core3.md](../core3.md#staff-in-game-tells-and-mail-answered-here).
+No store migration.
+
+What it adds:
+
+- **The Core3 intake** (`drivers/core3/intake.ts`, `chat.ts`): a long poll of the fork's REST
+  inbox, its place (`after`) saved in the store after each message. Each staff tell or mail is kept
+  once, routed by the Names page with the admin level the game reports, and passed to the runner
+  when its name is answered here. The game's own events are passed over. When the game starts again
+  and its inbox numbers from 1, reading starts again from 1. Answers go through the reply endpoint,
+  cut into bodies the game takes; an answer for a player who went offline is undelivered.
+- **The turn desk and `/runner` on Core3**, the same as on every driver: the staff mode's turns,
+  their limits, a person's decision waking the asker's lane, the Names, Tells and Turns pages.
+- **Taking one tell in** moved to `packages/core/intake.ts`, shared by both drivers.
+
 ### What the place check's line of sight cannot see (#238)
 
 No store migration, nothing to set.

@@ -21,7 +21,10 @@ import { BUDGET_DEFAULTS } from "../../packages/core/budget.js";
 import { callLog } from "../../packages/core/calllog.js";
 import { withModeApprovals } from "../../packages/core/mode-approvals.js";
 import { modesView, roleContext, saveMode } from "../../packages/core/modes.js";
-import { holds, OPERATOR_ROLE, roleTokensIn, tokenVariable } from "../../packages/core/roles.js";
+import { holds, insideModes, OPERATOR_ROLE, roleTokensIn, tokenVariable } from "../../packages/core/roles.js";
+import { createTurnDesk, runnerRoutes } from "../../packages/core/desk.js";
+import { createChatClient } from "./chat.js";
+import { createCore3Intake } from "./intake.js";
 import { BOOK, DEVELOPER, MODES, roleOptions } from "./roles.js";
 import { guidePrompts, guideResources, guideTool } from "../../packages/core/guides.js";
 import { runTool, serveHttp, serveStdio, type McpOptions } from "../../packages/core/mcp.js";
@@ -53,6 +56,18 @@ function readConfig(env: NodeJS.ProcessEnv): Record<string, unknown> {
   if (env.SWG_MCP_SERVER_CONTAINER) config.serverContainer = env.SWG_MCP_SERVER_CONTAINER;
   if (env.SWG_MCP_DATABASE_CONTAINER) config.databaseContainer = env.SWG_MCP_DATABASE_CONTAINER;
   return config;
+}
+
+/** A secret from a variable, or from the file named by <variable>_FILE. */
+function readSecret(env: NodeJS.ProcessEnv, key: string): string | undefined {
+  if (env[key]?.trim()) return env[key]?.trim();
+  const file = env[`${key}_FILE`];
+  if (!file) return undefined;
+  try {
+    return readFileSync(file, "utf8").trim();
+  } catch (e) {
+    return fail(`cannot read ${key}_FILE: ${e instanceof Error ? e.message : String(e)}`);
+  }
 }
 
 function readToken(env: NodeJS.ProcessEnv): string {
@@ -106,7 +121,7 @@ async function main(): Promise<void> {
   // A risky call is parked in the store and run when a person approves it (packages/core/mode-approvals.ts), in place of
   // an argument that said the owner agreed. The modes are this driver's (roles.ts): the developer and staff.
   const context = roleContext(settings);
-  const { options, approvals } = withModeApprovals(BOOK, plain, settings, { context });
+  const { options, approvals, whenDecided } = withModeApprovals(BOOK, plain, settings, { context });
   const views = new Map<string, McpOptions>([[DEVELOPER.name, options]]);
   const viewOf = (name: string): McpOptions | undefined => {
     const role = MODES.find((r) => r.name === name);
@@ -155,8 +170,39 @@ async function main(): Promise<void> {
     },
     (e: unknown) => console.error(`[swg-gamemaster] the store cannot be opened; the activity log and the approvals are unavailable until it can: ${e instanceof Error ? e.message : String(e)}`),
   );
-  // An approval nobody decided in time is over, whether or not anyone looks.
-  setInterval(() => void approvals.sweep().catch(() => undefined), 60_000).unref();
+  // The game's agent chat (chat.ts): the REST inbox the staff's tells and mail reach, and the reply that answers them.
+  const chatToken = readSecret(env, "SWG_MCP_CHAT_TOKEN");
+  const chat = settings.chatUrl && chatToken
+    ? createChatClient({ baseUrl: settings.chatUrl, token: chatToken, ...(settings.chatCaFile ? { ca: readFileSync(settings.chatCaFile) } : {}), insecureSkipVerify: settings.chatInsecure })
+    : undefined;
+  // The runner's turns (packages/core/desk.ts), as for every driver: queued from staff's tells, opened to /mcp by a token made
+  // for each, ended by the runner, a person or a limit. Only the staff mode may run inside (roles.ts).
+  const desk = createTurnDesk({
+    store,
+    agentOf: (mode) => agents.ofMode(mode),
+    view: (mode) => (insideModes(BOOK).includes(mode) ? viewOf(mode) : undefined),
+    prompt: (mode) => MODES.find((r) => r.name === mode)?.prompt ?? "",
+    // Core3 answers from its one agent name: the reply endpoint sends tells from it, and says when the player is offline.
+    sendTell: (_from, to, text) => (chat ? chat.reply({ to, text }) : Promise.reject(new Error("the game's chat is not set (chatUrl and SWG_MCP_CHAT_TOKEN)"))),
+    log: (message) => console.error(`[swg-gamemaster] turns: ${message}`),
+  });
+  // A person's decision on a call a turn asked for wakes that turn's lane, to tell the asker the outcome.
+  whenDecided((a) => desk.decided(a));
+  const interruptedTurns = await desk.recover().catch(() => 0);
+  if (interruptedTurns) console.error(`[swg-gamemaster] turns: ${interruptedTurns} turn(s) were running when the service stopped; they are marked interrupted and are not run again`);
+  // The Studio's runner signs in with the key the Studio holds (SWG_MCP_TOKEN_AUTHOR), as on every driver.
+  const runner = runnerRoutes(desk, readRoleToken(env, "author"), { sessions: store });
+  // Switching an agent off also ends the turns it runs, and those that wait for it.
+  const setAgentOn = async (id: string, on: boolean) => {
+    const agent = await agents.setOn(id, on, OPERATOR_ROLE);
+    if (!on && agent.defined) await desk.stopAll(OPERATOR_ROLE, `its agent ${agent.name} was switched off`, agent.role).catch(() => 0);
+    return agent;
+  };
+  // Every minute: an approval nobody decided in time is over; turns that waited or ran too long end.
+  setInterval(() => {
+    void approvals.sweep().catch(() => undefined);
+    void desk.sweep().catch((e: unknown) => console.error(`[swg-gamemaster] turns: ${e instanceof Error ? e.message : String(e)}`));
+  }, 60_000).unref();
   // The web application: the same data API as every driver. What it shows is what these tools make possible.
   const { on: webOn, password: webPassword, actions: webActions } = webEnv(env, (file) => readFileSync(file, "utf8"));
   const game = createServer(settings, docker);
@@ -187,11 +233,33 @@ async function main(): Promise<void> {
         agents: {
           list: agents.list,
           fixed: () => Object.keys(tokens).map((role) => ({ role, variable: tokenVariable(role) })),
-          ...(webActions ? { connect: agents.connect, disconnect: agents.disconnect, setOn: (id: string, on: boolean) => agents.setOn(id, on, OPERATOR_ROLE), withdraw: agents.withdraw } : {}),
+          ...(webActions ? { connect: agents.connect, disconnect: agents.disconnect, setOn: setAgentOn, withdraw: agents.withdraw } : {}),
         },
+        // The Names and Turns pages: there when this service reads the game's inbox itself.
+        names:
+          settings.tellIntake === "off"
+            ? undefined
+            : {
+                intake: settings.tellIntake,
+                chatName: settings.agentChatName,
+                chatNames: [settings.agentChatName],
+                actions: webActions,
+                modes: MODES.map((r) => ({ name: r.name, title: r.title, everyTool: r.tools === "all", inside: r.inside === true, forStaff: r.forStaff === true, prompt: r.prompt, tools: r.tools === "all" ? options.tools.map((t) => t.name) : [...r.tools], events: false })),
+              },
+        turns: settings.tellIntake === "off" ? undefined : { stop: webActions ? (n: number) => desk.stop(n, OPERATOR_ROLE) : undefined },
       })
     : undefined;
-  const http = await serveHttp(options, { port, host: env.SWG_MCP_HOST, token: readToken(env), roles, agent: agentOf, roleAgent, web });
+  // The runner's routes (/runner) come first; everything else is the web application's.
+  const routes = async (req: Parameters<typeof runner>[0], res: Parameters<typeof runner>[1], path: string) => (await runner(req, res, path)) || (web ? web(req, res, path) : false);
+  const http = await serveHttp(options, { port, host: env.SWG_MCP_HOST, token: readToken(env), roles, agent: agentOf, roleAgent, turn: (token) => desk.open(token), web: routes });
+  // The staff's tells and mail to the agent's name: kept, routed by the names table, and answered here when the name is.
+  if (settings.tellIntake !== "off") {
+    if (!chat) console.error("[swg-gamemaster] tellIntake is on, but the game's chat is not set (chatUrl and SWG_MCP_CHAT_TOKEN): the inbox is not read");
+    else {
+      createCore3Intake({ settings, store, chat, turns: desk, log: (message) => console.error(`[swg-gamemaster] ${message}`) }).start();
+      console.error(`[swg-gamemaster] reading the game's agent inbox (${settings.tellIntake}): another reader of the same inbox would lose messages`);
+    }
+  }
   console.error(
     `[swg-gamemaster] data API (/api): ${web ? `${webPassword ? "on, behind the operator password" : "on, OPEN: no sign-in"}; the operator's actions (running tools from the web application): ${webActions ? "on" : "off"}` : "off (set SWG_MCP_WEB_PASSWORD, or SWG_MCP_WEB=open on a trusted network)"}`,
   );
