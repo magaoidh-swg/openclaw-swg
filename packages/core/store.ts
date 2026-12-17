@@ -279,6 +279,7 @@ export interface ArcRun {
 
 import type { Feedback, FeedbackState } from "./feedback.js";
 import type { Lesson, LessonState } from "./lessons.js";
+import type { NoteSource, PlayerNote } from "./notes.js";
 
 /** One version of an editable prompt (migration 24, issue #144). */
 export interface PromptVersion {
@@ -688,6 +689,14 @@ export interface Store {
   setLessonState(n: number, state: LessonState, by: string, now: string): Promise<void>;
   /** Count one more run each was given to. */
   countGiven(ns: readonly number[]): Promise<void>;
+  /** Notes about a player (issue #217): one character's, for one name or every name, oldest first. */
+  playerNotes(filter: { player?: string; name?: string }): Promise<PlayerNote[]>;
+  getPlayerNote(n: number): Promise<PlayerNote | undefined>;
+  addPlayerNote(x: { player: string; name: string; text: string; source: NoteSource; by: string; turn?: number }, now: string): Promise<PlayerNote>;
+  /** A note's new text, and who wrote it; undefined when there is no such note. */
+  editPlayerNote(n: number, text: string, by: string, source: NoteSource, now: string): Promise<PlayerNote | undefined>;
+  /** False when there was none. */
+  deletePlayerNote(n: number): Promise<boolean>;
   addArcLog(arc: string, kind: string, text: string, now: string): Promise<void>;
   /** The newest `last` entries, oldest first. */
   arcLog(arc: string, last: number): Promise<ArcLogEntry[]>;
@@ -1311,6 +1320,19 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
       `create index lesson_scope on lesson (state, scope)`,
     ],
   },
+  // 29: notes about a player (issue #217): one line each, for one character and one name answered in game,
+  // written by the name's agent or a person. 28 is held by issue #211.
+  {
+    id: 29,
+    sqlite: [
+      `create table player_note (n integer primary key autoincrement, player text not null, name text not null, text text not null, source text not null, by text not null, turn integer, created text not null, updated text not null)`,
+      `create index player_note_player on player_note (player, name)`,
+    ],
+    postgres: [
+      `create table player_note (n bigserial primary key, player text not null, name text not null, text text not null, source text not null, by text not null, turn bigint, created text not null, updated text not null)`,
+      `create index player_note_player on player_note (player, name)`,
+    ],
+  },
   // 27: what a turn of the runner ran with (issue #144): the version of its name's prompt ("v2", "built-in")
   // and the numbers of the lessons it was given. It adds two columns to the table of 21.
   {
@@ -1599,6 +1621,32 @@ interface LessonRow {
   updated: string;
   retired_by: string | null;
   given: number | string;
+}
+
+interface NoteRow {
+  n: number | string;
+  player: string;
+  name: string;
+  text: string;
+  source: string;
+  by: string;
+  turn: number | string | null;
+  created: string;
+  updated: string;
+}
+
+function toNote(r: NoteRow): PlayerNote {
+  return {
+    n: Number(r.n),
+    player: r.player,
+    name: r.name,
+    text: r.text,
+    source: r.source === "person" ? "person" : "agent",
+    by: r.by,
+    ...(r.turn !== null && r.turn !== undefined ? { turn: Number(r.turn) } : {}),
+    created: r.created,
+    updated: r.updated,
+  };
 }
 
 function toLesson(r: LessonRow): Lesson {
@@ -2163,6 +2211,42 @@ function build(db: Db, kind: string, where: string): Store {
 
     async setLessonState(n, state, by, now) {
       await db.run("update lesson set state = ?, retired_by = ?, updated = ? where n = ?", [state, state === "retired" ? by : null, now, n]);
+    },
+
+    async playerNotes(f) {
+      const where: string[] = [];
+      const args: unknown[] = [];
+      if (f.player !== undefined) {
+        where.push("player = ?");
+        args.push(f.player);
+      }
+      if (f.name !== undefined) {
+        where.push("name = ?");
+        args.push(f.name);
+      }
+      return (await db.all<NoteRow>(`select * from player_note${where.length ? ` where ${where.join(" and ")}` : ""} order by n limit 1000`, args)).map(toNote);
+    },
+
+    async getPlayerNote(n) {
+      const row = (await db.all<NoteRow>("select * from player_note where n = ?", [n]))[0];
+      return row ? toNote(row) : undefined;
+    },
+
+    async addPlayerNote(x, now) {
+      const rows = await db.all<{ n: number | string }>(
+        "insert into player_note (player, name, text, source, by, turn, created, updated) values (?, ?, ?, ?, ?, ?, ?, ?) returning n",
+        [x.player, x.name, x.text, x.source, x.by, x.turn ?? null, now, now],
+      );
+      return (await this.getPlayerNote(Number(rows[0]?.n))) as PlayerNote;
+    },
+
+    async editPlayerNote(n, text, by, source, now) {
+      await db.run("update player_note set text = ?, by = ?, source = ?, updated = ? where n = ?", [text, by, source, now, n]);
+      return this.getPlayerNote(n);
+    },
+
+    async deletePlayerNote(n) {
+      return (await db.all("delete from player_note where n = ? returning n", [n])).length > 0;
     },
 
     async countGiven(ns) {

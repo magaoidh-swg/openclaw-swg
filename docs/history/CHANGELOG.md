@@ -6,6 +6,21 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### Notes about a player (#217, first part)
+
+Read this before you update a running server: **store migration 29** (table `player_note`) is
+applied at the first start. Nothing to set.
+
+- **A note** is one line (at most 200 characters) that a name answered here keeps about one
+  character: "Prefers to be called Captain". At most 20 for one character and one name.
+- **The tool `notes`** (`read`, `add`, `remove`), held by the support, staff, game master and
+  narrator modes. In a turn of the runner it keeps notes about the asker for the turn's name only,
+  whatever the model's arguments say.
+- **Every turn** of a name for a character is given that character's notes for it, in the service's
+  part of the system prompt.
+- **A character's page** shows its notes, and **the Memory page** a section **Players** with every character that has some: read every note with who kept it,
+  add, change and delete one.
+
 ## Server 0.39.0
 
 Events start turns, and the game master and the narrator can be answered here (issue #211), a

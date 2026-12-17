@@ -17,6 +17,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { offText, type AgentIdentity } from "../../packages/core/agents.js";
 import { lessonsForName } from "../../packages/core/lessons.js";
 import type { McpOptions, Refused } from "../../packages/core/mcp.js";
+import { notesBlock } from "../../packages/core/notes.js";
 import { liveText, nameSlot } from "../../packages/core/prompts.js";
 import { findName, type TellName } from "../../packages/core/route.js";
 import type { Approval, Store, Tell, Turn } from "../../packages/core/store.js";
@@ -339,6 +340,8 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
       const agent = agents.get(t.mode);
       const ran = await ranWith(store, t);
       const where = deps.where ? ((await deps.where(t.player).catch(() => undefined)) ?? null) : undefined;
+      // What this name keeps about the player (issue #217): given every turn, so the model need not call notes to read them.
+      const notes = await store.playerNotes({ player: t.player.toLowerCase(), name: t.name.toLowerCase() }).catch(() => []);
       return {
         n: t.n,
         kind: t.kind,
@@ -355,6 +358,7 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
           instructions: deps.view(t.mode)?.instructions,
           prompt: ran.text,
           lessons: ran.general,
+          notes: notesBlock(t.player, notes),
         }),
         prompt: ran.words,
         lessons: ran.given,

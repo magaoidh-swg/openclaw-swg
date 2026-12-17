@@ -227,12 +227,12 @@ export const PROMPT_HEADING = "HOW YOU WORK (this server's prompt for this name)
 /**
  * A turn's whole system prompt (issue #144): the service's part first (who the turn answers and its
  * limits; the mode, its tools and limits, and the rules every agent connected to this server is told,
- * with the list of guides), then the name's prompt (a live version, or the mode's built-in one), then
+ * with the list of guides, and the notes kept about the player for this name: issue #217), then the name's prompt (a live version, or the mode's built-in one), then
  * the lessons for the name. A version or a lesson that says otherwise changes nothing the service
  * allows: the service refuses the call whatever the model decided.
  */
-export function turnSystem(o: { header: string; instructions?: string; prompt: string; lessons: readonly { text: string }[] }): string {
-  const service = [o.header.trim(), o.instructions?.trim()].filter(Boolean).join("\n\n");
+export function turnSystem(o: { header: string; instructions?: string; prompt: string; lessons: readonly { text: string }[]; notes?: string }): string {
+  const service = [o.header.trim(), o.instructions?.trim(), o.notes?.trim()].filter(Boolean).join("\n\n");
   return `${SERVICE_HEADING}\n${service}\n\n${PROMPT_HEADING}\n${o.prompt.trim()}${lessonsBlock(o.lessons)}`;
 }
 

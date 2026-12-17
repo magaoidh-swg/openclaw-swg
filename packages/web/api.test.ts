@@ -444,6 +444,30 @@ describe("the operator's actions", () => {
     expect((await add({ text: "x.", scope: "all" }, off.base)).status).toBe(403);
   });
 
+  it("keeps notes about players (#217): a person adds one for a name answered here, changes it and deletes it, inside the limits", async () => {
+    const { base, store } = await startWith(true);
+    await store.saveTellName({ name: "Support", mode: "support", access: "everyone", characters: [], on: true, greeting: "", answers: true, limits: TURN_LIMITS_DEFAULT }, "operator", "2026-12-16T12:00:00.000Z");
+    const add = (body: unknown, at = base) => fetch(`${at}/api/notes`, { method: "POST", body: JSON.stringify(body) });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const got = async (r: Response): Promise<any> => r.json();
+    expect(await got(await fetch(`${base}/api/notes`))).toEqual({ actions: true, names: ["Support"], notes: [] });
+    const one = await got(await add({ player: " Kira ", name: "Support", text: "Prefers to be called Captain." }));
+    expect(one).toMatchObject({ player: "kira", name: "support", text: "Prefers to be called Captain.", source: "person", by: "operator" });
+    expect((await got(await add({ player: "kira", name: "Writer", text: "x" }))).error).toMatch(/^name: no name writer is answered here/);
+    expect((await got(await add({ player: "kira", name: "Support", text: "a\nb" }))).error).toBe("text: one line: a note is one thing about the player");
+    expect((await got(await add({ player: "k1ra", name: "Support", text: "x" }))).error).toMatch(/^player:/);
+    for (let i = 2; i <= 20; i++) expect((await add({ player: "kira", name: "support", text: `note ${i}` })).status).toBe(200);
+    expect((await got(await add({ player: "kira", name: "support", text: "One more." }))).error).toMatch(/^kira already has 20 notes for support/);
+    await store.addPlayerNote({ player: "tobin", name: "support", text: "His own.", source: "agent", by: "Support" }, "2026-12-16T12:00:00.000Z");
+    expect((await got(await fetch(`${base}/api/notes?player=Kira`))).notes).toHaveLength(20);
+    expect((await got(await fetch(`${base}/api/notes`))).notes).toHaveLength(21);
+    expect(await got(await fetch(`${base}/api/notes/${one.n}`, { method: "POST", body: JSON.stringify({ text: "Call her Captain." }) }))).toMatchObject({ n: one.n, text: "Call her Captain.", by: "operator", source: "person" });
+    expect(await got(await fetch(`${base}/api/notes/${one.n}/delete`, { method: "POST", body: "{}" }))).toEqual({ deleted: true });
+    expect((await fetch(`${base}/api/notes/${one.n}/delete`, { method: "POST", body: "{}" })).status).toBe(404);
+    const off = await startWith(false);
+    expect((await add({ player: "kira", name: "support", text: "x." }, off.base)).status).toBe(403);
+  });
+
   it("keeps the versions of a job's prompt, makes one live, and goes back to the built-in one, while actions are on", async () => {
     const { base, store } = await startWith(true);
     // eslint-disable-next-line @typescript-eslint/no-explicit-any

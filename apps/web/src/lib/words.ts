@@ -178,6 +178,11 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
           "One line of how this server wants its agents to work, written on the Memory page, for every job of the Studio or one of them, for every name answered here, for one name, or for one name's use of one tool. The next run or turn of its scope is given it after its prompt, under \"What this server has learned\"; a lesson for a tool is given under that tool's description. It is advice: what an agent may do is held by the service whatever a lesson says, and a lesson that names a character the server knows is refused. A fact about the world goes in the canon. Retire one and the next run no longer gets it; restore it and it does again. Example: \"Players here are new: say where the shuttleport is\", for the story job; \"Read the ticket before you plan\", for Support's use of ticket.",
       },
       {
+        word: "Note about a player",
+        means:
+          "One line a name answered here keeps about one character, for the next conversation: kept by the name's agent with the tool notes, or written by a person on the character's page or the Memory page (Players), where every note can be read, changed and deleted. Every turn of that name for that character is given them. At most 20 for one character and one name. A note is advice: it gives nobody a tool or a right. Example: for Support, about kira, \"Prefers to be called Captain.\"",
+      },
+      {
         word: "Feedback",
         means:
           "What a person says about finished work: good, not good, or (on a call that ran without asking) should have asked, with a sentence. Given on a ticket's page, a story's page, a call on the Approvals page, under the Studio's replies, or under an ended turn on the Turns page, and listed on the Feedback page. It keeps a copy of what it is about, made when it is written, so it outlives the record. One per person and thing: saying it again replaces it. No agent writes it. Example: on ticket 41 you say \"not good: it asked her the same question three times\".",
