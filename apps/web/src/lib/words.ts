@@ -364,7 +364,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       { word: "What a character knows", means: "Short facts a character that answers by itself is given: the rows under What it knows of its entry in the canon, or the lines after the first of a world change's description. It is told that it knows nothing else of the world, and asked for more it says so. For example: The well went dry nine days ago." },
       { word: "Six questions", means: "What Try it does for the job A character answering a player on the Settings page. A made-up character with five facts is asked six questions, three it can answer and three it cannot. A reply passes when it gives the fact, or says it does not know without making up a name, a number or a place." },
       { word: "Ledger", means: "Who took part in each phase of an arc. Everyone in it is paid the phase's rewards when the phase ends." },
-      { word: "Payout", means: "A phase's rewards for one character. A character who is offline is paid at their next login. A payout that would take the arc over its budget is not paid, and the arc's log says so." },
+      { word: "Payout", means: "A phase's rewards for one character. A character who is offline is paid at their next login. Its credits and experience are held to the reward table for that character's level: a level 5 character who took part in a phase that pays 20,000 credits is paid 1,335, and the arc's log says what was cut. A payout that would take the arc over its budget is not paid, and the arc's log says so." },
       {
         word: "Budget",
         means:

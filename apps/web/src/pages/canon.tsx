@@ -23,6 +23,7 @@ import { api, CONTENT_KINDS, REWARD_KINDS, WORLD_KINDS, WORLD_WEATHERS, type Arc
 import { ago, kindLabel, when } from "@/lib/format";
 import { isRecord, tidy, type FieldSpec } from "@/lib/schema";
 import { useLoad } from "@/lib/live";
+import { payoutPreview, type TableRow } from "@/lib/payout";
 import { ActionsOff, act, useTools } from "@/pages/operate";
 
 /** What a person can do with a piece of content in each state. */
@@ -159,6 +160,8 @@ function readPhases(data: string): { rest: Record<string, unknown>; phases: ArcP
 function PhasesEditor({ data, onChange }: { data: string; onChange: (data: string) => void }) {
   const { rest, phases } = readPhases(data);
   const pattern = isRecord(rest.pattern);
+  // the reward table by level: each character of a phase is paid inside it (#268)
+  const table = useLoad(() => api.get<{ levels: TableRow[] }>("reward-table"), []);
   const write = (next: ArcPhase[]) => onChange(JSON.stringify({ ...rest, phases: next }));
   const change = (i: number, patch: Partial<ArcPhase>) =>
     write(
@@ -301,6 +304,12 @@ function PhasesEditor({ data, onChange }: { data: string; onChange: (data: strin
                 Add a reward
               </Button>
             </div>
+            {payoutPreview(p.rewards ?? [], table.data?.levels ?? []).map((row) => (
+              <p key={row.level} className={row.cut ? "text-xs text-amber-700 dark:text-amber-400" : "text-xs text-muted-foreground"}>
+                A level {row.level} character who took part receives {row.text}
+                {row.cut ? ": the credits and experience above the reward table for that level are not paid." : "."}
+              </p>
+            ))}
           </div>
           <div className="flex flex-col gap-2 text-sm">
             <span className="text-muted-foreground">{p.world?.length ? "While it runs, the world holds (placed when the phase begins, taken out when it ends):" : "While it runs, nothing is put into the world."}</span>

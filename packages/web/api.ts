@@ -42,7 +42,7 @@ import { featuresOf } from "./features.js";
 import { checkName, findName, NameProblem, NAMES_MAX, TELL_DECISIONS, type TellDecision } from "../core/route.js";
 import { TURN_STATES, type TurnState } from "../core/turns.js";
 import { patternOf, patternPhases, patternText } from "../core/pattern.js";
-import { arcCost, BUDGET_DEFAULTS, dayStart, fmt, givenTotals, left, type Budgets } from "../core/budget.js";
+import { arcCost, BUDGET_DEFAULTS, dayStart, fmt, givenTotals, left, LEVEL_MAX, rewardTable, type Budgets } from "../core/budget.js";
 
 /** The phases of an arc's data; none when they cannot be read (the content check says what is wrong with them). */
 function arcPhases(data: string): ArcPhase[] {
@@ -1254,6 +1254,10 @@ export function createWeb(o: WebOptions): WebHandler {
       });
     }
 
+    if (path === "/api/reward-table") {
+      // The reward table by level: what the arc form shows a phase's payout against (a phase pays each character inside it, #268).
+      return json(res, 200, { levels: Array.from({ length: LEVEL_MAX }, (_, i) => rewardTable(i + 1)).map((t) => ({ level: t.level, credits: t.credits, xp: t.xp })) });
+    }
     if (path === "/api/given") {
       // What was given in the last days (today included), with totals, and how today's budgets stand.
       const asked = Number(q.get("days"));

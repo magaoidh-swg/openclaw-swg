@@ -14,11 +14,25 @@ import {
   left,
   LEVEL_MAX,
   overBudget,
+  payoutAt,
   rewardGifts,
   rewardTable,
   TABLE_FLOOR,
   totalValue,
 } from "./budget.ts";
+
+describe("a phase's payout for one character (#268)", () => {
+  it("cuts credits and experience to the table for the level, in the order written; objects are paid as written", () => {
+    const rewards = [{ kind: "credits", count: 1_000 }, { kind: "xp", name: "quest_combat", count: 5_000 }, { kind: "credits", count: 500 }, { kind: "static_item", name: "item_x", count: 2 }];
+    expect(payoutAt(rewards, rewardTable(1))).toEqual({
+      pay: [{ kind: "credits", count: 960 }, { kind: "xp", name: "quest_combat", count: 127 }, { kind: "static_item", name: "item_x", count: 2 }],
+      cut: ["540 of 1,500 credits not paid: the reward table allows 960 at level 1", "4,873 of 5,000 experience not paid: the reward table allows 127 at level 1"],
+    });
+    expect(payoutAt(rewards, rewardTable(90))).toEqual({ pay: rewards, cut: [] });
+    expect(payoutAt(rewards, rewardTable(undefined)).cut[0]).toContain("at a level that could not be read, so the table for level 1");
+    expect(payoutAt([], rewardTable(5))).toEqual({ pay: [], cut: [] });
+  });
+});
 
 describe("the reward table", () => {
   it("is the game's own numbers: three missions of the level in credits, a tier 3 quest in experience", () => {

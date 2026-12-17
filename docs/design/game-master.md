@@ -767,7 +767,7 @@ flowchart LR
 | Who counts? | An agent that saw it happen (`arc action=count`), or a person on the arc's page. The game does not report kills to the arc |
 | What is AI on the fly, and what is written once? | The arc and its phases are written once and approved. Which scene a player meets inside a phase is decided live |
 | Who took part? | The ledger: one line each time a count is made for a character, a quest written for the arc (`chronicle` with `arc`) is completed, or an agent or a person names a character (`action=credit`). `history` reads it |
-| What does taking part pay? | What the phase says (`rewards`: items, credits, experience, a buff), written with the arc and approved with it. When the phase ends, a payout is queued for everyone in its ledger |
+| What does taking part pay? | What the phase says (`rewards`: items, credits, experience, a buff), written with the arc and approved with it. When the phase ends, a payout is queued for everyone in its ledger. Each character is paid inside the reward table for their level when it is paid: credits and experience above it are cut (`payoutAt`, `packages/core/budget.ts`), and the payout's record and the arc's log say what was cut. A level that cannot be read is taken as level 1. The arc form shows what the lowest and the highest level receive |
 | When is a player paid? | At once when they are online. Otherwise at their next login: the game reports the login, and the service pays what is owed. The clock pays when a phase ends by time, and looks at what is still owed every ten minutes, so a missed login event costs nobody |
 | Can a payout be paid twice? | No. A payout is one row per character, arc and phase, and it is claimed in the database before anything is granted. If the service stops between the claim and the grant, that payout shows as "being paid" and is not retried: a person settles it by hand |
 | Can an arc run again? | Not the same arc: a run is kept as the record of what happened. The arc's page writes it again as a new draft with the same words, which is approved and started like any other |
@@ -2125,7 +2125,9 @@ sequenceDiagram
     S->>D: participation (tobin, phase 1, credit)
     Note over S: the count is reached, or the days are over, or someone advances
     S->>D: payout for kira and for tobin (pending), then the next phase
-    S->>G: is kira online? yes: grant the phase's rewards
+    S->>G: is kira online? yes: what is her level?
+    Note over S: credits and experience cut to the reward table for her level
+    S->>G: grant the phase's rewards, as cut
     Note over S: only while the arc stays inside its budget
     S->>D: kira's payout settled, with what was granted, and each gift recorded
     Note over G: tobin logs in two days later
