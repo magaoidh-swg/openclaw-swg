@@ -19,7 +19,7 @@ describe("a zone in plain words", () => {
     expect(zoneSince(zone({ zone: "naboo", since: "t1" }), ago)).toBe("up since <t1>");
     expect(zoneSince(zone({ zone: "naboo", since: "t2", wentDown: "t1" }), ago)).toBe("up since <t2> (it was away until then)");
     expect(zoneSince(zone({ zone: "naboo", state: "down", up: false, wentDown: "t1" }), ago)).toBe("went away <t1>");
-    expect(zoneSince(zone({ zone: "naboo", state: "down", up: false }), ago)).toBe("not seen up since this service started");
+    expect(zoneSince(zone({ zone: "naboo", state: "down", up: false }), ago)).toBe("not seen up since this application started");
     expect(zoneSince(zone({ zone: "naboo", state: "unknown", up: undefined }), ago)).toBe("");
   });
 

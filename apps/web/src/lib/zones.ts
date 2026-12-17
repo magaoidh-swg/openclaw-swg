@@ -38,7 +38,7 @@ export function zoneSince(z: ZoneLine, ago: (ts: string) => string): string {
   if (z.up === undefined) return "";
   if (z.up) return z.since ? `up since ${ago(z.since)}${z.wentDown ? ` (it was away until then)` : ""}` : "up";
   if (z.wentDown) return `went away ${ago(z.wentDown)}`;
-  return "not seen up since this service started";
+  return "not seen up since this application started";
 }
 
 /** How many things wait for a zone. */

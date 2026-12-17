@@ -59,7 +59,7 @@ export function ZonesCard() {
           <CardHeader>
             <CardTitle className="text-base">Which zones are up</CardTitle>
             <CardDescription>
-              A game server is made of zones: a planet&apos;s ground, a space zone, a dungeon. Some start with the game and the others when a player first travels there, and one can stop and start again alone. On a zone that is not up nothing is tried
+              A game server is made of zones: a planet&apos;s ground, a space zone, a dungeon. Some start with the game and the others when a player first travels there, and one can stop and start again on its own. On a zone that is not up nothing is tried
               and nothing fails: what is for it waits, and is placed within a minute of the zone coming up. Switch a zone to &quot;do not use&quot; and nothing is placed there at all.
               {data.problem ? ` ${data.problem}` : !data.game ? " The game is not up now." : ""}
             </CardDescription>
@@ -253,7 +253,7 @@ export function WorldPage() {
                 </CardContent>
               </Card>
             ) : (
-              <Empty>Nothing is changed in the world. A phase of an arc can list changes, and one can be placed by hand with world on the Tools page.</Empty>
+              <Empty>Nothing is changed in the world. A phase of an arc can list changes, and a person can place one by hand on the Tools page (Change the world for everyone).</Empty>
             )
           }
         </Loading>

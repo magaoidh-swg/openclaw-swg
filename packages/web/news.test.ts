@@ -9,7 +9,7 @@ const h = (id: string, created: string, over: Partial<Row> = {}): Row => ({ id, 
 describe("the News page", () => {
   it("says whether this game's terminals show the editions, from what its bridge said", () => {
     expect(terminalWords(undefined)).toMatch(/^The game is not up/);
-    expect(terminalWords({ bridge: 2, hello: true, news: true })).toMatch(/^This game's NewsNet terminals show each planet's edition under Read Headline \(bridge 2\)/);
+    expect(terminalWords({ bridge: 2, hello: true, news: true })).toMatch(/^This game's NewsNet terminals show each planet's edition under Read Headline\. With no news/);
     expect(terminalWords({ bridge: 0, hello: false, news: false })).toMatch(/game's own war headline, not the editions: the game runs bridge 0 \(no hello\), and the editions need bridge 1/);
     expect(terminalWords({ bridge: 1, hello: true, news: false })).toContain("bridge 1, without the verb news");
   });

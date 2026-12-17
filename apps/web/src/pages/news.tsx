@@ -186,7 +186,7 @@ function WriteHeadline({ onWritten }: { onWritten: () => void }) {
     <Card>
       <CardHeader>
         <CardTitle className="text-base">Write a headline</CardTitle>
-        <CardDescription>One or two sentences, as a NewsNet bulletin would put it. It is published at once: characters that answer know it, agents read it, and a NewsNet terminal shows it where the game&apos;s bridge is version 1 or later.</CardDescription>
+        <CardDescription>One or two sentences, as a NewsNet bulletin would put it. It is published at once: characters that answer know it, agents read it, and the NewsNet terminals show it.</CardDescription>
       </CardHeader>
       <CardContent>
         <form className="flex flex-col gap-3" onSubmit={submit}>
@@ -313,7 +313,7 @@ function Remembered({ past, onSaved }: { past: News["past"]; onSaved: () => void
         <CardTitle className="text-base">What characters remember after the news</CardTitle>
         <CardDescription>
           A headline stops being news after its days. A character that answers by itself still knows how the arcs on its planet ended: the newest few, each with the sentence it ended on (&quot;The Raids ended: Anchorhead held.&quot;). An arc a person
-          cancelled is left out. 0 arcs: none.
+          cancelled is left out. Set Arcs to 0 and they remember none.
         </CardDescription>
       </CardHeader>
       <CardContent>
@@ -359,7 +359,7 @@ export function NewsPage() {
   return (
     <Page
       title="News"
-      hint="What this server tells everyone: its NewsNet, and the game's login message. A headline is written by rule when an arc starts, a phase ends, a count passes half, a character finishes a playable story, or the resource report sees a type come, go or change its price; you can write one too, and change or remove any. An edition is the newest six for a planet, with those for everywhere."
+      hint="What this server tells every player: each planet's NewsNet and the login message. Headlines are written by rule when something happens (an arc starts, a phase ends, a character finishes a story, a resource comes or goes); here you write one yourself, and change or remove any. A planet's edition is its six newest headlines, with those for everywhere."
     >
       <Loading of={news}>
         {(data: News) => (
@@ -475,8 +475,8 @@ export function NewsPage() {
                 <CardHeader>
                   <CardTitle className="text-base">Told by characters, read by agents, shown on NewsNet terminals</CardTitle>
                   <CardDescription>
-                    A character that answers by itself, placed in a town or in a story&apos;s scene, knows the edition of its planet, so a player can ask it for news. Agents read the edition in the situation report. The NewsNet terminals in the starports show it under Read Headline when the game&apos;s bridge is version 1 or later;
-                    on an older one, and whenever there is no news, a terminal shows the game&apos;s own war headline. The game keeps an edition in memory only: it is sent again after a restart.
+                    A character that answers by itself, placed in a town or in a story&apos;s scene, knows the edition of its planet, so a player can ask it for news. Agents are given the edition before they act. The NewsNet terminals in the starports show it under Read Headline; with no news, a terminal shows the game&apos;s own war
+                    headline. The game keeps an edition in memory only: it is sent again after a restart.
                   </CardDescription>
                 </CardHeader>
                 <CardContent className="text-sm" aria-label="This game's NewsNet terminals">

@@ -51,7 +51,7 @@ export const NAV: Array<{ group: string; about: string; items: NavItem[] }> = [
       { to: "/world", needs: "world", label: "World", about: "What the game master has put into the world for everyone: characters, objects, pushes on the war. And which zones of the game are up, with what waits for each." },
       { to: "/news", needs: "news", label: "News", about: "What the server's NewsNet says: each planet's edition, every headline and where it came from. Write, change or remove one." },
       { to: "/resources", needs: "resources", label: "Resources", about: "What the ground and the market hold, planet by planet: the live resource types with their days left, harvester counts and asking prices. Read from the game's database; nobody is named." },
-      { to: "/characters", needs: "characters", label: "Characters", about: "The players' characters the game master has dealt with, and what the names answered here remember about each." },
+      { to: "/characters", needs: "characters", label: "Characters", about: "The players' characters the game master has dealt with, and the notes its agents keep about each." },
     ],
   },
   {

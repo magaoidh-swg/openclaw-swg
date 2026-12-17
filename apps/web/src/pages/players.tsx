@@ -83,7 +83,7 @@ function AddNote({ names, actions, player: fixed, onAdded }: { names: string[]; 
     }
     setBusy(false);
   };
-  if (!names.length) return <p className="text-sm text-muted-foreground">No name is answered here yet: a note belongs to a name of the Team page.</p>;
+  if (!names.length) return <p className="text-sm text-muted-foreground">No agent has a name in game yet: a note belongs to one of the names on the Team page.</p>;
   return (
     <div className="flex flex-wrap items-center gap-2">
       {fixed === undefined ? <Input className="w-40" aria-label="The character" placeholder="Character" value={player} disabled={!actions} onChange={(e) => setPlayer(e.target.value)} /> : null}
@@ -116,10 +116,12 @@ export function PlayersSection({ player }: { player?: string } = {}) {
   const looked = player !== undefined ? characterKey(player) : characterKey(find);
   const list = useLoad(() => api.notes(looked), [looked]);
   return (
-    <Section title={player !== undefined ? "What the names answered here remember" : "Players"}>
+    <Section title={player !== undefined ? "Notes about this character" : "Notes about characters"}>
       <p className="text-sm text-muted-foreground">
-        What the names answered here remember about one character: notes of one line, kept by a name&apos;s agent (the tool notes) or written here. A conversation with a name starts with that character&apos;s notes for it. A note is advice to the agent: it gives nobody a tool or a right. At most{" "}
-        {NOTE_LIMITS.perName} for one character and one name.
+        {player !== undefined
+          ? "One line each, for one of the agents' names in game. Every conversation of that name with this character starts with them."
+          : "Notes of one line about a character, each for one of the agents' names in game: the agent keeps them itself, or you write one here. Every conversation of that name with the character starts with them. A note is advice to the agent: it gives nobody a tool or a right."}{" "}
+        At most {NOTE_LIMITS.perName} for one character and one name.
       </p>
       {player !== undefined ? null : <Input className="w-64" aria-label="Find a character" placeholder="Find a character" value={find} onChange={(e) => setFind(e.target.value)} />}
       <Loading of={list}>

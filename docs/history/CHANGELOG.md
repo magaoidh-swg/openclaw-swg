@@ -6,6 +6,19 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+- **Home and In the game in plain words** (#330). No behaviour changes. Home says what it shows in order;
+  the Server card keeps the version and the warnings in sight and folds the driver, the tools, the
+  database and the keys of the configuration (named as the Team page names them) under "Details".
+  Agent activity reads "Result", "Took" (0.7 s) and "What was asked", with the call's arguments as
+  lines instead of JSON; "Who" shows the agent's name, a person in this application as "a person here",
+  and a program's own name only for a program outside it. Approvals says what always waits in a shorter
+  card that names only what this server has; an agent that acted alone is "Game Master, acting alone".
+  Arcs: a first line that says what you do there, "1 phase", no slug under an arc's title, how an
+  arc can end in two sentences, and what "taking part" (the ledger) is. News no longer speaks of bridge
+  versions or a "situation report", and "0 arcs: none" says what it meant. A character's page: "Notes
+  about this character", conversations "answered by Support", and on a server without stories or arcs no
+  Stories, Chronicles or arcs section. Stop everything says the roadmap is released here, on Home.
+
 - **The Team and Rules pages in plain words** (#330). No behaviour changes: words, and what is shown or
   folded away. The word "mode" leaves both pages: an approval policy is "its default" or "set in the
   settings file", a prompt card names the agent (`Holocron (Game Master)`), and a role id never shows

@@ -33,7 +33,7 @@ describe("the bridge line of the Now page", () => {
     expect(seven?.scripts?.detached).toBe(true);
     expect(seven?.scripts?.text).toMatch(/^What the game master places as a world object or a prop has its template's scripts taken off by the game/);
     const six = bridgeWords({ text: "bridge 6, protocol 2, 40 verbs, eval off", bridge: 6, hello: true, detached: false, lacks: [] });
-    expect(six?.scripts).toEqual({ detached: false, text: `This game runs bridge 6, which does not take a template's scripts off what the game master places: a placed object works as its template says, and this service's refusal of working templates is the only lock. Bridge ${DETACHING_BRIDGE} adds the second: update the game's scripts` });
+    expect(six?.scripts).toEqual({ detached: false, text: `This game runs bridge 6, which does not take a template's scripts off what the game master places: a placed object works as its template says, and this application's refusal of working templates is the only lock. Bridge ${DETACHING_BRIDGE} adds the second: update the game's scripts` });
     expect(scriptsWords({ hello: false, bridge: 0, detached: false })?.text).toMatch(/^This game runs bridge 0,/);
     // an older service says nothing of it: nothing is shown
     expect(bridgeWords({ text: "bridge 6", lacks: [] })?.scripts).toBeUndefined();

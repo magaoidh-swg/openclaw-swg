@@ -154,7 +154,7 @@ export function TurnsPage() {
     >
       {names.data && !answered.length ? (
         <p className="text-sm text-muted-foreground">
-          No name is answered here yet. Add a name, or save one kept from before an update, on the{" "}
+          No agent has a name in game yet. Add a name, or save one kept from before an update, on the{" "}
           <Link className="underline underline-offset-4" to="/team">
             Team page
           </Link>
