@@ -1,6 +1,7 @@
 // What the words in this application mean, in one place: the navigation, the kinds of canon entry, and the
 // page that explains them all use it.
 import type { ContentKind } from "@/lib/api";
+import { planetName } from "@/lib/scope";
 
 // The navigation is in nav.ts, which has no imports of the application's, so its rule is tested as it is.
 export { NAV } from "@/lib/nav";
@@ -9,11 +10,7 @@ export { NAV } from "@/lib/nav";
 export const NEWS_PLANETS = ["tatooine", "naboo", "corellia", "rori", "talus", "dantooine", "lok", "yavin4", "endor", "dathomir", "kashyyyk_main", "mustafar"];
 
 /** A planet's name for people: "Yavin 4", "Kashyyyk"; "Everywhere" for none. */
-export function planetLabel(planet: string): string {
-  if (!planet) return "Everywhere";
-  const name = planet.replace(/_main$/, "").replace(/_/g, " ").replace(/([a-z])([0-9])/g, "$1 $2");
-  return name.charAt(0).toUpperCase() + name.slice(1);
-}
+export const planetLabel = (planet: string): string => (planet ? planetName(planet) : "Everywhere");
 
 /** Each kind of canon entry: what to call it, what it is, an example, and what is done with it. */
 export const KINDS: Record<ContentKind, { label: string; what: string; example: string; use: string }> = {
@@ -78,6 +75,10 @@ export const KINDS: Record<ContentKind, { label: string; what: string; example: 
     use: "Once approved, you start it on the Arcs page. Agents stage each player's part inside the phase that is running.",
   },
 };
+
+/** Where an entry of a kind applies, as the table of the kinds says it. */
+export const kindWhere = (kind: ContentKind): string =>
+  kind === "place" ? "Its own planet, in its details." : kind === "story" ? "The planets of its steps." : kind === "event" ? "Everywhere, or the planets you pick. Everywhere when it names one of the game's holidays." : "Everywhere, or the planets you pick.";
 
 /** The other words, grouped. */
 export const WORDS: Array<{ group: string; words: Array<{ word: string; means: string }> }> = [
@@ -315,6 +316,11 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
     words: [
       { word: "Canon", means: "Everything written about this server's world and approved by a person: what is true, who lives there, and the stories and arcs to play. It is the script, not the record of what happened: that is under Records." },
       { word: "Kind", means: "What sort of thing a canon entry is. There are ten, listed below." },
+      {
+        word: "Where it applies",
+        means:
+          "The planets a canon entry is for: everywhere (the default, and what every entry written before it keeps), or the planets you tick, picked from this game's own. The Canon page filters by it and each card shows it. A place has its own planet and a story the planets of its steps, so neither takes one. An event that names one of the game's holidays applies everywhere. Example: the theme \"Spice shortage\" applies on Tatooine and Rori, so the Canon page lists it under Tatooine and Rori and not under Naboo.",
+      },
       { word: "Draft, approved, active, ended, archived", means: "The state of a canon entry. A draft is seen by nobody but you. Agents see what is approved. Active means switched on now (a theme, a running arc). Ended and archived are kept and no longer used." },
       { word: "Phase", means: "One part of an arc. One phase runs at a time. It says what is true while it runs, and ends after its days, at its count, or when someone advances it." },
       { word: "Count", means: "What a phase counts toward its end, such as raiders defeated by anyone." },

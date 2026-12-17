@@ -1955,7 +1955,8 @@ export function createGm(d: GmDeps) {
       if (old && old.state !== "draft") throw new Refusal(`${id} is ${old.state}, not a draft: only the owner changes approved content. Write a new draft and say which piece it replaces.`);
       let input;
       try {
-        input = checkContent({ ...p, kind: old ? old.kind : p.kind }, id);
+        // where it applies is kept as a person set it on the page
+        input = checkContent({ ...p, kind: old ? old.kind : p.kind, scope: old?.scope }, id, CHRONICLE_PLANETS);
       } catch (e) {
         if (e instanceof ContentProblem) throw new Refusal(e.message);
         throw e;

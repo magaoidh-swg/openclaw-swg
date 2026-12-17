@@ -4,7 +4,7 @@ import { Page, Section } from "@/components/rows";
 import { Card, CardContent } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { CONTENT_KINDS } from "@/lib/api";
-import { KINDS, NAV, WORDS } from "@/lib/words";
+import { KINDS, kindWhere, NAV, WORDS } from "@/lib/words";
 
 /** The ten kinds of canon entry, each with an example. Also shown on the Canon page. */
 export function KindsTable() {
@@ -16,6 +16,7 @@ export function KindsTable() {
           <TableHead>What it is</TableHead>
           <TableHead>For example</TableHead>
           <TableHead>What is done with it</TableHead>
+          <TableHead>Where it applies</TableHead>
         </TableRow>
       </TableHeader>
       <TableBody>
@@ -29,6 +30,7 @@ export function KindsTable() {
             <TableCell className="align-top whitespace-normal">{KINDS[kind].what}</TableCell>
             <TableCell className="align-top whitespace-normal text-muted-foreground">{KINDS[kind].example}</TableCell>
             <TableCell className="align-top whitespace-normal text-muted-foreground">{KINDS[kind].use}</TableCell>
+            <TableCell className="align-top whitespace-normal text-muted-foreground">{kindWhere(kind)}</TableCell>
           </TableRow>
         ))}
       </TableBody>

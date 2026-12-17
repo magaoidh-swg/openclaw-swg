@@ -23,6 +23,11 @@ error above its last line has failed.
 - **A PostgreSQL test that times out at 5000 ms** on a busy machine is the machine, not the change:
   run that file alone before you look further. CI is the judge.
 - **The Docker tests need a Unix socket**: run on Linux, macOS or WSL, not in a Windows shell.
+  From Windows, a container of `node:22-bookworm` of your own works: copy the working tree in
+  (`git ls-files -co --exclude-standard -z | tar --null -T - -cf - | docker exec -i <it> tar -xf - -C /src`,
+  with `MSYS_NO_PATHCONV=1` in Git Bash), `git init -q` there for `tests/skills.test.ts`, `npm ci`,
+  and run with **`TMPDIR=/dev/shm`**: on the container's own disk every test that opens a SQLite
+  file takes seconds and some sixty time out at 5000 ms; in memory the whole suite takes seconds.
 - **`tests/eras.test.ts` fails locally on a folder under `plugins/` that git ignores**: an old build
   leaves `plugins/<old id>/dist/` behind after a plugin is renamed or removed, and the test counts
   folders. `git status --ignored plugins` shows it; it is not the change.

@@ -137,6 +137,51 @@ describe("web application", () => {
     expect(await (await fetch(`http://127.0.0.1:${(other.address() as AddressInfo).port}/api/places/check?planet=naboo&x=1&z=2`)).json()).toMatchObject({ state: "unchecked", text: "not checked: this server cannot ask the game" });
   });
 
+  it("keeps where a canon entry applies (#197): checked on save and on approval, filtered by planet, and the planets of each row", async () => {
+    const store = await openStore({});
+    let ground = ["tatooine", "naboo", "rori"];
+    const web = createWeb({ store: async () => store, info: async () => ({ version: "9.9.9" }), get groundPlanets() { return ground; } });
+    const http = await serveHttp(OPTIONS, { port: 0, host: "127.0.0.1", token: TOKEN, web });
+    closers.push(() => new Promise((r) => http.close(r)));
+    closers.push(() => store.close());
+    const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+    const save = (body: unknown) => fetch(`${base}/api/content`, { method: "POST", body: JSON.stringify(body) });
+    const theme = { kind: "theme", title: "Spice shortage", summary: "Spice is short.", text: "Prices are up." };
+    const scoped = (await (await save({ ...theme, id: "spice-0000", scope: { planets: ["tatooine", "rori"] } })).json()) as { id: string; scope: unknown };
+    expect(scoped.scope).toEqual({ planets: ["rori", "tatooine"] });
+    // written before the update: everywhere
+    await store.saveContent({ id: "old-theme-0000", kind: "theme", title: "Old", summary: "Old.", text: "Old.", data: "{}", author: "human" }, "operator", "2026-12-16T12:00:00.000Z");
+    await store.saveContent({ id: "theed-0000", kind: "place", title: "Theed", summary: "A plaza.", text: "Here.", data: JSON.stringify({ planet: "naboo", x: 1, z: 2 }), author: "human" }, "operator", "2026-12-16T12:00:00.000Z");
+    // a planet that is not the game's is refused, with the list
+    const wrong = await save({ ...theme, title: "Hoth", scope: { planets: ["hoth"] } });
+    expect(wrong.status).toBe(400);
+    expect(((await wrong.json()) as { error: string }).error).toBe("where it applies: hoth is not a planet of this game. Its planets: tatooine, naboo, rori");
+    // a place takes none of its own
+    expect((await save({ kind: "place", title: "P", summary: "S", text: "T", data: { planet: "naboo", x: 1, z: 2 }, scope: ["naboo"] })).status).toBe(400);
+    // an edit that does not name it keeps it
+    const edited = (await (await save({ ...theme, id: scoped.id, text: "Prices are way up." })).json()) as { scope: unknown; version: number };
+    expect(edited).toMatchObject({ scope: { planets: ["rori", "tatooine"] }, version: 2 });
+
+    const list = async (q: string) => ((await (await fetch(`${base}/api/content${q}`)).json()) as Array<{ id: string; planets: string[] }>).map((c) => `${c.id} ${c.planets.join(",") || "-"}`).sort();
+    expect(await list("")).toEqual(["old-theme-0000 -", "spice-0000 rori,tatooine", "theed-0000 naboo"]);
+    expect(await list("?planet=rori")).toEqual(["old-theme-0000 -", "spice-0000 rori,tatooine"]);
+    expect(await list("?planet=naboo")).toEqual(["old-theme-0000 -", "theed-0000 naboo"]);
+    expect(await list("?planet=everywhere")).toEqual(["old-theme-0000 -"]);
+    expect((await fetch(`${base}/api/content?planet=Not%20a%20planet`)).status).toBe(400);
+    expect(((await (await fetch(`${base}/api/content/${scoped.id}`)).json()) as { content: { planets: string[] } }).content.planets).toEqual(["rori", "tatooine"]);
+
+    // checked again on approval: the driver's list may have changed since it was saved
+    ground = ["tatooine", "naboo"];
+    const held = await fetch(`${base}/api/content/${scoped.id}/state`, { method: "POST", body: JSON.stringify({ state: "approved" }) });
+    expect(held.status).toBe(400);
+    expect(((await held.json()) as { error: string }).error).toMatch(/^It was not approved: where it applies: rori is not a planet of this game/);
+    ground = ["tatooine", "naboo", "rori"];
+    expect((await fetch(`${base}/api/content/${scoped.id}/state`, { method: "POST", body: JSON.stringify({ state: "approved" }) })).status).toBe(200);
+    // a copy keeps it
+    const copy = (await (await fetch(`${base}/api/content/${scoped.id}/copy`, { method: "POST", body: "{}" })).json()) as { scope: unknown };
+    expect(copy.scope).toEqual({ planets: ["rori", "tatooine"] });
+  });
+
   it("with no password, everyone who can reach it is the operator", async () => {
     const store = await openStore({});
     const web = createWeb({ store: async () => store, info: async () => ({ version: "9.9.9" }) });

@@ -368,6 +368,21 @@ function behaves(name: string, open: () => Promise<Store>, reopen?: () => Promis
       expect(await s.forgetSessions({ session: `support.${who}` })).toBe(1);
     });
 
+    it("keeps where a canon entry applies (#197): null for everywhere, read back as planets, and a change of it in the history", async () => {
+      const s = await get();
+      const cid = `spice-${run}`;
+      const base = { id: cid, kind: "theme" as const, title: "Spice", summary: "Short.", text: "Prices up.", data: "{}", author: "human" };
+      const made = await s.saveContent(base, "operator", "2026-12-17T10:00:00.000Z");
+      expect(made.scope).toBeUndefined();
+      const scoped = await s.saveContent({ ...base, scope: { planets: ["rori", "tatooine"] } }, "operator", "2026-12-17T10:01:00.000Z");
+      expect(scoped).toMatchObject({ version: 2, scope: { planets: ["rori", "tatooine"] } });
+      expect((await s.listContent({ kind: "theme" })).find((c) => c.id === cid)?.scope).toEqual({ planets: ["rori", "tatooine"] });
+      await s.saveContent({ ...base, scope: { planets: ["rori", "tatooine"] }, text: "Prices way up." }, "operator", "2026-12-17T10:02:00.000Z");
+      const back = await s.saveContent(base, "operator", "2026-12-17T10:03:00.000Z");
+      expect(back.scope).toBeUndefined();
+      expect((await s.contentHistory(cid)).map((h) => h.what)).toEqual(["edited (where: rori, tatooine to everywhere)", "edited", "edited (where: everywhere to rori, tatooine)", "created"]);
+    });
+
     it("keeps a story, its notes and its state", async () => {
       const s = await get();
       const made = await s.openStory({ id, player, title: "The Well", brief: BRIEF }, "2026-12-16T12:00:00.000Z");

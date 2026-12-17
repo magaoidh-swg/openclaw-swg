@@ -25,6 +25,7 @@ import { checkBase, checkPromptText, checkWhy, isSlot, liveKey, liveOf, nameSlot
 import { ARCS_AT_ONCE_KEY, ARCS_AT_ONCE_MAX, disarmArc, roadmapState, SCHEDULE_ON_KEY, scheduleSettings } from "../core/arc-clock.js";
 import { placeSentence, unchecked, type PlaceVerdict } from "../core/placecheck.js";
 import { checkContent, ContentProblem } from "../core/content.js";
+import { checkScope, entryPlanets, matchesScope, ScopeProblem } from "../core/scope.js";
 import { SpotProblem, spotFrom } from "../core/spots.js";
 import { ANSWERS_ID, checkWorldSpec, worldText } from "../core/world.js";
 import { byModel, checkDays, checkHeadline, checkPlanet, edition, editionText, editionTitle, expiresFrom, NEWS_ID, NEWS_NAMES_KEY, newsId, newsModelSince, newsNames, newsPlanets, NewsProblem, publishWaiting, setNewsModel } from "../core/news.js";
@@ -517,7 +518,8 @@ export function createWeb(o: WebOptions): WebHandler {
       const id = typeof body.id === "string" && body.id ? body.id : storyId(typeof body.title === "string" ? body.title : "content", Math.random());
       try {
         const old = await store.getContent(id);
-        const input = checkContent({ ...body, kind: old ? old.kind : body.kind }, id);
+        // where it applies: as sent, or kept as it was when the request does not name it
+        const input = checkContent({ ...body, kind: old ? old.kind : body.kind, scope: "scope" in body ? body.scope : old?.scope }, id, o.groundPlanets);
         if (input.kind === "story" && o.verifyStory) {
           const problems = await o.verifyStory(JSON.parse(input.data) as Plan);
           if (problems.length) return json(res, 400, { error: `The story names things this game does not have. ${problems.map((p, i) => `${i + 1}. ${p}`).join(" ")}` });
@@ -567,7 +569,7 @@ export function createWeb(o: WebOptions): WebHandler {
       const old = await store.getContent(copyOf[1] ?? "");
       if (!old) return json(res, 404, { error: "no such content" });
       const id = storyId(old.title, Math.random());
-      return json(res, 200, await store.saveContent({ id, kind: old.kind, title: old.title, summary: old.summary, text: old.text, data: old.data, author: old.author, starts: undefined, ends: undefined }, "operator", new Date(now()).toISOString()));
+      return json(res, 200, await store.saveContent({ id, kind: old.kind, title: old.title, summary: old.summary, text: old.text, data: old.data, author: old.author, starts: undefined, ends: undefined, scope: old.scope }, "operator", new Date(now()).toISOString()));
     }
     const stateOf = /^\/api\/content\/([a-z0-9-]{3,60})\/state$/.exec(path);
     if (stateOf && req.method === "POST") {
@@ -575,6 +577,15 @@ export function createWeb(o: WebOptions): WebHandler {
       if (typeof body.state !== "string" || !(CONTENT_STATES as readonly string[]).includes(body.state)) return json(res, 400, { error: `state must be one of ${CONTENT_STATES.join(", ")}` });
       const held = await store.getContent(stateOf[1] ?? "");
       if (!held) return json(res, 404, { error: "no such content" });
+      // Where it applies is checked again as it is approved: the list of planets is the driver's, and may have changed.
+      if (body.state === "approved" && held.scope) {
+        try {
+          checkScope(held.kind, held.scope, o.groundPlanets);
+        } catch (e) {
+          if (e instanceof ScopeProblem) return json(res, 400, { error: `It was not approved: ${e.message}` });
+          throw e;
+        }
+      }
       // A story is checked again as it is approved: a zone it needs may have been switched off since it was saved.
       if (held.kind === "story" && body.state === "approved" && o.verifyStory) {
         let plan: Plan | undefined;
@@ -1241,20 +1252,24 @@ export function createWeb(o: WebOptions): WebHandler {
     if (path === "/api/content") {
       const kind = q.get("kind");
       const state = q.get("state");
+      // where: every entry (all), those for everywhere only, or those that apply on a planet (its own and those for everywhere)
+      const planet = (q.get("planet") ?? "all").trim().toLowerCase();
+      if (planet !== "all" && planet !== "everywhere" && !ZONE_NAME.test(planet)) return json(res, 400, { error: "planet: all, everywhere, or a planet's name such as tatooine" });
+      const rows = await store.listContent({
+        kind: kind && (CONTENT_KINDS as readonly string[]).includes(kind) ? (kind as ContentKind) : undefined,
+        states: state && (CONTENT_STATES as readonly string[]).includes(state) ? [state as ContentState] : undefined,
+      });
       return json(
         res,
         200,
-        await store.listContent({
-          kind: kind && (CONTENT_KINDS as readonly string[]).includes(kind) ? (kind as ContentKind) : undefined,
-          states: state && (CONTENT_STATES as readonly string[]).includes(state) ? [state as ContentState] : undefined,
-        }),
+        rows.filter((c) => matchesScope(c, planet)).map((c) => ({ ...c, planets: entryPlanets(c) })),
       );
     }
     if (path.startsWith("/api/content/")) {
       const id = path.slice("/api/content/".length);
       const content = CONTENT_ID.test(id) ? await store.getContent(id) : undefined;
       if (!content) return json(res, 404, { error: "no such content" });
-      return json(res, 200, { content, history: await store.contentHistory(id), outline: outlineOf(content.kind, content.data) });
+      return json(res, 200, { content: { ...content, planets: entryPlanets(content) }, history: await store.contentHistory(id), outline: outlineOf(content.kind, content.data) });
     }
 
     if (path === "/api/runs") {

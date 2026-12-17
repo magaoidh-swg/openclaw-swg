@@ -11,6 +11,7 @@ import { dirname } from "node:path";
 import type { TellDecision, TellName, TellRefusal } from "./route.js";
 import { limitsOf, TURN_TEXT_MAX, type TurnKind, type TurnLimits, type TurnState } from "./turns.js";
 import { planKept, type Ticket, type TicketChange, type TicketEntry, type TicketState } from "./ticket.js";
+import { parseScope, sameScope, scopeText, scopeWords, type Scope } from "./scope.js";
 
 export interface Story {
   id: string;
@@ -243,6 +244,8 @@ export interface Content {
   /** For events and arcs: when it runs (ISO), when known. */
   starts?: string;
   ends?: string;
+  /** Where it applies (packages/core/scope.ts): the planets it is for. Unset: everywhere. */
+  scope?: Scope;
   created: string;
   updated: string;
   version: number;
@@ -1397,6 +1400,13 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
       `create index review_run_state on review_run (state, n)`,
     ],
   },
+  // 32: where a canon entry applies (issue #197): null for everywhere, or {"planets":[...]} of the game's
+  // ground planets (packages/core/scope.ts). It adds a column to the table of 4; every entry before it is everywhere.
+  {
+    id: 32,
+    sqlite: [`alter table content add column scope text`],
+    postgres: [`alter table content add column scope text`],
+  },
   // 27: what a turn of the runner ran with (issue #144): the version of its name's prompt ("v2", "built-in")
   // and the numbers of the lessons it was given. It adds two columns to the table of 21.
   {
@@ -1476,6 +1486,15 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
     postgres: [`alter table approval add column how text`, `create index approval_how on approval (how, role, created)`],
   },
 ];
+
+/** A row of the table content as the database returns it. */
+type ContentRow = Omit<Content, "starts" | "ends" | "scope"> & { starts: string | null; ends: string | null; scope?: string | null };
+
+function contentOf(r: ContentRow): Content {
+  const { scope, ...rest } = r;
+  const where = parseScope(scope);
+  return { ...rest, version: Number(r.version), starts: r.starts ?? undefined, ends: r.ends ?? undefined, ...(where ? { scope: where } : {}) };
+}
 
 /** The numbers of every migration this build knows, lowest first. */
 export const MIGRATION_IDS: readonly number[] = MIGRATIONS.map((m) => m.id).sort((a, b) => a - b);
@@ -2250,23 +2269,26 @@ function build(db: Db, kind: string, where: string): Store {
     async saveContent(c, by, now) {
       const old = (await db.all<Content>("select * from content where id = ?", [c.id]))[0];
       if (!old) {
-        await db.run("insert into content (id, kind, title, summary, text, data, state, author, starts, ends, created, updated, version) values (?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, 1)", [
-          c.id, c.kind, c.title, c.summary, c.text, c.data, c.author, c.starts ?? null, c.ends ?? null, now, now,
+        await db.run("insert into content (id, kind, title, summary, text, data, state, author, starts, ends, scope, created, updated, version) values (?, ?, ?, ?, ?, ?, 'draft', ?, ?, ?, ?, ?, ?, 1)", [
+          c.id, c.kind, c.title, c.summary, c.text, c.data, c.author, c.starts ?? null, c.ends ?? null, scopeText(c.scope), now, now,
         ]);
         await db.run("insert into content_history (content, ts, who, what, title, text) values (?, ?, ?, ?, ?, ?)", [c.id, now, by, "created", c.title, c.text]);
       } else {
         if (old.kind !== c.kind) throw new Error(`${c.id} is a ${old.kind}; a piece of content keeps its kind`);
-        await db.run("update content set title = ?, summary = ?, text = ?, data = ?, author = ?, starts = ?, ends = ?, updated = ?, version = version + 1 where id = ?", [
-          c.title, c.summary, c.text, c.data, c.author, c.starts ?? null, c.ends ?? null, now, c.id,
+        await db.run("update content set title = ?, summary = ?, text = ?, data = ?, author = ?, starts = ?, ends = ?, scope = ?, updated = ?, version = version + 1 where id = ?", [
+          c.title, c.summary, c.text, c.data, c.author, c.starts ?? null, c.ends ?? null, scopeText(c.scope), now, c.id,
         ]);
-        await db.run("insert into content_history (content, ts, who, what, title, text) values (?, ?, ?, ?, ?, ?)", [c.id, now, by, "edited", c.title, c.text]);
+        // a change of where it applies is said in the history: it changes what agents are told
+        const was = parseScope((old as { scope?: string | null }).scope as string | null);
+        const what = sameScope(was, c.scope) ? "edited" : `edited (where: ${scopeWords(was)} to ${scopeWords(c.scope)})`;
+        await db.run("insert into content_history (content, ts, who, what, title, text) values (?, ?, ?, ?, ?, ?)", [c.id, now, by, what, c.title, c.text]);
       }
       return (await this.getContent(c.id)) as Content;
     },
 
     async getContent(id) {
-      const r = (await db.all<Content & { starts: string | null; ends: string | null }>("select * from content where id = ?", [id]))[0];
-      return r ? { ...r, version: Number(r.version), starts: r.starts ?? undefined, ends: r.ends ?? undefined } : undefined;
+      const r = (await db.all<ContentRow>("select * from content where id = ?", [id]))[0];
+      return r ? contentOf(r) : undefined;
     },
 
     async listContent(f) {
@@ -2280,8 +2302,8 @@ function build(db: Db, kind: string, where: string): Store {
         where.push(`state in (${f.states.map(() => "?").join(", ")})`);
         args.push(...f.states);
       }
-      const rows = await db.all<Content & { starts: string | null; ends: string | null }>(`select * from content${where.length ? ` where ${where.join(" and ")}` : ""} order by kind, updated desc limit 500`, args);
-      return rows.map((r) => ({ ...r, version: Number(r.version), starts: r.starts ?? undefined, ends: r.ends ?? undefined }));
+      const rows = await db.all<ContentRow>(`select * from content${where.length ? ` where ${where.join(" and ")}` : ""} order by kind, updated desc limit 500`, args);
+      return rows.map(contentOf);
     },
 
     async setContentState(id, state, by, now) {
