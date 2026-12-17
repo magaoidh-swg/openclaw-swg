@@ -54,6 +54,8 @@ exactly what an agent reads: each tool's description, with its use case and exam
 | [`approval`](#approval) | After a call of yours answered `waiting for approval <n>`: to see whether a person has approved or refused it, and what the call answered when it ran. At the start of a session, to see what is still waiting. It only reads: nobody approves through a tool. |
 | [`ticket`](#ticket) | Whenever a player reports that something is wrong with their character, and for every step of putting it right: it is the only way the support role changes anything. Also at the start of a session, to see which tickets are open and which wait for a player's answer. Not for a story or a quest you are telling (story), and not to look at a player (your read tools do that; the ticket keeps what you read). |
 | [`notes`](#notes) | When a player says something the next conversation should know (how they like to be called, a problem they keep having, what they were told would happen), and when a note you were given no longer holds. Not for what happened in a story (story keeps that) or a support problem (ticket keeps that). |
+| [`feedback`](#feedback) | In a review of the feedback people left on finished work (the review job): first list what is open, then read the rows whose words point at the same problem. Not for a player's own words: a ticket keeps those. |
+| [`proposal`](#proposal) | In a review, when several feedback rows show the same problem: draft the one lesson, prompt version or issue text that answers it, resting on those rows. A person approves each draft; nothing is live until then. |
 | [`guide`](#guide) | Before multi-step work you have not done in this conversation: a quest chain, looking something up, a server that misbehaves, a restart. Call it with no topic to see what guides exist. |
 
 ## status
@@ -1338,6 +1340,56 @@ Examples:
 | `name` | string |  | read, add: the name in game the notes belong to (Support, for example). read: leave it out for every name. In a turn, your own name, and it may be left out. |
 | `text` | string |  | add: the note, one line of at most 200 characters, such as "Prefers to be called Captain". |
 | `note` | integer |  | remove: the note's number. |
+
+## feedback
+
+**Feedback**
+
+```text
+Read-only. What the people who run this server said about finished work: a ticket, a story, a call, a turn of a name answered here, a Studio reply. Each row has a verdict (good, not_good, should_have_asked), the person's words, and a copy of what it was about as it stood then.
+- list: the open rows of the review that runs (all of them outside a review), newest first, at most 50: number, what it is about, the name and mode, the verdict and the words.
+- read: one row (n) with its copy of the subject, and the prompt version and lessons the subject ran with, when known.
+Use it to find what went wrong more than once, and draft a proposal (proposal) that rests on the rows that show it.
+Use when: In a review of the feedback people left on finished work (the review job): first list what is open, then read the rows whose words point at the same problem. Not for a player's own words: a ticket keeps those.
+Examples:
+- "What did people say about the last tickets?" → {"action":"list"}
+- "Read feedback 12 with what it was about." → {"action":"read","n":12}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `action` | `list` / `read` | yes |  |
+| `n` | integer |  | read: the feedback row's number, from action=list. |
+
+## proposal
+
+**Proposals**
+
+```text
+Draft what people's feedback asks for. A draft changes nothing: a person reads it and approves or dismisses it on the Feedback page. Each draft rests on the feedback rows that show the problem (feedback, the numbers from feedback action=list) and says why.
+- lesson: one line (text, at most 200 characters) of how to work, for a scope: all (every Studio job and every name), names (every name in game), job:chat, job:story, job:arc, name:<name>, or name:<name>:<tool>. One behaviour, said short, with no character's name: a fact about the world belongs in the canon, not in a lesson.
+- prompt: the whole text of a new version of one prompt (slot: name:<name> or job:<job>), written from the version that is live now (action=live shows it). At most 8000 characters. A person makes it live after reading the difference.
+- issue: a title and a body for the product's repository, when the problem is in the product (a tool, a limit, a page) and no lesson or prompt can fix it. Every character name and the server's name are replaced with placeholders before it is kept. Nothing is sent: a person files it from their own browser.
+- live: the live text of a prompt slot and the active lessons of its scope, to write from.
+- list: the drafts of this review. At most 10 drafts in one review: draft what several rows show, not one for each row.
+A limit of a mode (what it may do, who it acts on, what waits for a person) cannot be changed by a lesson or a prompt: a problem with a limit is an issue.
+Use when: In a review, when several feedback rows show the same problem: draft the one lesson, prompt version or issue text that answers it, resting on those rows. A person approves each draft; nothing is live until then.
+Examples:
+- "Three tickets say Support warped players into walls." → {"action":"lesson","scope":"name:support","text":"Warp a stuck player to a city's starport or a good spot, never to coordinates near them.","why":"Three players were warped into walls.","feedback":[12,15,19]}
+- "What does Support's prompt say now?" → {"action":"live","slot":"name:support"}
+- "The ticket tool should say when a plan expires." → {"action":"issue","title":"Say when a ticket's plan expires","body":"Two people found a plan expired without warning. The ticket's answer could say when it expires.","why":"Feedback 4 and 9: plans expired unseen.","feedback":[4,9]}
+```
+
+| Parameter | Type | Required | |
+|---|---|---|---|
+| `action` | `lesson` / `prompt` / `issue` / `live` / `list` | yes |  |
+| `text` | string |  | lesson: the line. prompt: the whole new text. |
+| `scope` | string |  | lesson: all, names, job:story, name:support or name:support:ticket. |
+| `slot` | string |  | prompt, live: the prompt's slot, such as name:support or job:story. |
+| `title` | string |  | issue: the title, one line. |
+| `body` | string |  | issue: the body: what people saw, what was expected, which feedback shows it. |
+| `why` | string |  | lesson, prompt, issue: what in the feedback this answers, one line for the person who decides. |
+| `feedback` | array |  | lesson, prompt, issue: the feedback rows it rests on, such as [12, 15]. |
 
 ## guide
 

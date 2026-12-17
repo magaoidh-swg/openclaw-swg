@@ -6,6 +6,31 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### The review job, the service's side (#144, slice 7)
+
+**Read this before you update a running server.** Store migration 31 (tables `proposal` and
+`review_run`): back up first. Nothing runs until a person asks for a review; the weekly review is
+off. A new mode, **Reviewer**, and its agent are made at the start; it holds no tool that changes
+the game.
+
+- **The mode `reviewer`**: `guide`, `news`, `feedback` (new: list and read what people said
+  about finished work), `proposal` (new: draft a lesson, a prompt version or an issue's text), the
+  canon, and tickets and stories for read and list only. It acts on nobody.
+- **A review run** is asked for with `POST /api/reviews` (one at a time, only with feedback open),
+  claimed by the Studio with its key (`POST /runner/reviews/claim`), and opens the reviewer's tools
+  with a token of its own for 20 minutes or 80 calls. A run that was running when the service
+  stopped is ended as interrupted; its drafts are kept.
+- **Drafts** rest on open feedback of the run and say why; their limits are code: a lesson as on
+  the Memory page, a prompt version written from the live one (stale once another is live), an
+  issue's text with every character name and the server's name replaced. A person approves
+  (`POST /api/proposals/<n>/approve`) or dismisses with a reason; an approved lesson is active, an
+  approved prompt version is a version a person still makes live, and an issue is filed by a
+  person from their own browser (the answer carries GitHub's new-issue address). No GitHub token is
+  kept.
+- **The weekly review** is a setting, off (`POST /api/reviews/weekly`).
+- The Studio's review job and the pages (Review on the Feedback page, the drafts) come in the next
+  pull request.
+
 ### Support plans that run without a person (#144, slice 6)
 
 **Read this before you update a running server.** Nothing changes until a person chooses "acts

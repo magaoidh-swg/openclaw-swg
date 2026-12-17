@@ -23,6 +23,7 @@
  * A token under a role's old name (DIRECTOR, STAGE, STORYTELLER, COMPANION) opens the role that
  * replaced it, for one release. testCharacters in the settings file: who the QA mode may change.
  */
+import { createReviewDesk, REVIEWER, setReviewServer } from "../../packages/core/review.js";
 import { readFileSync } from "node:fs";
 import { runTool, serveHttp, serveStdio, type McpOptions } from "../../packages/core/mcp.js";
 import { createAgents, offText } from "../../packages/core/agents.js";
@@ -229,8 +230,14 @@ async function main(): Promise<void> {
   whenDecided((a) => desk.decided(a));
   const turns = await desk.recover().catch(() => 0);
   if (turns) console.error(`[swg-gamemaster] turns: ${turns} turn(s) were running when the service stopped; they are marked interrupted and are not run again`);
+  // The review job's runs (#144, slice 7): asked for on the Feedback page, run by the Studio as the reviewer.
+  const reviews = createReviewDesk({ store: () => sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings), view: () => viewOf(REVIEWER) });
+  setReviewServer(settings, reviews.serverName);
+  const cut = await reviews.recover().catch(() => 0);
+  if (cut) console.error(`[swg-gamemaster] reviews: ${cut} review(s) were running when the service stopped; they are marked interrupted, and their drafts are kept`);
   // The Studio's runner, and the live prompt of each of its jobs, read at the start of each run.
   const runner = runnerRoutes(desk, readRoleToken(env, "author"), {
+    reviews,
     prompt: async (slot) => (isSlot(slot) ? liveText(await sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings), slot) : undefined),
     lessons: async (slot) => {
       if (!isSlot(slot)) return [];
@@ -283,6 +290,7 @@ async function main(): Promise<void> {
         // The operator is a person: what would wait for one runs at once, recorded as approved by them.
         runTool: webActions ? (name, args, signal) => runTool(options, name, args, { id: `web-${++runs}`, client: "web", role: OPERATOR_ROLE, person: OPERATOR_ROLE, signal }) : undefined,
         approvals: webActions ? { approve: (id) => approvals.approve(id, OPERATOR_ROLE), refuse: (id, why) => approvals.refuse(id, OPERATOR_ROLE, why) } : undefined,
+        reviews,
         // A person's note on a support ticket, and closing one: the same rules hold as for an agent.
         tickets: webActions ? { note: (id, text) => tickets.note(id, text, OPERATOR_ROLE), close: (id, as, summary) => tickets.close(id, as, summary, OPERATOR_ROLE) } : undefined,
         // The Modes page: each role with its tools, limits and policy. Saving is one of the operator's actions.
@@ -345,7 +353,7 @@ async function main(): Promise<void> {
     : undefined;
   // The runner's routes (/runner) come first; everything else is the web application's.
   const routes = async (req: Parameters<typeof runner>[0], res: Parameters<typeof runner>[1], path: string) => (await runner(req, res, path)) || (web ? web(req, res, path) : false);
-  const http = await serveHttp(options, { port, host: env.SWG_MCP_HOST, token: readToken(env), roles, agent: agentOf, roleAgent, turn: (token) => desk.open(token), web: routes });
+  const http = await serveHttp(options, { port, host: env.SWG_MCP_HOST, token: readToken(env), roles, agent: agentOf, roleAgent, turn: (token) => desk.open(token), review: (token) => reviews.open(token), web: routes });
   // Read the game's events into the store whether or not an agent is waiting for them.
   game?.startIntake(3000);
   // The tells players send to a name in game: kept and routed by the names table, whether or not an external host reads them too.
@@ -411,6 +419,8 @@ async function main(): Promise<void> {
       // The resource report: the game's database is read when the newest reading is older than resourceMinutes.
       // It never throws, and a database that cannot be read is said once, not every minute.
       .then(() => game?.resources.tick())
+      // The weekly review, when a person switched it on: a run is queued for the Studio once a week.
+      .then(() => reviews.weekly())
       .then(() => {
         const tried = game?.resources.lastTry();
         if (tried && !tried.ok && !resourcesWarned) console.error(`[swg-gamemaster] the resource report cannot be read (it is tried again every few minutes): ${tried.why}`);

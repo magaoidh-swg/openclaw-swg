@@ -2703,8 +2703,8 @@ A lesson is how this server wants its agents to work, in one line (issue #144): 
 new: say where the shuttleport is." A person writes one on the **Memory** page for every job of the
 Studio or for one of them, for every name answered here, for one name, or for one name's use of
 one tool; it is kept in the game master's store (table `lesson`, migration 26), active or retired,
-with who wrote it, the feedback it rests on, and how many runs it was given to. A review job
-proposing lessons is a later slice. How a name's turns get theirs:
+with who wrote it, the feedback it rests on, and how many runs it was given to. The review job
+proposes lessons too ([the review job](#the-review-job)); a person approves each. How a name's turns get theirs:
 [a name's prompt and lessons](#a-names-prompt-and-lessons-in-its-turns).
 
 - **Given to the next run** of its scope: the Studio asks for the live prompt and the lessons at the
@@ -2815,6 +2815,65 @@ flowchart LR
 | What is kept, and how large? | The snapshot: messages (the player's words, the answers, each call and its result), the summary, the agent's state, and the system prompt of the last turn because Strands keeps it. At most 2 MB, refused above |
 | How long? | Until nobody used it for the name's days (at most 30), or a person forgets it |
 | Who can read it? | Whoever can read the web application; the Studio, with its key, for the runner |
+
+### The review job
+
+The review job reads the feedback people left on finished work and drafts what would answer it
+(issue #144, slice 7): a **lesson**, a **prompt version**, or the text of an **issue** for the product.
+Nothing it drafts is live: a person approves or dismisses each draft. It runs in the role
+`reviewer`, whose tools are `guide`, `news`, `feedback` (list, read), `proposal` (draft, list, and
+the live text of a prompt), `canon`, and `ticket` and `story` for read and list only: none changes
+the game, and the role acts on nobody.
+
+```mermaid
+sequenceDiagram
+    participant P as A person (web application)
+    participant S as Game master service
+    participant D as Store
+    participant R as Studio (review job)
+    P->>S: Review (POST /api/reviews), for one name, one mode or everything open
+    S->>D: review_run queued (one at a time, and only with feedback open)
+    R->>S: POST /runner/reviews/claim, with the Studio's key
+    S->>D: running, with a token's hash, for 20 minutes
+    S-->>R: the run and its token (swgr_...)
+    R->>S: /mcp with the token, as the reviewer
+    R->>S: feedback action=list, read
+    R->>S: proposal action=lesson, prompt or issue
+    S->>S: the limits in code, names replaced in an issue
+    S->>D: proposal, draft
+    R->>S: POST /runner/reviews/n/end
+    S->>D: done, the token dies
+    P->>S: approve a draft (POST /api/proposals/n/approve)
+    S->>D: a lesson active, or a prompt version (not live), and its feedback used
+```
+
+- **A run** is a row of `review_run` (migration 31): who asked, its scope, its state (queued,
+  running, done, failed, timed out, interrupted), what the Studio said at the end, its tokens and
+  model, and the prompt and lessons it ran with. While it runs its token's hash opens the reviewer's
+  tools at `/mcp` (`REVIEW_TOKEN_PREFIX` in `packages/core/review.ts`); the token dies when the run
+  ends, after 20 minutes, or after 80 tool calls. The Studio claims a run with its key, as it claims
+  a turn.
+- **A draft** is a row of `proposal` (migration 31) that rests on open feedback rows of its run and
+  says why. Its limits are code (`packages/core/proposals.ts`): a lesson as on the Memory page (one
+  line, 200 characters, no character's name); a prompt version of at most 8,000 characters, written
+  from the live version and **stale** once another is live; an issue's title and body with every
+  character name the store knows and the server's name (said by the Studio) replaced by
+  `<character>` and `<server name>`, when it is saved and again when it is shown. At most ten
+  drafts in a run.
+- **Approving** a lesson makes it active (the room of its scope is checked); a prompt version
+  becomes a new version, which a person makes live on the Prompts page after reading the
+  difference; an issue draft is approved and nothing is sent: the page opens GitHub's new-issue page
+  in the person's browser with the text filled in, and the person files it there and may paste its
+  address back. The service keeps no GitHub token. The feedback an approved draft rests on becomes
+  `used`. Dismissing needs a reason.
+- **The weekly review** is a setting (`review.weekly`), off by default: when a person switches it
+  on, the service's clock queues a run once a week while feedback is open.
+
+| What survives | Where | A restart of the service | A restart of the Studio |
+|---|---|---|---|
+| A run | Table `review_run` | A running one is ended as interrupted at the start; its drafts stay drafts | Its token dies with the run's time; the service ends it as timed out when the token is next used |
+| A draft, approved or dismissed | Table `proposal` | Yes | Yes |
+| The weekly review's switch | Table `setting`, `review.weekly` | Yes | Yes |
 
 ### The prompts of the Studio's jobs
 

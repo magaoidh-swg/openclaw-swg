@@ -17,6 +17,9 @@ const READ_TOOLS: ReadonlySet<string> = new Set([
   "ticket",
   // Notes about a player are the service's own record, a person reads and deletes every one, and nothing in the game changes.
   "notes",
+  // The review job's: what people said, and drafts a person approves or dismisses (#144, slice 7). Nothing in the game changes.
+  "feedback",
+  "proposal",
 ]);
 
 /**

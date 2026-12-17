@@ -448,6 +448,54 @@ describe("the operator's actions", () => {
     expect((await act(t.feedback.n, "delete")).status).toBe(404);
   });
 
+  it("decides the review job's drafts (#144, slice 7): a lesson becomes active, a prompt a version not live, an issue opens on GitHub with no name; each once", async () => {
+    const { base, store } = await startWith(true);
+    const at = "2026-12-16T12:00:00.000Z";
+    await store.openStory({ id: "the-well-0000", player: "kira", title: "The Well", brief: "x" }, at);
+    const f1 = await store.saveFeedback({ kind: "ticket", subject: "1", name: "Support", mode: "support", verdict: "not_good", text: "Into a wall.", context: "c", by: "operator" }, at);
+    const lesson = await store.addProposal({ kind: "lesson", scope: "names", text: "Warp to known places only.", why: "Walls.", feedback: [f1.n], by: "Reviewer" }, at);
+    const prompt = await store.addProposal({ kind: "prompt", scope: "name:support", text: "You are Support.", base: 0, why: "Walls.", feedback: [f1.n], by: "Reviewer" }, at);
+    const issue = await store.addProposal({ kind: "issue", scope: "product", title: "Warps for Kira", text: "kira was warped into a wall.", why: "Walls.", feedback: [f1.n], by: "Reviewer" }, at);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const got = async (r: Response): Promise<any> => r.json();
+    const act = (n: number, what: string, body: unknown = {}) => fetch(`${base}/api/proposals/${n}/${what}`, { method: "POST", body: JSON.stringify(body) });
+    const listed = await got(await fetch(`${base}/api/proposals`));
+    expect(listed).toMatchObject({ actions: true, review: false, weekly: false, runs: [] });
+    // shown with every name replaced again, and the address of GitHub's new-issue page
+    const shown = listed.proposals.find((p: { kind: string }) => p.kind === "issue");
+    expect(shown).toMatchObject({ title: "Warps for <character>", text: "<character> was warped into a wall." });
+    expect(shown.open).toBe("https://github.com/magaoidh-swg/swg-gamemaster/issues/new?title=Warps+for+%3Ccharacter%3E&body=%3Ccharacter%3E+was+warped+into+a+wall.");
+
+    // a lesson: active from now on, and its feedback used
+    expect(await got(await act(lesson.n, "approve"))).toMatchObject({ state: "approved", decidedBy: "operator", result: "lesson 1" });
+    expect(await store.listLessons({ states: ["active"] })).toMatchObject([{ n: 1, text: "Warp to known places only.", scope: "names", source: "proposal", proposal: lesson.n, feedback: [f1.n] }]);
+    expect((await store.getFeedback(f1.n))?.state).toBe("used");
+    expect((await act(lesson.n, "approve")).status).toBe(409);
+    // a prompt version: a new version, not live; the built-in's hash comes from the page
+    expect((await got(await act(prompt.n, "approve"))).error).toContain("base");
+    expect(await got(await act(prompt.n, "approve", { base: "0123456789abcdef" }))).toMatchObject({ state: "approved", result: "version 1 of name:support" });
+    expect((await store.settings())["prompt.live.name:support"]).toBeUndefined();
+    // a second one written from the built-in, after version 1 was made live, is stale
+    const late = await store.addProposal({ kind: "prompt", scope: "name:support", text: "Other.", base: 0, why: "x", feedback: [f1.n], by: "Reviewer" }, at);
+    await store.setSetting("prompt.live.name:support", "1", "operator", at);
+    expect((await act(late.n, "approve", { base: "0123456789abcdef" })).status).toBe(409);
+    expect((await store.getProposal(late.n))?.state).toBe("stale");
+    // an issue: approved, nothing sent; the address a person filed it at is kept
+    const filed = await got(await act(issue.n, "approve"));
+    expect(filed).toMatchObject({ state: "approved", title: "Warps for <character>" });
+    expect(filed.open).toContain("https://github.com/magaoidh-swg/swg-gamemaster/issues/new?");
+    expect((await act(issue.n, "filed", { url: "javascript:alert(1)" })).status).toBe(400);
+    expect(await got(await act(issue.n, "filed", { url: "https://github.com/magaoidh-swg/swg-gamemaster/issues/300" }))).toMatchObject({ result: "https://github.com/magaoidh-swg/swg-gamemaster/issues/300" });
+    // a dismissal says why
+    const other = await store.addProposal({ kind: "lesson", scope: "all", text: "Be brief.", why: "x", feedback: [f1.n], by: "Reviewer" }, at);
+    expect((await act(other.n, "dismiss")).status).toBe(400);
+    expect(await got(await act(other.n, "dismiss", { why: "We like long answers." }))).toMatchObject({ state: "dismissed", decidedWhy: "We like long answers." });
+    // the weekly review is a setting, off until a person switches it on
+    expect(await got(await fetch(`${base}/api/reviews/weekly`, { method: "POST", body: JSON.stringify({ on: true }) }))).toEqual({ weekly: true });
+    expect((await got(await fetch(`${base}/api/proposals`))).weekly).toBe(true);
+    expect((await fetch(`${base}/api/reviews`, { method: "POST", body: "{}" })).status).toBe(404);
+  });
+
   it("keeps the server's lessons: a person writes, retires and restores one, inside the limits, and none names a character", async () => {
     const { base, store } = await startWith(true);
     await store.openStory({ id: "the-well-0000", player: "kira", title: "The Well", brief: "x" }, "2026-12-16T12:00:00.000Z");

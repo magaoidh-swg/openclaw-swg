@@ -17,6 +17,8 @@ import { roadmapArcs } from "../core/roadmap-read.js";
 import { approvalContext, checkFeedback, FEEDBACK_STATES, FeedbackProblem, pauseWhy, storyContext, studioContext, ticketContext, turnContext, type FeedbackState } from "../core/feedback.js";
 import { pausedKey, pauseValue } from "../core/autonomy.js";
 import { checkLesson, LessonProblem, nameScope, roomFor } from "../core/lessons.js";
+import { newIssueUrl, ProposalProblem, stripNames, type ReviewScope } from "../core/proposals.js";
+import { REVIEW_WEEKLY_KEY, ReviewProblem, type ReviewDesk } from "../core/review.js";
 import { NoteProblem, noteCharacter, noteName, noteRoom, noteText } from "../core/notes.js";
 import { readSession, sessionParts } from "../core/sessions.js";
 import { checkBase, checkPromptText, checkWhy, isSlot, liveKey, liveOf, nameSlot, PROMPT_SLOTS, PromptProblem, promptHash } from "../core/prompts.js";
@@ -269,6 +271,8 @@ export interface WebOptions {
    * application only shows the approvals (its actions are off).
    */
   approvals?: { approve: (id: number) => Promise<Approval>; refuse: (id: number, why?: string) => Promise<Approval> };
+  /** The review job's runs (#144, slice 7): a person asks for one on the Feedback page. Unset: this server has no review job. */
+  reviews?: Pick<ReviewDesk, "start">;
   /** A person's part in a support ticket: a note, and closing it. Undefined: the pages only show tickets (the operator's actions are off). */
   tickets?: { note: (id: number, text: unknown) => Promise<Ticket>; close: (id: number, as: unknown, summary: unknown) => Promise<Ticket> };
   /**
@@ -833,6 +837,85 @@ export function createWeb(o: WebOptions): WebHandler {
         throw e;
       }
     }
+    // The review job (#144, slice 7): a person asks for a run, switches the weekly one, and decides each draft.
+    if (path === "/api/reviews" && req.method === "POST") {
+      if (!o.runTool) return json(res, 403, { error: "this server does not let the web application start a review (SWG_MCP_WEB_ACTIONS)" });
+      if (!o.reviews) return json(res, 404, { error: "this server has no review job" });
+      const body = await readBody(req).catch(() => ({}) as Record<string, unknown>);
+      const scope: ReviewScope = {
+        ...(typeof body.name === "string" && body.name.trim() ? { name: body.name.trim().slice(0, 40) } : {}),
+        ...(typeof body.mode === "string" && body.mode.trim() ? { mode: body.mode.trim().slice(0, 40) } : {}),
+      };
+      try {
+        return json(res, 200, await o.reviews.start(scope, "operator"));
+      } catch (e) {
+        if (e instanceof ReviewProblem) return json(res, 400, { error: e.message });
+        throw e;
+      }
+    }
+    if (path === "/api/reviews/weekly" && req.method === "POST") {
+      if (!o.runTool) return json(res, 403, { error: "this server does not let the web application change its settings (SWG_MCP_WEB_ACTIONS)" });
+      const body = await readBody(req).catch(() => ({}) as Record<string, unknown>);
+      if (typeof body.on !== "boolean") return json(res, 400, { error: "on: true or false" });
+      await store.setSetting(REVIEW_WEEKLY_KEY, body.on ? "on" : undefined, "operator", new Date(now()).toISOString());
+      return json(res, 200, { weekly: body.on });
+    }
+    const proposalDo = /^\/api\/proposals\/(\d{1,9})\/(approve|dismiss|filed)$/.exec(path);
+    if (proposalDo && req.method === "POST") {
+      if (!o.runTool) return json(res, 403, { error: "this server does not let the web application decide a proposal (SWG_MCP_WEB_ACTIONS)" });
+      const p = await store.getProposal(Number(proposalDo[1]));
+      if (!p) return json(res, 404, { error: `no proposal ${proposalDo[1]}` });
+      const body = await readBody(req).catch(() => ({}) as Record<string, unknown>);
+      const at = new Date(now()).toISOString();
+      const known = (await store.characters()).map((c) => c.player);
+      try {
+        if (proposalDo[2] === "filed") {
+          // The issue a person filed from an approved draft, pasted back so the draft says where it went.
+          if (p.kind !== "issue" || p.state !== "approved") return json(res, 400, { error: "only an approved issue draft is filed" });
+          const url = typeof body.url === "string" ? body.url.trim() : "";
+          if (!/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/issues\/\d{1,9}$/.test(url)) return json(res, 400, { error: "url: the issue's address on GitHub, such as https://github.com/owner/repository/issues/12" });
+          await store.setProposalResult(p.n, url);
+          return json(res, 200, await store.getProposal(p.n));
+        }
+        if (p.state !== "draft") return json(res, 409, { error: `proposal ${p.n} is ${p.state}, not a draft: it cannot be decided again` });
+        if (proposalDo[2] === "dismiss") {
+          const why = typeof body.why === "string" ? body.why.trim().slice(0, 500) : "";
+          if (!why) return json(res, 400, { error: "why: say why it is dismissed, so the next review does not draft it again" });
+          await store.decideProposal(p.n, "dismissed", "operator", at, { why });
+          return json(res, 200, await store.getProposal(p.n));
+        }
+        let result: string;
+        if (p.kind === "lesson") {
+          const l = checkLesson(p.text, p.scope, known);
+          const full = roomFor(l.scope, await store.listLessons({ states: ["active"] }));
+          if (full) return json(res, 400, { error: full });
+          const lesson = await store.addLesson({ text: l.text, scope: l.scope, source: "proposal", proposal: p.n, feedback: p.feedback, by: "operator" }, at);
+          result = `lesson ${lesson.n}`;
+        } else if (p.kind === "prompt") {
+          // Written from the version that was live: once another is live it is stale, and a person sees the newer one first.
+          const live = liveOf(await store.settings(), p.scope);
+          if ((live?.version ?? 0) !== (p.base ?? 0)) {
+            await store.decideProposal(p.n, "stale", "operator", at, { why: `it was written from ${p.base ? `version ${p.base}` : "the built-in one"}, and ${live ? `version ${live.version}` : "the built-in one"} is live now` });
+            return json(res, 409, { error: `proposal ${p.n} was written from ${p.base ? `version ${p.base}` : "the built-in prompt"}, and another is live now: it is stale` });
+          }
+          const from = p.base ? await store.getPromptVersion(p.scope, p.base) : undefined;
+          const version = await store.addPromptVersion({ slot: p.scope, text: checkPromptText(p.text), baseHash: from?.baseHash ?? checkBase(body.base), by: "operator", why: `proposal ${p.n}: ${p.why}`.slice(0, 300), proposal: p.n }, at);
+          result = `version ${version.version} of ${p.scope}`;
+        } else {
+          result = "approved: file it from your browser";
+        }
+        await store.decideProposal(p.n, "approved", "operator", at, { result });
+        for (const n of p.feedback) await store.setFeedbackState(n, "used", at).catch(() => undefined);
+        const done = (await store.getProposal(p.n)) as NonNullable<Awaited<ReturnType<typeof store.getProposal>>>;
+        if (done.kind !== "issue") return json(res, 200, done);
+        const title = stripNames(done.title ?? "", known);
+        const text = stripNames(done.text, known);
+        return json(res, 200, { ...done, title, text, open: newIssueUrl(title, text) });
+      } catch (e) {
+        if (e instanceof LessonProblem || e instanceof PromptProblem || e instanceof ProposalProblem) return json(res, 400, { error: e.message });
+        throw e;
+      }
+    }
     const lessonDo = /^\/api\/lessons\/(\d{1,9})\/(retire|restore)$/.exec(path);
     if (lessonDo && req.method === "POST") {
       if (!o.runTool) return json(res, 403, { error: "this server does not let the web application change its memory (SWG_MCP_WEB_ACTIONS)" });
@@ -1269,6 +1352,22 @@ export function createWeb(o: WebOptions): WebHandler {
       return json(res, 200, await Promise.all(rows.map((row) => withSaid(store, row))));
     }
     if (path === "/api/lessons") return json(res, 200, { actions: o.runTool !== undefined, lessons: await store.listLessons() });
+    if (path === "/api/proposals") {
+      const known = (await store.characters()).map((c) => c.player);
+      const shown = (await store.listProposals({ limit: 200 })).map((p) => {
+        if (p.kind !== "issue") return p;
+        const title = stripNames(p.title ?? "", known);
+        const text = stripNames(p.text, known);
+        return { ...p, title, text, open: newIssueUrl(title, text) };
+      });
+      return json(res, 200, {
+        actions: o.runTool !== undefined,
+        review: o.reviews !== undefined,
+        weekly: (await store.settings())[REVIEW_WEEKLY_KEY]?.value === "on",
+        runs: await store.listReviewRuns({ limit: 20 }),
+        proposals: shown,
+      });
+    }
     if (path === "/api/sessions") {
       const who = q.get("player")?.trim().toLowerCase();
       const nm = q.get("name")?.trim().toLowerCase();

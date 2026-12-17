@@ -300,7 +300,7 @@ describe("the agents the product defines", () => {
     expect((await store.agents()).filter((a) => a.defined)).toHaveLength(2);
     // nothing a defined agent with no key holds is a token
     expect(await store.agentTokens()).toEqual([]);
-    expect(DEFINED_AGENTS.map((d) => d.mode).sort()).toEqual(["author", "developer", "gamemaster", "narrator", "qa", "staff", "support"]);
+    expect(DEFINED_AGENTS.map((d) => d.mode).sort()).toEqual(["author", "developer", "gamemaster", "narrator", "qa", "reviewer", "staff", "support"]);
   });
 
   it("a program is connected as one with a key shown once; a new key ends the old one; disconnecting refuses it", async () => {

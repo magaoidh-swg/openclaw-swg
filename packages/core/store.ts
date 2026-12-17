@@ -279,6 +279,7 @@ export interface ArcRun {
 
 import type { Feedback, FeedbackState } from "./feedback.js";
 import type { Lesson, LessonState } from "./lessons.js";
+import type { Proposal, ProposalKind, ProposalState, ReviewRun, ReviewScope, ReviewState } from "./proposals.js";
 import type { NoteSource, PlayerNote } from "./notes.js";
 
 /** One version of an editable prompt (migration 24, issue #144). */
@@ -689,6 +690,26 @@ export interface Store {
   setLessonState(n: number, state: LessonState, by: string, now: string): Promise<void>;
   /** Count one more run each was given to. */
   countGiven(ns: readonly number[]): Promise<void>;
+  /** A proposal the review job (or a person) drafted (#144, slice 7). */
+  addProposal(p: Pick<Proposal, "kind" | "scope" | "text" | "title" | "base" | "why" | "feedback" | "run" | "by">, now: string): Promise<Proposal>;
+  getProposal(n: number): Promise<Proposal | undefined>;
+  /** Newest first. */
+  listProposals(filter?: { states?: readonly ProposalState[]; kind?: ProposalKind; run?: number; limit?: number }): Promise<Proposal[]>;
+  /** A draft decided: approved (with what it became), dismissed (with why) or stale. False when it was not a draft. */
+  decideProposal(n: number, state: Exclude<ProposalState, "draft">, by: string, now: string, o?: { why?: string; result?: string }): Promise<boolean>;
+  /** The address of the issue a person filed from an approved draft. */
+  setProposalResult(n: number, result: string): Promise<void>;
+  /** A run of the review job, queued. */
+  addReviewRun(r: { scope: ReviewScope; by: string }, now: string): Promise<ReviewRun>;
+  getReviewRun(n: number): Promise<ReviewRun | undefined>;
+  /** Newest first. */
+  listReviewRuns(filter?: { states?: readonly ReviewState[]; limit?: number }): Promise<ReviewRun[]>;
+  /** The oldest queued run, now running with this token's hash until `expires`; undefined when none waits. */
+  claimReviewRun(tokenHash: string, expires: string, now: string, ran: { prompt?: string; lessons?: number[] }): Promise<ReviewRun | undefined>;
+  /** The running run a token opens, with when the token dies. */
+  reviewRunByToken(tokenHash: string): Promise<(ReviewRun & { expires: string }) | undefined>;
+  /** A running (or queued) run ends; its token dies with it. False when it had ended already. */
+  endReviewRun(n: number, state: Exclude<ReviewState, "queued" | "running">, now: string, o?: Pick<ReviewRun, "summary" | "tokensIn" | "tokensOut" | "model" | "cost">): Promise<boolean>;
   /** Notes about a player (issue #217): one character's, for one name or every name, oldest first. */
   playerNotes(filter: { player?: string; name?: string }): Promise<PlayerNote[]>;
   getPlayerNote(n: number): Promise<PlayerNote | undefined>;
@@ -1358,6 +1379,24 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
       `create index session_blob_session on session_blob (session)`,
     ],
   },
+  // 31: the review job (issue #144, slice 7): what it drafted from people's feedback (a lesson, a prompt
+  // version, an issue's text), each waiting for a person, and its runs, each with the token that opens
+  // the reviewer's tools while it runs.
+  {
+    id: 31,
+    sqlite: [
+      `create table proposal (n integer primary key autoincrement, kind text not null, state text not null, scope text not null, text text not null, title text, base integer, why text not null, feedback text not null, run integer, by text not null, created text not null, decided_by text, decided_at text, decided_why text, result text)`,
+      `create index proposal_state on proposal (state, n)`,
+      `create table review_run (n integer primary key autoincrement, scope text not null, by text not null, state text not null, created text not null, started text, ended text, summary text, tokens_in integer, tokens_out integer, model text, cost real, prompt text, lessons text, token_hash text, expires text)`,
+      `create index review_run_state on review_run (state, n)`,
+    ],
+    postgres: [
+      `create table proposal (n bigserial primary key, kind text not null, state text not null, scope text not null, text text not null, title text, base bigint, why text not null, feedback text not null, run bigint, by text not null, created text not null, decided_by text, decided_at text, decided_why text, result text)`,
+      `create index proposal_state on proposal (state, n)`,
+      `create table review_run (n bigserial primary key, scope text not null, by text not null, state text not null, created text not null, started text, ended text, summary text, tokens_in bigint, tokens_out bigint, model text, cost double precision, prompt text, lessons text, token_hash text, expires text)`,
+      `create index review_run_state on review_run (state, n)`,
+    ],
+  },
   // 27: what a turn of the runner ran with (issue #144): the version of its name's prompt ("v2", "built-in")
   // and the numbers of the lessons it was given. It adds two columns to the table of 21.
   {
@@ -1631,6 +1670,100 @@ interface ArcRunRow {
   end_cause?: string | null;
   outcome?: string | null;
   suspended_by?: string | null;
+}
+
+interface ProposalRow {
+  n: number | string;
+  kind: string;
+  state: string;
+  scope: string;
+  text: string;
+  title: string | null;
+  base: number | string | null;
+  why: string;
+  feedback: string;
+  run: number | string | null;
+  by: string;
+  created: string;
+  decided_by: string | null;
+  decided_at: string | null;
+  decided_why: string | null;
+  result: string | null;
+}
+
+const numbers = (json: string | null): number[] => {
+  try {
+    const v: unknown = JSON.parse(json ?? "[]");
+    return Array.isArray(v) ? v.map(Number).filter((n) => Number.isInteger(n)) : [];
+  } catch {
+    return [];
+  }
+};
+
+function toProposal(r: ProposalRow): Proposal {
+  return {
+    n: Number(r.n),
+    kind: r.kind as ProposalKind,
+    state: r.state as ProposalState,
+    scope: r.scope,
+    text: r.text,
+    ...(r.title !== null ? { title: r.title } : {}),
+    ...(r.base !== null ? { base: Number(r.base) } : {}),
+    why: r.why,
+    feedback: numbers(r.feedback),
+    ...(r.run !== null ? { run: Number(r.run) } : {}),
+    by: r.by,
+    created: r.created,
+    ...(r.decided_by !== null ? { decidedBy: r.decided_by } : {}),
+    ...(r.decided_at !== null ? { decidedAt: r.decided_at } : {}),
+    ...(r.decided_why !== null ? { decidedWhy: r.decided_why } : {}),
+    ...(r.result !== null ? { result: r.result } : {}),
+  };
+}
+
+interface ReviewRunRow {
+  n: number | string;
+  scope: string;
+  by: string;
+  state: string;
+  created: string;
+  started: string | null;
+  ended: string | null;
+  summary: string | null;
+  tokens_in: number | string | null;
+  tokens_out: number | string | null;
+  model: string | null;
+  cost: number | string | null;
+  prompt: string | null;
+  lessons: string | null;
+  token_hash: string | null;
+  expires: string | null;
+}
+
+function toReviewRun(r: ReviewRunRow): ReviewRun {
+  let scope: ReviewScope = {};
+  try {
+    const v = JSON.parse(r.scope) as ReviewScope;
+    scope = { ...(typeof v.name === "string" ? { name: v.name } : {}), ...(typeof v.mode === "string" ? { mode: v.mode } : {}) };
+  } catch {
+    scope = {};
+  }
+  return {
+    n: Number(r.n),
+    scope,
+    by: r.by,
+    state: r.state as ReviewState,
+    created: r.created,
+    ...(r.started !== null ? { started: r.started } : {}),
+    ...(r.ended !== null ? { ended: r.ended } : {}),
+    ...(r.summary !== null ? { summary: r.summary } : {}),
+    ...(r.tokens_in !== null ? { tokensIn: Number(r.tokens_in) } : {}),
+    ...(r.tokens_out !== null ? { tokensOut: Number(r.tokens_out) } : {}),
+    ...(r.model !== null ? { model: r.model } : {}),
+    ...(r.cost !== null ? { cost: Number(r.cost) } : {}),
+    ...(r.prompt !== null ? { prompt: r.prompt } : {}),
+    ...(r.lessons !== null ? { lessons: numbers(r.lessons) } : {}),
+  };
 }
 
 interface LessonRow {
@@ -2336,6 +2469,88 @@ function build(db: Db, kind: string, where: string): Store {
       const list = ns.filter((n) => Number.isInteger(n));
       if (!list.length) return;
       await db.run(`update lesson set given = given + 1 where n in (${list.map(() => "?").join(", ")})`, list);
+    },
+
+    async addProposal(p, now) {
+      const rows = await db.all<{ n: number | string }>(
+        "insert into proposal (kind, state, scope, text, title, base, why, feedback, run, by, created) values (?, 'draft', ?, ?, ?, ?, ?, ?, ?, ?, ?) returning n",
+        [p.kind, p.scope, p.text, p.title ?? null, p.base ?? null, p.why, JSON.stringify(p.feedback), p.run ?? null, p.by, now],
+      );
+      return (await this.getProposal(Number(rows[0]?.n))) as Proposal;
+    },
+
+    async getProposal(n) {
+      const row = (await db.all<ProposalRow>("select * from proposal where n = ?", [n]))[0];
+      return row ? toProposal(row) : undefined;
+    },
+
+    async listProposals(f = {}) {
+      const where: string[] = [];
+      const args: unknown[] = [];
+      if (f.states?.length) {
+        where.push(`state in (${f.states.map(() => "?").join(", ")})`);
+        args.push(...f.states);
+      }
+      if (f.kind) {
+        where.push("kind = ?");
+        args.push(f.kind);
+      }
+      if (f.run !== undefined) {
+        where.push("run = ?");
+        args.push(f.run);
+      }
+      const rows = await db.all<ProposalRow>(`select * from proposal${where.length ? ` where ${where.join(" and ")}` : ""} order by n desc limit ${Math.min(Math.max(1, f.limit ?? 200), 1000)}`, args);
+      return rows.map(toProposal);
+    },
+
+    async decideProposal(n, state, by, now, o = {}) {
+      const before = await this.getProposal(n);
+      if (!before || before.state !== "draft") return false;
+      await db.run("update proposal set state = ?, decided_by = ?, decided_at = ?, decided_why = ?, result = ? where n = ? and state = 'draft'", [state, by, now, o.why ?? null, o.result ?? null, n]);
+      return (await this.getProposal(n))?.decidedAt === now;
+    },
+
+    async setProposalResult(n, result) {
+      await db.run("update proposal set result = ? where n = ?", [result, n]);
+    },
+
+    async addReviewRun(r, now) {
+      const rows = await db.all<{ n: number | string }>("insert into review_run (scope, by, state, created) values (?, ?, 'queued', ?) returning n", [JSON.stringify(r.scope), r.by, now]);
+      return (await this.getReviewRun(Number(rows[0]?.n))) as ReviewRun;
+    },
+
+    async getReviewRun(n) {
+      const row = (await db.all<ReviewRunRow>("select * from review_run where n = ?", [n]))[0];
+      return row ? toReviewRun(row) : undefined;
+    },
+
+    async listReviewRuns(f = {}) {
+      const where = f.states?.length ? ` where state in (${f.states.map(() => "?").join(", ")})` : "";
+      const rows = await db.all<ReviewRunRow>(`select * from review_run${where} order by n desc limit ${Math.min(Math.max(1, f.limit ?? 50), 500)}`, [...(f.states ?? [])]);
+      return rows.map(toReviewRun);
+    },
+
+    async claimReviewRun(tokenHash, expires, now, ran) {
+      const next = (await db.all<ReviewRunRow>("select * from review_run where state = 'queued' order by n limit 1"))[0];
+      if (!next) return undefined;
+      await db.run("update review_run set state = 'running', started = ?, token_hash = ?, expires = ?, prompt = ?, lessons = ? where n = ? and state = 'queued'", [now, tokenHash, expires, ran.prompt ?? null, ran.lessons ? JSON.stringify(ran.lessons) : null, next.n]);
+      const run = await this.getReviewRun(Number(next.n));
+      return run?.state === "running" && run.started === now ? run : undefined;
+    },
+
+    async reviewRunByToken(tokenHash) {
+      const row = (await db.all<ReviewRunRow>("select * from review_run where token_hash = ? and state = 'running'", [tokenHash]))[0];
+      return row ? { ...toReviewRun(row), expires: row.expires ?? "" } : undefined;
+    },
+
+    async endReviewRun(n, state, now, o = {}) {
+      const before = await this.getReviewRun(n);
+      if (!before || (before.state !== "running" && before.state !== "queued")) return false;
+      await db.run(
+        "update review_run set state = ?, ended = ?, summary = ?, tokens_in = ?, tokens_out = ?, model = ?, cost = ?, token_hash = null, expires = null where n = ? and state in ('running', 'queued')",
+        [state, now, o.summary ?? null, o.tokensIn ?? null, o.tokensOut ?? null, o.model ?? null, o.cost ?? null, n],
+      );
+      return true;
     },
 
     async saveFeedback(f, now) {

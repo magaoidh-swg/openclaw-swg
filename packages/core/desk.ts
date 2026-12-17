@@ -12,6 +12,7 @@
  *
  * The working notices ("On it", "Still working") are sent from here while a turn runs.
  */
+import type { ReviewDesk } from "./review.js";
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { offText, type AgentIdentity } from "./agents.js";
@@ -580,6 +581,8 @@ export function runnerRoutes(
     lessons?: (slot: string) => Promise<Array<{ n: number; text: string }>>;
     /** The store a player's kept conversations are written to (issue #217): the bytes of the Studio's Strands storage. */
     sessions?: () => Promise<Store>;
+    /** The review job's runs (#144, slice 7): the Studio claims one and says how it ended. */
+    reviews?: ReviewDesk;
   } = {},
 ): (req: IncomingMessage, res: ServerResponse, path: string) => Promise<boolean> {
   return async (req, res, path) => {
@@ -608,6 +611,43 @@ export function runnerRoutes(
       // and the lessons of its scope, oldest first: each counted as given to this run
       const lessons = (await more.lessons?.(name)) ?? [];
       return reply(res, 200, { slot: name, ...(live ? { version: live.version, text: live.text } : { version: null }), lessons });
+    }
+    // The review job (#144, slice 7): the oldest queued run, with its token, and how a run ended.
+    if (path.startsWith(`${RUNNER_PATH}/reviews`)) {
+      if (!more.reviews) return reply(res, 404, { error: "this service keeps no reviews" });
+      if (path === `${RUNNER_PATH}/reviews/claim` && req.method === "POST") {
+        const b = (await body(req).catch(() => undefined)) ?? {};
+        const lessons = Array.isArray(b.lessons) ? b.lessons.map(Number).filter((n: number) => Number.isInteger(n)) : undefined;
+        const run = await more.reviews.claim({ ...(typeof b.prompt === "string" ? { prompt: b.prompt.slice(0, 200) } : {}), ...(lessons ? { lessons } : {}), ...(typeof b.server === "string" ? { server: b.server } : {}) });
+        if (!run) {
+          res.writeHead(204).end();
+          return true;
+        }
+        return reply(res, 200, { review: run });
+      }
+      const r = /^\/runner\/reviews\/(\d{1,12})(\/end)?$/.exec(path);
+      if (!r) return reply(res, 404, { error: "no such route of the runner" });
+      const n = Number(r[1]);
+      if (!r[2] && req.method === "GET") {
+        const run = await more.reviews.get(n);
+        return run ? reply(res, 200, { n, state: run.state }) : reply(res, 404, { error: `no review ${n}` });
+      }
+      if (r[2] && req.method === "POST") {
+        const b = await body(req).catch(() => undefined);
+        const ends = ["done", "failed", "timed_out"] as const;
+        if (!b || typeof b.state !== "string" || !(ends as readonly string[]).includes(b.state)) return reply(res, 400, { error: `state: one of ${ends.join(", ")}` });
+        const num = (v: unknown) => (typeof v === "number" && Number.isFinite(v) && v >= 0 ? Math.round(v) : undefined);
+        const run = await more.reviews.report(n, {
+          state: b.state as (typeof ends)[number],
+          ...(typeof b.summary === "string" ? { summary: b.summary } : {}),
+          ...(num(b.tokensIn) !== undefined ? { tokensIn: num(b.tokensIn) } : {}),
+          ...(num(b.tokensOut) !== undefined ? { tokensOut: num(b.tokensOut) } : {}),
+          ...(typeof b.model === "string" ? { model: b.model.slice(0, 200) } : {}),
+          ...(typeof b.cost === "number" && Number.isFinite(b.cost) && b.cost >= 0 ? { cost: b.cost } : {}),
+        });
+        return run ? reply(res, 200, { n, state: run.state }) : reply(res, 404, { error: `no review ${n}` });
+      }
+      return reply(res, 405, { error: "method not allowed" });
     }
     const one = /^\/runner\/turns\/(\d{1,12})(\/end)?$/.exec(path);
     if (!one) return reply(res, 404, { error: "no such route of the runner" });

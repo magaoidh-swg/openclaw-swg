@@ -282,6 +282,31 @@ function behaves(name: string, open: () => Promise<Store>, reopen?: () => Promis
       expect(await s.deleteFeedback(other.n)).toBe(false);
     });
 
+    it("keeps the review job's runs and drafts (#144, slice 7): one claimed at a time, its token dead at its end, each draft decided once", async () => {
+      const s = await get();
+      const at = "2026-12-16T12:00:00.000Z";
+      // a shared test database may hold another test's runs: they are ended first
+      for (const r of await s.listReviewRuns({ states: ["queued", "running"], limit: 500 })) await s.endReviewRun(r.n, "failed", at);
+      const r0 = await s.addReviewRun({ scope: { name: `Support-${run}` }, by: "operator" }, at);
+      expect(r0).toMatchObject({ state: "queued", scope: { name: `Support-${run}` }, by: "operator", created: at });
+      const hash = `hash-${run}`;
+      const claimed = await s.claimReviewRun(hash, "2026-12-16T12:20:00.000Z", "2026-12-16T12:00:05.000Z", { prompt: "v2", lessons: [3, 4] });
+      expect(claimed).toMatchObject({ n: r0.n, state: "running", started: "2026-12-16T12:00:05.000Z", prompt: "v2", lessons: [3, 4] });
+      expect(await s.claimReviewRun("other", "x", at, {})).toBeUndefined();
+      expect(await s.reviewRunByToken(hash)).toMatchObject({ n: r0.n, expires: "2026-12-16T12:20:00.000Z" });
+      const draft = await s.addProposal({ kind: "issue", scope: "product", title: "A title", text: "A body.", why: "Why.", feedback: [1, 2], run: r0.n, by: "Reviewer" }, at);
+      expect(draft).toMatchObject({ kind: "issue", state: "draft", title: "A title", text: "A body.", feedback: [1, 2], run: r0.n });
+      expect((await s.listProposals({ run: r0.n })).map((p) => p.n)).toEqual([draft.n]);
+      expect(await s.decideProposal(draft.n, "approved", "operator", "2026-12-16T12:10:00.000Z", { result: "approved: file it from your browser" })).toBe(true);
+      expect(await s.decideProposal(draft.n, "dismissed", "operator", "2026-12-16T12:11:00.000Z", { why: "x" })).toBe(false);
+      await s.setProposalResult(draft.n, "https://github.com/o/r/issues/1");
+      expect(await s.getProposal(draft.n)).toMatchObject({ state: "approved", decidedBy: "operator", result: "https://github.com/o/r/issues/1" });
+      expect(await s.endReviewRun(r0.n, "done", "2026-12-16T12:15:00.000Z", { summary: "One issue.", tokensIn: 10, tokensOut: 5, model: "m", cost: 0.01 })).toBe(true);
+      expect(await s.endReviewRun(r0.n, "failed", "2026-12-16T12:16:00.000Z")).toBe(false);
+      expect(await s.reviewRunByToken(hash)).toBeUndefined();
+      expect(await s.getReviewRun(r0.n)).toMatchObject({ state: "done", summary: "One issue.", tokensIn: 10, tokensOut: 5, cost: 0.01 });
+    });
+
     it("keeps lessons: active or retired, by scope, oldest first, with how many runs each was given to", async () => {
       const s = await get();
       const scope = `job:story-${run}`;

@@ -65,12 +65,12 @@ describe("what a role may read", () => {
 describe("modes", () => {
   it("each has its agent, defined by the product, and no agent is defined for a mode that does not exist", () => {
     expect(DEFINED_AGENTS.map((d) => d.mode).sort()).toEqual(MODES.map((r) => r.name).sort());
-    // the agents that run only here: the staff mode's (in-game only) and the Studio's author; a mode the developer holds is never one a tell reaches
-    expect(DEFINED_AGENTS.filter((d) => d.runs === "here").map((d) => d.mode)).toEqual(["staff", "author"]);
+    // the agents that run only here: the staff mode's (in-game only), the Studio's author and its review job; a mode the developer holds is never one a tell reaches
+    expect(DEFINED_AGENTS.filter((d) => d.runs === "here").map((d) => d.mode)).toEqual(["staff", "author", "reviewer"]);
   });
 
-  it("are developer, qa, support, gamemaster, staff, author and narrator", () => {
-    expect(MODES.map((r) => r.name)).toEqual(["developer", "qa", "support", "gamemaster", "staff", "author", "narrator"]);
+  it("are developer, qa, support, gamemaster, staff, author, reviewer and narrator", () => {
+    expect(MODES.map((r) => r.name)).toEqual(["developer", "qa", "support", "gamemaster", "staff", "author", "reviewer", "narrator"]);
     expect(MODES.map((r) => [r.name, r.policy, r.acts])).toEqual([
       ["developer", "none", "anyone"],
       ["qa", "none", "test"],
@@ -79,9 +79,11 @@ describe("modes", () => {
       // never none: the budgets, the caps and the protected characters wait for a person (issue #144)
       ["staff", "risky", "asker"],
       ["author", "risky", "nobody"],
+      // reads feedback and drafts proposals: it holds no tool that changes the game (#144, slice 7)
+      ["reviewer", "risky", "nobody"],
       ["narrator", "risky", "anyone"],
     ]);
-    expect(MODES.map((r) => tokenVariable(r.name))).toEqual(["SWG_MCP_TOKEN", "SWG_MCP_TOKEN_QA", "SWG_MCP_TOKEN_SUPPORT", "SWG_MCP_TOKEN_GAMEMASTER", "SWG_MCP_TOKEN_STAFF", "SWG_MCP_TOKEN_AUTHOR", "SWG_MCP_TOKEN_NARRATOR"]);
+    expect(MODES.map((r) => tokenVariable(r.name))).toEqual(["SWG_MCP_TOKEN", "SWG_MCP_TOKEN_QA", "SWG_MCP_TOKEN_SUPPORT", "SWG_MCP_TOKEN_GAMEMASTER", "SWG_MCP_TOKEN_STAFF", "SWG_MCP_TOKEN_AUTHOR", "SWG_MCP_TOKEN_REVIEWER", "SWG_MCP_TOKEN_NARRATOR"]);
   });
 
   it("the developer is the main token: the whole server, under the name developer", () => {
@@ -136,7 +138,7 @@ describe("modes", () => {
     expect(holders("scene")).toEqual(["gamemaster"]);
     expect(holders("chronicle")).toEqual(["qa", "support", "gamemaster"]);
     expect(holders("draft")).toEqual(["author"]);
-    expect(holders("canon")).toEqual(["qa", "support", "gamemaster", "author", "narrator"]);
+    expect(holders("canon")).toEqual(["qa", "support", "gamemaster", "author", "reviewer", "narrator"]);
     expect(holders("narrate")).toEqual(["gamemaster", "narrator"]);
     // the author and the narrator hold nothing that changes a character
     expect([...toolsOf("author"), ...toolsOf("narrator")].filter((n) => ADMIN.includes(n))).toEqual([]);
@@ -292,8 +294,8 @@ describe("a role's limits, decided from the call alone", () => {
     for (const action of ["open", "verify", "plan", "act", "ask", "confirm", "close", "read", "list"]) expect(await refusal(s, "ticket", { action, ticket: 1 }, test), action).toBeUndefined();
     expect(await refusal(s, "tell", { to: "kira", text: "A person is being asked." }, test)).toBeUndefined();
     expect(changesSomething("ticket", { action: "act", ticket: 1 })).toBe(false);
-    // only the developer holds it besides
-    expect(ROLES.filter((r) => holds(r, "ticket")).map((r) => r.name)).toEqual(["support"]);
+    // only the developer holds it besides, and the reviewer, which reads and lists tickets only
+    expect(ROLES.filter((r) => holds(r, "ticket")).map((r) => r.name)).toEqual(["support", "reviewer"]);
     // no other role is held to tickets: the game master's quest is not refused for want of one
     expect(await refusal(role("gamemaster"), "chronicle", { player: "kira", action: "create" }, test)).toBeUndefined();
   });
