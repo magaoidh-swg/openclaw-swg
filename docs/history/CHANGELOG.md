@@ -6,6 +6,14 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### The decision document says what is true now (#229)
+
+Nothing to do on a running server. `docs/proposals/agents-inside.md` describes one shape, inside:
+every agent of the product runs in the application on Strands, what the MCP endpoint is for (the
+runner's turns, the Studio, and a program a person runs with a developer or QA key), what was
+given up by having no agent host (its queue and retries, its channels, a second opinion on the
+loop, its memory, choosing per name where it is answered, the plugins), and how it was decided.
+
 ### The SWG Source (NGE) tells-channel plugin is gone (#229)
 
 **Read this before you update a running server.** The OpenClaw plugin `swg-source-nge` is no
