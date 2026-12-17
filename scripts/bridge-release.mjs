@@ -35,13 +35,19 @@ export function parseArgs(argv) {
 const git = (dir, args) => execFileSync("git", ["-C", dir, ...args], { maxBuffer: 256 * 1024 * 1024 });
 const sha256 = (buf) => createHash("sha256").update(buf).digest("hex");
 
-/** The full commit a ref names in a checkout; throws when it names none. */
+/**
+ * The full commit a ref names in a checkout: a tag, a commit, a local branch, or a branch a fresh clone has only as
+ * origin/<branch> (the forks' default branch is not the bridge's). Throws when it names none.
+ */
 function commitOf(dir, ref) {
-  try {
-    return git(dir, ["rev-parse", "--verify", `${ref}^{commit}`]).toString().trim();
-  } catch {
-    throw new Error(`${ref} is not a commit of ${dir}`);
+  for (const name of [ref, `origin/${ref}`]) {
+    try {
+      return execFileSync("git", ["-C", dir, "rev-parse", "--verify", "--quiet", `${name}^{commit}`], { stdio: ["ignore", "pipe", "ignore"] }).toString().trim();
+    } catch {
+      // the next name
+    }
   }
+  throw new Error(`${ref} is not a commit, tag or branch of ${dir}`);
 }
 
 /** The files a commit changed since the upstream base, compared with what the manifest names. */
