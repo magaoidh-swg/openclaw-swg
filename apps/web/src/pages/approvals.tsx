@@ -254,7 +254,7 @@ export function ApprovalsPage() {
             <CardTitle className="text-base">An agent cannot say yes for you</CardTitle>
             <CardDescription>
               A large grant, a change to a protected character, a broadcast to a planet or the galaxy, a headline, the login message, starting or cancelling an arc, a change to the world outside a running arc&apos;s phase, the stop switch, a dangerous eval, and stopping or restarting the server wait here when an agent asks for
-              them, whatever its mode may do alone: they are held for a person. So does the plan of a support ticket, as one approval for all its calls: approving it runs nothing by itself, and the agent then makes exactly those calls. The agent is told the approval&apos;s number and tells the player a person is being asked. What you do yourself in this application runs at once and is listed below as approved by you.
+              them, whatever its mode may do alone: they are held for a person. So does the plan of a support ticket, as one approval for all its calls: approving it runs nothing by itself, and the agent then makes exactly those calls. The agent is told the approval&apos;s number and tells the player a person is being asked. What you do yourself in this application runs at once and is listed below as approved by you, except a grant to a character who is not on the test list under a ruleset that holds a grant by hand (Rules): it waits here too, and approving it asks for the password again.
             </CardDescription>
           </CardHeader>
         </Card>
