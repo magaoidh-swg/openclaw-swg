@@ -22,7 +22,7 @@ import httpx
 
 from studio.config import Settings
 from studio.models import ModelChoice, from_environment
-from studio.runner import ClaimedTurn, CoreLink, ToolSource, TurnEnd, TurnRunner, mcp_tools
+from studio.runner import ChoiceSource, ClaimedTurn, CoreLink, Recorder, ToolSource, TurnEnd, TurnRunner, mcp_tools
 from studio.usage import Tokens
 
 # How often the service is asked for the scenario's turn while none is queued yet.
@@ -44,18 +44,28 @@ async def run_turns(  # noqa: PLR0913 - the parts a test replaces are given by n
     *,
     client: httpx.AsyncClient | None = None,
     tools: ToolSource | None = None,
+    choice: ChoiceSource | None = None,
+    record: Recorder | None = None,
     poll: float = POLL_SECONDS,
 ) -> list[TurnEnd]:
-    """Claim and run turns from this service until ``turns`` have ended, or ``seconds`` have passed."""
+    """Claim and run turns from this service until ``turns`` have ended, or ``seconds`` have passed.
+
+    ``choice``: the model (the environment's for the command; the Settings page's for the Studio's route).
+    ``record``: where its use is kept (nowhere for the command; the Model use page for the route).
+    """
     ends: list[TurnEnd] = []
     deadline = time.monotonic() + seconds
 
-    async def choice() -> ModelChoice:
+    async def from_env() -> ModelChoice:
         return from_environment(settings, "answer")
 
-    async with client or httpx.AsyncClient() as http:
+    # a client given by the Studio is its own and stays open; one made here is closed here
+    http = client or httpx.AsyncClient()
+    try:
         core = CoreLink(http, core_url, key)
-        runner = TurnRunner(core, tools or mcp_tools(core_url), choice, _record, settings.server_name)
+        runner = TurnRunner(
+            core, tools or mcp_tools(core_url), choice or from_env, record or _record, settings.server_name
+        )
         while len(ends) < turns and time.monotonic() < deadline:
             turn = await core.claim()
             if turn is None:
@@ -64,6 +74,9 @@ async def run_turns(  # noqa: PLR0913 - the parts a test replaces are given by n
             end = await runner.run(turn)
             ends.append(end)
             print(json.dumps({"turn": turn.n, "name": turn.name, **end.model_dump(exclude_none=True)}), flush=True)
+    finally:
+        if client is None:
+            await http.aclose()
     return ends
 
 

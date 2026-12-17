@@ -36,6 +36,23 @@ prompt is on the Prompts page (`job:review`), and lessons may be scoped to it.
 - Approving a prompt version for a name no longer needs the page to send the built-in text's hash:
   the service has the mode's prompt.
 
+### A prompt version's scenarios before it goes live (#144, slice 9)
+
+No store migration (a run is kept in the key-value table), nothing to set. **A server whose service
+has no Studio (`SWG_MCP_VOICE_URL` unset) shows the scenarios as not runnable, and nothing else
+changes.** Each run spends one turn of the answer job's model for each scenario of the name's mode.
+
+- **The Prompts page**, for each version of a name's prompt: how its scenarios stand (not run,
+  running, passed, which failed, what each answered), **Run its scenarios** with the cost said
+  first, and **Make live** that says first what is not known or failed and goes ahead on a second
+  click. Nothing is blocked.
+- **The service** runs each scenario of the name's mode in a sandbox of itself (the scenarios of
+  #140, the name and the version under test, the name's lessons) and asks the Studio to run its turn
+  (`POST /studio/scenarios/turns`, the voice's token). The Studio uses the answer job's model of the
+  Settings page and records each turn on the Model use page as "scenario: <name>".
+- The scenarios' made-up check of `support-not-broken` also takes `quest action=list` as reading the
+  quest's state: it answers with it, and the first run on the page judged a right read as wrong.
+
 ### The review job, the service's side (#144, slice 7)
 
 **Read this before you update a running server.** Store migration 31 (tables `proposal` and

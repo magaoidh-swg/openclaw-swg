@@ -1269,6 +1269,41 @@ describe("names and tells in the data API", () => {
     expect((await got(await fetch(`${base}/api/prompts`))).names[0].runs).toEqual([{ at: "2026-12-16T12:00:01.000Z", prompt: "v1; lessons 1, 2, 3", ok: true, turn: turn.n }]);
   });
 
+  it("a name's scenarios run on a version of its prompt, with its lessons, when a person starts them (#144 slice 9)", async () => {
+    const store = await openStore({});
+    closers.push(() => store.close());
+    const started: unknown[] = [];
+    const promptScenarios = {
+      estimate: async (mode: string) => ({ count: mode === "support" ? 3 : 0, most: 0.25 }),
+      runs: async (slot: string, versions: readonly number[]) => ({ seen: { slot, versions } }),
+      start: async (o: unknown) => void started.push(o),
+    };
+    const make = (actions: boolean) => createWeb({ store: async () => store, info: async () => ({}), ...(actions ? { runTool: async () => ({ text: "", isError: false }) } : {}), promptScenarios });
+    const serve = async (actions: boolean) => {
+      const http = await serveHttp(OPTIONS, { port: 0, host: "127.0.0.1", token: TOKEN, web: make(actions) });
+      closers.push(() => new Promise((r) => http.close(r)));
+      return `http://127.0.0.1:${(http.address() as AddressInfo).port}/api/prompts/name/helpdesk/scenarios`;
+    };
+    const url = await serve(true);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const got = async (r: Response): Promise<any> => r.json();
+    expect((await fetch(url)).status).toBe(404);
+    await store.saveTellName({ name: "Helpdesk", mode: "support", access: "everyone", characters: [], on: true, greeting: "", answers: true, limits: TURN_LIMITS_DEFAULT }, "operator", "2026-12-16T12:00:00.000Z");
+    await store.addPromptVersion({ slot: "name:helpdesk", text: "Be brief.", baseHash: "0123456789abcdef", by: "operator" }, "2026-12-16T12:00:00.000Z");
+    await store.addLesson({ text: "Say the ticket's number.", scope: "name:helpdesk", source: "person", feedback: [], by: "operator" }, "2026-12-16T12:00:00.000Z");
+    // what a run would cost, before anything runs
+    expect(await got(await fetch(url))).toEqual({ slot: "name:helpdesk", name: "Helpdesk", mode: "support", estimate: { count: 3, most: 0.25 }, runs: { seen: { slot: "name:helpdesk", versions: [1] } } });
+    expect(started).toEqual([]);
+    // a version that is not one is refused; one that is runs with its text and the name's lessons
+    expect((await fetch(url, { method: "POST", body: JSON.stringify({ version: 7 }) })).status).toBe(400);
+    expect((await fetch(url, { method: "POST", body: JSON.stringify({ version: 1 }) })).status).toBe(200);
+    expect(started).toEqual([{ slot: "name:helpdesk", version: 1, name: "Helpdesk", mode: "support", prompt: { text: "Be brief.", lessons: ["Say the ticket's number."] }, by: "operator" }]);
+    // a server whose web application may not act reads them and starts none
+    const readOnly = await serve(false);
+    expect((await fetch(readOnly, { method: "POST", body: JSON.stringify({ version: 1 }) })).status).toBe(403);
+    expect(started).toHaveLength(1);
+  });
+
   it("lists the runner's turns, shows one with the calls the service recorded for it, and stops one as the operator", async () => {
     const stopped: number[] = [];
     const { store, get, post } = await startWith(true, true, stopped);

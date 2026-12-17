@@ -3,7 +3,7 @@
 // earlier one or the built-in one (a name's is its mode's prompt). Nothing is deleted. What a job or
 // a name may do is not in its prompt: a header no version changes is written above it, and the
 // role's tools and limits in the service hold the limit.
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
 import { Empty, Loading, Page, Section } from "@/components/rows";
@@ -17,6 +17,7 @@ import { api, studio, type BuiltInPrompt, type NamePromptView, type PromptSlotVi
 import { ago, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
 import { diffLines, diffWords, foldDiff, promptStanding } from "@/lib/prompts";
+import { beforeLive, estimateWords, runWords, type PromptRun } from "@/lib/scenarios";
 import { cn } from "@/lib/utils";
 
 /** Two texts line by line: what was taken out, and what was added. */
@@ -83,6 +84,23 @@ function SlotCard({ builtIn, view, actions, onSaved }: { builtIn: Slot; view: Pr
     setBusy(false);
   };
   const shown = compare ? view.versions.find((v) => v.version === compare.version) : undefined;
+  // a name's scenarios (issue #144, slice 9): a job has none yet
+  const isName = builtIn.slot.startsWith("name:");
+  const scenarios = useLoad(() => (isName ? api.promptScenarios(builtIn.slot) : Promise.resolve(undefined)), [builtIn.slot, isName]);
+  const [asking, setAsking] = useState<{ version: number; what: "run" | "live"; text: string }>();
+  const [opened, setOpened] = useState<number>();
+  const estimate = scenarios.data?.estimate;
+  const runOf = (version: number): PromptRun | undefined => scenarios.data?.runs[String(version)];
+  const anyRunning = Object.values(scenarios.data?.runs ?? {}).some((r) => r.state === "running");
+  // while a run goes on, its card is read again every few seconds: each scenario takes a minute or two
+  const reload = useRef(scenarios.reload);
+  reload.current = scenarios.reload;
+  useEffect(() => {
+    if (!anyRunning) return;
+    const every = setInterval(() => reload.current(), 4000);
+    return () => clearInterval(every);
+  }, [anyRunning]);
+  const makeLive = (version: number) => act(() => api.setLivePrompt(builtIn.slot, version), `Version ${version} is live: the next run uses it`);
   return (
     <Card id={builtIn.id} className="scroll-mt-4">
       <CardHeader>
@@ -142,8 +160,13 @@ function SlotCard({ builtIn, view, actions, onSaved }: { builtIn: Slot; view: Pr
             <div className="flex flex-col divide-y rounded-md border">
               {view.versions.map((v) => {
                 const isLive = view.live?.version === v.version;
+                const run = runOf(v.version);
+                // what is not known yet is said too: Make live never goes ahead past scenarios it could not read
+                const unread = scenarios.error ? `Its scenarios could not be read (${scenarios.error}).` : "Its scenarios are still being read.";
+                const warning = isName ? (scenarios.data ? beforeLive(run, estimate) : unread) : undefined;
                 return (
-                  <div key={v.version} className="flex flex-wrap items-center gap-2 px-3 py-2">
+                  <div key={v.version} className="flex flex-col gap-2 px-3 py-2">
+                  <div className="flex flex-wrap items-center gap-2">
                     <Badge variant={isLive ? "default" : "outline"}>
                       {`version ${v.version}`}
                       {isLive ? ", live" : ""}
@@ -153,8 +176,13 @@ function SlotCard({ builtIn, view, actions, onSaved }: { builtIn: Slot; view: Pr
                       {v.baseHash !== builtIn.hash ? " · written from an older built-in text" : ""}
                     </span>
                     <span className="ml-auto flex flex-wrap gap-2">
+                      {isName && estimate?.count && !estimate.missing ? (
+                        <Button size="sm" variant="outline" disabled={busy || !actions || anyRunning} onClick={() => setAsking({ version: v.version, what: "run", text: estimateWords(estimate) })}>
+                          {run ? "Run its scenarios again" : "Run its scenarios"}
+                        </Button>
+                      ) : null}
                       {!isLive ? (
-                        <Button size="sm" variant="outline" disabled={busy || !actions} onClick={() => void act(() => api.setLivePrompt(builtIn.slot, v.version), `Version ${v.version} is live: the next run uses it`)}>
+                        <Button size="sm" variant="outline" disabled={busy || !actions} onClick={() => (warning ? setAsking({ version: v.version, what: "live", text: warning }) : void makeLive(v.version))}>
                           Make live
                         </Button>
                       ) : null}
@@ -170,6 +198,71 @@ function SlotCard({ builtIn, view, actions, onSaved }: { builtIn: Slot; view: Pr
                         Edit from it
                       </Button>
                     </span>
+                  </div>
+                  {isName ? (
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
+                      <span className="text-muted-foreground">Scenarios:</span>
+                      {run ? (
+                        <>
+                          <span className={cn(run.results.some((r) => !r.passed) && "font-medium text-destructive")}>
+                            {runWords(run)}
+                            {run.model ? ` (${run.model})` : ""}, {ago(run.started)}
+                          </span>
+                          {run.results.length ? (
+                            <Button size="sm" variant="link" className="h-auto p-0 text-xs" onClick={() => setOpened(opened === v.version ? undefined : v.version)}>
+                              {opened === v.version ? "Hide" : "What each did"}
+                            </Button>
+                          ) : null}
+                        </>
+                      ) : (
+                        <span className="text-muted-foreground">{!scenarios.data ? (scenarios.error ? `could not be read: ${scenarios.error}` : "being read") : (estimate?.missing ?? (estimate?.count ? "not run on this version" : "none written for this mode yet"))}</span>
+                      )}
+                    </div>
+                  ) : null}
+                  {asking?.version === v.version ? (
+                    <div role="alert" className="flex flex-wrap items-center gap-2 rounded-md border border-amber-500/50 bg-amber-500/10 px-3 py-2 text-sm">
+                      <span>{asking.what === "run" ? `This runs ${asking.text}. It spends money on the model the Settings page gives the answer job.` : `${asking.text} Make it live anyway?`}</span>
+                      <span className="ml-auto flex gap-2">
+                        <Button
+                          size="sm"
+                          disabled={busy}
+                          onClick={() => {
+                            setAsking(undefined);
+                            if (asking.what === "live") void makeLive(v.version);
+                            else
+                              void api.runPromptScenarios(builtIn.slot, v.version).then(
+                                () => {
+                                  toast.success("The scenarios are running. Each takes a minute or two; this card shows them as they end.");
+                                  scenarios.reload();
+                                },
+                                (e: unknown) => toast.error(e instanceof Error ? e.message : String(e)),
+                              );
+                          }}
+                        >
+                          {asking.what === "run" ? "Run them" : "Make live anyway"}
+                        </Button>
+                        <Button size="sm" variant="ghost" onClick={() => setAsking(undefined)}>
+                          Cancel
+                        </Button>
+                      </span>
+                    </div>
+                  ) : null}
+                  {opened === v.version && run ? (
+                    <ul className="flex flex-col gap-2 rounded-md border bg-muted/30 p-2 text-xs">
+                      {run.results.map((r) => (
+                        <li key={r.id} className="flex flex-col gap-0.5">
+                          <span className={cn("font-medium", !r.passed && "text-destructive")}>
+                            {r.passed ? "Passed" : "Failed"}: {r.title}
+                          </span>
+                          {r.problem ? <span className="text-muted-foreground">Not judged: {r.problem}</span> : null}
+                          {r.failed.map((f) => (
+                            <span key={f}>{f}</span>
+                          ))}
+                          {r.reply ? <span className="text-muted-foreground">The answer: “{r.reply}”</span> : null}
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
                   </div>
                 );
               })}
