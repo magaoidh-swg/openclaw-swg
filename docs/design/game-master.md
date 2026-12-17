@@ -247,7 +247,7 @@ game master service (`drivers/swg-source/roles.ts`) and none of them a sentence 
 | **Support** | Any player with a problem | The ticket (`ticket`); reads of a player's state; move, heal, revive, unfreeze; grant, complete or clear a quest; advance a quest step; give a quest item back; `tell` | Never credits, skills, experience or an item that is not a quest item, whatever is approved. No change outside a ticket's approved plan | The plan of a ticket, as a whole ([A support ticket](#a-support-ticket)). Its `tell` to the player waits for nobody | Any player, through a ticket whose plan was approved |
 | **Sandbox** (id `staff`) | Whoever the server's ruleset lets ask for themselves (a name such as GM): nobody under Official, the team, or everyone | Reads; move, heal, revive, clear buffs, a waypoint; grant, spawn, collection, badge, faction, quest, lots; `tell` | No code, database, console, restart, backup, broadcast, arc, world or story; never kill, freeze or strip skills. Bound no wider than the ruleset's "Who may use the Sandbox"; a name's own access may be narrower. Its policy is never `none` | A gift over the reward table, a cap or a budget; a protected character | The one who asked, in a turn of this application; outside a turn it changes nothing |
 | **Game master** | Every player, as story | Stories, scenes, actors, chronicles, props, narration, arcs, the world, the lore, the catalog, history, events | No grant, no change to a character, no code, no database, no restart | The risky actions: a protected character, a large reward, an arc, the world | Any player |
-| **Author** | The people who write the world | The lore, drafts, the catalog | Drafts only | Nothing it can do is risky | Nobody |
+| **Writer** (id `author`) | The people who write the world, in the web application only: the Studio chat and its writing jobs. No name in game is bound to it (#327) | The lore, drafts, the catalog | Drafts only | Nothing it can do is risky | Nobody |
 | **Narrator** (on no list: the words-only part of the Game Master, #326) | A player who asks where they stand, through a Game Master name set to start words only | The lore, history, stories as reads and notes, narration | Words only | The risky actions | Any player, with words |
 
 A character's voice (a placed character that answers by itself) is not a mode: it is a model with
@@ -316,10 +316,11 @@ an id, a name, one mode, a switch, at most one connection key (kept as its SHA-2
 added, when it was last used.
 
 **The product defines its agents.** `DEFINED_AGENTS` holds one for each mode: Game master,
-Support, Sandbox, Studio author, Reviewer, QA, Developer, and the Narrator, which is kept and never
+Support, Sandbox, Writer, the Reviewer (kept, and shown as the button Review feedback on the Feedback
+page, #327), QA, Developer, and the Narrator, which is kept and never
 listed (#326, [below](#a-game-master-name-that-starts-words-only)), each with what it is for and where
 it runs. A server gets those whose mode it has, made in the store when the service starts; nobody
-adds one. Every agent runs **here**: the runner's turns, the Studio author and the review job, in
+adds one. Every agent runs **here**: the runner's turns, the Writer and the review job, in
 the Studio service ([where the agents run](../proposals/agents-inside.md)). QA and the Developer
 are the two that are programs a person runs, a test runner or a coding agent, which connect to
 `/mcp` with a key. The runner runs a mode's turn as that mode's agent, and only while it is on. A
@@ -1654,7 +1655,7 @@ flowchart TD
 ### A turn of the runner
 
 Every name is **answered here**: a name is bound to a mode the runner knows (support, the game
-master, staff and author: `inside` in `drivers/swg-source/roles.ts`, less the narrator, which is a
+master and staff: `inside` in `drivers/swg-source/roles.ts`, less the narrator, which is a
 setting of a Game Master name), and a routed tell to it
 becomes a **turn** in that player's lane, and this application answers it with its own agent:
 the runner in the Studio service claims the turn, runs the model with the mode's tools through
@@ -3223,8 +3224,9 @@ sequenceDiagram
   "Reviewing feedback" (Settings page; Claude Sonnet 5.5 at low effort is the recommended one), and
   reports the agent's closing summary, its tokens and its cost. Its model call is kept under the job
   `review` on the Model use page.
-- **The Feedback page** has a Review part above the feedback: "Review the open feedback", "Review
-  every week", the latest runs with their summary or why they failed, the drafts to decide (Approve;
+- **The Feedback page** has a part Review feedback above the feedback (#327: the reviewer is no agent on
+  a list, it is this button): "Review feedback", "Review every week", its agent's switch ("Switched on":
+  off, no review runs, asked for or weekly), where its model and prompt are set, the latest runs with their summary or why they failed, the drafts to decide (Approve;
   Dismiss with a reason), and the decided ones; an approved issue has "Open on GitHub" and a field
   for the issue's address once filed.
 - **A draft read against the built-in rules.** A lesson or a prompt version for a name is read

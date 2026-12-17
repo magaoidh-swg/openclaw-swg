@@ -2,7 +2,7 @@
 // decided about a tell, in plain words, and what the form says before the service is asked.
 import { describe, expect, it } from "vitest";
 import { checkName, NAME_ACCESS, NameProblem, routeTell, TELL_REFUSALS } from "../core/route.ts";
-import { ACCESS, ACCESS_WORDS, accessText, accessWords, answeredHere, decisionText, intakeText, LIMIT_WORDS, nameProblem, REASON_WORDS, TURN_STATE_WORDS, turnStateWords, turnTokensText, unpricedLimitText, waitingNamesText, waitingText } from "../../apps/web/src/lib/names.ts";
+import { ACCESS, ACCESS_WORDS, accessText, accessWords, answeredHere, decisionText, intakeText, keptNote, LIMIT_WORDS, nameProblem, REASON_WORDS, TURN_STATE_WORDS, turnStateWords, turnTokensText, unpricedLimitText, waitingNamesText, waitingText } from "../../apps/web/src/lib/names.ts";
 import { TELL_INTAKE } from "../../drivers/swg-source/tells.ts";
 import { TURN_LIMITS_DEFAULT, TURN_LIMITS_RANGE, TURN_STATES } from "../core/turns.ts";
 
@@ -137,5 +137,19 @@ describe("a cents limit on a model with no price (#288)", () => {
     // a Studio that does not say (older, or not answering) is not read as unpriced
     expect(unpricedLimitText({ cost: 25 }, { provider: "anthropic", model: "claude-haiku-5-5" })).toBeUndefined();
     expect(unpricedLimitText({ cost: 25 }, undefined)).toBeUndefined();
+  });
+});
+
+describe("a name kept for the Writer (#327)", () => {
+  const modes = [
+    { name: "support", inside: true },
+    { name: "author", inside: false },
+  ];
+  it("says why it answers nothing and where the team writes now; nothing for a name answered in game", () => {
+    expect(keptNote({ name: "Writer", mode: "author" }, modes)).toMatch(/^The Writer works in the web application only and is not reached from the game, so Writer was switched off and kept/);
+    expect(keptNote({ name: "Writer", mode: "author" }, modes)).toContain("in the Studio");
+    expect(keptNote({ name: "Support", mode: "support" }, modes)).toBeUndefined();
+    // a mode the page does not know is not guessed at
+    expect(keptNote({ name: "Old", mode: "wizard" }, modes)).toBeUndefined();
   });
 });

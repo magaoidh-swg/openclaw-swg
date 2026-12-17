@@ -6,6 +6,28 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### One Writer, in the web application only; reviewing feedback is a button (#327)
+
+**Read this before you update a running server.**
+
+- **Store migration 37**: every name bound to the author mode (a Writer in game) is **switched off
+  and kept**, saved by `upgrade`; applied at the first start. Its notes, prompt versions and kept
+  conversations stay readable. A tell to it is refused as switched off ("Writer is not available
+  right now."), and the Names page says why and that the team writes in the Studio. It cannot be
+  switched on again for the author: bind it to another mode, or remove it.
+- The same migration shows the author mode's agent as the **Writer** (it was "Studio author").
+- The Studio chat and Write a story, an arc or a season keep working as before, with the author key
+  of the configuration: they are not turns of the runner.
+
+What changed:
+
+- The author mode is no longer `inside`: no name in game is bound to it, and the runner runs no turn
+  as it. The same request no longer gets the cheap model of the job that answers players.
+- The **Reviewer leaves the Agents page.** It is the button **Review feedback** on the Feedback page,
+  with its agent's switch beside it and where its model (the job "Reviewing feedback") and prompt are
+  set. Its role, its permissions in code, its runs and their limits are unchanged; its row is kept.
+- The Agents page lists the Game master, Support, the Sandbox and the Writer.
+
 ### A draft story can be rehearsed in game (#334)
 
 **Read this before you update a running server.**

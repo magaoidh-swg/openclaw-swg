@@ -136,8 +136,8 @@ JOBS: dict[JobId, JobKind] = {
     "review": JobKind(
         label="Reviewing feedback",
         help="Reading the feedback people left on finished work and drafting lessons, prompt versions and issue"
-        " texts, each for you to approve. Run when you click Review on the Feedback page, or weekly when you switch"
-        " that on. It reads a lot and writes little: a model that calls tools well.",
+        " texts, each for you to approve. Run when you click Review feedback on the Feedback page, or weekly when you"
+        " switch that on. It reads a lot and writes little: a model that calls tools well.",
         max_tokens=16000,
     ),
 }

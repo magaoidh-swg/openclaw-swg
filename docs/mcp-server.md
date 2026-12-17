@@ -327,7 +327,8 @@ mode that holds it can add a note to any story.
 ## Agents: one for each mode
 
 The product defines one agent for each mode the server has (`DEFINED_AGENTS` in
-`packages/core/agents.ts`): Game master, Support, Sandbox, Studio author, Reviewer, and the
+`packages/core/agents.ts`): Game master, Support, Sandbox, Writer (the author mode), the Reviewer
+(kept, not listed: the button Review feedback, #327), and the
 Tester (`qa`) and the Developer, the two keys of the page Connect a coding agent; and the Narrator,
 kept and not listed (#326). They are
 made in the store's `agent` table when the service starts; nobody adds one. Each has a switch: an

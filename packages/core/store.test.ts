@@ -488,7 +488,7 @@ if (url) {
   });
 }
 if (url) {
-  describe("migrations 35 and 36 on PostgreSQL", () => {
+  describe("migrations 35, 36 and 37 on PostgreSQL", () => {
     it("gives a store that holds something the ruleset Custom as it behaved, and a fresh store none", async () => {
       const { default: pg } = await import("pg");
       const admin = new pg.Client({ connectionString: url });
@@ -522,6 +522,12 @@ if (url) {
         const n = await openStore({ databaseUrl: at(used) });
         expect((await n.tellNames()).map((x) => `${x.name} ${x.mode} ${x.starts ?? "stories"}`)).toEqual(["Chronicler gamemaster words", "Holocron gamemaster stories"]);
         await n.close();
+        // migration 37 (#327): a Writer name is switched off by the upgrade and kept
+        await admin.query(`delete from ${used}.schema_migration where id = 37`);
+        await admin.query(`insert into ${used}.name (key, name, mode, access, characters, is_on, greeting, updated, updated_by, answers, limits, level) values ('writer', 'Writer', 'author', 'staff', '[]', 1, '', 't', 'kira', 1, null, 0)`);
+        const w = await openStore({ databaseUrl: at(used) });
+        expect((await w.tellNames()).find((x) => x.name === "Writer")).toMatchObject({ on: false, updatedBy: "upgrade" });
+        await w.close();
       } finally {
         for (const schema of schemas) await admin.query(`drop schema if exists ${schema} cascade`);
         await admin.end();
@@ -600,6 +606,34 @@ describe("store helpers", () => {
     });
     expect(saved.ruleset).toMatchObject({ by: "upgrade" });
     expect(saved.ruleset?.updated).toMatch(/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
+    await s.close();
+  }, 30_000);
+
+  it("switches a Writer name off and keeps it, and shows the author's agent as the Writer (migration 37)", async () => {
+    const sqlite = process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
+    const f = join(mkdtempSync(join(tmpdir(), "swg-store-")), "writer.db");
+    const s0 = await openStore({ file: f });
+    await s0.addAgent({ id: "a-author", name: "Studio author", role: "author", defined: "author", tokenHash: "h1" }, "2026-12-01T00:00:00.000Z");
+    await s0.close();
+    // as the release before #327 made it: 37 not applied, a Writer in game switched on, and a Writer kept off
+    const db = new sqlite.DatabaseSync(f);
+    db.exec("delete from schema_migration where id = 37");
+    db.exec("update agent set name = 'Studio author' where defined = 'author'");
+    const row = (name: string, mode: string, on: number) =>
+      db.prepare("insert into name (key, name, mode, access, characters, is_on, greeting, updated, updated_by, answers, limits, level, starts) values (?, ?, ?, 'staff', '[]', ?, 'What shall I draft?', 't', 'kira', 1, null, 0, 'stories')").run(name.toLowerCase(), name, mode, on);
+    row("Writer", "author", 1);
+    row("Quill", "author", 0);
+    row("GM", "staff", 1);
+    db.close();
+    const s = await openStore({ file: f });
+    const names = Object.fromEntries((await s.tellNames()).map((n) => [n.name, n]));
+    // switched off by the upgrade and kept, everything else of it as it was
+    expect(names.Writer).toMatchObject({ mode: "author", on: false, greeting: "What shall I draft?", updatedBy: "upgrade" });
+    expect(names.Writer?.updated).toMatch(/^\d{4}-\d\d-\d\dT/);
+    // one that was off already is left as a person saved it
+    expect(names.Quill).toMatchObject({ on: false, updatedBy: "kira" });
+    expect(names.GM).toMatchObject({ mode: "staff", on: true, updatedBy: "kira" });
+    expect((await s.agents()).find((a) => a.defined === "author")?.name).toBe("Writer");
     await s.close();
   }, 30_000);
 

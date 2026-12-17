@@ -13,6 +13,19 @@ export const ACCESS_WORDS: Record<Access, { label: string; means: string }> = {
 
 export const accessWords = (access: string) => ACCESS_WORDS[(ACCESS as readonly string[]).includes(access) ? (access as Access) : "everyone"];
 
+/**
+ * Why a name is kept and answers nothing in game: it is bound to a mode no name in game is answered with any more.
+ * The Writer works in the web application only (#327): the update switched such a name off and kept it. Undefined for
+ * any other name.
+ */
+export function keptNote(name: { name: string; mode: string }, modes: ReadonlyArray<{ name: string; inside?: boolean }>): string | undefined {
+  const mode = modes.find((m) => m.name === name.mode);
+  if (!mode || mode.inside) return undefined;
+  if (name.mode === "author")
+    return `The Writer works in the web application only and is not reached from the game, so ${name.name} was switched off and kept: its notes, prompt versions and conversations can still be read. The team writes lore, stories, arcs and the roadmap in the Studio, and tries a draft story in game with "Rehearse it in game" on its page on the Lore page. ${name.name} can be bound to another mode, or removed.`;
+  return `${name.name} is bound to a mode no name in game is answered with: it answers nothing. Bind it to another mode, or remove it.`;
+}
+
 /** What a tell to a Game Master name may start (#326). */
 export const STARTS = ["stories", "words"] as const;
 export type Starts = (typeof STARTS)[number];

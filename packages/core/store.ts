@@ -1544,6 +1544,21 @@ const MIGRATIONS: ReadonlyArray<{ id: number; sqlite: string[]; postgres: string
     sqlite: [`alter table name add column starts text not null default 'stories'`, `update name set mode = 'gamemaster', starts = 'words' where mode = 'narrator'`],
     postgres: [`alter table name add column starts text not null default 'stories'`, `update name set mode = 'gamemaster', starts = 'words' where mode = 'narrator'`],
   },
+  // 37: the Writer works in the web application only (issue #327). Every name bound to the author mode is switched off
+  // and kept, saved by `upgrade`, so its notes, prompt versions and kept conversations stay readable; a tell to it is
+  // refused as switched off, and a person cannot switch it on again for the author. The product's agent of the author
+  // mode is shown as the Writer while it carries the name the product gave it. Rows of the tables of 16 and 15.
+  {
+    id: 37,
+    sqlite: [
+      `update name set is_on = 0, updated_by = 'upgrade', updated = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') where mode = 'author' and is_on = 1`,
+      `update agent set name = 'Writer' where defined = 'author' and name = 'Studio author'`,
+    ],
+    postgres: [
+      `update name set is_on = 0, updated_by = 'upgrade', updated = to_char(now() at time zone 'utc', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') where mode = 'author' and is_on = 1`,
+      `update agent set name = 'Writer' where defined = 'author' and name = 'Studio author'`,
+    ],
+  },
   // 38: the product's agent of the staff mode is shown as the Sandbox (issue #324). Its row of the table of 15 is renamed
   // while it still carries the name the product gave it; the id `staff` stays everywhere it is recorded.
   {

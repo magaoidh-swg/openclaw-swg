@@ -4065,13 +4065,16 @@ describe("approvals: a risky action waits for a person", () => {
       expect((await store.tells({ from: "kira" }))[0]).toMatchObject({ to: "GM", decision: "refused", reason: "not_allowed", note: "GM answers the game's admins only, and kira is not one" });
       expect(told.at(-1)).toBe("GM -> kira: GM answers the server's team only.");
       expect(await claim()).toBeUndefined();
-      // Writer, for the team too, is answered by the author mode: drafts, no change to a character
+      // Writer, kept from before #327 and switched off by migration 37: refused as switched off, and nothing runs
+      await store.saveTellName({ name: "Writer", mode: "author", access: "staff", characters: [], on: false, greeting: "", answers: true, limits: limitsOf({}) }, "upgrade", new Date().toISOString());
       await tell("mira", "draft a theme about a spice shortage", "Writer");
-      const w = (await claim()) as ClaimedTurn;
-      expect(w).toMatchObject({ name: "Writer", mode: "author", player: "mira", agent: "Studio author" });
-      const writer = await connect(w);
-      expect((await writer.client.listTools()).tools.map((x) => x.name)).toContain("draft");
-      expect(await writer.call("player", { player: "mira", ...warp })).toBe("error: unknown tool player");
+      expect((await store.tells({ from: "mira" }))[0]).toMatchObject({ to: "Writer", decision: "refused", reason: "off" });
+      expect(told.at(-1)).toBe("Writer -> mira: Writer is not available right now.");
+      expect(await claim()).toBeUndefined();
+      // switched on in the store by hand, the runner still runs no turn as the Writer: it is not inside
+      await store.saveTellName({ name: "Writer", mode: "author", access: "staff", characters: [], on: true, greeting: "", answers: true, limits: limitsOf({}) }, "operator", new Date().toISOString());
+      await tell("mira", "draft another", "Writer");
+      expect(await claim()).toBeUndefined();
     });
 
     it("a restart ends a running turn as interrupted and tells its player; a turn nobody claims expires", async () => {
