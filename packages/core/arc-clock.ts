@@ -16,7 +16,7 @@ import { dateWords, type Facts, type RunFact } from "./conditions.js";
 import { appliesNow } from "./content.js";
 import { arcPlanet, headlineFrom, postNews, type NewsOptions } from "./news.js";
 import { holdNow, mayStart, mustEnd, nextSince, runFacts, scheduleOf, type Schedule } from "./schedule.js";
-import { nextYear, yearlyKey, yearOn } from "./yearly.js";
+import { nextYear, yearlyDeclinedKey, yearlyKey, yearOn } from "./yearly.js";
 import type { ArcRun, ArcSchedule, Content, Store, StoredSetting } from "./store.js";
 import { parseOff, switchedOff, ZONES_OFF_KEY } from "./zones.js";
 
@@ -397,19 +397,37 @@ export async function clockArcs(store: Store, nowMs: number, deps: ClockDeps): P
  * Next year's draft of every arc approved with "repeats yearly" that has ended, expired or been
  * missed, once for each arc (issue #191, slice 7). The draft is not approved and not armed: a
  * person does both. Its id is kept under the arc (`yearlyKey`), and the arc's log says it.
+ *
+ * An arc that never ran and was not missed is not over: archiving it (next year's draft, most
+ * often) is a person's "no", not its end. It gets no copy, and the arc it was copied from records
+ * once that the year's copy was declined (`yearlyDeclinedKey`, issue #305).
  */
 export async function yearlyDrafts(store: Store, now: string): Promise<ScheduleMove[]> {
   const moves: ScheduleMove[] = [];
   const missed = new Set((await store.listArcSchedules(["missed"])).map((r) => r.arc));
-  const arcs = (await store.listContent({ kind: "arc" })).filter((a) => a.state === "ended" || a.state === "archived" || (missed.has(a.id) && a.state !== "draft"));
-  const yearly = arcs.filter((a) => scheduleOf(a).repeat === "yearly");
-  if (!yearly.length) return moves;
+  const all = await store.listContent({ kind: "arc" });
+  // an archived arc that ran (a run of any state), looked up one by one: the list of runs is the newest only
+  const ran = new Set<string>();
+  for (const a of all) if (a.state === "archived" && scheduleOf(a).repeat === "yearly" && (await store.getArcRun(a.id))) ran.add(a.id);
+  const over = (a: Content) => a.state === "ended" || (a.state === "archived" && (ran.has(a.id) || missed.has(a.id))) || (missed.has(a.id) && a.state !== "draft");
+  const yearlyArcs = all.filter((c) => scheduleOf(c).repeat === "yearly");
   // the copies already written, so a follower's copy follows the copy of what it followed
   const copies = new Map<string, string>();
-  for (const a of (await store.listContent({ kind: "arc" })).filter((c) => scheduleOf(c).repeat === "yearly")) {
+  for (const a of yearlyArcs) {
     const id = await store.kvGet(yearlyKey(a.id));
     if (id) copies.set(a.id, id);
   }
+  // a copy a person archived before it ran: the year was declined, said once on the arc it came from
+  const byId = new Map(all.map((a) => [a.id, a]));
+  for (const [from, copy] of copies) {
+    const c = byId.get(copy);
+    if (!c || c.state !== "archived" || over(c) || (await store.kvGet(yearlyDeclinedKey(from)))) continue;
+    const year = c.starts ? new Date(c.starts).getUTCFullYear() : undefined;
+    await store.kvSet(yearlyDeclinedKey(from), copy);
+    await store.addArcLog(from, "schedule", `next year's draft ${copy} was archived before it ran: a person declined it${year ? ` for ${year}` : ""}. No other copy is written for that year`, now);
+  }
+  const yearly = yearlyArcs.filter(over);
+  if (!yearly.length) return moves;
   // Every copy is named first (its id is the arc's and the year's, the same in every process that
   // shares the store), so that a follower's copy follows the copy of what it followed, in any order.
   const due = yearly.filter((a) => !copies.has(a.id));

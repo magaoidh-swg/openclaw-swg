@@ -18,6 +18,17 @@ Settings page lists only the jobs this stack has, with a sentence naming the oth
 unchanged. An SWG Source stack has every job, as before; a Studio beside a service from before this
 release shows every job.
 
+### Archiving next year's draft of a yearly arc is a "no", written once (#305)
+
+The clock read an archived arc as one that was over, so archiving a yearly arc's next-year draft
+(never approved, never run) made it write the year after's draft, and archiving that one the next,
+every time. Now an arc is over only when it ended, or when it was archived after it ran or was
+missed. A next-year draft archived before it ran gets no copy of its own, and the arc it was copied
+from records once in its log: "next year's draft … was archived before it ran: a person declined it
+for <year>. No other copy is written for that year". An approved yearly arc that ends, expires or
+is missed still gets its one next-year draft. A chain already written on a running server stays as
+it is: archive the drafts that are not wanted; no new one follows.
+
 ### A playable story's plain message is shown and completed by the service (#304)
 
 **Read this before you update a running server.** A playable story's `message` step without a
