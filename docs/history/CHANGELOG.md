@@ -6,6 +6,19 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### A place's distance and direction are worked out by the service (#249)
+
+No store migration, nothing to set. **The Support mode's built-in prompt changed** (its line about
+places): the Prompts page says so to a person whose live version was written from the old one.
+
+- In a turn of the runner, every place `catalog kind=place` finds ends with how far and which way
+  it is from the player who asked (`| 84 m north-east of kira`), worked out from where they stand
+  when the lookup runs, with x east and z north as the game's own scripts have them. A place on
+  another planet says so and gives no distance. A model had given the right distance with north
+  and south swapped.
+- The turn's header and the Support prompt say to give that line as it is, and never to work out a
+  distance or a direction. Outside a turn, nothing is added.
+
 ### A person's decision on a call a turn parked tells the player, in every mode (#248)
 
 No store migration, nothing to set.

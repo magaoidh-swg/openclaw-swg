@@ -71,6 +71,7 @@ in `swgsource-src`.
 |---|---|
 | [A valid point can be inside a wall](a-valid-point-can-be-inside-a-wall.md) | What the game can tell about a point, what is an estimate, and what is not seen at all |
 | [What the line of sight sees](what-the-line-of-sight-sees.md) | `canSee` to a point: from the head, to a point of the open world, object extents and doors, no terrain, cached for 1.5 s per 5 m square; why a point behind a wall can read as seen |
+| [x is east and z is north](x-is-east-z-is-north.md) | The game's axes on every planet, as its own scripts name the compass; a model swapped north and south, so the service gives a place's distance and direction |
 
 ## SWG Source: quests, money, speech
 

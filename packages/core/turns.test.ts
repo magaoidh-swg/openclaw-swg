@@ -82,7 +82,7 @@ describe("a turn's rules", () => {
     const where = ["planet: tatooine", "position: 3470 -4850, day"].join("\n");
     const at = turnHeader({ name: "Support", player: "kira", limits: TURN_LIMITS_DEFAULT, where });
     expect(at).toContain(`Where kira is now, read from the game as this turn started:\n${where}`);
-    expect(at).toContain("Never guess one.");
+    expect(at).toContain("give that distance and direction as they are. Never work one out yourself, and never guess one.");
     const unknown = turnHeader({ name: "Support", player: "kira", limits: TURN_LIMITS_DEFAULT, where: null });
     expect(unknown).toContain("could not be read as this turn started: read it (situation)");
   });

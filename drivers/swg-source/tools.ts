@@ -1,4 +1,5 @@
-import { APPROVAL_HOURS_DEFAULT, NeedsApproval, needsPerson } from "../../packages/core/approvals.js";
+import { APPROVAL_HOURS_DEFAULT, callerNow, NeedsApproval, needsPerson } from "../../packages/core/approvals.js";
+import { spotFrom, withBearings } from "../../packages/core/bearing.js";
 import { isHours, isPolicy, perRole } from "../../packages/core/modes.js";
 import { ERROR_PREFIX, textResult, type ToolDefinition } from "../../packages/core/tool.js";
 import { approvalTool } from "./approvals.js";
@@ -243,6 +244,21 @@ export function resolveSettings(raw: unknown): NgeSettings {
 const NO_PARAMS = { type: "object", additionalProperties: false, properties: {} };
 
 type Run = (server: NgeServer, params: Record<string, unknown>, signal?: AbortSignal) => Promise<string>;
+
+/**
+ * catalog kind=place in a turn: every place found says how far and which way it is from the player
+ * who asked, worked out here from where they stand now (issue #249). A model given two coordinates
+ * got the compass wrong. "beside <character>" already gives each point's distance and direction.
+ */
+function fromTheAsker(run: Run): Run {
+  return async (s, p, signal) => {
+    const found = await run(s, p, signal);
+    const asker = callerNow()?.asker;
+    if (!asker || p.kind !== "place" || typeof p.query !== "string" || /^\s*beside\s/i.test(p.query)) return found;
+    const from = spotFrom(await s.gm.whereNow(asker, signal));
+    return from ? withBearings(found, from, asker) : found;
+  };
+}
 
 /** The tools whose names are looked up in the game's tables before anything is sent (names.ts), and which names. */
 export const NAMES_CHECKED: Record<string, string> = {
@@ -537,6 +553,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           "kind=place also searches the planets' own maps, as a player sees them in game: banks, cantinas, cloning and medical centers, starports, shuttleports, trainers, points of interest, player cities. Ask by a kind of place (cantina), a name (mos eisley), or both (cantina mos eisley).",
           "kind=place with a point as the query (planet x z, such as `naboo -4860 4160`) asks that planet's game server whether a player can stand there, before you use the point in a story step, a quest task, a prop or a world change: it answers `a player can stand here`, or what is wrong (inside a building, under water, on a steep slope) and the nearest good point to use instead. \"Inside a building\" is an estimate from the building's bounds, and the game sees only objects, water and ground: a wall that is part of the world's own scenery is not seen, so `a player can stand here` beside a palace or a cliff face is not proof. A planet with no game server running cannot be checked, and the answer says so.",
           "kind=place with query \"beside <character>\" (such as `beside kira`) gives good points a few metres around a character who stands in the world, nearest first, each checked like a point and each one the character can see from where they stand: a point out of their sight is behind something solid or inside it. It is the way to put a prop, a character or a quest task next to a player without guessing coordinates. The game's line of sight does not see every wall: near a building a point can pass and still be in or behind a wall, and its answer is shared by points in the same 5 m square for a moment. There, prefer a good spot (kind=place lists them) or a point beside a character, and look.",
+          "kind=place in a turn of this server (a tell a name answers here): every place found ends with how far and which way it is from the player who asked (`| 84 m north-east of kira`), worked out from where they stand now. Give the player that distance and direction as they are; never work one out from the coordinates yourself.",
           "Object templates (kind=template) are paths like object/tangible/…/x.iff; search them with find.",
         ].join("\n"),
         parameters: {
@@ -550,7 +567,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           },
         },
       },
-      async (s, p, signal) => {
+      fromTheAsker(async (s, p, signal) => {
         // a point instead of a search: can a player stand there
         const point = p.kind === "place" && typeof p.query === "string" ? pointQuery(p.query) : undefined;
         if (point) return s.gm.placeLines(point.planet, point.x, point.z, signal);
@@ -573,7 +590,7 @@ function gmTools(server: NgeServer, settings: NgeSettings): ToolDefinition[] {
           return tables;
         }
         return [...canon, ...(tables.startsWith("(no ") ? [] : [tables]), ...onMap].join("\n");
-      },
+      }),
     ),
     tool(
       server,

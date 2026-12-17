@@ -2893,6 +2893,25 @@ describe("approvals: a risky action waits for a person", () => {
       expect(Array.isArray(author) && author.filter((tool: string) => changesSomething(tool, {}) && tool !== "story" && tool !== "arc")).toEqual([]);
     });
 
+    it("a place looked up in a turn says how far and which way it is from the asker, worked out by the service (#249)", async () => {
+      const { tell, claim, connect, end, agent } = await inside();
+      await tell("kira", "How far is the cantina, and which way?");
+      const t = (await claim()) as ClaimedTurn;
+      // the turn is told to give the computed words, and never to work one out
+      expect(t.system).toContain("give that distance and direction as they are. Never work one out yourself, and never guess one.");
+      expect(t.system).toContain("use that line as it is. Never work out a distance or a direction yourself");
+      const c = await connect(t);
+      // kira stands at 3470 -4850 on tatooine (the made-up game's situation): 30 m east and 50 m north is north-east, 58 m
+      const said = await c.call("catalog", { kind: "place", query: "tatooine 3500 -4800" });
+      expect(said.split("\n")[0]).toBe("[from kira] kira stands on tatooine at x 3470, z -4850, read from the game now. Each place below says how far and which way it is from kira, worked out by this server: give those words as they are, and never work out a distance or a direction yourself.");
+      expect(said).toMatch(/^\[place\] tatooine 3500, -4800: .*  \| 58 m north-east of kira$/m);
+      await end(t.n, { state: "done", reply: "The spot is 58 m north-east of you." });
+      // outside a turn nobody asked: nothing is added
+      const plain = await agent("catalog", { kind: "place", query: "tatooine 3500 -4800" }, "gamemaster");
+      expect(plain.text).not.toContain("of kira");
+      expect(plain.text).toMatch(/^\[place\] tatooine 3500, -4800: /);
+    });
+
     it("a player's conversation (#217): the Studio's Strands storage keeps its bytes here with its key, and a name's days forget it", async () => {
       const { base, store, desk } = await inside();
       const KEY = "session/support.kira/scopes/agent/support/snapshots/snapshot_latest.json";
