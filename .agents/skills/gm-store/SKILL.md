@@ -39,11 +39,16 @@ server. The game's own database is read on request and never written.
    creates the table.** Order is by number, not by position in the file.
 4. Branches may merge in any order: a store made by either gets the other's migration when it
    meets the code. That is why a gap in the numbers is allowed while a branch holds one.
-5. Add the methods to the `Store` interface and to the one implementation behind it; keep SQL out
+5. **A migration that writes rows** (a running server's default, as 35 writes its ruleset) writes its values out
+   literally in the statement, never imported from a module that may change later, and says in its
+   `where` which stores it is for (35: only one that holds something already; a fresh store gets no row).
+   Test it as an upgrade: open a store, delete its number from `schema_migration`, put a row in, and open it
+   again (`packages/core/store.test.ts`, "migration 35"), on SQLite and on PostgreSQL.
+6. Add the methods to the `Store` interface and to the one implementation behind it; keep SQL out
    of every other file.
-6. Write the changelog line: "**Store migration N**: …; applied at the first start", under "Read
+7. Write the changelog line: "**Store migration N**: …; applied at the first start", under "Read
    this before you update a running server".
-7. Say in the design document where the new state lives and what survives a restart
+8. Say in the design document where the new state lives and what survives a restart
    ([section 5](../../../docs/design/game-master.md#5-where-state-lives)).
 
 ## Testing it
