@@ -185,6 +185,12 @@ export interface TurnDetail {
   calls: ToolCall[];
 }
 
+/** The ruleset's switches about names. */
+export interface NameRules {
+  sandbox?: "nobody" | "team" | "everyone";
+  adminLevel?: "yes" | "no";
+}
+
 export interface NameList {
   /** Whether this server lets the web application change the names. */
   actions: boolean;
@@ -197,6 +203,8 @@ export interface NameList {
   modes: Array<{ name: string; title: string; everyTool: boolean; inside?: boolean; forStaff?: boolean; prompt?: string; tools?: string[]; events?: boolean }>;
   /** The game's events a name may choose to start its turns from (a Core3 server); empty where the driver's own rules decide. */
   eventKinds?: Array<{ kind: string; label: string; means: string }>;
+  /** The ruleset's switches about names (the Rules page): the widest a Sandbox name may be, and whether a name may be the team's alone. */
+  rules?: NameRules;
   /** Every name the game's chat server writes tells for (the service's setting chatNames). */
   chatNames?: string[];
   names: TellName[];

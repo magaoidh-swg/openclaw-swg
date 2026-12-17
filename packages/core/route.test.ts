@@ -1,6 +1,6 @@
 // Where a tell goes (route.ts), and how its line is read (tells.ts). Pure rules, no game.
 import { describe, expect, it } from "vitest";
-import { checkName, NameProblem, needsSender, refusalAnswer, routeTell, type TellName } from "./route.ts";
+import { checkName, NameProblem, needsSender, refusalAnswer, routeTell, type TellName, type TellRules } from "./route.ts";
 import { parseInboxLine, parseStaffFlags, tellKey } from "./tells.ts";
 import { limitsOf, TURN_LIMITS_DEFAULT } from "./turns.ts";
 
@@ -162,5 +162,49 @@ describe("a line of the inbox", () => {
   it("reads who is staff out of what the game says of a character", () => {
     expect(parseStaffFlags("level=90 god=true admin=true")).toEqual({ god: true, admin: true });
     expect(parseStaffFlags("level=90 god=false")).toEqual({ god: false, admin: false });
+  });
+});
+
+describe("the ruleset and the names (#324)", () => {
+  const sandbox = (over: Partial<TellRules> = {}): TellRules => ({ ruleset: "custom", sandbox: "team", adminLevel: "yes", sandboxModes: ["staff"], ...over });
+  const gm = name({ name: "GM", mode: "staff", access: "staff" });
+  const open = name({ name: "Genie", mode: "staff", access: "everyone" });
+  const team = name({ name: "Helpdesk", mode: "support", access: "staff" });
+  const rules = { ...RULES, modes: [...RULES.modes, "staff"], staffOnly: ["staff"], inside: [...RULES.inside, "staff"] };
+
+  it("routes a tell to the Sandbox only as widely as the ruleset lets it, and says why it does not", () => {
+    const ask = { from: "mira", to: "GM", text: "teleport me" };
+    // Official: nobody, whoever asks; the sender is told why
+    const official = routeTell(ask, [gm], { admin: true }, sandbox({ ruleset: "official", sandbox: "nobody", adminLevel: "no" }));
+    expect(official).toMatchObject({ decision: "refused", reason: "ruleset", note: "GM is the Sandbox's, and this server's ruleset (Official) lets nobody use the Sandbox" });
+    expect(refusalAnswer(official, gm)).toBe("GM is not available on this server: its rules let nobody ask for things for themselves.");
+    // the team: an admin is answered, a name kept for everyone is refused
+    expect(routeTell(ask, [gm], { admin: true }, sandbox()).decision).toBe("routed");
+    expect(routeTell({ ...ask, to: "Genie" }, [open], {}, sandbox())).toMatchObject({ reason: "ruleset", note: "Genie is the Sandbox's for everyone, and this server's ruleset (Custom) lets the team alone use the Sandbox" });
+    // Relaxed: everyone, as widely as the name's own access, which may be narrower
+    const relaxed = sandbox({ ruleset: "relaxed", sandbox: "everyone" });
+    expect(routeTell({ from: "kira", to: "Genie", text: "give me a speeder" }, [open], {}, relaxed).decision).toBe("routed");
+    expect(routeTell({ from: "kira", to: "GM", text: "teleport me" }, [gm], { admin: false }, relaxed)).toMatchObject({ reason: "not_allowed" });
+    // with no ruleset given (a test of the routing alone), nothing is held by it
+    expect(routeTell(ask, [gm], { admin: true }).decision).toBe("routed");
+  });
+
+  it("under 'the admin level counts: no' refuses a tell to a name for the team, other than the Sandbox's", () => {
+    const no = sandbox({ adminLevel: "no" });
+    const r = routeTell({ from: "mira", to: "Helpdesk", text: "help" }, [team], { admin: true }, no);
+    expect(r).toMatchObject({ reason: "ruleset", note: "Helpdesk is for the game's admins only, and under this server's ruleset (Custom) every name is for everyone: a name for the team would give the team a way players do not have" });
+    expect(refusalAnswer(r, team)).toBe("Helpdesk is not available on this server: its rules give the team no way players do not have.");
+    expect(routeTell({ from: "kira", to: "Support", text: "help" }, NAMES, {}, no).decision).toBe("routed");
+    expect(routeTell({ from: "mira", to: "GM", text: "heal me" }, [gm], { admin: true }, no).decision).toBe("routed");
+  });
+
+  it("saves a Sandbox name only as widely as the ruleset lets it, and a name for the team only while the admin level counts", () => {
+    expect(() => checkName({ name: "GM", mode: "staff", access: "staff" }, { ...rules, sandbox: "nobody" })).toThrow("GM cannot be bound to the Sandbox: this server's ruleset lets nobody use it (the Rules page). Choose another agent, or change the ruleset first.");
+    expect(() => checkName({ name: "GM", mode: "staff", access: "everyone" }, { ...rules, sandbox: "team" })).toThrow(/so any player could ask it for credits/);
+    expect(checkName({ name: "Genie", mode: "staff", access: "everyone" }, { ...rules, sandbox: "everyone" })).toMatchObject({ mode: "staff", access: "everyone" });
+    // narrower than the ruleset is the name's own choice
+    expect(checkName({ name: "GM", mode: "staff", access: "staff" }, { ...rules, sandbox: "everyone" }).access).toBe("staff");
+    expect(() => checkName({ name: "Helpdesk", mode: "support", access: "staff" }, { ...rules, adminLevel: "no" })).toThrow(/Under this server's ruleset every name is for everyone/);
+    expect(checkName({ name: "Support", mode: "support", access: "everyone" }, { ...rules, adminLevel: "no" }).access).toBe("everyone");
   });
 });

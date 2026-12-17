@@ -167,6 +167,11 @@ export function RulesPage() {
                   </CardHeader>
                   <CardContent className="flex flex-col gap-2">
                     <p className="text-sm">{rulesSource(v, when)}</p>
+                    {(v.notes ?? []).map((n) => (
+                      <p key={n} className="text-sm text-amber-600 dark:text-amber-400" role="note">
+                        {n}
+                      </p>
+                    ))}
                     {v.open ? (
                       <p className="text-sm text-amber-600 dark:text-amber-400" role="note">
                         This web application has no password, so the rules can be made stricter here and never looser. To loosen them, the person who runs the service sets SWG_MCP_RULESET (official, relaxed or custom) and, under custom, rules in

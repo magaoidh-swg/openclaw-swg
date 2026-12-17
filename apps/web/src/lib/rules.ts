@@ -12,6 +12,8 @@ export interface RulesView {
   by?: string;
   at?: string;
   configured?: "official" | "relaxed" | "custom";
+  /** What this server's driver says about the ruleset on it. */
+  notes?: string[];
   rulesets: Array<{ id: "official" | "relaxed" | "custom"; label: string; means: string }>;
   switches: Array<{
     id: string;

@@ -22,6 +22,17 @@ export function accessText(name: { access: string; characters: readonly string[]
   return who.length === 1 ? (who[0] as string) : `${who.slice(0, -1).join(", ")} and ${who[who.length - 1]}`;
 }
 
+/**
+ * Why the ruleset refuses every tell to this name, kept from before it was chosen (the service refuses them,
+ * reason ruleset); undefined when it does not.
+ */
+export function rulesetNote(name: { access: string; mode: string }, mode: { title: string; forStaff?: boolean } | undefined, rules: { sandbox?: "nobody" | "team" | "everyone"; adminLevel?: "yes" | "no" } = {}): string | undefined {
+  if (mode?.forStaff && rules.sandbox === "nobody") return `Refused under this server's ruleset: it lets nobody use the ${mode.title}. Every tell to this name is refused, and its sender told why.`;
+  if (mode?.forStaff && rules.sandbox === "team" && name.access === "everyone") return `Refused under this server's ruleset: it lets the team alone use the ${mode.title}, and this name is for everyone.`;
+  if (!mode?.forStaff && rules.adminLevel === "no" && name.access !== "everyone") return "Refused under this server's ruleset: every name is for everyone, and this one is the team's alone.";
+  return undefined;
+}
+
 /** Why a tell was refused, for a person. */
 export const REASON_WORDS: Record<string, string> = {
   no_name: "No such name",
@@ -30,6 +41,7 @@ export const REASON_WORDS: Record<string, string> = {
   waiting: "The name waits for a person to choose its mode and save it",
   self: "Sent by one of the names themselves",
   empty: "No text",
+  ruleset: "This server's ruleset does not allow it",
 };
 
 /** Whether a routed tell went to a name this application answers (the service's note says so); not a tell recorded before every name was answered here. */
@@ -130,13 +142,19 @@ export const turnStateWords = (state: string) => TURN_STATE_WORDS[state] ?? { la
  * What stops this form from being saved, as a sentence; undefined when nothing does. The service
  * checks again (packages/core/route.ts): this is so the person hears it before they press Save.
  */
-export function nameProblem(form: { name: string; mode: string; access: string; characters: string; level?: string }, modes: ReadonlyArray<{ name: string; title: string; everyTool: boolean; inside?: boolean; forStaff?: boolean }>): string | undefined {
+export function nameProblem(
+  form: { name: string; mode: string; access: string; characters: string; level?: string },
+  modes: ReadonlyArray<{ name: string; title: string; everyTool: boolean; inside?: boolean; forStaff?: boolean }>,
+  rules: { sandbox?: "nobody" | "team" | "everyone"; adminLevel?: "yes" | "no" } = {},
+): string | undefined {
   if (!form.name.trim()) return "Give the name players type after /tell.";
   if (!/^[A-Za-z][A-Za-z0-9'-]{1,39}$/.test(form.name.trim())) return "A name is one word of 2 to 40 letters, digits, ' or -, starting with a letter.";
   const mode = modes.find((m) => m.name === form.mode);
   if (!mode) return "Choose the mode this name is bound to.";
   if (mode.everyTool && form.access === "everyone") return `The ${mode.title} mode holds every tool, and a player's words must never reach it: choose the server's team or a list of characters, or another mode.`;
-  if (mode.forStaff && form.access === "everyone") return `The ${mode.title} mode gives the one who asks what they ask for, so any player could ask it for credits: choose the server's team or a list of characters.`;
+  if (mode.forStaff && (rules.sandbox ?? "team") === "nobody") return `This server's ruleset lets nobody use the ${mode.title} (the Rules page): choose another agent, or change the ruleset first.`;
+  if (mode.forStaff && (rules.sandbox ?? "team") === "team" && form.access === "everyone") return `The ${mode.title} gives the one who asks what they ask for, so any player could ask it for credits, and this server's ruleset lets the team alone use it: choose the server's team or a list of characters, or let everyone use it on the Rules page.`;
+  if (!mode.forStaff && rules.adminLevel === "no" && form.access !== "everyone") return "Under this server's ruleset every name is for everyone: a name for the team would give the team a way players do not have.";
   if (form.access === "staff" && form.level !== undefined && form.level.trim() !== "" && !/^(?:\d|[1-9]\d|100)$/.test(form.level.trim())) return "The admin level is a whole number from 0 (any admin) to 100.";
   if (form.access === "list" && !form.characters.trim()) return "Name at least one character who may use it.";
   if (!mode.inside) return `This application cannot answer a name in the ${mode.title} mode: choose a mode it can answer.`;

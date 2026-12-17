@@ -114,7 +114,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Agent",
         means:
-          "One AI with a job and the tools of one mode. This server has one for each mode, made by the product, on the Agents page: the Game master, Support, Staff, the Narrator, the Studio author, the Reviewer, QA and the Developer. Each can be switched off, and the activity log, the approvals and the budgets name it. Example: the Game master runs in this application and answers players' tells to its name; the Studio author runs here too, behind the Studio chat; the Developer is your own coding agent, which connects with a key.",
+          "One AI with a job and the tools of one mode. This server has one for each mode, made by the product, on the Agents page: the Game master, Support, the Sandbox, the Narrator, the Studio author, the Reviewer, QA and the Developer. Each can be switched off, and the activity log, the approvals and the budgets name it. Example: the Game master runs in this application and answers players' tells to its name; the Studio author runs here too, behind the Studio chat; the Developer is your own coding agent, which connects with a key.",
       },
       {
         word: "Name",
@@ -122,9 +122,9 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
           "What a player types after /tell to reach this server's AI: Support, for example. On the Names page a name is bound to one mode and says who may use it: everyone, the server's team (the game's own admins), or the characters you list. Example: Support is bound to the support mode for everyone, and Writer to the author mode for the server's team. The service decides where a tell goes from this, never from what the tell says. A mode that holds every tool can never be bound to a name everyone may use.",
       },
       {
-        word: "Staff (the mode)",
+        word: "Sandbox",
         means:
-          "The mode for the server's team asking in game for themselves: move me, heal me, give me this, spawn these around me. It acts on the one who asked and nobody else, only in a turn of this application, and never for a name everyone may use. A gift over the reward table, a cap or a budget waits for a person. Example: mira, an admin, tells GM \"teleport me to Theed\" and is moved; \"teleport kira\" is refused.",
+          "The agent that does what the one who asks asks, for them: move me, heal me, give me this, spawn these around me. It acts on the one who asked and nobody else, only in a turn of this application. Who may use it is the ruleset's (Rules): nobody under Official, the team, or everyone only when a person chooses it. A gift over the reward table, a cap or a budget waits for a person. Its id in keys, the activity log and approvals is staff. Example: mira, an admin, tells GM \"teleport me to Theed\" and is moved; \"teleport kira\" is refused.",
       },
       {
         word: "Lowest admin level",

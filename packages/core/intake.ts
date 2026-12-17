@@ -6,7 +6,7 @@
  * a sender who was refused by a name that exists is told why, at most once in ten minutes.
  */
 import type { TurnDesk } from "./desk.js";
-import { findName, needsSender, refusalAnswer, REFUSAL_ANSWER_MS, routeTell, TELL_FRESH_MS, type Sender } from "./route.js";
+import { findName, needsSender, refusalAnswer, REFUSAL_ANSWER_MS, routeTell, TELL_FRESH_MS, type Sender, type TellRules } from "./route.js";
 import type { Store } from "./store.js";
 import { characterKey, tellKey, type InboxTell } from "./tells.js";
 
@@ -34,6 +34,8 @@ export interface TellTakerDeps {
   turns?: Pick<TurnDesk, "take">;
   now?: () => number;
   log?: (message: string) => void;
+  /** The ruleset's rules of names, read for every tell (#324). Unset (a test of the routing alone): nothing is held by it. */
+  rules?: () => Promise<TellRules | undefined>;
 }
 
 /**
@@ -48,7 +50,7 @@ export function tellTaker(deps: TellTakerDeps): (store: Store, tell: InboxTell, 
     // A tell without a name is the game's one agent name.
     const to = tell.to.trim() || settings.agentChatName;
     const asked = { from: tell.from, to, text: tell.text };
-    const routing = routeTell(asked, names, needsSender(asked, names) ? await sender() : {});
+    const routing = routeTell(asked, names, needsSender(asked, names) ? await sender() : {}, await deps.rules?.());
     const at = new Date(now()).toISOString();
     const kept = {
       // one tell, to one name: the same words sent to two names in one second are two tells

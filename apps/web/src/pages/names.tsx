@@ -16,7 +16,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { api, studio, type JobSetting, type NameList, type Tell, type TellName } from "@/lib/api";
 import { when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
-import { ACCESS, ACCESS_WORDS, accessText, accessWords, answeredHere, decisionText, intakeText, LIMIT_WORDS, nameProblem, unpricedLimitText, waitingNamesText, waitingText } from "@/lib/names";
+import { ACCESS, ACCESS_WORDS, accessText, accessWords, answeredHere, decisionText, intakeText, LIMIT_WORDS, nameProblem, rulesetNote, unpricedLimitText, waitingNamesText, waitingText } from "@/lib/names";
 import { ActionsOff } from "@/pages/operate";
 
 type Limits = Record<(typeof LIMIT_WORDS)[number]["key"], string>;
@@ -44,7 +44,7 @@ function NameForm({ list, old, answer, onSaved, onCancel }: { list: NameList; ol
   const [form, setForm] = useState<Form>(old ? formOf(old, list.modes) : { ...EMPTY, name: list.names.length ? "" : list.chatName });
   const [busy, setBusy] = useState(false);
   const set = (change: Partial<Form>) => setForm((f) => ({ ...f, ...change }));
-  const problem = nameProblem(form, list.modes);
+  const problem = nameProblem(form, list.modes, list.rules);
   const id = old ? `name-${old.name}` : "name-new";
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -209,6 +209,7 @@ function NameRow({ name, list, answer, onChanged }: { name: TellName; list: Name
         <span className="text-base font-medium">{name.name}</span>
         {name.on ? <Badge>switched on</Badge> : <Badge variant="outline">switched off</Badge>}
         {name.answers ? null : <Badge variant="destructive">waiting for a person</Badge>}
+        {rulesetNote(name, mode, list.rules) ? <Badge variant="destructive">refused by the ruleset</Badge> : null}
         <span className="text-sm">
           <Link className="underline underline-offset-4" to={`/modes#${name.mode}`}>
             {mode?.title ?? name.mode}
@@ -232,6 +233,14 @@ function NameRow({ name, list, answer, onChanged }: { name: TellName; list: Name
           </>
         ) : null}
       </div>
+      {rulesetNote(name, mode, list.rules) ? (
+        <p className="text-sm text-destructive" role="note">
+          {rulesetNote(name, mode, list.rules)}{" "}
+          <Link className="underline underline-offset-4" to="/rules">
+            Rules
+          </Link>
+        </p>
+      ) : null}
       {name.answers ? (
         <p className="text-sm text-muted-foreground">
           Each answer at most {name.limits.seconds} seconds and {name.limits.calls} tool calls{name.limits.cost ? ` and ${name.limits.cost} cents` : ""}; {name.limits.perDay} answers for one player in a day
@@ -374,7 +383,7 @@ export function NamesPage() {
                 <CardHeader>
                   <CardTitle className="text-base">Add a name</CardTitle>
                   <CardDescription>
-                    The name must be one the game&apos;s chat server writes tells for: {(list.chatNames?.length ? list.chatNames : [list.chatName]).join(", ")} (the game&apos;s setting agentChatName). A mode that holds every tool, or one that gives the one who asks what they ask for (Staff), can never be bound to a name everyone may use.
+                    The name must be one the game&apos;s chat server writes tells for: {(list.chatNames?.length ? list.chatNames : [list.chatName]).join(", ")} (the game&apos;s setting agentChatName). A mode that holds every tool can never be bound to a name everyone may use; the Sandbox, which gives the one who asks what they ask for, only as widely as this server&apos;s ruleset lets it (the Rules page).
                   </CardDescription>
                 </CardHeader>
                 <CardContent>

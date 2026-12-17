@@ -245,7 +245,7 @@ game master service (`drivers/swg-source/roles.ts`) and none of them a sentence 
 | **Developer** (the main token) | The owner alone, on their own server | Everything, with `eval`, `sql`, `console`, `restart` | None | Nothing | Anyone |
 | **QA** | Developers and testers | Every read; the tools that change a character; `qatool`; `eval` in read and change modes | A change must name a test character | Nothing | Test characters only: a change to anyone else is refused, not parked |
 | **Support** | Any player with a problem | The ticket (`ticket`); reads of a player's state; move, heal, revive, unfreeze; grant, complete or clear a quest; advance a quest step; give a quest item back; `tell` | Never credits, skills, experience or an item that is not a quest item, whatever is approved. No change outside a ticket's approved plan | The plan of a ticket, as a whole ([A support ticket](#a-support-ticket)). Its `tell` to the player waits for nobody | Any player, through a ticket whose plan was approved |
-| **Staff** | The server's team, asking in game for themselves (a name such as GM) | Reads; move, heal, revive, clear buffs, a waypoint; grant, spawn, collection, badge, faction, quest, lots; `tell` | No code, database, console, restart, backup, broadcast, arc, world or story; never kill, freeze or strip skills. Bound only to a name for the team or a list, never one everyone may use. Its policy is never `none` | A gift over the reward table, a cap or a budget; a protected character | The one who asked, in a turn of this application; outside a turn it changes nothing |
+| **Sandbox** (id `staff`) | Whoever the server's ruleset lets ask for themselves (a name such as GM): nobody under Official, the team, or everyone | Reads; move, heal, revive, clear buffs, a waypoint; grant, spawn, collection, badge, faction, quest, lots; `tell` | No code, database, console, restart, backup, broadcast, arc, world or story; never kill, freeze or strip skills. Bound no wider than the ruleset's "Who may use the Sandbox"; a name's own access may be narrower. Its policy is never `none` | A gift over the reward table, a cap or a budget; a protected character | The one who asked, in a turn of this application; outside a turn it changes nothing |
 | **Game master** | Every player, as story | Stories, scenes, actors, chronicles, props, narration, arcs, the world, the canon, the catalog, history, events | No grant, no change to a character, no code, no database, no restart | The risky actions: a protected character, a large reward, an arc, the world | Any player |
 | **Author** | The people who write the world | The canon, drafts, the catalog | Drafts only | Nothing it can do is risky | Nobody |
 | **Narrator** | A player who asks where they stand | The canon, history, stories as reads and notes, narration | Words only | The risky actions | Any player, with words |
@@ -316,7 +316,7 @@ an id, a name, one mode, a switch, at most one connection key (kept as its SHA-2
 added, when it was last used.
 
 **The product defines its agents.** `DEFINED_AGENTS` holds one for each mode: Game master,
-Support, Staff, Narrator, Studio author, Reviewer, QA, Developer, each with what it is for and where
+Support, Sandbox, Narrator, Studio author, Reviewer, QA, Developer, each with what it is for and where
 it runs. A server gets those whose mode it has, made in the store when the service starts; nobody
 adds one. Every agent runs **here**: the runner's turns, the Studio author and the review job, in
 the Studio service ([where the agents run](../proposals/agents-inside.md)). QA and the Developer
@@ -1500,9 +1500,36 @@ Three names the decision document proposes ([agents-inside.md](../proposals/agen
 | Writer | `author` | The server's team | Drafts for the canon; no change to the game |
 | GM | `staff` | The server's team | The team member's own requests: move me, give me, spawn around me. On the one who asked only |
 
-A mode that gives the one who asks what they ask for (`staff`, `forStaff` in `roles.ts`) is
-never bound to a name everyone may use, as a mode that holds every tool is not: `checkName`
-refuses it. A name for the team can also ask for a **lowest admin level**: the `AdminLevel` the
+A mode that gives the one who asks what they ask for (`staff`, `forStaff` in `roles.ts`), shown
+as the **Sandbox**, is bound no wider than the server's ruleset lets it (#324): under "Who may use
+the Sandbox" `nobody` (Official) `checkName` refuses any Sandbox name and `routeTell` refuses
+every tell to one kept from before, with the reason `ruleset` and a sentence for the sender
+("GM is not available on this server: its rules let nobody ask for things for themselves.", once in
+ten minutes); under `team` a name for everyone is refused, as before; under `everyone` (Relaxed,
+or Custom, both a person's choice that asks for the password again) a name may be for everyone,
+and its own access may still be narrower. Under "A character's admin level counts" `no`
+(Official), a name of any other agent must be for everyone: one for the team or a list is refused
+when saved and its tells refused with the reason `ruleset`. The ruleset is read for every tell
+(`tellRules`, given to the intake by each driver), before what the game says about the sender. On
+Core3, whose game takes tells from its staff only and whose one agent in game is the Sandbox, a
+ruleset that lets nobody use the Sandbox leaves no agent in game; the Rules page says so there.
+
+```mermaid
+flowchart TD
+    tell["A tell to a name"] --> sb{"Is the name the Sandbox's?"}
+    sb -- yes --> who{"Who may use the Sandbox"}
+    who -- nobody --> refN["Refused, reason ruleset<br/>the sender is told why"]
+    who -- "the team" --> wide{"Is the name for everyone?"}
+    wide -- yes --> refW["Refused, reason ruleset"]
+    wide -- no --> access["The name's own access<br/>admins or its list"]
+    who -- everyone --> access
+    sb -- no --> lvl{"The admin level counts?"}
+    lvl -- yes --> access
+    lvl -- no --> forAll{"Is the name for everyone?"}
+    forAll -- no --> refL["Refused, reason ruleset"]
+    forAll -- yes --> access
+    access --> turn["Routed: a turn of the runner"]
+``` A name for the team can also ask for a **lowest admin level**: the `AdminLevel` the
 game's admin table gives the sender's account, read from `inspect` (`adminLevel=<n>`). A game
 whose bridge does not report it refuses every sender of such a name, with that reason.
 

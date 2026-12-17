@@ -49,6 +49,8 @@ export interface WebRuleset {
   by?: string;
   at?: string;
   configured?: RulesetNow["ruleset"];
+  /** What this server's driver says about the ruleset on it: on Core3, that the Sandbox is its only agent in game. */
+  notes?: string[];
   rulesets: Array<{ id: RulesetNow["ruleset"]; label: string; means: string }>;
   switches: Array<{
     id: SwitchId;
@@ -64,8 +66,9 @@ export interface WebRuleset {
   }>;
 }
 
-export function webRuleset(now: RulesetNow): WebRuleset {
+export function webRuleset(now: RulesetNow, notes: readonly string[] = []): WebRuleset {
   return {
+    ...(notes.length ? { notes: [...notes] } : {}),
     ruleset: now.ruleset,
     from: now.from,
     ...(now.by ? { by: now.by } : {}),
@@ -88,7 +91,7 @@ export function webRuleset(now: RulesetNow): WebRuleset {
 }
 
 /** The ruleset as the Rules page shows it. */
-export const rulesetView = async (settings: RulesetSettings): Promise<WebRuleset> => webRuleset(await rulesetNow(settings));
+export const rulesetView = async (settings: RulesetSettings, notes: readonly string[] = []): Promise<WebRuleset> => webRuleset(await rulesetNow(settings), notes);
 
 /** What a change would do, checked against the ruleset as it stands; throws RulesetProblem. */
 export async function rulesetPlan(settings: RulesetSettings, change: RulesetChange): Promise<RulesetPlan> {
@@ -100,12 +103,12 @@ export async function rulesetPlan(settings: RulesetSettings, change: RulesetChan
  * (tool `ruleset`, client `web`). The password, when the change loosens the server, was asked
  * before this is called (packages/web/api.ts).
  */
-export async function saveRuleset(settings: RulesetSettings, change: RulesetChange, by: string, now: string): Promise<{ view: WebRuleset; line: string }> {
+export async function saveRuleset(settings: RulesetSettings, change: RulesetChange, by: string, now: string, notes: readonly string[] = []): Promise<{ view: WebRuleset; line: string }> {
   const before = await rulesetNow(settings);
   const plan = planRuleset(before, change, configOf(settings));
   const s = await storeOf(settings);
   for (const [key, value] of plan.writes) await s.setSetting(key, value, by, now);
   const line = changeLine(before, plan);
   await s.recordCall({ ts: now, role: by, client: "web", tool: "ruleset", args: JSON.stringify(change), result: line, isError: false, ms: 0 });
-  return { view: await rulesetView(settings), line };
+  return { view: await rulesetView(settings, notes), line };
 }

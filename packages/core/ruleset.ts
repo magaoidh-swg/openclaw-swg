@@ -71,7 +71,7 @@ export const SWITCHES = [
     ],
     refuses: "The player, once in ten minutes: \"GM is not available on this server: its rules let nobody ask for things for themselves.\" The Tells page: refused, reason ruleset.",
     heldWhere: "Where a player's tell is routed to a name, and where a name is saved (issue #324).",
-    held: false,
+    held: true,
   },
   {
     id: "askedGifts",
@@ -107,7 +107,7 @@ export const SWITCHES = [
     ],
     refuses: "The page where names are set: \"Under this ruleset every name is for everyone: a name for the team would give the team a way players do not have.\" A tell to such a name kept from before: refused, reason ruleset.",
     heldWhere: "Where a name is saved and a tell is routed (issue #324).",
-    held: false,
+    held: true,
   },
   {
     id: "agentGives",

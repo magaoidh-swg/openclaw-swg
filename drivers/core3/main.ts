@@ -15,7 +15,8 @@
  * in memory; the data API is switched on with SWG_MCP_WEB or SWG_MCP_WEB_PASSWORD
  * (packages/web/api.ts). The web application shows what this driver's tools make possible.
  */
-import { rulesetPlan, rulesetView, saveRuleset } from "../../packages/core/ruleset-now.js";
+import { rulesetNow, rulesetPlan, rulesetView, saveRuleset } from "../../packages/core/ruleset-now.js";
+import { tellRules } from "../../packages/core/route.js";
 import { readFileSync } from "node:fs";
 import { createAgents, offText } from "../../packages/core/agents.js";
 import { BUDGET_DEFAULTS } from "../../packages/core/budget.js";
@@ -30,7 +31,7 @@ import { runnerKeyOf } from "../../packages/core/runner-key.js";
 import { createChatClient } from "./chat.js";
 import { CORE3_EVENT_KINDS } from "./events.js";
 import { createCore3Intake } from "./intake.js";
-import { BOOK, DEVELOPER, MODES, roleOptions } from "./roles.js";
+import { BOOK, CORE3_RULESET_NOTE, DEVELOPER, MODES, roleOptions } from "./roles.js";
 import { guidePrompts, guideResources, guideTool } from "../../packages/core/guides.js";
 import { runTool, serveHttp, serveStdio, type McpOptions } from "../../packages/core/mcp.js";
 import { sharedStore } from "../../packages/core/store.js";
@@ -241,7 +242,7 @@ async function main(): Promise<void> {
           testChange: (next) => testListChange(settings, next),
         },
         // The Rules page: the server's ruleset (#322). Saving it is one of the operator's actions; loosening it asks for the password again.
-        ruleset: { view: () => rulesetView(settings), plan: (change) => rulesetPlan(settings, change), ...(webActions ? { save: (change) => saveRuleset(settings, change, OPERATOR_ROLE, new Date().toISOString()) } : {}) },
+        ruleset: { view: () => rulesetView(settings, [CORE3_RULESET_NOTE]), plan: (change) => rulesetPlan(settings, change), ...(webActions ? { save: (change) => saveRuleset(settings, change, OPERATOR_ROLE, new Date().toISOString(), [CORE3_RULESET_NOTE]) } : {}) },
         // The Agents page: the server's agents. Switching one, connecting one and withdrawing one are the operator's actions.
         agents: {
           list: agents.list,
@@ -272,7 +273,16 @@ async function main(): Promise<void> {
   if (settings.tellIntake !== "off") {
     if (!chat) console.error("[swg-gamemaster] tellIntake is on, but the game's chat is not set (chatUrl and SWG_MCP_CHAT_TOKEN): the inbox is not read");
     else {
-      createCore3Intake({ settings, store, chat, turns: desk, adminLevel: (name, signal) => game.adminLevel(name, signal), log: (message) => console.error(`[swg-gamemaster] ${message}`) }).start();
+      createCore3Intake({
+        settings,
+        store,
+        chat,
+        turns: desk,
+        adminLevel: (name, signal) => game.adminLevel(name, signal),
+        log: (message) => console.error(`[swg-gamemaster] ${message}`),
+        // the ruleset as it stands, for every tell and event: who may use the Sandbox, and whether a name may be the team's alone (#324)
+        rules: async () => tellRules(await rulesetNow(settings), MODES.filter((r) => r.forStaff).map((r) => r.name)),
+      }).start();
       console.error(`[swg-gamemaster] reading the game's agent inbox (${settings.tellIntake}): another reader of the same inbox would lose messages`);
     }
   }

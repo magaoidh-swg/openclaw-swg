@@ -595,6 +595,22 @@ describe("store helpers", () => {
     await s.close();
   }, 30_000);
 
+  it("shows the product's agent of the staff mode as the Sandbox, and leaves every other agent's name (migration 38)", async () => {
+    const sqlite = process.getBuiltinModule("node:sqlite") as typeof import("node:sqlite");
+    const f = join(mkdtempSync(join(tmpdir(), "swg-store-")), "agents.db");
+    const s = await openStore({ file: f });
+    // as the release before #324 made them
+    await s.addAgent({ id: "a-staff", name: "Staff", role: "staff", defined: "staff", tokenHash: "h1" }, "2026-12-01T00:00:00.000Z");
+    await s.addAgent({ id: "a-mine", name: "Staff", role: "staff", tokenHash: "h2" }, "2026-12-01T00:00:00.000Z");
+    await s.close();
+    const db = new sqlite.DatabaseSync(f);
+    db.exec("delete from schema_migration where id = 38");
+    db.close();
+    const again = await openStore({ file: f });
+    expect((await again.agents()).map((a) => [a.id, a.name, a.role])).toEqual(expect.arrayContaining([["a-staff", "Sandbox", "staff"], ["a-mine", "Staff", "staff"]]));
+    await again.close();
+  }, 30_000);
+
   it("applies a migration whose number is below one already applied: two branches can merge in either order", async () => {
     const f = join(mkdtempSync(join(tmpdir(), "swg-store-")), "order.db");
     await (await openStore({ file: f })).close();

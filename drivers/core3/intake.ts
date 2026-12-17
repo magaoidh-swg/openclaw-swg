@@ -55,6 +55,7 @@ export function createCore3Intake(deps: Core3IntakeDeps): Core3Intake {
     ...(deps.turns ? { turns: deps.turns } : {}),
     now,
     ...(deps.log ? { log: deps.log } : {}),
+    ...(deps.rules ? { rules: deps.rules } : {}),
   });
 
   /** What a character has open with a name, for a login: undefined when nothing, or when a login turn of theirs is recent. */
@@ -90,7 +91,7 @@ export function createCore3Intake(deps: Core3IntakeDeps): Core3Intake {
         const level = await deps.adminLevel?.(player, signal).catch(() => undefined);
         sender = level === undefined ? {} : { admin: level > 0, level };
       }
-      const routing = routeTell(asked, one, sender ?? {});
+      const routing = routeTell(asked, one, sender ?? {}, await deps.rules?.());
       if (routing.decision !== "routed") {
         deps.log?.(`event ${ev.kind} of ${player} started no turn of ${name.name}: ${routing.note}`);
         continue;

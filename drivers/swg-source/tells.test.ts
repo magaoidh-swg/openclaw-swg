@@ -1,5 +1,7 @@
 // The service's own intake of tells (tells.ts): the made-up game's chat server appends lines to
 // an inbox file, the intake keeps each tell once and records what the names table decides.
+import { AS_BEFORE, OFFICIAL, RELAXED, type Switches } from "../../packages/core/ruleset.ts";
+import { tellRules, type TellRules } from "../../packages/core/route.ts";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -60,7 +62,7 @@ const NAMES: TellName[] = [
   { name: "Old", mode: "support", access: "everyone", characters: [], on: true, greeting: "", answers: false, limits: limitsOf(undefined) },
 ];
 
-async function boot(mode: TellIntakeMode = "on", file?: string, g = game()) {
+async function boot(mode: TellIntakeMode = "on", file?: string, g = game(), rules?: () => Promise<TellRules | undefined>) {
   const store: Store = await openStore(file ? { file } : {});
   closers.push(() => store.close());
   if (!(await store.tellNames()).length) for (const n of NAMES) await store.saveTellName(n, "operator", iso(NOW));
@@ -72,10 +74,44 @@ async function boot(mode: TellIntakeMode = "on", file?: string, g = game()) {
     inspect: (name) => g.inspect(name),
     sendTell: (to, text) => g.sendTell(to, text),
     now: () => clock.now,
+    ...(rules ? { rules } : {}),
   });
   const shown = async () => (await store.tells()).reverse().map((t) => `${t.from} -> ${t.to}: ${t.decision}${t.reason ? ` (${t.reason})` : ""}`);
   return { g, store, intake, clock, shown };
 }
+
+describe("the intake of tells under the ruleset (#324)", () => {
+  const GM: TellName = { name: "GM", mode: "staff", access: "staff", characters: [], on: true, greeting: "", answers: true, limits: limitsOf(undefined) };
+  const asRuleset = (ruleset: "official" | "relaxed" | "custom", switches: Partial<Switches> = {}) => async () => tellRules({ ruleset, switches: { ...(ruleset === "official" ? OFFICIAL : ruleset === "relaxed" ? RELAXED : AS_BEFORE), ...switches } }, ["staff"]);
+
+  it("under Official a tell to the Sandbox name is refused with a sentence, also from an admin; under Relaxed and as before it is answered", async () => {
+    for (const [ruleset, expected] of [["official", "refused (ruleset)"], ["relaxed", "routed"], ["custom", "routed"]] as const) {
+      const g = game();
+      const { intake, store, shown, clock } = await boot("on", undefined, g, asRuleset(ruleset));
+      await store.saveTellName(GM, "operator", iso(NOW));
+      await intake.round();
+      g.tell("mira", "teleport me to Theed", "GM", clock.now);
+      expect(await intake.round()).toBe(1);
+      expect(await shown()).toEqual([`mira -> GM: ${expected}`]);
+      // the refused admin is told why, once; the routed tell is for the runner (no desk here: recorded only)
+      expect(g.sent).toEqual(ruleset === "official" ? ["mira: GM is not available on this server: its rules let nobody ask for things for themselves."] : []);
+      if (ruleset === "official") expect((await store.tells())[0]?.note).toBe("GM is the Sandbox's, and this server's ruleset (Official) lets nobody use the Sandbox");
+    }
+  });
+
+  it("under Relaxed a player who is not an admin reaches a Sandbox name for everyone; under Custom for the team that name is refused", async () => {
+    const open: TellName = { ...GM, name: "Genie", access: "everyone" };
+    for (const [ruleset, expected] of [["relaxed", "routed"], ["custom", "refused (ruleset)"]] as const) {
+      const g = game();
+      const { intake, store, shown, clock } = await boot("on", undefined, g, asRuleset(ruleset));
+      await store.saveTellName(open, "operator", iso(NOW));
+      await intake.round();
+      g.tell("kira", "give me a speeder", "Genie", clock.now);
+      await intake.round();
+      expect(await shown()).toEqual([`kira -> Genie: ${expected}`]);
+    }
+  });
+});
 
 describe("the intake of tells", () => {
   it("is switched by a setting: on (the default) or off; the values of the time of an agent host still read as on", () => {

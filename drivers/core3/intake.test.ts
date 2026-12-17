@@ -1,6 +1,8 @@
 // The Core3 server's staff tells and mail, answered inside (issue #240, part 3): a made-up Core3
 // server plays the REST inbox and the reply endpoint (an HTTP server here) and the console behind
 // the fake Docker engine (fake-core3.ts); the test plays the Studio's runner through the turn desk.
+import { AS_BEFORE, OFFICIAL } from "../../packages/core/ruleset.ts";
+import { tellRules, type TellRules } from "../../packages/core/route.ts";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
@@ -84,7 +86,7 @@ async function restInbox() {
   };
 }
 
-async function boot(o: { answers?: boolean; level?: number; events?: string[]; eventsPerDay?: number } = {}) {
+async function boot(o: { answers?: boolean; level?: number; events?: string[]; eventsPerDay?: number; rules?: () => Promise<TellRules | undefined> } = {}) {
   const rest = await restInbox();
   const game = madeUpCore3();
   game.online.set("Ann", { zone: "tatooine", x: 100, y: 200, cash: 500, items: [] });
@@ -128,7 +130,7 @@ async function boot(o: { answers?: boolean; level?: number; events?: string[]; e
   await s.saveTellName(o.answers === false ? { ...holo, answers: false } : holo, "operator", "T");
   const server = createServer(settings, docker);
   const logged: string[] = [];
-  const intake = createCore3Intake({ settings, store, chat, turns: desk, adminLevel: (name, signal) => server.adminLevel(name, signal), now: () => NOW, waitSeconds: 0, log: (m) => logged.push(m) });
+  const intake = createCore3Intake({ settings, store, chat, turns: desk, adminLevel: (name, signal) => server.adminLevel(name, signal), now: () => NOW, waitSeconds: 0, log: (m) => logged.push(m), ...(o.rules ? { rules: o.rules } : {}) });
   /** The runner: claim the next turn, and make a call with its token as a model would. */
   const claim = async () => {
     const t = await desk.claim();
@@ -160,6 +162,23 @@ describe("the Core3 inbox, read by this service", () => {
     // the tell is kept, routed to the name, once
     const tells = await (await store()).tells({ limit: 10 });
     expect(tells.map((t) => [t.from, t.name, t.decision])).toEqual([["ann", "Holo", "routed"]]);
+  });
+
+  it("under Official the Sandbox, this game's only agent in game, answers nobody: a staff member is refused and told why, and an event starts nothing (#324)", async () => {
+    const official = async () => tellRules({ ruleset: "official", switches: OFFICIAL }, ["staff"]);
+    const { rest, intake, store, game } = await boot({ rules: official, events: ["death"] });
+    rest.say("Ann", "Spawn two rancors around me", 2);
+    rest.say("Server", "event death: Ann was killed by a krayt dragon at Tatooine (10, 20)", 0);
+    expect(await intake.round()).toBe(1);
+    expect((await (await store()).tells({ limit: 10 }))[0]).toMatchObject({ from: "ann", decision: "refused", reason: "ruleset" });
+    expect(rest.replies).toEqual([{ to: "Ann", body: "Holo is not available on this server: its rules let nobody ask for things for themselves." }]);
+    expect(await (await store()).turns({ limit: 10 })).toEqual([]);
+    expect(game.console).toEqual([]);
+    // as before (Custom, upgraded), the same tell is a turn
+    const before = await boot({ rules: async () => tellRules({ ruleset: "custom", switches: AS_BEFORE }, ["staff"]) });
+    before.rest.say("Ann", "Spawn two rancors around me", 2);
+    await before.intake.round();
+    expect((await (await before.store()).turns({ limit: 10 })).map((t) => t.mode)).toEqual(["staff"]);
   });
 
   it("a mail is taken in whole; the game's own events are passed over; nothing is read twice", async () => {
