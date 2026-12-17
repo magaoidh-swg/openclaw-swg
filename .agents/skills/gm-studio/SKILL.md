@@ -21,8 +21,22 @@ source for how Strands is used, and this skill does not repeat it.
   of the `author` role and holds that role's tools and nothing else: it reads the game and the
   canon and saves drafts. It cannot change the game or approve its own draft, because the role
   holds no tool that does. Do not give it a tool of its own.
-- **A plain Strands `Agent`, built for each turn**, with the stored conversation as its messages.
-  No Strands session manager, no pre-assembled harness (it would bring a shell and file tools).
+- **A plain Strands `Agent`, built for each turn**, no pre-assembled harness (it would bring a shell
+  and file tools). The authoring chat gives it its stored conversation as messages. The runner's
+  turns keep theirs with Strands' own `SnapshotSessionManager` over `ServiceStorage` and summarise
+  with `ContextManager` (`sessions.py`, issue #217).
+- **Strands 1.70, what is current**: `SessionRepository`, `RepositorySessionManager` and every
+  conversation manager (`SummarizingConversationManager` and the rest) are deprecated, and an
+  `Agent` refuses a `context_manager` beside a repository session manager. Use
+  `SnapshotSessionManager` with a `strands.storage.Storage` and `strands.context_manager`
+  (`ContextManager`, `Offload`, a `ContextStrategy` of ours). Read the installed source under
+  `.venv/lib/python3.15/site-packages/strands/` (`session/`, `storage/`, `_context_manager/`).
+- **A restored snapshot brings back the system prompt it was saved with**: set
+  `agent.system_prompt` again after the `Agent` is made. **A summary's tokens are not in the
+  agent's metrics** but in the request's `InvocationContext` usage: count them yourself
+  (`SessionWindow.tokens`). Strands' `Storage` is called from its own loop in another thread
+  (`run_async`): open an HTTP client per call. A `Offload.*("*")` strategy without
+  `context_utilization` runs before every model call.
 - **Six jobs**, each with its own model and effort (`JOBS` in `models.py`): `chat`, `story`,
   `arc`, `voice`, `answer` (the runner), `news`. A new use of a model is a new job there, so that it has a row on the Settings
   page and a line on the Model use page. A job the service asks for (a line, a headline) is a route behind

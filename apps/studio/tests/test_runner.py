@@ -112,10 +112,15 @@ class Core:
         self.states: dict[int, str] = {}
         self.ends: dict[int, dict[str, Any]] = {}
         self.keys: list[str] = []
+        # the kept conversations (issue #217), by Strands' key; a status to answer instead, to play a failing service
+        self.blobs: dict[str, bytes] = {}
+        self.blob_status: dict[str, int] = {}
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         self.keys.append(request.headers.get("authorization", ""))
         path = request.url.path
+        if path == "/runner/sessions/blob":
+            return self.blob(request)
         if path == "/runner/claim":
             if not self.queue:
                 return httpx.Response(204)
@@ -129,6 +134,27 @@ class Core:
                 self.states[n] = self.ends[n]["state"]
             return httpx.Response(200, json={"n": n, "state": self.states.get(n)})
         return httpx.Response(200, json={"n": n, "state": self.states.get(n, "running")})
+
+    def blob(self, request: httpx.Request) -> httpx.Response:
+        """/runner/sessions/blob as the service answers it: the bytes by key, the keys by prefix."""
+        if request.method in self.blob_status:
+            return httpx.Response(self.blob_status[request.method], json={"error": "made up"})
+        prefix = request.url.params.get("prefix")
+        if prefix is not None:
+            return httpx.Response(200, json={"keys": sorted(k for k in self.blobs if k.startswith(prefix))})
+        key = request.url.params["key"]
+        if request.method == "PUT":
+            self.blobs[key] = request.content
+            return httpx.Response(204)
+        if request.method == "DELETE":
+            self.blobs.pop(key, None)
+            return httpx.Response(204)
+        return httpx.Response(200, content=self.blobs[key]) if key in self.blobs else httpx.Response(404)
+
+    def kept(self, session: str = "support.kira") -> list[dict[str, Any]]:
+        """The messages of the kept conversation, as Strands wrote them."""
+        data = self.blobs[f"session/{session}/scopes/agent/support/snapshots/snapshot_latest.json"]
+        return json.loads(data)["data"]["messages"]
 
 
 def a_turn(n: int = 7, **more: Any) -> dict[str, Any]:
@@ -188,7 +214,17 @@ def setup(
 
     client = httpx.AsyncClient(transport=httpx.MockTransport(core.handle), base_url="http://core:8080")
     runner = TurnRunner(
-        CoreLink(client, "http://core:8080", "the-studio-key"), tools, pick, record, "Made-up Galaxy", **timing
+        CoreLink(
+            client,
+            "http://core:8080",
+            "the-studio-key",
+            lambda: httpx.AsyncClient(transport=httpx.MockTransport(core.handle)),
+        ),
+        tools,
+        pick,
+        record,
+        "Made-up Galaxy",
+        **timing,
     )
     return Setup(core, runner, model, recorded, opened, closed, ran)
 
@@ -225,6 +261,101 @@ async def test_a_turn_reads_the_game_through_its_tools_and_answers_the_player(mo
     assert "kira: level 34" in json.dumps(s.model.prompts[1]["messages"])
     # its use is recorded under the name and the turn
     assert s.recorded == [("Support", 7, Tokens(requests=2, input=2000, output=100), None)]
+
+
+def kept_turn(n: int, text: str, **session: Any) -> ClaimedTurn:
+    """A turn of a service that keeps conversations: a session in place of the history."""
+    spec = {"id": "support.kira", "agent": "support", "keepTurns": 6, "summariseAfter": 12, "returning": False}
+    return ClaimedTurn.model_validate(a_turn(n, text=text, history=[], session={**spec, **session}))
+
+
+def said(prompt: dict[str, Any]) -> list[str]:
+    """The text of each message a model request carried."""
+    return [str(b.get("text", "")) for m in prompt["messages"] for b in m["content"] if "text" in b]
+
+
+async def test_a_conversation_is_kept_by_strands_in_the_service_and_the_next_turn_starts_from_it(
+    monkeypatch: Any,
+) -> None:
+    s = setup([Step(tool="inspect", args={"player": "kira"}), Step(text="Your datapad is gone."), Step(text="Yes.")])
+    with_model(s, monkeypatch)
+    first = await s.runner.run(kept_turn(7, "I lost my datapad."))
+    assert first.state == "done"
+    assert first.why is None
+    # Strands wrote its snapshot under its own key, through the service, with the Studio's key
+    kept = s.core.kept()
+    assert [m["role"] for m in kept] == ["user", "assistant", "user", "assistant"]
+    assert kept[0]["content"][0]["text"] == "I lost my datapad."
+    assert kept[-1]["content"][0]["text"].strip() == "Your datapad is gone."
+    assert set(s.core.keys) == {"Bearer the-studio-key"}
+    # the next turn is the same conversation: restored by Strands, with this turn's system prompt, not the saved one
+    second = kept_turn(8, "Is it back?", returning=False)
+    second.system = "You answer tells in game as Support.\nA NEW PROMPT VERSION."
+    end = await s.runner.run(second)
+    assert end.reply == "Yes."
+    last = s.model.prompts[-1]
+    assert said(last)[0] == "I lost my datapad."
+    assert said(last)[-1] == "Is it back?"
+    assert "A NEW PROMPT VERSION." in str(last["system"])
+    assert len(s.core.kept()) == 6
+
+
+async def test_past_the_names_turns_the_older_ones_become_one_summary_the_model_writes(monkeypatch: Any) -> None:
+    script = [Step(text=f"Answer {i}.") for i in range(1, 4)]
+    script += [Step(text="kira asked three questions; each was answered."), Step(text="Answer 4.")]
+    s = setup(script)
+    with_model(s, monkeypatch)
+    for n in range(1, 5):
+        end = await s.runner.run(kept_turn(n, f"Question {n}?", keepTurns=1, summariseAfter=3))
+        assert end.state == "done"
+    assert end.reply == "Answer 4."
+    # the fourth turn's request: Strands' summary of the older turns, then the newest turn word for word
+    texts = said(s.model.prompts[-1])
+    assert any("kira asked three questions" in t for t in texts)
+    assert texts[-1] == "Question 4?"
+    assert not any(t == "Question 2?" for t in texts)
+    kept = json.dumps(s.core.kept())
+    assert "kira asked three questions" in kept
+    assert "Question 2?" not in kept
+    # the summary's model call is counted with the turn's: two requests, not one
+    assert s.recorded[-1][2] == Tokens(requests=2, input=2000, output=100)
+
+
+async def test_a_returning_player_has_every_earlier_turn_summarised_before_the_answer(monkeypatch: Any) -> None:
+    s = setup(
+        [Step(text="Answer 1."), Step(text="Answer 2."), Step(text="Earlier: two questions."), Step(text="Back.")]
+    )
+    with_model(s, monkeypatch)
+    await s.runner.run(kept_turn(1, "Question 1?"))
+    await s.runner.run(kept_turn(2, "Question 2?"))
+    end = await s.runner.run(kept_turn(3, "I am back.", returning=True))
+    assert end.reply == "Back."
+    texts = said(s.model.prompts[-1])
+    assert any("Earlier: two questions." in t for t in texts)
+    assert texts[-1] == "I am back."
+    assert "Question 2?" not in texts
+
+
+async def test_a_conversation_that_cannot_be_read_is_not_written_over_and_the_turn_says_so(monkeypatch: Any) -> None:
+    s = setup([Step(text="Hello."), Step(text="Hello again.")])
+    with_model(s, monkeypatch)
+    await s.runner.run(kept_turn(1, "Hi."))
+    before = dict(s.core.blobs)
+    s.core.blob_status["GET"] = 503
+    end = await s.runner.run(kept_turn(2, "Hi?"))
+    assert end.state == "done"
+    assert end.reply == "Hello again."
+    assert end.why is not None and "could not be read" in end.why
+    assert s.core.blobs == before
+
+
+async def test_a_conversation_the_service_refuses_to_keep_leaves_the_answer_and_says_why(monkeypatch: Any) -> None:
+    s = setup([Step(text="Hello.")])
+    with_model(s, monkeypatch)
+    s.core.blob_status["PUT"] = 413
+    end = await s.runner.run(kept_turn(1, "Hi."))
+    assert (end.state, end.reply) == ("done", "Hello.")
+    assert end.why is not None and "was not kept" in end.why
 
 
 async def test_a_names_tool_lessons_are_under_that_tools_description_and_the_run_records_what_it_ran_with(

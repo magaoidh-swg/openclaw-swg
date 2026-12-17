@@ -256,7 +256,7 @@ the outcome without being asked again.
 
 | What | Kept where | For how long |
 |---|---|---|
-| A session: the turns of one player with one name, as text, with the tool calls named and their results cut short | Table `session` and `turn`, in the game master's store | The last twelve turns or the last two hours, whichever is less, are given to the model. Older turns stay in the table for people to read, for thirty days |
+| A session: the conversation of one player with one name, with the tool calls and their results (older ones cut short), older turns as a summary | A Strands session, kept as rows of the game master's store (`session_blob`, issue #217) | The newest turns word for word and a summary of the older, as the name's settings say. Forgotten after the name's days without use (at most thirty) |
 | A support problem | The ticket. The support prompt already starts a turn with `ticket action=list` and reads the ticket | Until it is closed. The ticket, not the session, is what carries a problem over days |
 | A story | The story store: the brief and its notes | As now |
 | What the server has learned (section 5.6) | Table `lesson`, for each name | Until a person removes it |
@@ -267,8 +267,10 @@ the service: a ticket, a story, a gift, the activity log. The session is a short
 "yes" and "the second one" mean something. This keeps the cost of a turn flat and makes a
 restart cheap.
 
-The Strands session and memory managers are not used, for the same reason the Studio does not
-use them: the rows have to be listed, shown and deleted on a page.
+The session is kept by Strands' own `SnapshotSessionManager` and summarised by its `ContextManager`,
+over a `Storage` whose bytes are rows of the game master's store (the owner's decision on issue #217):
+the rows are listed, shown and deleted on a page. The Strands memory managers are not used; lasting
+knowledge is the service's records and the notes about a player.
 
 ### 5.2 The loop
 

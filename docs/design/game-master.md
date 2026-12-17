@@ -1375,9 +1375,9 @@ sequenceDiagram
     I->>D: a turn, queued in the lane support:kira (or added to the one that waits)
     R->>I: POST /runner/claim, with the Studio's key
     I->>D: the oldest turn whose lane runs nothing, and whose agent is on: running, with its token's hash
-    I-->>P: the name's greeting, when nothing was said in two hours
+    I-->>P: the name's greeting, for a new conversation or a player back after the name's hours away
     I->>D: the name's live prompt (or its mode's) and its lessons, recorded on the turn
-    I-->>R: the tell, the session, the service's part, the name's prompt and lessons, the limits, the token
+    I-->>R: the tell, the session's id and window, the service's part, the name's prompt and lessons, the limits, the token
     loop until the model answers in words, or a limit is reached
         R->>M: a tool call, with the turn's token
         M->>M: the turn is running? count the call, and over the limit refuse it and end the turn
@@ -1596,7 +1596,7 @@ The owner's four expectations for the agents that run inside (issue #211), and w
 
 | Expectation | Where it is held | What it is not |
 |---|---|---|
-| **Memory** | The application's own tables, each listed and deleted on a page: the turns of a lane are its session (the last twelve, two hours; `turn`), a support problem is a ticket (`ticket`, `ticket_entry`), a story its brief and log (`story`, `story_note`), what the server learned its lessons (`lesson`); the activity log and the gifts besides | No Strands session or memory manager, no file and no hosted store (the owner's decision of 2026-12-16). Issue #217 replaces the hand-built window with Strands' conversation and session managers over these same tables |
+| **Memory** | The application's own tables, each listed and deleted on a page: a player's conversation with a name is a Strands session kept as rows (`session_blob`, issue #217), notes about a player (`player_note`), a support problem is a ticket (`ticket`, `ticket_entry`), a story its brief and log (`story`, `story_note`), what the server learned its lessons (`lesson`); the activity log and the gifts besides | Strands' own `SnapshotSessionManager` and `ContextManager` keep and summarise a conversation, over a `Storage` whose bytes are the service's rows (the owner's decision on #217); no Strands file, S3 or hosted store, no Strands memory manager |
 | **Skills** | The guides in `skills/swg-source/`, the same text an external agent gets: the service puts the role's MCP instructions (with the list of guides) into each turn's system prompt, and the agent reads a guide with the `guide` tool when the task calls for one | Not loaded into every turn whole: a guide is read when it is needed, as outside |
 | **Plugins** | Further tools come through the MCP endpoint, as code in this service (a tool in `tools.ts`, held to the roles and approvals), so every agent, inside or outside, gets the same guarded tool. Inside a turn the Studio could add Strands tools or hooks; it adds none: the turn's tools are exactly what its token opens | Deliberately not offered: a shell, files, the web, another MCP server, or a Strands tool or hook a server adds, because none of it would pass through the roles, the approvals, the budgets or the log (principles 1 and 7) |
 | **The same personas** | A name speaks as its prompt (#144): a live version or its mode's built-in prompt from `roles.ts`. A turn the game started uses the same name, prompt and lessons as that name's tells, so the game master is one character whether a tell or an event wakes it | An external agent gets the mode's built-in prompt and no lesson; a name answered here is the one place its edited prompt is used |
@@ -2680,13 +2680,30 @@ flowchart LR
   said, each tool call and its result cut short, and the summaries. Never the system prompt, never
   the model's thinking. **Forgotten** there one at a time or all of a character's, and on the
   Names page all of a name's. Notes about the player are kept apart and are not forgotten with them.
-- Until the runner keeps its sessions (the third part of #217), turns still get the earlier turns of
-  their lane from the service as before (`SESSION_TURNS`, `SESSION_MS`), and no conversation is
-  written.
+- **The runner** (`apps/studio/src/studio/sessions.py`) builds each turn's `Agent` with
+  `session_manager=SnapshotSessionManager(<session id>, storage=ServiceStorage(…), save_latest_on="invocation")`,
+  `context_manager=ContextManager(strategies=[SessionWindow, Offload.truncate("tool_results")], archive=False)` and
+  `agent_id=<mode>`. Strands restores the conversation when the agent is made and writes it after
+  each invocation. It also restores the system prompt it saved, so the runner sets this turn's
+  prompt again at once: a new prompt version, new lessons or notes reach the next turn.
+- **When a summary is made**: `SessionWindow` (ours, a Strands `ContextStrategy`) runs before each
+  model call. Past the name's turns, every message older than the kept turns is handed to Strands'
+  `Offload.summarize("*")`, which has the turn's own model write one summary in their place (a
+  model that can, such as Claude, writes it server-side). For a player back after the name's hours
+  away, every earlier turn is summarised before the answer. Strands keeps the conversation's first
+  message and the current turn's whole. Tool results older than the newest four are cut to a preview.
+- **The summary's tokens** are added to the turn's: Strands counts them in the request's usage, not
+  in the agent's metrics, so `SessionWindow` reads them from the context it is handed.
+- **When the service cannot be read**, the turn runs without its conversation and writes nothing
+  over it; when a snapshot is refused (over 2 MB), the answer stands and is not kept. The turn's row
+  says which.
+- **A model of another provider** reads a kept conversation: Strands reduces another provider's
+  thinking to text before a request (`_without_foreign_reasoning`, `strands/models/_model_proxy.py`).
 
 | Question | Answer |
 |---|---|
-| What survives a restart? | Every kept conversation: rows of the store. A turn that was running is not in it (Strands writes after each invocation) |
+| What survives a restart? | Every kept conversation: rows of the store. A turn that was running is not in it (Strands writes after each invocation). The Studio keeps nothing between turns |
+| A name's prompt or model changes? | The next turn has the new prompt over the same conversation. Another model reads it as it is; "Forget its conversations" on the Names page starts every one afresh |
 | What is kept, and how large? | The snapshot: messages (the player's words, the answers, each call and its result), the summary, the agent's state, and the system prompt of the last turn because Strands keeps it. At most 2 MB, refused above |
 | How long? | Until nobody used it for the name's days (at most 30), or a person forgets it |
 | Who can read it? | Whoever can read the web application; the Studio, with its key, for the runner |

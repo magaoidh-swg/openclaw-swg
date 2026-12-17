@@ -6,6 +6,23 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### A player's conversation, kept: the runner's turns are Strands sessions (#217, third part)
+
+Read this before you update a running server: **how a name answered here remembers changes.** No
+store migration (30 is the second part's).
+
+- **A conversation is no longer cut at 12 turns or 2 hours.** Each turn of a name for a player
+  continues the same Strands session, kept in the store: the newest turns word for word, older
+  ones as one summary the turn's model writes (one more model call, counted with the turn), past
+  the name's settings on the Names page (6 kept, a summary past 12, 2 hours away). A player back
+  after the hours away has every earlier turn summarised and is greeted again.
+- **The first turn after the update starts a new conversation** for every player: the old window
+  was not kept as a session. Players are greeted once more.
+- **A turn costs a little more when a summary is made**: the Model use page shows the summary's
+  tokens with the turn's.
+- The Studio and the service must run the same release: a claimed turn carries `session` in place
+  of `history`. (A Studio older than this ignores it and answers with no memory.)
+
 ### The runner's pieces shared by every driver (issue #240, part 1)
 
 Nothing to do for a running server: no store migration, no setting, nothing a person or an agent

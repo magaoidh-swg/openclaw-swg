@@ -18,7 +18,8 @@ import { offText, type AgentIdentity } from "./agents.js";
 import { lessonsForName } from "./lessons.js";
 import type { McpOptions, Refused } from "./mcp.js";
 import { notesBlock } from "./notes.js";
-import { agentOfKey, SESSION_BLOB_MAX, sessionOfKey, sessionOfPrefix, sessionParts } from "./sessions.js";
+import { agentOfKey, SESSION_BLOB_MAX, sessionIdOf, sessionOfKey, sessionOfPrefix, sessionParts } from "./sessions.js";
+import { characterKey } from "./tells.js";
 import { liveText, nameSlot } from "./prompts.js";
 import { findName, type TellName } from "./route.js";
 import type { Approval, Store, Tell, Turn } from "./store.js";
@@ -33,9 +34,6 @@ import {
   promptWords,
   REPLY_MAX,
   RUNNER_ENDS,
-  SESSION_MS,
-  SESSION_TURNS,
-  sessionMessages,
   TURN_KEEP_DAYS,
   TURN_TOKEN_GRACE_MS,
   TURN_WAIT_MS,
@@ -86,8 +84,13 @@ export interface ClaimedTurn {
   player: string;
   /** What the player wrote: one tell, or the tells that waited, together. */
   text: string;
-  /** The earlier turns of this lane, oldest first: the session. */
-  history: Array<{ role: "user" | "assistant"; text: string }>;
+  /**
+   * The player's conversation with the name (issue #217), kept by the runner as a Strands session under
+   * `id` (its agent: the mode). The runner keeps the newest `keepTurns` turns word for word and has the
+   * older ones summarised past `summariseAfter`; `returning`: the player is back after the name's hours
+   * away, and every earlier turn is summarised before the answer.
+   */
+  session: { id: string; agent: string; keepTurns: number; summariseAfter: number; returning: boolean };
   /** The service's part, then the name's prompt, then its lessons (turnSystem). `<server name>` is the runner's to fill in. */
   system: string;
   /** What the name's prompt was: "v2", or "built-in". Recorded on the turn too. */
@@ -319,10 +322,12 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
       if (!t) return undefined;
       const name = findName(all, t.name);
       const limits = name?.limits ?? limitsOf(undefined);
-      const earlier = await store.laneHistory(t.lane, SESSION_TURNS);
-      const history = sessionMessages(earlier, at);
-      // A conversation that starts (nothing in its window) opens with the name's greeting, which also tells the player it was heard.
-      const fresh = !earlier.some((e) => e.ended !== undefined && Date.parse(e.ended) >= at - SESSION_MS);
+      // The player's conversation with the name (issue #217): the runner keeps it as a Strands session, whose rows are here.
+      // A player back after the name's hours away has the earlier turns summarised first, and is greeted again.
+      const kept = (await store.sessions({ player: characterKey(t.player), name: characterKey(t.name) }).catch(() => [])).find((r) => r.agent === t.mode);
+      const returning = kept !== undefined && limits.idleHours > 0 && at - Date.parse(kept.updated) > limits.idleHours * 3_600_000;
+      // A conversation that starts opens with the name's greeting, which also tells the player it was heard.
+      const fresh = kept === undefined || returning;
       if (t.kind === "tell" && fresh && name?.greeting) await told(t.name, t.player, name.greeting);
       // A turn the game started says nothing to the player while it works.
       const stop = t.quiet ? () => undefined : startWorkingNotices({
@@ -350,7 +355,7 @@ export function createTurnDesk(deps: TurnDeskDeps): TurnDesk {
         mode: t.mode,
         player: t.player,
         text: t.text,
-        history,
+        session: { id: sessionIdOf(t.name, t.player), agent: t.mode, keepTurns: limits.keepTurns, summariseAfter: limits.summariseAfter, returning },
         system: turnSystem({
           header:
             t.kind === "tell"

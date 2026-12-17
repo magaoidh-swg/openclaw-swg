@@ -119,7 +119,7 @@ function NameForm({ list, old, onSaved, onCancel }: { list: NameList; old?: Tell
       <div className="flex flex-col gap-1.5">
         <Label htmlFor={`${id}-greeting`}>Greeting</Label>
         <Input id={`${id}-greeting`} className="max-w-xl" maxLength={200} placeholder="Hello. Tell me what happened, and I will look into it." value={form.greeting} onChange={(e) => set({ greeting: e.target.value })} />
-        <span className="text-xs text-muted-foreground">One line the name opens a conversation with, when this application answers it and nothing was said in the last two hours.</span>
+        <span className="text-xs text-muted-foreground">One line the name opens a conversation with, when this application answers it: a new conversation, or a player back after the name's hours away.</span>
       </div>
       <div className="flex flex-col gap-2 rounded-md border p-3">
         <label className="flex items-center gap-2 text-sm font-medium">
