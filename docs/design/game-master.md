@@ -1071,13 +1071,22 @@ indoors), and checks sixteen points around them (eight directions at 4 and 8 m) 
 as the **anchor**: for each point the checker also asks `canSee(anchor, the point 1.5 m above the
 ground)`. That is the server's own line-of-sight query (`ServerObject::checkLOSTo`,
 `LineOfSightCache::checkLOS` in `src:engine/server/library/serverGame/src/shared/object/LineOfSightCache.cpp:284`):
-a collision query between the character's head and the point, both ways, terrain included. A point
+a collision query between the character's head and the point, both ways, terrain not tested (the server's default). A point
 the character cannot see is bad: something solid stands between them, and the point may be inside
 a wall or behind one. That is the probe the palace wall needs, from a known good point; whether
 the server's collision world holds that wall is what placing something there in daylight shows.
 A character inside a building is refused (the points are checked in the open world). `canSee`
 answers yes for an anchor that does not exist, so the checker asks only of one that exists and is
 in the world, and says `v=-` otherwise.
+
+**What it cannot see** (issue #238, [the note](../knowledge/what-the-line-of-sight-sees.md)): its
+answer is cached for 1.5 s for every point in the same 5 m square, so the points of one call can
+share the first one's answer; a point is asked as a point of the open world, so a wall is seen only
+when it is an object's collision there or the line passes a door; hills are not seen. A good point
+within a building's bounds therefore carries a caution (`placeCautions`): "the game's check cannot
+see every wall of a building: prefer a good spot or a point beside a character there, and look in
+game", which the place picker and the tools show. The bridge change that would make it reliable is
+specified on #238.
 
 **The verb `place`.** The checker runs through `eval`, so on a game with eval off nothing is
 checked. A read-only bridge verb `place` is specified for the game's side on issue #138 (the same

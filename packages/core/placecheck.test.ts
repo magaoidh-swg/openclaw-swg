@@ -1,7 +1,7 @@
 // Is a point a place to stand: the reply of the game's checker read into facts, what the facts mean, and what is done with a point.
 import { describe, expect, it } from "vitest";
 import { checkEvalCode } from "../../drivers/swg-source/eval.ts";
-import { decidePlace, direction, draftProblem, judgePlace, parsePlaceReply, PLACE_BATCH, PLACE_EVAL_BODY, PLACE_MOVE_MAX, placeProblems, placeSentence, pointQuery, pointsArg, unchecked, type PlaceVerdict } from "./placecheck.ts";
+import { decidePlace, direction, placeCautions, draftProblem, judgePlace, parsePlaceReply, PLACE_BATCH, PLACE_EVAL_BODY, PLACE_MOVE_MAX, placeProblems, placeSentence, pointQuery, pointsArg, unchecked, type PlaceVerdict } from "./placecheck.ts";
 
 const OPEN = "p|-4895.0|4106.0|h=12.3|w=0|d=?|r=0.4|c=6|n=0|b=";
 const WALL = "p|-4900.0|4100.0|h=12.0|w=0|d=?|r=0.2|c=511|n=2|b=naboo/palace_theed:40.5:60.0";
@@ -111,8 +111,9 @@ describe("replies of a live game (Naboo, Theed; the depth was still '?' for a po
 
   it("a building's own point on the planet's map, where players are sent, passes", () => {
     // 51.6 m from the cantina's centre with bounds of 73.4 m, and solid on five of nine samples: beside it, not in it
-    expect(live[3]).toEqual({ state: "ok", x: -5152, z: 4293, height: 6, unknown: [] });
-    expect(placeSentence(live[3]!)).toBe("a player can stand here");
+    expect(live[3]).toMatchObject({ state: "ok", x: -5152, z: 4293, height: 6, unknown: [] });
+    // within the cantina's bounds: good by the check, and said not to be proof of the walls (#238)
+    expect(placeSentence(live[3]!)).toMatch(/^a player can stand here; but it is within the bounds of .*cannot see every wall of a building/);
   });
 
   it("a point below the edge of the city's platform is too steep, and the good point 16 m away is offered, not taken", () => {
@@ -186,5 +187,17 @@ describe("the line of sight from an anchor (issue #138)", () => {
     expect(PLACE_EVAL_BODY).toContain("if (isIdValid(o) && exists(o) && isInWorld(o)) anchor = o;");
     expect(PLACE_EVAL_BODY).toContain("canSee(anchor, new location(px, (Float.isNaN(h) ? 0f : h) + 1.5f, pz, scene))");
     expect(PLACE_EVAL_BODY).toContain("|| v == 0;");
+  });
+});
+
+describe("what the line of sight cannot see (#238)", () => {
+  it("a good point within a building's bounds says the check cannot see every wall; one outside them does not", () => {
+    const near = { x: 1, z: 2, height: 5, water: false, rise: 0.2, cover: 0, objects: 1, building: { name: "starport", distance: 30, radius: 40 }, sight: true };
+    expect(placeCautions(near)).toEqual(["it is within the bounds of starport, and the game's check cannot see every wall of a building: prefer a good spot or a point beside a character there, and look in game"]);
+    expect(placeCautions({ ...near, building: { name: "starport", distance: 50, radius: 40 } })).toEqual([]);
+    expect(placeCautions({ ...near, building: undefined })).toEqual([]);
+    const v = judgePlace({ facts: near });
+    expect(v).toMatchObject({ state: "ok", cautions: [expect.stringContaining("cannot see every wall")] });
+    expect(placeSentence(v)).toMatch(/^a player can stand here; but it is within the bounds of starport/);
   });
 });
