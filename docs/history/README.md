@@ -12,5 +12,6 @@ repository as it is now, and is rewritten when that changes.
 | [scenarios/2026-12-17-development.md](scenarios/2026-12-17-development.md) | The scenarios' first run with a real model (Claude Haiku 5.5), while they were built: what passed and failed. Each release adds its own run here as `scenarios/v<version>.md` and `.json` ([docs/scenarios.md](../scenarios.md)) |
 | [scenarios/2026-12-17-token-limit.md](scenarios/2026-12-17-token-limit.md) | The scenarios again (Claude Haiku 5.5) after a turn's token limit stopped counting what the model read from its cache (issue #140): eight passed, `gamemaster-level-90` among them, $0.0316 |
 | [scenarios/2026-12-17-story-from-one-description.md](scenarios/2026-12-17-story-from-one-description.md) | The first whole story the Studio's story job wrote from one description (Claude Sonnet 5.5, against the made-up game, issue #112): what it saved and what it chose |
+| [scenarios/v0.40.0.md](scenarios/v0.40.0.md) | The scenarios run for release 0.40.0 (Claude Haiku 5.5 at low effort, against the made-up game, the code of the release before its version bump): eight passed, none broke, $0.0311 |
 
 A decision is changed by a new record in `adr/` that supersedes the old one, never by rewriting it.
