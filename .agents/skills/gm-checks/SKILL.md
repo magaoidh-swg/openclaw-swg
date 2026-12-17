@@ -38,6 +38,10 @@ error above its last line has failed.
   are gone). Nothing reads it; delete it. While it is there, a test that checks whether a path
   exists (`tests/skills.test.ts`, `tests/docs.test.ts`) passes here and fails in CI for a path
   that only that folder makes true: run those two in a fresh worktree too.
+- **A git config that signs commits and tags** (a WSL clone of a person who signs) makes
+  `tests/bridge-release.test.ts` wait for ever at its `git tag`, not only its commit: run the tests
+  with `GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=commit.gpgsign GIT_CONFIG_VALUE_0=false
+  GIT_CONFIG_KEY_1=tag.gpgsign GIT_CONFIG_VALUE_1=false` in that command's environment only.
 - One test file: `npx vitest run drivers/swg-source/roles.test.ts`. One test: add `-t "<name>"`.
 - **Mermaid is not checked by any test.** Parse every block you add or change: load
   `mermaid.min.js` in a headless browser and call `mermaid.parse` on each block of the file. A `;`
