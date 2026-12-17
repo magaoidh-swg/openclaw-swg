@@ -20,6 +20,10 @@ The rule for all of it is principle 4 of `AGENTS.md`: use the game's own systems
 client must be patched for, and keep what is added to the game as small as
 [the bridge](../design/gm-bridge-protocol.md).
 
+The world and content systems (objects, regions, travel, cities, crafting, spawning, collections and
+the rest) are assessed in more depth, each with a rating and what it would take, in
+[gap-analysis-nge-world.md](gap-analysis-nge-world.md).
+
 ## How to read the file references
 
 Everything was read in the SWG Source scripts, tables and C++ source. Paths are shortened:
