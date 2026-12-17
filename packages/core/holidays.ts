@@ -47,11 +47,16 @@ export function holidayOf(c: Pick<Content, "kind" | "data">): Holiday | undefine
 
 /** What the game says of its holidays: which run now, and which keys it was started with. */
 export interface HolidayFacts {
-  running: string[];
+  /** The four holidays among the universe-wide events that run. */
+  running: Holiday[];
   keys: Record<Holiday, boolean>;
 }
 
-/** `running=<list> keys=halloween:1,lifeday:0,…` with `started=` or `stopped=` in front; undefined when it is not one. */
+/**
+ * `running=<list> keys=halloween:1,lifeday:0,…` with `started=` or `stopped=` in front; undefined when it is not one.
+ * The game's list can hold an empty name (removing the first of several events leaves its comma:
+ * `PlanetObject::removeUniverseEvent`) and events other than the four holidays: only the holidays are kept.
+ */
 export function parseHolidayReply(text: string): HolidayFacts | undefined {
   const field = (name: string) => new RegExp(`(?:^| )${name}=(\\S*)`).exec(text)?.[1];
   const keysText = field("keys");
@@ -62,7 +67,7 @@ export function parseHolidayReply(text: string): HolidayFacts | undefined {
     const [name, on] = part.split(":");
     if (isHoliday(name)) keys[name] = on === "1";
   }
-  return { running: running.split(",").map((e) => e.trim()).filter((e) => /^[A-Za-z0-9_]{1,64}$/.test(e)), keys };
+  return { running: [...new Set(running.split(",").map((e) => e.trim()).filter(isHoliday))], keys };
 }
 
 /** Why this game cannot start a holiday; undefined when it can. */
