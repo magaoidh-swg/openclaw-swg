@@ -69,6 +69,16 @@ describe("a release of the GM bridge", () => {
     expect(readFileSync(`${r.archive}.sha256`, "utf8")).toBe(`${createHash("sha256").update(readFileSync(r.archive)).digest("hex")}  gm-bridge-7.tar.gz\n`);
   });
 
+  it("takes a branch that a fresh clone has only as origin/<branch>", () => {
+    const f = fork();
+    git(f.dsrc, "branch", "bridge-branch");
+    const clone = join(f.at, "clone");
+    execFileSync("git", ["clone", "-q", "-c", "core.autocrlf=false", f.dsrc, clone]);
+    expect(() => git(clone, "rev-parse", "--verify", "--quiet", "bridge-branch^{commit}")).toThrow();
+    const r = rel.release({ dsrc: clone, ref: "bridge-branch", out: join(f.at, "out"), manifest: f.manifest });
+    expect(r.dsrcCommit).toBe(git(f.dsrc, "rev-parse", "gm-bridge-7"));
+  });
+
   it("refuses a commit that changed a file of the game the manifest does not name, or a ref that is no commit", () => {
     const f = fork();
     write(f.dsrc, `${ROOT}/script/gm/gm_new_verb.java`, "class gm_new_verb {}\r\n");

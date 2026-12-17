@@ -6,6 +6,24 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### The getting-started document, followed on a clean machine (#175)
+
+No store migration, nothing to set.
+
+- **Followed for real** in a fresh container with only Docker's client and git: the three images
+  pulled with no sign-in; the stack up under its own project name; its health; the Now page; `status`
+  from the Tools page; a QA agent's key from the Agents page and a first tool call over MCP with it;
+  the bridge release cut from fresh clones and installed onto today's upstream `SWG-Source/dsrc`.
+- The document now lists `curl`, `openssl`, `git` (and Node.js 22 while the bridge's release is not
+  published); says the images need no sign-in; warns that the compose file's project name is
+  `swg-gamemaster`, so a second stack on one host needs `-p` and its own port; gives the game's
+  build its real time (hours); says how to build a server when there is none; tells that the
+  build from the forks checks out `master` submodules and has no bridge without two lines
+  (issue #278); and says `--bridge-check` needs an image newer than 0.39.0. The agent prompt
+  checks the same.
+- `scripts/bridge-release.mjs` takes a branch a fresh clone has only as `origin/<branch>`
+  (`--ref magaoidh`, as the document writes it).
+
 ### A release of the GM bridge, its install step and its check (#212)
 
 No store migration, nothing to set. Nothing changes for a running server.
