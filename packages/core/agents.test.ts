@@ -17,7 +17,7 @@ import { textResult, type ToolDefinition } from "./tool.ts";
 
 // Made-up tokens of the server's configuration. Nothing here is a real one.
 const MAIN = "m".repeat(32);
-const NARRATOR_ENV = "n".repeat(32);
+const QA_ENV = "n".repeat(32);
 
 const closers: Array<() => Promise<unknown> | unknown> = [];
 afterEach(async () => {
@@ -26,7 +26,7 @@ afterEach(async () => {
 
 const text = (r: unknown) => (r as { content: Array<{ text: string }> }).content[0]?.text ?? "";
 
-/** A server with two modes: the developer holds both tools, the narrator holds `say` alone. */
+/** A server with two modes: the developer holds both tools, QA holds `say` alone. */
 async function start(storeFile?: string) {
   const store = await openStore(storeFile ? { file: storeFile } : {});
   const written: Array<Promise<void>> = [];
@@ -52,8 +52,8 @@ async function start(storeFile?: string) {
     onCall: (call) => written.push(store.recordCall({ ts: new Date().toISOString(), role: call.role, client: call.client, tool: call.tool, args: JSON.stringify(call.args), result: call.result, isError: call.isError, ms: call.ms, ...(call.agent ? { agent: call.agent.id } : {}) })),
     approvals: { policy: () => "risky", park: (call, reason) => (approvals as Approvals).park(call, reason), ranByPerson: (call, person, reasons, result) => (approvals as Approvals).ranByPerson(call, person, reasons, result) },
   };
-  const narrator: McpOptions = { ...developer, name: "test [narrator]", role: "narrator", tools: [say] };
-  const views: Record<string, McpOptions> = { developer, narrator };
+  const qa: McpOptions = { ...developer, name: "test [qa]", role: "qa", tools: [say] };
+  const views: Record<string, McpOptions> = { developer, qa };
   approvals = createApprovals({
     store: async () => store,
     policy: () => "risky",
@@ -72,7 +72,7 @@ async function start(storeFile?: string) {
     port: 0,
     host: "127.0.0.1",
     token: MAIN,
-    roles: [{ name: "narrator", token: NARRATOR_ENV, options: narrator }],
+    roles: [{ name: "qa", token: QA_ENV, options: qa }],
     agent: async (token) => {
       const agent = await agents.find(token);
       const options = agent ? views[agent.role] : undefined;
@@ -107,19 +107,19 @@ async function start(storeFile?: string) {
 describe("a token for each agent", () => {
   it("an agent's token opens its role and nothing else", async () => {
     const { agents, connect } = await start();
-    const holocron = await agents.create("Holocron for players", "narrator");
+    const holocron = await agents.create("Holocron for players", "qa");
     const owner = await agents.create("The owner's own", "developer");
-    expect(holocron.agent).toMatchObject({ name: "Holocron for players", role: "narrator" });
+    expect(holocron.agent).toMatchObject({ name: "Holocron for players", role: "qa" });
     expect(holocron.agent.id).toMatch(AGENT_ID);
     expect(holocron.token.startsWith(AGENT_TOKEN_PREFIX)).toBe(true);
     expect(holocron.token.length).toBeGreaterThanOrEqual(TOKEN_MIN);
     expect(holocron.token).not.toBe(owner.token);
 
-    const narrator = await connect(holocron.token);
-    expect((await narrator.listTools()).tools.map((t) => t.name)).toEqual(["say"]);
-    expect(text(await narrator.callTool({ name: "say", arguments: { text: "hello" } }))).toBe("said hello");
+    const qa = await connect(holocron.token);
+    expect((await qa.listTools()).tools.map((t) => t.name)).toEqual(["say"]);
+    expect(text(await qa.callTool({ name: "say", arguments: { text: "hello" } }))).toBe("said hello");
     // a tool of another role does not exist for it, whatever it sends
-    const reached = await narrator.callTool({ name: "give", arguments: { count: 5 } });
+    const reached = await qa.callTool({ name: "give", arguments: { count: 5 } });
     expect(reached.isError).toBe(true);
     expect(text(reached)).toBe("error: unknown tool give");
 
@@ -130,8 +130,8 @@ describe("a token for each agent", () => {
 
   it("a withdrawn token is refused at once, and the other agents keep working", async () => {
     const { agents, connect, status } = await start();
-    const one = await agents.create("Support desk", "narrator");
-    const two = await agents.create("Story teller", "narrator");
+    const one = await agents.create("Support desk", "qa");
+    const two = await agents.create("Story teller", "qa");
     expect(await status(one.token)).toBe(200);
     expect(await status(two.token)).toBe(200);
     const kept = await connect(two.token);
@@ -144,13 +144,13 @@ describe("a token for each agent", () => {
     // the other agent of the same role is not touched, nor is the configuration's token
     expect(await status(two.token)).toBe(200);
     expect(text(await kept.callTool({ name: "say", arguments: { text: "still here" } }))).toBe("said still here");
-    expect(await status(NARRATOR_ENV)).toBe(200);
+    expect(await status(QA_ENV)).toBe(200);
     // it stays in the list, so the log can still name it, and it cannot be withdrawn twice
     expect((await agents.list()).map((a) => [a.name, Boolean(a.revoked)])).toEqual(expect.arrayContaining([["Support desk", true], ["Story teller", false]]));
     await expect(agents.withdraw(one.agent.id)).rejects.toThrow("Support desk was withdrawn already");
     await expect(agents.withdraw("a-00000000")).rejects.toThrow("no agent a-00000000");
     // its name is free again
-    expect((await agents.create("Support desk", "narrator")).agent.id).not.toBe(one.agent.id);
+    expect((await agents.create("Support desk", "qa")).agent.id).not.toBe(one.agent.id);
   });
 
   it("a token nobody holds opens nothing", async () => {
@@ -167,8 +167,8 @@ describe("a token for each agent", () => {
 
   it("the log names the agent, and can be read by agent", async () => {
     const { agents, connect, log } = await start();
-    const first = await agents.create("Holocron for players", "narrator");
-    const second = await agents.create("Holocron for staff", "narrator");
+    const first = await agents.create("Holocron for players", "qa");
+    const second = await agents.create("Holocron for staff", "qa");
     // two agents in one role, whose clients call themselves the same: before, they were one line in the log
     await (await connect(first.token)).callTool({ name: "say", arguments: { text: "one" } });
     await (await connect(second.token)).callTool({ name: "say", arguments: { text: "two" } });
@@ -176,18 +176,18 @@ describe("a token for each agent", () => {
     const calls = await log();
     expect(new Set(calls.map((c) => c.client)).size).toBe(1);
     expect(calls.map((c) => [c.agentName, c.role, c.tool, c.isError]).reverse()).toEqual([
-      ["Holocron for players", "narrator", "say", false],
-      ["Holocron for staff", "narrator", "say", false],
+      ["Holocron for players", "qa", "say", false],
+      ["Holocron for staff", "qa", "say", false],
       // reaching for a tool outside its role is recorded under its name too
-      ["Holocron for staff", "narrator", "give", true],
+      ["Holocron for staff", "qa", "give", true],
     ]);
     expect(calls.every((c) => c.agent === first.agent.id || c.agent === second.agent.id)).toBe(true);
   });
 
   it("the log can be filtered by agent, and a withdrawn agent's calls keep its name", async () => {
     const { agents, connect, log, store } = await start();
-    const first = await agents.create("Holocron for players", "narrator");
-    const second = await agents.create("Holocron for staff", "narrator");
+    const first = await agents.create("Holocron for players", "qa");
+    const second = await agents.create("Holocron for staff", "qa");
     await (await connect(first.token)).callTool({ name: "say", arguments: { text: "one" } });
     await (await connect(second.token)).callTool({ name: "say", arguments: { text: "two" } });
     await log();
@@ -200,18 +200,18 @@ describe("a token for each agent", () => {
 
   it("the tokens of the server's configuration still work, and name their mode's agent", async () => {
     const { agents, connect, log } = await start();
-    await agents.create("Someone else", "narrator");
+    await agents.create("Someone else", "qa");
     const main = await connect(MAIN);
     expect((await main.listTools()).tools.map((t) => t.name)).toEqual(["say", "give"]);
     expect(text(await main.callTool({ name: "give", arguments: { count: 7 } }))).toBe("gave 7");
-    const role = await connect(NARRATOR_ENV);
+    const role = await connect(QA_ENV);
     expect((await role.listTools()).tools.map((t) => t.name)).toEqual(["say"]);
     await role.callTool({ name: "say", arguments: { text: "as before" } });
     const calls = await log();
     const own = new Map((await agents.list()).filter((a) => a.defined).map((a) => [a.role, a.id]));
     expect(calls.map((c) => [c.role, c.tool, c.agent, c.agentName]).reverse()).toEqual([
       ["developer", "give", own.get("developer"), "Developer"],
-      ["narrator", "say", own.get("narrator"), "Narrator"],
+      ["qa", "say", own.get("qa"), "QA"],
     ]);
   });
 
@@ -219,7 +219,7 @@ describe("a token for each agent", () => {
     const dir = mkdtempSync(join(tmpdir(), "agents-"));
     const file = join(dir, "store.db");
     const { agents, store, connect, log } = await start(file);
-    const made = await agents.create("Holocron for players", "narrator");
+    const made = await agents.create("Holocron for players", "qa");
     await (await connect(made.token)).callTool({ name: "say", arguments: { text: "hello" } });
     await log();
     // nothing the service can read back holds it: not the list, not one agent, not what a token is compared with
@@ -244,8 +244,8 @@ describe("a token for each agent", () => {
     const dir = mkdtempSync(join(tmpdir(), "agents-"));
     const file = join(dir, "store.db");
     const before = await start(file);
-    const made = await before.agents.create("Holocron for players", "narrator");
-    const withdrawn = await before.agents.create("Old one", "narrator");
+    const made = await before.agents.create("Holocron for players", "qa");
+    const withdrawn = await before.agents.create("Old one", "qa");
     await before.agents.withdraw(withdrawn.agent.id);
     await before.store.close();
     const after = await start(file);
@@ -255,7 +255,7 @@ describe("a token for each agent", () => {
 
   it("the agents are read once and remembered, until one is added or withdrawn", async () => {
     const { agents, status, reads } = await start();
-    const made = await agents.create("One", "narrator");
+    const made = await agents.create("One", "qa");
     await status(made.token);
     const after = reads();
     await status(made.token);
@@ -272,16 +272,16 @@ describe("a token for each agent", () => {
 
   it("refuses an agent without a name or a mode, a second one of the same name, and one too many", async () => {
     const { agents, store } = await start();
-    await expect(agents.create("", "narrator")).rejects.toThrow(/needs a name/);
-    await expect(agents.create("x".repeat(61), "narrator")).rejects.toThrow(/needs a name/);
-    await expect(agents.create(7, "narrator")).rejects.toThrow(AgentProblem);
+    await expect(agents.create("", "qa")).rejects.toThrow(/needs a name/);
+    await expect(agents.create("x".repeat(61), "qa")).rejects.toThrow(/needs a name/);
+    await expect(agents.create(7, "qa")).rejects.toThrow(AgentProblem);
     await expect(agents.create("Helper", "wizard")).rejects.toThrow("choose the mode the agent works in");
     await expect(agents.create("Helper", undefined)).rejects.toThrow("choose the mode the agent works in");
-    await agents.create("  Helper   one ", "narrator");
+    await agents.create("  Helper   one ", "qa");
     expect((await agents.list()).find((a) => !a.defined)?.name).toBe("Helper one");
     await expect(agents.create("helper ONE", "developer")).rejects.toThrow(/there is an agent called helper ONE already/);
-    for (let i = 1; i < AGENTS_MAX; i++) await store.addAgent({ id: `a-${String(i).padStart(8, "0")}`, name: `n${i}`, role: "narrator", tokenHash: tokenHash(`t${i}`) }, "2026-12-16T12:00:00.000Z");
-    await expect(agents.create("One too many", "narrator")).rejects.toThrow(/has 200 agents already/);
+    for (let i = 1; i < AGENTS_MAX; i++) await store.addAgent({ id: `a-${String(i).padStart(8, "0")}`, name: `n${i}`, role: "qa", tokenHash: tokenHash(`t${i}`) }, "2026-12-16T12:00:00.000Z");
+    await expect(agents.create("One too many", "qa")).rejects.toThrow(/has 200 agents already/);
   });
 });
 
@@ -291,65 +291,67 @@ describe("the agents the product defines", () => {
     const listed = await agents.list();
     // this server has two modes: it gets their two agents, in the product's order, with what each is for
     expect(listed.map((a) => [a.name, a.role, a.defined, a.runs, a.keyed, a.off])).toEqual([
-      ["Narrator", "narrator", "narrator", "outside", false, undefined],
+      ["QA", "qa", "qa", "outside", false, undefined],
       ["Developer", "developer", "developer", "outside", false, undefined],
     ]);
     expect(listed.every((a) => (a.about ?? "").length > 20)).toBe(true);
     // a second process, or a second start, makes none twice
-    await createAgents({ store: async () => store, role: (name) => name === "narrator" || name === "developer" }).define();
+    await createAgents({ store: async () => store, role: (name) => name === "qa" || name === "developer" }).define();
     expect((await store.agents()).filter((a) => a.defined)).toHaveLength(2);
     // nothing a defined agent with no key holds is a token
     expect(await store.agentTokens()).toEqual([]);
     expect(DEFINED_AGENTS.map((d) => d.mode).sort()).toEqual(["author", "developer", "gamemaster", "narrator", "qa", "reviewer", "staff", "support"]);
+    // every agent of the product runs in this application but the two a person runs as programs (issue #229)
+    expect(DEFINED_AGENTS.filter((d) => d.runs === "outside").map((d) => d.mode).sort()).toEqual(["developer", "qa"]);
   });
 
   it("a program is connected as one with a key shown once; a new key ends the old one; disconnecting refuses it", async () => {
     const { agents, connect, status, log } = await start();
-    const narrator = (await agents.list()).find((a) => a.defined === "narrator");
-    if (!narrator) throw new Error("no narrator");
-    const first = await agents.connect(narrator.id);
-    expect(first.agent).toMatchObject({ id: narrator.id, keyed: true });
+    const qa = (await agents.list()).find((a) => a.defined === "qa");
+    if (!qa) throw new Error("no qa");
+    const first = await agents.connect(qa.id);
+    expect(first.agent).toMatchObject({ id: qa.id, keyed: true });
     expect(first.token.startsWith(AGENT_TOKEN_PREFIX)).toBe(true);
     expect((await (await connect(first.token)).listTools()).tools.map((t) => t.name)).toEqual(["say"]);
     await (await connect(first.token)).callTool({ name: "say", arguments: { text: "hello" } });
-    expect((await log())[0]).toMatchObject({ agent: narrator.id, agentName: "Narrator" });
+    expect((await log())[0]).toMatchObject({ agent: qa.id, agentName: "QA" });
 
-    const second = await agents.connect(narrator.id);
+    const second = await agents.connect(qa.id);
     expect(await status(first.token)).toBe(401);
     expect(await status(second.token)).toBe(200);
-    expect((await agents.disconnect(narrator.id)).keyed).toBe(false);
+    expect((await agents.disconnect(qa.id)).keyed).toBe(false);
     expect(await status(second.token)).toBe(401);
-    await expect(agents.disconnect(narrator.id)).rejects.toThrow("Narrator has no connection key made here");
+    await expect(agents.disconnect(qa.id)).rejects.toThrow("QA has no connection key made here");
     // the configuration's key of its mode is not touched by any of it
-    expect(await status(NARRATOR_ENV)).toBe(200);
+    expect(await status(QA_ENV)).toBe(200);
   });
 
   it("an agent that is off is refused with a sentence, with its own key and its mode's key of the configuration, until it is on again", async () => {
     const { agents, ask, status, connect } = await start();
     const own = new Map((await agents.list()).filter((a) => a.defined).map((a) => [a.role, a]));
-    const narrator = own.get("narrator");
-    if (!narrator) throw new Error("no narrator");
-    const key = (await agents.connect(narrator.id)).token;
-    const hand = await agents.create("Story teller", "narrator");
+    const qa = own.get("qa");
+    if (!qa) throw new Error("no qa");
+    const key = (await agents.connect(qa.id)).token;
+    const hand = await agents.create("Story teller", "qa");
     expect(await status(key)).toBe(200);
 
-    const off = await agents.setOn(narrator.id, false, "operator");
+    const off = await agents.setOn(qa.id, false, "operator");
     expect(off).toMatchObject({ offBy: "operator" });
     expect(off.off).toBeTruthy();
-    for (const token of [key, NARRATOR_ENV]) {
+    for (const token of [key, QA_ENV]) {
       const refused = await ask(token);
       expect(refused.status).toBe(403);
-      expect(await refused.text()).toBe(`${offText("Narrator")}\n`);
+      expect(await refused.text()).toBe(`${offText("QA")}\n`);
     }
     // another agent of the same mode, and the other modes, are not touched
     expect(await status(hand.token)).toBe(200);
     expect(await status(MAIN)).toBe(200);
     // switching it off twice changes nothing
-    expect((await agents.setOn(narrator.id, false, "someone else")).offBy).toBe("operator");
+    expect((await agents.setOn(qa.id, false, "someone else")).offBy).toBe("operator");
 
-    expect((await agents.setOn(narrator.id, true, "operator")).off).toBeUndefined();
+    expect((await agents.setOn(qa.id, true, "operator")).off).toBeUndefined();
     expect(await status(key)).toBe(200);
-    expect(text(await (await connect(NARRATOR_ENV)).callTool({ name: "say", arguments: { text: "back" } }))).toBe("said back");
+    expect(text(await (await connect(QA_ENV)).callTool({ name: "say", arguments: { text: "back" } }))).toBe("said back");
 
     // an agent made by hand has a switch too
     await agents.setOn(hand.agent.id, false, "operator");
@@ -362,7 +364,7 @@ describe("the agents the product defines", () => {
     if (!developer) throw new Error("no developer");
     await expect(agents.withdraw(developer.id)).rejects.toThrow("Developer is one of this server's own agents: switch it off, or disconnect its key, instead");
     await expect(agents.setOn("a-00000000", false, "operator")).rejects.toThrow("no agent a-00000000");
-    const hand = await agents.create("Old helper", "narrator");
+    const hand = await agents.create("Old helper", "qa");
     await agents.withdraw(hand.agent.id);
     await expect(agents.connect(hand.agent.id)).rejects.toThrow("Old helper was withdrawn: it cannot be changed");
     await expect(agents.setOn(hand.agent.id, false, "operator")).rejects.toThrow(/was withdrawn/);
@@ -377,12 +379,12 @@ describe("the agents the product defines", () => {
     const dir = mkdtempSync(join(tmpdir(), "agents-"));
     const file = join(dir, "store.db");
     const before = await start(file);
-    const narrator = (await before.agents.list()).find((a) => a.defined === "narrator");
-    await before.agents.setOn(narrator?.id ?? "", false, "operator");
+    const qa = (await before.agents.list()).find((a) => a.defined === "qa");
+    await before.agents.setOn(qa?.id ?? "", false, "operator");
     await before.store.close();
     const after = await start(file);
-    expect(await after.status(NARRATOR_ENV)).toBe(403);
-    expect((await after.agents.list()).filter((a) => a.defined).map((a) => a.id)).toContain(narrator?.id);
+    expect(await after.status(QA_ENV)).toBe(403);
+    expect((await after.agents.list()).filter((a) => a.defined).map((a) => a.id)).toContain(qa?.id);
   });
 });
 

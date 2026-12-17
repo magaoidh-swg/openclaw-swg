@@ -3,10 +3,9 @@
  * of the game's REST inbox (chat.ts), with the place it has read to (`after`) saved in the store,
  * so that a restart neither loses a message nor takes one in twice. Each message is taken in as
  * every driver takes a tell (packages/core/intake.ts): kept once, routed by the names table with
- * the admin level the game reports for the sender, and handed to the turn desk when its name is
- * answered here.
+ * the admin level the game reports for the sender, and handed to the turn desk.
  *
- * The game's own events (from `Server`, admin level 0) are not requests: each one a name answered here chose
+ * The game's own events (from `Server`, admin level 0) are not requests: each one a name chose
  * (the Names page) starts at most one quiet turn of that name, by the rules of events.ts (issue #264).
  * A mail comes as one message, its text "mail from <name>: <subject>" and the body.
  */

@@ -2,28 +2,35 @@
  * Taking in one tell, the same for every driver. A driver reads its game's inbox its own way (the
  * swg-source driver tails a file, the Core3 driver long-polls the game's REST inbox) and hands each
  * tell here. It is kept once (its key is unique) with what the names table decides about it
- * (route.ts); a routed tell to a name this application answers becomes a turn of the runner
- * (desk.ts), or the player hears why not; a sender who was refused is told why only when the
- * service may speak (`answer-refusals`, or a name answered here), at most once in ten minutes.
+ * (route.ts); a routed tell becomes a turn of the runner (desk.ts), or the player hears why not;
+ * a sender who was refused by a name that exists is told why, at most once in ten minutes.
  */
 import type { TurnDesk } from "./desk.js";
 import { findName, needsSender, refusalAnswer, REFUSAL_ANSWER_MS, routeTell, TELL_FRESH_MS, type Sender } from "./route.js";
 import type { Store } from "./store.js";
 import { characterKey, tellKey, type InboxTell } from "./tells.js";
 
-/** off: the inbox is not read. record: tells are kept and routed, nothing is said. answer-refusals: a refused sender is also told why. */
-export const TELL_INTAKE = ["off", "record", "answer-refusals"] as const;
+/** off: the game's inbox is not read. on: every tell is kept, routed by the names table and answered here. */
+export const TELL_INTAKE = ["off", "on"] as const;
 export type TellIntakeMode = (typeof TELL_INTAKE)[number];
+/**
+ * The values of the time when a name could be answered outside this application (issue #229), still
+ * read so that a configuration file that has one keeps working: each means `on`.
+ */
+const TELL_INTAKE_WAS = ["record", "answer-refusals"];
 
 /** A setting's value, or `fallback` (each driver says its own default). */
-export const parseTellIntake = (value: unknown, fallback: TellIntakeMode = "record"): TellIntakeMode =>
-  typeof value === "string" && (TELL_INTAKE as readonly string[]).includes(value) ? (value as TellIntakeMode) : fallback;
+export const parseTellIntake = (value: unknown, fallback: TellIntakeMode = "on"): TellIntakeMode => {
+  if (typeof value !== "string") return fallback;
+  if (TELL_INTAKE_WAS.includes(value)) return "on";
+  return (TELL_INTAKE as readonly string[]).includes(value) ? (value as TellIntakeMode) : fallback;
+};
 
 export interface TellTakerDeps {
-  settings: { tellIntake: TellIntakeMode; agentChatName: string };
+  settings: { agentChatName: string };
   /** Send a tell to a character, from a name (the game's agent name when none is given). */
   sendTell: (to: string, text: string, signal?: AbortSignal, from?: string) => Promise<unknown>;
-  /** The turns of this application's runner: a routed tell to a name answered here is handed there. Unset: tells are recorded only. */
+  /** The turns of this application's runner: a routed tell is handed there. Unset (a test of the routing alone): tells are recorded only. */
   turns?: Pick<TurnDesk, "take">;
   now?: () => number;
   log?: (message: string) => void;
@@ -63,16 +70,16 @@ export function tellTaker(deps: TellTakerDeps): (store: Store, tell: InboxTell, 
     const written = Date.parse(tell.ts);
     if (!Number.isNaN(written) && now() - written > TELL_FRESH_MS) return true;
     const name = findName(names, to);
-    // A name this application answers: the tell becomes a turn of the runner, or the player hears why not.
-    const answered = name?.answers === true && deps.turns !== undefined;
+    // A routed tell becomes a turn of the runner, or the player hears why not; a refused one may say why.
     let answer: string | undefined;
-    if (answered && routing.decision === "routed") {
-      const taken = await deps.turns!.take({ ...kept, n, from: characterKey(tell.from) }, name).catch((e: unknown) => {
+    if (routing.decision === "routed" && name) {
+      if (!deps.turns) return true;
+      const taken = await deps.turns.take({ ...kept, n, from: characterKey(tell.from) }, name).catch((e: unknown) => {
         deps.log?.(`the tell of ${tell.from} to ${to} could not be queued: ${e instanceof Error ? e.message : String(e)}`);
         return { refused: undefined };
       });
       answer = taken.refused;
-    } else if (answered || settings.tellIntake === "answer-refusals") {
+    } else {
       answer = refusalAnswer(routing, name);
     }
     if (!answer) return true;

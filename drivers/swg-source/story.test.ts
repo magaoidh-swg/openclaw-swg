@@ -2774,7 +2774,7 @@ describe("approvals: a risky action waits for a person", () => {
       // The game's chat server: lines in the inbox file, read by the service's own intake.
       let inbox = Buffer.alloc(0);
       const intake = createTellIntake({
-        settings: { ...s.settings, tellIntake: "record", agentChatName: "Support" },
+        settings: { ...s.settings, tellIntake: "on", agentChatName: "Support" },
         store: async () => store,
         exec: async (cmd) => {
           const offset = Number(cmd[5]);

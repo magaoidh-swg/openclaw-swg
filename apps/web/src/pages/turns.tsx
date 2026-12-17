@@ -148,7 +148,7 @@ export function TurnsPage() {
     >
       {names.data && !answered.length ? (
         <p className="text-sm text-muted-foreground">
-          No name is answered here yet. Switch &quot;Answered here&quot; on for a name on the{" "}
+          No name is answered here yet. Add a name, or save one kept from before an update, on the{" "}
           <Link className="underline underline-offset-4" to="/names">
             Names page
           </Link>

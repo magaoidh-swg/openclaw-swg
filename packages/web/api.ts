@@ -311,8 +311,8 @@ export interface WebOptions {
   };
   /**
    * The names players can tell in game, and the tells the service took in. Set when the service
-   * reads the game's tell inbox itself; unset: this server has neither page. `intake`: whether it
-   * only records (record) or also tells a refused sender why (answer-refusals). `chatName`: the one
+   * reads the game's tell inbox itself; unset: this server has neither page. `intake`: the setting
+   * `tellIntake`, `on` (or `off`, for a page that shows what the service does). `chatName`: the one
    * name the game's chat server writes tells for today. `modes`: what a name can be bound to;
    * `everyTool` marks a mode that is never bound to a name everyone may use. `actions` false: the
    * page only shows the names (the operator's actions are off).
@@ -416,7 +416,7 @@ function cookie(req: IncomingMessage, name: string): string | undefined {
   return undefined;
 }
 
-/** The names this server answers itself (Names page, "Answered here"): each has a prompt of its own. */
+/** The names this server answers itself (every name of the Names page, but one kept from before an update that waits for a person): each has a prompt of its own. */
 async function answeredNames(store: Store) {
   return (await store.tellNames()).filter((n) => n.answers);
 }
@@ -839,7 +839,7 @@ export function createWeb(o: WebOptions): WebHandler {
         const one = nameScope(l.scope);
         if (one) {
           const name = (await answeredNames(store)).find((n) => nameSlot(n.name) === `name:${one.name}`);
-          if (!name) return json(res, 400, { error: `scope: no name ${one.name} is answered here. A name's lessons are for a name the Names page has "Answered here" on` });
+          if (!name) return json(res, 400, { error: `scope: no name ${one.name} is answered here. A name's lessons are for a name of the Names page` });
           const tools = o.names?.modes.find((m) => m.name === name.mode)?.tools ?? [];
           if (one.tool && !tools.includes(one.tool)) return json(res, 400, { error: `scope: ${name.name} answers in the ${name.mode} mode, which has no tool ${one.tool}${tools.length ? ` (its tools: ${tools.join(", ")})` : ""}` });
         }
@@ -858,7 +858,7 @@ export function createWeb(o: WebOptions): WebHandler {
       try {
         const player = noteCharacter(body.player);
         const name = noteName(body.name);
-        if (!(await answeredNames(store)).some((n) => n.name.toLowerCase() === name)) return json(res, 400, { error: `name: no name ${name} is answered here. Notes are for a name the Names page has "Answered here" on` });
+        if (!(await answeredNames(store)).some((n) => n.name.toLowerCase() === name)) return json(res, 400, { error: `name: no name ${name} is answered here. Notes are for a name of the Names page` });
         const text = noteText(body.text);
         const full = noteRoom((await store.playerNotes({ player, name })).length, player, name);
         if (full) return json(res, 400, { error: full });
@@ -1019,7 +1019,7 @@ export function createWeb(o: WebOptions): WebHandler {
       const slot = `${promptOf[1]}:${promptOf[2]}`;
       // A name's prompt is for a name this server answers here: the runner reads it for that name's turns.
       if (promptOf[1] === "name") {
-        if (!(await answeredNames(store)).some((n) => nameSlot(n.name) === slot)) return json(res, 404, { error: `no name ${promptOf[2]} is answered here: a name's prompt is for a name the Names page has "Answered here" on` });
+        if (!(await answeredNames(store)).some((n) => nameSlot(n.name) === slot)) return json(res, 404, { error: `no name ${promptOf[2]} is answered here: a name's prompt is for a name of the Names page` });
       } else if (!isSlot(slot)) return json(res, 404, { error: `no prompt ${slot}: the prompts are ${PROMPT_SLOTS.join(", ")}` });
       const body = await readBody(req, CONTENT_BODY_MAX).catch(() => undefined);
       if (!body) return json(res, 400, { error: "the prompt is too long" });

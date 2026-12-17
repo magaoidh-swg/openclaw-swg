@@ -30,6 +30,7 @@ import { createResources, type Resources } from "./resources.js";
 import { askOver, newsUrlOf, writeOver } from "./voice.js";
 import { sharedStore, type Store } from "../../packages/core/store.js";
 import type { ApprovalPolicy } from "../../packages/core/approvals.js";
+import type { TellIntakeMode } from "../../packages/core/intake.js";
 import { createTailer } from "./tail.js";
 import {
   CHAT_NOISE,
@@ -106,8 +107,8 @@ export interface NgeSettings {
    * about a name the game does not write tells for.
    */
   chatNames: string[];
-  /** Whether the service itself reads the inbox (tells.ts): off, record (keep and route, say nothing) or answer-refusals. Default record. */
-  tellIntake: "off" | "record" | "answer-refusals";
+  /** Whether the service reads the game's inbox and answers it (tells.ts): on (the default) or off. */
+  tellIntake: TellIntakeMode;
   /** What is particular about this server's world, in the owner's words; shown with every situation report. */
   setting: string;
   /** Characters an agent changes only after a person approved the call. */

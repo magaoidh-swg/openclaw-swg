@@ -89,7 +89,7 @@ application uses, with an example for each.
 | Agent activity | Every tool call an agent or an operator made, with who made it (the agent by name), arguments and result | Filter by agent, tool, role, character, story, failed |
 | Settings, Holidays | The game's four shipped holidays: whether this game was started with each one's key, whether it runs now, and the approved events that name it, with what this server does about it | Nothing: a holiday is named on an event in the Canon, and its key is set in the game's configuration |
 | Game log | What the game server reported: logins, finished quests, what a scene's characters heard and said, a player's survey (the type and the best point it found, bridge 2) | Filter |
-| Tells | Every tell a player sent to one of this server's names: who sent it, where from when the game said, the name it went or would go to and that name's mode, or why it was refused, and whether the sender was told why | Filter by name and by decision |
+| Tells | Every tell a player sent to one of this server's names: who sent it, where from when the game said, the name it went to and that name's mode, or why it was refused, and whether the sender was told why | Filter by name and by decision |
 | Turns | Every answer this application's own agent gave to a player: who asked, what they wrote, the answer, how it ended and why, the tool calls the service recorded, the tokens | Filter by name and by how it stands; stop a turn that waits or runs |
 | Changes | What the game master changed in the game: scenes, quests, grants, spawns | End a scene, undo a change |
 | Given | Everything the game master gave or promised: totals by day, by agent and by character, the largest receivers, each gift with what it is worth and a link to its story, arc and approval, and today's budgets with what is left of each | Choose today, 7, 30 or 90 days |
@@ -101,7 +101,7 @@ application uses, with an example for each.
 |---|---|---|
 | Modes | Each mode as a card: what it is for, its tools, its limits, what waits for a person, who it may act on, and whether a token is set for it | Choose a mode's approval policy; set the test characters QA may change. Saved in the database; used from the agent's next call on |
 | Agents | This server's agents, one for each mode: what each is for, where it runs, whether it is on, how it connects, its last use | Switch one off or on; connect a program as one (its key is shown once), make a new key, take the key away |
-| Names | The names players can tell in game: each one's mode, who may use it (everyone, the server's team, or the characters you list), whether it is switched on, whether this application answers it and its limits, its greeting; and which names the game's chat server does not write tells for yet | Add a name, change one, switch one off, remove one, each with a form; switch "Answered here" on for a name in a mode this application can answer, and set its limits. A mode that holds every tool cannot be saved for everyone |
+| Names | The names players can tell in game: each one's mode, who may use it (everyone, the server's team, or the characters you list), whether it is switched on, its limits, its greeting; which names the game's chat server does not write tells for yet; and a name kept from before every name was answered here, which waits for a person | Add a name, change one, switch one off, remove one, each with a form, bound to a mode this application can answer, with its limits. A mode that holds every tool cannot be saved for everyone |
 | Tools, and one tool | Every tool, what an agent is told about it, and the modes whose key can use it, by title, each opening the Modes page | Run it with a form drawn from the tool's own description of its arguments: a list is rows, a group is its fields, and only the fields of the chosen action show |
 | Studio | Conversations with the authoring agent, and above each one what you are making and its model | Talk; choose the provider, the model, the effort and thinking for the conversation |
 | Feedback | What people said about tickets, stories, calls agents made and the Studio's replies, each with the copy of what it was about, open, used or dismissed | Dismiss, reopen, delete. Feedback itself is given on the ticket's page, the story's page, the Approvals page (each decided call and each that ran without asking) and under the Studio's replies |
@@ -313,15 +313,14 @@ support, game master, author or narrator. What each may do is on the **Modes** p
 ### Tells and names
 
 The service reads the tells players send to the game's agent name (the chat server's
-`agentChatName`) and keeps each one with where it would go. Open **Names** (under Setup), add that
-name and bind it to a mode; from then on **Tells** (under Records) shows each tell as "would go to
-Support (support)" or as refused, with the reason. For those names nothing answers a player from
-here: the agent that answers is the one on your agent host.
-
-A name can be **answered here** instead: switch it on in the name's form (for a name bound to
-support, the game master, staff, author or narrator). Its tells become turns of this application's own agent, each with the
-limits set below the switch, and each answer is on **Turns** (under Records), with **Stop** for
-one that runs. Two things must be true for a turn to run:
+`agentChatName`) and keeps each one with where it went. Open **Names** (under Setup), add that
+name and bind it to a mode (support, the game master, staff, author or narrator); from then on
+**Tells** (under Records) shows each tell as "to Support, answered here" or as refused, with the
+reason. Every name is **answered here**: its tells become turns of this application's own agent,
+each with the limits set on the name's form, and each answer is on **Turns** (under Records), with
+**Stop** for one that runs. A name kept from a version in which a name could be answered outside
+this application answers nothing until a person chooses its mode and saves it: the Names page and
+the Now page say so. Two things must be true for a turn to run:
 
 - The Studio's runner signs in to `/runner` with its own key: `GM_RUNNER_KEY` in `.env`, which the
   compose file gives the game master service (`SWG_MCP_RUNNER_KEY`) and the Studio
@@ -338,18 +337,13 @@ Feedback page, or the weekly one when it is switched on there, waits as a queued
 Studio claims it (every ten seconds) with the model of the job **Reviewing feedback** on the Settings
 page. A Studio with `STUDIO_RUNNER=false` runs no review: the run stays queued.
 
-On a server whose agent host also answers that name through its plugin, the player would get two
-answers: switch "Answered here" on only for a name the host does not answer.
-
 **The game master answered here.** A name bound to the game master mode and answered here also
 takes the game's events: a line heard or a fight in one of its scenes, a quest it wrote finished,
 something it placed found, a player with an open story back in the game. Each starts a quiet turn
 (nothing is sent to the player; the turn's note is on Turns), at most "Turns the game's events
 start in a day" (60 by default) while the Game master agent is on. Switch the name off to take no
 requests from players; events still reach it. A person's decision on a call a turn asked for, and
-a player's answer in a window a turn opened, start a turn in that turn's lane, for any mode. To move
-a game master from an agent host to here: turn the host's channel for this game off first, then
-switch "Answered here" on (the changelog, "Events start turns", has the steps).
+a player's answer in a window a turn opened, start a turn in that turn's lane, for any mode.
 
 **Names for the team.** Bind a name to the **Staff** mode for "The server's team" (GM, for the
 team's own requests: move me, give me this, spawn these around me, on the one who asked only), and
@@ -358,13 +352,10 @@ its chat server takes a list (issue #200); until then choose which one name the 
 `agentChatName` is, and list the names in the service's setting `chatNames` when the game has
 more.
 
-- **With an agent host and its channel plugin**, leave `tellIntake` at `record` (the default). The
-  plugin and the service read the same file, each from its own place, and only the host's agent
-  speaks.
-- **`answer-refusals`** makes the service tell a refused sender why, once in ten minutes. On a
-  server whose plugin also refuses senders (`access`), that would be two answers: use it only
-  where no plugin does.
-- **`off`** stops the reading and hides both pages.
+- **`tellIntake`** is `on` by default: the service reads the file, answers each name, and tells a
+  refused sender why, once in ten minutes. `record` and `answer-refusals`, its values from before,
+  are read as `on`.
+- **`off`** stops the reading and hides the Names, Tells and Turns pages.
 
 How it works, and what survives a restart: [a tell's way in](design/game-master.md#a-tells-way-in).
 

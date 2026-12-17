@@ -76,7 +76,7 @@ authority; there is no password in the settings.
 | `bulkCount` | `5` | Objects one `grant` gives before it is a bulk grant that waits for a person |
 | `budgetCharacterDay` | `100000` | Credits' worth one character is given in a UTC day before a gift waits for a person (an item counts 1,000) |
 | `budgetAgentDay` | `300000` | Credits' worth one agent gives in a UTC day before a gift waits for a person |
-| `tellIntake` | `off` | Whether this service reads the game's agent inbox: `off`, `record` (keep and route each tell and mail, and answer the names answered here), `answer-refusals` (also tell a refused sender why). On only when no agent host reads the same inbox |
+| `tellIntake` | `off` | Whether this service reads the game's agent inbox and answers it: `off` or `on` (`record` and `answer-refusals`, its values from before, are read as `on`). On only when nothing else reads the same inbox: it is one queue |
 | `agentChatName` | `GM` | The agent's name in game (`Core3.AgentChat.Name`), offered on the Names page |
 | `chatUrl` | none | The game's REST server, e.g. `https://game:44443`. Its key (`Core3.RESTServer.APIToken`) is `SWG_MCP_CHAT_TOKEN`, or the file `SWG_MCP_CHAT_TOKEN_FILE` |
 | `chatCaFile` | none | A PEM file trusted for the REST server's certificate |
@@ -490,7 +490,7 @@ Two modes (`drivers/core3/roles.ts`), with the same machinery as every driver
 
 With `tellIntake` on, `chatUrl` and the chat key set, this service long-polls the game's agent
 inbox. Each staff tell or mail to the agent's name is kept on the Tells page and routed by the
-Names page. A name bound to the staff mode with "Answered here" on becomes a turn of the
+Names page. A tell to a name bound to the staff mode becomes a turn of the
 runner: the Studio's runner (which signs in with `SWG_MCP_RUNNER_KEY`, or `SWG_MCP_TOKEN_AUTHOR` while none is set, as on every driver)
 claims it, the model gets the staff mode's tools for the one who asked, and the answer goes
 back through the reply endpoint. The Turns page shows each turn. The game's own events (from
@@ -525,9 +525,9 @@ To move a server from an agent host to this service, with nothing read twice:
    account stopped) and restart its gateway. From now until step 4 nothing reads the inbox.
 2. Settings page: the job "Answering a player in game" has its model and key. The Studio runs
    beside this service with the same `SWG_MCP_RUNNER_KEY` (its `STUDIO_RUNNER_KEY`) and `SWG_MCP_TOKEN_AUTHOR`.
-3. This service: `tellIntake` `record`, `chatUrl`, `SWG_MCP_CHAT_TOKEN`; restart it.
+3. This service: `tellIntake` `on`, `chatUrl`, `SWG_MCP_CHAT_TOKEN`; restart it.
 4. Names page: the agent's name, bound to the staff mode, access staff (the admin level the
-   game's `MinAdminLevel` lets through, or higher), "Answered here" on. Agents page: Staff on.
+   game's `MinAdminLevel` lets through, or higher). Agents page: Staff on.
 5. Turns page: a staff member's next tell shows a turn.
 
 **A warp to another planet** is `player action=warp planet=<planet>` (the fork's `GameMaster:_move`

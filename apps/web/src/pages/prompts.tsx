@@ -355,7 +355,7 @@ export function PromptsPage() {
             {!views.actions ? <p className="text-sm text-muted-foreground">This server does not let the web application change its prompts (SWG_MCP_WEB_ACTIONS): they can be read here.</p> : null}
             <Section title="The names in game">
               <p className="text-sm text-muted-foreground">
-                What the runner's turns for each name answered here work from. A name starts with its mode's prompt; a version is this server's own. An agent connected from outside is given the mode's prompt, never these.
+                What the runner's turns for each name answered here work from. A name starts with its mode's prompt; a version is this server's own. A program connected over MCP is given the mode's prompt, never these.
               </p>
               {views.names.length ? (
                 <Cards
@@ -370,7 +370,7 @@ export function PromptsPage() {
                 />
               ) : (
                 <Empty>
-                  No name is answered here. On the <Link to="/names">Names page</Link>, a name with “Answered here” on gets a prompt of its own.
+                  No name is answered here. Each name of the <Link to="/names">Names page</Link> gets a prompt of its own.
                 </Empty>
               )}
             </Section>

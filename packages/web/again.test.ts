@@ -102,7 +102,7 @@ describe("the data API, open and behind a password", () => {
     return { store, saved, post, listed, id };
   }
 
-  it("open: no key for Developer or QA, the page is told why and what to set, and Support still connects", async () => {
+  it("open: no key for Developer or QA, the page is told why and what to set, and Support runs here, with no key to make", async () => {
     const { post, listed, id } = await startWith(undefined);
     const shown = await listed();
     expect(shown.password).toBe(false);
@@ -121,9 +121,11 @@ describe("the data API, open and behind a password", () => {
     }
     // no key was made
     expect((await listed()).agents.filter((a) => a.keyed)).toEqual([]);
+    // Support runs in this application (issue #229): it is refused, not asked again, and no key is made
     const support = await post(`agents/${await id("support")}/connect`);
-    expect(support.status).toBe(200);
-    expect(String(support.body.token)).toMatch(/^swgm_/);
+    expect(support.status).toBe(409);
+    expect(String(support.body.error)).toContain("runs in this application");
+    expect((await listed()).agents.filter((a) => a.keyed)).toEqual([]);
     // switching Developer off and on stays a harmless action
     expect((await post(`agents/${await id("developer")}/off`)).status).toBe(200);
     expect((await post(`agents/${await id("developer")}/on`)).status).toBe(200);
@@ -175,8 +177,8 @@ describe("the data API, open and behind a password", () => {
     expect(String(made.body.token)).toMatch(/^swgm_/);
     // a key that replaces it asks again too
     expect((await post(`agents/${developer}/connect`)).status).toBe(403);
-    // a key that is not as good as a shell does not ask
-    expect((await post(`agents/${await id("support")}/connect`)).status).toBe(200);
+    // an agent that runs here is refused before any password is asked
+    expect((await post(`agents/${await id("support")}/connect`)).status).toBe(409);
 
     expect((await post("modes/developer", { policy: "none" })).body).toMatchObject({ again: true });
     expect((await post("modes/developer", { policy: "none", password: PASSWORD })).status).toBe(200);

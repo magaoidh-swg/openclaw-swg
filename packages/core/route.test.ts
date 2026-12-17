@@ -4,13 +4,28 @@ import { checkName, NameProblem, needsSender, refusalAnswer, routeTell, type Tel
 import { parseInboxLine, parseStaffFlags, tellKey } from "./tells.ts";
 import { limitsOf, TURN_LIMITS_DEFAULT } from "./turns.ts";
 
-const name = (over: Partial<TellName> & { name: string }): TellName => ({ mode: "support", access: "everyone", characters: [], on: true, greeting: "", answers: false, limits: limitsOf(undefined), ...over });
-const NAMES = [name({ name: "Support" }), name({ name: "Writer", mode: "author", access: "staff" }), name({ name: "Testers", mode: "qa", access: "list", characters: ["kira"] }), name({ name: "Closed", on: false })];
-const RULES = { modes: ["developer", "qa", "support", "author"], ownerOnly: ["developer"] };
+const name = (over: Partial<TellName> & { name: string }): TellName => ({ mode: "support", access: "everyone", characters: [], on: true, greeting: "", answers: true, limits: limitsOf(undefined), ...over });
+const NAMES = [name({ name: "Support" }), name({ name: "Writer", mode: "author", access: "staff" }), name({ name: "Testers", mode: "support", access: "list", characters: ["kira"] }), name({ name: "Closed", on: false })];
+const RULES = { modes: ["developer", "qa", "support", "author"], ownerOnly: ["developer"], inside: ["support", "author"] };
 
 describe("routing a tell", () => {
   it("routes a tell to a name everyone may use, whatever case the name was typed in", () => {
-    expect(routeTell({ from: "Kira", to: "support", text: "my quest item is gone" }, NAMES)).toEqual({ decision: "routed", reason: "", name: "Support", mode: "support", note: "would go to Support (support)" });
+    expect(routeTell({ from: "Kira", to: "support", text: "my quest item is gone" }, NAMES)).toEqual({ decision: "routed", reason: "", name: "Support", mode: "support", note: "to Support (support), answered here" });
+  });
+
+  it("a name kept from before every name was answered here (#229) answers nothing and says nothing, and the game is not asked", () => {
+    const kept = [...NAMES, name({ name: "Old", answers: false }), name({ name: "OldTeam", mode: "author", access: "staff", answers: false }), name({ name: "OldOff", answers: false, on: false })];
+    const r = routeTell({ from: "kira", to: "Old", text: "hello?" }, kept);
+    expect(r).toMatchObject({ decision: "refused", reason: "waiting", name: "Old", mode: "support" });
+    expect(r.note).toContain("waits for a person to choose its mode and save it on the Names page");
+    expect(refusalAnswer(r, kept.find((n) => n.name === "Old"))).toBeUndefined();
+    // switched off as well: still not a word, as before the update
+    const off = routeTell({ from: "kira", to: "OldOff", text: "hello?" }, kept);
+    expect(off.reason).toBe("off");
+    expect(refusalAnswer(off, kept.find((n) => n.name === "OldOff"))).toBeUndefined();
+    // nothing is asked of the game for a name that answers nothing
+    expect(needsSender({ from: "tobin", to: "OldTeam", text: "hi" }, kept)).toBe(false);
+    expect(routeTell({ from: "tobin", to: "OldTeam", text: "hi" }, kept).reason).toBe("waiting");
   });
 
   it("refuses with one reason each: no such name, switched off, not allowed, the name itself, no text", () => {
@@ -60,32 +75,33 @@ describe("routing a tell", () => {
     expect(answer("tobin", "Nobody")).toBeUndefined();
     expect(answer("tobin", "Support", "")).toBeUndefined();
     expect(answer("Support", "Support")).toBeUndefined();
+    // routed: nothing to refuse
     expect(answer("tobin", "Support")).toBeUndefined();
   });
 });
 
 describe("saving a name", () => {
   it("keeps what a person asked for, tidied", () => {
-    expect(checkName({ name: " Support ", mode: "Support", access: "everyone", greeting: " Hello. " }, RULES)).toEqual({ name: "Support", mode: "support", access: "everyone", characters: [], on: true, greeting: "Hello.", answers: false, limits: TURN_LIMITS_DEFAULT });
-    expect(checkName({ name: "Testers", mode: "qa", access: "list", characters: "Kira, tobin kira", on: false }, RULES)).toMatchObject({ characters: ["kira", "tobin"], on: false });
+    expect(checkName({ name: " Support ", mode: "Support", access: "everyone", greeting: " Hello. " }, RULES)).toEqual({ name: "Support", mode: "support", access: "everyone", characters: [], on: true, greeting: "Hello.", answers: true, limits: TURN_LIMITS_DEFAULT });
+    expect(checkName({ name: "Testers", mode: "support", access: "list", characters: "Kira, tobin kira", on: false }, RULES)).toMatchObject({ characters: ["kira", "tobin"], on: false });
     // a list that is not asked for is not kept
     expect(checkName({ name: "Writer", mode: "author", access: "staff", characters: ["kira"] }, RULES).characters).toEqual([]);
   });
 
-  it("answers a name here only in a mode the runner may run, and with limits in range", () => {
+  it("binds a name only to a mode the runner may run, answers every name saved, and keeps limits in range", () => {
     const inside = { ...RULES, inside: ["support"] };
-    expect(checkName({ name: "Support", mode: "support", access: "everyone", answers: true, limits: { calls: 10 } }, inside)).toMatchObject({ answers: true, limits: { ...TURN_LIMITS_DEFAULT, calls: 10 } });
+    expect(checkName({ name: "Support", mode: "support", access: "everyone", limits: { calls: 10 } }, inside)).toMatchObject({ answers: true, limits: { ...TURN_LIMITS_DEFAULT, calls: 10 } });
+    // there is no switch any more: a page or a program that still sends answers: false saves a name that is answered (#229)
+    expect(checkName({ name: "Support", mode: "support", access: "everyone", answers: false }, inside).answers).toBe(true);
     // the developer's mode is never answered here, whoever may use the name
-    expect(() => checkName({ name: "Owner", mode: "developer", access: "staff", answers: true }, inside)).toThrow(/cannot answer Owner in the developer mode: only support can be answered here/);
-    expect(() => checkName({ name: "Testers", mode: "qa", access: "list", characters: ["kira"], answers: true }, inside)).toThrow(NameProblem);
-    expect(() => checkName({ name: "Support", mode: "support", access: "everyone", answers: true }, RULES)).toThrow(/no mode can be answered here yet/);
-    expect(() => checkName({ name: "Support", mode: "support", access: "everyone", answers: true, limits: { seconds: 2 } }, inside)).toThrow("Seconds for one turn: a whole number from 30 to 900.");
-    // a routed tell says whether it is answered here
-    expect(routeTell({ from: "kira", to: "Support", text: "hi" }, [name({ name: "Support", answers: true })]).note).toBe("to Support (support), answered here");
+    expect(() => checkName({ name: "Owner", mode: "developer", access: "staff" }, inside)).toThrow(/cannot answer Owner in the developer mode: a name is bound to support. Choose one of them/);
+    expect(() => checkName({ name: "Testers", mode: "qa", access: "list", characters: ["kira"] }, inside)).toThrow(NameProblem);
+    expect(() => checkName({ name: "Support", mode: "support", access: "everyone" }, { ...RULES, inside: [] })).toThrow(/this server has no mode its runner can answer/);
+    expect(() => checkName({ name: "Support", mode: "support", access: "everyone", limits: { seconds: 2 } }, inside)).toThrow("Seconds for one turn: a whole number from 30 to 900.");
   });
 
   it("refuses a mode for the team (staff) for everyone, and keeps a lowest admin level for a team's name", () => {
-    const rules = { ...RULES, modes: [...RULES.modes, "staff"], staffOnly: ["staff"] };
+    const rules = { ...RULES, modes: [...RULES.modes, "staff"], staffOnly: ["staff"], inside: [...RULES.inside, "staff"] };
     expect(() => checkName({ name: "GM", mode: "staff", access: "everyone" }, rules)).toThrow(/so any player could ask it for credits/);
     expect(checkName({ name: "GM", mode: "staff", access: "staff", level: "15" }, rules)).toMatchObject({ mode: "staff", access: "staff", level: 15 });
     expect(checkName({ name: "GM", mode: "staff", access: "list", characters: "mira" }, rules).level).toBeUndefined();
@@ -105,11 +121,11 @@ describe("saving a name", () => {
     expect(parseStaffFlags("level=34 god=true admin=true adminLevel=50")).toEqual({ god: true, admin: true, adminLevel: 50 });
   });
 
-  it("refuses the developer mode for everyone, and allows it for staff or a list", () => {
+  it("refuses the developer mode for everyone because it holds every tool, and for anyone else because no name leads to it", () => {
     expect(() => checkName({ name: "Owner", mode: "developer", access: "everyone" }, RULES)).toThrow(NameProblem);
     expect(() => checkName({ name: "Owner", mode: "developer", access: "everyone" }, RULES)).toThrow(/holds every tool/);
-    expect(checkName({ name: "Owner", mode: "developer", access: "staff" }, RULES).mode).toBe("developer");
-    expect(checkName({ name: "Owner", mode: "developer", access: "list", characters: ["kira"] }, RULES).access).toBe("list");
+    expect(() => checkName({ name: "Owner", mode: "developer", access: "staff" }, RULES)).toThrow(/cannot answer Owner in the developer mode/);
+    expect(() => checkName({ name: "Owner", mode: "developer", access: "list", characters: ["kira"] }, RULES)).toThrow(/cannot answer Owner in the developer mode/);
   });
 
   it("refuses what is not a name, a mode, an access or a line", () => {

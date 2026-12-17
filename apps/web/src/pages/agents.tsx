@@ -1,7 +1,8 @@
 // Agents: the AI agents of this server, one for each mode, defined by the product. Each can be
-// switched off, which refuses it whatever key it comes with. An agent that runs outside this
-// application connects with a key: one made here (shown once; the server keeps only a hash of it)
-// or its mode's key in the server's configuration. Agents made by hand are listed after them.
+// switched off, which refuses it whatever key it comes with. Every agent runs in this application
+// but QA and the developer, which are programs that connect with a key (a test runner, a coding
+// agent): one made here (shown once; the server keeps only a hash of it) or its mode's key in the
+// server's configuration. Agents made by hand are listed after them.
 import { useState } from "react";
 import { Link } from "react-router";
 import { toast } from "sonner";
@@ -37,7 +38,7 @@ function KeyOnce({ made, onDone }: { made: NewAgent; onDone: () => void }) {
       <CardHeader>
         <CardTitle className="text-base">Connect a program as {made.agent.name}: copy this now</CardTitle>
         <CardDescription>
-          Paste it into the program that will act as {made.agent.name}: your agent host (such as OpenClaw) or a coding tool. This is the only time the key is shown: the server keeps a fingerprint of it and cannot show it again. If it is lost, make a new one. Whoever has
+          Paste it into the program that will act as {made.agent.name}: a coding agent or a test runner. This is the only time the key is shown: the server keeps a fingerprint of it and cannot show it again. If it is lost, make a new one. Whoever has
           it can do what the {made.agent.role} mode may do, so put it only where the agent runs.
         </CardDescription>
       </CardHeader>
@@ -100,7 +101,7 @@ function AgentCard({ agent, list, title, onChanged, onKey }: { agent: Agent; lis
         <CardTitle className="flex flex-wrap items-center gap-2 text-base">
           {agent.name}
           <Badge variant={state === "on" ? "default" : "outline"}>{state === "on" ? "on" : "off"}</Badge>
-          <Badge variant="secondary">{agent.runs === "here" ? "runs in this application" : "runs outside, on your agent host"}</Badge>
+          <Badge variant="secondary">{agent.runs === "here" ? "runs in this application" : "a program that connects with a key"}</Badge>
         </CardTitle>
         <CardDescription>{agent.about}</CardDescription>
       </CardHeader>
@@ -186,6 +187,11 @@ function AgentCard({ agent, list, title, onChanged, onKey }: { agent: Agent; lis
                     Connect a program
                   </Button>
                 )
+              ) : agent.keyed && !agent.refused ? (
+                // a key made before this agent ran here: it is only taken away, never made again
+                <Button size="sm" variant="ghost" onClick={() => setAsking("disconnect")}>
+                  Take the key away
+                </Button>
               ) : null}
             </div>
           )
@@ -268,7 +274,7 @@ export function AgentsPage() {
   return (
     <Page
       title="Agents"
-      hint="The AI agents of this server, one for each mode. Each works in its mode and nothing else, can be switched off, and is named in the activity log, the approvals and the budgets. An agent that runs outside this application connects with a key."
+      hint="The AI agents of this server, one for each mode. Each works in its mode and nothing else, can be switched off, and is named in the activity log, the approvals and the budgets. Every one runs in this application except QA and the Developer: a test runner or a coding agent you run, which connects with a key."
     >
       <Loading of={loaded}>
         {(list: AgentList) => {

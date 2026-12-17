@@ -27,14 +27,15 @@ export const REASON_WORDS: Record<string, string> = {
   no_name: "No such name",
   off: "The name is switched off",
   not_allowed: "The sender may not use this name",
+  waiting: "The name waits for a person to choose its mode and save it",
   self: "Sent by one of the names themselves",
   empty: "No text",
 };
 
-/** Whether a routed tell went to a name this application answers (the service's note says so). */
+/** Whether a routed tell went to a name this application answers (the service's note says so); not a tell recorded before every name was answered here. */
 export const answeredHere = (tell: { decision: string; note?: string }): boolean => tell.decision === "routed" && (tell.note ?? "").endsWith("answered here");
 
-/** What was decided about a tell, in a few words: "Would go to Support (support)", "To Support, answered here", "Refused: no such name". */
+/** What was decided about a tell, in a few words: "To Support, answered here", "Refused: no such name"; "Would go to Support (support)" for one recorded before every name was answered here. */
 export function decisionText(tell: { decision: string; reason: string; name?: string; mode?: string; note?: string }): string {
   if (answeredHere(tell)) return `To ${tell.name ?? "a name"}, answered here`;
   if (tell.decision === "routed") return `Would go to ${tell.name ?? "a name"}${tell.mode ? ` (${tell.mode})` : ""}`;
@@ -44,9 +45,20 @@ export function decisionText(tell: { decision: string; reason: string; name?: st
 
 /** What the service does with the inbox, from its setting `tellIntake`. */
 export function intakeText(intake: string): string {
-  if (intake === "answer-refusals") return "This service reads the game's tells, records where each would go, and tells a refused sender why, at most once in ten minutes. A name set to be answered here is answered by this application's own agent; the others are recorded only.";
-  if (intake === "record") return "This service reads the game's tells and records where each would go. A name set to be answered here is answered by this application's own agent; for every other name it says nothing to players.";
-  return "This service does not read the game's tells.";
+  if (intake === "off") return "This service does not read the game's tells.";
+  return "This service reads the game's tells and records where each went. This application's own agent answers every name, and a refused sender is told why, at most once in ten minutes.";
+}
+
+/** What a name kept from before every name was answered here (issue #229) is, and what a person does about it. */
+export const waitingText = (name: { name: string }) =>
+  `${name.name} was answered outside this application before an update. Nothing answers it now: its tells are recorded and refused without a word, and the game's events start nothing for it, until a person chooses its mode and saves it.`;
+
+/** One sentence about every such name, for the top of the Names page and the Now page; undefined when there is none. */
+export function waitingNamesText(names: ReadonlyArray<{ name: string; answers: boolean }>): string | undefined {
+  const waiting = names.filter((n) => !n.answers).map((n) => n.name);
+  if (!waiting.length) return undefined;
+  const which = waiting.length === 1 ? `The name ${waiting[0]} was` : `The names ${waiting.slice(0, -1).join(", ")} and ${waiting[waiting.length - 1]} were`;
+  return `${which} answered outside this application before an update, and nothing answers ${waiting.length === 1 ? "it" : "them"} now. A person must choose a mode for each on the Names page and save it: then this application answers it. Nothing starts answering by itself.`;
 }
 
 /** The limits of a name's turns, as the form asks for them. */
@@ -118,7 +130,7 @@ export const turnStateWords = (state: string) => TURN_STATE_WORDS[state] ?? { la
  * What stops this form from being saved, as a sentence; undefined when nothing does. The service
  * checks again (packages/core/route.ts): this is so the person hears it before they press Save.
  */
-export function nameProblem(form: { name: string; mode: string; access: string; characters: string; answers?: boolean; level?: string }, modes: ReadonlyArray<{ name: string; title: string; everyTool: boolean; inside?: boolean; forStaff?: boolean }>): string | undefined {
+export function nameProblem(form: { name: string; mode: string; access: string; characters: string; level?: string }, modes: ReadonlyArray<{ name: string; title: string; everyTool: boolean; inside?: boolean; forStaff?: boolean }>): string | undefined {
   if (!form.name.trim()) return "Give the name players type after /tell.";
   if (!/^[A-Za-z][A-Za-z0-9'-]{1,39}$/.test(form.name.trim())) return "A name is one word of 2 to 40 letters, digits, ' or -, starting with a letter.";
   const mode = modes.find((m) => m.name === form.mode);
@@ -127,6 +139,6 @@ export function nameProblem(form: { name: string; mode: string; access: string; 
   if (mode.forStaff && form.access === "everyone") return `The ${mode.title} mode gives the one who asks what they ask for, so any player could ask it for credits: choose the server's team or a list of characters.`;
   if (form.access === "staff" && form.level !== undefined && form.level.trim() !== "" && !/^(?:\d|[1-9]\d|100)$/.test(form.level.trim())) return "The admin level is a whole number from 0 (any admin) to 100.";
   if (form.access === "list" && !form.characters.trim()) return "Name at least one character who may use it.";
-  if (form.answers && !mode.inside) return `This application cannot answer a name in the ${mode.title} mode: switch "Answered here" off, or choose a mode it can answer.`;
+  if (!mode.inside) return `This application cannot answer a name in the ${mode.title} mode: choose a mode it can answer.`;
   return undefined;
 }

@@ -2,13 +2,13 @@
 // decided about a tell, in plain words, and what the form says before the service is asked.
 import { describe, expect, it } from "vitest";
 import { checkName, NAME_ACCESS, NameProblem, routeTell, TELL_REFUSALS } from "../core/route.ts";
-import { ACCESS, ACCESS_WORDS, accessText, accessWords, answeredHere, decisionText, intakeText, LIMIT_WORDS, nameProblem, REASON_WORDS, TURN_STATE_WORDS, turnStateWords, turnTokensText, unpricedLimitText } from "../../apps/web/src/lib/names.ts";
+import { ACCESS, ACCESS_WORDS, accessText, accessWords, answeredHere, decisionText, intakeText, LIMIT_WORDS, nameProblem, REASON_WORDS, TURN_STATE_WORDS, turnStateWords, turnTokensText, unpricedLimitText, waitingNamesText, waitingText } from "../../apps/web/src/lib/names.ts";
 import { TELL_INTAKE } from "../../drivers/swg-source/tells.ts";
 import { TURN_LIMITS_DEFAULT, TURN_LIMITS_RANGE, TURN_STATES } from "../core/turns.ts";
 
 const MODES = [
   { name: "developer", title: "Developer", everyTool: true },
-  { name: "support", title: "Support", everyTool: false },
+  { name: "support", title: "Support", everyTool: false, inside: true },
 ];
 
 describe("the Names page", () => {
@@ -29,7 +29,7 @@ describe("the Names page", () => {
 
   it("says what stops a form before the service is asked, and the service agrees", () => {
     const form = { name: "Support", mode: "support", access: "everyone", characters: "" };
-    const rules = { modes: MODES.map((m) => m.name), ownerOnly: ["developer"] };
+    const rules = { modes: MODES.map((m) => m.name), ownerOnly: ["developer"], inside: MODES.filter((m) => m.inside).map((m) => m.name) };
     expect(nameProblem(form, MODES)).toBeUndefined();
     expect(() => checkName(form, rules)).not.toThrow();
     for (const bad of [{ ...form, name: "" }, { ...form, name: "two words" }, { ...form, mode: "" }, { ...form, mode: "developer" }, { ...form, access: "list" }]) {
@@ -37,14 +37,25 @@ describe("the Names page", () => {
       expect(() => checkName(bad, rules)).toThrow(NameProblem);
     }
     expect(nameProblem({ ...form, mode: "developer" }, MODES)).toContain("holds every tool");
-    expect(nameProblem({ ...form, mode: "developer", access: "staff" }, MODES)).toBeUndefined();
+    // no name leads to the developer's mode, whoever may use it: this application cannot answer it
+    expect(nameProblem({ ...form, mode: "developer", access: "staff" }, MODES)).toMatch(/cannot answer a name in the Developer mode/);
+    expect(() => checkName({ ...form, mode: "developer", access: "staff" }, rules)).toThrow(NameProblem);
     expect(nameProblem({ ...form, access: "list", characters: "kira" }, MODES)).toBeUndefined();
   });
 
   it("says what the service does with the game's tells, for each setting", () => {
     for (const mode of TELL_INTAKE) expect(intakeText(mode).length).toBeGreaterThan(20);
-    expect(intakeText("record")).toContain("says nothing to players");
-    expect(intakeText("answer-refusals")).toContain("once in ten minutes");
+    expect(intakeText("on")).toContain("answers every name");
+    expect(intakeText("off")).toContain("does not read");
+  });
+
+  it("says that a name kept from before every name was answered here waits for a person, and that nothing answers by itself (#229)", () => {
+    const n = (name: string, answers: boolean) => ({ name, answers });
+    expect(waitingNamesText([n("Holocron", true)])).toBeUndefined();
+    expect(waitingNamesText([n("Holocron", true), n("Support", false)])).toMatch(/^The name Support was answered outside this application before an update, and nothing answers it now\. A person must choose a mode for each on the Names page/);
+    expect(waitingNamesText([n("Support", false), n("Writer", false), n("GM", false)])).toMatch(/^The names Support, Writer and GM were .* nothing answers them now/);
+    expect(waitingNamesText([n("Support", false)])).toContain("Nothing starts answering by itself");
+    expect(waitingText({ name: "Support" })).toContain("until a person chooses its mode and saves it");
   });
 });
 
@@ -55,7 +66,9 @@ describe("the Tells page", () => {
 
   it("says what was decided in a few words", () => {
     const names = [{ name: "Support", mode: "support", access: "everyone" as const, characters: [], on: true, greeting: "", answers: false, limits: TURN_LIMITS_DEFAULT }];
-    expect(decisionText(routeTell({ from: "kira", to: "support", text: "hi" }, names))).toBe("Would go to Support (support)");
+    expect(decisionText(routeTell({ from: "kira", to: "support", text: "hi" }, names))).toBe("Refused: the name waits for a person to choose its mode and save it");
+    // a tell recorded before every name was answered here keeps its words
+    expect(decisionText({ decision: "routed", reason: "", name: "Support", mode: "support", note: "would go to Support (support)" })).toBe("Would go to Support (support)");
     expect(decisionText(routeTell({ from: "kira", to: "Writer", text: "hi" }, names))).toBe("Refused: no such name");
     expect(decisionText({ decision: "refused", reason: "not_allowed", name: "Writer" })).toBe("Refused: the sender may not use this name");
     expect(decisionText({ decision: "refused", reason: "something new" })).toBe("Refused: something new");
@@ -81,10 +94,10 @@ describe("the Turns page and a name answered here", () => {
     for (const l of LIMIT_WORDS) expect([l.min, l.max]).toEqual([...TURN_LIMITS_RANGE[l.key]]);
   });
 
-  it("answers a name here only in a mode the runner knows, as the service does", () => {
-    expect(nameProblem({ ...form, answers: true }, MODES_INSIDE)).toBeUndefined();
-    expect(nameProblem({ ...form, mode: "author", answers: true }, MODES_INSIDE)).toMatch(/cannot answer a name in the Author mode/);
-    expect(() => checkName({ ...form, mode: "author", answers: true }, { modes: MODES_INSIDE.map((m) => m.name), ownerOnly: ["developer"], inside: ["support"] })).toThrow(NameProblem);
+  it("binds a name only to a mode the runner knows, as the service does", () => {
+    expect(nameProblem(form, MODES_INSIDE)).toBeUndefined();
+    expect(nameProblem({ ...form, mode: "author" }, MODES_INSIDE)).toMatch(/cannot answer a name in the Author mode/);
+    expect(() => checkName({ ...form, mode: "author" }, { modes: MODES_INSIDE.map((m) => m.name), ownerOnly: ["developer"], inside: ["support"] })).toThrow(NameProblem);
   });
 
   it("never binds the staff mode to a name everyone may use, and asks a lowest admin level as a number", () => {

@@ -81,7 +81,7 @@ export interface TellName {
   characters: string[];
   on: boolean;
   greeting: string;
-  /** This application answers its tells itself (the runner); off: they are recorded only. */
+  /** False only for a name kept from before every name was answered here (issue #229): nothing answers it until a person saves it. */
   answers: boolean;
   /** The limits of its turns. */
   limits: TurnLimits;
@@ -187,7 +187,7 @@ export interface TurnDetail {
 export interface NameList {
   /** Whether this server lets the web application change the names. */
   actions: boolean;
-  /** What the service does with the game's tells: record, or answer-refusals. */
+  /** Whether the service reads the game's tells: on, or off. */
   intake: string;
   /** The one name the game's chat server writes tells for today. */
   chatName: string;
@@ -1212,7 +1212,7 @@ export const api = {
   /** The names players can tell in game, what a name can be bound to, and what the service does with the game's tells. */
   names: () => request<NameList>("/api/names"),
   /** Add a name, or change the one with this name. */
-  saveName: (name: { name: string; mode: string; access: string; characters: string; on: boolean; greeting: string; answers: boolean; limits: Partial<TurnLimits>; level?: number; events?: string[] }) => post<{ names: TellName[] }>("/api/names", name),
+  saveName: (name: { name: string; mode: string; access: string; characters: string; on: boolean; greeting: string; limits: Partial<TurnLimits>; level?: number; events?: string[] }) => post<{ names: TellName[] }>("/api/names", name),
   removeName: (name: string) => post<{ names: TellName[] }>(`/api/names/${encodeURIComponent(name)}/remove`, {}),
   /** The runner's turns, newest first. */
   turns: (filter: { name?: string; state?: string; player?: string } = {}) => {

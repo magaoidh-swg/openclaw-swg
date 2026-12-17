@@ -17,6 +17,7 @@ import { ago, eventText, pretty, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
 import { stepWaits } from "@/lib/zones";
 import { useHas } from "@/lib/server";
+import { waitingNamesText } from "@/lib/names";
 import { CharacterActions, StopSwitch, StoryActions } from "@/pages/operate";
 import { ScheduleLine } from "@/components/arc-schedule";
 import { FeedbackBox } from "@/components/feedback";
@@ -85,14 +86,23 @@ function AutonomyLines({ list, onSaved }: { list?: ModeList; onSaved: () => void
   );
 }
 
-function Warnings({ failing, ceilings }: { failing: FailingJob[]; ceilings: NonNullable<Overview["voiceCeilings"]> }) {
-  if (!failing.length && !ceilings.length) return null;
+function Warnings({ failing, ceilings, waiting }: { failing: FailingJob[]; ceilings: NonNullable<Overview["voiceCeilings"]>; waiting?: string }) {
+  if (!failing.length && !ceilings.length && !waiting) return null;
   return (
     <Card className="border-amber-500/60" role="alert">
       <CardHeader>
         <CardTitle className="text-base">Needs a look</CardTitle>
       </CardHeader>
       <CardContent className="flex flex-col gap-2 text-sm">
+        {waiting ? (
+          // names kept from before every name was answered here (issue #229): nothing answers them until a person saves each
+          <p>
+            {waiting}{" "}
+            <Link className="underline underline-offset-4" to="/names">
+              Names
+            </Link>
+          </p>
+        ) : null}
         {failing.map((f) => (
           <p key={`job-${f.job}`}>
             <span className="font-medium">{JOB_WORDS[f.job] ?? f.job}</span> has failed {f.failures} times in a row since {when(f.since)} (<span className="font-mono text-xs">{f.error}</span>). See <Link className="underline underline-offset-4" to="/usage">Model use</Link>, and try its
@@ -120,12 +130,13 @@ export function NowPage() {
   const calls = useLoad(() => api.get<ToolCall[]>("calls?limit=15"), []);
   const events = useLoad(() => (there("events") ? api.get<GameEvent[]>("events?limit=15") : Promise.resolve([] as GameEvent[])), [there("events")]);
   const modes = useLoad(() => (there("modes") ? api.modes() : Promise.resolve(undefined)), [there("modes")]);
+  const names = useLoad(() => (there("names") ? api.names().catch(() => undefined) : Promise.resolve(undefined)), [there("names")]);
   return (
     <Page title="Now" hint="What the game master is doing on this server.">
       <Loading of={overview}>
         {(o) => (
           <>
-            <Warnings failing={failing.data ?? []} ceilings={o.voiceCeilings ?? []} />
+            <Warnings failing={failing.data ?? []} ceilings={o.voiceCeilings ?? []} waiting={waitingNamesText(names.data?.names ?? [])} />
             <AutonomyLines list={modes.data} onSaved={() => modes.reload()} />
             {there("arcs") ? <ScheduleLine /> : null}
             <div className="grid grid-cols-2 gap-3 md:grid-cols-4">

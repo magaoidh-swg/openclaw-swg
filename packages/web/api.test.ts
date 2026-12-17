@@ -1086,7 +1086,7 @@ describe("modes", () => {
 describe("agents in the data API", () => {
   async function startWith(actions: boolean) {
     const store = await openStore({});
-    const agents = createAgents({ store: async () => store, role: (name) => name === "support" || name === "developer" });
+    const agents = createAgents({ store: async () => store, role: (name) => name === "qa" || name === "developer" });
     const web = createWeb({
       password: PASSWORD,
       store: async () => store,
@@ -1113,24 +1113,24 @@ describe("agents in the data API", () => {
     const first = await listed();
     expect(first.actions).toBe(true);
     expect(first.agents.map((a) => [a.name, a.role, a.defined, a.runs, a.keyed])).toEqual([
-      ["Support", "support", "support", "outside", false],
+      ["QA", "qa", "qa", "outside", false],
       ["Developer", "developer", "developer", "outside", false],
     ]);
     // the tokens of the configuration are listed by variable, never by value
     expect(first.fixed).toEqual([{ role: "developer", variable: "SWG_MCP_TOKEN" }]);
     const support = first.agents[0]?.id ?? "";
     // nothing is added: the agents are the server's own
-    const add = await post("agents", { name: "Holocron for players", mode: "support" });
+    const add = await post("agents", { name: "Holocron for players", mode: "qa" });
     expect(add.status).toBe(404);
     expect(((await add.json()) as { error: string }).error).toContain("Connect a program as one of them");
 
     const made = await post(`agents/${support}/connect`);
     expect(made.status).toBe(200);
     const body = (await made.json()) as { agent: { id: string; name: string; keyed: boolean }; token: string };
-    expect(body.agent).toMatchObject({ id: support, name: "Support", keyed: true });
+    expect(body.agent).toMatchObject({ id: support, name: "QA", keyed: true });
     expect(body.token).toMatch(/^swgm_[A-Za-z0-9_-]{43}$/);
-    await store.recordCall({ ts: "2026-12-16T12:10:00.000Z", role: "support", client: "c", tool: "inspect", args: "{}", result: "ok", isError: false, ms: 3, agent: support });
-    await store.addApproval({ role: "support", client: "c", agent: support, tool: "grant", args: "{}", reason: "every change waits", expires: "2999-01-01T00:00:00.000Z" }, "2026-12-16T12:11:00.000Z");
+    await store.recordCall({ ts: "2026-12-16T12:10:00.000Z", role: "qa", client: "c", tool: "inspect", args: "{}", result: "ok", isError: false, ms: 3, agent: support });
+    await store.addApproval({ role: "qa", client: "c", agent: support, tool: "grant", args: "{}", reason: "every change waits", expires: "2999-01-01T00:00:00.000Z" }, "2026-12-16T12:11:00.000Z");
 
     // every page that could show it: the list, the calls, the approvals, the overview
     const pages = await Promise.all(["agents", "calls", `calls?agent=${support}`, "approvals", "overview", "given", "modes"].map(async (p) => (await get(p)).text()));
@@ -1141,8 +1141,8 @@ describe("agents in the data API", () => {
     expect(pages[0]).not.toContain(TOKEN);
     expect((JSON.parse(pages[0] ?? "{}") as { agents: Array<{ id: string; waiting: number }> }).agents.find((a) => a.id === support)?.waiting).toBe(1);
     // the log and the approvals name the agent
-    expect(JSON.parse(pages[2] ?? "[]")).toMatchObject([{ tool: "inspect", agent: support, agentName: "Support" }]);
-    expect((JSON.parse(pages[3] ?? "{}") as { approvals: unknown[] }).approvals).toMatchObject([{ agent: support, agentName: "Support", state: "waiting" }]);
+    expect(JSON.parse(pages[2] ?? "[]")).toMatchObject([{ tool: "inspect", agent: support, agentName: "QA" }]);
+    expect((JSON.parse(pages[3] ?? "{}") as { approvals: unknown[] }).approvals).toMatchObject([{ agent: support, agentName: "QA", state: "waiting" }]);
     expect(JSON.parse(await (await get("calls?agent=a-99999999")).text())).toEqual([]);
     // a filter that is not an agent's id is ignored, not passed to the database
     expect((JSON.parse(await (await get("calls?agent=%27%20or%201=1")).text()) as unknown[]).length).toBe(1);
@@ -1150,22 +1150,22 @@ describe("agents in the data API", () => {
 
   it("switches one off and on, disconnects one, withdraws only one made by hand, and needs the operator's actions and a sign-in", async () => {
     const { base, post, agents, listed } = await startWith(true);
-    const support = (await listed()).agents.find((a) => a.defined === "support")?.id ?? "";
+    const support = (await listed()).agents.find((a) => a.defined === "qa")?.id ?? "";
     const off = await post(`agents/${support}/off`);
     expect(off.status).toBe(200);
     expect(((await off.json()) as { agent: { off?: string; offBy?: string } }).agent).toMatchObject({ offBy: "operator", off: expect.any(String) });
-    expect((await agents.ofMode("support"))?.off).toBeTruthy();
+    expect((await agents.ofMode("qa"))?.off).toBeTruthy();
     expect(((await (await post(`agents/${support}/on`)).json()) as { agent: { off?: string } }).agent.off).toBeUndefined();
 
     const key = ((await (await post(`agents/${support}/connect`)).json()) as { token: string }).token;
-    expect(await agents.find(key)).toMatchObject({ id: support, role: "support" });
+    expect(await agents.find(key)).toMatchObject({ id: support, role: "qa" });
     expect((await post(`agents/${support}/disconnect`)).status).toBe(200);
     expect(await agents.find(key)).toBeUndefined();
     const again = await post(`agents/${support}/disconnect`);
-    expect([again.status, ((await again.json()) as { error: string }).error]).toEqual([409, "Support has no connection key made here"]);
+    expect([again.status, ((await again.json()) as { error: string }).error]).toEqual([409, "QA has no connection key made here"]);
     expect((await post(`agents/${support}/withdraw`)).status).toBe(409);
 
-    const hand = await agents.create("Helper", "support");
+    const hand = await agents.create("Helper", "qa");
     expect((await post(`agents/${hand.agent.id}/withdraw`)).status).toBe(200);
     expect(await agents.find(hand.token)).toBeUndefined();
     expect((await post(`agents/${hand.agent.id}/withdraw`)).status).toBe(409);
@@ -1240,14 +1240,14 @@ describe("the news in the web API", () => {
 describe("names and tells in the data API", () => {
   const MODES = [
     { name: "developer", title: "Developer", everyTool: true },
-    { name: "support", title: "Support", everyTool: false },
-    { name: "author", title: "Author", everyTool: false },
+    { name: "support", title: "Support", everyTool: false, inside: true },
+    { name: "author", title: "Author", everyTool: false, inside: true },
   ];
   async function startWith(names: boolean, actions = true, stopped: number[] = []) {
     const store = await openStore({});
     const tools = () => [{ name: "tell", description: "", parameters: {}, roles: [] }];
     const turns = { stop: actions ? async (n: number) => { const t = await store.getTurn(n); if (t) stopped.push(n); return t; } : undefined };
-    const web = createWeb({ store: async () => store, info: async () => ({}), tools, now: () => Date.parse("2026-12-16T13:00:00.000Z"), ...(names ? { names: { intake: "record", chatName: "Holocron", actions, modes: MODES }, turns } : {}) });
+    const web = createWeb({ store: async () => store, info: async () => ({}), tools, now: () => Date.parse("2026-12-16T13:00:00.000Z"), ...(names ? { names: { intake: "on", chatName: "Holocron", actions, modes: MODES }, turns } : {}) });
     const http = await serveHttp(OPTIONS, { port: 0, host: "127.0.0.1", token: TOKEN, web });
     closers.push(() => new Promise((r) => http.close(r)));
     closers.push(() => store.close());
@@ -1259,11 +1259,11 @@ describe("names and tells in the data API", () => {
 
   it("adds a name with a form's fields, changes it, and removes it", async () => {
     const { get, post } = await startWith(true);
-    expect(await get("names")).toEqual({ actions: true, intake: "record", chatName: "Holocron", chatNames: ["Holocron"], modes: MODES, names: [] });
+    expect(await get("names")).toEqual({ actions: true, intake: "on", chatName: "Holocron", chatNames: ["Holocron"], modes: MODES, names: [] });
     expect((await get("tools")).features).toEqual(["tells", "names", "turns"]);
     const made = await post("names", { name: "Holocron", mode: "support", access: "everyone", greeting: "Hello. What is the problem?" });
     expect(made.status).toBe(200);
-    const held = { name: "Holocron", mode: "support", access: "everyone", characters: [], on: true, greeting: "Hello. What is the problem?", answers: false, limits: TURN_LIMITS_DEFAULT, updated: "2026-12-16T13:00:00.000Z", updatedBy: "operator" };
+    const held = { name: "Holocron", mode: "support", access: "everyone", characters: [], on: true, greeting: "Hello. What is the problem?", answers: true, limits: TURN_LIMITS_DEFAULT, updated: "2026-12-16T13:00:00.000Z", updatedBy: "operator" };
     expect(await made.json()).toEqual({ names: [held] });
     // the same name again is a change, not a second name
     expect((await post("names", { name: "holocron", mode: "author", access: "list", characters: "Kira, Tobin", on: false })).status).toBe(200);
@@ -1281,7 +1281,20 @@ describe("names and tells in the data API", () => {
     expect((await post("names", { name: "two words", mode: "support", access: "everyone" })).status).toBe(400);
     expect((await post("names", { name: "Owner", mode: "wizard", access: "everyone" })).status).toBe(400);
     expect((await get("names")).names).toEqual([]);
-    expect((await post("names", { name: "Owner", mode: "developer", access: "staff" })).status).toBe(200);
+    // no name leads to the developer mode at all: this application cannot answer it (#229)
+    const staff = await post("names", { name: "Owner", mode: "developer", access: "staff" });
+    expect(staff.status).toBe(400);
+    expect(((await staff.json()) as { error: string }).error).toMatch(/cannot answer Owner in the developer mode: a name is bound to support, author/);
+    expect((await get("names")).names).toEqual([]);
+  });
+
+  it("keeps a name from before every name was answered here, says it waits, and answers it once a person saves it (#229)", async () => {
+    const { store, get, post } = await startWith(true);
+    await store.saveTellName({ name: "Support", mode: "support", access: "everyone", characters: [], on: true, greeting: "", answers: false, limits: TURN_LIMITS_DEFAULT }, "operator", "2026-12-16T12:00:00.000Z");
+    expect((await get("names")).names).toMatchObject([{ name: "Support", answers: false, on: true }]);
+    // saving it, as the page sends it, answers it from now on
+    expect((await post("names", { name: "Support", mode: "support", access: "everyone" })).status).toBe(200);
+    expect((await get("names")).names).toMatchObject([{ name: "Support", answers: true }]);
   });
 
   it("only shows the names when the operator's actions are off, and has neither page on a server without the intake", async () => {

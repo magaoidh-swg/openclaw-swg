@@ -53,12 +53,14 @@ function game() {
 }
 
 const NAMES: TellName[] = [
-  { name: "Support", mode: "support", access: "everyone", characters: [], on: true, greeting: "", answers: false, limits: limitsOf(undefined) },
-  { name: "Writer", mode: "author", access: "staff", characters: [], on: true, greeting: "", answers: false, limits: limitsOf(undefined) },
-  { name: "Closed", mode: "support", access: "everyone", characters: [], on: false, greeting: "", answers: false, limits: limitsOf(undefined) },
+  { name: "Support", mode: "support", access: "everyone", characters: [], on: true, greeting: "", answers: true, limits: limitsOf(undefined) },
+  { name: "Writer", mode: "author", access: "staff", characters: [], on: true, greeting: "", answers: true, limits: limitsOf(undefined) },
+  { name: "Closed", mode: "support", access: "everyone", characters: [], on: false, greeting: "", answers: true, limits: limitsOf(undefined) },
+  // kept from before every name was answered here (#229): it waits for a person
+  { name: "Old", mode: "support", access: "everyone", characters: [], on: true, greeting: "", answers: false, limits: limitsOf(undefined) },
 ];
 
-async function boot(mode: TellIntakeMode = "record", file?: string, g = game()) {
+async function boot(mode: TellIntakeMode = "on", file?: string, g = game()) {
   const store: Store = await openStore(file ? { file } : {});
   closers.push(() => store.close());
   if (!(await store.tellNames()).length) for (const n of NAMES) await store.saveTellName(n, "operator", iso(NOW));
@@ -76,11 +78,14 @@ async function boot(mode: TellIntakeMode = "record", file?: string, g = game()) 
 }
 
 describe("the intake of tells", () => {
-  it("is switched by a setting: off, record (the default) or answer-refusals", () => {
-    expect(resolveSettings({}).tellIntake).toBe("record");
-    expect(resolveSettings({ tellIntake: "answer-refusals" }).tellIntake).toBe("answer-refusals");
+  it("is switched by a setting: on (the default) or off; the values of the time of an agent host still read as on", () => {
+    expect(resolveSettings({}).tellIntake).toBe("on");
     expect(resolveSettings({ tellIntake: "off" }).tellIntake).toBe("off");
-    expect(parseTellIntake("loud")).toBe("record");
+    // a configuration file written before #229 keeps working
+    expect(resolveSettings({ tellIntake: "record" }).tellIntake).toBe("on");
+    expect(resolveSettings({ tellIntake: "answer-refusals" }).tellIntake).toBe("on");
+    expect(parseTellIntake("loud")).toBe("on");
+    expect(parseTellIntake("loud", "off")).toBe("off");
   });
 
   it("knows every name the game's chat server writes tells for: one by default, a list or a line as the game's setting is written", () => {
@@ -93,14 +98,14 @@ describe("the intake of tells", () => {
   it("takes in nothing from before the first start, and then every tell as it is written", async () => {
     const g = game();
     g.tell("kira", "written before the service ever started");
-    const { intake, store, shown } = await boot("record", undefined, g);
+    const { intake, store, shown } = await boot("on", undefined, g);
     expect(await intake.round()).toBe(0);
     expect(await shown()).toEqual([]);
     g.tell("Kira", "my quest item is gone", "support", NOW, { planet: "tatooine", x: 3470, z: -4850 });
     g.file = Buffer.concat([g.file as Buffer, Buffer.from('{"ts":"torn')]);
     expect(await intake.round()).toBe(1);
     expect(await store.tells()).toEqual([
-      { n: expect.any(Number), key: expect.stringContaining(":kira:"), ts: iso(NOW), from: "kira", to: "support", text: "my quest item is gone", where: "tatooine 3470 -4850", name: "Support", mode: "support", decision: "routed", reason: "", note: "would go to Support (support)" },
+      { n: expect.any(Number), key: expect.stringContaining(":kira:"), ts: iso(NOW), from: "kira", to: "support", text: "my quest item is gone", where: "tatooine 3470 -4850", name: "Support", mode: "support", decision: "routed", reason: "", note: "to Support (support), answered here" },
     ]);
     // nothing new: nothing kept, and nothing asked of the game
     expect(await intake.round()).toBe(0);
@@ -147,8 +152,8 @@ describe("the intake of tells", () => {
     const rows = (await store.tells({ name: "writer" })).reverse();
     expect(rows.map((t) => `${t.from}: ${t.decision} ${t.note}`)).toEqual([
       "tobin: refused Writer answers the game's admins only, and tobin is not one",
-      "mira: routed would go to Writer (author)",
-      "mira: routed would go to Writer (author)",
+      "mira: routed to Writer (author), answered here",
+      "mira: routed to Writer (author), answered here",
     ]);
     expect(g.asked).toEqual(["tobin", "mira"]);
     // after a few minutes the game is asked again: an admin who was removed is refused
@@ -179,14 +184,14 @@ describe("the intake of tells", () => {
   it("takes a tell in once across a restart, and loses none written while it was stopped", async () => {
     const file = join(mkdtempSync(join(tmpdir(), "gm-tells-")), "stories.db");
     const g = game();
-    const first = await boot("record", file, g);
+    const first = await boot("on", file, g);
     await first.intake.round();
     g.tell("kira", "one");
     await first.intake.round();
     expect(JSON.parse((await first.store.kvGet(INBOX_POSITION_KEY)) ?? "{}")).toEqual({ offset: (g.file as Buffer).length, inode: "100" });
     // the service stops; a player writes meanwhile
     g.tell("kira", "two");
-    const second = await boot("record", file, g);
+    const second = await boot("on", file, g);
     expect(await second.intake.round()).toBe(1);
     expect((await second.store.tells()).map((t) => t.text)).toEqual(["two", "one"]);
     // a new container: the file is new and shorter. It is read from its start, and a tell already kept is not kept twice
@@ -228,19 +233,19 @@ describe("the intake of tells", () => {
     expect(await store.kvGet(INBOX_POSITION_KEY)).toBeUndefined();
   });
 
-  it("when it only records, tells a refused sender nothing", async () => {
-    const { g, intake } = await boot("record");
+  it("says nothing for a name kept from before every name was answered here, and records why", async () => {
+    const { g, intake, store } = await boot("on");
     await intake.round();
-    g.tell("tobin", "draft a quest", "Writer");
-    g.tell("tobin", "hello", "Closed");
+    g.tell("tobin", "anyone there?", "Old");
     await intake.round();
     expect(g.sent).toEqual([]);
+    expect((await store.tells())[0]).toMatchObject({ decision: "refused", reason: "waiting", name: "Old", note: expect.stringContaining("waits for a person") });
   });
 
-  it("when it answers refusals, tells a refused sender why once in ten minutes, and only for a name that exists", async () => {
+  it("tells a refused sender why once in ten minutes, and only for a name that exists", async () => {
     const file = join(mkdtempSync(join(tmpdir(), "gm-tells-")), "stories.db");
     const g = game();
-    const { intake, store, clock } = await boot("answer-refusals", file, g);
+    const { intake, store, clock } = await boot("on", file, g);
     await intake.round();
     g.tell("tobin", "draft a quest", "Writer");
     g.tell("tobin", "please", "Writer");
@@ -253,7 +258,7 @@ describe("the intake of tells", () => {
     expect((await store.tells({ from: "tobin" })).map((t) => Boolean(t.answered))).toEqual([false, false, false, true]);
     // a restart inside the ten minutes: the store remembers that tobin was told
     clock.now += 5 * 60_000;
-    const again = await boot("answer-refusals", file, g);
+    const again = await boot("on", file, g);
     again.clock.now = clock.now;
     g.tell("tobin", "still here", "Writer", clock.now);
     await again.intake.round();
@@ -271,7 +276,7 @@ describe("the intake of tells", () => {
   });
 
   it("a refusal that cannot be sent is not tried again", async () => {
-    const { g, intake, store } = await boot("answer-refusals");
+    const { g, intake, store } = await boot("on");
     await intake.round();
     g.sendTell = async () => {
       throw new Error("tobin is offline");

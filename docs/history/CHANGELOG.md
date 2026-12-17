@@ -6,6 +6,39 @@ a release gives that heading its version and starts an empty one.
 
 ## Unreleased
 
+### Every name is answered here: the "outside" choice is gone (#229)
+
+**Read this before you update a running server.**
+
+- **A name that was answered outside this application is kept, and answers nothing after the
+  update.** Before, a name with "Answered here" off had its tells recorded only, for an agent host
+  to answer. That choice is gone: every name of the Names page is answered by this application's
+  own agent. A name kept from before with "Answered here" off **is not switched to be answered by
+  itself**: its tells are recorded and refused (`waiting`) without a word to the player, the game's
+  events start nothing for it, and the Names page and the Now page say that a person must choose a
+  mode for it and save it. Saving it is what makes this application answer it. Turn the agent
+  host's channel for that game off first, so that nothing answers twice. A name that was answered
+  here is unchanged.
+- **No store migration.** The column `name.answers` stays and keeps its meaning (a person chose to
+  have the name answered here); every save sets it. A rollback to 0.40.0 reads the same rows the
+  same way.
+- **`tellIntake` is `on` or `off`.** `record` and `answer-refusals` existed so that the service
+  stayed quiet while an agent host answered; both are still read, as `on`. With it on, a sender a
+  name refuses (switched off, not for them) is told why, at most once in ten minutes, as a name
+  answered here always did. The SWG Source driver's default is `on`, Core3's stays `off` (the Core3
+  intake is switched on for each server by this setting).
+- **A name is bound only to a mode this application's runner can answer**: on SWG Source the game
+  master, Support, Staff, the Studio author and the Narrator; on Core3 Staff. A name in another
+  mode (the developer's, QA's) cannot be saved; one kept from before says so on the Names page.
+
+What changed for people: the Names page has no "Answered here" switch and lists only the modes a
+name can be bound to; the Agents page says that the Game master, Support and the Narrator run in
+this application (QA and the Developer are the programs that connect with a key, a test runner or a
+coding agent), and offers to take away a key such an agent was given before; the Settings page's
+"Set elsewhere" no longer names an agent host; the words of "Answered here", "Agent", "Connection
+key" and "Tell" say so. The MCP endpoint is unchanged: the runner's turns use it, and a coding agent
+or another program may still connect for tools.
+
 ### What the gap analyses found wrong, corrected (#295)
 
 No store migration, nothing to set. Two tool descriptions agents read changed: `ticket` (a yes/no

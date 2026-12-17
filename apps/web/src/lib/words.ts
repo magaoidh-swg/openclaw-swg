@@ -89,7 +89,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Agent",
         means:
-          "One AI with a job and the tools of one mode. This server has one for each mode, made by the product, on the Agents page: the Game master, Support, Staff, the Narrator, the Studio author, the Reviewer, QA and the Developer. Each can be switched off, and the activity log, the approvals and the budgets name it. Example: the Game master runs on your agent host and answers players' tells; the Studio author runs in this application, behind the Studio chat.",
+          "One AI with a job and the tools of one mode. This server has one for each mode, made by the product, on the Agents page: the Game master, Support, Staff, the Narrator, the Studio author, the Reviewer, QA and the Developer. Each can be switched off, and the activity log, the approvals and the budgets name it. Example: the Game master runs in this application and answers players' tells to its name; the Studio author runs here too, behind the Studio chat; the Developer is your own coding agent, which connects with a key.",
       },
       {
         word: "Name",
@@ -109,7 +109,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Answered here",
         means:
-          "A name whose tells this application answers with its own agent, instead of only recording them. Each tell becomes a turn of the Studio's runner, with the mode's tools, for the player who asked and nobody else. Only a mode the runner knows can be answered here: Support. Example: Support is answered here, so kira's \"my quest item is gone\" is answered by Support from this application; a name that is not is recorded only, and an agent host may answer it.",
+          "Every name of the Names page: this application answers its tells with its own agent. Each tell becomes a turn of the Studio's runner, with the mode's tools, for the player who asked and nobody else, so a name is bound only to a mode the runner knows. A name kept from a version in which a name could be answered outside this application is not answered until a person chooses its mode and saves it; the Names page and the Now page say so. Example: kira's \"my quest item is gone\" to Support is answered by Support from this application.",
       },
       {
         word: "Turn",
@@ -134,7 +134,7 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Connection key",
         means:
-          "The secret a program outside this application uses to act as one of its agents: your agent host, or a coding tool. Connect a program on the Agents page and the key is shown once, with the configuration to paste into the program; the server keeps only a fingerprint of it, so nobody can read it back, not even here. Example: you connect a program as Support, paste the configuration into OpenClaw, and hide the key. If it is lost or leaked, make a new one: the old one stops working. Also called a token.",
+          "The secret a program outside this application uses to act as one of its agents over MCP: your coding agent, or a test runner. Connect a program on the Agents page and the key is shown once, with the configuration to paste into the program; the server keeps only a fingerprint of it, so nobody can read it back, not even here. Example: you connect a program as QA, paste the configuration into your test runner, and hide the key. If it is lost or leaked, make a new one: the old one stops working. Also called a token.",
       },
       {
         word: "Switched off",
@@ -463,11 +463,11 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
       {
         word: "Tell",
         means:
-          "A private message in game, sent with /tell. The Tells page lists every tell a player sent to one of this server's names, with what was decided: routed (it would go to that name and its mode) or refused, with the reason. Example: kira to Support, \"my quest item is gone\": would go to Support (support). tobin to Writer: refused, the sender may not use this name. A routed tell to a name answered here becomes a turn, and its answer is on the Turns page; for any other name it is a record of where it would go.",
+          "A private message in game, sent with /tell. The Tells page lists every tell a player sent to one of this server's names, with what was decided: routed (to that name and its mode) or refused, with the reason. Example: kira to Support, \"my quest item is gone\": to Support, answered here. tobin to Writer: refused, the sender may not use this name. A routed tell becomes a turn, and its answer is on the Turns page.",
       },
       { word: "Game log", means: "What the game server reported: a login, a finished quest, what a scene's character heard. Not the same as a server event, which is something you plan and write in the canon." },
       { word: "Changes", means: "The things the game master changed in the game: scenes cast, quests written, items granted. Many can be undone." },
-      { word: "Given", means: "Every grant, quest reward and arc payout, with who gave it, to whom, what it is worth and where it came from. Example: \"9,000 credits to kira, by gm (openclaw), released by approval 12\"." },
+      { word: "Given", means: "Every grant, quest reward and arc payout, with who gave it, to whom, what it is worth and where it came from. Example: \"9,000 credits to kira, by the Game master, released by approval 12\"." },
     ],
   },
 ];

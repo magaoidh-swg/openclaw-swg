@@ -26,8 +26,10 @@ export interface TellName {
   /** The line the name opens a conversation with, once a name answers. */
   greeting: string;
   /**
-   * This application answers the name's tells itself: a routed tell becomes a turn of the runner
-   * (packages/core/turns.ts). Off: the tell is recorded only, and an agent host may answer it.
+   * A person chose this name to be answered here: a routed tell becomes a turn of the runner
+   * (packages/core/turns.ts). Every save sets it (`checkName`). False only for a name kept from a
+   * version in which a name could be answered outside this application (issue #229): it answers
+   * nothing, says nothing and wakes on no event until a person chooses its mode and saves it.
    */
   answers: boolean;
   /** The limits of its turns; the defaults where a person set none. */
@@ -54,7 +56,7 @@ export const NAME_CHARACTERS_MAX = 50;
 export const NAMES_MAX = 20;
 
 /** Why a tell was not routed. */
-export const TELL_REFUSALS = ["no_name", "off", "not_allowed", "self", "empty"] as const;
+export const TELL_REFUSALS = ["no_name", "off", "waiting", "not_allowed", "self", "empty"] as const;
 export type TellRefusal = (typeof TELL_REFUSALS)[number];
 
 export const TELL_DECISIONS = ["routed", "refused"] as const;
@@ -87,7 +89,7 @@ export const findName = (names: readonly TellName[], to: string): TellName | und
 /** Does the decision for this tell depend on what the game says about its sender? Only then is the game asked. */
 export function needsSender(tell: { from: string; to: string; text: string }, names: readonly TellName[]): boolean {
   const name = findName(names, tell.to);
-  return name !== undefined && name.on && name.access === "staff" && tell.text.trim() !== "" && !isSelf(tell.from, tell.to, names);
+  return name !== undefined && name.on && name.answers && name.access === "staff" && tell.text.trim() !== "" && !isSelf(tell.from, tell.to, names);
 }
 
 const isSelf = (from: string, to: string, names: readonly TellName[]) => characterKey(from) === characterKey(to) || findName(names, from) !== undefined;
@@ -100,6 +102,8 @@ export function routeTell(tell: { from: string; to: string; text: string }, name
   if (isSelf(tell.from, tell.to, names)) return { decision: "refused", reason: "self", ...known, note: `${tell.from} is a name of this server, not a player` };
   if (!name) return { decision: "refused", reason: "no_name", note: `no name ${tell.to || "(none)"} is set up on the Names page` };
   if (!name.on) return { decision: "refused", reason: "off", ...known, note: `${name.name} is switched off` };
+  // kept from before every name was answered here (issue #229): nothing answers it until a person saves it
+  if (!name.answers) return { decision: "refused", reason: "waiting", ...known, note: `${name.name} was answered outside this application before an update, and waits for a person to choose its mode and save it on the Names page` };
   if (!tell.text.trim()) return { decision: "refused", reason: "empty", ...known, note: "the tell had no text" };
   if (name.access === "staff" && sender.admin !== true) {
     return {
@@ -123,16 +127,16 @@ export function routeTell(tell: { from: string; to: string; text: string }, name
   if (name.access === "list" && !name.characters.includes(characterKey(tell.from))) {
     return { decision: "refused", reason: "not_allowed", ...known, note: `${name.name} answers the characters on its list only, and ${tell.from} is not on it` };
   }
-  return { decision: "routed", reason: "", ...known, note: name.answers ? `to ${name.name} (${name.mode}), answered here` : `would go to ${name.name} (${name.mode})` };
+  return { decision: "routed", reason: "", ...known, note: `to ${name.name} (${name.mode}), answered here` };
 }
 
 /**
  * What a refused sender is told, for a refusal that has an answer: the name exists, and the
  * sender could do something else. Undefined: nothing is said (no such name, the name's own tell,
- * no text).
+ * no text, a name that waits for a person: nothing speaks for it until a person saves it).
  */
 export function refusalAnswer(routing: Routing, name: TellName | undefined): string | undefined {
-  if (routing.decision !== "refused" || !name) return undefined;
+  if (routing.decision !== "refused" || !name || !name.answers) return undefined;
   if (routing.reason === "off") return `${name.name} is not available right now.`;
   if (routing.reason === "not_allowed") return name.access === "staff" ? `${name.name} answers the server's team only.` : `${name.name} answers only the characters it was set up for.`;
   return undefined;
@@ -160,8 +164,8 @@ export interface NameRules {
   modes: readonly string[];
   /** Modes that hold every tool: never bound to a name that everyone may use. */
   ownerOnly: readonly string[];
-  /** Modes this application can answer a name with (its runner). A name bound to another mode is recorded only. */
-  inside?: readonly string[];
+  /** Modes this application can answer a name with (its runner): a name is bound to one of them. */
+  inside: readonly string[];
   /** Modes that give the one who asks what they ask for: never bound to a name everyone may use. */
   staffOnly?: readonly string[];
   /** The game's events a name may choose to start its turns (issue #264): the driver's own kinds; none for a driver whose events are fixed. */
@@ -204,20 +208,20 @@ export function checkName(input: Record<string, unknown>, rules: NameRules): Tel
   }
   const greeting = typeof input.greeting === "string" ? input.greeting.trim() : "";
   if (greeting.length > NAME_GREETING_MAX || /[\r\n]/.test(greeting)) throw new NameProblem(`The greeting is one line of at most ${NAME_GREETING_MAX} characters.`);
-  const answers = input.answers === true;
-  // Only the modes the runner knows are answered here: the developer's never is.
-  const inside = rules.inside ?? [];
-  if (answers && !inside.includes(mode)) {
-    throw new NameProblem(`This application cannot answer ${name} in the ${mode} mode: ${inside.length ? `only ${inside.join(", ")} can be answered here` : "no mode can be answered here yet"}. Switch "Answered here" off to record its tells only.`);
+  // Every name is answered here (issue #229), so only a mode the runner knows can be bound to one: the developer's never is.
+  const inside = rules.inside;
+  if (!inside.includes(mode)) {
+    throw new NameProblem(`This application cannot answer ${name} in the ${mode} mode: ${inside.length ? `a name is bound to ${inside.join(", ")}` : "this server has no mode its runner can answer"}. Choose one of them.`);
   }
   const wrong = limitsProblem(input.limits);
   if (wrong) throw new NameProblem(wrong);
   const limits = limitsOf(typeof input.limits === "object" && input.limits !== null ? (input.limits as Partial<TurnLimits>) : undefined);
-  // which of the game's events start a turn: only kinds this driver offers, and only for a name answered here
+  // which of the game's events start a turn: only kinds this driver offers
   const offered = rules.eventKinds ?? [];
   const asked = Array.isArray(input.events) ? input.events.map((e) => (typeof e === "string" ? e.trim().toLowerCase() : "")).filter(Boolean) : [];
   const unknown = asked.find((e) => !offered.includes(e));
   if (unknown !== undefined) throw new NameProblem(offered.length ? `"${unknown.slice(0, 40)}" is not one of the game's events a turn can start from: ${offered.join(", ")}.` : "This server's names do not choose the game's events: its driver starts turns from them by its own rules.");
-  const events = answers ? [...new Set(asked)] : [];
-  return { name, mode, access: access as NameAccess, characters, on: input.on !== false, greeting, answers, limits, ...(level ? { level } : {}), ...(events.length ? { events } : {}) };
+  const events = [...new Set(asked)];
+  // saved by a person: answered here from now on, a name kept from before the update too
+  return { name, mode, access: access as NameAccess, characters, on: input.on !== false, greeting, answers: true, limits, ...(level ? { level } : {}), ...(events.length ? { events } : {}) };
 }
