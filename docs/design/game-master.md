@@ -3010,6 +3010,16 @@ sequenceDiagram
   every week", the latest runs with their summary or why they failed, the drafts to decide (Approve;
   Dismiss with a reason), and the decided ones; an approved issue has "Open on GitHub" and a field
   for the issue's address once filed.
+- **A draft read against the built-in rules.** A lesson or a prompt version for a name is read
+  against the built-in prompt of the name's mode (`againstRules` in `packages/core/against.ts`, on
+  every read of the drafts, nothing stored): the sentences of that prompt that forbid or require
+  something are its rules; a lesson that shares two or more words of substance with a rule, and a
+  version that adds such a sentence or no longer holds a rule, show those rules on the draft, in an
+  amber box: "Read it with the built-in rules of Support: it may go against them." It is a pointer
+  for the person who decides, by rule and with no model: it can miss a contradiction worded apart
+  and flag a lesson that agrees. It decides nothing, and what the service holds (a mode's tools and
+  limits, approvals, budgets) holds whatever a lesson or a version says. A job's built-in prompt is
+  the Studio's and is not read here.
 
 | What survives | Where | A restart of the service | A restart of the Studio |
 |---|---|---|---|

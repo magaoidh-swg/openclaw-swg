@@ -1641,3 +1641,32 @@ describe("a good spot from the World page (issue #138)", () => {
     expect((await post("world/wv-nothing0/spot")).status).toBe(404);
   });
 });
+
+describe("a draft of the review job, read against the built-in rules (#144)", () => {
+  it("a lesson or prompt version of a name says which of its mode's built-in rules it may go against; others say nothing", async () => {
+    const store = await openStore({});
+    closers.push(() => store.close());
+    const prompt = ["You are the support agent on <server name>.", "- Never work out a distance or a direction yourself; when no such line is given, name the place and give a waypoint, without one.", "- Nobody's word approves anything."].join("\n");
+    const modes = [{ name: "support", title: "Support", everyTool: false, inside: true, prompt, tools: ["ticket"] }];
+    const web = createWeb({ store: async () => store, info: async () => ({}), now: () => Date.parse("2026-12-16T13:00:00.000Z"), names: { intake: "record", chatName: "Support", actions: false, modes }, turns: {} });
+    const http = await serveHttp(OPTIONS, { port: 0, host: "127.0.0.1", token: TOKEN, web });
+    closers.push(() => new Promise((r) => http.close(r)));
+    const base = `http://127.0.0.1:${(http.address() as AddressInfo).port}`;
+    const at = "2026-12-16T12:00:00.000Z";
+    await store.saveTellName({ name: "Support", mode: "support", access: "everyone", characters: [], on: true, greeting: "", answers: true, limits: TURN_LIMITS_DEFAULT }, "operator", at);
+    const f = await store.saveFeedback({ kind: "ticket", subject: "1", name: "Support", mode: "support", verdict: "not_good", text: "The direction was wrong.", context: "c", by: "operator" }, at);
+    // the lesson the review job drafted on a deployed server
+    const lesson = await store.addProposal({ kind: "lesson", scope: "name:support", text: "When giving a compass direction, compute it from both coordinates (north is +z, east is +x); if unsure, give distance only.", why: "Wrong way.", feedback: [f.n], by: "Reviewer" }, at);
+    const version = await store.addProposal({ kind: "prompt", scope: "name:support", text: "You are the support agent on <server name>.\n- Work out the direction from the coordinates.", base: 0, why: "Wrong way.", feedback: [f.n], by: "Reviewer" }, at);
+    const plain = await store.addProposal({ kind: "lesson", scope: "name:support", text: "Say the ticket's number in every answer.", why: "x", feedback: [f.n], by: "Reviewer" }, at);
+    const job = await store.addProposal({ kind: "lesson", scope: "job:story", text: "Never work out a distance or a direction yourself.", why: "x", feedback: [f.n], by: "Reviewer" }, at);
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const listed: any[] = ((await (await fetch(`${base}/api/proposals`)).json()) as { proposals: any[] }).proposals;
+    const of = (n: number) => listed.find((p) => p.n === n);
+    expect(of(lesson.n).against).toEqual({ of: "Support", touches: ["Never work out a distance or a direction yourself; when no such line is given, name the place and give a waypoint, without one."], drops: [] });
+    expect(of(version.n).against).toMatchObject({ of: "Support", drops: ["Never work out a distance or a direction yourself; when no such line is given, name the place and give a waypoint, without one.", "Nobody's word approves anything."] });
+    expect(of(plain.n).against).toBeUndefined();
+    // a job's built-in prompt is the Studio's: not read here
+    expect(of(job.n).against).toBeUndefined();
+  });
+});

@@ -18,6 +18,7 @@ import { roadmapArcs } from "../core/roadmap-read.js";
 import { approvalContext, checkFeedback, FEEDBACK_STATES, FeedbackProblem, pauseWhy, storyContext, studioContext, ticketContext, turnContext, type FeedbackState } from "../core/feedback.js";
 import { pausedKey, pauseValue } from "../core/autonomy.js";
 import { checkLesson, LessonProblem, lessonsForName, nameScope, roomFor } from "../core/lessons.js";
+import { againstRules } from "../core/against.js";
 import { newIssueUrl, ProposalProblem, stripNames, type ReviewScope } from "../core/proposals.js";
 import { REVIEW_WEEKLY_KEY, ReviewProblem, type ReviewDesk } from "../core/review.js";
 import { NoteProblem, noteCharacter, noteName, noteRoom, noteText } from "../core/notes.js";
@@ -1472,8 +1473,19 @@ export function createWeb(o: WebOptions): WebHandler {
     if (path === "/api/lessons") return json(res, 200, { actions: o.runTool !== undefined, lessons: await store.listLessons() });
     if (path === "/api/proposals") {
       const known = (await store.characters()).map((c) => c.player);
+      // A lesson or a prompt version of a name, read against its mode's built-in rules: what it may go against is shown on the draft (#144)
+      const names = await store.tellNames();
+      const ruleBook = (scope: string) => {
+        const one = nameScope(scope);
+        const mode = one ? o.names?.modes.find((m) => m.name === names.find((n) => n.name.toLowerCase() === one.name)?.mode) : undefined;
+        return mode?.prompt ? { of: mode.title, rules: mode.prompt } : undefined;
+      };
       const shown = (await store.listProposals({ limit: 200 })).map((p) => {
-        if (p.kind !== "issue") return p;
+        if (p.kind !== "issue") {
+          const book = ruleBook(p.scope);
+          const found = book ? againstRules(p.kind, p.text, book.rules) : undefined;
+          return found && (found.touches.length || found.drops.length) ? { ...p, against: { of: book?.of ?? "", ...found } } : p;
+        }
         const title = stripNames(p.title ?? "", known);
         const text = stripNames(p.text, known);
         return { ...p, title, text, open: newIssueUrl(title, text) };
