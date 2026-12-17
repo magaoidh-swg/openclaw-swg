@@ -16,7 +16,7 @@ export interface NavItem {
  * Records at that tab. Nothing here is written by a person.
  */
 export const RECORDS: NavItem[] = [
-  { to: "/activity", label: "Activity", about: "Every tool call an AI agent or an operator made, with what was asked and what came back." },
+  { to: "/activity", label: "Activity", about: "Every tool call, by an agent, a program with a key or a person here, with what was asked and what came back." },
   { to: "/tells", needs: "tells", label: "Tells", about: "Every tell a player sent to one of this server's names: who sent it, which name it went to, or why it was refused." },
   { to: "/turns", needs: "turns", label: "Turns", about: "Every answer this application's own agent gave to a player: who asked, how it ended, what it used and the tool calls it made. Stop one that runs." },
   { to: "/changes", needs: "changes", label: "Changes", about: "What the game master changed in the game, with undo where there is one." },
@@ -73,7 +73,7 @@ export const NAV: Array<{ group: string; about: string; items: NavItem[] }> = [
   },
   {
     group: "Records",
-    about: "Who did what, for looking back. Nothing here is written by a person.",
+    about: "Who did what, for looking back. Records are written as things happen; nobody edits them.",
     items: [{ to: "/records", label: "Records", about: "Who did what, for looking back, a tab each: activity, tells, turns, changes, given, feedback, model use, the game log and the audit.", tabs: RECORDS }],
   },
   {

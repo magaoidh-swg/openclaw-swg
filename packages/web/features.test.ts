@@ -100,7 +100,7 @@ describe("the navigation of this server", () => {
     expect(needOf(NAV, "/author/c-1")).toBe("studio");
     expect(needOf(NAV, "/arcsenal")).toBeUndefined();
     expect(needOf(NAV, "/nowhere")).toBeUndefined();
-    expect(missingText("arcs", { driver: "core3", features: [] })).toBe("This server does not have arcs: its driver (core3) has no tools for it.");
+    expect(missingText("arcs", { driver: "core3", features: [] })).toBe("This server does not have arcs: this application has no tools for it on this kind of game server.");
     expect(missingText("lore", {})).toBe("This server does not have lore.");
     expect(needOf(NAV, "/resources")).toBe("resources");
     // a tab of Records needs its own feature at its own address

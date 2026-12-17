@@ -371,8 +371,8 @@ export function TellsPage() {
     setParams(next);
   };
   return (
-    <Page title="Tells" hint="Every tell a player sent to one of this server's names, newest first: who sent it, the name it went to, or why it was refused. A routed tell became a turn: its answer is on the Turns page.">
-      {names.data ? <p className="text-sm text-muted-foreground">{intakeText(names.data.intake)}</p> : null}
+    <Page title="Tells" hint="Every tell a player sent to one of this server's names, newest first: who sent it, the name it went to, and whether it was answered or refused and why. An answered tell's answer is on the Turns page.">
+      {names.data && names.data.intake === "off" ? <p className="text-sm text-muted-foreground">{intakeText(names.data.intake)}</p> : null}
       <div className="flex flex-wrap items-center gap-2">
         <Select value={name || ANY} onValueChange={(v) => pick("name", v)}>
           <SelectTrigger className="w-52" aria-label="Name">
@@ -430,14 +430,14 @@ export function TellsPage() {
                         <div className="pt-1 text-sm text-muted-foreground">
                           {answeredHere(t) ? (
                             <Link className="underline underline-offset-4" to={`/turns?player=${encodeURIComponent(t.from)}`}>
-                              Answered by this application: its turn
+                              Its answer, on the Turns page
                             </Link>
                           ) : t.decision === "routed" ? (
                             "Recorded only, before every name was answered here: nothing here answered it."
                           ) : (
                             `${t.note.charAt(0).toUpperCase()}${t.note.slice(1)}.`
                           )}
-                          {t.answered ? ` The sender was told why at ${when(t.answered)}.` : ""}
+                          {t.answered && !answeredHere(t) ? ` The sender was told why at ${when(t.answered)}.` : ""}
                         </div>
                       </TableCell>
                     </TableRow>

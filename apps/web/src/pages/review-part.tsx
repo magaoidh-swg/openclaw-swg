@@ -10,7 +10,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api, studio, type ModeList, type PromptSlotView, type Proposal, type ProposalList, type ReviewRun } from "@/lib/api";
-import { LESSON_LIMITS, scopeLine } from "@/lib/lessons";
+import { LESSON_LIMITS, scopeLine, scopeWords } from "@/lib/lessons";
 import { LessonList } from "@/pages/memory";
 import { jobSlot, SlotCard } from "@/pages/prompts";
 import { ago, when } from "@/lib/format";
@@ -98,7 +98,7 @@ function ReviewerPolicy() {
   const mode = list?.modes.find((m) => m.name === "reviewer");
   if (!list || !mode) return null;
   return (
-    <Expand summary="What of its calls waits for your approval">
+    <Expand summary="What waits for your approval when it runs">
       <Policy mode={mode} title="Review feedback" actions={list.actions} onSaved={setSaved} />
     </Expand>
   );
@@ -252,7 +252,7 @@ function Draft({ p, actions, reload }: { p: Proposal; actions: boolean; reload: 
     <div className="flex flex-col gap-2 rounded-lg border p-3 text-sm">
       <div className="flex flex-wrap items-center gap-2">
         <Badge>{KIND_WORDS[p.kind]}</Badge>
-        <span className="font-medium">{p.kind === "issue" ? p.title : p.scope}</span>
+        <span className="font-medium">{p.kind === "issue" ? p.title : scopeWords(p.scope)}</span>
         {p.state !== "draft" ? <Badge variant="outline">{p.state}</Badge> : null}
         <span className="text-muted-foreground" title={p.created}>
           by {p.by}
@@ -274,7 +274,7 @@ function Draft({ p, actions, reload }: { p: Proposal; actions: boolean; reload: 
           {p.against.drops.map((rule) => (
             <span key={`d-${rule}`}>This version no longer holds the rule: “{rule}”</span>
           ))}
-          <span className="text-muted-foreground">What the service holds (what the mode may do, what waits for a person, the budgets) stays in force whatever it says.</span>
+          <span className="text-muted-foreground">What this application holds (what the agent may do, what waits for a person, the budgets) stays in force whatever it says.</span>
         </div>
       ) : null}
       {p.decidedBy ? (

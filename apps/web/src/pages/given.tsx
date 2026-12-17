@@ -10,6 +10,7 @@ import { api, type BudgetLeft, type Gift, type Given } from "@/lib/api";
 import { giftText, num, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
 import { cn } from "@/lib/utils";
+import { roleWord } from "@/lib/team";
 
 /** How much of a budget is used: a bar, and the numbers in words. */
 export function BudgetBar({ label, spent, budget, hint }: { label: string; spent: number; budget: number; hint?: string }) {
@@ -162,7 +163,7 @@ export function GivenPage() {
   return (
     <Page
       title="Given"
-      hint="Everything the game master gave a character or promised as a quest's reward: grants, quest rewards, arc payouts and what an event's attendance paid. Counted in credits' worth: credits as they are, 10 experience = 1, an object or a badge = 1,000 (a holiday's coin = 100), a skill = 5,000, a buff = 100. A record: nothing here is written by a person."
+      hint="Everything the game master gave a character or promised as a quest's reward: grants, quest rewards, arc payouts and what an event's attendance paid, with the budgets and what is left of each. Counted in credits' worth: credits as they are, 10 experience = 1, an object or a badge = 1,000 (a holiday's coin = 100), a skill = 5,000, a buff = 100."
       actions={
         <Select value={days} onValueChange={(v) => setParams({ days: v })}>
           <SelectTrigger className="w-36">
@@ -213,7 +214,7 @@ export function GivenPage() {
                     <BudgetBar key={`c-${c.player}`} label={`${c.player}, today`} spent={c.spent} budget={g.budgets.characterDay} />
                   ))}
                   {g.today.agents.map((a) => (
-                    <BudgetBar key={`a-${a.agent ?? ""}-${a.role}-${a.client}`} label={`${a.agent ? `${a.agentName ?? a.agent} (${a.role})` : `${a.role}${a.client ? ` (${a.client})` : ""}`}, today`} spent={a.spent} budget={g.budgets.agentDay} hint={a.role === "service" ? "The service's own payouts: a story's quest rewards and an arc's phases. They are counted, and held to the arc's budget." : a.role === "operator" ? "What a person did in this application. It is counted and not stopped." : undefined} />
+                    <BudgetBar key={`a-${a.agent ?? ""}-${a.role}-${a.client}`} label={`${a.agent ? (a.agentName ?? a.agent) : a.role === "operator" ? "A person here" : a.role === "service" ? "This application's own payouts" : roleWord(a.role)}, today`} spent={a.spent} budget={g.budgets.agentDay} hint={a.role === "service" ? "The service's own payouts: a story's quest rewards and an arc's phases. They are counted, and held to the arc's budget." : a.role === "operator" ? "What a person did in this application. It is counted and not stopped." : undefined} />
                   ))}
                   {g.today.arcs.map((a) => (
                     <BudgetBar key={`arc-${a.arc}`} label={`Arc: ${a.title} (${a.state}), in all`} spent={a.spent} budget={g.budgets.arc} />

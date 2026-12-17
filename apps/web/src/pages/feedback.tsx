@@ -10,7 +10,14 @@ import { api, type Feedback } from "@/lib/api";
 import { subjectLink, subjectWords, VERDICT_WORDS } from "@/lib/feedback";
 import { ago, when } from "@/lib/format";
 import { useLoad } from "@/lib/live";
+import { useHas } from "@/lib/server";
+import { roleWord } from "@/lib/team";
+import type { Feature } from "@/lib/features";
 import { ReviewPart } from "./review-part";
+
+/** What feedback can be given on, on this server: a ticket, a story and the Studio only where they exist. */
+const feedbackOn = (there: (f: Feature) => boolean): string =>
+  [there("tickets") ? "a ticket" : "", there("stories") ? "a story" : "", "a call an agent made", there("studio") ? "a reply of the Studio" : "", "an answer an agent gave in game"].filter(Boolean).join(", ");
 
 const STATES = [
   ["open", "Open"],
@@ -20,6 +27,7 @@ const STATES = [
 ] as const;
 
 export function FeedbackPage() {
+  const there = useHas();
   const [params, setParams] = useSearchParams();
   const state = params.get("state") ?? "open";
   const list = useLoad(() => api.feedback({ state }), [state]);
@@ -35,7 +43,7 @@ export function FeedbackPage() {
   return (
     <Page
       title="Feedback"
-      hint="What you and your team said about finished work: a ticket, a story, a call an agent made, a reply of the Studio, a turn of a name answered here. Each keeps a copy of what it was about, so it outlives the record itself. Give feedback on the page of the thing itself."
+      hint={`What you and your team said about finished work: ${feedbackOn(there)}. Each keeps a copy of what it was about, so it outlives the record itself. Give feedback on the page of the thing itself${there("studio") ? "; Review feedback turns it into drafts for you to approve" : ""}.`}
       actions={
         <div className="flex flex-wrap gap-1">
           {STATES.map(([s, label]) => (
@@ -68,7 +76,7 @@ export function FeedbackPage() {
                             subjectWords(f.kind, f.subject)
                           )}
                         </span>
-                        {f.mode ? <Badge variant="outline">{f.name ? `${f.name}, ${f.mode} mode` : `${f.mode} mode`}</Badge> : null}
+                        {f.mode ? <Badge variant="outline">{f.name ? `${f.name}, ${roleWord(f.mode)}` : roleWord(f.mode)}</Badge> : null}
                         {f.state !== "open" ? <Badge variant="outline">{f.state}</Badge> : null}
                         <span className="text-muted-foreground" title={f.updated}>
                           {f.by}, {when(f.updated)} ({ago(f.updated)}) · no. {f.n}

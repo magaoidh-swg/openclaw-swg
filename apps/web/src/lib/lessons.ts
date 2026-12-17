@@ -26,6 +26,16 @@ export function toolOf(scope: string, name: string): string | undefined {
 /** Whether a lesson belongs to a name: the name's own, or one of its tools'. */
 export const isNames = (scope: string, name: string) => scope === nameScope(name) || scope.startsWith(`${nameScope(name)}:`);
 
+/** A lesson's scope as a page names it (#330): "every name in game", "Support", "Support's use of ticket", "Writing a story". */
+export function scopeWords(scope: string): string {
+  if (scope === "names") return "every name in game";
+  const listed = SCOPES.find(([s]) => s === scope)?.[1];
+  if (listed) return listed;
+  const m = /^name:([^:]+)(?::(.+))?$/.exec(scope);
+  if (m) return m[2] ? `${m[1]}'s use of ${m[2]}` : `the name ${m[1]}`;
+  return scope;
+}
+
 /** "3 of 10 active: the next run of every job of the Studio gets them, oldest first." */
 export function scopeLine(scope: string, active: number, shown?: string): string {
   const them = active === 1 ? "it" : "them";
