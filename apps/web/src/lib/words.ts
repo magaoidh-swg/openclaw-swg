@@ -282,6 +282,11 @@ export const WORDS: Array<{ group: string; words: Array<{ word: string; means: s
           "A turn that no tell started: a line heard or a fight in a scene, a quest of the game master's finished, something it placed found, a player with an open story back in the game, a player's answer in a window a turn opened, or a person's decision on a call a turn asked for. It runs as that agent's name, only while the agent is on, at most so many a day, and acts for that one player. The player gets no notices and is sent nothing, unless it answers a turn whose answer was sent: its answer is a note on the Turns page. Each event starts one turn at most. Example: kira says \"Where is Pell?\" to an actor of the game master's scene; turn 31, started by what a scene sensed, has the actor answer her.",
       },
       {
+        word: "Said it would act, made no call",
+        means:
+          "A turn whose answer told the player something was done, or was being done, while the turn made no call that does it (only looked things up, or called nothing). The runner catches it before the answer is sent and asks the model once more, saying so: it makes the call, or it says plainly that nothing was done. If it makes the call, the turn ends as any other. If it does not, the turn is marked on the Turns page, which filters on it, so a person can read it and give feedback; and if it promised again, the player is sent a plain line that nothing was done in place of its answer. Example: Support answers \"I'll close out your ticket\" with no ticket call; asked again, it closes the ticket, or says it has not.",
+      },
+      {
         word: "Stop (a turn)",
         means:
           "Ends a running turn at once, on the Turns page. Its key dies, its next tool call is refused, and the player is told a person stopped it. What it had already done stays done. Stop everything, and switching its agent off, stop every turn of theirs too. Example: a turn that keeps reading the same thing is stopped after a minute.",

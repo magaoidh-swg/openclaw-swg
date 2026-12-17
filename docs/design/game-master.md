@@ -1798,6 +1798,38 @@ made for the turn and closed after it. No shell, no files, no web. It gets the p
 runs until the model answers in words; the answer is the text after its last tool call, and a
 model that ends on a tool call is asked once more for its answer.
 
+Before the answer is sent, the runner checks it against the turn's calls (#383). An answer that
+says something was done, or is being done or will be now ("I'll close out the open ticket", "I've
+given you the crate"), when the turn made no call that could do it, is not taken as it is: the
+model is told, once and in the same turn, what it said and that nothing has happened, and asked to
+make the call or say plainly that it is not done. A call counts when the service did not refuse it
+(one that waits for a person counts: it was put before one), its tool is not one that only looks
+(the claim's `looks`, from the driver: `onlyLooks`), and its action does not read (`list`, `read`,
+`status`, ...). A promise that waits on the player ("give me the place and I'll check it", "if you
+like, I'll close it") and a question are not one. Then:
+
+```mermaid
+flowchart TD
+    answer["an answer in words"] --> promise{"Does it say something was done,<br/>or is being done now?"}
+    promise -- "no" --> send["send it"]
+    promise -- "yes" --> calls{"Did the turn make a call that does it?<br/>not refused, not a look"}
+    calls -- "yes" --> send
+    calls -- "no" --> again["ask once more: what it said,<br/>that nothing has happened"]
+    again --> made{"Did it make the call now?"}
+    made -- "yes" --> sendnew["send its new answer<br/>why: it made the call when asked"]
+    made -- "no" --> still{"Does its new answer promise again?"}
+    still -- "no" --> sendhonest["send it, why: said it would act, made no call"]
+    still -- "yes" --> plain["send a plain line that nothing was done<br/>why: said it would act, made no call"]
+```
+
+The words of a promise are matched by the runner (`promise_in` in `runner.py`), so a promise in
+words it does not know passes: the line every turn that answers a player is told (`HONEST_LINE`
+in `packages/core/turns.ts`) is the advice, and the check is what holds it. A turn that made no
+call when asked again keeps `why` starting with "said it would act, made no call" and the promise
+it made; the Turns page marks it and filters on it (`/api/turns?state=unkept`), and a person gives
+feedback on it there. The kept conversation holds the check's message, so the next turn reads that
+nothing happened.
+
 ```mermaid
 flowchart TD
     claim["POST /runner/claim, with the Studio's key"] -- "204: nothing to do" --> wait["wait two seconds"] --> claim
@@ -1820,6 +1852,7 @@ flowchart TD
 | Tokens in one turn | Read from the agent's metrics after each message of the model; over the name's limit, the turn ends as `over_limit` |
 | The cost of a turn | Where the model's price is known (`price_of` in `usage.py`), its cost is read after each message of the model: over the name's cents for one turn, the turn ends as `over_limit`. The cost is reported with the end (`turn.cost`), and the service counts a name's day from it. An unknown price is never guessed: a name with a cents limit (a turn's or a day's) on a model with no price is refused before any model request, as `failed` with a sentence that says the limit cannot be applied (`unpriced_limit` in `runner.py`, #288) |
 | The same refusal three times | As the authoring agent: `Refusals` in `agent.py` |
+| An answer that says it acted with no call | Asked once more in the turn, then answered honestly and marked (above, #383) |
 | What the model cost | One row in `studio.model_call` for each turn, job `answer`, with the name and the turn (Studio migration 5), also for a turn that failed. The tokens are also reported to the service with the end, which counts a name's day from them |
 
 | Question | Answer |

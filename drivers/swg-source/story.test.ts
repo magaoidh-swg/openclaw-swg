@@ -26,7 +26,8 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { createAgents } from "../../packages/core/agents.ts";
 import { MCP_PATH, serveHttp } from "../../packages/core/mcp.ts";
-import { limitsOf, PROMPT_HEADING, SERVICE_HEADING, TURN_HEADING } from "../../packages/core/turns.ts";
+import { HONEST_LINE, limitsOf, PROMPT_HEADING, SERVICE_HEADING, TURN_HEADING } from "../../packages/core/turns.ts";
+import { onlyLooks } from "./changes.ts";
 import { createTellIntake } from "./tells.ts";
 import { answer as resourceAnswer, GAME_TIME, LOWPET, madeUpGame, VENDU } from "../../packages/core/resources.fixture.ts";
 import { createTurnDesk, runnerRoutes, type ClaimedTurn } from "../../packages/core/desk.ts";
@@ -3346,6 +3347,7 @@ describe("approvals: a risky action waits for a person", () => {
         view: (mode) => (INSIDE_MODES.includes(mode) ? roleOptions(s.options, roleNamed(mode)!, s.context) : undefined),
         prompt: (mode) => roleNamed(mode)?.prompt ?? "",
         words: WORDS_ROLES,
+        looks: onlyLooks,
         sendTell: async (from, to, text) => void told.push(`${from} -> ${to}: ${text}`),
         online: async (player) => online.includes(player),
         where: (player) => s.server.gm.whereNow(player),
@@ -3497,6 +3499,11 @@ describe("approvals: a risky action waits for a person", () => {
       expect(first?.clock).toBe("minute");
       expect(first?.system).toContain("You are the support agent on <server name>");
       expect(first).toMatchObject({ prompt: "built-in", lessons: [], toolLessons: {} });
+      // the tools that only look, so the runner can tell an answer that says "I closed it" with no call that does (#383):
+      // a ticket and a note keep the service's records, so they are no look whatever their action
+      expect(first?.looks).toEqual(expect.arrayContaining(["situation", "inspect", "online", "guide"]));
+      for (const acts of ["ticket", "notes", "grant", "tell"]) expect(first?.looks).not.toContain(acts);
+      expect(first?.parts.turn).toContain(HONEST_LINE);
       // where kira stands, read from the game as the turn was claimed: a question about places is answered from it (#218)
       expect(first?.system).toContain("Where kira is now, read from the game as this turn started:\nplanet: tatooine\nposition: 3470 -4850, day");
       // a conversation that starts opens with the name's greeting

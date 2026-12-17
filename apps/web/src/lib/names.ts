@@ -166,6 +166,20 @@ export const TURN_STATE_WORDS: Record<string, { label: string; means: string }> 
   interrupted: { label: "Interrupted", means: "The service stopped while it ran. It is not run again: it may have changed the game." },
 };
 
+/**
+ * A turn whose answer said it did or would do something, and that made no call that does it (#383): the runner marks it
+ * with this start of its why (`UNKEPT_WHY` in packages/core/turns.ts), and the page marks it and filters on it.
+ */
+export const UNKEPT = {
+  filter: "unkept",
+  why: "said it would act, made no call",
+  label: "Said it would act, made no call",
+  means: "Its answer said something was done, or was being done, and the turn made no call that does it. Asked once more, it made no call either: the player was sent what it said then, or, when it promised again, a plain line that nothing was done.",
+} as const;
+
+/** Did this turn's answer say it would act with no call behind it? */
+export const unkeptTurn = (t: { why?: string | null }) => typeof t.why === "string" && t.why.startsWith(UNKEPT.why);
+
 export const turnStateWords = (state: string) => TURN_STATE_WORDS[state] ?? { label: state, means: "" };
 
 /**

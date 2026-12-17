@@ -43,6 +43,7 @@ import { guidePrompts, guideResources } from "./guides.js";
 import { instructions } from "./instructions.js";
 import { createWeb, webEnv } from "../../packages/web/api.js";
 import { DEVELOPER, holds, INSIDE_MODES, MODES, OPERATOR_BLOCKED, OPERATOR_ROLE, roleNamed, roleOptions, ROLES, roleTokens, tokenVariable, WORDS_ROLES } from "./roles.js";
+import { onlyLooks } from "./changes.js";
 import { loosens, modesView, roleContext, saveMode, testListChange } from "./modes.js";
 import { hostKeyVariable } from "../../packages/core/roles.js";
 import { webStartLines } from "../../packages/web/again.js";
@@ -236,6 +237,7 @@ async function main(): Promise<void> {
     store: () => sharedStore({ databaseUrl: settings.databaseUrl, file: settings.storyFile }, settings),
     agentOf: (mode) => agents.ofMode(mode),
     view: (mode) => (INSIDE_MODES.includes(mode) ? viewOf(mode) : undefined),
+    looks: onlyLooks,
     prompt: (mode) => roleNamed(mode)?.prompt ?? "",
     words: WORDS_ROLES,
     sendTell: (from, to, text) => (game ? game.gm.sendTell(to, text, undefined, from) : Promise.reject(new Error("no game"))),

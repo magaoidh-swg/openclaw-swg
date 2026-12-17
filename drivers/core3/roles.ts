@@ -13,6 +13,14 @@ import { SYSTEM_PROMPT } from "./guides.generated.js";
 /** Tools that only read, whatever their arguments. */
 const READ_TOOLS: ReadonlySet<string> = new Set(["status", "online", "logs", "find", "read", "journal", "guide", "approval", "inspect"]);
 
+/**
+ * Does this tool only look, whatever its arguments? Every read tool of this driver does: none keeps a record a player
+ * could be told was made (#383, the runner's check of an answer against its calls).
+ */
+export function onlyLooks(tool: string): boolean {
+  return READ_TOOLS.has(tool);
+}
+
 /** The actions of a tool that change nothing in the game. */
 const READ_ACTIONS: Readonly<Record<string, readonly string[]>> = {
   spawn: ["list"],

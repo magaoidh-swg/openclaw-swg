@@ -46,7 +46,7 @@ import { AgentProblem, type AgentView } from "../core/agents.js";
 import { entryData, planOf, TICKET_STATES, TicketProblem, type Ticket, type TicketEntry, type TicketState } from "../core/ticket.js";
 import { featuresOf } from "./features.js";
 import { checkName, findName, NameProblem, NAMES_MAX, TELL_DECISIONS, turnMode, type TellDecision, type TellName } from "../core/route.js";
-import { TURN_STATES, type TurnState } from "../core/turns.js";
+import { TURN_STATES, type TurnState, UNKEPT_FILTER, UNKEPT_WHY } from "../core/turns.js";
 import { firstChoiceFree, SETUP_DONE_KEY, setupOffered, type SetupState } from "../core/setup.js";
 import { patternOf, patternPhases, patternText } from "../core/pattern.js";
 import { arcCost, BUDGET_DEFAULTS, dayStart, fmt, givenTotals, left, LEVEL_MAX, rewardTable, type Budgets } from "../core/budget.js";
@@ -1341,6 +1341,8 @@ export function createWeb(o: WebOptions): WebHandler {
       const turns = await store.turns({
         name: text(q, "name", /^[A-Za-z][A-Za-z0-9'-]{1,39}$/),
         state: (TURN_STATES as readonly string[]).includes(state ?? "") ? (state as TurnState) : undefined,
+        // the turns whose answer said it would act and made no call (#383): a state of their own on the page's filter
+        ...(state === UNKEPT_FILTER ? { why: UNKEPT_WHY } : {}),
         player: text(q, "player", NAME)?.toLowerCase(),
         limit: limit(q, 100, 500),
       });
