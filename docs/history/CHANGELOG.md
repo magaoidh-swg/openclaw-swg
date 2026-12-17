@@ -15,6 +15,20 @@ not "in a host that delivers your replies"; Core3's `scriptsDir` setting is read
 an on-demand save) no longer promise a bridge under the old repository's name. `tests/wording.test.ts`
 fails on such wording in the tools' descriptions, the guides and those refusals.
 
+### A story's level is never dropped, and a story with no level is held to level 1 (#314)
+
+**Read this before you update a running server.** A story draft is checked harder when it is
+saved, by an agent or on the Canon page: a field the plan does not have, at any depth (a `data`
+inside the story's data, a `level` on a quest, an unknown field on a step, a cast group, a beat, a
+reward), is refused with where it belongs. Before, it was dropped without a word, and a story's
+level put one object too deep took the check of its rewards with it: the Studio saved a level-5
+story paying 50,000 credits. An agent's draft of a story that names no level is now held to the
+reward table for level 1 (960 credits, 127 experience a quest) and refused above it with the
+numbers and a request for the level. Stories already approved are not checked again for this: they
+start as before, held to the table of the character they are started for. The `draft` tool's
+answer ends with the saved story's outline read back from the canon, its `data` schema names
+`level`, and the Studio shows that read-back after the agent's own words.
+
 ## Server 0.41.0
 
 The external agent host is gone (issue #229): every name is answered by this application, and the

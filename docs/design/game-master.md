@@ -3279,6 +3279,17 @@ told to fix every item and save again until it passes, and a second draft with t
 refused, so a revision is always the same draft. A place of the canon must be on the map.
 `catalog kind=place` gives city centres and named spots with their coordinates.
 
+A field the plan does not have, at any depth, is refused with where it belongs, never dropped
+(`PLAN_FIELDS` in `packages/core/plan.ts`): a level put inside a second `data` once vanished, and the
+check of the rewards with it. A story's rewards are held to the reward table for its `level`; a
+drafted story that names no level is held to the table for level 1, the lowest
+(`unlevelledRewardProblems`), because it could be started for anyone. An approved story is not asked
+that again when it starts: then the table of the character it is started for holds. The `draft`
+tool's answer ends with the saved story's outline read back from the canon, and the Studio shows
+that read-back after the agent's own words, so a person reads what the canon holds and not only
+what the model says it wrote. The other kinds of canon keep their `data` as it was sent: nothing in
+it is dropped.
+
 ```mermaid
 sequenceDiagram
     participant P as Person

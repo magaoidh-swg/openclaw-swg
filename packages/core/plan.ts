@@ -57,6 +57,26 @@ const CAST_ID = /^[a-z][a-z0-9_]{0,19}$/;
 const TEMPLATE = /^object\/(static|tangible)\/[a-z0-9_/]{1,140}\.iff$/;
 const ITEM = /^[A-Za-z0-9_./:-]{1,200}$/;
 
+/**
+ * Every field each part of a plan has. A field that is not here is refused with where it belongs, never dropped: a
+ * story's level put one object too deep (data.data.level) once vanished, and with it the check of its rewards (#314).
+ */
+export const PLAN_FIELDS = {
+  story: ["for", "by", "level", "quests"],
+  quest: ["title", "text", "steps", "rewards"],
+  reward: ["kind", "name", "count"],
+  message: ["kind", "title", "text", "message", "speaker"],
+  go: ["kind", "title", "text", "planet", "x", "z", "place"],
+  hunt: ["kind", "title", "text", "planet", "x", "z", "place", "creature", "count", "spawn", "name", "level"],
+  find: ["kind", "title", "text", "planet", "x", "z", "place", "thing"],
+  thing: ["name", "text", "letter", "template"],
+  scene: ["kind", "title", "text", "planet", "x", "z", "place", "cast", "beats"],
+  cast: ["id", "creature", "name", "count", "level", "toughness", "fights", "enters"],
+  beat: ["actor", "say", "emote", "narrate", "wait", "ambush"],
+  choice: ["kind", "title", "text", "question", "options"],
+  option: ["label", "title", "text", "steps", "rewards", "ends"],
+} as const satisfies Record<string, readonly string[]>;
+
 export interface PlanReward {
   kind: (typeof PLAN_REWARD_KINDS)[number];
   name?: string;
@@ -201,6 +221,20 @@ export function checkPlan(data: unknown): Plan {
     }
     return v.trim();
   };
+  // A field this part does not have: refused, with where it belongs when that is known (#314).
+  const only = (r: Record<string, unknown>, what: string, part: keyof typeof PLAN_FIELDS): void => {
+    const known: readonly string[] = PLAN_FIELDS[part];
+    for (const key of Object.keys(r)) {
+      if (known.includes(key) || !given(r[key])) continue;
+      if (key === "data") {
+        bad(`${what} has a field "data", an object inside the data: its fields belong in the story's data itself, as {"level": 5, "quests": [...]} (the level is data.level, not data.data.level). Nothing in it was kept`);
+      } else if (part !== "story" && (PLAN_FIELDS.story as readonly string[]).includes(key)) {
+        bad(`${what} has "${key}", which is a field of the whole story: put it in the story's data itself, beside quests (data.${key})`);
+      } else {
+        bad(`${what} has "${key}", which it does not take (it takes ${known.join(", ")}): move it where it belongs, or leave it out`);
+      }
+    }
+  };
   const place = (r: Record<string, unknown>, what: string): PlanPlace => ({
     planet: named(typeof r.planet === "string" ? r.planet.toLowerCase() : r.planet, `${what} planet`, PLANET, "the planet's name, such as corellia"),
     x: whole(r.x, `${what} x`, -8000, 8000),
@@ -218,6 +252,7 @@ export function checkPlan(data: unknown): Plan {
       const r = `${of} reward ${ri + 1}`;
       const reward = obj(rawReward);
       if (!reward) return bad(`${r}: an object with kind, and name or count`);
+      only(reward, r, "reward");
       if (typeof reward.kind !== "string" || !(PLAN_REWARD_KINDS as readonly string[]).includes(reward.kind)) return bad(`${r} kind must be one of ${PLAN_REWARD_KINDS.join(", ")}`);
       const kind = reward.kind as PlanReward["kind"];
       if (kind === "credits") return rewards.push({ kind, count: whole(reward.count, `${r} count (the amount)`, 1, 2_000_000_000) });
@@ -230,6 +265,7 @@ export function checkPlan(data: unknown): Plan {
   const root = obj(data);
   if (!root) throw new PlanProblem(["a story needs data: {quests: [{title, text, steps: [...], rewards: [...]}]}"]);
   const plan: Plan = { quests: [] };
+  only(root, "the story's data", "story");
   if (given(root.for)) plan.for = named(typeof root.for === "string" ? root.for.toLowerCase() : root.for, "for", /^[a-z'-]{2,40}$/, "the first name of the character the story is for");
   if (given(root.by)) plan.by = named(root.by, "by", PERSON, "whose name the quests carry in the journal: letters, 2 to 31 characters");
   if (given(root.level)) plan.level = whole(root.level, "level (the level the story is written for)", 1, LEVEL_MAX);
@@ -240,6 +276,7 @@ export function checkPlan(data: unknown): Plan {
     const q = `quest ${qi + 1}`;
     const quest = obj(rawQuest);
     if (!quest) return bad(`${q}: an object with title, text and steps`);
+    only(quest, q, "quest");
     const out: PlanQuest = { title: line(quest.title, `${q} title`, TITLE_MAX), text: block(quest.text, `${q} text (what the journal says the quest is)`, QUEST_TEXT_MAX), steps: [], rewards: [] };
     if (!Array.isArray(quest.steps) || quest.steps.length < 1 || quest.steps.length > PLAN_STEPS_MAX) {
       bad(`${q} steps: a list of 1 to ${PLAN_STEPS_MAX} steps, played in order`);
@@ -249,6 +286,7 @@ export function checkPlan(data: unknown): Plan {
         const step = obj(rawStep);
         if (!step) return bad(`${s}: an object with kind, title and text`);
         if (typeof step.kind !== "string" || !(PLAN_STEP_KINDS as readonly string[]).includes(step.kind)) return bad(`${s} kind must be one of ${PLAN_STEP_KINDS.join(", ")}`);
+        only(step, s, step.kind as PlanStepKind);
         if (inBranch && step.kind === "choice") return bad(`${s}: a branch cannot hold another choice. End the branch here; a later quest of the plan can ask again`);
         const base = { title: line(step.title, `${s} title`, TITLE_MAX), text: block(step.text, `${s} text (what the journal says to do)`, STEP_TEXT_MAX) };
         switch (step.kind as PlanStepKind) {
@@ -275,6 +313,7 @@ export function checkPlan(data: unknown): Plan {
               bad(`${s} thing: what is found there, {name, text} (text is what the player reads when they open it)`);
               break;
             }
+            only(thing, `${s} thing`, "thing");
             const found: { name: string; text: string; letter?: string; template?: string } = { name: line(thing.name, `${s} thing name`, NAME_MAX), text: block(thing.text, `${s} thing text (shown when it is opened)`, THING_TEXT_MAX) };
             if (given(thing.letter)) found.letter = block(thing.letter, `${s} thing letter (a longer text shown in a window after it is opened)`, LETTER_MAX);
             if (given(thing.template)) found.template = named(thing.template, `${s} thing template`, TEMPLATE, "a server object template under object/static/ or object/tangible/, ending in .iff");
@@ -290,6 +329,7 @@ export function checkPlan(data: unknown): Plan {
                 const c = `${s} cast ${ci + 1}`;
                 const one = obj(rawCast);
                 if (!one) return bad(`${c}: an object with id and creature`);
+                only(one, c, "cast");
                 const fights = flag(one.fights, `${c} fights`, false);
                 const entry: PlanCast = {
                   id: named(one.id, `${c} id`, CAST_ID, "a short name the beats use for it, lower-case letters, digits and _, starting with a letter"),
@@ -323,6 +363,7 @@ export function checkPlan(data: unknown): Plan {
               const b = `${s} beat ${bi + 1}`;
               const beat = obj(rawBeat);
               if (!beat) return bad(`${b}: one of {actor, say}, {actor, emote}, {narrate}, {wait}, {ambush}`);
+              only(beat, b, "beat");
               const kinds = ["say", "emote", "narrate", "wait", "ambush"].filter((k) => given(beat[k]));
               if (kinds.length === 0) {
                 return bad(`${b}: it has none of say, emote, narrate, wait, ambush (it has: ${Object.keys(beat).join(", ") || "nothing"}). A spoken line is {actor, say}; a line of narration is {narrate}`);
@@ -360,6 +401,7 @@ export function checkPlan(data: unknown): Plan {
                 const o = `${s} option ${oi + 1}`;
                 const option = obj(rawOption);
                 if (!option) return bad(`${o}: an object with label, and the steps that follow it`);
+                only(option, o, "option");
                 const label = line(option.label, `${o} label (the line the player picks)`, PLAN_OPTION_MAX);
                 if (label.includes("|")) bad(`${o} label: it cannot hold the character | (the game separates the answers with it)`);
                 if (label && options.some((x) => x.label.toLowerCase() === label.toLowerCase())) bad(`${o} label: "${label}" is there twice`);
@@ -410,6 +452,22 @@ export function planRewardProblems(plan: Plan): string[] {
     choiceOf(quest)?.options.forEach((option, oi) => out.push(...aboveTable(`quest ${qi + 1}'s answer ${oi + 1} ("${option.label}")`, "a character", rewardGifts(option.rewards), limit)));
   });
   return out.map((line) => `${line}: lower the reward, or the story's level if it is written for higher`);
+}
+
+/**
+ * What a drafted plan that names no level pays above the table for level 1, the lowest (#314). A story with no level
+ * could be started for a character of any level, so what it may pay without naming one is what every level may be
+ * paid. Asked when a draft is saved, not when an approved story starts: then the table of the character holds.
+ */
+export function unlevelledRewardProblems(plan: Plan): string[] {
+  if (plan.level !== undefined) return [];
+  const limit = rewardTable(1);
+  const out: string[] = [];
+  plan.quests.forEach((quest, qi) => {
+    out.push(...aboveTable(`quest ${qi + 1} ("${quest.title}")`, "a character", rewardGifts(quest.rewards), limit));
+    choiceOf(quest)?.options.forEach((option, oi) => out.push(...aboveTable(`quest ${qi + 1}'s answer ${oi + 1} ("${option.label}")`, "a character", rewardGifts(option.rewards), limit)));
+  });
+  return out.map((line) => `${line}. The story names no level, so it is held to the table for level 1, the lowest: give the level it is written for as data.level (beside quests), or lower the reward`);
 }
 
 /** What a plan names that must exist in the game: a driver looks each one up. */
@@ -512,6 +570,7 @@ export function planOutline(plan: Plan): string {
   const out: string[] = [];
   if (plan.for) out.push(`Written for ${plan.for}.`);
   if (plan.level !== undefined) out.push(`For level ${plan.level}: its rewards are inside the reward table there.`);
+  else out.push("No level named: the reward table of the character it is started for holds.");
   plan.quests.forEach((quest, qi) => {
     out.push(`QUEST ${qi + 1} of ${plan.quests.length}: ${quest.title}`, `  ${quest.text}`);
     quest.steps.forEach((step, si) => {

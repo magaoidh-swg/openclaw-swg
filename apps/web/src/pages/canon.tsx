@@ -742,7 +742,7 @@ function StoryEditor({ id, data, onChange }: { id?: string; data: string; onChan
   const tools = useTools();
   const [open, setOpen] = useState(false);
   const all = tools?.tools.find((t) => t.name === "draft")?.parameters.properties?.data?.properties;
-  const spec: FieldSpec | undefined = all?.quests ? { type: "object", additionalProperties: false, required: ["quests"], properties: { quests: all.quests, ...(all.by ? { by: all.by } : {}), ...(all.for ? { for: all.for } : {}) } } : undefined;
+  const spec: FieldSpec | undefined = all?.quests ? { type: "object", additionalProperties: false, required: ["quests"], properties: { quests: all.quests, ...(all.level ? { level: all.level } : {}), ...(all.by ? { by: all.by } : {}), ...(all.for ? { for: all.for } : {}) } } : undefined;
   return (
     <div className="flex flex-col gap-3">
       <p className="text-sm text-muted-foreground">

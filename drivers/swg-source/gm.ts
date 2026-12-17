@@ -122,7 +122,7 @@ import { createNames, guardNames } from "./names.js";
 import { phaseRefs, rewardRefs, worldRefs } from "../../packages/core/names.js";
 import { categoryLabel, hasMap, MAP_EVAL_BODY, MAP_PAGE, MAP_STALE_MS, parseMapPage, placeLine, searchMaps, type MapPlace, type PlanetMap } from "../../packages/core/places.js";
 import { BESIDE_RINGS, COMPASS_STEPS, decidePlace, direction, draftProblem, judgePlace, parsePlaceReply, PLACE_BATCH, PLACE_EVAL_BODY, PLACE_SHARED_MARGIN_MS, PLACE_SHARED_ROUNDS, PLACE_SIGHT_SHARED_MS, placeSentence, pointsArg, sharedToAskAgain, unchecked, type PlaceDecision, type PlaceVerdict } from "../../packages/core/placecheck.js";
-import { everyQuest, planRefs, planRewardProblems, type Plan } from "../../packages/core/plan.js";
+import { everyQuest, planOutline, planRefs, planRewardProblems, unlevelledRewardProblems, type Plan } from "../../packages/core/plan.js";
 import { advanceArc, audienceOf, checkPhases, outcomeLabel, outcomesOf, phasePlaces, phasesOf, standing, tickArcs, type ArcPhase, type ResourceFacts } from "../../packages/core/arc.js";
 import { pausedKey, pauseValue } from "../../packages/core/autonomy.js";
 import { scheduleProblemsIn, scheduleRefusal, wouldRun } from "../../packages/core/schedule.js";
@@ -2017,8 +2017,9 @@ export function createGm(d: GmDeps) {
       }
       let checked = "";
       if (input.kind === "story") {
-        const problems = await verifyPlan(JSON.parse(input.data) as Plan);
-        if (problems.length) throw new Refusal(`the story is not complete: it names something this game does not have, a place where no player can stand, or a reward above the table for its level. Nothing was saved.\n${problems.map((x, i) => `${i + 1}. ${x}`).join("\n")}\nFix these and save again${old ? ` with id=${id}` : ""}.`);
+        // a story that names no level is held to the table for level 1 when it is written (#314)
+        const problems = [...unlevelledRewardProblems(JSON.parse(input.data) as Plan), ...(await verifyPlan(JSON.parse(input.data) as Plan))];
+        if (problems.length) throw new Refusal(`the story is not complete: it names something this game does not have, a place where no player can stand, or a reward above the table for its level (level 1 when it names none). Nothing was saved.\n${problems.map((x, i) => `${i + 1}. ${x}`).join("\n")}\nFix these and save again${old ? ` with id=${id}` : ""}.`);
         checked = ` Every creature, item, relic and planet in it was checked against the game. So was the place of every scene and thing to find, on a planet that runs.${await notUpNote(planRefs(JSON.parse(input.data) as Plan).planets)}`;
       }
       if (input.kind === "arc") {
@@ -2049,7 +2050,10 @@ export function createGm(d: GmDeps) {
       if (outside.length) throw new Refusal(`it is placed outside where it applies. Nothing was saved.\n${outside.map((x, i) => `${i + 1}. ${x}`).join("\n")}\nMove what is outside, or change planets${old ? `, and save again with id=${id}` : ""}.`);
       const saved = await store.saveContent({ ...input, author: old && old.author !== "ai" ? "both" : "ai" }, "agent", d.iso());
       const where = entryPlanets(saved);
-      return `draft ${saved.id} saved (${saved.kind}, version ${saved.version}): "${saved.title}", applies ${where.length ? `on ${where.join(", ")}` : "everywhere"}.${checked} It is not canon: ${saved.kind === "story" ? "a person approves it on the Canon page, and then it can be started for a character" : "in-game agents see it only after a person approves it"}.`;
+      // what was saved, read back from the store: tell the person this, and nothing the draft does not hold (#314)
+      const stored = saved.kind === "story" ? await store.getContent(saved.id) : undefined;
+      const kept = stored ? `\nWHAT WAS SAVED (read back from the canon: tell the person what this says, and nothing it does not)\n${planOutline(JSON.parse(stored.data) as Plan)}` : "";
+      return `draft ${saved.id} saved (${saved.kind}, version ${saved.version}): "${saved.title}", applies ${where.length ? `on ${where.join(", ")}` : "everywhere"}.${checked} It is not canon: ${saved.kind === "story" ? "a person approves it on the Canon page, and then it can be started for a character" : "in-game agents see it only after a person approves it"}.${kept}`;
     },
 
     /** activity: the tool calls agents have made through this server, newest first. Read-only. */

@@ -1037,6 +1037,7 @@ describe("a playable story", () => {
     text: "Dravis wants his money back from Pell. Pell pretends to be sorry, laughs, and eight of his men jump out. On his body there is a letter.",
     data: {
       by: "Dravis",
+      level: 30,
       quests: [
         {
           title: "What Pell Owes",
@@ -1082,7 +1083,7 @@ describe("a playable story", () => {
     (broken.data.quests[0]!.steps[4] as { planet: string }).planet = "dantooine";
     broken.data.quests[0]!.rewards = [{ kind: "static_item", name: "item_made_up" } as never];
     const refused = await server.gm.draft(broken).catch((e: Error) => e.message);
-    expect(refused).toContain("the story is not complete: it names something this game does not have, a place where no player can stand, or a reward above the table for its level. Nothing was saved.");
+    expect(refused).toContain("the story is not complete: it names something this game does not have, a place where no player can stand, or a reward above the table for its level (level 1 when it names none). Nothing was saved.");
     expect(refused).toContain('the game has no creature named "crime_lord". Names with "crime": criminal, crimelord_guard.');
     expect(refused).toContain('the game has no item named "item_made_up".');
     expect(await server.gm.canon({ kind: "story", drafts: true })).toBe("(no story in the canon or in draft)");
@@ -1101,6 +1102,39 @@ describe("a playable story", () => {
     const levelled = (level: number) => ({ ...story, title: `What Pell Owes at ${level}`, data: { ...story.data, level, quests: story.data.quests.map((q) => ({ ...q, rewards: [{ kind: "credits", count: 4000 }] })) } });
     await expect(server.gm.draft(levelled(5))).rejects.toThrow(/pays 4,000 credits to a character \(level 5\): the game's own quests pay at most 1,335 there: lower the reward/);
     expect(await server.gm.draft(levelled(30))).toMatch(/^draft \S+ saved \(story, version 1\)/);
+  });
+
+  it("a level put one data too deep is refused, a story with no level is held to level 1, and the reply reads back what was saved (#314)", async () => {
+    const { server, calls } = await boot();
+    const courier = (data: Record<string, unknown>) => ({
+      kind: "story",
+      title: "A Courier's Message",
+      summary: "A courier's message, and a dock hand's thanks.",
+      text: "A courier's plain message asks the player to meet a dock hand at the cantina, where the dock hand says one line of thanks.",
+      data,
+    });
+    const quests = (count: number) => [{ title: "A Courier's Message", text: "Meet the dock hand.", steps: [{ kind: "message", title: "The message", text: "Read it.", message: "Meet the dock hand at the cantina." }], rewards: [{ kind: "credits", count }] }];
+    // what the model sent on a deployed server: the level inside a second data, and 50,000 credits
+    const deep = await server.gm.draft(courier({ by: "Courier", data: { level: 5 }, quests: quests(50_000) })).catch((e: Error) => e.message);
+    expect(deep).toContain(`the story's data has a field "data", an object inside the data: its fields belong in the story's data itself, as {"level": 5, "quests": [...]}`);
+    expect(await server.gm.canon({ kind: "story", drafts: true })).toBe("(no story in the canon or in draft)");
+    // with no level at all, the table for level 1 holds
+    await expect(server.gm.draft(courier({ by: "Courier", quests: quests(50_000) }))).rejects.toThrow(/pays 50,000 credits to a character \(level 1\): the game's own quests pay at most 960 there\. The story names no level, so it is held to the table for level 1/);
+    // the level where it belongs: that level's table, with its numbers
+    await expect(server.gm.draft(courier({ by: "Courier", level: 5, quests: quests(50_000) }))).rejects.toThrow(/pays 50,000 credits to a character \(level 5\): the game's own quests pay at most 1,335 there/);
+    expect(await server.gm.canon({ kind: "story", drafts: true })).toBe("(no story in the canon or in draft)");
+    // fixed: saved, and the reply ends with what the canon holds, read back
+    const saved = await server.gm.draft(courier({ by: "Courier", level: 5, quests: quests(1_000) }));
+    const back = saved.slice(saved.indexOf("WHAT WAS SAVED"));
+    expect(back.split("\n")[1]).toBe("For level 5: its rewards are inside the reward table there.");
+    expect(back).toContain("Pays: 1000 credits");
+    const id = /draft (\S+) saved/.exec(saved)?.[1] ?? "";
+    expect(await server.gm.canon({ id, drafts: true })).toContain('"level":5');
+    // a story that pays inside level 1's table needs no level, and its read-back says it names none
+    const plain = await server.gm.draft({ ...courier({ quests: quests(500) }), title: "A Small Errand" });
+    expect(plain).toContain("WHAT WAS SAVED");
+    expect(plain).toContain("No level named: the reward table of the character it is started for holds.");
+    expect(calls.filter((c) => c.method === "grant")).toEqual([]);
   });
 
   it("on a server with a model for it, the scene's characters answer the player by themselves", async () => {
@@ -4266,6 +4300,7 @@ describe("a playable story that branches on a choice", () => {
     text: "Dravis offers a run to Bestine. If the player takes it they deliver the crate and the story goes on with the payment. If they walk away the story ends with a warning.",
     data: {
       by: "Dravis",
+      level: 30,
       quests: [
         {
           title: "The Offer",

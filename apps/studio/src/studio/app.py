@@ -781,6 +781,27 @@ def drafts_saved(parts: Sequence[JsonValue]) -> list[str]:
     return list(lines.values())
 
 
+READ_BACK = "WHAT WAS SAVED"
+
+
+def read_back(results: Sequence[str]) -> str:
+    """What the service says it saved, for each story a turn saved: shown after the agent's words (issue #314).
+
+    The agent's own account of a draft is a model's words: it once said a story was "marked for level 5" when the
+    saved draft held no level. What the service read back from the canon is told to the person as the service's.
+    """
+    kept: dict[str, str] = {}
+    for result in results:
+        found = SAVED.match(result)
+        at = result.find(READ_BACK)
+        if found and at >= 0:
+            _, _, outline = result[at:].partition("\n")
+            kept[found.group(1)] = f"Draft {found.group(1)}, version {found.group(3)}:\n{outline.strip()}"
+    if not kept:
+        return ""
+    return "\n\n(What the service saved, read back from the canon:)\n" + "\n\n".join(kept.values())
+
+
 def remembered(text: str, parts: Sequence[JsonValue]) -> str:
     """An earlier answer as the agent reads it again: its words, and the drafts it saved then."""
     saved = drafts_saved(parts)
@@ -820,6 +841,7 @@ async def stream_turn(  # noqa: PLR0913, PLR0917 - one turn needs each of these
     """Run one turn: send what the agent does to the browser as it happens, then store the turn."""
     text: list[str] = []
     parts: list[JsonValue] = []
+    results: list[str] = []
     calls: dict[str, ToolCallController] = {}
     began = time.monotonic()
     used: Tokens | None = None
@@ -852,6 +874,8 @@ async def stream_turn(  # noqa: PLR0913, PLR0917 - one turn needs each of these
                     started = calls.get(event.call_id)
                     if started is not None:
                         started.set_response(event.result, is_error=event.is_error)
+                    if not event.is_error:
+                        results.append(event.result)
                     result = event.result[:STORED_RESULT_MAX]
                     parts.append(
                         {"type": "tool-result", "id": event.call_id, "result": result, "isError": event.is_error}
@@ -867,6 +891,9 @@ async def stream_turn(  # noqa: PLR0913, PLR0917 - one turn needs each of these
             words = closing_words(parts)
             text.append(words)
             controller.append_text(words)
+        if back := read_back(results):
+            text.append(back)
+            controller.append_text(back)
         await db.add_message(conversation_id, "assistant", "".join(text), parts)
 
 
